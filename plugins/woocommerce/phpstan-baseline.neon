@@ -14798,12 +14798,6 @@ parameters:
 			path: includes/class-wc-tax.php
 
 		-
-			message: '#^Method WC_Tax\:\:_update_tax_rate\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: includes/class-wc-tax.php
-
-		-
 			message: '#^Method WC_Tax\:\:_update_tax_rate_cities\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -16629,12 +16623,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$status of static method Automattic\\WooCommerce\\Utilities\\OrderUtil\:\:remove_status_prefix\(\) expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/data-stores/class-wc-order-data-store-cpt.php
-
-		-
-			message: '#^Parameter \#2 \$array of function implode expects array\<string\>, array\<array\|string\> given\.$#'
 			identifier: argument.type
 			count: 1
 			path: includes/data-stores/class-wc-order-data-store-cpt.php
@@ -40406,18 +40394,6 @@ parameters:
 			path: src/Admin/API/Reports/Orders/Stats/DataStore.php
 
 		-
-			message: '#^Parameter \#1 \$customer_id of static method Automattic\\WooCommerce\\Admin\\API\\Reports\\Customers\\DataStore\:\:get_oldest_orders\(\) expects int, int\<min, \-1\>\|int\<1, max\>\|true given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Admin/API/Reports/Orders/Stats/DataStore.php
-
-		-
-			message: '#^Parameter \#1 \$customer_id of static method Automattic\\WooCommerce\\Admin\\API\\Reports\\Orders\\Stats\\DataStore\:\:set_customer_first_order\(\) expects int, int\<min, \-1\>\|int\<1, max\>\|true given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Admin/API/Reports/Orders/Stats/DataStore.php
-
-		-
 			message: '#^Parameter \#1 \$order of static method Automattic\\WooCommerce\\Admin\\API\\Reports\\Customers\\DataStore\:\:get_existing_customer_id_from_order\(\) expects object, WC_Order\|WC_Order_Refund\|false given\.$#'
 			identifier: argument.type
 			count: 1
@@ -41158,7 +41134,7 @@ parameters:
 		-
 			message: '#^Call to an undefined method object\:\:get\(\)\.$#'
 			identifier: method.notFound
-			count: 7
+			count: 6
 			path: src/Admin/API/Reports/Stock/Controller.php
 
 		-
@@ -41261,12 +41237,6 @@ parameters:
 			message: '#^Parameter \$product of method Automattic\\WooCommerce\\Admin\\API\\Reports\\Stock\\Controller\:\:prepare_links\(\) has invalid type Automattic\\WooCommerce\\Admin\\API\\Reports\\Stock\\WC_Product\.$#'
 			identifier: class.notFound
 			count: 1
-			path: src/Admin/API/Reports/Stock/Controller.php
-
-		-
-			message: '#^Part \$order \(array\|string\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 6
 			path: src/Admin/API/Reports/Stock/Controller.php
 
 		-
@@ -46514,12 +46484,6 @@ parameters:
 			path: src/Blocks/BlockTypes/AddToCartWithOptions/AddToCartWithOptions.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\AddToCartWithOptions\\AddToCartWithOptions\:\:render_interactivity_notices_region\(\) should return string but returns string\|false\.$#'
-			identifier: return.type
-			count: 1
-			path: src/Blocks/BlockTypes/AddToCartWithOptions/AddToCartWithOptions.php
-
-		-
 			message: '#^Offset ''class'' on array\{class\: string, style\: mixed, data\-wp\-interactive\: ''woocommerce/add\-to…'', data\-wp\-class\-\-is\-invalid\: ''\!state\.isFormValid''\} in isset\(\) always exists and is not nullable\.$#'
 			identifier: isset.offset
 			count: 1
@@ -47546,12 +47510,6 @@ parameters:
 			path: src/Blocks/BlockTypes/NextPreviousButtons.php
 
 		-
-			message: '#^@param Automattic\\WooCommerce\\Blocks\\BlockTypes\\OrderConfirmation\\WC_Order \$order does not accept actual type of parameter\: WC_Order\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: src/Blocks/BlockTypes/OrderConfirmation/AbstractOrderConfirmationBlock.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\OrderConfirmation\\AbstractOrderConfirmationBlock\:\:get_hook_content\(\) should return string but returns string\|false\.$#'
 			identifier: return.type
 			count: 1
@@ -47560,18 +47518,6 @@ parameters:
 		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\OrderConfirmation\\AbstractOrderConfirmationBlock\:\:get_order\(\) should return WC_Order\|null but returns WC_Order\|WC_Order_Refund\|false\.$#'
 			identifier: return.type
-			count: 1
-			path: src/Blocks/BlockTypes/OrderConfirmation/AbstractOrderConfirmationBlock.php
-
-		-
-			message: '#^Parameter \#1 \$key of method WC_Order\:\:key_is_valid\(\) expects string, array\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Blocks/BlockTypes/OrderConfirmation/AbstractOrderConfirmationBlock.php
-
-		-
-			message: '#^Parameter \#1 \$object_or_string of function is_a expects object, WC_DateTime\|null given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Blocks/BlockTypes/OrderConfirmation/AbstractOrderConfirmationBlock.php
 
@@ -57817,12 +57763,6 @@ parameters:
 			path: src/Internal/DataStores/StockNotifications/StockNotificationsDataStore.php
 
 		-
-			message: '#^Cannot call method getTimestamp\(\) on WC_DateTime\|null\.$#'
-			identifier: method.nonObject
-			count: 3
-			path: src/Internal/DataStores/StockNotifications/StockNotificationsDataStore.php
-
-		-
 			message: '#^Parameter \#1 \$notification of method Automattic\\WooCommerce\\Internal\\DataStores\\StockNotifications\\StockNotificationsDataStore\:\:filter_raw_meta_data\(\) expects Automattic\\WooCommerce\\Internal\\StockNotifications\\Notification, WC_Data given\.$#'
 			identifier: argument.type
 			count: 1
@@ -63041,18 +62981,6 @@ parameters:
 		-
 			message: '#^Call to an undefined method WC_Product\:\:has_purchasable_variations\(\)\.$#'
 			identifier: method.notFound
-			count: 1
-			path: src/Internal/StockNotifications/Frontend/ProductPageIntegration.php
-
-		-
-			message: '#^Cannot access property \$ID on WP_User\|false\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: src/Internal/StockNotifications/Frontend/ProductPageIntegration.php
-
-		-
-			message: '#^Cannot access property \$user_email on WP_User\|false\.$#'
-			identifier: property.nonObject
 			count: 1
 			path: src/Internal/StockNotifications/Frontend/ProductPageIntegration.php
 

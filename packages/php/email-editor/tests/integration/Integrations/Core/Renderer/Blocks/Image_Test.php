@@ -11,6 +11,7 @@ namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 use Automattic\WooCommerce\EmailEditor\Engine\Email_Editor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 
 /**
  * Integration test for Image class
@@ -435,6 +436,38 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * An image in the uploads directory is measured from its file. The query string must be
+	 * removed first, or the file isn't found and a small image is stretched to the column.
+	 */
+	public function testItReadsTheWidthOfAnUploadedImageWhoseUrlHasAQueryString(): void {
+		if ( ! function_exists( 'imagecreatetruecolor' ) ) {
+			$this->markTestSkipped( 'GD is needed to create a test image.' );
+		}
+		$upload_dir = wp_upload_dir();
+		$path       = trailingslashit( $upload_dir['path'] ) . 'image-test-query-string.png';
+		$image      = imagecreatetruecolor( 120, 60 );
+		$this->assertNotFalse( $image );
+		imagepng( $image, $path );
+
+		$image_content = sprintf(
+			'<figure class="wp-block-image size-full"><img src="%s" alt=""/></figure>',
+			esc_url( trailingslashit( $upload_dir['url'] ) . 'image-test-query-string.png?ver=1' )
+		);
+		$parsed_image  = $this->parsed_image;
+		unset( $parsed_image['attrs']['width'], $parsed_image['attrs']['id'] );
+		$parsed_image['email_attrs']['width'] = '600px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		try {
+			$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+		} finally {
+			wp_delete_file( $path );
+		}
+
+		$this->assertSame( '120', $this->get_image_attribute( $rendered, 'width' ) );
+	}
+
+	/**
 	 * Test it ignores invalid URL width parameters
 	 */
 	public function testItIgnoresInvalidUrlWidthParameters(): void {
@@ -577,6 +610,129 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertSame( '400', $this->get_image_attribute( $rendered, 'width' ) );
 		$this->assertSame( '200', $this->get_image_attribute( $rendered, 'height' ) );
+	}
+
+	/**
+	 * Test a width the author resized the image to is capped at the width available to it.
+	 *
+	 * Outlook sizes the image from its width attribute and ignores `max-width`, so an image wider
+	 * than its column would squeeze the next column. A capped image is fluid up to its saved width in its
+	 * style, so it fills a stacked column on phones. Widths that fit are kept.
+	 *
+	 * @dataProvider provide_resized_image_widths
+	 * @param string      $block_width Width saved on the block.
+	 * @param string      $available_width Width available to the image.
+	 * @param string      $expected_width Expected width attribute.
+	 * @param string      $expected_height Expected height attribute.
+	 * @param string      $expected_wrapper_width Expected width of the table wrapping the image.
+	 * @param string      $expected_style_width Expected width in the img style.
+	 * @param string|null $expected_style_max_width Expected max-width in the img style.
+	 */
+	public function testItCapsAResizedImageAtTheAvailableWidth( string $block_width, string $available_width, string $expected_width, string $expected_height, string $expected_wrapper_width, string $expected_style_width, ?string $expected_style_max_width ): void {
+		$image_content                        = sprintf(
+			'<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" width="1000" height="500" style="width:%s"/></figure>',
+			$block_width
+		);
+		$parsed_image                         = $this->parsed_image;
+		$parsed_image['attrs']['width']       = $block_width;
+		$parsed_image['email_attrs']['width'] = $available_width;
+		$parsed_image['innerHTML']            = $image_content;
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+
+		$this->assertSame( $expected_width, $this->get_image_attribute( $rendered, 'width' ) );
+		$this->assertSame( $expected_height, $this->get_image_attribute( $rendered, 'height' ) );
+		$styles = Styles_Helper::parse_styles_to_array( (string) $this->get_image_attribute( $rendered, 'style' ) );
+		$this->assertSame( $expected_style_width, $styles['width'] ?? null );
+		$this->assertSame( $expected_style_max_width, $styles['max-width'] ?? null );
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'class_name' => 'email-table-with-width' ) ) );
+		$this->assertSame( $expected_wrapper_width, $html->get_attribute( 'width' ) );
+	}
+
+	/**
+	 * Test making a capped image fluid only replaces its size declarations, even when another value contains a size-like string.
+	 */
+	public function testItKeepsOtherStylesWhenItMakesACappedImageFluid(): void {
+		$image_content                        = '<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" style="background-image:url(https://example.test/width:500px.png);width:500px"/></figure>';
+		$parsed_image                         = $this->parsed_image;
+		$parsed_image['attrs']['width']       = '500px';
+		$parsed_image['email_attrs']['width'] = '300px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+		$styles   = Styles_Helper::parse_styles_to_array( (string) $this->get_image_attribute( $rendered, 'style' ) );
+
+		$this->assertSame( 'url(https://example.test/width:500px.png)', $styles['background-image'] ?? null );
+		$this->assertSame( '100%', $styles['width'] ?? null );
+		$this->assertSame( '500px', $styles['max-width'] ?? null );
+	}
+
+	/**
+	 * Test a percentage width is left to the column even when its number is larger than the column's pixel width.
+	 */
+	public function testItKeepsAPercentageWidthInANarrowColumn(): void {
+		$image_content                        = '<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" style="width:50%"/></figure>';
+		$parsed_image                         = $this->parsed_image;
+		$parsed_image['attrs']['width']       = '50%';
+		$parsed_image['email_attrs']['width'] = '40px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'class_name' => 'email-table-with-width' ) ) );
+		$this->assertSame( '50%', $html->get_attribute( 'width' ) );
+	}
+
+	/**
+	 * Test a fixed height saved in the style of a resized image is scaled with the capped width, so the image keeps its shape.
+	 *
+	 * @dataProvider provide_fixed_height_styles
+	 * @param string      $style Style saved on the image.
+	 * @param string|null $expected_style_width Expected width in the image style.
+	 */
+	public function testItScalesAFixedHeightWithTheCappedWidth( string $style, ?string $expected_style_width ): void {
+		$image_content                        = sprintf( '<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" style="%s"/></figure>', $style );
+		$parsed_image                         = $this->parsed_image;
+		$parsed_image['attrs']['width']       = '500px';
+		$parsed_image['email_attrs']['width'] = '300px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+		$styles   = Styles_Helper::parse_styles_to_array( (string) $this->get_image_attribute( $rendered, 'style' ) );
+
+		$this->assertSame( '300', $this->get_image_attribute( $rendered, 'width' ) );
+		// 400 * ( 300 / 500 ) = 240.
+		$this->assertSame( '240', $this->get_image_attribute( $rendered, 'height' ) );
+		$this->assertSame( $expected_style_width, $styles['width'] ?? null );
+		$this->assertSame( '240px', $styles['height'] ?? null );
+	}
+
+	/**
+	 * Styles of a 500px image with a fixed 400px height.
+	 *
+	 * @return array<string, array{0: string, 1: string|null}>
+	 */
+	public function provide_fixed_height_styles(): array {
+		return array(
+			'width and height in the style' => array( 'width:500px;height:400px', '300px' ),
+			'height only in the style'      => array( 'height:400px', null ),
+		);
+	}
+
+	/**
+	 * Widths saved on an image block and the width available to it.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string, 6: string|null}>
+	 */
+	public function provide_resized_image_widths(): array {
+		return array(
+			'wider than the column'          => array( '500px', '300px', '300', '150', '300px', '100%', '500px' ),
+			'narrower than the column'       => array( '200px', '300px', '200', '100', '200px', '200px', null ),
+			'wider than a fractional column' => array( '500px', '206.67px', '206', '103', '206px', '100%', '500px' ),
+			'as wide as a fractional column' => array( '200.5px', '200.5px', '200.5', '100', '200.5px', '200.5px', null ),
+		);
 	}
 
 	/**

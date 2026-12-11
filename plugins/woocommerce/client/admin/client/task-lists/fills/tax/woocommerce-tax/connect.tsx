@@ -14,6 +14,8 @@ export const Connect = ( { onDisable, onManual }: SetupStepProps ) => {
 	return (
 		// @ts-expect-error Todo: convert ConnectForm to TypeScript
 		<ConnectForm
+			// The value WooCommerce Tax sends, so WordPress.com shows its branded connection screen.
+			from="woocommerce-services"
 			onConnect={ () => {
 				recordEvent( 'tasklist_tax_connect_store', {
 					connect: true,

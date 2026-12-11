@@ -146,7 +146,7 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 	 */
 	public function test_fix_links_open_ai_shopping(): void {
 		$checks   = array_column( $this->sut->all(), 'fix_url', 'id' );
-		$shopping = admin_url( 'admin.php?page=wc-settings&tab=agentic-commerce&section=shopping' );
+		$shopping = admin_url( 'admin.php?page=wc-settings&tab=ai-tools&section=shopping' );
 
 		$this->assertSame( $shopping, $checks['ucp_on'] );
 		$this->assertSame( $shopping . '#' . AgenticCommerceSettings::TERMS_PAGE_OPTION, $checks['terms_page'] );

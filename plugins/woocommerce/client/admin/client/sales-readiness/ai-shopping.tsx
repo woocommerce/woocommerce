@@ -18,7 +18,7 @@ import { Page } from '@wordpress/admin-ui';
 import { DataForm } from '@wordpress/dataviews';
 import type { Field, Form, FormField } from '@wordpress/dataviews';
 /* eslint-disable @wordpress/use-recommended-components -- The design asks for these @wordpress/ui components; this chunk bundles the package. */
-import { Button, Link, Stack, Text } from '@wordpress/ui';
+import { Button, Link, Text } from '@wordpress/ui';
 /* eslint-enable @wordpress/use-recommended-components */
 
 /**
@@ -33,6 +33,7 @@ import { ShoppingChecklist } from './components/shopping-checklist';
 import { ProductVisibility } from './components/product-visibility';
 import { ConnectionUrl } from './components/connection-url';
 import { ComingSoonNotice } from './components/coming-soon-notice';
+import { SettingsBreadcrumbs } from './components/settings-breadcrumbs';
 
 type Values = Record< string, string | boolean >;
 
@@ -41,50 +42,6 @@ declare global {
 		woocommerce_settings_params?: { i18n_nav_warning?: string };
 	}
 }
-
-/**
- * The trail back to AI tools, as the admin-ui Breadcrumbs draws it. Breadcrumbs itself links
- * through the admin router, which settings pages don't have.
- */
-export const SettingsBreadcrumbs = ( {
-	parent,
-	title,
-}: {
-	parent: ShoppingView[ 'parent' ];
-	title: string;
-} ) => (
-	<nav aria-label={ __( 'Breadcrumbs', 'woocommerce' ) }>
-		<Stack
-			render={ <ul /> }
-			direction="row"
-			align="center"
-			className="wc-ai-shopping-breadcrumbs"
-		>
-			<li>
-				<Text
-					variant="body-lg"
-					render={
-						<Link tone="neutral" href={ safeHref( parent.href ) } />
-					}
-				>
-					{ parent.text }
-				</Text>
-				<Text
-					variant="body-lg"
-					aria-hidden="true"
-					className="wc-ai-shopping-breadcrumbs__separator"
-				>
-					/
-				</Text>
-			</li>
-			<li>
-				<Text variant="heading-lg" render={ <h1 /> }>
-					{ title }
-				</Text>
-			</li>
-		</Stack>
-	</nav>
-);
 
 const plain = { type: 'regular', labelPosition: 'none' } as const;
 const card = ( extra = {} ) =>
@@ -251,21 +208,12 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				window.location.assign(
 					window.location.href.split( '#' )[ 0 ]
 				);
-			} catch ( error ) {
+			} catch {
 				setValues( ( current ) => ( {
 					...current,
 					enabled: ! enable,
 				} ) );
-				// Only the required steps reason helps; offline and server errors get the plain line.
-				const failure = error as { code?: string; message?: string };
-				const fallback = enable ? ucp.error_on : ucp.error_off;
-				say(
-					failure?.code ===
-						'woocommerce_ucp_required_checks_failing' &&
-						failure.message
-						? failure.message
-						: fallback
-				);
+				say( enable ? ucp.error_on : ucp.error_off );
 				setBusy( false );
 			}
 		},
@@ -314,11 +262,32 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 						>
 							{ ucp.learn_more.text }
 						</Link>
+						{ /* In the switch's help, so its aria-describedby reads them too. */ }
+						{ ucp.requirements.map( ( requirement ) => (
+							<span
+								key={ requirement.id }
+								className="wc-ai-shopping__requirement"
+							>
+								<strong>{ requirement.text }</strong>{ ' ' }
+								<Link
+									href={ safeHref( requirement.link.href ) }
+									onClick={ () =>
+										trackReadiness( 'link_clicked', {
+											surface: 'shopping',
+											area: 'requirement',
+											check_id: requirement.id,
+										} )
+									}
+								>
+									{ requirement.link.text }
+								</Link>
+							</span>
+						) ) }
 					</>
 				),
 				type: 'boolean',
 				Edit: 'toggle',
-				isDisabled: () => busy || ucp.blocked,
+				isDisabled: () => busy,
 			},
 			{
 				id: 'ucp_message',
@@ -339,7 +308,14 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				render: () =>
 					view.coming_soon && (
 						<ComingSoonNotice
-							notice={ view.coming_soon }
+							notice={ {
+								...view.coming_soon,
+								// AI assistants can use AI shopping in coming soon mode while it is on.
+								text:
+									values.enabled === true
+										? view.coming_soon.text_on
+										: view.coming_soon.text,
+							} }
 							surface="shopping"
 						/>
 					),
@@ -370,10 +346,15 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				id: 'connection',
 				label: view.connection.title,
 				readOnly: true,
-				render: () => <ConnectionUrl connection={ view.connection } />,
+				// With AI shopping off, the card's description says why there is no URL. The switch
+				// doesn't reload over unsaved fields, so check its state as well as the URL.
+				render: () =>
+					values.enabled === true && view.connection.url ? (
+						<ConnectionUrl connection={ view.connection } />
+					) : null,
 			},
 		],
-		[ view, ucp, policies, busy, message ]
+		[ view, ucp, policies, busy, message, values.enabled ]
 	);
 
 	const form = useMemo( (): Form => {
@@ -434,7 +415,10 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 	}, [ view, ucp, policies ] );
 
 	return (
-		<div ref={ root } className="wc-sales-readiness wc-ai-shopping">
+		<div
+			ref={ root }
+			className="wc-sales-readiness wc-ai-shopping wc-settings-section-page"
+		>
 			<Page
 				breadcrumbs={
 					<SettingsBreadcrumbs

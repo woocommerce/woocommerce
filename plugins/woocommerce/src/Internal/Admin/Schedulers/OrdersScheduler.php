@@ -64,6 +64,31 @@ class OrdersScheduler extends ImportScheduler {
 	const SCHEDULED_IMPORT_OPTION = 'woocommerce_analytics_scheduled_import';
 
 	/**
+	 * Skip reason: the record is not an order or refund with an ID and creation date.
+	 */
+	private const SKIP_NOT_TRACKED = 'not_tracked';
+
+	/**
+	 * Skip reason: the record is a test order (e.g., WCPay test mode).
+	 */
+	private const SKIP_TEST_ORDER = 'test_order';
+
+	/**
+	 * Skip reason: the `woocommerce_analytics_orders_import_where_clauses` conditions exclude the record.
+	 */
+	private const SKIP_EXCLUDED = 'excluded';
+
+	/**
+	 * Skip reason: the exclusion check failed, so whether the record is excluded is unknown.
+	 */
+	private const SKIP_EXCLUSION_CHECK_FAILED = 'exclusion_check_failed';
+
+	/**
+	 * Skip reason: the record is trashed and Analytics does not hold it yet.
+	 */
+	private const SKIP_TRASHED = 'trashed';
+
+	/**
 	 * Legacy option name before the rename in 10.5.0.
 	 *
 	 * Used as a fallback during upgrades before the migration routine runs.
@@ -404,47 +429,25 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			return;
 		}
 
-		$type = $order->get_type();
-
-		// If the order isn't the right type, skip sync.
-		if ( 'shop_order' !== $type && 'shop_order_refund' !== $type ) {
-			return;
-		}
-
-		// If the order has no id or date created, skip sync.
-		if ( ! $order->get_id() || ! $order->get_date_created() ) {
-			return;
-		}
-
-		// Skip test orders (e.g., WCPay test mode) from analytics.
-		if ( self::is_test_order( $order ) ) {
+		$skip_reason = self::get_import_skip_reason( $order );
+		if ( self::SKIP_TEST_ORDER === $skip_reason ) {
 			wc_get_logger()->debug(
 				sprintf( 'Skipping test order #%d from analytics import.', $order_id ),
 				array( 'source' => 'wc-analytics-order-import' )
 			);
-			return;
-		}
-
-		$excluded = self::is_excluded_from_import( (int) $order_id );
-		if ( null === $excluded ) {
+		} elseif ( self::SKIP_EXCLUSION_CHECK_FAILED === $skip_reason ) {
 			// The exclusion is unknown, so neither import the record nor drop it: keep it on the list
 			// Analytics settings retries.
 			self::record_failed_order_import( $order_id );
-			return;
-		}
-		if ( $excluded ) {
+		} elseif ( self::SKIP_EXCLUDED === $skip_reason ) {
 			// The record is excluded, so drop it from the list Analytics settings retries.
 			self::clear_failed_order_import( $order_id );
+		}
+		if ( null !== $skip_reason ) {
 			return;
 		}
 
-		// Skip trashed records Analytics does not already hold: importing one creates a
-		// wc_customer_lookup row via Order::get_report_customer_id() that nothing removes
-		// while the order stays trashed. Records trashed after being imported keep their
-		// stats row, so their status still syncs.
-		if ( OrderStatus::TRASH === $order->get_status() && ! self::has_order_stats_row( $order_id ) ) {
-			return;
-		}
+		$type = $order->get_type();
 
 		OrdersStatsDataStore::sync_order( $order_id );
 		ProductsDataStore::sync_order_products( $order_id );
@@ -481,6 +484,44 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		 * @param int $order_id Order or refund ID.
 		 */
 		do_action( 'woocommerce_order_scheduler_after_import_order', $order_id );
+	}
+
+	/**
+	 * Get why the import would skip an order or refund, so code that builds Analytics rows outside it applies the same rules.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Abstract_Order $order Order or refund.
+	 * @return string|null The skip reason, or null when the import stores the record.
+	 */
+	public static function get_import_skip_reason( \WC_Abstract_Order $order ): ?string {
+		$type = $order->get_type();
+		if ( ( 'shop_order' !== $type && 'shop_order_refund' !== $type ) || ! $order->get_id() || ! $order->get_date_created() ) {
+			return self::SKIP_NOT_TRACKED;
+		}
+
+		if ( self::is_test_order( $order ) ) {
+			return self::SKIP_TEST_ORDER;
+		}
+
+		$excluded = self::is_excluded_from_import( (int) $order->get_id() );
+		if ( null === $excluded ) {
+			return self::SKIP_EXCLUSION_CHECK_FAILED;
+		}
+		if ( $excluded ) {
+			return self::SKIP_EXCLUDED;
+		}
+
+		// Importing a trashed record Analytics does not hold yet would create a wc_customer_lookup row via
+		// Order::get_report_customer_id() that nothing removes while the order stays trashed. Records trashed
+		// after being imported keep their stats row, so their status still syncs.
+		if ( OrderStatus::TRASH === $order->get_status() && ! self::has_order_stats_row( (int) $order->get_id() ) ) {
+			return self::SKIP_TRASHED;
+		}
+
+		return null;
 	}
 
 	/**
@@ -568,11 +609,46 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		if ( null === $action_hook ) {
 			return;
 		}
-		if ( ActionSchedulerUtil::has_scheduled_action( $action_hook ) ) {
+		// Match empty args only: one-off batches (catch-up, continuation) share this hook and must not count as the recurring import.
+		if ( ActionSchedulerUtil::has_scheduled_action( $action_hook, array() ) ) {
 			return;
 		}
 
-		ActionSchedulerUtil::schedule_recurring( time(), self::get_import_interval(), $action_hook, array(), static::$group ?? '', true );
+		// A queued or running one-off batch already imports up to now. Starting the recurring import too would run two chains on one cursor and import orders twice.
+		$interval = self::get_import_interval();
+		$start    = self::has_active_one_off_batch() ? time() + $interval : time();
+
+		ActionSchedulerUtil::schedule_recurring( $start, $interval, $action_hook, array(), static::$group ?? '', true );
+	}
+
+	/**
+	 * Whether a one-off import batch (catch-up or continuation) is queued or running.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @return bool
+	 */
+	public static function has_active_one_off_batch(): bool {
+		$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+		if ( null === $action_hook ) {
+			return false;
+		}
+
+		$active_actions = WC()->queue()->search(
+			array(
+				'hook'     => $action_hook,
+				'status'   => array( \ActionScheduler_Store::STATUS_PENDING, \ActionScheduler_Store::STATUS_RUNNING ),
+				'group'    => (string) static::$group,
+				'per_page' => 10,
+			)
+		);
+		foreach ( $active_actions as $action ) {
+			if ( array() !== $action->get_args() ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

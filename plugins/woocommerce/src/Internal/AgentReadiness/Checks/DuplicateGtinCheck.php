@@ -69,7 +69,8 @@ class DuplicateGtinCheck extends AbstractReadinessCheck {
 		if ( ! ProductFields::needs_identifiers( $product ) ) {
 			return false;
 		}
-		foreach ( ProductFields::gtins( $product ) as $gtin ) {
+		// Stored values, as the scan that finds shared GTINs reads them.
+		foreach ( ProductFields::gtins( $product, 'edit' ) as $gtin ) {
 			if ( $scan->is_shared_gtin( $gtin ) ) {
 				return true;
 			}

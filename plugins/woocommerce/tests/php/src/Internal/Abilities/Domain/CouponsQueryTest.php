@@ -7,12 +7,29 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ValidationContext;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests coupon reads through the ability API.
  */
 class CouponsQueryTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
+
+	/**
+	 * Start each test with Core's resources registered, so the write abilities can read the ID of a coupon.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		$this->isolate_extensible_abilities();
+	}
+
 	/**
 	 * @testdox Should find scheduled coupons by code with their email restrictions.
 	 */
@@ -293,6 +310,83 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$this->assertWPError( $ability->execute( $input + array( 'id' => $coupon->get_id() ) ) );
 		$this->assertEquals( $before, ( new \WC_Coupon( $coupon->get_id() ) )->get_data() );
+	}
+
+	/**
+	 * @testdox Should refuse an update that sends only the id.
+	 */
+	public function test_update_with_only_id_is_refused(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$coupon = new \WC_Coupon();
+		$coupon->set_code( 'only-id' );
+		$coupon->save();
+		$class   = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate::class;
+		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
+		$result  = $ability->execute( array( 'id' => $coupon->get_id() ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	/**
+	 * @testdox Should require a coupon field or a field inside an extension namespace.
+	 */
+	public function test_update_with_extension_fields(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'coupon',
+						'namespace'      => 'test-ext',
+						'field'          => 'limit',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'output_schema'  => array( 'type' => 'integer' ),
+						'get_callback'   => static fn( $coupon ) => (int) $coupon->get_meta( '_test_limit' ),
+						'stage_callback' => static function ( $coupon, $value ) {
+							$coupon->update_meta_data( '_test_limit', $value );
+						},
+					)
+				);
+			}
+		);
+		$coupon = new \WC_Coupon();
+		$coupon->set_code( 'extension-update' );
+		$id      = $coupon->save();
+		$ability = new CouponUpdate( CouponUpdate::ABILITY_NAME, CouponUpdate::get_registration_args() );
+		$saves   = did_action( 'woocommerce_before_coupon_object_save' );
+
+		foreach ( array( array(), array( 'test-ext' => array() ) ) as $extensions ) {
+			$result = $ability->execute(
+				array(
+					'id'         => $id,
+					'extensions' => $extensions,
+				)
+			);
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
+			$this->assertSame( 400, $result->get_error_data()['status'] );
+			$this->assertSame( $saves, did_action( 'woocommerce_before_coupon_object_save' ) );
+		}
+
+		$result = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'limit' => 0 ) ),
+			)
+		);
+		$this->assertNotWPError( $result );
+		$this->assertSame( '0', ( new \WC_Coupon( $id ) )->get_meta( '_test_limit' ) );
+
+		$result = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array(),
+				'amount'     => '2',
+			)
+		);
+		$this->assertNotWPError( $result );
+		$this->assertSame( '2', ( new \WC_Coupon( $id ) )->get_amount() );
 	}
 
 	/**
@@ -621,5 +715,127 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( '15', $result['coupon']['amount'] );
 		$this->assertSame( 'saved-real-coupon', get_post_field( 'post_title', $saved_id ) );
 		$this->assertSame( '15', get_post_meta( $saved_id, 'coupon_amount', true ) );
+	}
+
+	/**
+	 * @testdox Should read, write, validate, save and filter extension fields on coupons while the extensible abilities feature is on.
+	 */
+	public function test_extension_fields_and_filters(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$synced = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$synced ) {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'coupon',
+						'namespace'      => 'test-ext',
+						'field'          => 'credit',
+						'output_schema'  => array( 'type' => 'integer' ),
+						'get_callback'   => static fn( \WC_Coupon $coupon ) => '' === $coupon->get_meta( 'test_credit' ) ? null : $coupon->get_meta( 'test_credit' ),
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static fn( \WC_Coupon $coupon, int $value ) => $coupon->update_meta_data( 'test_credit', $value ),
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'coupon',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( ValidationContext $context ) => (int) $context->object()->get_meta( 'test_credit' ) > 100 ? new \WP_Error( 'test_credit_too_high', 'Too much credit.' ) : null,
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'coupon',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$synced ) {
+							$objects = $context->saved();
+							$synced[] = $objects[0]->get_id();
+						},
+					)
+				);
+				$filters = array(
+					'has_credit' => static fn( bool $value ) => array(
+						'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+							array(
+								'key'     => 'test_credit',
+								'compare' => $value ? 'EXISTS' : 'NOT EXISTS',
+							),
+						),
+					),
+					'only'       => static fn( array $ids ) => array( 'include_ids' => $ids ),
+					'not'        => static fn( array $ids ) => array( 'exclude_ids' => $ids ),
+				);
+				foreach ( $filters as $filter => $callback ) {
+					ExtensibleAbilities::register_query_filter(
+						array(
+							'resource'  => 'coupon',
+							'namespace' => 'test-ext',
+							'filter'    => $filter,
+							'schema'    => 'has_credit' === $filter ? array( 'type' => 'boolean' ) : array(
+								'type'  => 'array',
+								'items' => array( 'type' => 'integer' ),
+							),
+							'callback'  => $callback,
+						)
+					);
+				}
+			}
+		);
+		$create = new CouponCreate( CouponCreate::ABILITY_NAME, CouponCreate::get_registration_args() );
+		$update = new CouponUpdate( CouponUpdate::ABILITY_NAME, CouponUpdate::get_registration_args() );
+		$query  = new \WP_Ability( CouponsQuery::get_name(), CouponsQuery::get_registration_args() );
+
+		$result = $create->execute(
+			array(
+				'code'       => 'credit-coupon',
+				'extensions' => array( 'test-ext' => array( 'credit' => 50 ) ),
+			)
+		);
+		$this->assertNotWPError( $result );
+		$id = $result['coupon']['id'];
+		$this->assertSame( 50, $result['coupon']['extensions']['test-ext']['credit'] );
+		$this->assertSame( array( $id ), $synced );
+
+		$refused = $update->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'credit' => 500 ) ),
+			)
+		);
+		$this->assertSame( 'test-ext:test_credit_too_high', $refused->get_error_code() );
+		$this->assertSame( '50', ( new \WC_Coupon( $id ) )->get_meta( 'test_credit' ), 'A refused update saves nothing.' );
+
+		$result = $update->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'credit' => 75 ) ),
+			)
+		);
+		$this->assertSame( 75, $result['coupon']['extensions']['test-ext']['credit'] );
+
+		$plain = new \WC_Coupon();
+		$plain->set_code( 'plain-coupon' );
+		$plain_id = $plain->save();
+		$other    = new \WC_Coupon();
+		$other->set_code( 'other-coupon' );
+		$other_id = $other->save();
+		$ids      = static fn( array $filters, array $input = array() ) => array_column( $query->execute( $input + array( 'filters' => array( 'extensions' => array( 'test-ext' => $filters ) ) ) )['coupons'], 'id' );
+
+		$result = $query->execute( array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'has_credit' => true ) ) ) ) );
+		$this->assertSame( array( $id ), array_column( $result['coupons'], 'id' ) );
+		$this->assertSame( 75, $result['coupons'][0]['extensions']['test-ext']['credit'] );
+		$this->assertSame( 'integer', $query->get_output_schema()['properties']['coupons']['items']['properties']['extensions']['properties']['test-ext']['properties']['credit']['type'] );
+		$this->assertSame(
+			array( $plain_id ),
+			$ids(
+				array(
+					'has_credit' => false,
+					'not'        => array( $other_id ),
+				)
+			)
+		);
+		$this->assertSame( array(), $ids( array( 'has_credit' => false ), array( 'include' => array( $id ) ) ), 'An extension filter applies together with include.' );
+		$this->assertSame( array( $plain_id ), $ids( array( 'only' => array( $plain_id, $other_id ) ), array( 'include' => array( $id, $plain_id ) ) ), 'The include of a filter only narrows the request include.' );
+		$this->assertSame( array(), $ids( array( 'not' => array( $id ) ), array( 'include' => array( $id ) ) ), 'The exclude of a filter applies to the request include.' );
 	}
 }

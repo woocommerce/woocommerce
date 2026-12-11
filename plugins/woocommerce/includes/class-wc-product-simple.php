@@ -47,13 +47,7 @@ class WC_Product_Simple extends WC_Product {
 			'quantity'    => $quantity > 1 ? $quantity : false,
 		);
 
-		$url = $this->is_purchasable() && $this->is_in_stock() ? remove_query_arg(
-			'added-to-cart',
-			add_query_arg(
-				$query_args,
-				( function_exists( 'is_feed' ) && is_feed() ) || ( function_exists( 'is_404' ) && is_404() ) ? $this->get_permalink() : false
-			)
-		) : $this->get_permalink();
+		$url = $this->is_purchasable() && $this->is_in_stock() ? add_query_arg( $query_args, $this->get_permalink() ) : $this->get_permalink();
 		return apply_filters( 'woocommerce_product_add_to_cart_url', $url, $this );
 	}
 

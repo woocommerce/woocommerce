@@ -435,7 +435,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'woocommerce/payment-gateway-update'      => array(
 				'readonly'    => false,
 				'idempotent'  => true,
-				'destructive' => false,
+				'destructive' => true,
 			),
 			'woocommerce/shipping-zone-create'        => array(
 				'readonly'    => false,
@@ -564,8 +564,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			}
 			$description = $schema['properties']['type']['description'];
 			$this->assertStringContainsString( 'Fields each type takes.', $description );
-			$this->assertStringContainsString( 'external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
-			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, grouped_products', $description );
+			$this->assertStringContainsString( 'external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
+			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products', $description );
 			$this->assertStringEndsWith( 'Applies to: grouped.', $schema['properties']['grouped_products']['description'] );
 			$this->assertStringContainsString( 'Applies to: ', $schema['properties']['regular_price']['description'] );
 			$this->assertStringNotContainsString( 'Applies to: ', $schema['properties']['sku']['description'] ?? '' );
@@ -1320,7 +1320,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'status-tool-run'             => array(
 				'woocommerce/system-status-tool-run',
-				array( 'id' => 'recount_terms' ),
+				array( 'id' => 'clear_transients' ),
 			),
 			'payment-gateway-update'      => array(
 				'woocommerce/payment-gateway-update',
@@ -1426,6 +1426,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/product-term-update',
 				$missing_id + array( 'taxonomy' => 'product_cat' ),
 			),
+			'product-reviews-query'          => array( 'woocommerce/product-reviews-query', array() ),
 			'product-review-update'          => array(
 				'woocommerce/product-review-update',
 				$missing_id + array( 'status' => 'approved' ),
@@ -1435,7 +1436,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				$missing_id + array( 'content' => 'Thanks!' ),
 			),
 			'system-status-tools-query'      => array( 'woocommerce/system-status-tools-query', array() ),
-			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'recount_terms' ) ),
+			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'clear_transients' ) ),
 		);
 	}
 
@@ -1558,6 +1559,87 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			$this->assertWPError( $result, "{$ability_id} should refuse a user who cannot edit orders." );
 			$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
 		}
+	}
+
+	/**
+	 * @testdox Should return a not-found error naming the ID when coupon-update receives an ID that is not a coupon.
+	 */
+	public function test_coupon_update_returns_not_found_for_id_that_is_not_a_coupon(): void {
+		$product = \WC_Helper_Product::create_simple_product();
+
+		foreach ( array( 999999, $product->get_id() ) as $id ) {
+			$result = wp_get_ability( 'woocommerce/coupon-update' )->execute(
+				array(
+					'id'     => $id,
+					'amount' => '10',
+				)
+			);
+
+			$this->assertWPError( $result, "coupon-update should refuse ID {$id}." );
+			$this->assertSame( 'woocommerce_ability_coupon_not_found', $result->get_error_code(), "coupon-update should name missing coupon {$id}, not refuse permission." );
+			$this->assertStringContainsString( (string) $id, $result->get_error_message() );
+		}
+	}
+
+	/**
+	 * @testdox Should refuse to change a coupon created at an unknown ID after the permission check when the user cannot edit it.
+	 */
+	public function test_coupon_update_refuses_coupon_created_after_permission_check(): void {
+		$coupon_id = (int) self::factory()->post->create() + 1000;
+		wp_set_current_user( $this->create_user_with_caps( array( 'edit_shop_coupons', 'read_private_shop_coupons', 'edit_others_shop_coupons' ) ) );
+		add_filter(
+			'woocommerce_rest_check_permissions',
+			function ( $permission, $context, $object_id, $post_type ) use ( $coupon_id ) {
+				if ( 'batch' === $context && 'shop_coupon' === $post_type && 'shop_coupon' !== get_post_type( $coupon_id ) ) {
+					wp_insert_post(
+						array(
+							'import_id'   => $coupon_id,
+							'post_type'   => 'shop_coupon',
+							'post_status' => 'publish',
+							'post_title'  => 'raced',
+							'post_author' => self::$administrator_id,
+						)
+					);
+				}
+				return $permission;
+			},
+			10,
+			4
+		);
+
+		$result = wp_get_ability( 'woocommerce/coupon-update' )->execute(
+			array(
+				'id'     => $coupon_id,
+				'amount' => '10',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_coupon_forbidden', $result->get_error_code() );
+		$this->assertSame( 'shop_coupon', get_post_type( $coupon_id ), 'The filter should have created the coupon.' );
+		$this->assertSame( 0.0, (float) ( new \WC_Coupon( $coupon_id ) )->get_amount(), 'The coupon should not be changed.' );
+	}
+
+	/**
+	 * @testdox Should refuse permission for an unknown coupon ID to users who cannot edit and read every coupon.
+	 *
+	 * @testWith [["edit_shop_coupons", "read_private_shop_coupons"]]
+	 *           [["edit_shop_coupons", "edit_others_shop_coupons"]]
+	 *
+	 * @param string[] $caps Only capabilities added to a subscriber.
+	 */
+	public function test_coupon_update_refuses_unknown_id_to_users_who_cannot_edit_and_read_every_coupon( array $caps ): void {
+		wp_set_current_user( $this->create_user_with_caps( $caps ) );
+
+		$result = wp_get_ability( 'woocommerce/coupon-update' )->execute(
+			array(
+				'id'     => 999999,
+				'amount' => '10',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
 	}
 
 	/**
@@ -2171,6 +2253,152 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should continue through a live catalog across insertions and deletion of the cursor product, counting all current matches.
+	 */
+	public function test_products_query_cursor_scan_of_changing_catalog(): void {
+		$ability     = wp_get_ability( 'woocommerce/products-query' );
+		$add_product = static function ( string $date ): int {
+			$product = \WC_Helper_Product::create_simple_product();
+			$product->set_name( 'Cursor scan product' );
+			$product->set_date_created( $date );
+			return $product->save();
+		};
+
+		$ids = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$ids[] = $add_product( '2026-01-02T10:00:00' );
+		}
+		\WC_Helper_Product::create_simple_product();
+		$input = array(
+			'search'   => 'Cursor scan product',
+			'per_page' => 2,
+		);
+
+		$first = $ability->execute( $input );
+		$this->assertSame( array( $ids[4], $ids[3] ), array_column( $first['products'], 'id' ) );
+		$this->assertSame( 5, $first['total'] );
+		$this->assertSame( 3, $first['total_pages'] );
+
+		$add_product( '2026-01-03T10:00:00' );
+		$older  = $add_product( '2026-01-01T10:00:00' );
+		$second = $ability->execute( $input + array( 'cursor' => $first['next_cursor'] ) );
+		$this->assertSame( array( $ids[2], $ids[1] ), array_column( $second['products'], 'id' ) );
+		$this->assertSame( 7, $second['total'] );
+		$this->assertSame( 4, $second['total_pages'] );
+		$this->assertArrayNotHasKey( 'page', $second );
+
+		wc_get_product( $ids[1] )->delete( true );
+		$last = $ability->execute( $input + array( 'cursor' => $second['next_cursor'] ) );
+		$this->assertSame( array( $ids[0], $older ), array_column( $last['products'], 'id' ) );
+		$this->assertSame( 6, $last['total'] );
+		$this->assertSame( 3, $last['total_pages'] );
+		$this->assertArrayNotHasKey( 'next_cursor', $last );
+
+		wc_get_product( $ids[0] )->delete( true );
+		wc_get_product( $older )->delete( true );
+		$empty = $ability->execute( $input + array( 'cursor' => $second['next_cursor'] ) );
+		$this->assertSame( array(), $empty['products'] );
+		$this->assertSame( 4, $empty['total'] );
+		$this->assertArrayNotHasKey( 'next_cursor', $empty );
+	}
+
+	/**
+	 * @testdox Should resume when the last product is deleted before its batch is returned.
+	 */
+	public function test_products_query_cursor_survives_deletion_while_building_response(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		$ids     = array();
+		for ( $i = 0; $i < 4; ++$i ) {
+			$ids[] = \WC_Helper_Product::create_simple_product()->get_id();
+		}
+		$delete_anchor = static function ( $result ) use ( $ids ) {
+			wp_delete_post( $ids[2], true );
+			return $result;
+		};
+		add_filter( 'woocommerce_product_object_query', $delete_anchor );
+		try {
+			$first = $ability->execute( array( 'per_page' => 2 ) );
+		} finally {
+			remove_filter( 'woocommerce_product_object_query', $delete_anchor );
+		}
+
+		$this->assertSame( array( $ids[3], $ids[2] ), array_column( $first['products'], 'id' ) );
+		$second = $ability->execute(
+			array(
+				'per_page' => 2,
+				'cursor'   => $first['next_cursor'],
+			)
+		);
+		$this->assertIsArray( $second );
+		$this->assertSame( array( $ids[1], $ids[0] ), array_column( $second['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $second );
+	}
+
+	/**
+	 * @testdox Should count all matches just once when continuing a scan.
+	 */
+	public function test_products_query_cursor_counts_only_the_full_catalog(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		for ( $i = 0; $i < 4; ++$i ) {
+			$product = \WC_Helper_Product::create_simple_product();
+			$product->set_name( 'Cursor count test' );
+			$product->save();
+		}
+		$input  = array(
+			'search'   => 'Cursor count test',
+			'per_page' => 1,
+		);
+		$first  = $ability->execute( $input );
+		$counts = array();
+		$record = static function ( $sql, $query ) use ( &$counts, $input ) {
+			if ( $input['search'] === $query->get( 's' ) ) {
+				$counts[] = $query->get( 'fields' );
+			}
+			return $sql;
+		};
+		add_filter( 'found_posts_query', $record, 10, 2 );
+		try {
+			$input['per_page'] = 2;
+			$second            = $ability->execute( $input + array( 'cursor' => $first['next_cursor'] ) );
+		} finally {
+			remove_filter( 'found_posts_query', $record );
+		}
+
+		$this->assertSame( array( 'ids' ), $counts );
+		$this->assertCount( 2, $second['products'] );
+		$this->assertSame( 4, $second['total'] );
+		$this->assertSame( 2, $second['total_pages'] );
+		$this->assertArrayHasKey( 'next_cursor', $second );
+	}
+
+	/**
+	 * @testdox Should reject invalid cursors and conflicting paging or single-product requests.
+	 */
+	public function test_products_query_rejects_invalid_cursor_requests(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		$product = \WC_Helper_Product::create_simple_product();
+		\WC_Helper_Product::create_simple_product();
+		$first = $ability->execute( array( 'per_page' => 1 ) );
+		foreach ( array(
+			array( 'cursor' => 'invalid' ),
+			array( 'cursor' => str_repeat( 'A', strlen( $first['next_cursor'] ) ) ),
+			array( 'cursor' => base64_encode( '2026-02-31 10:00:00|1' ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			array(
+				'cursor' => $first['next_cursor'],
+				'page'   => 2,
+			),
+			array(
+				'cursor' => $first['next_cursor'],
+				'id'     => $product->get_id(),
+			),
+		) as $input ) {
+			$error = $ability->execute( $input );
+			$this->assertWPError( $error );
+			$this->assertSame( 400, $error->get_error_data()['status'] );
+		}
+	}
+
+	/**
 	 * @testdox Should return drafts when explicitly filtered by status=draft.
 	 */
 	public function test_products_query_returns_drafts_when_explicitly_requested(): void {
@@ -2480,7 +2708,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( '9.00', $subscription['product']['regular_price'] );
 		$this->assertWPError( $bundle_price );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $bundle_price->get_error_code() );
-		$this->assertSame( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class.', $bundle_price->get_error_message() );
+		$this->assertStringStartsWith( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class. No product changes were saved.', $bundle_price->get_error_message() );
 	}
 
 	/**
@@ -3850,7 +4078,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
-		$this->assertSame( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, grouped_products.', $result->get_error_message() );
+		$this->assertStringStartsWith( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products. No product changes were saved.', $result->get_error_message() );
 	}
 
 	/**
@@ -4790,6 +5018,48 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should omit unreadable products and their variations while keeping the query totals.
+	 */
+	public function test_products_query_filters_each_page_by_read_permission(): void {
+		$readable_id  = \WC_Helper_Product::create_simple_product()->get_id();
+		$variation_id = $this->create_variation_product_id_for_test();
+		$parent_id    = wp_get_post_parent_id( $variation_id );
+		$ability      = wp_get_ability( 'woocommerce/products-query' );
+
+		$can_read = static function ( $allowed, $context, $id, $type ) use ( $parent_id ) {
+			return $allowed && ! ( 'product' === $type && 'read' === $context && $parent_id === $id );
+		};
+		add_filter( 'woocommerce_rest_check_permissions', $can_read, 10, 4 );
+		try {
+			$first      = $ability->execute( array( 'per_page' => 1 ) );
+			$continued  = $ability->execute(
+				array(
+					'per_page' => 1,
+					'cursor'   => $first['next_cursor'],
+				)
+			);
+			$second     = $ability->execute(
+				array(
+					'per_page' => 1,
+					'page'     => 2,
+				)
+			);
+			$variations = $ability->execute( array( 'parent_id' => $parent_id ) );
+		} finally {
+			remove_filter( 'woocommerce_rest_check_permissions', $can_read );
+		}
+
+		$this->assertSame( array(), $first['products'] );
+		$this->assertSame( 2, $first['total'] );
+		$this->assertSame( 2, $first['total_pages'] );
+		$this->assertSame( array( $readable_id ), array_column( $continued['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $continued );
+		$this->assertSame( array( $readable_id ), array_column( $second['products'], 'id' ) );
+		$this->assertSame( array(), $variations['products'] );
+		$this->assertSame( 1, $variations['total'] );
+	}
+
+	/**
 	 * @testdox Should return a product variation by ID with its parent and attributes.
 	 */
 	public function test_products_query_accepts_variation_ids(): void {
@@ -5346,118 +5616,6 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 10, wc_get_product( $changed->get_id() )->get_stock_quantity() );
 		$this->assertSame( 10, wc_get_product( $added->get_id() )->get_stock_quantity() );
-	}
-
-	/**
-	 * @testdox Should send the named email to the billing email and keep the status.
-	 *
-	 * @dataProvider provider_order_emails
-	 *
-	 * @param string $email  Email name.
-	 * @param string $status Order status.
-	 */
-	public function test_order_send_email_sends_named_email( string $email, string $status ): void {
-		$order = $this->create_order_for_update( $status );
-		$order->set_billing_email( 'customer@example.com' );
-		$order->save();
-		$mails   = array();
-		$capture = static function ( $short_circuit, $atts ) use ( &$mails ) {
-			$mails[] = $atts;
-			return true;
-		};
-		add_filter( 'pre_wp_mail', $capture, 10, 2 );
-
-		$result = wp_get_ability( 'woocommerce/order-send-email' )->execute(
-			array(
-				'id'    => $order->get_id(),
-				'email' => $email,
-			)
-		);
-		remove_filter( 'pre_wp_mail', $capture );
-
-		$this->assertSame(
-			array(
-				'order_id' => $order->get_id(),
-				'email'    => $email,
-			),
-			$result
-		);
-		$this->assertCount( 1, $mails );
-		$this->assertSame( 'customer@example.com', $mails[0]['to'] );
-		$this->assertSame( $status, wc_get_order( $order->get_id() )->get_status() );
-	}
-
-	/**
-	 * The emails that the order send email ability sends.
-	 *
-	 * @return array<string, array{0: string, 1: string}>
-	 */
-	public function provider_order_emails(): array {
-		return array(
-			'invoice'    => array( 'invoice', 'pending' ),
-			'processing' => array( 'processing', 'processing' ),
-			'completed'  => array( 'completed', 'completed' ),
-		);
-	}
-
-	/**
-	 * @testdox Should refuse to send an order email that does not apply, and send nothing.
-	 */
-	public function test_order_send_email_refusals(): void {
-		$mails   = 0;
-		$capture = static function () use ( &$mails ) {
-			++$mails;
-			return true;
-		};
-
-		$ability          = wp_get_ability( 'woocommerce/order-send-email' );
-		$pending_order    = $this->create_order_for_update( 'pending' );
-		$processing_order = $this->create_order_for_update( 'processing' );
-		// Count only what the ability sends: moving the second order to processing can send its own emails.
-		add_filter( 'pre_wp_mail', $capture );
-
-		$mismatch = $ability->execute(
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'completed',
-			)
-		);
-
-		add_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
-		$no_recipient = $ability->execute(
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'invoice',
-			)
-		);
-
-		remove_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
-
-		add_filter( 'woocommerce_email_enabled_customer_processing_order', '__return_false' );
-		$disabled = $ability->execute(
-			array(
-				'id'    => $processing_order->get_id(),
-				'email' => 'processing',
-			)
-		);
-		remove_filter( 'woocommerce_email_enabled_customer_processing_order', '__return_false' );
-		remove_filter( 'pre_wp_mail', $capture );
-
-		$this->assertSame( 'woocommerce_ability_order_email_status_mismatch', $mismatch->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_order_email_no_recipient', $no_recipient->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_order_email_disabled', $disabled->get_error_code() );
-		$this->assertSame( 0, $mails );
-
-		add_filter( 'pre_wp_mail', '__return_false' );
-		$failed = $ability->execute(
-			array(
-				'id'    => $processing_order->get_id(),
-				'email' => 'invoice',
-			)
-		);
-		remove_filter( 'pre_wp_mail', '__return_false' );
-
-		$this->assertSame( 'woocommerce_ability_order_email_send_failed', $failed->get_error_code() );
 	}
 
 	/**
@@ -6312,7 +6470,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Rebuild the loaded payment gateways from the current options, since init() only appends.
+	 * Rebuild the loaded payment gateways from the current options.
 	 */
 	private static function reload_payment_gateways(): void {
 		WC()->payment_gateways()->payment_gateways = array();

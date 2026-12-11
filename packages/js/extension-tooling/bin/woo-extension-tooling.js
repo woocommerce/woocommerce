@@ -9,6 +9,7 @@ const commands = [
 	'install',
 	'makepot',
 	'e2e',
+	'check-wp-env-plugins',
 	'phpunit',
 	'phplint',
 	'phpcs',

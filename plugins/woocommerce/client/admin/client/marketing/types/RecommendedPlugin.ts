@@ -9,6 +9,8 @@ type Tag = {
 };
 
 export type RecommendedPlugin = {
+	section?: string;
+	learn_more_url?: string;
 	title: string;
 	description: string;
 	url: string;

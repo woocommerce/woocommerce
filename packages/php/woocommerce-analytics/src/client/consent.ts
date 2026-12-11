@@ -62,7 +62,7 @@ export class ConsentManager {
 	 *
 	 * @return The stored choice
 	 */
-	private getStoredStatisticsChoice(): string {
+	getStoredStatisticsChoice(): string {
 		const name = window.wcAnalytics?.statisticsConsentCookie;
 		if ( ! name ) {
 			return '';

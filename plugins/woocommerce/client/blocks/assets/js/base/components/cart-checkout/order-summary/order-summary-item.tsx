@@ -22,7 +22,7 @@ import { useMemo } from '@wordpress/element';
 import { useStoreCart } from '@woocommerce/base-context/hooks';
 import { CartItem, isString } from '@woocommerce/types';
 import { calculateSaleAmount } from '@woocommerce/base-utils';
-import { dinero, transformScale, toSnapshot } from 'dinero.js';
+import { dinero, halfUp, transformScale, toSnapshot } from 'dinero.js';
 import { USD } from 'dinero.js/currencies'; // USD is used as a placeholder currency for arithmetic; actual formatting is handled elsewhere.
 
 /**
@@ -84,6 +84,7 @@ const OrderSummaryItem = ( {
 		? parseInt( prices.raw_prices.precision, 10 )
 		: prices.raw_prices.precision;
 
+	// Round half up, like the classic cart and the Mini-Cart: £1.995 shows as £2.00, not £1.99.
 	const regularPriceSingle = toSnapshot(
 		transformScale(
 			dinero( {
@@ -91,7 +92,8 @@ const OrderSummaryItem = ( {
 				currency: USD,
 				scale: rawPrecision,
 			} ),
-			priceCurrency.minorUnit
+			priceCurrency.minorUnit,
+			halfUp
 		)
 	).amount;
 	const priceSingle = toSnapshot(
@@ -101,7 +103,8 @@ const OrderSummaryItem = ( {
 				currency: USD,
 				scale: rawPrecision,
 			} ),
-			priceCurrency.minorUnit
+			priceCurrency.minorUnit,
+			halfUp
 		)
 	).amount;
 	const totalsCurrency = getCurrencyFromPriceResponse( totals );

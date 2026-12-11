@@ -4,8 +4,7 @@ export interface ImporterRowResult {
 	message: string;
 	/**
 	 * Raw order number value from the CSV, so failed rows can still name the
-	 * order the file referred to. Current servers send it for every row;
-	 * optional for rows from before the field existed.
+	 * order the file referred to. The server sends it for every row.
 	 */
 	order_number?: string;
 	/** Stable failure code, present on failed rows only. */
@@ -28,15 +27,14 @@ export interface ImporterSummary {
 
 /**
  * Values arrive through wp_localize_script, which casts scalars to strings,
- * so numeric fields must be coerced before use. chunkSize and maxRows are
- * optional until the server localizes them; the client falls back to defaults.
+ * so numeric fields must be coerced before use.
  */
 export interface ImporterSettings {
 	importRoute: string;
 	chunkSize?: number | string;
 	maxRows?: number | string;
-	autoOpen?: boolean | string;
-	providers: Array< { key: string; label: string } >;
+	// '1' when the wizard should open as the page loads.
+	autoOpen?: string;
 }
 
 export type CanonicalColumnKey =
@@ -72,12 +70,6 @@ export interface PrepareResponse {
 	delimiter: string;
 }
 
-export interface RunChunkError {
-	row: number;
-	code: string;
-	message: string;
-}
-
 export interface RunChunkCounts {
 	created: number;
 	updated: number;
@@ -92,6 +84,5 @@ export interface RunChunkResponse {
 	done: boolean;
 	counts: RunChunkCounts;
 	rows: ImporterRowResult[];
-	errors: RunChunkError[];
 	summary?: ImporterSummary;
 }

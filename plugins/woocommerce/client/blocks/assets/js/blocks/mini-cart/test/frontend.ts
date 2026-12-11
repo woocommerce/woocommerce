@@ -1,194 +1,104 @@
-type MockNamespaceStore = {
-	state: Record< string, unknown >;
-	actions: Record< string, unknown >;
-	callbacks: Record< string, () => void >;
-};
+const mockStates: Record< string, Record< string, unknown > > = {};
 
-type MockCartLine = {
-	id: number;
-	variation?: Record< string, string >[];
-	item_data?: Record< string, string >[];
-};
-
-let mockStores: Record< string, MockNamespaceStore >;
-let mockCartItems: MockCartLine[];
-let mockWooContext: { cartItem: { id: number } };
-let mockContext: Record< string, unknown >;
-let mockRef: HTMLElement;
-
-const mockStore = jest.fn( ( namespace: string, definition ) => {
-	mockStores[ namespace ] ??= { state: {}, actions: {}, callbacks: {} };
-	const namespaceStore = mockStores[ namespace ];
-	if ( definition?.state ) {
-		Object.defineProperties(
-			namespaceStore.state,
-			Object.getOwnPropertyDescriptors( definition.state )
-		);
-	}
-	Object.assign( namespaceStore.actions, definition?.actions );
-	Object.assign( namespaceStore.callbacks, definition?.callbacks );
-	return namespaceStore;
-} );
+const mockGetConfig = jest.fn();
 
 jest.mock(
 	'@wordpress/interactivity',
 	() => ( {
-		store: mockStore,
-		getContext: jest.fn( ( namespace?: string ) =>
-			namespace === 'woocommerce' ? mockWooContext : mockContext
-		),
-		getConfig: jest.fn( () => ( {} ) ),
-		getElement: jest.fn( () => ( { ref: mockRef } ) ),
-		useLayoutEffect: jest.fn(),
-		useRef: jest.fn( () => ( { current: null } ) ),
-		withSyncEvent: ( action: unknown ) => action,
+		getConfig: mockGetConfig,
+		// Each namespace gets one state object, and every `store()` call for it
+		// merges its `state` descriptors onto that object, so getters stay lazy
+		// the way the Interactivity API keeps them.
+		store: ( namespace: string, definition?: { state?: object } ) => {
+			mockStates[ namespace ] ??= {};
+			if ( definition?.state ) {
+				Object.defineProperties(
+					mockStates[ namespace ],
+					Object.getOwnPropertyDescriptors( definition.state )
+				);
+			}
+			return { state: mockStates[ namespace ] };
+		},
+		withSyncEvent: ( callback: unknown ) => callback,
 	} ),
 	{ virtual: true }
 );
 
+// Imported for their side effects only; their own store registrations are not
+// part of what this suite exercises.
 jest.mock( '@woocommerce/stores/woocommerce', () => ( {} ) );
 jest.mock( '@woocommerce/stores/store-notices', () => ( {} ) );
-jest.mock( '@woocommerce/price-format/utils/currency', () => ( {
-	formatPriceWithCurrency: jest.fn(),
-	normalizeCurrencyResponse: jest.fn(),
-} ) );
-jest.mock( '../../../base/stores/woocommerce/cart/legacy-events', () => ( {
-	translateJQueryEventToNative: jest.fn(),
-} ) );
 
-const callbacks = () =>
-	mockStores[ 'woocommerce/mini-cart-products-table-block' ].callbacks;
+const ITEMS_IN_CART_TEXT_TEMPLATE = '%d items in your cart';
 
-describe( 'Mini-Cart product details callbacks', () => {
+const serverCart = () => ( {
+	items: [ { quantity: 1 }, { quantity: 2 } ],
+	// Deliberately different from the sum of the quantities above: this is what
+	// a `woocommerce_cart_contents_count` filter on the server produces.
+	items_count: 999,
+	totals: {
+		total_items: '1000',
+		total_items_tax: '0',
+	},
+} );
+
+const loadFrontend = ( nonOptimisticProperties: string[] ) => {
+	// The `woocommerce` store is server-hydrated before the Mini Cart module
+	// runs, so seed it first.
+	mockStates.woocommerce = { cart: serverCart() };
+
+	mockGetConfig.mockImplementation( ( namespace: string ) => {
+		switch ( namespace ) {
+			case 'woocommerce':
+				return { nonOptimisticProperties };
+			case 'woocommerce/mini-cart-title-items-counter-block':
+				return {
+					itemsInCartTextTemplate: ITEMS_IN_CART_TEXT_TEMPLATE,
+				};
+			default:
+				return {};
+		}
+	} );
+
+	jest.requireActual( '../frontend' );
+
+	return {
+		miniCart: mockStates[ 'woocommerce/mini-cart' ],
+		titleCounter:
+			mockStates[ 'woocommerce/mini-cart-title-items-counter-block' ],
+	};
+};
+
+describe( 'Mini Cart title item count', () => {
 	beforeEach( () => {
-		jest.clearAllMocks();
-		mockCartItems = [];
-		mockStores = {
-			woocommerce: {
-				state: {
-					cart: { items: mockCartItems, totals: {} },
-					findItemInCart: ( { id }: { id: number } ) =>
-						mockCartItems.find( ( item ) => item.id === id ),
-				},
-				actions: {},
-				callbacks: {},
-			},
-		};
-		mockWooContext = { cartItem: { id: 10 } };
-		mockContext = {};
-		mockRef = document.createElement( 'span' );
-
-		jest.isolateModules( () => {
-			jest.requireActual( '../frontend' );
+		jest.resetModules();
+		Object.keys( mockStates ).forEach( ( namespace ) => {
+			delete mockStates[ namespace ];
 		} );
 	} );
 
-	it( 'renders item data values as HTML', () => {
-		mockCartItems.push( {
-			id: 10,
-			item_data: [
-				{
-					key: 'Engraving',
-					value: 'Best Wishes',
-					display: '<em>Best Wishes</em>',
-				},
-			],
-		} );
-		mockContext = { dataProperty: 'item_data' };
+	it( 'uses the server item count when cart.items_count is non-optimistic', () => {
+		const { miniCart, titleCounter } = loadFrontend( [
+			'cart.items_count',
+		] );
 
-		callbacks().itemDataValueInnerHTML();
-
-		expect( mockRef.querySelector( 'em' )?.textContent ).toBe(
-			'Best Wishes'
-		);
+		expect( miniCart.totalItemsInCart ).toBe( 999 );
+		expect( titleCounter.itemsInCartText ).toBe( '999 items in your cart' );
 	} );
 
-	it( 'renders the item data entry of the current iteration as HTML', () => {
-		const second = {
-			key: 'Engraving',
-			value: 'Best Wishes',
-			display: '<em>Best Wishes</em>',
-		};
-		mockCartItems.push( {
-			id: 10,
-			item_data: [
-				{ key: 'Gift Message', value: 'Happy Birthday!' },
-				second,
-			],
-		} );
-		mockContext = { dataProperty: 'item_data', itemData: second };
+	it( 'ignores cart.items_count and sums the cart item quantities when the property is optimistic', () => {
+		const { miniCart, titleCounter } = loadFrontend( [] );
 
-		callbacks().itemDataNameInnerHTML();
-		expect( mockRef.innerHTML ).toBe( 'Engraving:' );
-
-		callbacks().itemDataValueInnerHTML();
-		expect( mockRef.querySelector( 'em' )?.textContent ).toBe(
-			'Best Wishes'
-		);
+		expect( miniCart.totalItemsInCart ).toBe( 3 );
+		expect( titleCounter.itemsInCartText ).toBe( '3 items in your cart' );
 	} );
 
-	it( 'resolves variation entries for the text bindings', () => {
-		mockCartItems.push( {
-			id: 10,
-			variation: [
-				{
-					attribute: 'Color',
-					value: 'Blue',
-					raw_attribute: 'attribute_color',
-				},
-			],
-		} );
-		mockContext = {
-			dataProperty: 'variation',
-			itemData: mockCartItems[ 0 ].variation?.[ 0 ],
-		};
+	it( 'sums the cart item quantities when only unrelated properties are non-optimistic', () => {
+		const { miniCart, titleCounter } = loadFrontend( [
+			'cart.totals.total_items',
+		] );
 
-		const { cartItemDataAttr } = mockStores[
-			'woocommerce/mini-cart-products-table-block'
-		].state as { cartItemDataAttr: { name: string; value: string } };
-
-		expect( cartItemDataAttr ).toMatchObject( {
-			name: 'Color:',
-			value: 'Blue',
-		} );
+		expect( miniCart.totalItemsInCart ).toBe( 3 );
+		expect( titleCounter.itemsInCartText ).toBe( '3 items in your cart' );
 	} );
-
-	it.each( [ 'itemDataNameInnerHTML', 'itemDataValueInnerHTML' ] )(
-		'%s does nothing outside of a product details list',
-		( callback ) => {
-			mockWooContext = undefined as unknown as typeof mockWooContext;
-			mockContext = {};
-
-			expect( () => callbacks()[ callback ]() ).not.toThrow();
-			expect( mockRef.innerHTML ).toBe( '' );
-		}
-	);
-
-	it.each( [
-		[
-			'itemDataNameInnerHTML',
-			{ attribute: '<em>Color</em>', value: 'Blue' },
-		],
-		[
-			'itemDataValueInnerHTML',
-			{ attribute: 'Color', value: '<em>Blue</em>' },
-		],
-	] )(
-		'%s does not render variation entries as HTML',
-		( callback, entry ) => {
-			mockCartItems.push( { id: 10, variation: [ entry ] } );
-
-			// Outside of a wp-each iteration, and inside one.
-			mockContext = { dataProperty: 'variation' };
-			callbacks()[ callback ]();
-			expect( mockRef.querySelector( 'em' ) ).toBeNull();
-
-			mockContext = {
-				dataProperty: 'variation',
-				itemData: mockCartItems[ 0 ].variation?.[ 0 ],
-			};
-			callbacks()[ callback ]();
-			expect( mockRef.querySelector( 'em' ) ).toBeNull();
-		}
-	);
 } );

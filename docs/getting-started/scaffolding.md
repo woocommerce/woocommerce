@@ -63,15 +63,15 @@ Read more about the [`wordpress/create-block` package](https://developer.wordpre
 
 [WordPress Studio Blueprints](https://wordpress.studio/docs/blueprints/) can create a local WooCommerce store with the Purple theme, a store-specific homepage, and a small catalog of fictional sample products. Use one when you need products to explore a theme, extension, or API integration.
 
-Install or enable the [Studio CLI](https://wordpress.studio/docs/cli/) first. Run `studio blueprint list` to see the available Blueprints. From a new, empty directory, use the command for the sample store you want:
+Install or enable the [Studio CLI](https://wordpress.studio/docs/cli/) in WordPress Studio 2.5 or later. From a new, empty directory, use the command for the sample store you want. Studio downloads the Blueprint ZIP directly:
 
 | Store | Command |
 | --- | --- |
-| Apparel | `studio blueprint use woo-apparel` |
-| Beauty + Wellness | `studio blueprint use woo-beauty-wellness` |
-| Digital Goods | `studio blueprint use woo-digital-goods` |
-| Food + Drink | `studio blueprint use woo-food-drink` |
-| Home + Living | `studio blueprint use woo-home-living` |
+| Apparel | `studio create --blueprint https://developer.woocommerce.com/blueprints/apparel.zip` |
+| Beauty + Wellness | `studio create --blueprint https://developer.woocommerce.com/blueprints/beauty-wellness.zip` |
+| Digital Goods | `studio create --blueprint https://developer.woocommerce.com/blueprints/digital-goods.zip` |
+| Food + Drink | `studio create --blueprint https://developer.woocommerce.com/blueprints/food-drink.zip` |
+| Home + Living | `studio create --blueprint https://developer.woocommerce.com/blueprints/home-living.zip` |
 
 ### Core Plugin Sample Data
 

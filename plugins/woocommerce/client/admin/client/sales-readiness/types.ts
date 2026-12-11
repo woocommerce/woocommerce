@@ -42,6 +42,8 @@ export interface CheckRow {
 	seen_at: ViewLink | null;
 	/** A name in the text to link, such as a tool to test with. */
 	text_link?: TextLink | null;
+	/** A name in the fix line to link, such as where to get barcode numbers. */
+	fix_link?: TextLink | null;
 	/** A check that couldn't run because it waits for the merchant, as in coming soon mode. */
 	waiting?: boolean;
 }
@@ -61,6 +63,7 @@ export interface FixFirstItem {
 
 export interface FixFirst {
 	title: string;
+	/** How the items are ranked; empty when the card holds only the setup steps row. */
 	ranking: string;
 	/** Where to turn on Analytics, while it is off. */
 	link: ViewLink | null;
@@ -121,6 +124,8 @@ export interface ReadinessView {
 		pending: boolean;
 		stalled: boolean;
 		message: string;
+		/** While a check runs, how long to wait. Empty otherwise. */
+		note?: string;
 		/** Scheduled Actions, when the check can't start. */
 		link: ViewLink | null;
 	};
@@ -162,6 +167,8 @@ export interface ShoppingCount {
 	label: string;
 	/** Already formatted for the store's locale. */
 	count: string;
+	/** Shown under the count, or ''. */
+	note: string;
 	/** What the count means, shown in a popover, or ''. */
 	tip: string;
 	/** The accessible name of the popover's button. */
@@ -185,8 +192,8 @@ export interface ShoppingView {
 	description: string;
 	ucp: {
 		enabled: boolean;
-		/** Off, and a required step fails, so it can't be turned on. */
-		blocked: boolean;
+		/** A warning for each required step that fails, on or off, with where to fix it. */
+		requirements: { id: string; text: string; link: ViewLink }[];
 		title: string;
 		description: string;
 		learn_more: ViewLink;
@@ -194,13 +201,18 @@ export interface ShoppingView {
 		turned_on: string;
 		turned_off: string;
 		path: string;
-		/** Said when turning AI shopping on didn't save, unless required steps are the reason. */
+		/** Said when turning AI shopping on didn't save. */
 		error_on: string;
 		/** Said when turning AI shopping off didn't save. */
 		error_off: string;
 		unsaved: string;
 	};
-	coming_soon: { text: string; link: ViewLink } | null;
+	coming_soon: {
+		text: string;
+		/** Shown instead of `text` while AI shopping is on. */
+		text_on: string;
+		link: ViewLink;
+	} | null;
 	visibility: {
 		title: string;
 		description: string;
@@ -225,6 +237,7 @@ export interface ShoppingView {
 	connection: {
 		title: string;
 		description: string;
+		/** Empty while AI shopping is off: the address doesn't answer then. */
 		url: string;
 		copy: string;
 		copied: string;

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Record the page URL on server-side analytics events for stores whose host does not set REQUEST_SCHEME.

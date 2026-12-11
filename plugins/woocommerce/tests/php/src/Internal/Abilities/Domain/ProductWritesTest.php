@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
+use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductUpdate;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
@@ -46,8 +47,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$tag            = wp_insert_term( 'Winter', 'product_tag' )['term_id'];
 		$brand          = wp_insert_term( 'Acme', 'product_brand' )['term_id'];
 		$shipping_class = wp_insert_term( 'Bulky', 'product_shipping_class' )['term_id'];
-		$featured_image = $this->create_image( 'front.jpg' );
-		$gallery_image  = $this->create_image( 'back.jpg' );
+		$front_image    = $this->create_image( 'front.jpg' );
+		$back_image     = $this->create_image( 'back.jpg' );
 
 		$created = $this->execute(
 			'woocommerce/product-create',
@@ -58,7 +59,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 				'categories'         => array( $category ),
 				'tags'               => array( $tag ),
 				'brands'             => array( $brand ),
-				'images'             => array( $featured_image, $gallery_image ),
+				'images'             => array( $back_image, $front_image ),
 				'catalog_visibility' => 'search',
 				'featured'           => true,
 				'date_on_sale_from'  => '2030-01-01',
@@ -80,7 +81,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( array( $category ), array_column( $product['categories'], 'id' ) );
 		$this->assertSame( array( $tag ), array_column( $product['tags'], 'id' ) );
 		$this->assertSame( array( $brand ), array_column( $product['brands'], 'id' ) );
-		$this->assertSame( array( $featured_image, $gallery_image ), array_column( $product['images'], 'id' ) );
+		$this->assertArrayNotHasKey( 'featured_image', $product );
+		$this->assertSame( array( $back_image, $front_image ), array_column( $product['images'], 'id' ) );
 		$this->assertSame( 'search', $product['catalog_visibility'] );
 		$this->assertTrue( $product['featured'] );
 		$this->assertSame( '2030-01-01T00:00:00+00:00', $product['date_on_sale_from'] );
@@ -122,12 +124,13 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should remove all images and fall back to the default category when sent empty lists.
+	 * @testdox Should clear the visible gallery, keep the main image and fall back to the default category when sent empty lists.
 	 */
-	public function test_update_with_empty_lists_clears_images_and_categories(): void {
+	public function test_update_with_empty_lists_clears_gallery_and_categories(): void {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_category_ids( array( wp_insert_term( 'Old', 'product_cat' )['term_id'] ) );
-		$product->set_image_id( $this->create_image( 'old.jpg' ) );
+		$main = $this->create_image( 'old.jpg' );
+		$product->set_image_id( $main );
 		$product->set_gallery_image_ids( array( $this->create_image( 'older.jpg' ) ) );
 		$product->save();
 
@@ -140,8 +143,344 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			)
 		)['product'];
 
-		$this->assertSame( array(), $updated['images'] );
+		$this->assertSame( $main, $updated['featured_image']['id'] );
+		$this->assertSame( array(), array_column( $updated['images'], 'id' ) );
 		$this->assertSame( array( (int) get_option( 'default_product_cat' ) ), array_column( $updated['categories'], 'id' ) );
+	}
+
+	/**
+	 * @testdox Should keep a gallery-only product without a main image when its featured_image_id and images are written back as read.
+	 */
+	public function test_update_round_trips_gallery_without_main_image(): void {
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_gallery_image_ids( array( $second, $first ) );
+		$product->save();
+
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+
+		$this->assertArrayNotHasKey( 'featured_image', $read );
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_column( $read['images'], 'id' ),
+			)
+		)['product'];
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertArrayNotHasKey( 'featured_image', $updated );
+		$this->assertSame( 0, (int) $stored->get_image_id() );
+		$this->assertSame( array( $second, $first ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should change only the main image when sent featured_image_id without images, and remove it when sent 0.
+	 */
+	public function test_update_sets_main_image_without_touching_gallery(): void {
+		$main    = $this->create_image( 'main.jpg' );
+		$gallery = $this->create_image( 'gallery.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_gallery_image_ids( array( $gallery ) );
+		$product->save();
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $main,
+			)
+		)['product'];
+
+		$this->assertSame( $main, $updated['featured_image']['id'] );
+		$this->assertSame( array( $gallery ), array_column( $updated['images'], 'id' ) );
+
+		$removed = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => 0,
+			)
+		)['product'];
+
+		$this->assertArrayNotHasKey( 'featured_image', $removed );
+		$this->assertSame( array( $gallery ), array_column( $removed['images'], 'id' ) );
+
+		$document = self::factory()->attachment->create_object(
+			array(
+				'file'           => 'manual.pdf',
+				'post_mime_type' => 'application/pdf',
+			)
+		);
+		$refused  = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $document,
+			)
+		);
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_ability_product_image_invalid', $refused->get_error_code() );
+	}
+
+	/**
+	 * @testdox Should reorder the storefront gallery without changing the main image when only images is sent.
+	 */
+	public function test_update_reorders_gallery_with_images_alone(): void {
+		$main    = $this->create_image( 'main.jpg' );
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $main );
+		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->save();
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'     => $product->get_id(),
+				'images' => array( $second, $first ),
+			)
+		);
+
+		$read = $this->query_product( $product->get_id() );
+		$this->assertSame( $main, $read['featured_image']['id'] );
+		$this->assertSame( array( $second, $first ), array_column( $read['images'], 'id' ) );
+		$this->assertSame( array( $second, $first ), array_map( 'intval', wc_get_product( $product->get_id() )->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should promote the requested gallery image and keep the old main image when it is included in images.
+	 */
+	public function test_update_promotes_gallery_image_and_keeps_requested_order(): void {
+		$old_main = $this->create_image( 'old-main.jpg' );
+		$gallery  = $this->create_image( 'gallery.jpg' );
+		$new_main = $this->create_image( 'new-main.jpg' );
+		$product  = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $old_main );
+		$product->set_gallery_image_ids( array( $new_main, $gallery ) );
+		$product->save();
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'images'            => array( $gallery, $old_main, $new_main ),
+				'featured_image_id' => $new_main,
+			)
+		)['product'];
+
+		$this->assertSame( $new_main, $updated['featured_image']['id'] );
+		$this->assertSame( array( $gallery, $old_main, $new_main ), array_column( $updated['images'], 'id' ) );
+		$this->assertSame( array( $gallery, $old_main, $new_main ), array_map( 'intval', wc_get_product( $product->get_id() )->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should keep a main image that is also in the gallery when the query result is written back, so clearing the main image keeps it in the gallery.
+	 */
+	public function test_update_round_trips_main_image_picked_from_gallery(): void {
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_gallery_image_ids( array( $second, $first ) );
+		$product->save();
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $first,
+			)
+		);
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_column( $read['images'], 'id' ),
+			)
+		);
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( $first, (int) $stored->get_image_id() );
+		$this->assertSame( array( $second, $first ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+
+		$cleared = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => 0,
+			)
+		)['product'];
+
+		$this->assertSame( array( $second, $first ), array_column( $cleared['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox Should keep a main image whose full-size source is unavailable when the query result is written back.
+	 */
+	public function test_update_round_trips_main_image_without_full_size_source(): void {
+		$main    = $this->create_image( 'main.jpg' );
+		$gallery = $this->create_image( 'gallery.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $main );
+		$product->set_gallery_image_ids( array( $gallery ) );
+		$product->save();
+
+		$hide_main_source = static fn( $image, $attachment_id ) => $main === (int) $attachment_id ? false : $image;
+		add_filter( 'wp_get_attachment_image_src', $hide_main_source, 10, 2 );
+		$read             = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		remove_filter( 'wp_get_attachment_image_src', $hide_main_source, 10 );
+
+		$this->assertSame( $main, $read['featured_image']['id'] );
+		$this->assertArrayNotHasKey( 'src', $read['featured_image'] );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_column( $read['images'], 'id' ),
+			)
+		);
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( $main, (int) $stored->get_image_id() );
+		$this->assertSame( array( $gallery ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should keep a main image that is also in the gallery when its full-size source is unavailable and the query result is written back.
+	 */
+	public function test_update_round_trips_main_image_from_gallery_without_full_size_source(): void {
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $first );
+		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->save();
+
+		$hide_first_source = static fn( $image, $attachment_id ) => $first === (int) $attachment_id ? false : $image;
+		add_filter( 'wp_get_attachment_image_src', $hide_first_source, 10, 2 );
+		$read              = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_column( $read['images'], 'id' ),
+			)
+		);
+		remove_filter( 'wp_get_attachment_image_src', $hide_first_source, 10 );
+
+		$this->assertSame( $first, $read['featured_image']['id'] );
+		$this->assertSame( array( $first, $second ), array_column( $read['images'], 'id' ) );
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( $first, (int) $stored->get_image_id() );
+		$this->assertSame( array( $first, $second ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should keep a main image in the gallery when an image is added, so clearing the main image later keeps it.
+	 */
+	public function test_update_adding_an_image_keeps_main_image_in_gallery(): void {
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$added   = $this->create_image( 'added.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $first );
+		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->save();
+
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_merge( array_column( $read['images'], 'id' ), array( $added ) ),
+			)
+		);
+		$cleared = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => 0,
+			)
+		)['product'];
+
+		$this->assertSame( array( $first, $second, $added ), array_column( $cleared['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox Should keep a gallery image whose full-size source is unavailable when an image is added.
+	 */
+	public function test_update_adding_an_image_keeps_gallery_image_without_full_size_source(): void {
+		$main    = $this->create_image( 'main.jpg' );
+		$hidden  = $this->create_image( 'hidden.jpg' );
+		$shown   = $this->create_image( 'shown.jpg' );
+		$added   = $this->create_image( 'added.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $main );
+		$product->set_gallery_image_ids( array( $hidden, $shown ) );
+		$product->save();
+
+		$hide_source = static fn( $image, $attachment_id ) => $hidden === (int) $attachment_id ? false : $image;
+		add_filter( 'wp_get_attachment_image_src', $hide_source, 10, 2 );
+		$read        = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_merge( array_column( $read['images'], 'id' ), array( $added ) ),
+			)
+		);
+		remove_filter( 'wp_get_attachment_image_src', $hide_source, 10 );
+
+		$this->assertSame( array( $hidden, $shown ), array_column( $read['images'], 'id' ) );
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( $main, (int) $stored->get_image_id() );
+		$this->assertSame( array( $hidden, $shown, $added ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should accept featured_image_id for a product type exactly when its filtered field list takes images.
+	 */
+	public function test_featured_image_id_follows_images_in_the_product_type_fields_filter(): void {
+		$image   = $this->create_image( 'main.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$input   = array(
+			'id'                => $product->get_id(),
+			'featured_image_id' => $image,
+		);
+
+		$own_list = static fn( $fields, $type ) => ProductType::SIMPLE === $type ? array( 'name', 'images' ) : $fields;
+		add_filter( 'woocommerce_ability_product_type_fields', $own_list, 10, 2 );
+		try {
+			$accepted = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
+		} finally {
+			remove_filter( 'woocommerce_ability_product_type_fields', $own_list, 10 );
+		}
+
+		$no_images = static fn( $fields, $type ) => ProductType::SIMPLE === $type ? array_values( array_diff( $fields, array( 'images' ) ) ) : $fields;
+		add_filter( 'woocommerce_ability_product_type_fields', $no_images, 10, 2 );
+		try {
+			$refused = wp_get_ability( 'woocommerce/product-update' )->execute( array_merge( $input, array( 'featured_image_id' => 0 ) ) );
+		} finally {
+			remove_filter( 'woocommerce_ability_product_type_fields', $no_images, 10 );
+		}
+
+		$this->assertNotWPError( $accepted );
+		$this->assertSame( $image, $accepted['product']['featured_image']['id'] );
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_product_field_unsupported', $refused->get_error_code() );
+		$this->assertSame( $image, (int) wc_get_product( $product->get_id() )->get_image_id() );
 	}
 
 	/**
@@ -246,6 +585,207 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $variation->get_sold_individually() );
 		$this->assertSame( '0.3', $variation->get_weight() );
 		$this->assertSame( $shipping_class, $variation->get_shipping_class_id() );
+	}
+
+	/**
+	 * @testdox Should set and clear a variation's featured image directly or through its parent while preserving its gallery.
+	 */
+	public function test_edit_variation_featured_image(): void {
+		$parent_image = $this->create_image( 'shirt.jpg' );
+		$blue_image   = $this->create_image( 'blue.jpg' );
+		$gallery      = $this->create_image( 'back.jpg' );
+		$created      = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'type'              => 'variable',
+				'name'              => 'Shirt',
+				'featured_image_id' => $parent_image,
+				'attributes'        => array(
+					array(
+						'name'    => 'Color',
+						'options' => array( 'Blue' ),
+					),
+				),
+				'variations'        => array(
+					array(
+						'attributes'        => array(
+							array(
+								'name'   => 'Color',
+								'option' => 'Blue',
+							),
+						),
+						'featured_image_id' => $blue_image,
+					),
+				),
+			)
+		);
+		$variation_id = $created['variations'][0]['id'];
+		$this->assertSame( $blue_image, $created['variations'][0]['featured_image']['id'] );
+
+		$variation = wc_get_product( $variation_id );
+		$variation->set_gallery_image_ids( array( $gallery ) );
+		$variation->save();
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'            => $variation_id,
+				'regular_price' => '10',
+			)
+		);
+		$this->assertSame( $blue_image, $updated['product']['featured_image']['id'] );
+
+		$cleared = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['product']['id'],
+				'variations' => array(
+					array(
+						'id'                => $variation_id,
+						'featured_image_id' => 0,
+					),
+				),
+			)
+		);
+		$this->assertArrayNotHasKey( 'featured_image', $cleared['variations'][0] );
+		$this->assertSame( array( $gallery ), array_column( $cleared['variations'][0]['images'], 'id' ) );
+		$this->assertSame( $parent_image, (int) wc_get_product( $variation_id )->get_image_id() );
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $variation_id,
+				'featured_image_id' => $parent_image,
+			)
+		);
+		$this->assertSame( $parent_image, $updated['product']['featured_image']['id'], 'A variation can explicitly select the same image as its parent.' );
+		$this->assertSame( array( $gallery ), array_column( $this->query_product( $variation_id )['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox Should require read access to newly assigned product or variation images.
+	 */
+	public function test_image_writes_require_read_access_to_the_attachment(): void {
+		$featured  = $this->create_image( 'front.jpg' );
+		$gallery   = $this->create_image( 'back.jpg' );
+		$private   = self::factory()->attachment->create_object(
+			array(
+				'file'           => 'private.jpg',
+				'post_mime_type' => 'image/jpeg',
+				'post_status'    => 'private',
+				'post_author'    => self::$administrator_id,
+			)
+		);
+		$parent    = WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $parent->get_children()[0] );
+		foreach ( array( $parent, $variation ) as $product ) {
+			$product->set_image_id( $featured );
+			$product->set_gallery_image_ids( array( $gallery ) );
+			$product->save();
+		}
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'shop_manager' ) );
+		$manager->add_cap( 'read_private_posts', false );
+		wp_set_current_user( $manager->ID );
+		$this->assertTrue( current_user_can( 'edit_post', $parent->get_id() ) );
+		$this->assertFalse( current_user_can( 'read_post', $private ) );
+		$this->assertTrue( current_user_can( 'read_post', $gallery ) );
+
+		$parent_input     = array( 'id' => $parent->get_id() );
+		$variation_input  = array( 'id' => $variation->get_id() );
+		$restricted_field = array( 'featured_image_id' => $private );
+		$inputs           = array(
+			$variation_input + $restricted_field,
+			$parent_input + array( 'variations' => array( $variation_input + $restricted_field ) ),
+			$parent_input + $restricted_field,
+			$parent_input + array( 'images' => array( $featured, $private ) ),
+		);
+		foreach ( $inputs as $input ) {
+			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+		}
+		foreach ( array( $parent, $variation ) as $product ) {
+			$stored = wc_get_product( $product->get_id() );
+			$this->assertSame( $featured, (int) $stored->get_image_id( 'edit' ) );
+			$this->assertSame( array( $gallery ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+		}
+
+		$updated = $this->execute( 'woocommerce/product-update', $variation_input + array( 'featured_image_id' => $gallery ) );
+		$this->assertSame( $gallery, $updated['product']['featured_image']['id'] );
+		$cleared = $this->execute( 'woocommerce/product-update', $variation_input + array( 'featured_image_id' => 0 ) );
+		$this->assertArrayNotHasKey( 'featured_image', $cleared['product'] );
+		$this->assertSame( array( $gallery ), array_column( $cleared['product']['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox A product editor can reorder or swap images already assigned to the same product.
+	 */
+	public function test_existing_image_permissions_are_scoped_to_the_product(): void {
+		$parent = WC_Helper_Product::create_variation_product();
+		$parent->set_status( 'draft' );
+		$parent->save();
+
+		$attachment = array(
+			'post_mime_type' => 'image/jpeg',
+			'post_parent'    => $parent->get_id(),
+			'post_status'    => 'inherit',
+			'post_author'    => self::$administrator_id,
+		);
+		$featured   = self::factory()->attachment->create_object( array( 'file' => 'featured.jpg' ) + $attachment );
+		$gallery    = self::factory()->attachment->create_object( array( 'file' => 'gallery.jpg' ) + $attachment );
+		$public     = $this->create_image( 'public.jpg' );
+		$parent->set_image_id( $featured );
+		$parent->set_gallery_image_ids( array( $gallery, $public ) );
+		$parent->save();
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'shop_manager' ) );
+		$manager->add_cap( 'edit_others_posts', false );
+		wp_set_current_user( $manager->ID );
+		$this->assertTrue( current_user_can( 'edit_post', $parent->get_id() ) );
+		$this->assertFalse( current_user_can( 'read_post', $featured ) );
+		$this->assertFalse( current_user_can( 'read_post', $gallery ) );
+
+		$input     = array( 'id' => $parent->get_id() );
+		$product   = $this->query_product( $parent->get_id() );
+		$reordered = array_reverse( array_column( $product['images'], 'id' ) );
+		$this->execute(
+			'woocommerce/product-update',
+			$input + array(
+				'featured_image_id' => $product['featured_image']['id'],
+				'images'            => $reordered,
+			)
+		);
+		$stored = wc_get_product( $parent->get_id() );
+		$this->assertSame( $featured, (int) $stored->get_image_id( 'edit' ) );
+		$this->assertSame( array( $public, $gallery ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+
+		$variation_id = $parent->get_children()[0];
+		$variation    = wc_get_product( $variation_id );
+		$this->assertSame( $featured, (int) $variation->get_image_id() );
+		$this->assertSame( 0, (int) $variation->get_image_id( 'edit' ) );
+		$child_input = array(
+			'id'                => $variation_id,
+			'featured_image_id' => $featured,
+		);
+		foreach ( array(
+			$child_input,
+			$input + array( 'variations' => array( $child_input ) ),
+		) as $update ) {
+			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $update );
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+		}
+
+		$this->execute(
+			'woocommerce/product-update',
+			$input + array(
+				'featured_image_id' => $gallery,
+				'images'            => array( $public, $featured ),
+			)
+		);
+		$stored = wc_get_product( $parent->get_id() );
+		$this->assertSame( $gallery, (int) $stored->get_image_id( 'edit' ) );
+		$this->assertSame( array( $public, $featured ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
 	}
 
 	/**
@@ -987,6 +1527,236 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( $image, (int) $stored->get_image_id() );
 		$this->assertSame( 0, $stored->get_shipping_class_id() );
 		$this->assertNull( $stored->get_date_on_sale_from() );
+	}
+
+	/**
+	 * @testdox Should refuse to delete a product created at the ID after the permission check.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $force Whether to delete permanently.
+	 */
+	public function test_delete_refuses_product_created_after_permission_check( bool $force ): void {
+		$product_id = $this->create_product_on_permission_check();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'delete_products', 'delete_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-delete' )->execute(
+			array(
+				'id'    => $product_id,
+				'force' => $force,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'publish', get_post_status( $product_id ), 'The product should be neither trashed nor deleted.' );
+	}
+
+	/**
+	 * @testdox Should refuse to update a product created at the ID after the permission check.
+	 */
+	public function test_update_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product_id,
+				'name' => 'Changed',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'Raced', get_the_title( $product_id ), 'The product should not be changed.' );
+	}
+
+	/**
+	 * @testdox Should require the delete permission for a type change on a product created at the ID after the permission check.
+	 */
+	public function test_update_type_change_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product_id,
+				'type' => 'simple',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertStringContainsString( 'delete', $result->get_error_message() );
+		$this->assertSame( 'variable', wc_get_product( $product_id )->get_type(), 'The product should keep its type.' );
+		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
+	}
+
+	/**
+	 * @testdox Should require the delete permission for variation deletes on a product created at the ID after the permission check.
+	 */
+	public function test_update_variation_delete_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'delete_products', 'delete_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product_id,
+				'variations' => array(
+					array(
+						'id'     => $product_id + 1,
+						'delete' => true,
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertStringContainsString( 'delete', $result->get_error_message() );
+		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
+	}
+
+	/**
+	 * @testdox Should refuse to add a variation to a parent created at the ID after the permission check.
+	 */
+	public function test_create_variation_refuses_parent_created_after_permission_check(): void {
+		$parent_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'type'      => 'variation',
+				'parent_id' => $parent_id,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertCount( 1, wc_get_product( $parent_id )->get_children(), 'The parent should get no new variation.' );
+	}
+
+	/**
+	 * @testdox Should check a variation update against its parent after loading it.
+	 */
+	public function test_update_rechecks_a_variation_against_its_parent(): void {
+		$user_id   = $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_published_products' ) );
+		$variable  = WC_Helper_Product::create_variation_product();
+		$variation = $variable->get_children()[0];
+		wp_update_post(
+			array(
+				'ID'          => $variable->get_id(),
+				'post_author' => $user_id,
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $variation,
+				'post_author' => self::$administrator_id,
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'            => $variation,
+				'regular_price' => '12',
+			)
+		);
+
+		$this->assertSame( '12', wc_get_product( $variation )->get_regular_price() );
+	}
+
+	/**
+	 * @testdox Should recheck a variation whose post parent is not a product against the variation itself.
+	 */
+	public function test_update_rechecks_a_variation_with_a_non_product_parent_against_itself(): void {
+		$user_id   = $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_published_products', 'edit_pages', 'edit_published_pages' ) );
+		$page_id   = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_author' => $user_id,
+			)
+		);
+		$variation = new \WC_Product_Variation();
+		$variation->set_regular_price( '10' );
+		$variation = $variation->save();
+		wp_update_post(
+			array(
+				'ID'          => $variation,
+				'post_parent' => $page_id,
+				'post_author' => self::$administrator_id,
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'            => $variation,
+				'regular_price' => '12',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( '10', wc_get_product( $variation )->get_regular_price(), 'The variation should not be changed.' );
+	}
+
+	/**
+	 * Reserve an ID that is no product yet, and create a published product of
+	 * another author there once the permission check has passed. A variable
+	 * product gets one variation, at the next ID.
+	 *
+	 * @param string $type Product type.
+	 * @return int The reserved ID.
+	 */
+	private function create_product_on_permission_check( string $type = 'simple' ): int {
+		$product_id = (int) self::factory()->post->create() + 1000;
+		add_action(
+			'wp_before_execute_ability',
+			static function () use ( $product_id, $type ) {
+				wp_insert_post(
+					array(
+						'import_id'   => $product_id,
+						'post_type'   => 'product',
+						'post_status' => 'publish',
+						'post_title'  => 'Raced',
+						'post_author' => self::$administrator_id,
+					)
+				);
+				wp_set_object_terms( $product_id, $type, 'product_type' );
+				if ( 'variable' === $type ) {
+					wp_insert_post(
+						array(
+							'import_id'   => $product_id + 1,
+							'post_type'   => 'product_variation',
+							'post_status' => 'publish',
+							'post_parent' => $product_id,
+							'post_author' => self::$administrator_id,
+						)
+					);
+				}
+			}
+		);
+
+		return $product_id;
+	}
+
+	/**
+	 * Create a user with only the given capabilities.
+	 *
+	 * @param string[] $capabilities Capabilities.
+	 * @return int
+	 */
+	private function create_user_with_caps( array $capabilities ): int {
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		foreach ( $capabilities as $capability ) {
+			$user->add_cap( $capability );
+		}
+
+		return $user->ID;
 	}
 
 	/**

@@ -8,6 +8,7 @@
 
 namespace Automattic\Woocommerce_Analytics;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use WorDBless\BaseTestCase;
 
 /**
@@ -105,6 +106,11 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 			'_en',
 			'_ts',
 			'browser_type',
+			'visitor_id_source',
+			// SERVER_EVENT_PROPERTIES.
+			'order_id',
+			'found_from',
+			'cart_trigger',
 		);
 
 		$actual = WC_Analytics_Tracking::get_reserved_property_names();
@@ -142,6 +148,63 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 		$this->assertSame( 'https://example.com/wp-json/wc/v3/products?utm_source=google&aff=partner&utm_campaign=spring', $details['_dl'] );
 		$this->assertSame( 'https://example.com/wp-admin/admin.php?page=wc-admin&utm_medium=referral', $details['_dr'] );
 		$this->assertSame( 'https://example.com/wp-admin/admin.php?page=wc-admin&utm_medium=referral', $details['_via_ref'] );
+	}
+
+	/**
+	 * @testdox Document location falls back to the request's SSL state when REQUEST_SCHEME is missing.
+	 *
+	 * @dataProvider provide_missing_request_scheme_cases
+	 *
+	 * @param string|null $https       The HTTPS server variable, or null to leave it unset.
+	 * @param string      $expected_dl The expected document location.
+	 */
+	public function test_server_details_document_location_without_request_scheme( $https, string $expected_dl ): void {
+		unset( $_SERVER['REQUEST_SCHEME'], $_SERVER['HTTPS'], $_SERVER['SERVER_PORT'] );
+		if ( null !== $https ) {
+			$_SERVER['HTTPS'] = $https;
+		}
+		$_SERVER['HTTP_HOST']   = 'example.com';
+		$_SERVER['REQUEST_URI'] = '/checkout/?utm_source=google&secret=drop';
+
+		$this->assertSame( $expected_dl, WC_Analytics_Tracking::get_server_details()['_dl'] );
+	}
+
+	/**
+	 * Cases for test_server_details_document_location_without_request_scheme.
+	 *
+	 * @return array<string, array{0: string|null, 1: string}>
+	 */
+	public function provide_missing_request_scheme_cases(): array {
+		return array(
+			'https request' => array( 'on', 'https://example.com/checkout/?utm_source=google' ),
+			'http request'  => array( null, 'http://example.com/checkout/?utm_source=google' ),
+		);
+	}
+
+	/**
+	 * @testdox Document location uses the site's https scheme when a proxy ends TLS and the request looks like http.
+	 */
+	public function test_server_details_document_location_uses_home_url_scheme_behind_proxy(): void {
+		unset( $_SERVER['REQUEST_SCHEME'], $_SERVER['HTTPS'], $_SERVER['SERVER_PORT'] );
+		update_option( 'home', 'https://example.com' );
+		$_SERVER['HTTP_HOST']   = 'example.com';
+		$_SERVER['REQUEST_URI'] = '/checkout/';
+
+		$dl = WC_Analytics_Tracking::get_server_details()['_dl'];
+
+		delete_option( 'home' );
+		$this->assertSame( 'https://example.com/checkout/', $dl );
+	}
+
+	/**
+	 * @testdox Document location stays empty when the request has no host.
+	 */
+	public function test_server_details_document_location_is_empty_without_host(): void {
+		unset( $_SERVER['HTTP_HOST'] );
+		$_SERVER['REQUEST_SCHEME'] = 'https';
+		$_SERVER['REQUEST_URI']    = '/wp-cron.php';
+
+		$this->assertSame( '', WC_Analytics_Tracking::get_server_details()['_dl'] );
 	}
 
 	/**
@@ -282,6 +345,60 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 
 		$this->reset_pixel_batch_queue();
 		unset( $_COOKIE['tk_ai'] );
+	}
+
+	/**
+	 * A client cannot send its own found-from page; only the server sets it.
+	 */
+	public function test_record_client_event_drops_a_client_found_from_page(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		try {
+			WC_Analytics_Tracking::record_client_event(
+				'add_to_cart',
+				array(
+					'found_from' => '/forged',
+					'pi'         => 42,
+				)
+			);
+			$props = $this->get_queued_pixel_props();
+		} finally {
+			$this->reset_pixel_batch_queue();
+			unset( $_COOKIE['tk_ai'] );
+		}
+
+		$this->assertArrayNotHasKey( 'found_from', $props );
+		$this->assertSame( '42', $props['pi'] ?? null );
+	}
+
+	/**
+	 * A client cannot send an order reference, but a server-side filter callback can still add one.
+	 */
+	public function test_record_client_event_drops_a_client_order_reference_but_keeps_a_filtered_one(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		WC_Analytics_Tracking::record_client_event( 'product_purchase', array( 'order_id' => '12345' ) );
+		$client_only = $this->get_queued_pixel_props();
+
+		$this->reset_pixel_batch_queue();
+		$add = static function ( $props ) {
+			$props['order_id'] = '42';
+			return $props;
+		};
+		add_filter( 'jetpack_woocommerce_analytics_event_props', $add );
+		try {
+			WC_Analytics_Tracking::record_client_event( 'product_purchase', array( 'order_id' => '12345' ) );
+			$filtered = $this->get_queued_pixel_props();
+		} finally {
+			remove_filter( 'jetpack_woocommerce_analytics_event_props', $add );
+			$this->reset_pixel_batch_queue();
+			unset( $_COOKIE['tk_ai'] );
+		}
+
+		$this->assertArrayNotHasKey( 'order_id', $client_only );
+		$this->assertSame( '42', $filtered['order_id'] ?? null );
 	}
 
 	/**
@@ -871,25 +988,66 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Keep oversized landing-page trails valid JSON.
+	 * Test that a session cookie value is capped, since the client can write any length.
+	 *
+	 * @dataProvider session_cookie_properties
+	 *
+	 * @param string $property The session cookie key, the same name as the event property.
 	 */
-	public function test_an_oversized_landing_page_stays_valid_json(): void {
-		$trail = array_fill( 0, 200, 'Category' );
-
+	#[DataProvider( 'session_cookie_properties' )]
+	public function test_an_oversized_session_cookie_value_is_capped( string $property ): void {
 		$_COOKIE['woocommerceanalytics_session'] = wp_slash(
-			(string) wp_json_encode( array( 'landing_page' => wp_json_encode( $trail ) ) )
+			(string) wp_json_encode( array( $property => str_repeat( 'a', WC_Analytics_Tracking::MAX_CLIENT_PROPERTY_LENGTH + 100 ) ) )
 		);
 
 		$properties = WC_Analytics_Tracking::get_common_properties();
-		$decoded    = json_decode( $properties['landing_page'], true );
 
-		$this->assertLessThanOrEqual(
-			WC_Analytics_Tracking::MAX_CLIENT_PROPERTY_LENGTH,
-			mb_strlen( $properties['landing_page'] )
+		$this->assertSame( WC_Analytics_Tracking::MAX_CLIENT_PROPERTY_LENGTH, mb_strlen( $properties[ $property ] ) );
+	}
+
+	/**
+	 * Session cookie values that become event properties.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function session_cookie_properties(): array {
+		return array(
+			'session_id' => array( 'session_id' ),
 		);
-		$this->assertIsArray( $decoded, 'A trimmed trail must still parse as JSON.' );
-		$this->assertNotEmpty( $decoded );
-		$this->assertSame( 'Category', $decoded[0], 'The leading entries are the ones kept.' );
+	}
+
+	/**
+	 * Test that a session cookie's landing page reaches events only as a page name.
+	 *
+	 * @dataProvider session_cookie_landing_pages
+	 *
+	 * @param mixed       $landing_page The cookie's landing page.
+	 * @param string|null $expected     The event's landing page.
+	 */
+	#[DataProvider( 'session_cookie_landing_pages' )]
+	public function test_a_session_cookie_landing_page_is_sent_only_as_a_page_name( $landing_page, ?string $expected ): void {
+		$_COOKIE['woocommerceanalytics_session'] = wp_slash(
+			(string) wp_json_encode( array( 'landing_page' => $landing_page ) )
+		);
+
+		$properties = WC_Analytics_Tracking::get_common_properties();
+
+		$this->assertSame( $expected, $properties['landing_page'] );
+	}
+
+	/**
+	 * Session cookie landing pages, with the event property each gives.
+	 *
+	 * @return array<string, array{mixed, string|null}>
+	 */
+	public static function session_cookie_landing_pages(): array {
+		return array(
+			'page name'              => array( 'product:123', 'product:123' ),
+			'page titles'            => array( '["Shop","Collections"]', 'other' ),
+			'oversized text'         => array( str_repeat( 'a', WC_Analytics_Tracking::MAX_CLIENT_PROPERTY_LENGTH + 100 ), 'other' ),
+			'not a string'           => array( array( 'Shop' ), 'other' ),
+			'missing, as the server writes it' => array( null, null ),
+		);
 	}
 
 	/**

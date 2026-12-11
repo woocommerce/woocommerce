@@ -10,7 +10,11 @@ declare global {
 			commonProps: Record< string, unknown >;
 			features: Record< string, boolean >;
 			pages: Record< string, boolean >;
-			breadcrumbs?: string[];
+			page?: string;
+			site?: string;
+			cookiePath?: string;
+			paginationBase?: string;
+			loadedUrl?: string;
 			assets_url: string;
 			consentManaged?: boolean;
 			statisticsConsentCookie?: string;

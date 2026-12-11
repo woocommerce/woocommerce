@@ -106,11 +106,15 @@ class TaxRateUpdate extends AbstractDomainAbility implements AbilityDefinition {
 		}
 
 		if ( empty( $columns ) && empty( $locations ) ) {
-			return array( 'rate' => $current );
+			return new \WP_Error(
+				'woocommerce_ability_tax_rate_no_fields',
+				__( 'No change was sent. Send at least one tax rate field to change, in addition to the id.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
 		}
 
-		if ( ! empty( $columns ) ) {
-			\WC_Tax::_update_tax_rate( $rate_id, $columns );
+		if ( ! empty( $columns ) && false === \WC_Tax::_update_tax_rate( $rate_id, $columns ) ) {
+			return new \WP_Error( 'woocommerce_ability_tax_rate_update_failed', __( 'The tax rate could not be saved, so it is unchanged.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 		$locations_error = self::write_rate_locations( $rate_id, $locations );
 		self::refresh_shipping_rates_cache();

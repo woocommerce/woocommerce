@@ -254,8 +254,6 @@ class PluginUtilTests extends \WC_Unit_Test_Case {
 	 * @testdox Test the `get_items_considered_incompatible` method.
 	 */
 	public function test_get_items_considered_incompatible() {
-		$this->reset_container_resolutions();
-
 		$features            = array(
 			'test_feature_1' => array(
 				'name'                         => 'Test feature 1',
@@ -322,7 +320,6 @@ class PluginUtilTests extends \WC_Unit_Test_Case {
 	 * @testdox Test 'get_wp_plugin_id' is not called during declaration but is called during query in lazy mode.
 	 */
 	public function test_lazy_normalization_during_query() {
-		$this->reset_container_resolutions();
 		$this->reset_legacy_proxy_mocks();
 
 		$get_plugins_call_count = 0;

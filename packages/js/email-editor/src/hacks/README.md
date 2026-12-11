@@ -68,3 +68,18 @@ Each hack below represents functionality that should ideally be supported throug
 **Solution needed:** We need to find out how to align the email editor with the Active Templates feature. We should aim to integrate with the Site editor to add support for email templates and that way we could support the template management and new actions introduced in the Active Templates feature.
 
 ---
+
+### 5. Post Lock ([post-lock.tsx](post-lock.tsx))
+
+**Purpose:** Keeps the email's post lock while its template is edited, and sends "Exit editor" in the "already being edited" dialog to the email listing.
+
+**Missing Upstream API:** Core's editor refreshes the lock of whichever post is current (the template, after "Edit template"), and links "Exit editor" to the WordPress post list.
+
+**What it does:**
+
+- Puts the email's ID in the heartbeat's `wp-refresh-post-lock` data, so the email stays locked while its template is edited.
+- Points the post list link in `.editor-post-locked-modal` to `urls.listings` on `pointerdown` and `click`, so a middle-click and "Open link in new tab" go there too.
+
+**Upstream solution needed:** A setting for the post list URL of the lock dialog, and a way to keep refreshing the lock of the post the lock belongs to.
+
+---

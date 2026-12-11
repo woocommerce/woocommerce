@@ -181,6 +181,49 @@ describe( 'compileSchema', () => {
 	} );
 } );
 
+describe( 'useFormValidation postcode error', () => {
+	it.each( [
+		{ label: 'ZIP Code', country: 'US', expected: 'ZIP code' },
+		{ label: 'Postcode', country: 'GB', expected: 'postcode' },
+	] )(
+		'names the $label field when the postcode is malformed',
+		( { label, country, expected } ) => {
+			const fields = [
+				{
+					key: 'postcode',
+					label,
+					optionalLabel: label,
+					required: true,
+					hidden: false,
+					autocomplete: 'postal-code',
+					index: 0,
+				},
+			] as unknown as KeyedFormFields;
+			jest.mocked( useSchemaParser ).mockReturnValue( {
+				parser: createParser(),
+				data: {
+					cart: {},
+					customer: { address: { postcode: 'abc', country } },
+					checkout: {
+						create_account: false,
+						customer_note: '',
+						payment_method: 'cod',
+						additional_fields: {},
+					},
+				},
+			} );
+
+			const { result } = renderHook( () =>
+				useFormValidation( fields, 'shipping' )
+			);
+
+			expect( result.current.errors ).toEqual( {
+				postcode: `Please enter a valid ${ expected }`,
+			} );
+		}
+	);
+} );
+
 describe( 'hasUncompilablePattern', () => {
 	it( 'is false for a schema whose patterns the browser accepts', () => {
 		expect(

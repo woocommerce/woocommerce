@@ -24,8 +24,7 @@
 	},
 	"license": "GPL-2.0-or-later",
 	"devDependencies": {
-		"@wordpress/env": "catalog:tooling",
-		"rimraf": "catalog:tooling"
+		"@wordpress/env": "catalog:tooling"
 	},
 	"config": {
 		"ci": {

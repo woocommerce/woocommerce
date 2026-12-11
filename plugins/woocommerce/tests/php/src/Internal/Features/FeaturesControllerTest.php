@@ -7,11 +7,11 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Features;
 
+use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
-use Automattic\WooCommerce\Enums\FeaturePluginCompatibility;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\PluginUtil;
 
@@ -154,10 +154,11 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 *
 	 * @param FeaturesController $sut The instance of the FeaturesController class.
 	 * @param array              $features The list of features to repopulate the controller with.
+	 * @param bool               $mark_initialized Whether to mark the built-in definitions as already initialized, so they aren't loaded on the next query.
 	 *
 	 * @return void
 	 */
-	private function reset_features_list( $sut, $features ) {
+	private function reset_features_list( $sut, $features, bool $mark_initialized = true ) {
 		$reflection_class = new \ReflectionClass( $sut );
 
 		$features_property = $reflection_class->getProperty( 'features' );
@@ -166,7 +167,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 
 		$initialized_property = $reflection_class->getProperty( 'initialized_feature_definitions' );
 		$initialized_property->setAccessible( true );
-		$initialized_property->setValue( $sut, true );
+		$initialized_property->setValue( $sut, $mark_initialized );
 
 		$compat_property = $reflection_class->getProperty( 'compatibility_info_by_feature' );
 		$compat_property->setAccessible( true );
@@ -192,7 +193,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * The removed feature registration method emits a deprecation notice.
+	 * @testdox 'register_additional_features' emits a deprecation notice.
 	 */
 	public function test_register_additional_features_is_deprecated(): void {
 		$this->setExpectedDeprecated( FeaturesController::class . '::register_additional_features' );
@@ -246,36 +247,17 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Built-in initialization preserves an early registration with the same feature ID.
+	 * @testdox The built-in definition wins when a feature with the same slug was registered before initialization.
 	 */
-	public function test_early_registration_of_builtin_feature_is_preserved(): void {
-		$option_key = 'extension_rate_limit_checkout_enabled';
-		delete_option( $option_key );
-
+	public function test_builtin_definition_replaces_early_registration_with_same_slug(): void {
 		$controller = new FeaturesController();
 		$controller->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
-		$controller->add_feature_definition(
-			'rate_limit_checkout',
-			'Extension checkout rate limiting',
-			array(
-				'option_key'                   => $option_key,
-				'enabled_by_default'           => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-			)
-		);
+		$controller->add_feature_definition( 'analytics', 'Not the core analytics', array( 'default_plugin_compatibility' => 'compatible' ) );
 
-		$features = $controller->get_features( true, true );
+		$features = $controller->get_features( true );
 
-		$this->assertArrayHasKey( 'rate_limit_checkout', $features );
-		$this->assertSame( 'Extension checkout rate limiting', $features['rate_limit_checkout']['name'] );
-		$this->assertSame( $option_key, $features['rate_limit_checkout']['option_key'] );
-		$this->assertTrue( $features['rate_limit_checkout']['enabled_by_default'] );
-		$this->assertTrue( $features['rate_limit_checkout']['is_enabled'], 'The original default should apply when the custom option is absent.' );
-		$this->assertSame( $option_key, $controller->feature_enable_option_name( 'rate_limit_checkout' ) );
-
-		update_option( $option_key, 'no' );
-
-		$this->assertFalse( $controller->feature_is_enabled( 'rate_limit_checkout' ), 'The original option key should still control the feature after listing.' );
+		$this->assertSame( 'WooCommerce Analytics', $features['analytics']['name'] );
+		$this->assertSame( Analytics::TOGGLE_OPTION_NAME, $controller->feature_enable_option_name( 'analytics' ) );
 	}
 
 	/**
@@ -338,21 +320,10 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * @testdox Feature definition initialization is safe when a translation callback checks a feature, and the notice stays in English.
 	 */
 	public function test_feature_definition_initialization_is_reentrant_safe() {
-		$reflection_class = new \ReflectionClass( $this->sut );
-		$notice_function  = FeaturesController::class . '::maybe_init_feature_definitions';
+		$notice_function = FeaturesController::class . '::maybe_init_feature_definitions';
 		$this->setExpectedIncorrectUsage( $notice_function );
 
-		$features_property = $reflection_class->getProperty( 'features' );
-		$features_property->setAccessible( true );
-		$features_property->setValue( $this->sut, array() );
-
-		$initialized_property = $reflection_class->getProperty( 'initialized_feature_definitions' );
-		$initialized_property->setAccessible( true );
-		$initialized_property->setValue( $this->sut, false );
-
-		$compat_property = $reflection_class->getProperty( 'compatibility_info_by_feature' );
-		$compat_property->setAccessible( true );
-		$compat_property->setValue( $this->sut, array() );
+		$this->reset_features_list( $this->sut, array(), false );
 
 		$reentrant_feature_enabled = null;
 		$translation_count         = 0;
