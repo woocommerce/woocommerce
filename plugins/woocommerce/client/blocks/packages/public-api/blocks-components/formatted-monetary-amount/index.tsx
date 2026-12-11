@@ -10,6 +10,7 @@ import clsx from 'clsx';
 import type { ReactElement, ReactNode } from 'react';
 import type { Currency } from '@woocommerce/types';
 import { SITE_CURRENCY } from '@woocommerce/settings';
+import { isRTL } from '@wordpress/i18n';
 import { decodeHtmlEntities } from '@woocommerce/utils';
 
 /**
@@ -55,6 +56,23 @@ const splitCurrencySymbolAndSpacing = ( currencySymbol: string ) => {
 	};
 };
 
+// Characters a browser uses to pick the direction of `dir="auto"` text:
+// letters, the two letter-like currency signs (Afghani, Rial) and the
+// directional marks.
+const STRONG_CHARACTER = /[\p{L}\u060B\u061C\u200E\u200F\uFDFC]/u;
+const RTL_CHARACTER =
+	/[\u0590-\u08FF\u200F\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+
+/**
+ * Whether the first strong character of the text is right-to-left, which is
+ * how a `<bdi>` picks its direction. Mirrors the check in `wc_price()`.
+ */
+const readsFromRtl = ( text: string ): boolean => {
+	const firstStrong = text.match( STRONG_CHARACTER );
+
+	return !! firstStrong && RTL_CHARACTER.test( firstStrong[ 0 ] );
+};
+
 /**
  * Renders the currency symbol in its own element, mirroring the
  * `woocommerce-Price-currencySymbol` span `wc_price()` emits.
@@ -64,8 +82,14 @@ const splitCurrencySymbolAndSpacing = ( currencySymbol: string ) => {
  * the amount. A `<span dir="auto">` rather than a nested `<bdi>` to keep the
  * structure identical to the PHP-rendered price, which uses a span because it
  * has to survive `wp_kses_post()` (kses strips `bdi` but keeps `dir`).
+ *
+ * On a right-to-left page the symbol gets no `dir`: the `<bdi>` skips a child
+ * that has one, and the symbol is what sets its direction.
  */
-const renderIsolatedSymbol = ( currencySymbol: string ): ReactNode => {
+const renderIsolatedSymbol = (
+	currencySymbol: string,
+	isRtlPage: boolean
+): ReactNode => {
 	const { before, symbol, after } =
 		splitCurrencySymbolAndSpacing( currencySymbol );
 
@@ -79,7 +103,7 @@ const renderIsolatedSymbol = ( currencySymbol: string ): ReactNode => {
 			{ before }
 			<span
 				className="wc-block-components-formatted-money-amount__currency-symbol"
-				dir="auto"
+				dir={ isRtlPage ? undefined : 'auto' }
 			>
 				{ symbol }
 			</span>
@@ -141,17 +165,23 @@ const createStructuredPriceRenderer =
 		// `wc_price()` puts the negative sign inside the `<bdi>`, ahead of the
 		// symbol, so split it off the amount.
 		const isNegative = formattedValue.startsWith( '-' );
+		// On a right-to-left page a price whose first strong character is
+		// right-to-left (an Arabic or Hebrew letter) reads right to left, as
+		// in `wc_price()`. Any other price gets no direction.
+		const isRtlPage = isRTL();
+		const isRtlPrice = isRtlPage && readsFromRtl( prefix + suffix );
 
 		return (
 			<span
+				dir={ isRtlPrice ? 'rtl' : undefined }
 				{ ...( spanProps as React.HTMLAttributes< HTMLSpanElement > ) }
 				ref={ getInputRef as React.Ref< HTMLSpanElement > }
 			>
 				<bdi>
 					{ isNegative ? '-' : '' }
-					{ renderIsolatedSymbol( prefix ) }
+					{ renderIsolatedSymbol( prefix, isRtlPage ) }
 					{ isNegative ? formattedValue.slice( 1 ) : formattedValue }
-					{ renderIsolatedSymbol( suffix ) }
+					{ renderIsolatedSymbol( suffix, isRtlPage ) }
 				</bdi>
 			</span>
 		);
