@@ -19,7 +19,13 @@ final class SearchService {
 	 * @return int[]
 	 */
 	public function find_user_ids_by_billing_email_for_coupons_usage_lookup( array $emails ): array {
-		$emails = array_unique( array_map( 'strtolower', array_map( 'sanitize_email', $emails ) ) );
+		// sanitize_email() can return '' (which would match blank billing emails) or a still invalid address.
+		// phpcs:ignore Squiz.Commenting.InlineComment.InvalidEndChar -- PHPStan annotation.
+		// @phpstan-ignore argument.type (is_email() returns the email or false, which works as a filter callback.)
+		$emails = array_values( array_unique( array_filter( array_map( 'strtolower', array_map( 'sanitize_email', $emails ) ), 'is_email' ) ) );
+		if ( array() === $emails ) {
+			return array();
+		}
 
 		$include_user_ids = array();
 		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
