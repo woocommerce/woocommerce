@@ -1,6 +1,8 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
+use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
 use Automattic\WooCommerce\StoreApi\Utilities\ProductQueryFilters;
 
 /**
@@ -55,6 +57,17 @@ class ProductCollectionData extends AbstractRoute {
 	private const QUERY_USED_OPTION = 'woocommerce_store_api_query_used';
 
 	/**
+	 * Constructor.
+	 *
+	 * @param SchemaController $schema_controller Schema controller instance.
+	 * @param AbstractSchema   $schema Schema class for this route.
+	 */
+	public function __construct( SchemaController $schema_controller, AbstractSchema $schema ) {
+		parent::__construct( $schema_controller, $schema );
+		add_filter( 'rest_post_dispatch', array( $this, 'add_accept_query_header' ), 10, 3 );
+	}
+
+	/**
 	 * Get the path of this REST route.
 	 *
 	 * @return string
@@ -105,6 +118,25 @@ class ProductCollectionData extends AbstractRoute {
 		if ( self::QUERY_METHOD === $request->get_method() && 200 === $response->get_status() && \WC_Site_Tracking::is_tracking_enabled() ) {
 			// Autoload this one-time flag so subsequent requests do not add a database read to this potentially hot endpoint.
 			add_option( self::QUERY_USED_OPTION, 'yes', '', true );
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Add QUERY media type discovery to responses from this route.
+	 *
+	 * @param \WP_REST_Response $response Response object.
+	 * @param \WP_REST_Server   $server REST server instance.
+	 * @param \WP_REST_Request  $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return \WP_REST_Response
+	 */
+	public function add_accept_query_header( \WP_REST_Response $response, \WP_REST_Server $server, \WP_REST_Request $request ): \WP_REST_Response { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Required by the rest_post_dispatch filter.
+		$route = '/' . trim( $this->get_namespace(), '/' ) . $this->get_path();
+
+		if ( 0 === strcasecmp( untrailingslashit( $route ), untrailingslashit( $request->get_route() ) ) ) {
+			$response->header( 'Accept-Query', self::QUERY_CONTENT_TYPE );
 		}
 
 		return $response;

@@ -158,11 +158,24 @@ class ProductCollectionData extends ControllerTestCase {
 		$server   = rest_get_server();
 		$request  = new \WP_REST_Request( 'OPTIONS', '/wc/store/v1/products/collection-data' );
 		$response = $server->dispatch( $request );
-		$response = rest_send_allow_header( $response, $server, $request );
+		$response = apply_filters( 'rest_post_dispatch', rest_ensure_response( $response ), $server, $request );
 		$methods  = array_map( 'trim', explode( ',', $response->get_headers()['Allow'] ) );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( array( 'GET', 'HEAD', 'QUERY', 'OPTIONS' ), $methods );
+		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+	}
+
+	/**
+	 * @testdox QUERY media type discovery is limited to the collection data route.
+	 */
+	public function test_query_media_type_discovery_is_route_scoped(): void {
+		$server   = rest_get_server();
+		$request  = new \WP_REST_Request( 'OPTIONS', '/wc/store/v1/products' );
+		$response = $server->dispatch( $request );
+		$response = apply_filters( 'rest_post_dispatch', rest_ensure_response( $response ), $server, $request );
+
+		$this->assertArrayNotHasKey( 'Accept-Query', $response->get_headers() );
 	}
 
 	/**
