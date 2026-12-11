@@ -13,7 +13,7 @@ use Automattic\WooCommerce\Internal\RegisterHooksInterface;
  * Every guard falls back to the shipping address, so an interrupted cart load or a re-entrant lookup gets the pre-fallback result.
  *
  * @internal
- * @since 11.4.0
+ * @since 11.5.0
  */
 class CartWithoutShipping implements RegisterHooksInterface {
 
@@ -72,7 +72,7 @@ class CartWithoutShipping implements RegisterHooksInterface {
 	/**
 	 * Determine whether the customer's billing address should be used for tax because tax is based on shipping and no product in their cart needs shipping.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param \WC_Customer $customer The customer whose taxable address is being determined.
 	 * @return bool True when the billing address should be used.
@@ -123,7 +123,7 @@ class CartWithoutShipping implements RegisterHooksInterface {
 			 * so it cannot turn the fallback on for other carts. It may fire multiple times per request.
 			 * Callbacks that resolve the taxable address while it runs get the shipping address.
 			 *
-			 * @since 11.4.0
+			 * @since 11.5.0
 			 *
 			 * @param bool         $use_billing Always true when fired.
 			 * @param \WC_Customer $customer    Customer whose taxable address is being resolved.

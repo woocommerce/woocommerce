@@ -309,6 +309,7 @@ return array(
 		'woocommerce_after_get_rates_for_package'          => array( 'values' => array() ),
 		'woocommerce_applied_coupon'                       => array( 'in' => array( 'cart/apply-coupon', 'cart/coupons' ) ),
 		'woocommerce_apply_base_tax_for_local_pickup'      => array( 'values' => array() ),
+		'woocommerce_apply_billing_tax_for_cart_without_shipping' => array( 'values' => array() ),
 		'woocommerce_apply_individual_use_coupon'          => array( 'values' => array() ),
 		'woocommerce_apply_with_individual_use_coupon'     => array( 'values' => array() ),
 		'woocommerce_attribute_label'                      => array( 'values' => array() ),
@@ -1542,6 +1543,13 @@ return array(
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
 		),
 		array(
+			'hook'      => 'woocommerce_cart_loaded_from_session',
+			'priority'  => PHP_INT_MIN,
+			'object'    => 'wc_get_container()->get(Automattic\\WooCommerce\\Internal\\Tax\\CartWithoutShipping)',
+			'method'    => 'handle_cart_load_finished',
+			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
+		),
+		array(
 			'hook'      => 'woocommerce_check_cart_items',
 			'priority'  => 1,
 			'object'    => 'WC()->cart',
@@ -1624,6 +1632,13 @@ return array(
 			'priority' => 10,
 			'class'    => 'WC_Shipping_Legacy_Flat_Rate',
 			'method'   => 'calculate_extra_shipping',
+		),
+		array(
+			'hook'      => 'woocommerce_load_cart_from_session',
+			'priority'  => PHP_INT_MIN,
+			'object'    => 'wc_get_container()->get(Automattic\\WooCommerce\\Internal\\Tax\\CartWithoutShipping)',
+			'method'    => 'handle_cart_load_started',
+			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
 		),
 		array(
 			'hook'      => 'woocommerce_load_shipping_methods',
