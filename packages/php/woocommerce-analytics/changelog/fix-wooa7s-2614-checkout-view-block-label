@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-Report checkout page views on block checkouts as block checkouts instead of shortcode checkouts.
+Report the checkout type shoppers actually see in checkout analytics events, so block checkouts no longer count as shortcode.
