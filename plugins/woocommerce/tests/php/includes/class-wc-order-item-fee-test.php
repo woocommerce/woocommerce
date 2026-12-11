@@ -432,9 +432,9 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 	 * @testWith ["untaxed product lines", true, "non-taxable", 0.0]
 	 *           ["no product lines", true, "standard", -0.1]
 	 *           ["no product lines", false, "non-taxable", 0.0]
-	 *           ["taxable product lines", false, "non-taxable", -0.0667]
+	 *           ["taxable product lines", false, "non-taxable", -0.07]
 	 *
-	 * With a taxable product line, the product (10) takes 10/14.99 of the fee at 20% and shipping (4.99) takes none.
+	 * With a taxable product line, the product (10) takes 10/14.99 of the fee at 20% (-0.0667, rounded to -0.07) and shipping (4.99) takes none.
 	 *
 	 * @param string $product_lines            Which product lines the order has.
 	 * @param bool   $rate_applies_to_shipping Whether the standard rate's Shipping box is checked.

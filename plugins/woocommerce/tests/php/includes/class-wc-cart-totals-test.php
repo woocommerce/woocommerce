@@ -707,6 +707,7 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 				'tax_rate_class'    => '',
 			)
 		);
+
 		WC()->shipping()->enabled = true;
 		WC_Helper_Shipping::create_simple_flat_rate( 10 );
 		add_filter(
