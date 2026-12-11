@@ -651,6 +651,16 @@ trait Woo_Analytics_Trait {
 	}
 
 	/**
+	 * Kept for one release: a deploy that copies files one by one can pair this trait with the previous
+	 * class-universal.php, which still calls it. Remove in a later release.
+	 *
+	 * @return array Always empty.
+	 */
+	private function get_breadcrumb_titles() {
+		return array();
+	}
+
+	/**
 	 * Limit the length of a caller-influenced string bound for the page output.
 	 *
 	 * The search term is already blanked by `WP_Query::parse_query()` above 1600 bytes;
