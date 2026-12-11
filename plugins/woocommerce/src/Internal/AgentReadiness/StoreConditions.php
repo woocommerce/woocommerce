@@ -65,6 +65,7 @@ class StoreConditions {
 	 */
 	public function all(): array {
 		$settings_url = static fn( string $tab ): string => admin_url( 'admin.php?page=wc-settings&tab=' . $tab );
+		$minor_unit   = Utils::currency_minor_unit( get_woocommerce_currency() );
 		$policy_page  = static fn( string $id, string $option, string $name, string $label, string $why ): array => array(
 			'id'      => $id,
 			'ok'      => self::is_policy_page( (int) get_option( $option ) ),
@@ -129,6 +130,24 @@ class StoreConditions {
 				'fix_url' => wp_get_update_https_url(),
 			),
 			self::ucp_discovery( UcpDiscovery::serve_status() ),
+			array(
+				'id'      => 'price_decimals',
+				'ok'      => null === Utils::mismatched_minor_unit( get_woocommerce_currency(), wc_get_price_decimals() ),
+				'blocks'  => 'ucp',
+				'group'   => 'buy',
+				'level'   => self::LEVEL_REQUIRED,
+				'name'    => __( 'Prices use your currency’s number of decimals', 'woocommerce' ),
+				'label'   => __( 'Number of decimals doesn’t match your currency', 'woocommerce' ),
+				'why'     => __( 'AI assistants read prices in your currency’s standard number of decimals, so they show shoppers the wrong price.', 'woocommerce' ),
+				// A currency whose minor unit is unknown always passes, with nothing to set.
+				'fix'     => null === $minor_unit ? '' : sprintf(
+					/* translators: 1: number of decimals, 2: currency code. */
+					__( 'Set "Number of decimals" to %1$d for %2$s under WooCommerce > Settings > General.', 'woocommerce' ),
+					$minor_unit,
+					get_woocommerce_currency()
+				),
+				'fix_url' => $settings_url( 'general' ),
+			),
 			$policy_page(
 				'privacy_page',
 				AgenticCommerceSettings::PRIVACY_PAGE_OPTION,

@@ -433,6 +433,21 @@ class UcpCart extends UcpCartTestCase {
 	}
 
 	/**
+	 * @testdox A cart in a currency whose minor unit isn't the store's number of decimals carries a warning.
+	 */
+	public function test_cart_warns_when_decimals_differ_from_the_minor_unit(): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+
+		$data = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+
+		$this->assertSame( 'success', $data['ucp']['status'] );
+		$this->assertSame(
+			array( 'Amounts in this response are in 2 decimals, but the minor unit of JPY is 0 decimals, so they may be misread.' ),
+			array_column( wp_list_filter( $data['messages'] ?? array(), array( 'code' => 'amounts_not_in_minor_unit' ) ), 'content' )
+		);
+	}
+
+	/**
 	 * @testdox The continue URL names the cart's session with a link token, which is not a cart token.
 	 */
 	public function test_continue_url_carries_a_link_token_not_the_cart_token(): void {
