@@ -139,6 +139,40 @@ describe( 'Classic variation gallery updates', () => {
 		expect( $form.wc_variations_gallery_is_active() ).toBe( true );
 	} );
 
+	test( 'restores each picture source after clearing an in-place variation image', () => {
+		const $image = $( '.wp-post-image' );
+		const $sources = $(
+			'<source type="image/avif" srcset="first.avif">' +
+				'<source type="image/webp" srcset="first.webp">'
+		);
+		$image.wrap( '<picture></picture>' ).before( $sources );
+		const $secondarySource = $( '<source srcset="second.webp">' );
+		$( '.woocommerce-product-gallery__image img' )
+			.last()
+			.wrap( '<picture></picture>' )
+			.before( $secondarySource );
+
+		$form.wc_variations_image_update( {
+			image_id: 3,
+			image: { src: 'red.jpg', srcset: 'red.jpg 600w' },
+		} );
+		expect( $image.attr( 'srcset' ) ).toBe( 'red.jpg 600w' );
+		expect( $sources.filter( '[srcset]' ) ).toHaveLength( 0 );
+		expect( $secondarySource.attr( 'srcset' ) ).toBe( 'second.webp' );
+
+		$form.wc_variations_image_update( {
+			image_id: 4,
+			image: { src: 'green.jpg', srcset: 'green.jpg 600w' },
+		} );
+		expect( $image.attr( 'srcset' ) ).toBe( 'green.jpg 600w' );
+		expect( $sources.filter( '[srcset]' ) ).toHaveLength( 0 );
+
+		$form.wc_variations_image_update( false );
+		expect( $image.attr( 'src' ) ).toBe( 'first.jpg' );
+		expect( $sources.eq( 0 ).attr( 'srcset' ) ).toBe( 'first.avif' );
+		expect( $sources.eq( 1 ).attr( 'srcset' ) ).toBe( 'first.webp' );
+	} );
+
 	test( 'initializes an externally replaced gallery instead of reusing stale markup', () => {
 		$form.wc_variations_gallery_replace( galleryHtml(), { image_id: 1 } );
 		$( '.woocommerce-product-gallery' ).replaceWith( galleryHtml() );
