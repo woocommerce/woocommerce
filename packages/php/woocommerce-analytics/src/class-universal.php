@@ -884,6 +884,7 @@ class Universal {
 	/**
 	 * Gets the checkout type props for the checkout this request rendered.
 	 * Also checks the classic form's start hook, since the form returns before its end hook when the shopper must log in.
+	 * Order-pay follows the checkout page type: the Checkout block fires its hook before showing the classic pay form there.
 	 *
 	 * @return array The props, or an empty array to keep the checkout page content's values.
 	 */
