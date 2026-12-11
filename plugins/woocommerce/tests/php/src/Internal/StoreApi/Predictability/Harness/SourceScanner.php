@@ -803,19 +803,27 @@ class SourceScanner {
 	}
 
 	/**
-	 * An argument as written, without comments, and with each run of whitespace read as one space.
+	 * An argument as written, without comments, and with the whitespace between its tokens read as one space. Text
+	 * inside quotes stays as written.
 	 *
 	 * @param array $argument The argument's tokens.
 	 * @return string
 	 */
 	private function expression( array $argument ): string {
 		$text = '';
+		$gap  = false;
 		foreach ( $argument as $token ) {
-			if ( ! is_array( $token ) || ! in_array( $token[0], array( T_COMMENT, T_DOC_COMMENT ), true ) ) {
-				$text .= is_array( $token ) ? $token[1] : $token;
+			if ( is_array( $token ) && in_array( $token[0], array( T_COMMENT, T_DOC_COMMENT ), true ) ) {
+				continue;
 			}
+			if ( is_array( $token ) && T_WHITESPACE === $token[0] ) {
+				$gap = true;
+				continue;
+			}
+			$text .= ( $gap && '' !== $text ? ' ' : '' ) . ( is_array( $token ) ? $token[1] : $token );
+			$gap   = false;
 		}
-		return trim( (string) preg_replace( '/\\s+/', ' ', $text ) );
+		return $text;
 	}
 
 	/**
@@ -828,7 +836,7 @@ class SourceScanner {
 	 */
 	private function read_part( array $part, string $owner ): array {
 		if ( 1 === count( $part ) && is_array( $part[0] ) && T_CONSTANT_ENCAPSED_STRING === $part[0][0] ) {
-			return array( stripcslashes( substr( $part[0][1], 1, -1 ) ) );
+			return array( $this->literal( $part[0][1] ) );
 		}
 		$last = count( $part ) - 1;
 		if ( $last >= 2 && '::' === ( is_array( $part[ $last - 1 ] ) ? $part[ $last - 1 ][1] : $part[ $last - 1 ] ) && is_array( $part[ $last ] ) && T_STRING === $part[ $last ][0] ) {
@@ -850,15 +858,36 @@ class SourceScanner {
 		if ( $part && '"' === $part[0] ) {
 			$pieces = array();
 			foreach ( array_slice( $part, 1, -1 ) as $token ) {
-				if ( is_array( $token ) && T_ENCAPSED_AND_WHITESPACE === $token[0] ) {
-					$pieces[] = stripcslashes( $token[1] );
-				} elseif ( ! $pieces || null !== end( $pieces ) ) {
-					$pieces[] = null;
+				// A piece with an escape is read as known only at run time, as in literal().
+				$piece = is_array( $token ) && T_ENCAPSED_AND_WHITESPACE === $token[0] && false === strpos( $token[1], '\\' ) ? $token[1] : null;
+				if ( null !== $piece || ! $pieces || null !== end( $pieces ) ) {
+					$pieces[] = $piece;
 				}
 			}
 			return $pieces;
 		}
 		return array( null );
+	}
+
+	/**
+	 * The string a quoted literal holds, as PHP reads it. In single quotes, only \\ and \' are escapes. A literal in
+	 * double quotes with an escape is read as known only at run time, so a built-name entry names what it holds.
+	 *
+	 * @param string $written The literal as written, quotes included.
+	 * @return string|null The string, or null when it is read as known only at run time.
+	 */
+	private function literal( string $written ): ?string {
+		$inner = substr( $written, 1, -1 );
+		if ( "'" === $written[0] ) {
+			return strtr(
+				$inner,
+				array(
+					'\\\\' => '\\',
+					"\\'"  => "'",
+				)
+			);
+		}
+		return '"' === $written[0] && false === strpos( $inner, '\\' ) ? $inner : null;
 	}
 
 	/**

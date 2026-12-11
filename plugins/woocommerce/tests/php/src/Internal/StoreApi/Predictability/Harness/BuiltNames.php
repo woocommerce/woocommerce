@@ -112,6 +112,22 @@ class BuiltNames {
 	}
 
 	/**
+	 * Reads settings named by quoted strings as PHP reads them: a backslash that single quotes keep, an escape in double
+	 * quotes, and two names that differ only in the spaces inside the quotes.
+	 *
+	 * @param string $type Part of the names known only at run time.
+	 * @return array
+	 */
+	public function quoted( string $type ): array {
+		return array(
+			get_option( 'woocommerce_traced\kept_setting' ),
+			get_option( "woocommerce_traced\x5Fescaped_setting" ),
+			get_option( 'woocommerce_traced  ' . $type ),
+			get_option( 'woocommerce_traced ' . $type ),
+		);
+	}
+
+	/**
 	 * Fires a hook from a call written over several lines.
 	 *
 	 * @return mixed

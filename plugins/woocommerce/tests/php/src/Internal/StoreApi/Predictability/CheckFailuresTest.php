@@ -332,6 +332,31 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The static check reads quoted names as PHP does: single quotes keep a backslash, a name in double quotes with an escape needs a built-name entry, and names that differ only in the spaces inside quotes stay apart.
+	 */
+	public function test_static_check_reads_quoted_names_as_php_does(): void {
+		$scanner  = new SourceScanner();
+		$method   = new \ReflectionMethod( BuiltNames::class, 'quoted' );
+		$recorder = new TraceRecorder( $scanner );
+
+		$recorder->contexts['probe'] = array(
+			'cart'  => 'probe',
+			'route' => 'cart/update-item',
+			'kind'  => 'update',
+			'kinds' => array(),
+		);
+		$recorder->functions[ $scanner->function_at( (string) $method->getFileName(), $method->getStartLine() + 1 ) ] = array( 'probe' => true );
+
+		$messages = $this->checks()->source( $recorder, array() );
+
+		$this->message_about( $messages, 'Setting "woocommerce_traced\kept_setting"' );
+		$this->message_about( $messages, 'A setting built by the expression ""woocommerce_traced\x5Fescaped_setting"", which has no literal part' );
+		$this->message_about( $messages, 'named like "woocommerce_traced  *"' );
+		$this->message_about( $messages, 'named like "woocommerce_traced *"' );
+		$this->assertCount( 4, $messages, implode( "\n", $messages ) );
+	}
+
+	/**
 	 * @testdox On PHP 8.1 and earlier, the trace maps a line inside a call written over several lines to the call's first line when only that call holds it, and to none when a call nested in its arguments holds it too.
 	 */
 	public function test_a_line_inside_a_call_maps_to_the_only_call_holding_it(): void {
