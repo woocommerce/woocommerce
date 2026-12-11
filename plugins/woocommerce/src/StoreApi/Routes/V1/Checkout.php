@@ -208,16 +208,19 @@ class Checkout extends AbstractCartRoute {
 		if ( is_wp_error( $response ) ) {
 			$response = $this->error_to_response( $response );
 
-			// If we encountered an exception, free up stock and release held coupons. Only an order
-			// that moved past awaiting payment keeps both: its stock is committed and its coupons
-			// are spent. Everything else still needs the cleanup, a fully discounted order and one
-			// that never left checkout-draft included.
+			// If we encountered an exception, release held coupons, and free up stock unless the order
+			// has to keep it. An order that moved past awaiting payment keeps both: its stock is
+			// committed and its coupons are spent. An order that was placed and still needs payment
+			// keeps its stock hold, since it can be paid outside this route; a draft and a fully
+			// discounted order give theirs back.
 			// Re-read the order first, since a gateway that advanced it may have done so on its own
 			// instance, leaving the one held here reporting a stale status.
 			$order = $this->order instanceof \WC_Order ? PaymentRecovery::refresh_order( $this->order ) : null;
 
 			if ( $order && ! PaymentRecovery::order_moved_past_payment( $order ) ) {
-				wc_release_stock_for_order( $order );
+				if ( ! $this->order_keeps_held_stock( $order ) ) {
+					wc_release_stock_for_order( $order );
+				}
 				wc_release_coupons_for_order( $order );
 			}
 
@@ -683,7 +686,7 @@ class Checkout extends AbstractCartRoute {
 		 * Note, stock stays "held" while the order is in one of the statuses counted by the reserved stock
 		 * query (see the woocommerce_reserved_stock_order_statuses filter) and until the hold expires or is
 		 * released. The hold is released once the order's stock is reduced, on cancellation or failure, or
-		 * on an exception.
+		 * when a request fails while the order is a draft or no longer needs payment.
 		 *
 		 * @see ReserveStock::get_query_for_reserved_stock()
 		 *

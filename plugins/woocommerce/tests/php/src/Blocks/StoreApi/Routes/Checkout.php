@@ -7107,6 +7107,143 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox A failed payment attempt leaves the pending order holding its stock, since the order can still be paid.
+	 */
+	public function test_failure_after_the_order_is_pending_keeps_its_held_stock() {
+		// Its own product rather than a class fixture, so enabling stock management here cannot
+		// leak into the other tests in this class.
+		$product = \WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 1 );
+		$product->set_backorders( 'no' );
+		$product->save();
+
+		update_option( 'woocommerce_manage_stock', 'yes' );
+		update_option( 'woocommerce_hold_stock_minutes', 60 );
+
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		// Fires inside process_payment(), after the order is already pending and holding stock. Throwing
+		// here stands in for any declined or offsite payment that leaves the order awaiting payment.
+		$state_at_failure = null;
+		add_action(
+			'woocommerce_rest_checkout_process_payment_with_context',
+			function () use ( &$state_at_failure, $product ) {
+				$pending_ids = wc_get_orders(
+					array(
+						'limit'  => 1,
+						'status' => OrderStatus::PENDING,
+						'return' => 'ids',
+					)
+				);
+				$order       = $pending_ids ? wc_get_order( $pending_ids[0] ) : null;
+
+				$state_at_failure = array(
+					'held'          => (int) wc_get_held_stock_quantity( wc_get_product( $product->get_id() ) ),
+					'status'        => $order ? $order->get_status() : 'none',
+					'needs_payment' => $order ? $order->needs_payment() : false,
+				);
+
+				throw new \Exception( 'Gateway declined the payment.' );
+			},
+			998
+		);
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+
+		$this->assertSame( 400, $response->get_status(), 'The declined payment must be reported as a failed checkout: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_checkout_process_payment_error', $response->get_data()['code'] );
+
+		// Preconditions: without these the hold assertion could pass for the wrong reason.
+		$this->assertSame( 1, $state_at_failure['held'], 'The order must actually be holding the unit when the payment fails.' );
+		$this->assertSame( OrderStatus::PENDING, $state_at_failure['status'], 'The failure must land while the order is pending, which is the state this test covers.' );
+		$this->assertTrue( $state_at_failure['needs_payment'], 'The pending order must still be payable.' );
+
+		$pending_ids = wc_get_orders(
+			array(
+				'limit'  => 1,
+				'status' => OrderStatus::PENDING,
+				'return' => 'ids',
+			)
+		);
+		$this->assertNotEmpty( $pending_ids, 'The order is left pending after the failed payment.' );
+		$this->assertTrue( wc_get_order( $pending_ids[0] )->needs_payment(), 'The pending order can still be paid outside the checkout route.' );
+
+		// The order has left the checkout and can be paid outside this route, which relies on the hold
+		// being in place. The hold therefore stays until the order is paid, cancelled, or the hold expires.
+		$this->assertSame(
+			1,
+			(int) wc_get_held_stock_quantity( wc_get_product( $product->get_id() ) ),
+			'A pending order that can still be paid must keep its stock hold when the checkout request fails.'
+		);
+	}
+
+	/**
+	 * @testdox A checkout request that fails before payment keeps the hold of the pending order it resumed.
+	 */
+	public function test_failed_request_on_a_resumed_pending_order_keeps_its_held_stock() {
+		$product = \WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 1 );
+		$product->set_backorders( 'no' );
+		$product->save();
+
+		update_option( 'woocommerce_manage_stock', 'yes' );
+		update_option( 'woocommerce_hold_stock_minutes', 60 );
+
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		// A gateway that sends the shopper off site reports the payment as pending, so the order is
+		// placed, left awaiting payment, and keeps holding its stock.
+		$offsite = function ( $context, &$payment_result ) {
+			$payment_result->set_status( 'pending' );
+			$payment_result->set_redirect_url( 'https://example.com/pay' );
+		};
+		add_action( 'woocommerce_rest_checkout_process_payment_with_context', $offsite, 998, 2 );
+		$first = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		remove_action( 'woocommerce_rest_checkout_process_payment_with_context', $offsite, 998 );
+
+		$this->assertSame( 202, $first->get_status(), 'The first attempt should place the order and report the payment as pending: ' . print_r( $first->get_data(), true ) );
+		$this->assertSame( 'pending', $first->get_data()['payment_result']['payment_status'], 'The first attempt must leave the payment pending.' );
+
+		$pending_ids = wc_get_orders(
+			array(
+				'limit'  => 1,
+				'status' => OrderStatus::PENDING,
+				'return' => 'ids',
+			)
+		);
+		$this->assertNotEmpty( $pending_ids, 'The first attempt must leave a pending order to resume.' );
+		$this->assertSame( 1, (int) wc_get_held_stock_quantity( wc_get_product( $product->get_id() ) ), 'The pending order must be holding the unit before the second request.' );
+
+		// A new request reaches the route through a fresh instance, so the order is resumed from the session.
+		$this->simulate_fresh_request();
+
+		// The same cart submitted again without a payment method resumes that order and fails validation
+		// before any stock is reserved, so the only stock effect of this request is what the cleanup does.
+		$request = $this->build_checkout_post_request();
+		$params  = $request->get_body_params();
+		unset( $params['payment_method'] );
+		$request->set_body_params( $params );
+
+		$second = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 400, $second->get_status(), 'The request without a payment method must be rejected: ' . print_r( $second->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_checkout_missing_payment_method', $second->get_data()['code'] );
+
+		$order = wc_get_order( $pending_ids[0] );
+		$this->assertTrue( $order->has_status( OrderStatus::PENDING ), 'The resumed order stays pending.' );
+		$this->assertTrue( $order->needs_payment(), 'The resumed order can still be paid.' );
+		$this->assertSame(
+			1,
+			(int) wc_get_held_stock_quantity( wc_get_product( $product->get_id() ) ),
+			'A failed request must not release the hold of a pending order that can still be paid.'
+		);
+	}
+
+	/**
 	 * @testdox An Error raised before any payment was taken is reported as a failed checkout.
 	 */
 	public function test_error_raised_before_payment_is_not_converted_into_a_successful_checkout() {
