@@ -847,6 +847,8 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		\ActionScheduler::store()->log_execution( $import_id );
 		$catch_up_id   = array_key_first( $this->get_pending_one_off_batches() );
 		$catch_up_args = $this->get_pending_one_off_batches()[ $catch_up_id ]->get_args();
+		$this->assertEqualsWithDelta( time() - DAY_IN_SECONDS, strtotime( $catch_up_args[0] ), 10, 'With no cursor saved, the catch-up batch should start 24 hours back' );
+		$this->assertSame( 0, $catch_up_args[1] );
 
 		\ActionScheduler::runner()->process_action( $catch_up_id );
 
