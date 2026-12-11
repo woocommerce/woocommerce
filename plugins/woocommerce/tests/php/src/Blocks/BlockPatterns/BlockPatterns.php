@@ -34,9 +34,8 @@ class BlockPatterns extends \WP_UnitTestCase {
 
 		delete_site_transient( 'woocommerce_blocks_patterns' );
 
-		$package                = new Package( '0.1.0', __DIR__ );
 		$this->pattern_registry = $this->createMock( PatternRegistry::class );
-		$this->block_patterns   = new TestedBlockPatterns( $package, $this->pattern_registry );
+		$this->block_patterns   = new TestedBlockPatterns( new Package( '0.1.0', __DIR__ ), $this->pattern_registry );
 	}
 
 	/**
