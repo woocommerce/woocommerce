@@ -37,6 +37,7 @@ import fastDeepEqual from 'fast-deep-equal/es6';
  * Internal dependencies
  */
 import { Select } from '../../select';
+import { useCheckoutAdditionalFields } from '../../../context/providers/cart-checkout/checkout-additional-fields';
 import AddressLineFields from './address-line-fields';
 import { resolveDateConstraints } from './date-constraints';
 import { FormProps } from './types';
@@ -80,6 +81,27 @@ const Form = <
 		addressType,
 		currentCountry
 	);
+
+	const checkoutAdditionalFields = useCheckoutAdditionalFields();
+	useEffect( () => {
+		if (
+			! checkoutAdditionalFields ||
+			( addressType !== 'contact' && addressType !== 'order' )
+		) {
+			return;
+		}
+
+		const ids = formFields
+			.filter(
+				( { key, hidden, required, type } ) =>
+					key.includes( '/' ) &&
+					! hidden &&
+					! required &&
+					( type === 'text' || type === 'checkbox' )
+			)
+			.map( ( { key } ) => key );
+		return checkoutAdditionalFields.register( ids );
+	}, [ checkoutAdditionalFields, addressType, formFields ] );
 
 	// Store previous fields to track changes.
 	const previousFormFields = usePrevious( formFields );

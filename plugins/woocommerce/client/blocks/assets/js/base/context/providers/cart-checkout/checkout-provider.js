@@ -10,6 +10,7 @@ import BlockErrorBoundary from '@woocommerce/base-components/block-error-boundar
 import { PaymentEventsProvider } from './payment-events';
 import { ShippingDataProvider } from './shipping';
 import { CheckoutEventsProvider } from './checkout-events';
+import { CheckoutAdditionalFieldsProvider } from './checkout-additional-fields';
 import CheckoutProcessor from './checkout-processor';
 
 /**
@@ -17,29 +18,30 @@ import CheckoutProcessor from './checkout-processor';
  * This wraps the checkout and provides an api interface for the checkout to
  * children via various hooks.
  *
- * @param {Object} props               Incoming props for the provider.
- * @param {Object} props.children      The children being wrapped.
- *                                     component.
- * @param {string} [props.redirectUrl] Initialize what the checkout will
- *                                     redirect to after successful
- *                                     submit.
+ * @param {Object}                    props               Incoming props for the provider.
+ * @param {import('react').ReactNode} props.children      The children being wrapped.
+ * @param {string}                    [props.redirectUrl] Initialize what the checkout will
+ *                                                        redirect to after successful
+ *                                                        submit.
  */
 export const CheckoutProvider = ( { children, redirectUrl } ) => {
 	return (
 		<CheckoutEventsProvider redirectUrl={ redirectUrl }>
 			<ShippingDataProvider>
 				<PaymentEventsProvider>
-					{ children }
-					{ /* If the current user is an admin, we let BlockErrorBoundary render
-								the error, or we simply die silently. */ }
-					<BlockErrorBoundary
-						renderError={
-							CURRENT_USER_IS_ADMIN ? null : () => null
-						}
-					>
-						<PluginArea scope="woocommerce-checkout" />
-					</BlockErrorBoundary>
-					<CheckoutProcessor />
+					<CheckoutAdditionalFieldsProvider>
+						{ children }
+						{ /* If the current user is an admin, we let BlockErrorBoundary render
+									the error, or we simply die silently. */ }
+						<BlockErrorBoundary
+							renderError={
+								CURRENT_USER_IS_ADMIN ? null : () => null
+							}
+						>
+							<PluginArea scope="woocommerce-checkout" />
+						</BlockErrorBoundary>
+						<CheckoutProcessor />
+					</CheckoutAdditionalFieldsProvider>
 				</PaymentEventsProvider>
 			</ShippingDataProvider>
 		</CheckoutEventsProvider>

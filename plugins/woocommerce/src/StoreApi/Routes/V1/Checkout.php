@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
+use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
@@ -121,6 +122,11 @@ class Checkout extends AbstractCartRoute {
 							'pattern'           => '^[0-9]+$',
 							'validate_callback' => 'rest_validate_request_arg',
 						],
+						'untouched_additional_fields' => [
+							'description' => __( 'IDs of visible optional contact and order fields that were left untouched.', 'woocommerce' ),
+							'type'        => 'array',
+							'items'       => [ 'type' => 'string' ],
+						],
 					],
 					$this->schema->get_endpoint_args_for_item_schema( \WP_REST_Server::CREATABLE )
 				),
@@ -150,6 +156,42 @@ class Checkout extends AbstractCartRoute {
 			'schema'      => [ $this->schema, 'get_public_item_schema' ],
 			'allow_batch' => [ 'v1' => true ],
 		];
+	}
+
+	/**
+	 * Save untouched defaults without adding them to the values used by conditional rules.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @param \WP_REST_Request $request Checkout request.
+	 * @param \WC_Order        $order The order to update.
+	 */
+	private function persist_untouched_additional_fields( \WP_REST_Request $request, \WC_Order $order ): void {
+		$untouched = $request['untouched_additional_fields'] ?? [];
+		if ( ! $untouched ) {
+			return;
+		}
+
+		$posted_fields   = (array) ( $request['additional_fields'] ?? [] );
+		$untouched_ids   = array_fill_keys( $untouched, true );
+		$document_object = $this->get_document_object_from_rest_request( $request );
+
+		foreach ( [ 'contact', 'order' ] as $location ) {
+			$document_object->set_context( $location );
+			$fields = $this->additional_fields_controller->get_contextual_fields_for_location( $location, $document_object );
+
+			foreach ( array_intersect_key( $fields, $untouched_ids ) as $id => $field ) {
+				if ( $field['required'] || ! in_array( $field['type'], [ 'text', 'checkbox' ], true ) ) {
+					continue;
+				}
+				if ( array_key_exists( $id, $posted_fields ) || $order->meta_exists( CheckoutFields::OTHER_FIELDS_PREFIX . $id ) ) {
+					continue;
+				}
+
+				$value = 'checkbox' === $field['type'] ? false : '';
+				$this->additional_fields_controller->persist_field_for_order( $id, $value, $order, 'other', false );
+			}
+		}
 	}
 
 	/**
@@ -733,10 +775,11 @@ class Checkout extends AbstractCartRoute {
 
 		// Set initial status to 'pending'; woocommerce_store_api_checkout_order_processed (fired below) can override it.
 		// Custom statuses are preserved when no payment is needed; payment gateway statuses take precedence otherwise.
-		$this->order->update_status( 'pending' );
+		$order = $this->get_order_or_throw();
+		$this->persist_untouched_additional_fields( $request, $order );
+		$order->update_status( 'pending' );
 		// Order save-point: 2.
 		$this->validate_order_was_saved();
-		$order = $this->get_order_or_throw();
 
 		/**
 		 * Fires after the Checkout Block/Store API request has populated and validated the order.

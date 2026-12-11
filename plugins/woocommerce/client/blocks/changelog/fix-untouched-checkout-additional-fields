@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep visible optional checkout fields in the order data even when the shopper leaves them untouched.

@@ -2616,6 +2616,193 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 
 
 	/**
+	 * @testdox Persists optional contact and order field defaults only when requested at checkout.
+	 * @testWith ["contact", "text", ""]
+	 *           ["contact", "checkbox", "0"]
+	 *           ["order", "text", ""]
+	 *           ["order", "checkbox", "0"]
+	 */
+	public function test_persists_untouched_additional_field( string $location, string $type, string $expected ): void {
+		$id    = 'plugin-namespace/untouched-field';
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => $id,
+				'label'    => 'Optional field',
+				'location' => $location,
+				'type'     => $type,
+			)
+		);
+
+		$response = $this->submit_with_untouched_additional_fields( array( $id ) );
+		$data     = $response->get_data();
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $data ) );
+		$order = wc_get_order( $data['order_id'] );
+		$this->assertInstanceOf( \WC_Order::class, $order );
+		$key = CheckoutFields::OTHER_FIELDS_PREFIX . $id;
+		$this->assertTrue( $order->meta_exists( $key ), 'The untouched field should exist in the order metadata.' );
+		$this->assertSame( $expected, $order->get_meta( $key ) );
+	}
+
+	/**
+	 * @testdox Resolves hidden and required rules from the actual submitted values.
+	 * @testWith [false, false]
+	 *           [true, false]
+	 *           [true, true]
+	 *
+	 * @param bool $send_checkbox Whether to send an explicit false value for the checkbox.
+	 * @param bool $send_note Whether to supply the required note without requesting defaults.
+	 */
+	public function test_untouched_additional_field_defaults_do_not_change_conditional_rules( bool $send_checkbox, bool $send_note ): void {
+		$checkbox = 'plugin-namespace/acknowledged';
+		$note     = 'plugin-namespace/required-note';
+		$hidden   = 'plugin-namespace/hidden-note';
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => $checkbox,
+				'label'    => 'Acknowledged',
+				'location' => 'order',
+				'type'     => 'checkbox',
+			)
+		);
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => $note,
+				'label'    => 'Required note',
+				'location' => 'order',
+				'type'     => 'text',
+				'required' => array(
+					'checkout' => array(
+						'properties' => array(
+							'additional_fields' => array(
+								'type'       => 'object',
+								'required'   => array( $checkbox ),
+								'properties' => array( $checkbox => array( 'const' => false ) ),
+							),
+						),
+					),
+				),
+			)
+		);
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => $hidden,
+				'label'    => 'Hidden note',
+				'location' => 'contact',
+				'type'     => 'text',
+				'hidden'   => array(
+					'customer' => array(
+						'properties' => array(
+							'billing_address' => array(
+								'properties' => array( 'country' => array( 'const' => 'GB' ) ),
+							),
+						),
+					),
+				),
+			)
+		);
+
+		$response = $this->submit_with_untouched_additional_fields(
+			$send_note ? null : array( $checkbox, $note, $hidden, 'plugin-namespace/unregistered' ),
+			( $send_checkbox ? array( $checkbox => false ) : array() ) +
+			( $send_note ? array( $note => 'Supplied note' ) : array() )
+		);
+		$data     = $response->get_data();
+
+		if ( $send_checkbox && ! $send_note ) {
+			$this->assertSame( 400, $response->get_status(), wp_json_encode( $data ) );
+			$this->assertSame( $note, $data['data']['details']['additional_fields']['data']['key'] );
+			return;
+		}
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $data ) );
+		$order = wc_get_order( $data['order_id'] );
+		$this->assertInstanceOf( \WC_Order::class, $order );
+		$prefix = CheckoutFields::OTHER_FIELDS_PREFIX;
+		$this->assertSame( '0', $order->get_meta( $prefix . $checkbox ) );
+		$this->assertTrue( $order->meta_exists( $prefix . $note ) );
+		$this->assertSame( $send_note ? 'Supplied note' : '', $order->get_meta( $prefix . $note ) );
+		$this->assertFalse( $order->meta_exists( $prefix . $hidden ) );
+		$this->assertFalse( $order->meta_exists( $prefix . 'plugin-namespace/unregistered' ) );
+	}
+
+	/**
+	 * @testdox Leaves omitted fields alone for checkout clients that only send explicit values.
+	 */
+	public function test_checkout_without_untouched_additional_fields(): void {
+		$this->register_optional_checkout_note();
+		$checkbox = 'plugin-namespace/leave-on-porch';
+		$response = $this->submit_with_untouched_additional_fields( null, array( $checkbox => false ) );
+		$data     = $response->get_data();
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $data ) );
+		$order = wc_get_order( $data['order_id'] );
+		$this->assertInstanceOf( \WC_Order::class, $order );
+		$this->assertSame( '0', $order->get_meta( CheckoutFields::OTHER_FIELDS_PREFIX . $checkbox ) );
+		$this->assertFalse( $order->meta_exists( CheckoutFields::OTHER_FIELDS_PREFIX . 'plugin-namespace/optional-note' ) );
+	}
+
+	/**
+	 * @testdox Keeps a supplied value in preference to an untouched default.
+	 */
+	public function test_untouched_additional_field_does_not_replace_posted_value(): void {
+		$this->register_optional_checkout_note();
+		$id       = 'plugin-namespace/optional-note';
+		$response = $this->submit_with_untouched_additional_fields( array( $id ), array( $id => 'Keep this' ) );
+		$data     = $response->get_data();
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $data ) );
+		$order = wc_get_order( $data['order_id'] );
+		$this->assertInstanceOf( \WC_Order::class, $order );
+		$this->assertSame( 'Keep this', $order->get_meta( CheckoutFields::OTHER_FIELDS_PREFIX . $id ) );
+	}
+
+	/**
+	 * Register an optional order note for these tests.
+	 */
+	private function register_optional_checkout_note(): void {
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/optional-note',
+				'label'    => 'Optional note',
+				'location' => 'order',
+				'type'     => 'text',
+			)
+		);
+	}
+
+	/**
+	 * Submit an order with valid address and payment data.
+	 *
+	 * @param array|null $untouched Field IDs to include, or null to omit the argument.
+	 * @param array      $values Explicit additional field values.
+	 * @return \WP_REST_Response
+	 */
+	private function submit_with_untouched_additional_fields( ?array $untouched, array $values = array() ): \WP_REST_Response {
+		$address = array(
+			'first_name'              => 'Test',
+			'last_name'               => 'Customer',
+			'address_1'               => '1 Example Road',
+			'city'                    => 'Cambridge',
+			'postcode'                => 'CB2 1AB',
+			'country'                 => 'GB',
+			'plugin-namespace/gov-id' => 'TEST ID',
+		);
+		$body    = array(
+			'billing_address'   => (object) array_merge( $address, array( 'email' => 'customer@example.test' ) ),
+			'shipping_address'  => (object) $address,
+			'payment_method'    => WC_Gateway_BACS::ID,
+			'additional_fields' => array_merge( array( 'plugin-namespace/job-function' => 'engineering' ), $values ),
+		);
+		if ( null !== $untouched ) {
+			$body['untouched_additional_fields'] = $untouched;
+		}
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( $body );
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
 	 * Ensures that we can react to saving a field.
 	 */
 	public function test_reacting_to_value_save() {

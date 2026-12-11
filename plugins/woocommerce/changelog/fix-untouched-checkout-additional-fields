@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Save empty values for visible optional contact and order fields left untouched in the Checkout block.

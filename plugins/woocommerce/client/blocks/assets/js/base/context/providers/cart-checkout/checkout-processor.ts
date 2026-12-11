@@ -39,6 +39,7 @@ import { preparePaymentData, processCheckoutResponseHeaders } from './utils';
 import { useShippingDataContext } from './shipping';
 import { useStoreCart } from '../../hooks/cart/use-store-cart';
 import { useCheckoutAddress } from '../../hooks/use-checkout-address';
+import { useCheckoutAdditionalFields } from './checkout-additional-fields';
 
 /**
  * CheckoutProcessor component.
@@ -47,6 +48,7 @@ import { useCheckoutAddress } from '../../hooks/use-checkout-address';
  */
 const CheckoutProcessor = () => {
 	const { onCheckoutValidation } = checkoutEvents;
+	const checkoutAdditionalFields = useCheckoutAdditionalFields();
 
 	const {
 		additionalFields,
@@ -264,8 +266,18 @@ const CheckoutProcessor = () => {
 			? billingAddressData
 			: currentShippingAddress.current;
 
+		const untouchedFields = isExpressPaymentMethodActive
+			? []
+			: ( checkoutAdditionalFields
+					?.getIds()
+					.filter( ( id ) => ! ( id in additionalFields ) ) ?? [] );
+
 		const data = {
 			additional_fields: additionalFields,
+			// Keep defaults separate so they do not influence conditional validation.
+			...( untouchedFields.length
+				? { untouched_additional_fields: untouchedFields }
+				: {} ),
 			billing_address: billingAddressData,
 			create_account: shouldCreateAccount,
 			customer_note: orderNotes,
@@ -362,6 +374,7 @@ const CheckoutProcessor = () => {
 		customerPassword,
 		extensionData,
 		additionalFields,
+		checkoutAdditionalFields,
 		cartNeedsShipping,
 		receiveCartContents,
 		__internalSetHasError,
