@@ -242,6 +242,10 @@ class BlockTemplatesController {
 			return $template;
 		}
 
+		if ( ! $this->block_template_is_available( $template_slug, $template_type ) ) {
+			return $template;
+		}
+
 		$template_file_path = $this->get_block_template_file_path( $template_slug, $template_type );
 		if ( false === $template_file_path ) {
 			return $template;
@@ -472,6 +476,21 @@ class BlockTemplatesController {
 		$templates_from_woo = $this->get_block_templates_from_woocommerce( $slugs, $templates_from_db, $template_type );
 
 		return array_merge( $templates_from_db, $templates_from_woo );
+	}
+
+	/**
+	 * Checks whether a block template with that name exists in Woo Blocks.
+	 *
+	 * @param string $template_name Template to check.
+	 * @param string $template_type wp_template or wp_template_part.
+	 * @return bool
+	 */
+	public function block_template_is_available( $template_name, $template_type = 'wp_template' ) {
+		if ( ! $template_name ) {
+			return false;
+		}
+
+		return false !== $this->get_block_template_file_path( $template_name, $template_type ) || $this->get_block_templates( array( $template_name ), $template_type );
 	}
 
 	/**

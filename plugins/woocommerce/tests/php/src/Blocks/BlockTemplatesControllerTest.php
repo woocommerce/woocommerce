@@ -176,6 +176,7 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 		$this->create_template_part( 'test-woo-part', BlockTemplateUtils::PLUGIN_SLUG );
 		$this->flush_block_template_caches();
 
+		$this->assertTrue( $this->sut->block_template_is_available( 'test-woo-part', 'wp_template_part' ), 'A customized template part should be available.' );
 		$template_part = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//test-woo-part', 'wp_template_part' );
 		$this->assertSame( '<!-- wp:paragraph --><p>Test</p><!-- /wp:paragraph -->', $template_part->content ?? null, 'Template part should contain the expected content.' );
 	}
@@ -199,6 +200,7 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 	public function test_shipped_woocommerce_template_resolves( string $slug, string $template_type ): void {
 		$this->sut->init();
 
+		$this->assertTrue( $this->sut->block_template_is_available( $slug, $template_type ), 'The shipped template should be available.' );
 		$template = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//' . $slug, $template_type );
 
 		$this->assertInstanceOf( \WP_Block_Template::class, $template, 'The shipped template should resolve.' );
