@@ -276,6 +276,52 @@ class AnalyticsImportsTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Trigger reports an import in progress, and keeps the recurring import, while a one-off batch is pending.
+	 * @testWith [[null, null]]
+	 *           [["2026-01-01 00:00:00", 5]]
+	 *
+	 * @param array $one_off_args Args of the pending one-off batch: the catch-up batch or a continuation batch.
+	 */
+	public function test_trigger_reports_import_in_progress_while_one_off_batch_is_pending( array $one_off_args ): void {
+		wp_set_current_user( $this->admin_user );
+		update_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION, 'yes' );
+		$this->clear_scheduled_actions();
+
+		$hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+		as_schedule_recurring_action( time() + HOUR_IN_SECONDS, 12 * HOUR_IN_SECONDS, $hook, array(), OrdersScheduler::$group );
+		as_schedule_single_action( time() + 5, $hook, $one_off_args, OrdersScheduler::$group );
+
+		$status = $this->server->dispatch( new WP_REST_Request( 'GET', self::ENDPOINT . '/status' ) )->get_data();
+		$this->assertTrue( $status['import_in_progress_or_due'] );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'POST', self::ENDPOINT . '/trigger' ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_analytics_import_in_progress', $response->get_data()['code'] );
+		$this->assertGreaterThan( time() + MINUTE_IN_SECONDS, as_next_scheduled_action( $hook, array(), OrdersScheduler::$group ), 'The recurring import should not be rescheduled to run now' );
+	}
+
+	/**
+	 * @testdox Trigger is allowed when only the recurring import is pending and earlier one-off batches have completed.
+	 */
+	public function test_trigger_is_allowed_when_only_recurring_import_is_pending(): void {
+		wp_set_current_user( $this->admin_user );
+		update_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION, 'yes' );
+		$this->clear_scheduled_actions();
+
+		$hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+		as_schedule_recurring_action( time() + HOUR_IN_SECONDS, 12 * HOUR_IN_SECONDS, $hook, array(), OrdersScheduler::$group );
+		$completed_id = as_schedule_single_action( time() - MINUTE_IN_SECONDS, $hook, array( null, null ), OrdersScheduler::$group );
+		\ActionScheduler::store()->mark_complete( $completed_id );
+
+		$status = $this->server->dispatch( new WP_REST_Request( 'GET', self::ENDPOINT . '/status' ) )->get_data();
+		$this->assertFalse( $status['import_in_progress_or_due'] );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'POST', self::ENDPOINT . '/trigger' ) );
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
 	 * @testdox Retry-failed schedules an import action per failed order and keeps IDs until success.
 	 */
 	public function test_retry_failed_schedules_import_actions(): void {
