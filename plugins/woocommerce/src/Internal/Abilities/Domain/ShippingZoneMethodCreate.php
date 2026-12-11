@@ -90,8 +90,6 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	 * @return \WC_Shipping_Method|\WP_Error
 	 */
 	protected function load( array $input ) {
-		$this->method_changes = array();
-
 		$disabled = self::get_shipping_disabled_error();
 		if ( null !== $disabled ) {
 			return $disabled;
@@ -111,7 +109,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		$this->zone = $zone;
 		$class      = get_class( $prototype );
 		$method     = new $class( 0 );
-		$method->init_instance_settings();
+		self::load_instance_settings( $method );
 		$method->init_settings();
 		foreach ( array_keys( $method->get_instance_form_fields() ) as $key ) {
 			$method->settings[ $key ] = '';
@@ -170,32 +168,31 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Add the method to the zone and write its settings, then give the object its instance ID, enabled state and order, so after-save callbacks get them.
+	 * Add the method to the zone and write what the call changed on it, then give the object its stored enabled state and order, so after-save callbacks get them.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
+		$changed     = $this->get_changed_properties( $subject );
 		$instance_id = $this->zone->add_shipping_method( $subject->id );
-		$method      = $instance_id ? \WC_Shipping_Zones::get_shipping_method( $instance_id ) : false;
-		if ( ! $method instanceof \WC_Shipping_Method ) {
+		$stored      = $instance_id ? \WC_Shipping_Zones::get_shipping_method( $instance_id ) : false;
+		if ( ! $stored instanceof \WC_Shipping_Method ) {
 			if ( $instance_id ) {
 				$this->zone->delete_shipping_method( $instance_id );
 			}
 			return new \WP_Error( 'woocommerce_ability_shipping_method_create_failed', __( 'The shipping method could not be added to the zone.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
-		$error = self::write_method_changes( $method, $this->zone, $this->method_changes );
+		$subject->instance_id  = $instance_id;
+		$subject->enabled      = $changed['enabled'] ?? $stored->enabled;
+		$subject->method_order = $changed['method_order'] ?? $stored->method_order;
+		$error                 = $this->write_changed_properties( $subject, $changed );
 		if ( is_wp_error( $error ) ) {
 			$this->zone->delete_shipping_method( $instance_id );
 			return $error;
 		}
 
-		$subject->instance_id  = $instance_id;
-		$subject->enabled      = $method->enabled;
-		$subject->method_order = $method->method_order;
-		$subject->init_instance_settings();
-		self::copy_settings_to_properties( $subject );
 		return null;
 	}
 

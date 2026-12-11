@@ -74,8 +74,6 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 	 * @return \WC_Shipping_Method|\WP_Error
 	 */
 	protected function load( array $input ) {
-		$this->method_changes = array();
-
 		$disabled = self::get_shipping_disabled_error();
 		if ( null !== $disabled ) {
 			return $disabled;
@@ -94,6 +92,7 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 		}
 
 		$this->zone = $zone;
+		self::load_instance_settings( $method );
 		return $method;
 	}
 
@@ -109,13 +108,13 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Write the changes to the method.
+	 * Write what the call changed on the method.
 	 *
 	 * @param \WC_Shipping_Method $subject Method.
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		return self::write_method_changes( $subject, $this->zone, $this->method_changes );
+		return $this->write_changed_properties( $subject, $this->get_changed_properties( $subject ) );
 	}
 
 	/**

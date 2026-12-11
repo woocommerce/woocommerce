@@ -7,10 +7,12 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingZoneMethodService;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Keeps the zone and the checked changes of the shipping method create and update abilities, which extend ActionableAbility.
+ * Keeps the zone of the shipping method create and update abilities, which extend ActionableAbility, and writes what a call changed on the method.
  */
 trait ShippingMethodWriteTrait {
 
@@ -24,13 +26,6 @@ trait ShippingMethodWriteTrait {
 	private \WC_Shipping_Zone $zone;
 
 	/**
-	 * The method changes that change() checked and save() writes.
-	 *
-	 * @var array{enabled?: bool, order?: int, settings?: array}
-	 */
-	private array $method_changes = array();
-
-	/**
 	 * Resource being changed.
 	 *
 	 * @return string
@@ -40,8 +35,8 @@ trait ShippingMethodWriteTrait {
 	}
 
 	/**
-	 * Keep the checked changes for save(), and set them on the method in memory, so validators see them.
-	 * Only Core methods take settings, since an extension keeps its own in fields.
+	 * Check the changes, and set them on the method in memory, so validators see them and save() writes them.
+	 * Settings are converted to the values the settings form posts. Only Core methods take settings, since an extension keeps its own in fields.
 	 *
 	 * @param \WC_Shipping_Method $method Method.
 	 * @param array               $input  Ability input with optional `enabled`, `order` and `settings`.
@@ -52,12 +47,75 @@ trait ShippingMethodWriteTrait {
 			return self::get_unsupported_settings_error( $method->id );
 		}
 
-		$changes = self::prepare_method_changes( $method, $input );
-		if ( is_wp_error( $changes ) ) {
-			return $changes;
+		if ( isset( $input['settings'] ) ) {
+			$settings = self::prepare_method_settings( $method, $input['settings'] );
+			if ( is_wp_error( $settings ) ) {
+				return $settings;
+			}
+			// The setting validators unslash, as they expect the slashed form data of the settings screen.
+			$settings  = wp_slash( $settings );
+			$fields    = $method->get_instance_form_fields();
+			$post_data = array();
+			foreach ( $settings as $key => $value ) {
+				$post_data[ $method->get_field_key( $key ) ] = $value;
+			}
+			foreach ( array_intersect_key( $settings, $fields ) as $key => $value ) {
+				try {
+					$method->instance_settings[ $key ] = $method->get_field_value( $key, $fields[ $key ], $post_data );
+				} catch ( \Exception $e ) {
+					return new \WP_Error( 'woocommerce_ability_shipping_method_setting_invalid', $e->getMessage(), array( 'status' => 400 ) );
+				}
+			}
+			self::copy_settings_to_properties( $method );
 		}
 
-		$this->method_changes = $changes;
+		if ( isset( $input['enabled'] ) ) {
+			$method->enabled = $input['enabled'] ? 'yes' : 'no';
+		}
+		if ( isset( $input['order'] ) ) {
+			$method->method_order = absint( $input['order'] );
+		}
+
+		return null;
+	}
+
+	/**
+	 * Write the changed settings, enabled state and order of a method. Settings go through the same filter and option as the
+	 * settings screen, and the enabled state and order through the zone method service. Nothing is written when nothing changed.
+	 *
+	 * @param \WC_Shipping_Method  $method  Method with its instance ID.
+	 * @param array<string, mixed> $changed Changed properties, from get_changed_properties().
+	 * @return null|\WP_Error
+	 */
+	private function write_changed_properties( \WC_Shipping_Method $method, array $changed ): ?\WP_Error {
+		if ( array_key_exists( 'instance_settings', $changed ) ) {
+			/**
+			 * This filter is documented in src/Internal/RestApi/Routes/V4/ShippingZoneMethod/ShippingZoneMethodService.php
+			 *
+			 * @since 9.4.0
+			 */
+			$settings = apply_filters( 'woocommerce_shipping_' . $method->id . '_instance_settings_values', $method->instance_settings, $method );
+			update_option( $method->get_instance_option_key(), $settings );
+			\WC_Cache_Helper::get_transient_version( 'shipping', true );
+			$method->init_instance_settings();
+			self::copy_settings_to_properties( $method );
+		}
+
+		$row = array_filter(
+			array(
+				'enabled' => $changed['enabled'] ?? null,
+				'order'   => $changed['method_order'] ?? null,
+			),
+			static fn( $value ): bool => null !== $value
+		);
+		if ( empty( $row ) ) {
+			return null;
+		}
+
+		$result = wc_get_container()->get( ShippingZoneMethodService::class )->update_shipping_zone_method( $method, $method->get_instance_id(), $row, $this->zone->get_id() );
+		if ( is_wp_error( $result ) ) {
+			return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', $result->get_error_message(), array( 'status' => 500 ) );
+		}
 		return null;
 	}
 }

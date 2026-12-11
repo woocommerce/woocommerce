@@ -265,7 +265,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			'woocommerce/shipping-zone-method-update',
 			array(
 				'instance_id' => $created['method']['instance_id'],
-				'enabled'     => true,
+				'enabled'     => false,
 				'settings'    => array( 'cost' => '7' ),
 			)
 		);
@@ -460,7 +460,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return and write the extension fields of a method, and show validators and after-save callbacks the changed method.
+	 * @testdox Should return and write the extension fields of a method, save what a stage callback sets, and show validators and after-save callbacks the changed method.
 	 */
 	public function test_extension_fields_of_a_method(): void {
 		$primed      = array();
@@ -493,6 +493,20 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 						},
 						'after_save_callback' => static function ( \WC_Shipping_Method $method, string $fee ): void {
 							update_option( 'test_fee_' . $method->get_instance_id(), $fee );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'shipping_method',
+						'namespace'      => 'test-ext',
+						'field'          => 'mode',
+						'object_types'   => array( 'include' => array( 'test_carrier' ) ),
+						'output_schema'  => array( 'type' => 'string' ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'get_callback'   => static fn( \WC_Shipping_Method $method ): string => (string) ( get_option( $method->get_instance_option_key() )['test_mode'] ?? '' ),
+						'stage_callback' => static function ( \WC_Shipping_Method $method, string $mode ): void {
+							$method->instance_settings['test_mode'] = $mode;
 						},
 					)
 				);
@@ -580,7 +594,19 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			array(
 				'zone_id'    => 0,
 				'method_id'  => 'test_carrier',
-				'extensions' => array( 'test-ext' => array( 'fee' => '9' ) ),
+				'extensions' => array(
+					'test-ext' => array(
+						'fee'  => '9',
+						'mode' => 'test',
+					),
+				),
+			)
+		);
+		$mode_update    = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $instance_id,
+				'extensions'  => array( 'test-ext' => array( 'mode' => 'live' ) ),
 			)
 		);
 		$free_shipping  = $this->run_ability(
@@ -595,7 +621,11 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $free_shipping );
 		$this->assertSame( '9', $carrier_create['method']['extensions']['test-ext']['fee'] );
 		$this->assertSame( '9', get_option( 'test_fee_' . $carrier_create['method']['instance_id'] ), 'The field of a new extension method should be written.' );
-		$this->assertSame( 'none', $validated[3][4], 'A new method should answer get_option() with the empty value the caller passes.' );
+		$this->assertNotWPError( $mode_update );
+		$this->assertSame( 'test', get_option( 'woocommerce_test_carrier_' . $carrier_create['method']['instance_id'] . '_settings' )['test_mode'] ?? null, 'What a stage callback sets on a new method should be saved.' );
+		$this->assertSame( 'live', get_option( "woocommerce_test_carrier_{$instance_id}_settings" )['test_mode'] ?? null, 'What a stage callback sets should be saved on an update that sends only the field.' );
+		$this->assertSame( 'live', $mode_update['method']['extensions']['test-ext']['mode'] );
+		$this->assertSame( 'none', $validated[4][4], 'A new method should answer get_option() with the empty value the caller passes.' );
 		$this->assertFalse( has_filter( 'woocommerce_shipping_free_shipping_option' ), 'The create should remove the filter it adds.' );
 	}
 
