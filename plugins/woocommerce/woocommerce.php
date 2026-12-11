@@ -3,7 +3,7 @@
  * Plugin Name: WooCommerce
  * Plugin URI: https://woocommerce.com/
  * Description: An ecommerce toolkit that helps you sell anything. Beautifully.
- * Version: 10.0.5
+ * Version: 10.0.6
  * Author: Automattic
  * Author URI: https://woocommerce.com
  * Text Domain: woocommerce
