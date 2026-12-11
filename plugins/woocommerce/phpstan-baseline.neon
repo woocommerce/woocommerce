@@ -24086,12 +24086,6 @@ parameters:
 			path: includes/rest-api/Controllers/Version1/class-wc-rest-tax-classes-v1-controller.php
 
 		-
-			message: '#^Parameter \#1 \$tax_class of method WC_REST_Tax_Classes_V1_Controller\:\:prepare_item_for_response\(\) expects array, array\|true given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/rest-api/Controllers/Version1/class-wc-rest-tax-classes-v1-controller.php
-
-		-
 			message: '#^Parameter \#2 \$value of method WP_HTTP_Response\:\:header\(\) expects string, int given\.$#'
 			identifier: argument.type
 			count: 1
@@ -26661,18 +26655,6 @@ parameters:
 			path: includes/rest-api/Controllers/Version2/class-wc-rest-tax-classes-v2-controller.php
 
 		-
-			message: '#^Method WC_REST_Tax_Classes_V2_Controller\:\:get_item\(\) should return array but returns WP_Error\.$#'
-			identifier: return.type
-			count: 1
-			path: includes/rest-api/Controllers/Version2/class-wc-rest-tax-classes-v2-controller.php
-
-		-
-			message: '#^Method WC_REST_Tax_Classes_V2_Controller\:\:get_item\(\) should return array but returns WP_REST_Response\.$#'
-			identifier: return.type
-			count: 1
-			path: includes/rest-api/Controllers/Version2/class-wc-rest-tax-classes-v2-controller.php
-
-		-
 			message: '#^Method WC_REST_Tax_Classes_V2_Controller\:\:register_routes\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -26681,24 +26663,6 @@ parameters:
 		-
 			message: '#^PHPDoc tag @extends has invalid value \(WC_REST_Tax_Classes_V1_Controller\)\: Unexpected token "\\n ", expected ''\<'' at offset 126 on line 5$#'
 			identifier: phpDoc.parseError
-			count: 1
-			path: includes/rest-api/Controllers/Version2/class-wc-rest-tax-classes-v2-controller.php
-
-		-
-			message: '#^Parameter \#1 \$tax_class of method WC_REST_Tax_Classes_V1_Controller\:\:prepare_item_for_response\(\) expects array, array\|true given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/rest-api/Controllers/Version2/class-wc-rest-tax-classes-v2-controller.php
-
-		-
-			message: '#^Parameter \#1 \$title of function sanitize_title expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/rest-api/Controllers/Version2/class-wc-rest-tax-classes-v2-controller.php
-
-		-
-			message: '#^Return type \(array\) of method WC_REST_Tax_Classes_V2_Controller\:\:get_item\(\) should be compatible with return type \(WP_Error\|WP_REST_Response\) of method WP_REST_Controller\:\:get_item\(\)$#'
-			identifier: method.childReturnType
 			count: 1
 			path: includes/rest-api/Controllers/Version2/class-wc-rest-tax-classes-v2-controller.php
 

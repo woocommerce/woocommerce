@@ -1,0 +1,4 @@
+Significance: patch
+Type: enhancement
+
+Tax classes with non-Latin names can now be read, used and deleted through the REST API.

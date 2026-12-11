@@ -19,6 +19,13 @@ defined( 'ABSPATH' ) || exit;
 class WC_Tax {
 
 	/**
+	 * The segment pattern the tax class routes matched before they took any slug.
+	 *
+	 * Values it matches still resolve; punctuation and markup outside it no longer do.
+	 */
+	private const LEGACY_SEGMENT_PATTERN = '/^\w[\w\s\-]*$/';
+
+	/**
 	 * Precision.
 	 *
 	 * @var int
@@ -855,6 +862,136 @@ class WC_Tax {
 	 */
 	public static function get_tax_class_slugs() {
 		return wp_list_pluck( self::get_tax_rate_classes(), 'slug' );
+	}
+
+	/**
+	 * Resolve a tax class slug or name to the slug the store has.
+	 *
+	 * Takes a stored slug or a class name, percent-encoded or not, since the slug of a non-Latin
+	 * name is encoded and a client or a transport may encode or decode it on the way in. Only the
+	 * literal 'standard' names the standard rates.
+	 *
+	 * @since 11.5.0
+	 * @param mixed $tax_class Tax class slug or name, as sent by a request.
+	 * @return string|null Stored slug, 'standard' for the standard rates, or null when no class matches.
+	 */
+	public static function resolve_tax_class( $tax_class ) {
+		if ( ! is_scalar( $tax_class ) ) {
+			return null;
+		}
+
+		// Both lookups go through these maps rather than get_tax_class_by(), which filters with
+		// wp_list_filter() and so compares loosely: '1' would match a class named or slugged '01'.
+		$slugs      = array_flip( self::get_tax_class_slugs() );
+		$owners     = wp_list_pluck( self::get_tax_rate_classes(), 'slug', 'name' );
+		$value      = (string) $tax_class;
+		$candidates = array( $value, rawurldecode( $value ) );
+
+		foreach ( $candidates as $candidate ) {
+			if ( isset( $slugs[ $candidate ] ) ) {
+				return $candidate;
+			}
+
+			if ( 'standard' === $candidate ) {
+				return 'standard';
+			}
+
+			$owner        = $owners[ $candidate ] ?? null;
+			$slug         = sanitize_title( $candidate );
+			$slug_shaped  = 1 === preg_match( self::LEGACY_SEGMENT_PATTERN, $candidate );
+			$case_variant = strtolower( $candidate ) === $slug;
+			$as_sent      = $candidate === $value;
+
+			// A name answers for its own class, which is how a non-Latin name reaches its encoded
+			// slug. One that sanitizes to another class's slug falls through to it below.
+			if ( $slug === $owner ) {
+				return $owner;
+			}
+
+			// sanitize_title() re-encodes a decoded percent-encoded slug, so this recognizes one a
+			// transport decoded before the route matched it.
+			$decodes_from_slug = rawurldecode( $slug ) === $candidate;
+
+			// Neither spelling applies to a value that names a class, so a name cannot reach
+			// another class's slug this way.
+			$normalizes_onto_slug = ( $case_variant || $decodes_from_slug ) && null === $owner;
+
+			if ( ( $normalizes_onto_slug || ( $as_sent && $slug_shaped ) ) && isset( $slugs[ $slug ] ) ) {
+				return $slug;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Sanitize a tax class request parameter.
+	 *
+	 * Anything that is not a scalar is refused rather than sanitized, because REST validates only
+	 * the value it resolves but sanitizes the value from every source it arrived in. A value that
+	 * names no class becomes empty rather than a sanitized guess, so a route without a tax class
+	 * validator reports a missing class instead of acting on a different one.
+	 *
+	 * @since 11.5.0
+	 * @param mixed $tax_class Tax class slug or name, as sent by a request.
+	 * @return string|WP_Error
+	 */
+	public static function sanitize_tax_class_arg( $tax_class ) {
+		// Core casts a null to '' for a string argument, so a client that sends an unset optional
+		// field explicitly keeps getting the default class rather than an error.
+		if ( null === $tax_class ) {
+			return '';
+		}
+
+		if ( ! is_scalar( $tax_class ) ) {
+			return new WP_Error(
+				'rest_invalid_type',
+				__( 'Tax class must be a string.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$resolved = self::resolve_tax_class( $tax_class );
+
+		return $resolved ?? '';
+	}
+
+	/**
+	 * Validate a tax class request parameter, naming the classes the store has.
+	 *
+	 * This callback and the sanitize one are together why the published enum lists the canonical
+	 * slugs without restricting input: on an item schema this one replaces the schema validator
+	 * WordPress installs by default, and on a collection parameter the sanitize callback stops the
+	 * rest_parse_request_arg() backfill that would validate the schema instead.
+	 *
+	 * @since 11.5.0
+	 * @param mixed $tax_class Tax class slug or name, as sent by a request.
+	 * @return true|WP_Error
+	 */
+	public static function validate_tax_class_arg( $tax_class ) {
+		// The schema declares a string, and this callback replaces the validator that would have
+		// enforced that, so a number or a boolean is refused here instead.
+		if ( ! is_string( $tax_class ) ) {
+			return new WP_Error(
+				'rest_invalid_type',
+				__( 'Tax class must be a string.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		if ( null !== self::resolve_tax_class( $tax_class ) ) {
+			return true;
+		}
+
+		return new WP_Error(
+			'woocommerce_rest_invalid_tax_class',
+			sprintf(
+				/* translators: %s: comma-separated tax class slugs. */
+				__( 'There is no such tax class. Use one of: %s.', 'woocommerce' ),
+				implode( ', ', array_merge( array( 'standard' ), self::get_tax_class_slugs() ) )
+			),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**
