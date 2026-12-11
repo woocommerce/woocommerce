@@ -7,27 +7,23 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductReviewAbilityTrait;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Replies to an approved product review as the current user. Unlike wp-admin's "Approve and reply", a held review is refused, so approving stays a separate step.
  */
-class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinition {
+class ProductReviewReply extends ActionableAbility {
 
+	use DomainAbilityHelpers;
 	use ProductReviewAbilityTrait;
 
-	/**
-	 * Get the ability name.
-	 *
-	 * @since 11.4.0
-	 * @return string
-	 */
-	public static function get_name(): string {
-		return 'woocommerce/product-review-reply';
-	}
+	/** Ability name. */
+	public const ABILITY_NAME = 'woocommerce/product-review-reply';
 
 	/**
 	 * Get the ability registration arguments.
@@ -40,9 +36,8 @@ class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinit
 			'label'               => __( 'Reply to product review', 'woocommerce' ),
 			'description'         => __( 'Publish a reply to an approved product review, as the current user and under their display name. Approve a held review with woocommerce/product-review-update first. Check the review\'s store_reply_count first, so the store does not answer it twice. A reply can be held or trashed with woocommerce/product-review-update. Replies to replies are not supported.', 'woocommerce' ),
 			'category'            => 'woocommerce',
-			'input_schema'        => self::get_input_schema(),
+			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_reply_output_schema(),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_reply_to_review' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -79,13 +74,21 @@ class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinit
 	}
 
 	/**
-	 * Add the reply.
+	 * Resource being changed.
 	 *
-	 * @since 11.4.0
-	 * @param array $input Ability input.
-	 * @return array|\WP_Error
+	 * @return string
 	 */
-	public static function execute( array $input ) {
+	public function get_resource(): string {
+		return 'product_review';
+	}
+
+	/**
+	 * Load the approved review and start the reply to it.
+	 *
+	 * @param array $input Ability input.
+	 * @return \WP_Comment|\WP_Error
+	 */
+	protected function load( array $input ) {
 		$review = self::get_review_from_input( $input );
 		if ( is_wp_error( $review ) ) {
 			return $review;
@@ -99,6 +102,25 @@ class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinit
 			);
 		}
 
+		// Start from the defaults of WP_Comment, so no value of the review reaches the reply.
+		$reply = new \WP_Comment( $review );
+		foreach ( get_class_vars( \WP_Comment::class ) as $field => $default ) {
+			$reply->$field = $default;
+		}
+		$reply->comment_ID      = '0';
+		$reply->comment_post_ID = $review->comment_post_ID;
+		$reply->comment_parent  = $review->comment_ID;
+		return $reply;
+	}
+
+	/**
+	 * Set the reply text and its author in memory.
+	 *
+	 * @param \WP_Comment $subject New reply.
+	 * @param array       $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	protected function change( $subject, array $input ) {
 		$content = trim( wp_kses_post( $input['content'] ) );
 		if ( '' === $content ) {
 			return new \WP_Error(
@@ -108,18 +130,39 @@ class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinit
 			);
 		}
 
-		$user     = wp_get_current_user();
+		$user                          = wp_get_current_user();
+		$subject->comment_content      = $content;
+		$subject->comment_author       = $user->display_name;
+		$subject->comment_author_email = $user->user_email;
+		$subject->comment_author_url   = $user->user_url;
+		$subject->user_id              = (string) $user->ID;
+		return null;
+	}
+
+	/**
+	 * Add the reply with every column that the call set on it, Core's and those a field's `stage_callback` set, then give the
+	 * object its stored values, so the after-save callbacks get the reply ID. A column still at its `WP_Comment` default, such
+	 * as the empty date, is left for wp_new_comment() to fill.
+	 *
+	 * @param \WP_Comment $subject New reply.
+	 * @return null|\WP_Error
+	 */
+	protected function save( $subject ) {
+		$columns  = array_diff_key( array_diff_assoc( get_object_vars( $subject ), get_class_vars( \WP_Comment::class ) ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
 		$reply_id = wp_new_comment(
 			wp_slash(
-				array(
-					'comment_post_ID'      => (int) $review->comment_post_ID,
-					'comment_parent'       => (int) $review->comment_ID,
-					'comment_type'         => 'comment',
-					'comment_content'      => $content,
-					'comment_author'       => $user->display_name,
-					'comment_author_email' => $user->user_email,
-					'comment_author_url'   => $user->user_url,
-					'user_id'              => $user->ID,
+				array_merge(
+					array(
+						'comment_post_ID'      => (int) $subject->comment_post_ID,
+						'comment_parent'       => (int) $subject->comment_parent,
+						'comment_type'         => 'comment',
+						'comment_content'      => $subject->comment_content,
+						'comment_author'       => $subject->comment_author,
+						'comment_author_email' => $subject->comment_author_email,
+						'comment_author_url'   => $subject->comment_author_url,
+						'user_id'              => (int) $subject->user_id,
+					),
+					$columns
 				)
 			),
 			true
@@ -136,10 +179,37 @@ class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinit
 			);
 		}
 
-		$reply = get_comment( (int) $reply_id );
+		$subject->comment_ID = (string) $reply_id;
+		$stored              = get_comment( (int) $reply_id );
+		if ( ! $stored instanceof \WP_Comment ) {
+			if ( DatabaseTransaction::is_enabled() ) {
+				return new \WP_Error(
+					'woocommerce_ability_product_review_reply_failed',
+					__( 'The reply could not be read back after it was added, so it was not saved.', 'woocommerce' ),
+					array( 'status' => 500 )
+				);
+			}
+			return new \WP_Error(
+				'woocommerce_ability_product_review_reply_failed',
+				/* translators: %d: comment ID. */
+				sprintf( __( 'Reply %d was added, but it could not be read back.', 'woocommerce' ), (int) $reply_id ),
+				array(
+					'status' => 500,
+					'saved'  => true,
+					'id'     => (int) $reply_id,
+				)
+			);
+		}
+
+		$review_id = (int) $subject->comment_parent;
+		foreach ( get_object_vars( $stored ) as $field => $value ) {
+			$subject->$field = $value;
+		}
+
 		// wp_new_comment() turns the reply into a top-level comment when the review left approved or held meanwhile.
-		if ( $reply instanceof \WP_Comment && (int) $reply->comment_parent !== (int) $review->comment_ID ) {
-			if ( ! wp_delete_comment( (int) $reply_id, true ) ) {
+		if ( (int) $subject->comment_parent !== $review_id ) {
+			// A transaction undoes the comment with the error; on a site or table without one, the delete does.
+			if ( ! wp_delete_comment( (int) $reply_id, true ) && ! DatabaseTransaction::is_enabled() ) {
 				return new \WP_Error(
 					'woocommerce_ability_product_review_reply_failed',
 					/* translators: %d: comment ID. */
@@ -151,7 +221,6 @@ class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinit
 					)
 				);
 			}
-
 			return new \WP_Error(
 				'woocommerce_ability_product_review_not_approved',
 				__( 'The review was moderated while the reply was being added, so no reply was published.', 'woocommerce' ),
@@ -159,20 +228,17 @@ class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinit
 			);
 		}
 
-		if ( ! $reply instanceof \WP_Comment ) {
-			return new \WP_Error(
-				'woocommerce_ability_product_review_reply_failed',
-				/* translators: %d: reply ID. */
-				sprintf( __( 'Reply %d was added, but it could not be read back.', 'woocommerce' ), (int) $reply_id ),
-				array(
-					'status' => 500,
-					'saved'  => true,
-					'id'     => (int) $reply_id,
-				)
-			);
-		}
+		return null;
+	}
 
-		return self::format_reply( $reply );
+	/**
+	 * Return the saved reply.
+	 *
+	 * @param \WP_Comment $subject Saved reply.
+	 * @return array|\WP_Error
+	 */
+	protected function prepare_response( $subject ) {
+		return self::format_reply( $subject );
 	}
 
 	/**
@@ -180,7 +246,7 @@ class ProductReviewReply extends AbstractDomainAbility implements AbilityDefinit
 	 *
 	 * @return array
 	 */
-	private static function get_input_schema(): array {
+	private static function build_input_schema(): array {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(

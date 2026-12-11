@@ -178,7 +178,8 @@ class AbilitiesLoader {
 	 *
 	 * The query clauses name what each list ability runs. `include_ids` and `exclude_ids` hold the IDs of the
 	 * objects the ability lists. Customers hold user IDs, not the customer IDs of the `include` and `exclude`
-	 * inputs, and a customer `exclude_ids` keeps every guest. A product term `meta_query` reads term meta.
+	 * inputs, and a customer `exclude_ids` keeps every guest. A product term `meta_query` reads term meta,
+	 * and a product review `meta_query` reads comment meta.
 	 *
 	 * @internal
 	 *
@@ -254,6 +255,14 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => static fn( \WP_Comment $comment ): int => (int) $comment->comment_ID,
 				'object_type_callback' => static fn( \WP_Comment $comment ): string => $comment->comment_type,
+				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
+				'clean_cache_callback' => static function ( \WP_Comment $comment, int $id ): void {
+					clean_comment_cache( $id );
+					wp_cache_delete( $id, 'comment_meta' );
+					clean_post_cache( (int) $comment->comment_post_ID );
+					wp_cache_delete( 'comments-' . (int) $comment->comment_post_ID, 'counts' );
+					\WC_Comments::delete_products_reviews_pending_moderation_counter();
+				},
 			)
 		);
 		ExtensibleAbilities::register_resource(

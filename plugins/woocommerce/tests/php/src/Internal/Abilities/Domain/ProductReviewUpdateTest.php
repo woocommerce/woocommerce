@@ -7,12 +7,18 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests review moderation through the Abilities API.
  */
 class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * The System Under Test.
@@ -66,8 +72,9 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->isolate_extensible_abilities();
 		wp_set_current_user( self::$shop_manager_id );
-		$this->sut        = new \WP_Ability( ProductReviewUpdate::get_name(), ProductReviewUpdate::get_registration_args() );
+		$this->sut        = new ProductReviewUpdate( ProductReviewUpdate::ABILITY_NAME, ProductReviewUpdate::get_registration_args() );
 		$this->product_id = self::$shared_product_id;
 	}
 
@@ -292,6 +299,11 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_refused_changes(): void {
 		$id = $this->review( 'approved' );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$this->assertSame( 'woocommerce_ability_product_review_no_fields', $result->get_error_code() );
+
 		add_filter( 'woocommerce_rest_product_review_trashable', '__return_false' );
 
 		$result = $this->sut->execute(
@@ -432,5 +444,133 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'Lovely item', $result['review']['review'] );
 		$this->assertStringNotContainsString( 'Private Reviewer', wp_json_encode( $result ) );
 		$this->assertStringNotContainsString( 'private@example.test', wp_json_encode( $result ) );
+	}
+
+	/**
+	 * @testdox Should write a sent extension field after the save and a staged one with the review, also without a status, roll back the status and the cache when the field refuses or its write fails, and report a trash move like a delete.
+	 */
+	public function test_writes_extension_fields(): void {
+		$id  = $this->review( 'approved' );
+		$log = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$log ) {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'            => 'product_review',
+						'namespace'           => 'test-ext',
+						'field'               => 'label',
+						'output_schema'       => array( 'type' => 'string' ),
+						'input_schema'        => array( 'type' => 'string' ),
+						'get_callback'        => static function ( \WP_Comment $review ) {
+							$label = get_comment_meta( $review->comment_ID, '_test_label', true );
+							return '' === $label ? null : $label;
+						},
+						'validate_callback'   => static fn( \WP_Comment $review, string $label ) => 'refused' === $label ? new \WP_Error( 'refused', 'Refused.' ) : null,
+						'after_save_callback' => static function ( \WP_Comment $review, string $label ) {
+							update_comment_meta( (int) $review->comment_ID, '_test_label', $label );
+							if ( 'fail' === get_comment_meta( $review->comment_ID, '_test_label', true ) ) {
+								wp_count_comments( (int) $review->comment_post_ID );
+								return new \WP_Error( 'write_failed', 'The write failed.' );
+							}
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'product_review',
+						'namespace'      => 'test-ext',
+						'field'          => 'karma',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WP_Comment $comment, int $karma ) {
+							$comment->comment_karma = (string) $karma;
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( ValidationContext $context ) use ( &$log ) {
+							if ( $context->deleting() ) {
+								$log[] = 'deleting';
+							}
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$log ) {
+							foreach ( $context->trashed() as $review ) {
+								$log[] = 'trashed ' . $review->comment_ID;
+							}
+							return null;
+						},
+					)
+				);
+			}
+		);
+		$ability = new ProductReviewUpdate( ProductReviewUpdate::ABILITY_NAME, ProductReviewUpdate::get_registration_args() );
+		$call    = fn( string $status, string $label ) => $ability->execute(
+			array(
+				'id'         => $id,
+				'status'     => $status,
+				'extensions' => array( 'test-ext' => array( 'label' => $label ) ),
+			)
+		);
+
+		$saved   = $call( 'hold', 'kept' );
+		$refused = $call( 'spam', 'refused' );
+		$pending = \WC_Comments::get_products_reviews_pending_moderation_counter();
+		$failed  = $call( 'spam', 'fail' );
+
+		$this->assertSame( 'kept', $saved['review']['extensions']['test-ext']['label'] );
+		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
+		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
+		$this->assertSame( 'write_failed', $failed->get_error_code() );
+		$this->assertSame( '0', get_comment( $id )->comment_approved, 'The refused calls changed no status, also in the cache.' );
+		$this->assertSame( $pending, \WC_Comments::get_products_reviews_pending_moderation_counter(), 'The rollback keeps the count of reviews pending moderation.' );
+		$this->assertSame( get_comment_count( $this->product_id )['awaiting_moderation'], wp_count_comments( $this->product_id )->moderated, 'The rollback drops the comment counts that the field write cached.' );
+		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
+
+		$edits     = did_action( 'edit_comment' );
+		$meta_only = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'label' => 'meta' ) ),
+			)
+		);
+		$this->assertSame( 'meta', $meta_only['review']['extensions']['test-ext']['label'] );
+		$this->assertSame( $edits, did_action( 'edit_comment' ), 'A field kept in comment meta does not rewrite the review.' );
+
+		$only = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array(
+					'test-ext' => array(
+						'label' => 'only',
+						'karma' => 3,
+					),
+				),
+			)
+		);
+		$this->assertTrue( $only['changed'] );
+		$this->assertSame( 'hold', $only['review']['status'], 'A call without a status keeps the status.' );
+		$this->assertSame( 'only', get_comment_meta( $id, '_test_label', true ) );
+		$this->assertSame( '3', get_comment( $id )->comment_karma, 'What a stage_callback sets on the review is saved.' );
+
+		$mixed   = $call( 'trash', 'kept' );
+		$trashed = $ability->execute(
+			array(
+				'id'     => $id,
+				'status' => 'trash',
+			)
+		);
+		$this->assertSame( 'woocommerce_ability_product_review_trash_with_extensions', $mixed->get_error_code() );
+		$this->assertTrue( $trashed['changed'] );
+		$this->assertSame( array( 'deleting', 'trashed ' . $id ), $log, 'The validator sees the trash move as a delete, and the after-save callback gets the review as trashed, not saved.' );
 	}
 }

@@ -240,7 +240,7 @@ trait ProductReviewAbilityTrait {
 	 * @return array
 	 */
 	protected static function get_reply_output_schema(): array {
-		return array(
+		$schema = array(
 			'type'       => 'object',
 			'properties' => array(
 				'id'           => array( 'type' => 'integer' ),
@@ -253,15 +253,17 @@ trait ProductReviewAbilityTrait {
 				'reply'        => array( 'type' => 'string' ),
 			),
 		);
+
+		return ExtensibleAbilities::add_fields_schema( $schema, 'product_review' );
 	}
 
 	/**
 	 * Format a direct reply to a review.
 	 *
 	 * @param \WP_Comment $reply Reply.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	protected static function format_reply( \WP_Comment $reply ): array {
+	protected static function format_reply( \WP_Comment $reply ) {
 		$output       = array(
 			'id'        => (int) $reply->comment_ID,
 			'review_id' => (int) $reply->comment_parent,
@@ -273,7 +275,7 @@ trait ProductReviewAbilityTrait {
 			$output['date_created'] = $date_created;
 		}
 
-		return $output;
+		return ExtensibleAbilities::add_fields_to_object( $output, 'product_review', $reply );
 	}
 
 	/**

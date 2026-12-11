@@ -578,4 +578,69 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 			)
 		);
 	}
+
+	/**
+	 * @testdox Should apply the filters of extensions, with the other filters and the page, and refuse the filters while the feature is off.
+	 */
+	public function test_applies_extension_filters(): void {
+		$product  = \WC_Helper_Product::create_simple_product()->get_id();
+		$featured = $this->review( $product, 5 );
+		$listed   = $this->review( $product, 2 );
+		$other    = $this->review( $product, 5 );
+		update_comment_meta( $featured, '_test_featured', 1 );
+		update_comment_meta( $listed, '_test_featured', 1 );
+		add_comment_meta( $featured, '_test_featured', 2 );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'filter'    => 'featured',
+						'schema'    => array( 'type' => 'boolean' ),
+						'callback'  => static fn( bool $value ) => array(
+							// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The test filter reads comment meta.
+							'meta_query' => array(
+								array(
+									'key'     => '_test_featured',
+									'compare' => $value ? 'EXISTS' : 'NOT EXISTS',
+								),
+							),
+						),
+					)
+				);
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'filter'    => 'skipped',
+						'schema'    => array( 'type' => 'array' ),
+						'callback'  => static fn( array $ids ) => array( 'exclude_ids' => $ids ),
+					)
+				);
+			}
+		);
+		$ability = new \WP_Ability( ProductReviewsQuery::get_name(), ProductReviewsQuery::get_registration_args() );
+		$filters = static fn( array $extensions ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => $extensions ) ) );
+
+		$featured_only      = $ability->execute( $filters( array( 'featured' => true ) ) );
+		$past_last_page     = $ability->execute(
+			$filters( array( 'featured' => true ) ) + array(
+				'page'     => 3,
+				'per_page' => 1,
+			)
+		);
+		$rated_and_featured = $ability->execute( $filters( array( 'featured' => true ) ) + array( 'min_rating' => 3 ) );
+		$skipping           = $ability->execute( $filters( array( 'skipped' => array( $featured ) ) ) );
+		$no_match           = $ability->execute( $filters( array( 'skipped' => array( $featured ) ) ) + array( 'include' => array( $featured ) ) );
+
+		$this->assertEqualsCanonicalizing( array( $featured, $listed ), array_column( $featured_only['reviews'], 'id' ) );
+		$this->assertSame( 2, $featured_only['total'] );
+		$this->assertSame( 2, $past_last_page['total'], 'A review with two matching meta rows counts once on an empty page too.' );
+		$this->assertSame( array( $featured ), array_column( $rated_and_featured['reviews'], 'id' ) );
+		$this->assertEqualsCanonicalizing( array( $listed, $other ), array_column( $skipping['reviews'], 'id' ) );
+		$this->assertSame( array(), $no_match['reviews'] );
+		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
+		$this->assertArrayNotHasKey( 'filters', ProductReviewsQuery::get_registration_args()['input_schema']['properties'] );
+	}
 }
