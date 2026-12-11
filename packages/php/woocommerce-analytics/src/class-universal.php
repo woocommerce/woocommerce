@@ -132,8 +132,6 @@ class Universal {
 				// Read in the browser even before a delayed consent API script loads.
 				wcAnalytics.statisticsConsentCookie = <?php echo wp_json_encode( Consent_Manager::get_statistics_consent_cookie_name(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
-				wcAnalytics.breadcrumbs = <?php echo wp_json_encode( $this->get_breadcrumb_titles(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
-
 				// Printed even without ClickHouse, so withdrawing consent can still remove the recent pages cookie under this path.
 				wcAnalytics.cookiePath = <?php echo wp_json_encode( $this->get_cookie_path(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 

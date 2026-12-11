@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Stop the analytics session cookie from getting shoppers blocked by firewalls such as ModSecurity.

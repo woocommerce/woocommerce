@@ -65,7 +65,7 @@ describe( 'SessionManager', () => {
 			features: {},
 			pages: {},
 			assets_url: '',
-			breadcrumbs: [ 'Shop' ],
+			page: 'shop',
 		};
 		jest.setSystemTime( tomorrowAt( '10:00:00' ) );
 		const first = startPageView();
@@ -73,7 +73,7 @@ describe( 'SessionManager', () => {
 
 		jest.setSystemTime( tomorrowAt( '10:20:00' ) );
 		const setCookie = jest.spyOn( Document.prototype, 'cookie', 'set' );
-		window.wcAnalytics.breadcrumbs = [ 'Cart' ];
+		window.wcAnalytics.page = 'post:7';
 		const second = startPageView();
 
 		const expected = tomorrowAt( '10:50:00' ).toUTCString();
@@ -81,7 +81,7 @@ describe( 'SessionManager', () => {
 		expect( lastWrittenExpiry( setCookie ) ).toBe( expected );
 		expect( readCookie() ).toEqual( {
 			session_id: first.sessionId,
-			landing_page: '["Shop"]',
+			landing_page: 'shop',
 			is_engaged: true,
 			expires: expected,
 		} );

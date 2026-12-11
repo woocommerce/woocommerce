@@ -912,6 +912,28 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Under proxy tracking a checkout without `tk_ai` has an IP-hash visitor id, but still sends no event and writes no reference.
+	 */
+	public function test_order_process_writes_no_reference_without_cookie_under_proxy_tracking(): void {
+		$this->reset_pixel_batch_queue();
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+		$server                 = $_SERVER;
+		$_SERVER['REMOTE_ADDR'] = '8.8.8.8';
+		$order                  = $this->two_item_order();
+
+		try {
+			( new Universal() )->order_process( 77 );
+		} finally {
+			$_SERVER = $server;
+			remove_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+		}
+
+		$this->assertSame( array(), $this->get_pixel_batch_queue() );
+		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
+		$this->assertSame( 0, $order->meta_saves );
+	}
+
+	/**
 	 * A shopper who denied statistics gets no event and no reference on their order.
 	 *
 	 * @runInSeparateProcess
@@ -1028,6 +1050,10 @@ class Universal_Test extends BaseTestCase {
 		$visitor = $reflection->getProperty( 'cached_visitor_id' );
 		$visitor->setAccessible( true );
 		$visitor->setValue( null, null );
+
+		$ip = $reflection->getProperty( 'cached_ip' );
+		$ip->setAccessible( true );
+		$ip->setValue( null, null );
 	}
 
 	/**

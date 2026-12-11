@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Apply the product reviews REST permission checks, including its permissions filter, to the product reviews query ability.

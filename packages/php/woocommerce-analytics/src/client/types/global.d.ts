@@ -15,7 +15,6 @@ declare global {
 			cookiePath?: string;
 			paginationBase?: string;
 			loadedUrl?: string;
-			breadcrumbs?: string[];
 			assets_url: string;
 			consentManaged?: boolean;
 			statisticsConsentCookie?: string;
