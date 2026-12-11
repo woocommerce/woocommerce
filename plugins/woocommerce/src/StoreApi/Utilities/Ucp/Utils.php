@@ -434,47 +434,45 @@ class Utils {
 	}
 
 	/**
-	 * Get the store currency's minor unit when the store's number of decimals, which UCP amounts are given in, differs from it.
+	 * Get a currency's minor unit when the number of decimals amounts are given in differs from it.
 	 *
 	 * @since 11.5.0
 	 *
+	 * @param string $currency Currency code.
+	 * @param int    $decimals Number of decimals the amounts are given in.
 	 * @return int|null Null when they match, or when the currency has no ISO 4217 minor unit.
 	 */
-	public static function mismatched_minor_unit(): ?int {
-		$minor_unit = self::currency_minor_unit( get_woocommerce_currency() );
-		return null !== $minor_unit && wc_get_price_decimals() !== $minor_unit ? $minor_unit : null;
+	public static function mismatched_minor_unit( string $currency, int $decimals ): ?int {
+		$minor_unit = self::currency_minor_unit( $currency );
+		return null !== $minor_unit && $decimals !== $minor_unit ? $minor_unit : null;
 	}
 
 	/**
-	 * Add a warning to a UCP response while its amounts are not in the currency's minor unit.
+	 * Build the warning a UCP response carries while its amounts are not in their currency's minor unit.
 	 *
 	 * @since 11.5.0
 	 *
-	 * @param \WP_REST_Response $response UCP response.
-	 * @return \WP_REST_Response
+	 * @param string $currency Currency code of the amounts.
+	 * @param int    $decimals Number of decimals the amounts are given in.
+	 * @return array|null Null when the amounts are in the minor unit.
 	 */
-	public static function add_minor_unit_warning( \WP_REST_Response $response ): \WP_REST_Response {
-		$minor_unit = self::mismatched_minor_unit();
-		$data       = $response->get_data();
-		if ( null === $minor_unit || ! is_array( $data ) ) {
-			return $response;
+	public static function minor_unit_warning( string $currency, int $decimals ): ?array {
+		$minor_unit = self::mismatched_minor_unit( $currency, $decimals );
+		if ( null === $minor_unit ) {
+			return null;
 		}
 
-		$data['messages']   = is_array( $data['messages'] ?? null ) ? $data['messages'] : array();
-		$data['messages'][] = array(
+		return array(
 			'type'         => 'warning',
 			'code'         => 'amounts_not_in_minor_unit',
 			'content'      => sprintf(
 				/* translators: 1: number of decimals the amounts are given in, 2: currency code, 3: the currency's ISO 4217 minor unit. */
 				__( 'Amounts in this response are in %1$d decimals, but the minor unit of %2$s is %3$d decimals, so they may be misread.', 'woocommerce' ),
-				wc_get_price_decimals(),
-				get_woocommerce_currency(),
+				$decimals,
+				$currency,
 				$minor_unit
 			),
 			'content_type' => 'plain',
 		);
-		$response->set_data( $data );
-
-		return $response;
 	}
 }

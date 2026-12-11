@@ -131,7 +131,7 @@ class StoreConditions {
 			self::ucp_discovery( UcpDiscovery::serve_status() ),
 			array(
 				'id'      => 'price_decimals',
-				'ok'      => null === Utils::mismatched_minor_unit(),
+				'ok'      => null === Utils::mismatched_minor_unit( get_woocommerce_currency(), wc_get_price_decimals() ),
 				'blocks'  => 'ucp',
 				'group'   => 'buy',
 				'level'   => self::LEVEL_REQUIRED,

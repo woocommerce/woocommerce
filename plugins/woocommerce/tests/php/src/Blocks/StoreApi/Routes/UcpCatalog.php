@@ -133,7 +133,7 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox A store whose number of decimals isn't the currency's minor unit warns in a successful response, without changing the amounts.
+	 * @testdox A store whose number of decimals isn't the currency's minor unit warns in a successful response, without changing the amounts, and not in an error.
 	 * @testWith ["USD", 2, 1450, null]
 	 *           ["USD", 0, 15, "Amounts in this response are in 0 decimals, but the minor unit of USD is 2 decimals, so they may be misread."]
 	 *           ["JPY", 2, 1450, "Amounts in this response are in 2 decimals, but the minor unit of JPY is 0 decimals, so they may be misread."]
@@ -154,6 +154,10 @@ class UcpCatalog extends ControllerTestCase {
 		$this->assertSame( $amount, $this->find_product( $data['products'], end( self::$product_ids ) )['price_range']['min']['amount'], 'Amounts stay in the store\'s decimals' );
 		$this->assertSame( null === $expected ? array() : array( 'warning' ), array_column( $warnings, 'type' ) );
 		$this->assertSame( null === $expected ? array() : array( $expected ), array_column( $warnings, 'content' ) );
+
+		$error = $this->post( '/catalog/lookup' )->get_data();
+		$this->assertSame( 'error', $error['ucp']['status'] );
+		$this->assertSame( array(), wp_list_filter( $error['messages'], array( 'code' => 'amounts_not_in_minor_unit' ) ), 'A response without amounts has no warning' );
 	}
 
 	/**
