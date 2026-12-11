@@ -117,6 +117,8 @@ $context = [
 
 One key is reserved: `rendering_context` — see [Rendering Context and Escaping](#rendering-context-and-escaping).
 
+During email previews, the personalization context includes `is_user_preview`. Tag callbacks can use this flag to return appropriate sample values. See [Previews](rendering.md#previews) for details and an example of adding custom preview data.
+
 ## Rendering Context and Escaping
 
 Email content is rendered into different destinations, and the correct value (and its escaping) differs per destination. The caller of `personalize_content()` declares the rendering context of the whole content: `Personalizer::RENDERING_CONTEXT_HTML` (default) for HTML bodies, or `Personalizer::RENDERING_CONTEXT_TEXT` for plain-text content such as the email subject, preheader, or a plain-text body.

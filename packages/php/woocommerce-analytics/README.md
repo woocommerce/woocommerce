@@ -152,7 +152,7 @@ Cart items that other code adds get a page too, from the same request. A product
 
 The page is part of the cart item, so it is part of the cart hash: when a shopper whose payment failed removes the cart's last line and adds the product back from another page, checkout starts a new order instead of resuming the pending one. Removing and re-adding any other line already does that.
 
-The server finds that page by hashing the request's referrer the way the browser hashes its pages in the `woocommerceanalytics_pages` cookie (see Page Names). A request with no referrer, or from a page without analytics, stores no page, and the events send an empty one. The cookie keeps one entry per URL, so when the same product page is open in two tabs reached from different pages, an add from either tab credits the page that led to the tab loaded last. A store whose `Referrer-Policy` sends only the origin credits adds the way it fills `from_page`. Nothing is stored for shoppers without statistics consent, for bots, or for shoppers without a stable visitor ID (the `tk_ai` cookie, or an IP-based ID with proxy tracking), as no events are recorded for them.
+The server finds that page by hashing the request's referrer the way the browser hashes its pages in the `woocommerceanalytics_pages` cookie (see Page Names). A request with no referrer, or from a page without analytics, stores no page, and the events send an empty one. The cookie keeps one entry per URL, so when the same product page is open in two tabs reached from different pages, an add from either tab credits the page that led to the tab loaded last. A store whose `Referrer-Policy` sends only the origin credits adds the way it fills `from_page`. Nothing is stored for shoppers without statistics consent, for bots, or for requests without the `tk_ai` cookie, as no add to cart or purchase events are recorded for them.
 
 Nothing is stored on orders. Checkout sends the purchase events before it empties the cart, so each order line takes the page of the cart item for the same product and variation. When the cart holds that product and variation more than once with different pages, the purchase line sends an empty page. So does paying an order made from a cart that has since changed, such as an existing order paid later.
 
@@ -225,7 +225,7 @@ Each event includes contextual data such as:
 -   **Cart Details**: Item quantities, totals, currency
 -   **User Data**: Customer ID (when available and permitted)
 -   **Session Information**: Session ID, engagement metrics
--   **Page Context**: URL, referrer, breadcrumbs
+-   **Page Context**: URL, referrer
 -   **Store Data**: Order number or ID (`oi`), payment method, shipping info
 -   **Visitor ID Source**: `visitor_id_source` on every event the server sends, `tk_ai` when the visitor ID came from the cookie or `ip_hash` when it came from proxy tracking
 -   **Cart Trigger**: `cart_trigger` on `add_to_cart` and `remove_from_cart` events the server sends, naming what changed the cart: `link` (a non-POST `?add-to-cart=` request, what crawlers follow; adds only), `form` (a POST), `ajax`, `store_api` or `other`. Shoppers also follow `link`s, for example when the store turns off AJAX add to cart buttons, so `link` alone does not mark a crawler
@@ -280,19 +280,19 @@ The package uses a hierarchical approach to identify users for analytics:
 **Anonymous User Identification (in order of preference):**
 
 1. **`tk_ai` Cookie**: Primary method using Tracks anonymous identifier cookie
-2. **IP-based ID** (when proxy tracking enabled): Generates visitor ID from:
+2. **IP-based ID** (when proxy tracking enabled, only for events the browser posts to the proxy): Generates visitor ID from:
     - Daily rotating salt (privacy-focused, changes daily)
     - Domain name
     - User IP address
     - User agent string
     - Creates SHA256 hash (16-char substring) for anonymous but consistent identification
-3. If no `tk_ai` cookie and proxy tracking disabled: `null` (no visitor tracking)
+3. Otherwise no visitor ID, and the event is skipped. Events the server fires itself (add to cart, purchase) always need the `tk_ai` cookie.
 
 **Session Management:**
 
 -   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes without a page view
 -   Used for tracking user journey within a session (separate from user identification)
--   Contains session ID, landing page, and engagement status, except a cookie the server writes, which has only the session ID
+-   Contains session ID, landing page, and engagement status, except a cookie the server writes, which has only the session ID. The landing page is the page name of the session's first page, never page titles, since store text in a cookie sent with every request can trip firewall rules such as the OWASP Core Rule Set
 -   When a server-side event (such as a purchase) fires after the cookie expired, the server writes a cookie with only the session ID, which also expires after 30 minutes. The next page adopts that ID as a new session: it sets the landing page, sends `session_started` and restarts the 30 minutes
 -   When a consent plugin sets the consent type in the browser, the server writes that cookie only after the shopper allowed statistics, since PHP cannot tell whether consent was given
 
