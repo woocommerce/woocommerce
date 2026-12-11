@@ -457,9 +457,11 @@ function wc_get_held_stock_quantity( WC_Product $product, $exclude_order_id = 0 
  * @throws ReserveStockException If reserve stock fails.
  *
  * @since 4.1.0
- * @param \WC_Order|int $order Order ID or instance.
+ * @since 11.5.0 Added the `$skip_product_ids` parameter.
+ * @param \WC_Order|int $order            Order ID or instance.
+ * @param int[]         $skip_product_ids IDs of stock-managing products to leave unchecked and without a hold.
  */
-function wc_reserve_stock_for_order( $order ) {
+function wc_reserve_stock_for_order( $order, $skip_product_ids = array() ) {
 	/**
 	 * Filter: woocommerce_hold_stock_for_checkout
 	 * Allows enable/disable hold stock functionality on checkout.
@@ -475,7 +477,7 @@ function wc_reserve_stock_for_order( $order ) {
 
 	if ( $order ) {
 		$reserve_stock = new ReserveStock();
-		$reserve_stock->reserve_stock_for_order( $order, (int) get_option( 'woocommerce_hold_stock_minutes', 60 ) );
+		$reserve_stock->reserve_stock_for_order( $order, (int) get_option( 'woocommerce_hold_stock_minutes', 60 ), $skip_product_ids );
 	}
 }
 add_action( 'woocommerce_checkout_order_created', 'wc_reserve_stock_for_order' );

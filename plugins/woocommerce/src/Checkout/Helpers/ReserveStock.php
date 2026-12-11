@@ -111,14 +111,55 @@ final class ReserveStock {
 	}
 
 	/**
+	 * Get the unexpired stock holds of an order, keyed by stock-managed product ID.
+	 *
+	 * Returns nothing for an order in a status whose holds are not counted as held
+	 * stock, because other shoppers can still take those units.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Order $order Order to get the holds of.
+	 * @return array<int, int|float> Held quantities keyed by product ID.
+	 */
+	public function get_held_stock_for_order( \WC_Order $order ): array {
+		global $wpdb;
+
+		$status_is_counted = in_array( 'wc-' . $order->get_status(), $this->get_counted_order_statuses(), true );
+
+		if ( ! $this->is_enabled() || ! $status_is_counted ) {
+			return array();
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT `product_id`, `stock_quantity` FROM {$wpdb->wc_reserved_stock} WHERE `order_id` = %d AND `expires` > NOW()",
+				$order->get_id()
+			),
+			ARRAY_A
+		);
+
+		$held_stock = array();
+
+		foreach ( (array) $rows as $row ) {
+			$held_stock[ (int) $row['product_id'] ] = wc_stock_amount( $row['stock_quantity'] );
+		}
+
+		return $held_stock;
+	}
+
+	/**
 	 * Put a temporary hold on stock for an order if enough is available.
 	 *
 	 * @throws ReserveStockException If stock cannot be reserved.
 	 *
-	 * @param \WC_Order $order Order object.
-	 * @param int       $minutes How long to reserve stock in minutes. Defaults to 60.
+	 * @since 11.5.0 Added the `$skip_product_ids` parameter.
+	 *
+	 * @param \WC_Order $order            Order object.
+	 * @param int       $minutes          How long to reserve stock in minutes. Defaults to 60.
+	 * @param int[]     $skip_product_ids IDs of stock-managing products to leave unchecked and without a hold.
 	 */
-	public function reserve_stock_for_order( $order, $minutes = 60 ) {
+	public function reserve_stock_for_order( $order, $minutes = 60, $skip_product_ids = array() ) {
 		if ( ! $this->is_enabled() ) {
 			return;
 		}
@@ -138,6 +179,8 @@ final class ReserveStock {
 			return;
 		}
 
+		$skip_product_ids = array_map( 'intval', (array) $skip_product_ids );
+
 		$held_stock_notes = array();
 		try {
 			$rows = array();
@@ -151,6 +194,10 @@ final class ReserveStock {
 				/** @var \WC_Order_Item_Product $item */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 				$product = $item->get_product();
 				if ( ! $product instanceof \WC_Product ) {
+					continue;
+				}
+
+				if ( in_array( $product->get_stock_managed_by_id(), $skip_product_ids, true ) ) {
 					continue;
 				}
 
@@ -324,7 +371,11 @@ final class ReserveStock {
 			}
 		}
 
-		if ( ! $result ) {
+		// Renewing a hold within the second it was written sets the values the row already has, and
+		// the database reports no changed rows for that, the same as when stock is short.
+		$hold_is_unchanged = 0 === $result && $this->order_holds_available_stock( $product_id, $stock_quantity, $order );
+
+		if ( ! $result && ! $hold_is_unchanged ) {
 			$product = wc_get_product( $product_id );
 			throw new ReserveStockException(
 				'woocommerce_product_not_enough_stock',
@@ -336,6 +387,37 @@ final class ReserveStock {
 				403
 			);
 		}
+	}
+
+	/**
+	 * Check whether an order has an unexpired hold of a quantity that stock still covers.
+	 *
+	 * @param int       $product_id     Stock-managed product ID.
+	 * @param int       $stock_quantity Held quantity to look for.
+	 * @param \WC_Order $order          Order holding the stock.
+	 * @return bool
+	 */
+	private function order_holds_available_stock( $product_id, $stock_quantity, $order ): bool {
+		global $wpdb;
+
+		$query_for_stock          = \WC_Data_Store::load( 'product' )->get_query_for_stock( $product_id );
+		$query_for_reserved_stock = $this->get_query_for_reserved_stock( $product_id, $order->get_id() );
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Both subqueries are prepared where they are built.
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"
+				SELECT COUNT(*) FROM {$wpdb->wc_reserved_stock}
+				WHERE `order_id` = %d AND `product_id` = %d AND `stock_quantity` = %d AND `expires` > NOW()
+				AND ( $query_for_stock ) - ( $query_for_reserved_stock ) >= %d
+				",
+				$order->get_id(),
+				$product_id,
+				$stock_quantity,
+				$stock_quantity
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**

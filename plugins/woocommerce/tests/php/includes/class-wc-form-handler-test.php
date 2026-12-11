@@ -213,6 +213,109 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox pay_action() holds the order's stock before the gateway runs, and stops before the gateway when the product has sold out.
+	 *
+	 * @testWith [1, true]
+	 *           [0, false]
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 *
+	 * @param int  $stock                 Stock left when the pay form is posted.
+	 * @param bool $expect_gateway_called Whether the gateway should be asked to take the payment.
+	 */
+	public function test_pay_action_checks_and_holds_stock_before_payment( int $stock, bool $expect_gateway_called ): void {
+		global $wp;
+
+		update_option( 'woocommerce_manage_stock', 'yes' );
+		update_option( 'woocommerce_schema_version', 430 );
+		update_option( 'woocommerce_hold_stock_minutes', 60 );
+
+		$product     = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 1,
+				'backorders'     => 'no',
+			)
+		);
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+		$order = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$order->save();
+		wc_update_product_stock( $product->get_id(), $stock, 'set' );
+
+		$gateway = new class() extends WC_Payment_Gateway {
+			/**
+			 * The order's stock holds when the payment was processed, or null if it never was.
+			 *
+			 * @var array|null
+			 */
+			public $holds_at_payment = null;
+
+			/**
+			 * Set up the gateway.
+			 */
+			public function __construct() {
+				$this->id      = 'stock_test';
+				$this->enabled = 'yes';
+			}
+
+			/**
+			 * Record the order's stock holds and decline.
+			 *
+			 * @param int $order_id Order ID.
+			 * @return array
+			 */
+			public function process_payment( $order_id ) {
+				$this->holds_at_payment = ( new Automattic\WooCommerce\Checkout\Helpers\ReserveStock() )->get_held_stock_for_order( wc_get_order( $order_id ) );
+				return array( 'result' => 'failure' );
+			}
+		};
+		add_filter(
+			'woocommerce_available_payment_gateways',
+			function () use ( $gateway ) {
+				return array( 'stock_test' => $gateway );
+			}
+		);
+
+		$_GET['key']                       = $order->get_order_key();
+		$_POST['woocommerce_pay']          = '1';
+		$_POST['payment_method']           = 'stock_test';
+		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+		$wp->query_vars['order-pay']       = $order->get_id();
+
+		$customer_billing = array(
+			'billing_country'  => WC()->customer->get_billing_country(),
+			'billing_state'    => WC()->customer->get_billing_state(),
+			'billing_postcode' => WC()->customer->get_billing_postcode(),
+			'billing_city'     => WC()->customer->get_billing_city(),
+		);
+		$ob_level         = ob_get_level();
+
+		try {
+			WC_Form_Handler::pay_action();
+		} finally {
+			// pay_action() copies the order's billing location onto the shared customer and leaves its output buffer open.
+			WC()->customer->set_props( $customer_billing );
+			WC()->customer->save();
+			while ( ob_get_level() > $ob_level ) {
+				ob_end_clean();
+			}
+			unset( $wp->query_vars['order-pay'] );
+		}
+
+		if ( $expect_gateway_called ) {
+			$this->assertSame( array( $product->get_id() => 1 ), $gateway->holds_at_payment, 'The stock should be held by the time the gateway runs.' );
+			return;
+		}
+
+		$this->assertNull( $gateway->holds_at_payment, 'The gateway must not run for a sold out product.' );
+		$this->assertStringContainsString( 'is no longer in stock', wc_get_notices( 'error' )[0]['notice'] ?? '' );
+	}
+
+	/**
 	 * @testdox cancel_order() redirects to a clean endpoint when no custom redirect is provided.
 	 *
 	 * @covers WC_Form_Handler::cancel_order()
@@ -2252,5 +2355,61 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	private function register_checkout_field( array $args ): void {
 		woocommerce_register_additional_checkout_field( $args );
 		$this->registered_checkout_fields[] = $args['id'];
+	}
+
+	/** @testdox Submitting an old payment form never calls the gateway when stock is unavailable. */
+	public function test_pay_action_checks_stock_before_gateway(): void {
+		update_option( 'woocommerce_manage_stock', 'yes' );
+		$order   = WC_Helper_Order::create_unpaid_order( WC_Helper_Product::create_stock_managed_product( 0 ) );
+		$gateway = $this->make_payment_gateway_available();
+		$gateway->expects( $this->never() )->method( 'process_payment' );
+
+		$this->submit_payment_form( $order, $gateway );
+
+		$this->assertNotEmpty( wc_get_notices( 'error' ) );
+		$this->assertNull( wc_get_order( $order->get_id() )->get_date_paid() );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_transaction_id() );
+	}
+
+	/**
+	 * Make a gateway available while allowing payment calls to be asserted.
+	 *
+	 * @return WC_Gateway_BACS&\PHPUnit\Framework\MockObject\MockObject Gateway mock.
+	 */
+	private function make_payment_gateway_available(): WC_Gateway_BACS {
+		$gateway          = $this->getMockBuilder( WC_Gateway_BACS::class )->onlyMethods( array( 'process_payment' ) )->getMock();
+		$gateway->enabled = 'yes';
+		add_filter(
+			'woocommerce_available_payment_gateways',
+			static function () use ( $gateway ) {
+				return array( $gateway->id => $gateway );
+			}
+		);
+		return $gateway;
+	}
+
+	/**
+	 * Submit a valid payment form and restore the query and output buffer afterward.
+	 *
+	 * @param WC_Order           $order Order to pay for.
+	 * @param WC_Payment_Gateway $gateway Selected gateway.
+	 */
+	private function submit_payment_form( WC_Order $order, WC_Payment_Gateway $gateway ): void {
+		global $wp;
+		$_GET['key']                       = $order->get_order_key();
+		$_POST['woocommerce_pay']          = '1';
+		$_POST['payment_method']           = $gateway->id;
+		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+		$previous_order_pay                = $wp->query_vars['order-pay'] ?? null;
+		$wp->query_vars['order-pay']       = $order->get_id();
+		$buffer_level                      = ob_get_level();
+		try {
+			WC_Form_Handler::pay_action();
+		} finally {
+			$wp->query_vars['order-pay'] = $previous_order_pay;
+			while ( ob_get_level() > $buffer_level ) {
+				ob_end_clean();
+			}
+		}
 	}
 }
