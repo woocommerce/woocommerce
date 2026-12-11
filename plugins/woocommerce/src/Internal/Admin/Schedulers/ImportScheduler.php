@@ -148,12 +148,11 @@ abstract class ImportScheduler implements ImportInterface {
 		);
 		wc_admin_record_tracks_event( 'import_job_start', $properties );
 
-		// When we are skipping already imported items, the table of items to import gets smaller in
-		// every batch, so we want to always import the first page.
-		$page  = $skip_existing ? 1 : $batch_number;
-		$items = static::get_items( $batch_size, $page, $days, $skip_existing );
+		$ids = $skip_existing
+			? static::get_skip_existing_batch( $batch_size, $days )
+			: static::get_items( $batch_size, $batch_number, $days, false )->ids;
 
-		foreach ( $items->ids as $id ) {
+		foreach ( $ids as $id ) {
 			try {
 				static::import( $id );
 			} catch ( \Throwable $e ) {
@@ -163,13 +162,29 @@ abstract class ImportScheduler implements ImportInterface {
 		}
 
 		$import_stats                              = get_option( self::IMPORT_STATS_OPTION, array() );
-		$imported_count                            = absint( $import_stats[ static::$name ]['imported'] ) + count( $items->ids );
+		$imported_count                            = absint( $import_stats[ static::$name ]['imported'] ) + count( $ids );
 		$import_stats[ static::$name ]['imported'] = $imported_count;
 		update_option( self::IMPORT_STATS_OPTION, $import_stats );
 
 		$properties['imported_count'] = $imported_count;
 
 		wc_admin_record_tracks_event( 'import_job_complete', $properties );
+	}
+
+	/**
+	 * Get the IDs for the next batch of a skip-existing import.
+	 *
+	 * Imported items drop out of the query, so by default every batch reads its first page. Schedulers whose
+	 * import() can leave an item without a record override this, or those items would fill every batch.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int      $batch_size Batch size.
+	 * @param int|bool $days       Number of days to import.
+	 * @return array Item IDs.
+	 */
+	protected static function get_skip_existing_batch( int $batch_size, $days ): array {
+		return static::get_items( $batch_size, 1, $days, true )->ids;
 	}
 
 	/**

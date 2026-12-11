@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Analytics: import all orders when "Skip previously imported customers and orders" is checked and older test orders exist.
