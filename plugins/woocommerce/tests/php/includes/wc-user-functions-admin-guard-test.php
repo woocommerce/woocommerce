@@ -223,14 +223,18 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The administrator role stays out of reach for users without `promote_users`, even on a site that removed the capability from it.
+	 * @testdox The administrator role keeps its protection and its access on a site that removed `promote_users` from it.
 	 */
-	public function test_administrator_role_is_never_assignable_without_promote_users(): void {
+	public function test_administrator_role_still_counts_without_promote_users(): void {
 		$administrator_role = get_role( 'administrator' );
 		$administrator_role->remove_cap( 'promote_users' );
 
 		try {
+			$this->assertFalse( $this->actor_can( 'user_manager', 'administrator', 'edit_user' ), 'A user manager should not edit administrators' );
+			$this->assertFalse( $this->actor_can( 'user_manager', 'administrator', 'delete_user' ), 'A user manager should not delete administrators' );
 			$this->assertNotContains( 'administrator', $this->editable_role_slugs( 'user_manager' ), 'A user manager should not assign the administrator role' );
+			$this->assertTrue( $this->actor_can( 'administrator', 'administrator', 'edit_user' ), 'Administrators should still edit other administrators' );
+			$this->assertContains( 'administrator', $this->editable_role_slugs( 'administrator' ), 'Administrators should still assign the administrator role' );
 		} finally {
 			// The role registry lives in memory as well as in the rolled-back option.
 			$administrator_role->add_cap( 'promote_users' );
