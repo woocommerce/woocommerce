@@ -1,0 +1,405 @@
+const assert = require( 'node:assert/strict' );
+const { spawnSync } = require( 'node:child_process' );
+const fs = require( 'node:fs' );
+const os = require( 'node:os' );
+const path = require( 'node:path' );
+const { test } = require( 'node:test' );
+
+const cli = path.join( __dirname, '../bin/woo-extension-tooling.js' );
+const spelling = 'CI / Spelling / Check for typos';
+const js = 'CI / JS Linting / JavaScript';
+const phpstan = 'CI / PHPStan / phpstan';
+const lint = ( version ) => `CI / PHP / Coding standards (PHP ${ version })`;
+const isolated = ( version ) => `CI / PHP / Isolated tests (PHP ${ version })`;
+
+function command( directory, executable, args, env = {} ) {
+	const result = spawnSync( executable, args, {
+		cwd: directory,
+		env: { ...process.env, ...env },
+		encoding: 'utf8',
+	} );
+	assert.ifError( result.error );
+	return result;
+}
+
+function git( directory, ...args ) {
+	const result = command( directory, 'git', args );
+	assert.equal( result.status, 0, result.stderr );
+	return result.stdout.trim();
+}
+
+function write( directory, filename, content ) {
+	const target = path.join( directory, filename );
+	fs.mkdirSync( path.dirname( target ), { recursive: true } );
+	fs.writeFileSync( target, content );
+}
+
+function commit( directory ) {
+	git( directory, 'add', '--all' );
+	git(
+		directory,
+		'-c',
+		'core.hooksPath=/dev/null',
+		'-c',
+		'commit.gpgsign=false',
+		'commit',
+		'-qm',
+		'Fixture'
+	);
+	return git( directory, 'rev-parse', 'HEAD' );
+}
+
+function plugin( context, { capabilities, phpLint, jsCoverage } = {} ) {
+	const directory = fs.mkdtempSync(
+		path.join( os.tmpdir(), 'woo-local-ci-' )
+	);
+	context.after( () =>
+		fs.rmSync( directory, { recursive: true, force: true } )
+	);
+	git( directory, 'init', '-q' );
+	git( directory, 'config', 'user.name', 'Test' );
+	git( directory, 'config', 'user.email', 'test@example.com' );
+	write(
+		directory,
+		'package.json',
+		JSON.stringify( {
+			name: 'example-plugin',
+			version: '1.0.0',
+			packageManager: 'pnpm@10.33.0',
+			scripts: {
+				'check:js': 'lint',
+				'lint:md:docs': 'lint-md',
+				'test:js': 'vitest',
+			},
+			config: {
+				woo: { capabilities, phpLint },
+				wooLocalCi: { jsCoverage },
+			},
+		} )
+	);
+	write( directory, '.nvmrc', `${ process.versions.node }\n` );
+	write(
+		directory,
+		'.github/paths-filter.yml',
+		[
+			'php:',
+			"  - '**/*.php'",
+			'frontend:',
+			"  - '**/*.{js,ts,css}'",
+			'docs:',
+			"  - '**/*.md'",
+			'workflows:',
+			"  - '.github/**'",
+		].join( '\n' )
+	);
+	write( directory, '.github/typos.toml', '' );
+	return { directory, base: commit( directory ) };
+}
+
+function plan( directory, base ) {
+	const args = base ? [ '--base-ref', base ] : [];
+	const result = command( directory, process.execPath, [
+		cli,
+		'local-ci-plan',
+		...args,
+	] );
+	assert.equal( result.status, 0, result.stderr );
+	return JSON.parse( result.stdout );
+}
+
+test( 'selects the same job contexts as the shared PR workflow', ( context ) => {
+	const { directory, base } = plugin( context, {
+		capabilities: { jsTests: true, isolated: true },
+		phpLint: { php: [ '7.4', '8.3' ], isolatedPhp: [ '7.4', '8.4' ] },
+		jsCoverage: false,
+	} );
+	write( directory, 'docs/README.md', 'text' );
+	const docs = commit( directory );
+	assert.deepEqual(
+		plan( directory, base ).map( ( job ) => job.name ),
+		[ spelling, js ]
+	);
+
+	write( directory, 'font.css', 'text' );
+	commit( directory );
+	assert.deepEqual(
+		plan( directory, docs ).map( ( job ) => job.name ),
+		[ spelling, js ]
+	);
+	assert.notEqual(
+		plan( directory, docs )[ 1 ].command,
+		plan( directory, base )[ 1 ].command
+	);
+
+	write( directory, 'plugin.php', '<?php\n' );
+	const code = commit( directory );
+	const jobs = plan( directory, base );
+	assert.deepEqual(
+		jobs.map( ( job ) => job.name ),
+		[
+			spelling,
+			lint( '7.4' ),
+			lint( '8.3' ),
+			isolated( '7.4' ),
+			isolated( '8.4' ),
+			phpstan,
+			js,
+		]
+	);
+	assert.equal( jobs[ 1 ].type, 'php-lint' );
+	assert.equal( jobs[ 1 ].phpVersion, '7.4' );
+	assert.equal( jobs[ 3 ].type, 'php-isolated' );
+	assert.equal( jobs[ 3 ].phpVersion, '7.4' );
+	assert.equal( jobs[ 5 ].phpVersion, '8.4' );
+
+	write( directory, '.github/workflows/test.yml', 'name: Test\n' );
+	commit( directory );
+	assert.deepEqual( plan( directory, code ), [] );
+	assert.deepEqual(
+		plan( directory ).map( ( job ) => job.name ),
+		jobs.map( ( job ) => job.name )
+	);
+} );
+
+test( 'gates private stubs and disabled suites while keeping ordinary PHP matches', ( context ) => {
+	const { directory, base } = plugin( context, {
+		capabilities: { js: false },
+	} );
+	write(
+		directory,
+		'tools/php-stubs/composer.json',
+		JSON.stringify( {
+			repositories: [
+				{
+					type: 'vcs',
+					url: 'https://github.com/woocommerce/all-plugins',
+				},
+			],
+		} )
+	);
+	write( directory, 'plugin.php', '<?php\n' );
+	commit( directory );
+	assert.deepEqual(
+		plan( directory, base ).map( ( job ) => job.name ),
+		[ spelling, lint( '8.4' ) ]
+	);
+} );
+
+for ( const [ form, phpFilter ] of [
+	[ 'a status-qualified glob', '  - added|modified: "**/*.php"' ],
+	[ 'a nested list from an alias', '  - *common' ],
+] ) {
+	test( `rejects ${ form } without printing a partial plan`, ( context ) => {
+		const { directory } = plugin( context );
+		write(
+			directory,
+			'.github/paths-filter.yml',
+			[
+				'common: &common ["**/*.php"]',
+				'php:',
+				phpFilter,
+				'frontend: ["**/*.js"]',
+				'docs: ["**/*.md"]',
+				'workflows: [".github/**"]',
+			].join( '\n' )
+		);
+		const result = command( directory, process.execPath, [
+			cli,
+			'local-ci-plan',
+		] );
+		assert.equal( result.status, 1 );
+		assert.equal( result.stdout, '' );
+		assert.match(
+			result.stderr,
+			/Expected a flat list of path globs for php/
+		);
+	} );
+}
+
+for ( const [ label, jsTests, jsCoverage, expected ] of [
+	[
+		'docs and frontend lint without unit tests',
+		false,
+		undefined,
+		[ spelling, js ],
+	],
+	[ 'unit tests with unknown coverage', true, undefined, [ spelling ] ],
+	[ 'unit tests with coverage', true, true, [ spelling ] ],
+	[
+		'unit tests with an invalid coverage setting',
+		true,
+		'false',
+		[ spelling ],
+	],
+	[ 'unit tests without coverage', true, false, [ spelling, js ] ],
+] ) {
+	test( `plans local JS work for ${ label }`, ( context ) => {
+		const { directory, base } = plugin( context, {
+			capabilities: { jsTests },
+			jsCoverage,
+		} );
+		write( directory, 'README.md', 'text' );
+		const docs = commit( directory );
+		const docsJobs = plan( directory, base );
+		assert.deepEqual(
+			docsJobs.map( ( job ) => job.name ),
+			[ spelling, js ]
+		);
+		assert.equal( JSON.parse( docsJobs[ 1 ].command ).jsTests, false );
+
+		write( directory, 'font.css', 'text' );
+		commit( directory );
+		assert.deepEqual(
+			plan( directory, docs ).map( ( job ) => job.name ),
+			expected
+		);
+	} );
+}
+
+test( 'prepares JavaScript dependencies separately from the planned checks', ( context ) => {
+	const { directory, base } = plugin( context, {
+		capabilities: { jsTests: true },
+		jsCoverage: false,
+	} );
+	write( directory, 'README.md', 'text' );
+	write( directory, 'view.js', '' );
+	commit( directory );
+	const bin = path.join( directory, 'test-bin' );
+	write(
+		directory,
+		'test-bin/pnpm',
+		'#!/bin/sh\nif [ "$1" = --version ]; then echo 10.33.0; exit; fi\nprintf "%s %s\\n" "$CI" "$*" >> calls.log\n'
+	);
+	fs.chmodSync( path.join( bin, 'pnpm' ), 0o755 );
+	const job = plan( directory, base ).find( ( item ) => item.name === js );
+	const env = { PATH: `${ bin }${ path.delimiter }${ process.env.PATH }` };
+	const prepared = command(
+		directory,
+		process.execPath,
+		[ cli, 'local-ci-prepare', job.type ],
+		env
+	);
+	assert.equal( prepared.status, 0, prepared.stderr );
+	assert.equal(
+		fs.readFileSync( path.join( directory, 'calls.log' ), 'utf8' ),
+		'true install --frozen-lockfile --ignore-scripts\n'
+	);
+
+	const result = command(
+		directory,
+		process.execPath,
+		[ cli, 'local-ci-run', job.command ],
+		env
+	);
+	assert.equal( result.status, 0, result.stderr );
+	assert.equal(
+		fs.readFileSync( path.join( directory, 'calls.log' ), 'utf8' ),
+		[
+			'true install --frozen-lockfile --ignore-scripts',
+			'true run check:js',
+			'true run lint:md:docs',
+			'true run test:js',
+			'',
+		].join( '\n' )
+	);
+} );
+
+test( 'requires a full Node version pin before preparing JavaScript', ( context ) => {
+	const { directory } = plugin( context );
+	for ( const nodeVersion of [
+		process.versions.node.split( '.' )[ 0 ],
+		'lts/*',
+	] ) {
+		write( directory, '.nvmrc', `${ nodeVersion }\n` );
+		const result = command( directory, process.execPath, [
+			cli,
+			'local-ci-prepare',
+			'js',
+		] );
+		assert.equal( result.status, 1 );
+		assert.match( result.stderr, /Pin a full Node\.js version in \.nvmrc/ );
+	}
+} );
+
+test( 'checks the PHP toolchain and installs before running the PHP gate', ( context ) => {
+	const { directory, base } = plugin( context );
+	write( directory, 'plugin.php', '<?php\n' );
+	write( directory, 'bin/hooks/php-lint.sh', 'echo hook >> calls.log\n' );
+	commit( directory );
+	const job = plan( directory, base ).find(
+		( item ) => item.type === 'php-lint'
+	);
+	const bin = path.join( directory, 'test-bin' );
+	write( directory, 'test-bin/php', '#!/bin/sh\necho "$FAKE_PHP"\n' );
+	write(
+		directory,
+		'test-bin/composer',
+		'#!/bin/sh\nprintf "%s %s\\n" "$BASE_REF" "$*" >> calls.log\nif [ "$1" = install ] && [ -n "$FAIL_INSTALL" ]; then exit 2; fi\n'
+	);
+	for ( const name of [ 'php', 'composer' ] ) {
+		fs.chmodSync( path.join( bin, name ), 0o755 );
+	}
+	const prepare = [ cli, 'local-ci-prepare', job.type, job.phpVersion ];
+	const check = [ cli, 'local-ci-run', job.command ];
+	const env = {
+		PATH: `${ bin }${ path.delimiter }${ process.env.PATH }`,
+		BASE_REF: '',
+	};
+	let result = command( directory, process.execPath, prepare, {
+		...env,
+		FAKE_PHP: '8.3',
+	} );
+	assert.equal( result.status, 1 );
+	assert.match( result.stderr, /Expected PHP 8\.4, got 8\.3/ );
+	assert.ok( ! fs.existsSync( path.join( directory, 'calls.log' ) ) );
+
+	result = command( directory, process.execPath, prepare, {
+		...env,
+		FAKE_PHP: '8.4',
+		FAIL_INSTALL: 'yes',
+	} );
+	assert.equal( result.status, 1 );
+	assert.match( result.stderr, /composer exited with status 2/ );
+	const log = path.join( directory, 'calls.log' );
+	assert.equal(
+		fs.readFileSync( log, 'utf8' ),
+		' install --prefer-dist --no-progress --no-interaction --no-ansi --optimize-autoloader\n'
+	);
+	fs.unlinkSync( log );
+
+	const noBase = plan( directory ).find(
+		( item ) => item.type === 'php-lint'
+	);
+	result = command(
+		directory,
+		process.execPath,
+		[ cli, 'local-ci-run', noBase.command ],
+		{ ...env, FAKE_PHP: '8.4', BASE_REF: base }
+	);
+	assert.equal( result.status, 1 );
+	assert.match( result.stderr, /require a planned base SHA/ );
+	assert.ok( ! fs.existsSync( path.join( directory, 'calls.log' ) ) );
+
+	result = command( directory, process.execPath, prepare, {
+		...env,
+		FAKE_PHP: '8.4',
+	} );
+	assert.equal( result.status, 0, result.stderr );
+	result = command( directory, process.execPath, check, {
+		...env,
+		FAKE_PHP: '8.3',
+	} );
+	assert.equal( result.status, 0, result.stderr );
+	assert.deepEqual(
+		fs
+			.readFileSync( path.join( directory, 'calls.log' ), 'utf8' )
+			.trimEnd()
+			.split( '\n' ),
+		[
+			' install --prefer-dist --no-progress --no-interaction --no-ansi --optimize-autoloader',
+			' validate --no-check-all --no-check-publish',
+			`${ base } check:php`,
+			'hook',
+		]
+	);
+} );

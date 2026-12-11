@@ -43,6 +43,8 @@
 		"test": "node --test"
 	},
 	"dependencies": {
+		"js-yaml": "4.3.2",
+		"picomatch": "2.3.2",
 		"uglify-js": "3.19.3"
 	},
 	"devDependencies": {
