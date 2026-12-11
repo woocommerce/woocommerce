@@ -187,7 +187,7 @@ class Init {
 				'Automattic\WooCommerce\Admin\API\Reports\Customers\Stats\Controller',
 			);
 
-			if ( StockNotifications::is_enabled_before_init() ) {
+			if ( StockNotifications::is_enabled() ) {
 				$analytics_controllers[] = 'Automattic\WooCommerce\Admin\API\Reports\StockNotifications\Controller';
 				$analytics_controllers[] = 'Automattic\WooCommerce\Admin\API\Reports\StockNotifications\Stats\Controller';
 			}
@@ -261,7 +261,7 @@ class Init {
 		);
 
 		// This filter can run before `init`, so check the feature without the features controller.
-		if ( StockNotifications::is_enabled_before_init() ) {
+		if ( StockNotifications::is_enabled() ) {
 			$data_stores['report-stock-notifications']       = 'Automattic\WooCommerce\Admin\API\Reports\StockNotifications\DataStore';
 			$data_stores['report-stock-notifications-stats'] = 'Automattic\WooCommerce\Admin\API\Reports\StockNotifications\Stats\DataStore';
 		}

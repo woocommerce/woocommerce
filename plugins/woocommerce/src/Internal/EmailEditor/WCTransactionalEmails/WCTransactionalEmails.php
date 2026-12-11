@@ -79,7 +79,7 @@ class WCTransactionalEmails {
 			$emails[] = 'order_withdrawal_requested';
 		}
 
-		if ( StockNotifications::is_enabled_before_init() ) {
+		if ( StockNotifications::is_enabled() ) {
 			$emails = array_merge( $emails, EmailManager::$email_ids );
 		}
 
