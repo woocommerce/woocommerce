@@ -189,6 +189,19 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Shipped WooCommerce template parts still resolve from files.
+	 */
+	public function test_shipped_woocommerce_template_part_resolves(): void {
+		$this->sut->init();
+
+		$template_part = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//checkout-header', 'wp_template_part' );
+
+		$this->assertInstanceOf( \WP_Block_Template::class, $template_part, 'The shipped template part should resolve.' );
+		$this->assertSame( 'plugin', $template_part->source, 'The template part should come from WooCommerce.' );
+		$this->assertNotEmpty( $template_part->content, 'The shipped template part should have content.' );
+	}
+
+	/**
 	 * @testdox Template part slugs cannot read files outside the template parts directory.
 	 */
 	public function test_template_part_slug_cannot_escape_directory(): void {
