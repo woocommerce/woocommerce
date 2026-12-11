@@ -76,6 +76,61 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * @testdox checkout_view reports the checkout type from the checkout page content, without a Store API draft order.
+	 *
+	 * @param string $content   Checkout page content.
+	 * @param string $block     Expected checkout_page_contains_checkout_block.
+	 * @param string $shortcode Expected checkout_page_contains_checkout_shortcode.
+	 *
+	 * @testWith ["<!-- wp:woocommerce/checkout /-->", "1", "0"]
+	 *           ["<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->", "0", "1"]
+	 *           ["<!-- wp:woocommerce/classic-shortcode {\"shortcode\":\"checkout\"} /-->", "0", "1"]
+	 */
+	public function test_capture_checkout_view_reports_the_checkout_page_type( string $content, string $block, string $shortcode ): void {
+		global $post, $wc_cart_mock;
+		$post         = new \WP_Post( (object) array( 'ID' => 7 ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wc_cart_mock = $this->cart_mock();
+		add_filter( 'woocommerce_is_checkout', '__return_true' );
+
+		$sut = new class( $content ) extends Universal {
+			/**
+			 * Set the checkout page content.
+			 *
+			 * @param string $content Checkout page content.
+			 */
+			public function __construct( string $content ) {
+				$this->checkout_content_source = $content;
+			}
+
+			/**
+			 * Skip the payment gateway lookup, which the WooCommerce mocks do not provide.
+			 *
+			 * @return array
+			 */
+			protected function get_cart_checkout_shared_data() {
+				return array();
+			}
+		};
+
+		try {
+			$sut->capture_checkout_view();
+			$queue = WC_Analytics_Tracking::get_event_queue();
+		} finally {
+			$post         = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$wc_cart_mock = null;
+			$reflection   = new \ReflectionClass( WC_Analytics_Tracking::class );
+			$property     = $reflection->getProperty( 'event_queue' );
+			$property->setAccessible( true );
+			$property->setValue( null, array() );
+		}
+
+		$this->assertCount( 1, $queue );
+		$this->assertSame( 'checkout_view', $queue[0]['eventName'] );
+		$this->assertSame( $block, $queue[0]['props']['checkout_page_contains_checkout_block'] );
+		$this->assertSame( $shortcode, $queue[0]['props']['checkout_page_contains_checkout_shortcode'] );
+	}
+
+	/**
 	 * Test that order_process calls wc_get_order with an integer order ID.
 	 */
 	public function test_order_process_handles_integer_order_id(): void {

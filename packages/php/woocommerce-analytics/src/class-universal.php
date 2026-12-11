@@ -855,19 +855,12 @@ class Universal {
 			return;
 		}
 
-		$is_in_checkout_page                       = isset( $post->ID ) && $checkout_page_id === $post->ID ? 'Yes' : 'No';
-		$checkout_page_contains_checkout_block     = '0';
-		$checkout_page_contains_checkout_shortcode = '1';
+		$is_in_checkout_page = isset( $post->ID ) && $checkout_page_id === $post->ID ? 'Yes' : 'No';
 
 		$session = WC()->session;
 		if ( is_object( $session ) ) {
 			$session->set( 'checkout_page_used', true );
 			$session->save_data();
-			$draft_order_id = $session->get( 'store_api_draft_order', 0 );
-			if ( $draft_order_id ) {
-				$checkout_page_contains_checkout_block     = '1';
-				$checkout_page_contains_checkout_shortcode = '0';
-			}
 		}
 
 		// Order received page is also a checkout page, so we need to bail out if we are on that page.
@@ -880,11 +873,7 @@ class Universal {
 			$this->get_cart_checkout_event_properties(
 				array_merge(
 					$this->get_cart_checkout_shared_data(),
-					array(
-						'from_checkout' => $is_in_checkout_page,
-						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
-						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					)
+					array( 'from_checkout' => $is_in_checkout_page )
 				)
 			)
 		);

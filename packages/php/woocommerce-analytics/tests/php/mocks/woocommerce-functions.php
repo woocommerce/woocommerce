@@ -147,6 +147,31 @@ if ( ! function_exists( 'WC' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wc_get_page_id' ) ) {
+	/**
+	 * Mock wc_get_page_id function.
+	 *
+	 * @param string $page Page slug.
+	 * @return int Always -1, no page is set up.
+	 */
+	function wc_get_page_id( $page ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+		return -1;
+	}
+}
+
+if ( ! function_exists( 'wc_post_content_has_shortcode' ) ) {
+	/**
+	 * Mock wc_post_content_has_shortcode function, same as WooCommerce's.
+	 *
+	 * @param string $tag Shortcode tag.
+	 * @return bool Whether the global post's content has the shortcode.
+	 */
+	function wc_post_content_has_shortcode( $tag = '' ) {
+		global $post;
+		return is_singular() && $post instanceof WP_Post && has_shortcode( $post->post_content, $tag );
+	}
+}
+
 if ( ! function_exists( 'is_cart' ) ) {
 	/**
 	 * Mock is_cart function.
