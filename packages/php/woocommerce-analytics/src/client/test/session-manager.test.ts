@@ -45,7 +45,7 @@ describe( 'SessionManager', () => {
 
 	it( 'rewrites a live session cookie as Lax on the next page view, so a link from another site sends it', () => {
 		document.cookie = `woocommerceanalytics_session=${ encodeURIComponent(
-			JSON.stringify( { session_id: 'd58f2527-b6a6-47e3-a27e-95a574a616de' } )
+			JSON.stringify( { session_id: 'd58f2527-b6a6-47e3-a27e-95a574a616de', landing_page: 'shop' } )
 		) }; path=/; secure; samesite=strict`;
 		const setCookie = jest.spyOn( Document.prototype, 'cookie', 'set' );
 
