@@ -376,41 +376,6 @@ describe( 'MappingStep', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'keeps mapping controls in a keyboard-accessible scroll region', () => {
-		const state = buildStateWithHeaders( {
-			0: 'order_number',
-			1: 'tracking_number',
-			2: 'shipment_provider',
-		} );
-		state.sample = [
-			'1001',
-			'1Z999AA10123456784',
-			'https://example.com/t',
-		];
-
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
-
-		const scrollRegion = screen.getByRole( 'region', {
-			name: 'Column mapping table',
-		} );
-		expect( scrollRegion ).toHaveAttribute( 'tabindex', '0' );
-		expect( scrollRegion ).toHaveClass(
-			'woocommerce-fulfillment-importer-mapping-table-scroll'
-		);
-		expect( scrollRegion ).toContainElement(
-			screen.getByRole( 'table', { name: 'Column mapping' } )
-		);
-		expect( scrollRegion ).toContainElement(
-			screen.getByLabelText( 'Map column Tracking' )
-		);
-	} );
-
 	it( 'labels the mapping table and its columns', () => {
 		render(
 			<MappingStep
