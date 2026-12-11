@@ -285,7 +285,14 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 		$service = new PredictableValues();
 		$service->init( $model );
 
-		$answer = $this->answer( $service );
+		try {
+			$answer = $this->answer( $service );
+		} finally {
+			// The registry outlives the test, and its callback would change the cart of every later cart response.
+			( function () {
+				unset( $this->extend_data[ CartItemSchema::IDENTIFIER ]['traced-extension'] );
+			} )->call( $extend );
+		}
 
 		$this->assertTrue( $changed, 'The data callback changed the cart.' );
 		$this->assertSame( $this->formula_values(), $this->simple_product_lists( $answer ) );
