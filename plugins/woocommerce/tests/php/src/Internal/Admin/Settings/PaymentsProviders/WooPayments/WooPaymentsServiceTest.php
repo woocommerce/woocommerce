@@ -11128,6 +11128,63 @@ class WooPaymentsServiceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Test reset_onboarding with no connected account fails when WooPayments says the reset
+	 * cannot run right now, e.g. while an account is being created.
+	 *
+	 * @return void
+	 */
+	public function test_reset_onboarding_without_account_throws_when_woopayments_reset_is_unavailable() {
+		// Arrange.
+		$location = 'US';
+
+		$this->mock_provider
+			->expects( $this->any() )
+			->method( 'is_account_connected' )
+			->willReturn( false );
+
+		$this->mockable_proxy->register_static_mocks(
+			array(
+				Utils::class => array(
+					'rest_endpoint_post_request' => function () {
+						return new WP_Error(
+							'woocommerce_settings_payments_rest_error',
+							'REST request POST /wc/v3/payments/onboarding/reset failed with: (wcpay_onboarding_reset_unavailable) Your account is being set up.',
+							array(
+								'code'    => 'wcpay_onboarding_reset_unavailable',
+								'message' => 'Your account is being set up.',
+								'data'    => array( 'status' => 409 ),
+							)
+						);
+					},
+				),
+			)
+		);
+		$deleted_profiles = 0;
+		$this->mockable_proxy->register_function_mocks(
+			array(
+				'update_option' => fn() => true,
+				'delete_option' => function ( $option_name ) use ( &$deleted_profiles ) {
+					if ( WooPaymentsService::NOX_PROFILE_OPTION_KEY === $option_name ) {
+						$deleted_profiles++;
+					}
+
+					return true;
+				},
+			)
+		);
+
+		// Act.
+		try {
+			$this->sut->reset_onboarding( $location );
+			$this->fail( 'Expected an ApiException.' );
+		} catch ( ApiException $e ) {
+			// Assert.
+			self::assertStringContainsString( 'Your account is being set up.', $e->getMessage() );
+		}
+		self::assertEquals( 0, $deleted_profiles ); // Nothing was reset, so the NOX profile should be kept.
+	}
+
+	/**
 	 * Test reset_onboarding with no connected account succeeds when the reset request throws.
 	 *
 	 * @return void

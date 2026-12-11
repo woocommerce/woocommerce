@@ -94,6 +94,13 @@ class WooPaymentsService {
 
 	const NOX_PROFILE_OPTION_KEY    = 'woocommerce_woopayments_nox_profile';
 	const NOX_ONBOARDING_LOCKED_KEY = 'woocommerce_woopayments_nox_onboarding_locked';
+
+	/**
+	 * The error code WooPayments answers an onboarding reset with when the reset cannot run right now.
+	 *
+	 * Mirrors WC_Payments_Onboarding_Service::ONBOARDING_RESET_UNAVAILABLE_ERROR_CODE.
+	 */
+	private const WOOPAYMENTS_RESET_UNAVAILABLE_ERROR_CODE = 'wcpay_onboarding_reset_unavailable';
 	/**
 	 * The TTL for the onboarding lock.
 	 * This is to prevent the onboarding from being locked indefinitely in case of uncaught errors.
@@ -1790,8 +1797,11 @@ class WooPaymentsService {
 
 		// WooPayments versions that can only reset an existing account reject a reset without one.
 		// With no account there is nothing on the WooPayments side that must be undone, so a failed
-		// reset there does not fail the reset here.
-		if ( false === $has_account && ( ! is_array( $response ) || empty( $response['success'] ) ) ) {
+		// reset there does not fail the reset here. Newer versions flag the resets that cannot run
+		// right now (account being created, account status unknown) with a distinct code; those fail.
+		$woopayments_reset_unavailable = is_wp_error( $response )
+			&& self::WOOPAYMENTS_RESET_UNAVAILABLE_ERROR_CODE === ( ( (array) $response->get_error_data() )['code'] ?? '' );
+		if ( false === $has_account && ! $woopayments_reset_unavailable && ( ! is_array( $response ) || empty( $response['success'] ) ) ) {
 			$response = array(
 				'success' => true,
 			);
@@ -1800,12 +1810,15 @@ class WooPaymentsService {
 		// Unlock the onboarding after the API call finished or errored.
 		$this->clear_onboarding_lock();
 
-		// Clean up any NOX-specific onboarding data, regardless of the API response.
-		$this->proxy->call_function( 'delete_option', self::NOX_PROFILE_OPTION_KEY );
+		// When WooPayments refused to reset for now, nothing was reset, so leave the onboarding as it is.
+		if ( ! $woopayments_reset_unavailable ) {
+			// Clean up any NOX-specific onboarding data, regardless of the API response.
+			$this->proxy->call_function( 'delete_option', self::NOX_PROFILE_OPTION_KEY );
 
-		// Make sure the onboarding mode is reset.
-		if ( class_exists( 'WC_Payments_Onboarding_Service' ) && defined( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ) ) {
-			$this->proxy->call_function( 'update_option', Constants::get_constant( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ), 'no' );
+			// Make sure the onboarding mode is reset.
+			if ( class_exists( 'WC_Payments_Onboarding_Service' ) && defined( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ) ) {
+				$this->proxy->call_function( 'update_option', Constants::get_constant( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ), 'no' );
+			}
 		}
 
 		if ( is_wp_error( $response ) ) {
