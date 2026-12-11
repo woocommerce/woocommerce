@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.20.0 - 2026-12-11
+### Added
+- Add a random order reference to purchase events, and remove it when a shopper's data is erased. [#71633]
+- Add the page name and the page before it to analytics events, kept in a new cookie that consent withdrawal removes. [#71836]
+- Record the store page each product was found on with cart and purchase events sent to ClickHouse. [#71837]
+- Say on analytics events whether the visitor was identified by cookie or IP hash, and on cart events which entry point changed the cart. [#72036]
+
+### Changed
+- Keep a shopper in one analytics session across midnight UTC, so session counts may drop slightly and conversion rates rise. [#71637]
+
+### Removed
+- Require WooCommerce 7.5 or later for tracking, so stores on older versions no longer send analytics events. [#72030]
+
+### Fixed
+- Fix analytics missing add-to-cart events when several products are added at once and one was already in the cart. [#71972]
+- Keep analytics sessions intact on pages with very long titles or a percent sign in a title. [#71788]
+- Keep a visit in one analytics session until 30 minutes pass without a page view, so session counts may drop and conversion rates rise. [#71632]
+- Keep purchases and cart events in ClickHouse analytics when the shopper's session cookie has expired before checkout. [#71598]
+- Keep removed analytics order references from coming back after an HPOS sync on WooCommerce 10.4 to 11.3. [#71786]
+- Keep the pages after a purchase or add to cart in the same analytics session when the session cookie had expired. [#71788]
+- Recognize returning shoppers who arrive from an email or ad link, and keep that visit in one analytics session. [#72082]
+- Record the page URL on server-side analytics events for stores whose host does not set REQUEST_SCHEME. [#72033]
+- Report the checkout type shoppers actually see in checkout analytics events, so block checkouts no longer count as shortcode. [#72163]
+- Send the quantity added or removed in analytics cart events when a cart quantity changes, not the quantity left in the cart. [#71975]
+- Stop the analytics session cookie from getting shoppers blocked by firewalls such as ModSecurity. [#72076]
+- Track product views on single product pages whose page builder or theme template skips the WooCommerce product hook. [#72035]
+- Track shoppers on stores without a consent banner when another plugin sets a fallback opt-in consent type in the browser. [#72117]
+- With proxy tracking on, stop recording server-side events from requests without a visitor cookie, mostly crawlers. [#72034]
+
 ## 0.19.1 - 2026-11-27
 ### Fixed
 - Keep the properties that plugins add through `jetpack_woocommerce_analytics_event_props` on events the proxy speed module records. [#71531]

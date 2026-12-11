@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep zero-width non-joiners in plain-text emails, so words in Persian and similar scripts stay spelled correctly.

@@ -38,6 +38,12 @@ export type ItemData = {
 			/** Variation attribute name. Mutually exclusive with `key`. */
 			name: string;
 	  }
+	| {
+			/** Variation entries name their attribute in `attribute` instead. */
+			key?: never;
+			name?: never;
+			attribute: string;
+	  }
 );
 
 /**
@@ -77,6 +83,28 @@ export function getEntryFieldRaw(
 	}
 
 	return entry.display || entry.value || '';
+}
+
+/**
+ * Resolves the entry to render from the cart item's own entries.
+ *
+ * @return {ItemData | undefined} `contextEntry` when it is one of `entries`
+ *                                 (by reference), the first entry when there is
+ *                                 no `contextEntry`, and `undefined` otherwise.
+ */
+export function resolveCartItemDataEntry(
+	entries: ItemData[] | undefined,
+	contextEntry: ItemData | undefined
+): ItemData | undefined {
+	if ( ! Array.isArray( entries ) ) {
+		return undefined;
+	}
+
+	if ( ! contextEntry ) {
+		return entries[ 0 ];
+	}
+
+	return entries.find( ( entry ) => entry === contextEntry );
 }
 
 /**
