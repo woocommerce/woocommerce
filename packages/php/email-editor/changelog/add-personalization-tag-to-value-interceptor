@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Pass the personalization tag to the `Personalizer::set_value_interceptor()` callback as a fourth argument.
