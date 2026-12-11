@@ -140,14 +140,15 @@ class ProductReviewReply extends ActionableAbility {
 	}
 
 	/**
-	 * Add the reply with the columns that the call set on it, Core's and those a field's `stage_callback` set, then give the
-	 * object its stored values, so the after-save callbacks get the reply ID.
+	 * Add the reply with every column that the call set on it, Core's and those a field's `stage_callback` set, then give the
+	 * object its stored values, so the after-save callbacks get the reply ID. A column still at its `WP_Comment` default, such
+	 * as the empty date, is left for wp_new_comment() to fill.
 	 *
 	 * @param \WP_Comment $subject New reply.
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$columns  = array_diff_key( $this->get_changed_properties( $subject ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
+		$columns  = array_diff_key( array_diff_assoc( get_object_vars( $subject ), get_class_vars( \WP_Comment::class ) ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
 		$reply_id = wp_new_comment(
 			wp_slash(
 				array_merge(
