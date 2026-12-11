@@ -96,16 +96,19 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 	/**
 	 * Get the tax class an inherit shipping line counts as when splitting a negative fee.
 	 *
-	 * Resolves the class like WC_Abstract_Order::calculate_taxes(), and counts shipping as non-taxable when no
-	 * shipping tax rate applies to it, so the fee only takes tax off shipping that is taxed.
+	 * Resolves the class like WC_Abstract_Order::calculate_taxes() (standard first, then the order in the tax settings),
+	 * and counts shipping as non-taxable when no shipping tax rate applies to it, so the fee only takes tax off shipping
+	 * that is taxed.
 	 *
 	 * @param WC_Order $order                  Order object.
 	 * @param string[] $order_item_tax_classes Tax classes of the order's taxable product lines.
 	 * @return string
 	 */
 	private function get_inherit_tax_class( $order, $order_item_tax_classes ) {
-		if ( $order_item_tax_classes ) {
-			$tax_class = reset( $order_item_tax_classes );
+		$found_classes = array_intersect( array_merge( array( '' ), WC_Tax::get_tax_class_slugs() ), $order_item_tax_classes );
+
+		if ( $found_classes ) {
+			$tax_class = current( $found_classes );
 		} elseif ( count( $order->get_items() ) ) {
 			return 'non-taxable';
 		} else {

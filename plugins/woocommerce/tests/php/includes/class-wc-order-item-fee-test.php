@@ -489,6 +489,69 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox calculate_taxes resolves inherit shipping to the class the order taxes shipping with, when the shipping rate is $shipping_rate_class.
+	 * @testWith ["standard", "2.00", -0.75]
+	 *           ["reduced-rate", "0.00", -0.41]
+	 *
+	 * The order lists a reduced-rate product before a standard one, and only one of the two rates applies to shipping.
+	 * The order taxes shipping as standard (standard comes first), so the fee should spread over it the same way.
+	 * Standard rate shipping: each line takes a third of the fee, at 5% + 20% + 20% (-0.08 - 0.67).
+	 * Reduced rate shipping: standard shipping is untaxed, so only the products count (-0.08 - 0.33).
+	 *
+	 * @param string $shipping_rate_class   Class of the only rate whose Shipping box is checked.
+	 * @param string $expected_shipping_tax Expected shipping tax.
+	 * @param float  $expected_fee_tax      Expected fee tax.
+	 */
+	public function test_calculate_taxes_negative_fee_with_inherit_shipping_and_mixed_product_classes( string $shipping_rate_class, string $expected_shipping_tax, float $expected_fee_tax ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+		$rates = array(
+			''             => '20.0000',
+			'reduced-rate' => '5.0000',
+		);
+		foreach ( $rates as $tax_class => $rate ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => '',
+					'tax_rate'          => $rate,
+					'tax_rate_name'     => 'VAT',
+					'tax_rate_priority' => '1',
+					'tax_rate_compound' => '0',
+					'tax_rate_shipping' => ( 'standard' === $shipping_rate_class ? '' : $shipping_rate_class ) === $tax_class ? '1' : '0',
+					'tax_rate_order'    => '1',
+					'tax_rate_class'    => $tax_class,
+				)
+			);
+		}
+
+		$order = wc_create_order();
+		$order->set_billing_country( 'US' );
+
+		$reduced_product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
+		$reduced_product->set_tax_class( 'reduced-rate' );
+		$reduced_product->save();
+		$order->add_product( $reduced_product, 1 );
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) ), 1 );
+
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_method_title( 'Flat rate' );
+		$shipping->set_total( '10' );
+		$order->add_item( $shipping );
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( 'Discount' );
+		$fee->set_total( '-5' );
+		$fee->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::TAXABLE );
+		$order->add_item( $fee );
+		$order->save();
+
+		$order->calculate_taxes();
+
+		$this->assertEquals( $expected_shipping_tax, wc_format_decimal( $order->get_shipping_tax(), 2 ), 'Shipping should use the standard class rate that applies to shipping' );
+		$this->assertEqualsWithDelta( $expected_fee_tax, (float) $fee->get_total_tax(), 0.001, 'The fee should spread over shipping the same way the order taxes it' );
+	}
+
+	/**
 	 * @testdox set_taxes handles empty/null values gracefully.
 	 */
 	public function test_set_taxes_with_empty_values() {
