@@ -12505,13 +12505,13 @@ parameters:
 			path: includes/class-wc-order.php
 
 		-
-			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 197 on line 6$#'
+			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 192 on line 6$#'
 			identifier: phpDoc.parseError
 			count: 1
 			path: includes/class-wc-order.php
 
 		-
-			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 192 on line 6$#'
+			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 197 on line 6$#'
 			identifier: phpDoc.parseError
 			count: 1
 			path: includes/class-wc-order.php
@@ -12557,7 +12557,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: includes/class-wc-order.php
-
 
 		-
 			message: '#^Parameter \#2 \$transition of method WC_Order\:\:add_status_transition_note\(\) expects bool, array given\.$#'
@@ -25033,7 +25032,6 @@ parameters:
 			count: 1
 			path: includes/rest-api/Controllers/Version2/class-wc-rest-orders-v2-controller.php
 
-
 		-
 			message: '#^Property WC_REST_Orders_V2_Controller\:\:\$request \(array\) does not accept WP_REST_Request\.$#'
 			identifier: assign.propertyType
@@ -33209,7 +33207,6 @@ parameters:
 			count: 1
 			path: includes/wc-order-functions.php
 
-
 		-
 			message: '#^Parameter \#2 \$value of method WC_Data\:\:update_meta_data\(\) expects array\|string, \(float\|int\) given\.$#'
 			identifier: argument.type
@@ -33677,7 +33674,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: includes/wc-stock-functions.php
-
 
 		-
 			message: '#^Parameter \#2 \$stock_quantity of function wc_update_product_stock expects int\|null, float\|int given\.$#'
@@ -47671,7 +47667,6 @@ parameters:
 			count: 1
 			path: src/Blocks/BlockTypes/PaymentMethodIcons.php
 
-
 		-
 			message: '#^Parameter \#1 \$array_arg of function usort contains unresolvable type\.$#'
 			identifier: argument.unresolvableType
@@ -50319,12 +50314,6 @@ parameters:
 			path: src/Blocks/Templates/ProductAttributeTemplate.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ProductAttributeTemplate\:\:template_hierarchy\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/Templates/ProductAttributeTemplate.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ProductBrandTemplate\:\:render_block_template\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -50809,7 +50798,6 @@ parameters:
 			identifier: missingType.return
 			count: 1
 			path: src/Checkout/Helpers/ReserveStock.php
-
 
 		-
 			message: '#^Parameter \#2 \$stock_quantity of method Automattic\\WooCommerce\\Checkout\\Helpers\\ReserveStock\:\:reserve_stock_for_product\(\) expects int, float\|int given\.$#'
@@ -60174,7 +60162,6 @@ parameters:
 			count: 1
 			path: src/Internal/RestApi/Routes/V4/Orders/ActionController.php
 
-
 		-
 			message: '#^Cannot access property \$max_num_pages on array\|object\.$#'
 			identifier: property.nonObject
@@ -60690,7 +60677,6 @@ parameters:
 			identifier: argument.type
 			count: 4
 			path: src/Internal/RestApi/Routes/V4/Orders/UpdateUtils.php
-
 
 		-
 			message: '#^Parameter \$item of method Automattic\\WooCommerce\\Internal\\RestApi\\Routes\\V4\\Orders\\UpdateUtils\:\:maybe_set_item_meta_data\(\) has invalid type Automattic\\WooCommerce\\Internal\\RestApi\\Routes\\V4\\Orders\\WC_Order_Item\.$#'
