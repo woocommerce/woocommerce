@@ -49,6 +49,17 @@ trait ShippingZoneAbilityTrait {
 	}
 
 	/**
+	 * Check shipping settings delete access, as the REST shipping zone methods endpoint does.
+	 *
+	 * @return bool
+	 *
+	 * @since 11.5.0
+	 */
+	public static function can_delete_shipping(): bool {
+		return (bool) wc_rest_check_manager_permissions( 'settings', 'delete' );
+	}
+
+	/**
 	 * Get the error for a write while shipping is turned off, when checkout would offer none of what it saves.
 	 *
 	 * @return \WP_Error|null
