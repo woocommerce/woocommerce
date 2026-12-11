@@ -1,0 +1,4 @@
+Significance: minor
+Type: performance
+
+Cache empty cart state for guest users as blocks shared state.

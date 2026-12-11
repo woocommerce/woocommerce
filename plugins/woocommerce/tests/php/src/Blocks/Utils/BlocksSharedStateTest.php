@@ -210,6 +210,99 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Empty cart state for guests is cached and reused on the second call.
+	 */
+	public function test_empty_cart_state_is_cached_for_guests(): void {
+		$object_cache_state = wp_using_ext_object_cache( true );
+		$hydration_count    = 0;
+		$callback           = function ( $response ) use ( &$hydration_count ) {
+			++$hydration_count;
+			return $response;
+		};
+
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		WC()->customer = new \WC_Customer();
+
+		add_filter( 'woocommerce_hydration_request_after_callbacks', $callback );
+		try {
+			BlocksSharedState::load_cart_state( $this->consent );
+
+			$cache_key = sprintf( 'woocommerce_shared_cart_empty_state_%s_%s', WC_VERSION, get_woocommerce_currency() );
+			$cached    = wp_cache_get( $cache_key, 'woocommerce' );
+			$this->assertSame( 0, $cached['items_count'] ?? null, 'Cache should contain the hydrated response.' );
+			$this->assertSame( 1, $hydration_count, 'Hydration should run once on the first call.' );
+
+			$this->reset_shared_state();
+
+			BlocksSharedState::load_cart_state( $this->consent );
+			$this->assertSame( 1, $hydration_count, 'Hydration should not run on the second call.' );
+		} finally {
+			remove_filter( 'woocommerce_hydration_request_after_callbacks', $callback );
+			wp_using_ext_object_cache( $object_cache_state );
+		}
+	}
+
+	/**
+	 * @testdox Modified structure, error responses, and extension data prevent cache population.
+	 *
+	 * @dataProvider provider_uncacheable_modifications
+	 *
+	 * @param callable $modifier Filter callback that makes the response uncacheable.
+	 */
+	public function test_uncacheable_responses_are_not_cached( callable $modifier ): void {
+		$object_cache_state = wp_using_ext_object_cache( true );
+
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		WC()->customer = new \WC_Customer();
+
+		add_filter( 'woocommerce_hydration_request_after_callbacks', $modifier );
+		try {
+			BlocksSharedState::load_cart_state( $this->consent );
+		} finally {
+			remove_filter( 'woocommerce_hydration_request_after_callbacks', $modifier );
+			wp_using_ext_object_cache( $object_cache_state );
+		}
+
+		$cache_key = sprintf( 'woocommerce_shared_cart_empty_state_%s_%s', WC_VERSION, get_woocommerce_currency() );
+		$this->assertFalse( wp_cache_get( $cache_key, 'woocommerce' ), 'Modified response must not be cached.' );
+	}
+
+	/**
+	 * Data provider for uncacheable response scenarios.
+	 */
+	public function provider_uncacheable_modifications(): array {
+		return array(
+			'added top-level key'    => array(
+				function ( $response ) {
+					$response->set_data( array_merge( $response->get_data(), array( '_extra' => 'injected' ) ) );
+					return $response;
+				},
+			),
+			'error in response'      => array(
+				function ( $response ) {
+					$data           = $response->get_data();
+					$data['errors'] = array(
+						array(
+							'code'    => 'test_error',
+							'message' => 'fail',
+						),
+					);
+					$response->set_data( $data );
+					return $response;
+				},
+			),
+			'extension data present' => array(
+				function ( $response ) {
+					$data               = $response->get_data();
+					$data['extensions'] = (object) array( 'test_plugin' => array( 'enabled' => true ) );
+					$response->set_data( $data );
+					return $response;
+				},
+			),
+		);
+	}
+
+	/**
 	 * @testdox nonOptimisticProperties is empty when a filter is added and then removed.
 	 */
 	public function test_filter_added_then_removed_returns_empty(): void {
