@@ -299,6 +299,11 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_refused_changes(): void {
 		$id = $this->review( 'approved' );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$this->assertSame( 'woocommerce_ability_product_review_no_fields', $result->get_error_code() );
+
 		add_filter( 'woocommerce_rest_product_review_trashable', '__return_false' );
 
 		$result = $this->sut->execute(
@@ -442,7 +447,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field after the save, roll back the status and the cache when the field refuses or its write fails, and report a trash move like a delete.
+	 * @testdox Should write a sent extension field after the save, also without a status, roll back the status and the cache when the field refuses or its write fails, and report a trash move like a delete.
 	 */
 	public function test_writes_extension_fields(): void {
 		$id  = $this->review( 'approved' );
@@ -519,6 +524,16 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( $pending, \WC_Comments::get_products_reviews_pending_moderation_counter(), 'The rollback keeps the count of reviews pending moderation.' );
 		$this->assertSame( get_comment_count( $this->product_id )['awaiting_moderation'], wp_count_comments( $this->product_id )->moderated, 'The rollback drops the comment counts that the field write cached.' );
 		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
+
+		$only = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'label' => 'only' ) ),
+			)
+		);
+		$this->assertTrue( $only['changed'] );
+		$this->assertSame( 'hold', $only['review']['status'], 'A call without a status keeps the status.' );
+		$this->assertSame( 'only', get_comment_meta( $id, '_test_label', true ) );
 
 		$mixed   = $call( 'trash', 'kept' );
 		$trashed = $ability->execute(

@@ -10,7 +10,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductReviewAbilityTrait;
-use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -176,7 +176,7 @@ class ProductReviewReply extends ActionableAbility {
 		$subject->comment_ID = (string) $reply_id;
 		$stored              = get_comment( (int) $reply_id );
 		if ( ! $stored instanceof \WP_Comment ) {
-			if ( Constants::is_true( 'WC_USE_TRANSACTIONS' ) ) {
+			if ( DatabaseTransaction::is_enabled() ) {
 				return new \WP_Error(
 					'woocommerce_ability_product_review_reply_failed',
 					__( 'The reply could not be read back after it was added, so it was not saved.', 'woocommerce' ),
@@ -202,8 +202,8 @@ class ProductReviewReply extends ActionableAbility {
 
 		// wp_new_comment() turns the reply into a top-level comment when the review left approved or held meanwhile.
 		if ( (int) $subject->comment_parent !== $review_id ) {
-			// Without WC_USE_TRANSACTIONS the error keeps the comment, so delete it here.
-			if ( ! Constants::is_true( 'WC_USE_TRANSACTIONS' ) && ! wp_delete_comment( (int) $reply_id, true ) ) {
+			// A transaction undoes the comment with the error; on a site or table without one, the delete does.
+			if ( ! wp_delete_comment( (int) $reply_id, true ) && ! DatabaseTransaction::is_enabled() ) {
 				return new \WP_Error(
 					'woocommerce_ability_product_review_reply_failed',
 					/* translators: %d: comment ID. */
@@ -229,7 +229,7 @@ class ProductReviewReply extends ActionableAbility {
 	 * Return the saved reply.
 	 *
 	 * @param \WP_Comment $subject Saved reply.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
 	protected function prepare_response( $subject ) {
 		return self::format_reply( $subject );
