@@ -705,11 +705,13 @@ function wc_modify_editable_roles( $roles ) {
 	$is_administrator = wc_current_user_has_role( 'administrator' );
 	$is_shop_manager  = ! $is_administrator && wc_current_user_has_role( 'shop_manager' );
 
-	if ( $is_shop_manager || ( ! $is_administrator && ! current_user_can( 'promote_users' ) ) ) {
-		foreach ( $roles as $role => $details ) {
-			if ( 'administrator' === $role || ! empty( $details['capabilities']['promote_users'] ) ) {
-				unset( $roles[ $role ] );
-			}
+	if ( ! $is_shop_manager && ( $is_administrator || current_user_can( 'promote_users' ) ) ) {
+		return $roles;
+	}
+
+	foreach ( $roles as $role => $details ) {
+		if ( 'administrator' === $role || ! empty( $details['capabilities']['promote_users'] ) ) {
+			unset( $roles[ $role ] );
 		}
 	}
 

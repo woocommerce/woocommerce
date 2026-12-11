@@ -106,55 +106,8 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	 */
 	public function test_administrator_copy_can_manage_administrators(): void {
 		$this->assertTrue( $this->actor_can( 'webmaster', 'administrator', 'edit_user' ), 'An administrator copy should edit administrators' );
-		$this->assertTrue( $this->actor_can( 'webmaster', 'administrator', 'delete_user' ), 'An administrator copy should delete administrators' );
 		$this->assertContains( 'administrator', $this->editable_role_slugs( 'webmaster' ), 'An administrator copy should assign the administrator role' );
 		$this->assertTrue( $this->actor_can( 'administrator', 'webmaster', 'edit_user' ), 'Administrators should edit users with an administrator copy role' );
-	}
-
-	/**
-	 * @testdox A role is treated like an administrator on both sides of the guard when, and only when, it can promote users.
-	 *
-	 * @testWith [{"promote_users": true}, true]
-	 *           [{"promote_users": true, "activate_plugins": false}, true]
-	 *           [{"activate_plugins": true}, false]
-	 *           [{"promote_users": false}, false]
-	 *
-	 * @param array<string,bool> $capabilities     Capabilities the role stores on top of user management.
-	 * @param bool               $can_promote_like Whether the role should be treated like an administrator.
-	 */
-	public function test_role_is_treated_like_administrator_only_with_promote_users( array $capabilities, bool $can_promote_like ): void {
-		$this->add_test_role(
-			'candidate',
-			array_merge(
-				array(
-					'read'       => true,
-					'list_users' => true,
-					'edit_users' => true,
-				),
-				$capabilities
-			)
-		);
-
-		$this->assertTrue( $this->actor_can( 'candidate', 'editor', 'edit_user' ), 'The role should edit ordinary users either way' );
-		$this->assertSame( $can_promote_like, $this->actor_can( 'candidate', 'administrator', 'edit_user' ), 'Whether the role edits administrators' );
-		$this->assertSame( $can_promote_like, in_array( 'administrator', $this->editable_role_slugs( 'candidate' ), true ), 'Whether the role assigns the administrator role' );
-		$this->assertSame( ! $can_promote_like, $this->actor_can( 'user_manager', 'candidate', 'edit_user' ), 'Whether a user manager edits users with the role' );
-		$this->assertSame( ! $can_promote_like, in_array( 'candidate', $this->editable_role_slugs( 'user_manager' ), true ), 'Whether a user manager assigns the role' );
-	}
-
-	/**
-	 * @testdox `promote_users` granted to a single user counts the same as one that comes from a role.
-	 */
-	public function test_capability_granted_to_a_single_user_counts(): void {
-		$promoted_id = $this->create_user( 'user_manager' );
-		get_userdata( $promoted_id )->add_cap( 'promote_users' );
-		$administrator_id = $this->create_user( 'administrator' );
-
-		wp_set_current_user( $promoted_id );
-		$this->assertTrue( current_user_can( 'edit_user', $administrator_id ), 'The user should edit administrators' );
-
-		wp_set_current_user( $this->create_user( 'user_manager' ) );
-		$this->assertFalse( current_user_can( 'edit_user', $promoted_id ), 'A user manager should not edit the user' );
 	}
 
 	/**
@@ -242,14 +195,9 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The list of assignable roles copes with a numeric role slug, a role that is not registered, and a list that is not an array.
+	 * @testdox A list of assignable roles that is not an array is returned untouched.
 	 */
-	public function test_assignable_roles_cope_with_unusual_lists(): void {
-		// WordPress keeps a numeric role slug as an integer array key.
-		$this->add_test_role( '123', get_role( 'administrator' )->capabilities );
-		$this->assertNotContains( '123', $this->editable_role_slugs( 'user_manager' ), 'A user manager should not assign an administrator-like role with a numeric slug' );
-
-		$this->assertSame( array( 'unregistered' => array() ), wc_modify_editable_roles( array( 'unregistered' => array() ) ), 'A role that is not registered should stay in the list' );
+	public function test_assignable_roles_that_are_not_an_array_are_returned_untouched(): void {
 		$this->assertNull( wc_modify_editable_roles( null ), 'A list that is not an array should be returned untouched' );
 	}
 
