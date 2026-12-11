@@ -133,7 +133,12 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 					aria-hidden={ ! isOpen }
 				/>
 			) }
-			<div className="woocommerce-fulfillment-drawer">
+			<div
+				className="woocommerce-fulfillment-drawer"
+				onScroll={ ( event ) => {
+					event.currentTarget.scrollLeft = 0;
+				} }
+			>
 				<div
 					ref={ drawerRef }
 					className={ [
