@@ -32,6 +32,11 @@ use Automattic\WooCommerce\Blocks\Patterns\PatternRegistry;
  * @internal
  */
 class BlockPatterns {
+	/**
+	 * PTK patterns categories prefixes.
+	 * 
+	 * @deprecated since 11.5.
+	 */
 	const CATEGORIES_PREFIXES = [ '_woo_', '_dotcom_imported_' ];
 
 	/**
