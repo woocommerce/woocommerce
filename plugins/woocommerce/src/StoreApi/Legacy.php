@@ -48,10 +48,15 @@ class Legacy {
 			return;
 		}
 
+		// Hide notices from earlier requests, so a gateway that checks for existing errors still validates.
+		NoticeHandler::hide_earlier_notices();
+
 		$payment_method_object->validate_fields();
 
 		// If errors were thrown, we need to abort.
 		NoticeHandler::convert_notices_to_exceptions( 'woocommerce_rest_payment_error' );
+
+		NoticeHandler::show_earlier_notices();
 
 		// Process Payment.
 		$order_id       = $context->order->get_id();

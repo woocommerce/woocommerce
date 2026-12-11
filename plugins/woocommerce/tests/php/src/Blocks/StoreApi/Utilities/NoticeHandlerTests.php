@@ -125,6 +125,49 @@ class NoticeHandlerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Hidden earlier notices are out of the queue until they are shown again.
+	 */
+	public function test_hide_and_show_earlier_notices(): void {
+		wc_add_notice( 'Earlier error.', 'error' );
+		$this->start_request_before_cart_loads();
+
+		try {
+			do_action( 'woocommerce_load_cart_from_session' );
+			NoticeHandler::hide_earlier_notices();
+			$hidden = wc_has_notice( 'Earlier error.', 'error' );
+			wc_add_notice( 'New error.', 'error' );
+			NoticeHandler::show_earlier_notices();
+			$errors = NoticeHandler::convert_notices_to_wp_errors( 'test_error' );
+		} finally {
+			NoticeHandler::stop_ignoring_earlier_notices();
+		}
+
+		$this->assertFalse( $hidden, 'The earlier notice should be out of the queue while hidden.' );
+		$this->assertSame( array( 'Earlier error.', 'New error.' ), wp_list_pluck( wc_get_notices( 'error' ), 'notice' ), 'The earlier notice should be back in front of the queue.' );
+		$this->assertSame( array( 'New error.' ), $errors->get_error_messages( 'test_error' ), 'The earlier notice should still be skipped once shown.' );
+	}
+
+	/**
+	 * @testdox An error notice added after the queue is cleared is converted, even if its text matches an earlier notice.
+	 */
+	public function test_notice_added_after_the_queue_is_cleared_is_converted(): void {
+		wc_add_notice( 'Card declined.', 'error' );
+		$this->start_request_before_cart_loads();
+
+		try {
+			do_action( 'woocommerce_load_cart_from_session' );
+			NoticeHandler::convert_notices_to_exceptions( 'test_error' );
+			wc_add_notice( 'Card declined.', 'error' );
+
+			$this->expectException( RouteException::class );
+			$this->expectExceptionMessage( 'Card declined.' );
+			NoticeHandler::convert_notices_to_exceptions( 'test_error' );
+		} finally {
+			NoticeHandler::stop_ignoring_earlier_notices();
+		}
+	}
+
+	/**
 	 * Start a Store API request before the cart loads from the session, as happens in a real request.
 	 */
 	private function start_request_before_cart_loads(): void {

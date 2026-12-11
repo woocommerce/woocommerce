@@ -91,6 +91,40 @@ class Batch extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox No sub-request in a batch reports an error notice queued by an earlier request.
+	 */
+	public function test_batch_ignores_error_notice_from_earlier_request(): void {
+		wc_add_notice( 'You cannot add another "Test Product 1" to your cart.', 'error' );
+		// In a real request the cart loads from the session inside the first sub-request.
+		unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
+
+		$requests = array();
+		foreach ( $this->products as $product ) {
+			$requests[] = array(
+				'method'  => 'POST',
+				'path'    => '/wc/store/v1/cart/add-item',
+				'body'    => array(
+					'id'       => $product->get_id(),
+					'quantity' => 1,
+				),
+				'headers' => array(
+					'Nonce' => wp_create_nonce( 'wc_store_api' ),
+				),
+			);
+		}
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/batch' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( array( 'requests' => $requests ) );
+
+		$responses = rest_get_server()->dispatch( $request )->get_data()['responses'];
+
+		$this->assertCount( 2, $responses );
+		$this->assertSame( array(), $responses[0]['body']['errors'], 'The first sub-request should not report the earlier notice.' );
+		$this->assertSame( array(), $responses[1]['body']['errors'], 'The second sub-request should not report the earlier notice.' );
+	}
+
+	/**
 	 * Test for a mixture of successful and non-successful requests in a batch.
 	 */
 	public function test_mix_cart_route_batch() {
