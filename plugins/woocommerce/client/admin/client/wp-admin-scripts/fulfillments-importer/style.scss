@@ -178,6 +178,12 @@
 	&__header-name {
 		display: block;
 		color: $gray-900;
+		overflow-wrap: anywhere;
+	}
+
+	// Long tracking numbers and URLs must wrap rather than widen the sample column.
+	tbody td:nth-child(2) {
+		overflow-wrap: anywhere;
 	}
 
 	td.is-error select.components-select-control__input {
@@ -205,7 +211,8 @@
 
 // The design system track defaults to a fixed width; the wizard uses the
 // full card width. The extra ancestor wins over the emotion-injected style.
-.woocommerce-fulfillment-importer-step .woocommerce-fulfillment-importer-progress {
+.woocommerce-fulfillment-importer-step
+	.woocommerce-fulfillment-importer-progress {
 	width: 100%;
 }
 
@@ -264,5 +271,44 @@
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		padding-block: 8px;
+	}
+}
+
+@media (max-width: 599px) {
+	.woocommerce-fulfillment-importer-mapping-table {
+		display: block;
+		min-width: 0;
+
+		tbody,
+		tr,
+		tbody th,
+		tbody td {
+			display: block;
+		}
+
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+
+		tbody tr {
+			padding-block: 12px;
+			border-bottom: 1px solid #ddd;
+		}
+
+		tbody th,
+		tbody td,
+		tbody td:last-child {
+			width: auto;
+			padding: 4px 0;
+			border: 0;
+		}
+
+		tbody td {
+			overflow-wrap: anywhere;
+		}
 	}
 }
