@@ -173,6 +173,91 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A filter can replace the set-password lines everywhere they show, for example when the New account email is off.
+	 */
+	public function test_filter_replaces_lines_in_each_context(): void {
+		wp_set_current_user( 0 );
+		$this->email->enabled = 'no';
+		$new_accounts         = wc_get_container()->get( NewAccounts::class );
+		$customer_id          = $new_accounts->create_account( 'filtered@example.test' );
+		$order                = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$new_accounts->link_order_to_account( $order, $customer_id );
+		$order->save();
+
+		$calls  = array();
+		$filter = function ( $details, $email, $context ) use ( &$calls ) {
+			$calls[] = array( $email, $context );
+			return array( 'Log in with your <a href="https://example.test/sso">WordPress.com account</a>.' );
+		};
+		add_filter( 'woocommerce_new_account_password_instructions', $filter, 10, 3 );
+
+		$html     = $this->sut->render( 'filtered@example.test' );
+		$notice   = $this->sut->get_notice( 'filtered@example.test' );
+		$download = $this->sut->get_download_notice( $order );
+
+		remove_filter( 'woocommerce_new_account_password_instructions', $filter, 10 );
+
+		$this->assertStringContainsString( 'Your account has been created.', $html, 'The title stays.' );
+		$this->assertStringContainsString( 'Log in with your <a href="https://example.test/sso">WordPress.com account</a>.', $html );
+		$this->assertStringNotContainsString( 'set your password', $html );
+		$this->assertSame( 'Your account has been created. Log in with your <a href="https://example.test/sso">WordPress.com account</a>.', $notice );
+		$this->assertSame( 'Log in with your <a href="https://example.test/sso">WordPress.com account</a>.', $download );
+		$this->assertSame(
+			array(
+				array( 'filtered@example.test', 'order-received' ),
+				array( 'filtered@example.test', 'my-account' ),
+				array( 'filtered@example.test', 'download' ),
+			),
+			$calls
+		);
+	}
+
+	/**
+	 * @testdox A filter that returns something other than an array keeps the default lines.
+	 */
+	public function test_filter_with_invalid_return_keeps_default_lines(): void {
+		add_filter( 'woocommerce_new_account_password_instructions', '__return_null' );
+		$notice = $this->sut->get_notice( 'shopper@example.test' );
+		remove_filter( 'woocommerce_new_account_password_instructions', '__return_null' );
+
+		$this->assertStringContainsString( 'Check <strong>shopper@example.test</strong> for a link to set your password.', $notice );
+	}
+
+	/**
+	 * @testdox Filtered lines lose unsafe HTML, and values that are not strings are dropped.
+	 */
+	public function test_filter_lines_are_sanitized(): void {
+		$filter = function () {
+			return array( 'Safe <strong>line</strong><script>alert(1)</script>', 42, array( 'nested' ) );
+		};
+		add_filter( 'woocommerce_new_account_password_instructions', $filter );
+		$notice = $this->sut->get_notice( 'shopper@example.test' );
+		remove_filter( 'woocommerce_new_account_password_instructions', $filter );
+
+		$this->assertStringContainsString( 'Your account has been created. Safe <strong>line</strong>', $notice );
+		$this->assertStringNotContainsString( '<script', $notice );
+		$this->assertStringNotContainsString( '42', $notice, 'Only strings are lines.' );
+	}
+
+	/**
+	 * @testdox A filter that removes every download line makes the download use the default login message.
+	 */
+	public function test_filter_with_no_lines_clears_download_notice(): void {
+		wp_set_current_user( 0 );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'download-empty@example.test' );
+		$order        = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$new_accounts->link_order_to_account( $order, $customer_id );
+		$order->save();
+
+		add_filter( 'woocommerce_new_account_password_instructions', '__return_empty_array' );
+		$download = $this->sut->get_download_notice( $order );
+		remove_filter( 'woocommerce_new_account_password_instructions', '__return_empty_array' );
+
+		$this->assertSame( '', $download );
+	}
+
+	/**
 	 * Capture the confirmation output for the order received page.
 	 *
 	 * @param int $order_id Order ID.
