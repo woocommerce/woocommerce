@@ -858,6 +858,30 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A catch-up batch whose retry cannot be scheduled logs an error naming the cursor, instead of claiming it will retry.
+	 */
+	public function test_catchup_batch_logs_an_error_when_its_retry_cannot_be_scheduled(): void {
+		$this->clear_scheduled_batch_processor();
+		$import_id = as_schedule_single_action( time(), OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+		\ActionScheduler::store()->log_execution( $import_id );
+		add_filter( 'pre_as_schedule_single_action', fn() => 0 );
+		$logs   = array();
+		$logger = $this->createMock( \WC_Logger_Interface::class );
+		foreach ( array( 'info', 'error' ) as $level ) {
+			$logger->method( $level )->willReturnCallback(
+				function ( $message ) use ( &$logs, $level ) {
+					$logs[] = "{$level}: {$message}";
+				}
+			);
+		}
+		add_filter( 'woocommerce_logging_class', fn() => $logger );
+
+		OrdersScheduler::process_pending_batch( '2026-01-01 00:00:00', 42 );
+
+		$this->assertSame( array( 'error: Could not schedule a retry of the batch. Orders after 2026-01-01 00:00:00 (ID: 42) were not imported.' ), $logs );
+	}
+
+	/**
 	 * @testdox A switch to immediate import that lands while an empty batch saves the cursor never pairs the new cursor date with the old order ID.
 	 */
 	public function test_catchup_cursor_never_pairs_new_date_with_old_id(): void {

@@ -787,8 +787,13 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		if ( $is_one_off ? self::has_import_running() : self::is_importing() ) {
 			$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
 			if ( $is_one_off && null !== $action_hook ) {
+				$retry_id = ActionSchedulerUtil::schedule_single( time() + MINUTE_IN_SECONDS, $action_hook, array( $cursor_date, $cursor_id ), static::$group ?? '' );
+				if ( 0 === $retry_id ) {
+					$logger->error( sprintf( 'Could not schedule a retry of the batch. Orders after %s (ID: %d) were not imported.', $cursor_date, (int) $cursor_id ), $context );
+					return;
+				}
+
 				$logger->info( 'Import is already in progress, retrying the batch in a minute.', $context );
-				ActionSchedulerUtil::schedule_single( time() + MINUTE_IN_SECONDS, $action_hook, array( $cursor_date, $cursor_id ), static::$group ?? '' );
 				return;
 			}
 
