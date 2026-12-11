@@ -46,8 +46,10 @@ class Utils {
 	const CAPABILITY_DISCOUNT = 'dev.ucp.shopping.discount';
 
 	/**
-	 * ISO 4217 minor unit of every currency WooCommerce lists, by code. Withdrawn codes keep their last minor unit.
-	 * Null for the codes ISO 4217 doesn't define.
+	 * ISO 4217 minor unit of every currency in i18n/currencies.php, by code; a test checks none is missing.
+	 * Withdrawn codes keep their last minor unit, and codes ISO 4217 doesn't define are null.
+	 * These are not the num_decimals defaults in i18n/locale-info.php, which are per-country display
+	 * conventions and differ for some currencies, so don't sync one with the other.
 	 */
 	const CURRENCY_MINOR_UNITS = array(
 		'AED' => 2,
