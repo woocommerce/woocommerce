@@ -10008,11 +10008,6 @@ parameters:
 			count: 3
 			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:has_cart_hash\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-checkout.php
 
 		-
 			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:needs_payment\(\)\.$#'
@@ -10020,47 +10015,12 @@ parameters:
 			count: 1
 			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:set_cart_hash\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:set_created_via\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:set_customer_id\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:set_customer_ip_address\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:set_customer_note\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:set_customer_user_agent\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:set_payment_method\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-checkout.php
 
 		-
 			message: '#^Call to an undefined method WC_Session\:\:save_data\(\)\.$#'
@@ -10072,18 +10032,6 @@ parameters:
 			message: '#^Class WP_Error referenced with incorrect case\: WP_ERROR\.$#'
 			identifier: class.nameCase
 			count: 1
-			path: includes/class-wc-checkout.php
-
-		-
-			message: '#^Method WC_Checkout\:\:__get\(\) should return array\|string but return statement is missing\.$#'
-			identifier: return.missing
-			count: 1
-			path: includes/class-wc-checkout.php
-
-		-
-			message: '#^Method WC_Checkout\:\:__get\(\) should return array\|string but returns bool\.$#'
-			identifier: return.type
-			count: 3
 			path: includes/class-wc-checkout.php
 
 		-
@@ -10212,23 +10160,6 @@ parameters:
 			count: 1
 			path: includes/class-wc-checkout.php
 
-		-
-			message: '#^One or more @param tags has an invalid name or invalid syntax\.$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: includes/class-wc-checkout.php
-
-		-
-			message: '#^PHPDoc tag @param has invalid value \(int The current user''s ID \(this may be 0 if no user is logged in\)\.\)\: Unexpected token "The", expected variable at offset 170 on line 6$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: includes/class-wc-checkout.php
-
-		-
-			message: '#^Parameter \#1 \$order of method WC_Checkout\:\:set_data_from_cart\(\) expects WC_Order, WC_Order\|WC_Order_Refund given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wc-checkout.php
 
 		-
 			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_cart_tax\(\) expects string, float given\.$#'

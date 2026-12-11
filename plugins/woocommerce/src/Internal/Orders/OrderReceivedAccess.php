@@ -3,13 +3,16 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Orders;
 
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
+
 /**
  * Decides who can see an order on the order received page.
  *
  * The order received shortcode and the order confirmation blocks share these rules. Every visitor needs the order key.
  * A logged in owner then sees the order. Other orders that belong to a customer need a login. A guest sees a guest
- * order for a short time after checkout, and after that unlocks it by entering the billing email address. Store staff
- * who can read private orders see guest orders without the email step.
+ * order for a short time after checkout, and after that unlocks it by entering the billing email address. The shopper
+ * has no password for a new account, so its order is treated like a guest order while the account is new.
+ * Store staff who can read private orders see guest orders without the email step.
  *
  * @since 11.5.0
  */
@@ -19,6 +22,24 @@ class OrderReceivedAccess {
 	 * Context passed to the email verification filters.
 	 */
 	private const CONTEXT = 'order-received';
+
+	/**
+	 * Tracks new accounts.
+	 *
+	 * @var NewAccounts
+	 */
+	private NewAccounts $new_accounts;
+
+	/**
+	 * Initialize the class with its dependencies.
+	 *
+	 * @internal
+	 *
+	 * @param NewAccounts $new_accounts Tracks new accounts.
+	 */
+	final public function init( NewAccounts $new_accounts ): void {
+		$this->new_accounts = $new_accounts;
+	}
 
 	/**
 	 * Whether the current visitor can see the order details without entering an email address.
@@ -36,7 +57,8 @@ class OrderReceivedAccess {
 
 		$customer_id = $order->get_customer_id();
 
-		if ( $customer_id ) {
+		// The shopper has no password for a new account, so its order does not need a login.
+		if ( $customer_id && ! $this->new_accounts->is_new_account_order( $order ) ) {
 			return get_current_user_id() === $customer_id || ! $this->verify_known_shoppers();
 		}
 
@@ -65,7 +87,9 @@ class OrderReceivedAccess {
 	/**
 	 * Whether a guest can unlock the order details by entering the order's billing email address.
 	 *
-	 * Guests can unlock guest orders while guest checkout is on. Orders that belong to a customer need a login instead.
+	 * Guests can unlock guest orders while guest checkout is on. They can also unlock the order of a new account,
+	 * because stores without guest checkout create these accounts too. Other customer orders need a
+	 * login.
 	 *
 	 * @since 11.5.0
 	 *
@@ -74,10 +98,15 @@ class OrderReceivedAccess {
 	 * @return bool
 	 */
 	public function guest_can_unlock_order( \WC_Order $order, string $order_key ): bool {
-		return $this->key_matches( $order, $order_key )
-			&& '' !== (string) $order->get_billing_email()
-			&& ! $order->get_customer_id()
-			&& 'yes' === get_option( 'woocommerce_enable_guest_checkout' );
+		if ( ! $this->key_matches( $order, $order_key ) || '' === (string) $order->get_billing_email() ) {
+			return false;
+		}
+
+		if ( $order->get_customer_id() ) {
+			return $this->new_accounts->is_new_account_order( $order );
+		}
+
+		return 'yes' === get_option( 'woocommerce_enable_guest_checkout' );
 	}
 
 	/**

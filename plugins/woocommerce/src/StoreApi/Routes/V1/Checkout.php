@@ -10,6 +10,8 @@ use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractAddressSchema;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\BillingAddressSchema;
@@ -560,6 +562,9 @@ class Checkout extends AbstractCartRoute {
 				$this->forget_draft_order_if_not_saved( $this->order );
 			}
 			throw $exception;
+		} finally {
+			// The response headers include a nonce, which must be for the logged out visitor.
+			wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
 		}
 	}
 
@@ -763,6 +768,8 @@ class Checkout extends AbstractCartRoute {
 
 		// Callbacks on the action above, or on the needs_payment() filters, may have saved the order.
 		$this->validate_order_was_saved();
+
+		wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
 
 		if ( $needs_payment ) {
 			$this->process_payment( $request, $payment_result );
@@ -1176,10 +1183,8 @@ class Checkout extends AbstractCartRoute {
 		$order = $this->get_order_or_throw();
 
 		if ( $this->should_create_customer_account( $request ) ) {
-			$customer_id = wc_create_new_customer(
-				$request['billing_address']['email'],
-				'',
-				'',
+			$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account(
+				(string) ( $request['billing_address']['email'] ?? '' ),
 				[
 					'first_name' => $request['billing_address']['first_name'],
 					'last_name'  => $request['billing_address']['last_name'],
@@ -1195,12 +1200,16 @@ class Checkout extends AbstractCartRoute {
 				);
 			}
 
-			// Associate customer with the order.
+			// Associate customer with the order. The shopper stays logged out until they set a password.
 			$order->set_customer_id( $customer_id );
-
-			// Set the customer auth cookie.
-			wc_set_customer_auth_cookie( $customer_id );
+			wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $customer_id );
+			wc_get_container()->get( NewAccountSession::class )->set_current_user_for_order( $customer_id );
 			wc_log_order_step( '[Store API #6::process_customer] Created new customer', array( 'customer_id' => $customer_id ) );
+		} else {
+			// The order belongs to the current user, or to nobody for a guest. If the shopper unticks "Create an account"
+			// on retry, this drops the account an earlier attempt created, so a card saved later does not go to it.
+			$order->set_customer_id( get_current_user_id() );
+			wc_get_container()->get( NewAccountSession::class )->forget_new_account();
 		}
 
 		// Persist customer address data to account.

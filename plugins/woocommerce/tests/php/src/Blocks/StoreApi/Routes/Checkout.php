@@ -21,6 +21,8 @@ use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use WC_Gateway_BACS;
 use WC_Tax;
@@ -2809,22 +2811,89 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox Creating an account ignores a customer_password sent by the client and generates the password.
+	 * @testdox Creating an account ignores the deprecated customer_password and does not log the customer in. Order hooks see the account as the current user, and payment runs logged out.
 	 */
-	public function test_checkout_create_account_ignores_customer_password(): void {
+	public function test_checkout_create_account_ignores_password_and_does_not_log_in(): void {
 		WC()->session->set_customer_session_cookie( true );
 		WC()->session->save_data();
 		$request = $this->build_checkout_post_request();
 		$request->set_param( 'create_account', true );
-		$request->set_param( 'customer_password', 'chosen-Password-123' );
+		$request->set_param( 'customer_password', 'ignored-password' );
 
-		$response = rest_get_server()->dispatch( $request );
+		$user_on_order_processed = null;
+		$user_on_payment         = null;
+		$record_order_processed  = function () use ( &$user_on_order_processed ) {
+			$user_on_order_processed = get_current_user_id();
+		};
+		$record_payment          = function () use ( &$user_on_payment ) {
+			$user_on_payment = get_current_user_id();
+		};
+		$auth_cookies            = did_action( 'set_auth_cookie' );
+		add_action( 'woocommerce_store_api_checkout_order_processed', $record_order_processed );
+		add_action( 'woocommerce_rest_checkout_process_payment_with_context', $record_payment, 1 );
+
+		try {
+			$response = rest_get_server()->dispatch( $request );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_order_processed', $record_order_processed );
+			remove_action( 'woocommerce_rest_checkout_process_payment_with_context', $record_payment, 1 );
+		}
+
 		$data     = $response->get_data();
 		$customer = get_user_by( 'id', $data['customer_id'] );
 
 		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
-		$this->assertInstanceOf( \WP_User::class, $customer, 'The account should be created.' );
-		$this->assertFalse( wp_check_password( 'chosen-Password-123', $customer->user_pass, $customer->ID ), 'The posted password should be ignored.' );
+		$this->assertInstanceOf( \WP_User::class, $customer );
+		$this->assertSame( $customer->ID, $user_on_order_processed, 'Order hooks should see the new account as the current user.' );
+		$this->assertSame( 0, $user_on_payment, 'Payment should run logged out, so gateway nonces work on logged out follow-up requests.' );
+		$this->assertSame( $auth_cookies, did_action( 'set_auth_cookie' ), 'Checkout should not set a login cookie.' );
+		$this->assertSame( 0, get_current_user_id(), 'Checkout should not log the new customer in.' );
+		$this->assertSame( '0', (string) $response->get_headers()['User-ID'], 'The response should be for a logged out visitor.' );
+		$this->assertFalse( wp_check_password( 'ignored-password', $customer->user_pass, $customer->ID ), 'The deprecated customer_password should be ignored.' );
+		$this->assertTrue( wc_get_container()->get( NewAccounts::class )->is_new_account_order( wc_get_order( $data['order_id'] ) ), 'The order should record that it created the account.' );
+	}
+
+	/**
+	 * @testdox A retry with "Create an account" unticked places a guest order, instead of keeping the account an earlier attempt created.
+	 */
+	public function test_checkout_without_create_account_drops_session_account_from_order(): void {
+		WC()->session->set_customer_session_cookie( true );
+		WC()->session->save_data();
+		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'earlier-attempt@example.com' );
+		$order       = $this->create_session_order_from_cart( 'checkout-draft' );
+		$order->set_customer_id( $customer_id );
+		wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $customer_id );
+		$order->save();
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
+		$this->assertSame( $order->get_id(), $data['order_id'], 'The retry should use the same order.' );
+		$this->assertSame( 0, $data['customer_id'], 'The order and its addresses should not go to the account from the earlier attempt.' );
+		$this->assertFalse( wc_get_container()->get( NewAccountSession::class )->has_new_account(), 'A card saved later should not go to the account from the earlier attempt.' );
+	}
+
+	/**
+	 * @testdox Once someone logs in to the new account elsewhere, a logged out retry places a new order and leaves the account's order alone.
+	 */
+	public function test_checkout_without_create_account_keeps_order_of_account_someone_logged_in_to(): void {
+		WC()->session->set_customer_session_cookie( true );
+		WC()->session->save_data();
+		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'logged-in-elsewhere@example.com' );
+		$order       = $this->create_session_order_from_cart( 'checkout-draft' );
+		$order->set_customer_id( $customer_id );
+		wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $customer_id );
+		$order->save();
+		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
+		$this->assertNotSame( $order->get_id(), $data['order_id'], 'The retry should not resume the account\'s order.' );
+		$this->assertSame( 0, $data['customer_id'], 'The retry should place a guest order.' );
+		$this->assertSame( $customer_id, wc_get_order( $order->get_id() )->get_customer_id(), 'The account should keep its order.' );
 	}
 
 	/**

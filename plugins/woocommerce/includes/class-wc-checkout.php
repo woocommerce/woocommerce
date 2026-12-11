@@ -14,6 +14,8 @@ use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
@@ -121,6 +123,13 @@ class WC_Checkout {
 	private $kept_order_item_types = array();
 
 	/**
+	 * ID of the new account created during this checkout. The shopper stays logged out, so this is the default customer for the order.
+	 *
+	 * @var int
+	 */
+	private $new_account_id = 0;
+
+	/**
 	 * Gets the main WC_Checkout Instance.
 	 *
 	 * @since 2.1
@@ -211,7 +220,7 @@ class WC_Checkout {
 	 * Gets the legacy public variables for backwards compatibility.
 	 *
 	 * @param string $key Key.
-	 * @return array|string
+	 * @return mixed
 	 */
 	public function __get( $key ) {
 		if ( in_array( $key, array( 'posted', 'shipping_method', 'payment_method' ), true ) && empty( $this->legacy_posted_data ) ) {
@@ -240,9 +249,9 @@ class WC_Checkout {
 				 *
 				 * @since 3.0.0 or earlier
 				 *
-				 * @param int The current user's ID (this may be 0 if no user is logged in).
+				 * @param int $customer_id The current user's ID, or the ID of the account created during checkout (this may be 0 for guests).
 				 */
-				return apply_filters( 'woocommerce_checkout_customer_id', get_current_user_id() );
+				return apply_filters( 'woocommerce_checkout_customer_id', $this->get_checkout_customer_id() );
 			case 'shipping_methods':
 				return (array) WC()->session->get( 'chosen_shipping_methods' );
 		}
@@ -349,7 +358,8 @@ class WC_Checkout {
 			);
 		}
 
-		if ( 'no' === get_option( 'woocommerce_registration_generate_username' ) ) {
+		// A username cannot change once the account exists, so a retry in the same session does not ask for it.
+		if ( 'no' === get_option( 'woocommerce_registration_generate_username' ) && ! wc_get_container()->get( NewAccountSession::class )->has_new_account() ) {
 			$this->fields['account']['account_username'] = array(
 				'type'         => 'text',
 				'label'        => __( 'Account username', 'woocommerce' ),
@@ -488,7 +498,7 @@ class WC_Checkout {
 			 * different items or cost, create a new order. We use a hash to
 			 * detect changes which is based on cart items + order total.
 			 */
-			if ( $order && $order->has_cart_hash( $cart_hash ) && $order->has_status( array( OrderStatus::PENDING, OrderStatus::FAILED ) ) ) {
+			if ( $order instanceof WC_Order && $order->has_cart_hash( $cart_hash ) && $order->has_status( array( OrderStatus::PENDING, OrderStatus::FAILED ) ) && wc_get_container()->get( NewAccounts::class )->can_resume_order( $order ) ) {
 				/**
 				 * Indicates that we are resuming checkout for an existing order (which is pending payment, and which
 				 * has not changed since it was added to the current shopping session).
@@ -511,7 +521,7 @@ class WC_Checkout {
 				 */
 				$keep_items = apply_filters( 'woocommerce_checkout_keep_order_items_on_resume', true, $order );
 
-				if ( true === $keep_items && $order instanceof WC_Order && ! $this->has_order_item_callbacks() ) {
+				if ( true === $keep_items && ! $this->has_order_item_callbacks() ) {
 					// The rest of the items are added again from the cart later.
 					$this->kept_order_item_types = $this->remove_changed_order_items( $order, $cart_hashes );
 				} else {
@@ -549,7 +559,8 @@ class WC_Checkout {
 			 *
 			 * @since 3.0.0 or earlier
 			 */
-			$order->set_customer_id( apply_filters( 'woocommerce_checkout_customer_id', get_current_user_id() ) );
+			$order->set_customer_id( apply_filters( 'woocommerce_checkout_customer_id', $this->get_checkout_customer_id() ) );
+			wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $this->new_account_id );
 			$order->set_currency( get_woocommerce_currency() );
 			$order->set_prices_include_tax( wc_prices_include_tax() );
 			$order->set_customer_ip_address( WC_Geolocation::get_ip_address() );
@@ -1728,12 +1739,23 @@ class WC_Checkout {
 	}
 
 	/**
+	 * Get the customer ID for the order: the new account created during this checkout, or the current user.
+	 *
+	 * @return int
+	 */
+	private function get_checkout_customer_id(): int {
+		return $this->new_account_id ? $this->new_account_id : get_current_user_id();
+	}
+
+	/**
 	 * Create a new customer account if needed.
 	 *
 	 * @throws Exception When not able to create customer.
 	 * @param array $data Posted data.
 	 */
 	protected function process_customer( $data ) {
+		$this->new_account_id = 0;
+
 		/**
 		 * This action is documented in woocommerce/includes/class-wc-checkout.php
 		 *
@@ -1742,19 +1764,22 @@ class WC_Checkout {
 		$customer_id = apply_filters( 'woocommerce_checkout_customer_id', get_current_user_id() );
 
 		if ( ! is_user_logged_in() && ( $this->is_registration_required() || ! empty( $data['createaccount'] ) ) ) {
-			$username    = ! empty( $data['account_username'] ) ? $data['account_username'] : '';
-			$customer_id = wc_create_new_customer(
-				$data['billing_email'],
-				$username,
-				'',
+			$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account(
+				(string) ( $data['billing_email'] ?? '' ),
 				array(
 					'first_name' => ! empty( $data['billing_first_name'] ) ? $data['billing_first_name'] : '',
 					'last_name'  => ! empty( $data['billing_last_name'] ) ? $data['billing_last_name'] : '',
-				)
+				),
+				! empty( $data['account_username'] ) ? (string) $data['account_username'] : ''
 			);
 
 			if ( is_wp_error( $customer_id ) ) {
 				if ( 'registration-error-email-exists' === $customer_id->get_error_code() ) {
+					$message = sprintf(
+						/* translators: %s: Lost password page URL. */
+						__( 'An account is already registered with your email address. <a href="#" class="showlogin">Please log in</a> or <a href="%s">get a link to set your password</a>.', 'woocommerce' ),
+						esc_url( wp_lostpassword_url() )
+					);
 					/**
 					 * Filter the notice shown when a customer tries to register with an existing email address.
 					 *
@@ -1762,23 +1787,22 @@ class WC_Checkout {
 					 * @param string $message The notice.
 					 * @param string $email   The email address.
 					 */
-					throw new Exception( apply_filters( 'woocommerce_registration_error_email_exists', __( 'An account is already registered with your email address. <a href="#" class="showlogin">Please log in.</a>', 'woocommerce' ), $data['billing_email'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+					throw new Exception( apply_filters( 'woocommerce_registration_error_email_exists', $message, $data['billing_email'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 				}
 				throw new Exception( $customer_id->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 			}
 
-			// Save the posted choices, because the login loads the session again from the database.
-			if ( is_callable( array( WC()->session, 'save_data' ) ) ) {
-				WC()->session->save_data();
+			// The shopper stays logged out until they set a password from the new account email. Link the order to the account by ID instead.
+			$this->new_account_id = $customer_id;
+			wc_get_container()->get( NewAccountSession::class )->set_current_user_for_order( $customer_id );
+
+			// The username field goes away once the account exists, so reload the form if the payment fails.
+			if ( ! empty( $data['account_username'] ) ) {
+				WC()->session->set( 'reload_checkout', true );
 			}
-
-			wc_set_customer_auth_cookie( $customer_id );
-
-			// As we are now logged in, checkout will need to refresh to show logged in data.
-			WC()->session->set( 'reload_checkout', true );
-
-			// Also, recalculate cart totals to reveal any role-based discounts that were unavailable before registering.
-			WC()->cart->calculate_totals();
+		} elseif ( ! is_user_logged_in() ) {
+			// The shopper unticked "Create an account", so a card saved later must not go to an account from an earlier attempt.
+			wc_get_container()->get( NewAccountSession::class )->forget_new_account();
 		}
 
 		// On multisite, ensure user exists on current site, if not add them before allowing login.
@@ -1993,6 +2017,8 @@ class WC_Checkout {
 					array( 'order_object' => $order )
 				);
 
+				wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
+
 				/**
 				 * Note that woocommerce_cart_needs_payment is only used in
 				 * WC_Checkout::process_checkout() to keep backwards compatibility.
@@ -2029,6 +2055,7 @@ class WC_Checkout {
 			wc_log_order_step( '[Shortcode #EXPECTEDFAIL] ' . $e->getMessage(), array( 'error_code' => $e->getCode() ), true );
 			wc_add_notice( $e->getMessage(), 'error' );
 		}
+		wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
 		$this->send_ajax_failure_response();
 	}
 

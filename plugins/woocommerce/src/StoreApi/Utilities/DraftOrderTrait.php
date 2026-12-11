@@ -2,6 +2,7 @@
 namespace Automattic\WooCommerce\StoreApi\Utilities;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Utilities\StringUtil;
 
 /**
@@ -69,7 +70,7 @@ trait DraftOrderTrait {
 	 * @return boolean Whether the order is valid as a draft order.
 	 */
 	protected function is_valid_draft_order( $order_object ) {
-		if ( ! $order_object instanceof \WC_Order ) {
+		if ( ! $order_object instanceof \WC_Order || ! wc_get_container()->get( NewAccounts::class )->can_resume_order( $order_object ) ) {
 			return false;
 		}
 

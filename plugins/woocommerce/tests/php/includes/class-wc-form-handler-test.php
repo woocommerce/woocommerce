@@ -10,6 +10,8 @@ declare( strict_types = 1 );
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
+use Automattic\WooCommerce\Internal\Utilities\Users;
 
 /**
  * WC_Form_Handler tests.
@@ -123,7 +125,6 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		wp_set_current_user( 0 );
 		update_option( 'woocommerce_enable_myaccount_registration', $registration_enabled );
 		update_option( 'woocommerce_enable_signup_and_login_from_checkout', 'yes' );
-		add_filter( 'woocommerce_registration_auth_new_customer', '__return_false' );
 		add_filter( 'pre_wp_mail', '__return_true' );
 
 		$_POST             = array(
@@ -133,7 +134,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		);
 		$created_customers = did_action( 'woocommerce_created_customer' );
 
-		WC_Form_Handler::process_registration();
+		$this->process_registration_and_get_redirect();
 
 		$this->assertSame( $expected_customer, get_user_by( 'email', 'registration-policy@example.com' ) instanceof WP_User, 'The stored customer must reflect the My Account registration setting.' );
 		$this->assertSame( $created_customers + ( $expected_customer ? 1 : 0 ), did_action( 'woocommerce_created_customer' ), 'Disabled registration must not notify customer-creation consumers.' );
@@ -144,27 +145,32 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox My Account registration gives a new account a generated password, even if a password is posted.
+	 * @testdox process_registration() creates the account with a generated password, uses a chosen username only when the store asks for one, and does not log the customer in.
+	 *
+	 * @covers WC_Form_Handler::process_registration()
 	 */
 	public function test_process_registration_generates_the_password(): void {
 		wp_set_current_user( 0 );
-		update_option( 'woocommerce_enable_myaccount_registration', 'yes' );
-		add_filter( 'woocommerce_registration_auth_new_customer', '__return_false' );
-		add_filter( 'pre_wp_mail', '__return_true' );
-
-		$_POST = array(
-			'register'                   => 'Register',
-			'email'                      => 'registration-generated@example.com',
-			'password'                   => 'chosen-Password-123',
-			'woocommerce-register-nonce' => wp_create_nonce( 'woocommerce-register' ),
+		update_option( 'woocommerce_registration_generate_username', 'no' );
+		$this->prepare_registration_request(
+			'register-new@example.test',
+			array(
+				'username' => 'chosen-username',
+				'password' => 'ignored-Password-123!',
+			)
 		);
 
-		WC_Form_Handler::process_registration();
+		$redirect = $this->process_registration_and_get_redirect();
 
-		$customer = get_user_by( 'email', 'registration-generated@example.com' );
-		$this->assertInstanceOf( WP_User::class, $customer, 'The account should be created.' );
-		$this->assertFalse( wp_check_password( 'chosen-Password-123', $customer->user_pass, $customer->ID ), 'A posted password should be ignored.' );
-		$this->assertTrue( wc_has_notice( 'Your account was created successfully and a password has been sent to your email address.' ), 'The notice should point to the email.' );
+		$user = get_user_by( 'email', 'register-new@example.test' );
+		$this->assertInstanceOf( WP_User::class, $user, 'The account should be created.' );
+		$this->assertSame( 0, get_current_user_id(), 'The new customer should not be logged in.' );
+		$this->assertSame( 'chosen-username', $user->user_login, 'The store asks for a username, so the posted one should be used.' );
+		$this->assertFalse( wp_check_password( 'ignored-Password-123!', $user->user_pass, $user->ID ), 'A posted password should be ignored.' );
+		$this->assertTrue( (bool) get_user_option( 'default_password_nag', $user->ID ), 'The account should have a generated password.' );
+		$this->assertStringContainsString( 'for a link to set your password.', wp_json_encode( wc_get_notices( 'success' ) ), 'The customer should be told to check their email.' );
+		$this->assertSame( wc_get_page_permalink( 'myaccount' ), $redirect, 'The customer should be sent back to My account, so a refresh does not post the form again.' );
+		$this->assertTrue( WC()->session->has_session(), 'A session should start, so the notice shows on the next page.' );
 	}
 
 	/**
@@ -1828,6 +1834,23 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A logged out shopper can pay for the order of a new account after confirming the billing email, like a guest order.
+	 */
+	public function test_pay_action_allows_new_account_order_after_email_check(): void {
+		wp_set_current_user( 0 );
+		WC()->session = new WC_Mock_Session_Handler();
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'payer@example.org' );
+		$order        = $this->create_payment_order( $customer_id );
+		$new_accounts->link_order_to_account( $order, $customer_id );
+		$order->save();
+
+		$this->assertTrue( Users::should_user_verify_order_email( $order->get_id(), null, 'order-pay' ), 'Without the billing email, the order should ask for it.' );
+		$this->assertFalse( Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' ), 'The billing email should unlock the order.' );
+		$this->assert_payment_authorization( $order, true );
+	}
+
+	/**
 	 * Create a payable order outside the email verification grace period.
 	 *
 	 * @param int $customer_id Order owner, or zero for a guest.
@@ -2276,5 +2299,89 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	private function register_checkout_field( array $args ): void {
 		woocommerce_register_additional_checkout_field( $args );
 		$this->registered_checkout_fields[] = $args['id'];
+	}
+
+
+	/**
+	 * @testdox process_registration() fires the deprecated auth filter and ignores its return value.
+	 *
+	 * @covers WC_Form_Handler::process_registration()
+	 */
+	public function test_process_registration_ignores_deprecated_auth_filter(): void {
+		$this->setExpectedDeprecated( 'woocommerce_registration_auth_new_customer' );
+		wp_set_current_user( 0 );
+		add_filter( 'woocommerce_registration_auth_new_customer', '__return_true' );
+		$this->prepare_registration_request( 'register-filter@example.test' );
+
+		$this->process_registration_and_get_redirect();
+
+		$this->assertInstanceOf( WP_User::class, get_user_by( 'email', 'register-filter@example.test' ) );
+		$this->assertSame( 0, get_current_user_id(), 'Returning true from the deprecated filter should not log the customer in.' );
+	}
+
+	/**
+	 * @testdox process_registration() sends the customer to the URL from woocommerce_registration_redirect, without logging them in.
+	 *
+	 * @covers WC_Form_Handler::process_registration()
+	 */
+	public function test_process_registration_follows_a_changed_redirect(): void {
+		wp_set_current_user( 0 );
+		$target = home_url( '/vendor-setup/' );
+		add_filter( 'woocommerce_registration_redirect', fn() => $target );
+		$this->prepare_registration_request( 'register-redirect@example.test' );
+
+		$this->assertSame( $target, $this->process_registration_and_get_redirect() );
+		$this->assertInstanceOf( WP_User::class, get_user_by( 'email', 'register-redirect@example.test' ) );
+		$this->assertSame( 0, get_current_user_id(), 'The redirect should not log the customer in.' );
+		$this->assertStringContainsString( 'for a link to set your password.', wp_json_encode( wc_get_notices( 'success' ) ), 'The notice should show on the next page.' );
+	}
+
+	/**
+	 * @testdox process_registration() sends the customer to a redirect URL posted with the form.
+	 *
+	 * @covers WC_Form_Handler::process_registration()
+	 */
+	public function test_process_registration_follows_a_posted_redirect(): void {
+		wp_set_current_user( 0 );
+		$target = home_url( '/welcome/' );
+		$this->prepare_registration_request( 'register-posted-redirect@example.test', array( 'redirect' => $target ) );
+
+		$this->assertSame( $target, $this->process_registration_and_get_redirect() );
+		$this->assertSame( 0, get_current_user_id(), 'The redirect should not log the customer in.' );
+	}
+
+	/**
+	 * Run the registration handler and return where it redirected.
+	 *
+	 * @return string|null Redirect URL, or null when the handler did not redirect.
+	 */
+	private function process_registration_and_get_redirect(): ?string {
+		try {
+			WC_Form_Handler::process_registration();
+		} catch ( RuntimeException $e ) {
+			return $e->getMessage();
+		}
+
+		return null;
+	}
+
+	/**
+	 * Prepare a My Account registration POST request.
+	 *
+	 * @param string               $email Email address to register.
+	 * @param array<string, mixed> $extra Extra POST fields.
+	 */
+	private function prepare_registration_request( string $email, array $extra = array() ): void {
+		update_option( 'woocommerce_enable_myaccount_registration', 'yes' );
+		add_filter( 'pre_wp_mail', '__return_true' );
+
+		$_POST = array_merge(
+			array(
+				'register'                   => 'Register',
+				'email'                      => $email,
+				'woocommerce-register-nonce' => wp_create_nonce( 'woocommerce-register' ),
+			),
+			$extra
+		);
 	}
 }
