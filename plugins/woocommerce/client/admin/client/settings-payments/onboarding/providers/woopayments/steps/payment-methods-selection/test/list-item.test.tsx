@@ -127,6 +127,10 @@ describe( 'PaymentMethodListItem', () => {
 			const toggle = screen.getByRole( 'checkbox' );
 			expect( toggle ).toBeChecked();
 			expect( toggle ).toBeDisabled();
+			// The class the "on" styling for required methods hangs off.
+			expect(
+				toggle.closest( '.woocommerce-list__item-after__actions' )
+			).toHaveClass( 'is-required' );
 		} );
 
 		it( 'does not show the always on note for an optional method', () => {
@@ -152,7 +156,11 @@ describe( 'PaymentMethodListItem', () => {
 			);
 
 			expect( screen.queryByText( 'Always on' ) ).not.toBeInTheDocument();
-			expect( screen.getByRole( 'checkbox' ) ).toBeDisabled();
+			const toggle = screen.getByRole( 'checkbox' );
+			expect( toggle ).toBeDisabled();
+			expect(
+				toggle.closest( '.woocommerce-list__item-after__actions' )
+			).not.toHaveClass( 'is-required' );
 		} );
 	} );
 
