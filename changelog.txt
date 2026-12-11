@@ -408,6 +408,13 @@
 * Enhancement - Refresh WooCommerce admin menu icons to match WordPress 7.2 while keeping existing icons on older versions. [#70729](https://github.com/woocommerce/woocommerce/pull/70729)
 
 
+= 11.2.3 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
 = 11.2.2 2026-11-04 =
 
 **WooCommerce**
@@ -818,6 +825,13 @@
 * Enhancement - Rate limit stock notification sign-ups per client and e-mail address. [#68538](https://github.com/woocommerce/woocommerce/pull/68538)
 
 
+= 11.1.3 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
 = 11.1.2 2026-09-22 =
 
 **WooCommerce**
@@ -1188,6 +1202,13 @@
 * Enhancement - Warn merchants when a higher-priority shipping zone prevents a narrower zone from matching. [#66348](https://github.com/woocommerce/woocommerce/pull/66348)
 
 
+= 11.0.2 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
 = 11.0.1 2026-08-10 =
 
 **WooCommerce**
@@ -1494,6 +1515,13 @@
 * Enhancement - `woocommerce_add_to_cart_quantity` filter now receives `$variation_id`. [#63679](https://github.com/woocommerce/woocommerce/pull/63679)
 
 
+= 10.9.5 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
 = 10.9.4 2026-07-07 =
 
 **WooCommerce**
@@ -1779,6 +1807,13 @@
 * Enhancement - Use the customer's first name (billing first name, falling back to WordPress first name, then username) in the greeting of the new account and reset password emails. [#65270](https://github.com/woocommerce/woocommerce/pull/65270)
 
 
+= 10.8.2 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
 = 10.8.1 2026-05-27 =
 
 **WooCommerce**
@@ -1972,6 +2007,13 @@
 * Enhancement - Align the Customer Review Order page with the Figma design: ship the functional state gaps, swap to theme-aware classes, and route the customer to a thank-you view in place after any successful submission. [#64867](https://github.com/woocommerce/woocommerce/pull/64867)
 
 
+= 10.7.1 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
 = 10.7.0 2026-04-14 =
 
 **WooCommerce**
@@ -2110,6 +2152,13 @@
 * Enhancement - Suppress standard transactional emails and auto-trigger POS email templates for orders paid at POS, regardless of where the order was created. [#63322](https://github.com/woocommerce/woocommerce/pull/63322)
 * Enhancement - Update cart, checkout, and mini-cart block item spacing to improve clarity. [#63241](https://github.com/woocommerce/woocommerce/pull/63241)
 * Enhancement - Use the configured email subject from WC_Email settings when sending preview emails instead of the raw post title. [#63504](https://github.com/woocommerce/woocommerce/pull/63504)
+
+
+= 10.6.3 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
 
 
 = 10.6.2 2026-03-31 =
@@ -2314,6 +2363,13 @@
 * Enhancement - Use vanilla JS to replace order_notes after ajax updates [#60913](https://github.com/woocommerce/woocommerce/pull/60913)
 
 
+= 10.5.4 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
 = 10.5.3 2026-03-02 =
 
 **WooCommerce**
@@ -2516,6 +2572,20 @@
 * Enhancement - Show tax suffix on new line in order email totals [#62059](https://github.com/woocommerce/woocommerce/pull/62059)
 * Enhancement - Updated wc-analytics/customers API route to include location filtering (country and state), and user type filtering (registered or guest) [#62267](https://github.com/woocommerce/woocommerce/pull/62267)
 * Enhancement - Update WooEmailTemplate to simplify style application. [#62051](https://github.com/woocommerce/woocommerce/pull/62051)
+
+
+= 10.4.5 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
+= 10.4.4 2026-02-24 =
+
+**WooCommerce**
+
+* Security - Fixed path validation in Store API batch endpoint
 
 
 = 10.4.3 2025-12-22 =
@@ -2725,6 +2795,27 @@
 * Enhancement - Improve visibility of connected WooCommerce.com account in In-App Marketplace header and My Subscriptions page [#61334](https://github.com/woocommerce/woocommerce/pull/61334)
 * Enhancement - Moved Gradient controls for Featured Category and Featured Product block in the Style tab of the Inspector Controls, making it more consistent with existing Gutenberg patterns. [#61528](https://github.com/woocommerce/woocommerce/pull/61528)
 * Enhancement - Update data store to allow setting status when creating or editing coupons [#61310](https://github.com/woocommerce/woocommerce/pull/61310)
+
+
+= 10.3.9 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
+= 10.3.8 2026-02-24 =
+
+**WooCommerce**
+
+* Security - Fixed path validation in Store API batch endpoint
+
+
+= 10.3.7 2025-12-18 =
+
+**WooCommerce**
+
+* Security - Fixed an authorization bypass vulnerability in the Store API order endpoint
 
 
 = 10.3.6 2025-12-02 =
@@ -2963,6 +3054,27 @@
 * Enhancement - Replaced <ThemeCards /> component in the “Customize Your Store” task with a new Marketplace banner, and removed the related REST API endpoint in the /onboarding/ namespace. [#61116](https://github.com/woocommerce/woocommerce/pull/61116)
 
 
+= 10.2.5 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
+= 10.2.4 2026-02-24 =
+
+**WooCommerce**
+
+* Security - Fixed path validation in Store API batch endpoint
+
+
+= 10.2.3 2025-12-18 =
+
+**WooCommerce**
+
+* Security - Fixed an authorization bypass vulnerability in the Store API order endpoint
+
+
 = 10.2.2 2025-09-29 =
 
 **WooCommerce**
@@ -3146,6 +3258,27 @@
 * Update - Add tool to Status > Tools page for fixing the refund logic. [#60814](https://github.com/woocommerce/woocommerce/pull/60814)
 * Tweak - Update other payment gateways section title to ‘More payment options’ on the Payments page. [#60865](https://github.com/woocommerce/woocommerce/pull/60865)
 * Fix - WooCommerce: Fix sync order products refund test [#60934](https://github.com/woocommerce/woocommerce/pull/60934)
+
+
+= 10.1.5 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
+= 10.1.4 2026-02-24 =
+
+**WooCommerce**
+
+* Security - Fixed path validation in Store API batch endpoint
+
+
+= 10.1.3 2025-12-18 =
+
+**WooCommerce**
+
+* Security - Fixed an authorization bypass vulnerability in the Store API order endpoint
 
 
 = 10.1.2 2025-08-27 =
@@ -3343,6 +3476,27 @@
 * Enhancement - Improve initial load for the checkout block [#58782](https://github.com/woocommerce/woocommerce/pull/58782)
 * Enhancement - Only include WordPress.org themes in the Blueprint export steps. [#57888](https://github.com/woocommerce/woocommerce/pull/57888)
 * Enhancement - Order-pay page can also use the session choosen gateway [#47100](https://github.com/woocommerce/woocommerce/pull/47100)
+
+
+= 10.0.7 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
+= 10.0.6 2026-02-24 =
+
+**WooCommerce**
+
+* Security - Fixed path validation in Store API batch endpoint
+
+
+= 10.0.5 2025-12-18 =
+
+**WooCommerce**
+
+* Security - Fixed an authorization bypass vulnerability in the Store API order endpoint
 
 
 = 10.0.4 2025-07-23 =
@@ -3590,6 +3744,27 @@
 * Fix - Improved styling of payment methods selection screen for better cross-browser support. [#59291](https://github.com/woocommerce/woocommerce/pull/59291)
 * Fix - Product Gallery: fix incorrectly handled swiping on mobile devices [#59350](https://github.com/woocommerce/woocommerce/pull/59350)
 * Add - Make it possible to reset an account directly from the NOX step [#59366](https://github.com/woocommerce/woocommerce/pull/59366)
+
+
+= 9.9.8 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
+= 9.9.7 2026-02-24 =
+
+**WooCommerce**
+
+* Security - Fixed path validation in Store API batch endpoint
+
+
+= 9.9.6 2025-12-18 =
+
+**WooCommerce**
+
+* Security - Fixed an authorization bypass vulnerability in the Store API order endpoint
 
 
 = 9.9.5 2025-06-23 =
@@ -4091,6 +4266,27 @@
 * Enhancement - Update Quantity Selector and Grouped Product Selector Item CTA blocks to have only Stepper mode. [#57442](https://github.com/woocommerce/woocommerce/pull/57442)
 * Enhancement - Update styles of Download section in order email [#57785](https://github.com/woocommerce/woocommerce/pull/57785)
 * Enhancement - Resolved issue where KYC data was not prefilled in the NOX In-Context onboarding flow. [#58269](https://github.com/woocommerce/woocommerce/pull/58269)
+
+= 9.8.8 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+
+= 9.8.7 2026-02-24 =
+
+**WooCommerce**
+
+* Security - Fixed path validation in Store API batch endpoint
+
+
+= 9.8.6 2025-12-18 =
+
+**WooCommerce**
+
+* Security - Fixed an authorization bypass vulnerability in the Store API order endpoint
+
 
 = 9.8.5 2025-05-12 =
 
