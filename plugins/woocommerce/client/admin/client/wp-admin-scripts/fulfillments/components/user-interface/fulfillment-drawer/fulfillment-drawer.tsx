@@ -43,8 +43,8 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 
 				// Focus the drawer after rendering without scrolling its
 				// off-screen panel into view.
-				rafId1 = requestAnimationFrame( () => {
-					rafId2 = requestAnimationFrame( () => {
+				rafId1 = window.requestAnimationFrame( () => {
+					rafId2 = window.requestAnimationFrame( () => {
 						if ( drawerElement ) {
 							drawerElement.focus( { preventScroll: true } );
 						}
@@ -56,8 +56,8 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 			previousFocusRef.current.focus();
 		}
 		return () => {
-			cancelAnimationFrame( rafId1 );
-			cancelAnimationFrame( rafId2 );
+			window.cancelAnimationFrame( rafId1 );
+			window.cancelAnimationFrame( rafId2 );
 		};
 	}, [ isOpen ] );
 
