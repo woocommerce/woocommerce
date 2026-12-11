@@ -502,6 +502,7 @@ trait Woo_Analytics_Trait {
 
 	/**
 	 * Gets an array containing the block or shortcode use properties for the Checkout page.
+	 * checkout_view and product_checkout replace them with the checkout that rendered, when one did.
 	 *
 	 * @return array                An array containing the block or shortcode use properties for the Checkout page.
 	 */

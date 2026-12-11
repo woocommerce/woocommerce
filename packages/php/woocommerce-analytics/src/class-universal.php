@@ -882,11 +882,10 @@ class Universal {
 	}
 
 	/**
-	 * The checkout type props for the checkout this request rendered, or none when no checkout rendered,
-	 * so the props fall back to the checkout page content. Checks the start of the classic form too,
-	 * because it stops before its end hook when the shopper must log in.
+	 * Gets the checkout type props for the checkout this request rendered.
+	 * Also checks the classic form's start hook, since the form returns before its end hook when the shopper must log in.
 	 *
-	 * @return array
+	 * @return array The props, or an empty array to keep the checkout page content's values.
 	 */
 	private function get_rendered_checkout_type() {
 		$block     = did_action( 'woocommerce_blocks_enqueue_checkout_block_scripts_after' ) > 0;
