@@ -226,6 +226,41 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		} );
 	} );
 
+	test( 'refunds nothing for a quantity of 0 after every unit was refunded', () => {
+		// Two units sharing £4.00, both refunded for £2.00 in total.
+		renderOrderItems( {
+			total: '4.00',
+			tax: '0',
+			qty: 2,
+			refundedQty: 2,
+			refundedTotal: '2.00',
+		} );
+
+		expect( refund( 0 ) ).toEqual( {
+			total: '0',
+			tax: '0',
+			amount: '0.00',
+		} );
+	} );
+
+	test( 'refunds what is left of an untaxed line after tax was refunded on it by hand', () => {
+		// Two units sharing £4.00 with no tax. The first unit was refunded as £1.00 + £0.50 tax, so £2.50 is left.
+		renderOrderItems( {
+			total: '4.00',
+			tax: '0',
+			qty: 2,
+			refundedQty: 1,
+			refundedTotal: '1.00',
+			refundedTax: '0.50',
+		} );
+
+		expect( refund( 1 ) ).toEqual( {
+			total: '2.5',
+			tax: '0',
+			amount: '2.50',
+		} );
+	} );
+
 	test( 'refunds the last unit as its share when an earlier refund only restocked', () => {
 		// 2 x £9.99 (£16.65 + £3.33). The first unit was refunded with no money.
 		renderOrderItems( {

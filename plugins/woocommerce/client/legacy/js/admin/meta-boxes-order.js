@@ -1281,9 +1281,10 @@ jQuery( function ( $ ) {
 				var refunded_net  = refunded( refund_line_total, 'refunded_total' );
 				// When this refund takes the last units and money was refunded on the line before, refund what is left of
 				// each rounded amount, so a refund typed by hand earlier can't leave a penny behind.
-				var takes_rest    = 0 < qty && refunded_qty + refund_qty >= qty && 0 < refunded_tax.reduce( function( sum, tax ) {
+				var refunded_all  = refunded_tax.reduce( function( sum, tax ) {
 					return sum + tax;
 				}, refunded_net );
+				var takes_rest    = 0 < qty && 0 < refund_qty && refunded_qty + refund_qty >= qty && 0 < refunded_all;
 				var refund_tax    = 0;
 				var full_tax      = 0;
 
@@ -1311,12 +1312,13 @@ jQuery( function ( $ ) {
 				var refund_net  = share( line_amount, tax_power, Math.round );
 
 				if ( takes_rest ) {
-					// The price before tax that the line rounds to: the line price less its rounded taxes, when prices include tax.
+					// What is left of the line as it was charged, less this refund's taxes. The price before tax that the line
+					// rounds to is the line price less its rounded taxes, when prices include tax.
 					var full_net = whole_price ?
 						units( line_price, money_power, Math.round ) / money_power - full_tax :
 						units( line_amount, tax_power, Math.round ) / tax_power;
 
-					refund_net = Math.round( ( full_net - refunded_net ) * tax_power ) / tax_power;
+					refund_net = Math.round( ( full_net + full_tax - refunded_all - refund_tax ) * tax_power ) / tax_power;
 				} else if ( whole_price ) {
 					refund_net = share( line_price, money_power, Math.round ) - refund_tax;
 				}
