@@ -280,13 +280,13 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 	 * The handlers are public, and they sanitized the slug themselves before the route resolved it.
 	 */
 	public function test_handler_called_directly_normalizes_a_legacy_slug(): void {
-		$slug       = WC_Tax::create_tax_class( 'Legacy class' )['slug'];
-		$controller = new WC_REST_Tax_Classes_Controller();
+		$slug = WC_Tax::create_tax_class( 'Legacy class' )['slug'];
+		$sut  = new WC_REST_Tax_Classes_Controller();
 
 		$read = new WP_REST_Request( 'GET', '/wc/v3/taxes/classes/LEGACY-CLASS' );
 		$read->set_url_params( array( 'slug' => 'LEGACY-CLASS' ) );
 
-		$response = $controller->get_item( $read );
+		$response = $sut->get_item( $read );
 
 		$this->assertNotWPError( $response, 'A direct read with a legacy slug should find the class.' );
 		$this->assertSame( $slug, $response->get_data()[0]['slug'], 'The class read back should be the one the slug normalizes to.' );
@@ -295,7 +295,7 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 		$delete->set_url_params( array( 'slug' => 'LEGACY-CLASS' ) );
 		$delete->set_param( 'force', true );
 
-		$deleted = $controller->delete_item( $delete );
+		$deleted = $sut->delete_item( $delete );
 
 		$this->assertNotWPError( $deleted, 'A direct delete with a legacy slug should find the class.' );
 		$this->assertFalse( WC_Tax::get_tax_class_by( 'slug', $slug ), 'The class should be gone.' );

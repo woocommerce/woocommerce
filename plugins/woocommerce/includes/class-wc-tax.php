@@ -19,6 +19,13 @@ defined( 'ABSPATH' ) || exit;
 class WC_Tax {
 
 	/**
+	 * The segment pattern the tax class routes matched before they took any slug.
+	 *
+	 * Values it matches still resolve; punctuation and markup outside it no longer do.
+	 */
+	private const LEGACY_SEGMENT_PATTERN = '/^\w[\w\s\-]*$/';
+
+	/**
 	 * Precision.
 	 *
 	 * @var int
@@ -855,18 +862,9 @@ class WC_Tax {
 	/**
 	 * Resolve a tax class slug or name to the slug the store has.
 	 *
-	 * Takes a stored slug, or a class name whose sanitized form is that slug, since the slug of a
-	 * non-Latin name is percent-encoded. A value the client encoded for the URL is decoded first,
-	 * raw because a path carries a literal '+', since sanitize_title() shields %xx octets from its
-	 * own lowercase and whitespace passes. Only the literal 'standard' names the standard rates.
-	 *
-	 * Two spellings the pattern this replaced also matched keep resolving: a value differing from a
-	 * stored slug only in case, when it names no class itself, and a slug-shaped segment as sent
-	 * that sanitizes to a stored slug. So does the decoded form of a percent-encoded slug, which a
-	 * transport that decodes the path produces, again when it names no class itself. A value that
-	 * reaches a slug only once punctuation or markup is stripped does not, so it cannot read or
-	 * delete a class. A class created with an explicit slug its name does not sanitize to is
-	 * reachable by that slug only.
+	 * Takes a stored slug or a class name, percent-encoded or not, since the slug of a non-Latin
+	 * name is encoded and a client or a transport may encode or decode it on the way in. Only the
+	 * literal 'standard' names the standard rates.
 	 *
 	 * @since 11.5.0
 	 * @param mixed $tax_class Tax class slug or name, as sent by a request.
@@ -895,25 +893,22 @@ class WC_Tax {
 
 			$owner        = $owners[ $candidate ] ?? null;
 			$slug         = sanitize_title( $candidate );
-			$slug_shaped  = 1 === preg_match( '/^\w[\w\s\-]*$/', $candidate );
+			$slug_shaped  = 1 === preg_match( self::LEGACY_SEGMENT_PATTERN, $candidate );
 			$case_variant = strtolower( $candidate ) === $slug;
 			$as_sent      = $candidate === $value;
 
-			// A name answers for its own class, which is how a non-Latin name reaches its
-			// percent-encoded slug. A name that sanitizes to a different class's slug falls
-			// through to that slug below, because the route this replaced matched such a segment
-			// and sanitized it.
+			// A name answers for its own class, which is how a non-Latin name reaches its encoded
+			// slug. One that sanitizes to another class's slug falls through to it below.
 			if ( $slug === $owner ) {
 				return $owner;
 			}
 
-			// A percent-encoded slug arrives decoded when the transport decoded the path before the
-			// route matched it, and sanitize_title() re-encodes only what it did not lose.
+			// sanitize_title() re-encodes a decoded percent-encoded slug, so this recognizes one a
+			// transport decoded before the route matched it.
 			$decodes_from_slug = rawurldecode( $slug ) === $candidate;
 
-			// The case fold keeps the spellings the pattern this replaced matched, upper-case escapes
-			// among them; the decode is new, for a slug the transport already decoded. Neither applies
-			// to a value that names a class, so a name cannot reach another's slug this way.
+			// Neither spelling applies to a value that names a class, so a name cannot reach
+			// another class's slug this way.
 			$normalizes_onto_slug = ( $case_variant || $decodes_from_slug ) && null === $owner;
 
 			if ( ( $normalizes_onto_slug || ( $as_sent && $slug_shaped ) ) && isset( $slugs[ $slug ] ) ) {
@@ -922,17 +917,6 @@ class WC_Tax {
 		}
 
 		return null;
-	}
-
-	/**
-	 * Check whether a value refers to an existing tax class.
-	 *
-	 * @since 11.5.0
-	 * @param mixed $tax_class Tax class slug or name, as sent by a request.
-	 * @return bool
-	 */
-	public static function is_valid_tax_class( $tax_class ) {
-		return null !== self::resolve_tax_class( $tax_class );
 	}
 
 	/**
@@ -980,9 +964,17 @@ class WC_Tax {
 	 * @return true|WP_Error
 	 */
 	public static function validate_tax_class_arg( $tax_class ) {
-		$is_valid = self::is_valid_tax_class( $tax_class );
+		// The schema declares a string, and this callback replaces the validator that would have
+		// enforced that, so a number or a boolean is refused here instead.
+		if ( ! is_string( $tax_class ) ) {
+			return new WP_Error(
+				'rest_invalid_type',
+				__( 'Tax class must be a string.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
 
-		if ( $is_valid ) {
+		if ( null !== self::resolve_tax_class( $tax_class ) ) {
 			return true;
 		}
 

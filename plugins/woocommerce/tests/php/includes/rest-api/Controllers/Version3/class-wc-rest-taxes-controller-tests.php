@@ -578,6 +578,133 @@ class WC_REST_Taxes_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An update moves a rate into the class named by its slug, its name or its encoded name.
+	 *
+	 * @testWith ["slug"]
+	 *           ["name"]
+	 *           ["encoded"]
+	 *
+	 * @param string $form Which spelling of the class to send.
+	 */
+	public function test_can_update_tax_rate_with_either_form_of_tax_class( string $form ) {
+		wp_set_current_user( $this->user );
+
+		$name = 'Εσόδων';
+		$slug = WC_Tax::create_tax_class( $name )['slug'];
+		$map  = array(
+			'slug'    => $slug,
+			'name'    => $name,
+			'encoded' => rawurlencode( $name ),
+		);
+
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '24.0000',
+				'tax_rate_name'    => 'VAT',
+				'tax_rate_class'   => '',
+			)
+		);
+
+		$response = $this->do_rest_request( 'taxes/' . $rate_id, 'PUT', array( 'class' => $map[ $form ] ) );
+
+		$this->assertEquals( 200, $response->get_status(), 'The update should be accepted.' );
+		$this->assertSame(
+			$slug,
+			WC_Tax::_get_tax_rate( $rate_id )['tax_rate_class'],
+			'The rate should move into that class rather than falling back to standard.'
+		);
+	}
+
+	/**
+	 * @testdox A batch create files a rate under the class named by its slug, its name or its encoded name.
+	 *
+	 * The batch handler calls the create handler itself, so none of the argument callbacks the
+	 * single routes rely on have run by the time the class is stored. Batch stays looser than a
+	 * single request for a value that names no class, which this does not cover.
+	 *
+	 * @testWith ["slug"]
+	 *           ["name"]
+	 *           ["encoded"]
+	 *
+	 * @param string $form Which spelling of the class to send.
+	 */
+	public function test_batch_create_files_a_rate_under_the_named_tax_class( string $form ) {
+		wp_set_current_user( $this->user );
+
+		$name = 'Εσόδων';
+		$slug = WC_Tax::create_tax_class( $name )['slug'];
+		$map  = array(
+			'slug'    => $slug,
+			'name'    => $name,
+			'encoded' => rawurlencode( $name ),
+		);
+
+		$response = $this->do_rest_post_request(
+			'taxes/batch',
+			array(
+				'create' => array(
+					array(
+						'country' => 'GR',
+						'rate'    => '24',
+						'name'    => 'VAT',
+						'class'   => $map[ $form ],
+					),
+				),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'The batch request should succeed.' );
+
+		$created = $response->get_data()['create'][0];
+
+		$this->assertArrayNotHasKey( 'error', $created, 'The item should be created rather than refused.' );
+		$this->assertSame(
+			$slug,
+			WC_Tax::_get_tax_rate( $created['id'] )['tax_rate_class'],
+			'Batch should file the rate under the named class, as a single request does.'
+		);
+	}
+
+	/**
+	 * @testdox A batch update moves a rate into the class named by its encoded name.
+	 */
+	public function test_batch_update_moves_a_rate_into_the_named_tax_class() {
+		wp_set_current_user( $this->user );
+
+		$name    = 'Εσόδων';
+		$slug    = WC_Tax::create_tax_class( $name )['slug'];
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '24.0000',
+				'tax_rate_name'    => 'VAT',
+				'tax_rate_class'   => '',
+			)
+		);
+
+		$response = $this->do_rest_post_request(
+			'taxes/batch',
+			array(
+				'update' => array(
+					array(
+						'id'    => $rate_id,
+						'class' => rawurlencode( $name ),
+					),
+				),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'The batch request should succeed.' );
+		$this->assertArrayNotHasKey( 'error', $response->get_data()['update'][0], 'The item should be updated rather than refused.' );
+		$this->assertSame(
+			$slug,
+			WC_Tax::_get_tax_rate( $rate_id )['tax_rate_class'],
+			'A batch update should move the rate into the named class too.'
+		);
+	}
+
+	/**
 	 * @testdox A tax rate takes a tax class name with Latin accents, instead of falling back to standard.
 	 */
 	public function test_can_create_tax_rate_with_accented_tax_class_name() {

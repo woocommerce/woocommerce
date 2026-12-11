@@ -391,7 +391,10 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 					$data[ $field ] = absint( $request[ $key ] );
 					break;
 				case 'tax_rate_class':
-					$data[ $field ] = 'standard' !== $request[ $key ] ? $request[ $key ] : '';
+					// The batch route calls this without the argument callbacks the single routes
+					// run, so resolve here too. Resolving an already resolved slug returns it.
+					$class          = WC_Tax::resolve_tax_class( $request[ $key ] ) ?? $request[ $key ];
+					$data[ $field ] = 'standard' !== $class ? $class : '';
 					break;
 				default:
 					$data[ $field ] = wc_clean( $request[ $key ] );

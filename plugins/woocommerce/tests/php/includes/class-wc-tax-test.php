@@ -973,7 +973,7 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox is_valid_tax_class() takes a slug, a class name or standard, and refuses anything else.
+	 * @testdox validate_tax_class_arg() takes a slug, a class name or standard, and refuses anything else.
 	 *
 	 * @testWith ["standard", true]
 	 *           ["reduced-rate", true]
@@ -987,24 +987,49 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 	 * @param string $value    Value to check.
 	 * @param bool   $expected Whether it refers to a tax class.
 	 */
-	public function test_is_valid_tax_class( string $value, bool $expected ): void {
+	public function test_validate_tax_class_arg( string $value, bool $expected ): void {
+		$result = WC_Tax::validate_tax_class_arg( $value );
+
 		$this->assertSame(
 			$expected,
-			WC_Tax::is_valid_tax_class( $value ),
+			! is_wp_error( $result ),
 			sprintf( '"%s" should %sbe a tax class.', $value, $expected ? '' : 'not ' )
 		);
 	}
 
 	/**
-	 * @testdox is_valid_tax_class() takes a non-Latin class by its percent-encoded slug and by its name.
+	 * @testdox validate_tax_class_arg() refuses a value that is not a string, as the schema validator it replaces did.
+	 *
+	 * The fixture class is slugged '7' so that the integer names a real class. Otherwise the
+	 * lookup would refuse these values anyway and the type check would decide nothing.
+	 *
+	 * @testWith [7]
+	 *           [7.0]
+	 *           [true]
+	 *           [null]
+	 *
+	 * @param mixed $value Value to check.
 	 */
-	public function test_is_valid_tax_class_takes_either_form_of_a_non_latin_class(): void {
+	public function test_validate_tax_class_arg_refuses_a_non_string( $value ): void {
+		WC_Tax::create_tax_class( '7' );
+
+		$result = WC_Tax::validate_tax_class_arg( $value );
+
+		$this->assertWPError( $result, 'A value of the wrong type should be refused.' );
+		$this->assertSame( 'rest_invalid_type', $result->get_error_code() );
+		$this->assertTrue( WC_Tax::validate_tax_class_arg( '7' ), 'The same slug as a string should be taken.' );
+	}
+
+	/**
+	 * @testdox validate_tax_class_arg() takes a non-Latin class by its percent-encoded slug and by its name.
+	 */
+	public function test_validate_tax_class_arg_takes_either_form_of_a_non_latin_class(): void {
 		$name = 'Εσόδων';
 		$slug = WC_Tax::create_tax_class( $name )['slug'];
 
 		$this->assertSame( '%ce%b5%cf%83%cf%8c%ce%b4%cf%89%ce%bd', $slug, 'The slug of a Greek name is percent-encoded.' );
-		$this->assertTrue( WC_Tax::is_valid_tax_class( $slug ), 'The stored slug should be taken.' );
-		$this->assertTrue( WC_Tax::is_valid_tax_class( $name ), 'The unencoded name should be taken too.' );
+		$this->assertTrue( WC_Tax::validate_tax_class_arg( $slug ), 'The stored slug should be taken.' );
+		$this->assertTrue( WC_Tax::validate_tax_class_arg( $name ), 'The unencoded name should be taken too.' );
 	}
 
 	/**
