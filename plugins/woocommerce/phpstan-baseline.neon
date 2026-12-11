@@ -14798,12 +14798,6 @@ parameters:
 			path: includes/class-wc-tax.php
 
 		-
-			message: '#^Method WC_Tax\:\:_update_tax_rate\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: includes/class-wc-tax.php
-
-		-
 			message: '#^Method WC_Tax\:\:_update_tax_rate_cities\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1

@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Add an internal model of which Store API cart line values a client can predict; nothing uses it yet.
+

@@ -1,4 +1,0 @@
-Significance: minor
-Type: add
-
-Add Post_Lock, which an integration can call to lock an email when the email editor opens.

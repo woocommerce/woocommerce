@@ -27,15 +27,14 @@ export interface ImporterSummary {
 
 /**
  * Values arrive through wp_localize_script, which casts scalars to strings,
- * so numeric fields must be coerced before use. chunkSize and maxRows are
- * optional until the server localizes them; the client falls back to defaults.
+ * so numeric fields must be coerced before use.
  */
 export interface ImporterSettings {
 	importRoute: string;
 	chunkSize?: number | string;
 	maxRows?: number | string;
-	autoOpen?: boolean | string;
-	providers: Array< { key: string; label: string } >;
+	// '1' when the wizard should open as the page loads.
+	autoOpen?: string;
 }
 
 export type CanonicalColumnKey =
