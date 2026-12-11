@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix the block email editor crash on WordPress 7.2 when editing an image from the media library.

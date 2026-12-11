@@ -1,4 +1,0 @@
-Significance: patch
-Type: changed
-
-Keep a shopper in one analytics session across midnight UTC, so session counts may drop slightly and conversion rates rise.

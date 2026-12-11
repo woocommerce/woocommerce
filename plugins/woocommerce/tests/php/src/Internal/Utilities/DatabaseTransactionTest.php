@@ -282,13 +282,17 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox run() should return a WP_Error when its COMMIT hits a conflict, as Galera reports a certification failure.
+	 * @testdox run() should return a WP_Error when its COMMIT fails, as on a Galera certification conflict or a lost connection.
+	 * @testWith ["Deadlock found when trying to get lock; try restarting transaction"]
+	 *           ["Lost connection to MySQL server during query"]
+	 *
+	 * @param string $error Database error of the failed COMMIT.
 	 */
-	public function test_run_fails_when_the_commit_hits_a_deadlock(): void {
+	public function test_run_fails_when_the_commit_fails( string $error ): void {
 		global $wpdb;
 		$real = $wpdb;
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- A real COMMIT cannot be made to fail here.
-		$wpdb = new class() {
+		$wpdb = new class( $error ) {
 			/**
 			 * Error of the latest query.
 			 *
@@ -297,15 +301,31 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			public $last_error = '';
 
 			/**
-			 * Run the query filter first, as wpdb does, and fail COMMIT the way Galera does.
+			 * Error of the failed COMMIT.
+			 *
+			 * @var string
+			 */
+			private $error;
+
+			/**
+			 * Constructor.
+			 *
+			 * @param string $error Error of the failed COMMIT.
+			 */
+			public function __construct( string $error ) {
+				$this->error = $error;
+			}
+
+			/**
+			 * Run the query filter first, as wpdb does, and fail COMMIT with the given error.
 			 *
 			 * @param string $query Query.
 			 * @return bool
 			 */
 			public function query( $query ) {
 				apply_filters( 'query', $query );
-				$this->last_error = 'COMMIT' === $query ? 'Deadlock found when trying to get lock; try restarting transaction' : '';
-				return false;
+				$this->last_error = 'COMMIT' === $query ? $this->error : '';
+				return 'COMMIT' !== $query;
 			}
 
 			/**
@@ -337,6 +357,33 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
+		$this->assertSame( array( 'SELECT @@autocommit', 'SET autocommit = 0', 'START TRANSACTION', 'COMMIT', 'ROLLBACK', 'SET autocommit = 1' ), $this->statements );
+	}
+
+	/**
+	 * @testdox run() should return a WP_Error when the connection drops and wpdb reconnects during the transaction.
+	 */
+	public function test_run_fails_after_a_reconnect_during_the_transaction(): void {
+		$result = $this->run_on_connection_that_reconnects_on(
+			'UPDATE wp_posts SET post_title = 1',
+			static function () {
+				global $wpdb;
+				$wpdb->query( 'UPDATE wp_posts SET post_title = 1' );
+				return 'done';
+			}
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
+	}
+
+	/**
+	 * @testdox run() should succeed when wpdb reconnects on START TRANSACTION, because the transaction starts on the new connection.
+	 */
+	public function test_run_succeeds_after_a_reconnect_on_its_start(): void {
+		$result = $this->run_on_connection_that_reconnects_on( 'START TRANSACTION', static fn() => 'done' );
+
+		$this->assertSame( 'done', $result );
 		$this->assertSame( array( 'SELECT @@autocommit', 'SET autocommit = 0', 'START TRANSACTION', 'COMMIT', 'SET autocommit = 1' ), $this->statements );
 	}
 
@@ -530,6 +577,91 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 		DatabaseTransaction::run( static fn() => null );
 
 		$this->assertSame( array( 'SELECT @@autocommit', 'START TRANSACTION', 'COMMIT' ), $this->statements );
+	}
+
+	/**
+	 * Run the callback in run() on a connection that wpdb replaces with a new one, as after a reconnect, when it sends the given query.
+	 *
+	 * @param string   $reconnect_query Query that the connection drops on.
+	 * @param callable $callback        Callback for run().
+	 * @return mixed What run() returns.
+	 */
+	private function run_on_connection_that_reconnects_on( string $reconnect_query, callable $callback ) {
+		global $wpdb;
+		$real = $wpdb;
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- A real connection cannot be dropped here without ending the test transaction.
+		$wpdb = new class( $reconnect_query ) {
+			/**
+			 * Error of the latest query.
+			 *
+			 * @var string
+			 */
+			public $last_error = '';
+
+			/**
+			 * Connection handle.
+			 *
+			 * @var object
+			 */
+			public $dbh;
+
+			/**
+			 * Query that the connection drops on.
+			 *
+			 * @var string
+			 */
+			private $reconnect_query;
+
+			/**
+			 * Constructor.
+			 *
+			 * @param string $reconnect_query Query that the connection drops on.
+			 */
+			public function __construct( string $reconnect_query ) {
+				$this->reconnect_query = $reconnect_query;
+				$this->dbh             = new \stdClass();
+			}
+
+			/**
+			 * Run the query filter first, as wpdb does, and reconnect on the given query.
+			 *
+			 * @param string $query Query.
+			 * @return bool
+			 */
+			public function query( $query ) {
+				apply_filters( 'query', $query );
+				if ( $this->reconnect_query === $query ) {
+					$this->dbh = new \stdClass();
+				}
+				return true;
+			}
+
+			/**
+			 * Report autocommit on.
+			 *
+			 * @param string $query Query.
+			 * @return string
+			 */
+			public function get_var( $query ) {
+				$this->query( $query );
+				return '1';
+			}
+
+			/**
+			 * Errors are never suppressed.
+			 *
+			 * @return bool
+			 */
+			public function suppress_errors() {
+				return false;
+			}
+		};
+
+		try {
+			return DatabaseTransaction::run( $callback );
+		} finally {
+			$wpdb = $real; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the real connection.
+		}
 	}
 
 	/**
