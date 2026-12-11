@@ -75,17 +75,21 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 		expect( next.landingPage ).toBe( 'post:12' );
 	} );
 
-	it( 'still loads a cookie the client wrote as an existing session', () => {
+	it( 'continues a session whose landing page is page titles, renewing it as other', () => {
 		writeClientCookie( {
 			session_id: SERVER_SESSION,
-			landing_page: '["Shop"]',
+			landing_page: '["Shop","Collections"]',
 		} );
 
 		const sessionManager = startPageView();
 
 		expect( sessionManager.sessionId ).toBe( SERVER_SESSION );
 		expect( sessionManager.isNewSession ).toBe( false );
-		expect( sessionManager.landingPage ).toBe( '["Shop"]' );
+		expect( sessionManager.landingPage ).toBe( 'other' );
+		expect( sessionManager.getSessionCookie() ).toMatchObject( {
+			session_id: SERVER_SESSION,
+			landing_page: 'other',
+		} );
 	} );
 
 	it.each( [

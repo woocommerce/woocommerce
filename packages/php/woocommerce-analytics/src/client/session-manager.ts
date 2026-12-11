@@ -41,10 +41,16 @@ export default class SessionManager {
 			// The server wrote it for an event after the session expired: the session starts on this page.
 			this.createNewSession( cookie.session_id );
 		} else if ( cookie && cookie.session_id ) {
+			// Page titles from an older version, or an edited value, are rewritten so the cookie never carries text.
+			const landingPage = isPageName( cookie.landing_page ) ? cookie.landing_page : 'other';
 			// A page view is activity: the session ends 30 minutes after the last one, not the first.
-			this.setSessionCookie( { ...cookie, expires: this.getSessionExpirationTime() } );
+			this.setSessionCookie( {
+				...cookie,
+				landing_page: landingPage,
+				expires: this.getSessionExpirationTime(),
+			} );
 			this.sessionId = cookie.session_id;
-			this.landingPage = cookie.landing_page || null;
+			this.landingPage = landingPage;
 			this.isEngaged = cookie.is_engaged || false;
 			this.isNewSession = false;
 		} else {

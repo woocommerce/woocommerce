@@ -927,8 +927,41 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 	 */
 	public static function session_cookie_properties(): array {
 		return array(
-			'session_id'   => array( 'session_id' ),
-			'landing_page' => array( 'landing_page' ),
+			'session_id' => array( 'session_id' ),
+		);
+	}
+
+	/**
+	 * Test that a session cookie's landing page reaches events only as a page name.
+	 *
+	 * @dataProvider session_cookie_landing_pages
+	 *
+	 * @param mixed       $landing_page The cookie's landing page.
+	 * @param string|null $expected     The event's landing page.
+	 */
+	#[DataProvider( 'session_cookie_landing_pages' )]
+	public function test_a_session_cookie_landing_page_is_sent_only_as_a_page_name( $landing_page, ?string $expected ): void {
+		$_COOKIE['woocommerceanalytics_session'] = wp_slash(
+			(string) wp_json_encode( array( 'landing_page' => $landing_page ) )
+		);
+
+		$properties = WC_Analytics_Tracking::get_common_properties();
+
+		$this->assertSame( $expected, $properties['landing_page'] );
+	}
+
+	/**
+	 * Session cookie landing pages, with the event property each gives.
+	 *
+	 * @return array<string, array{mixed, string|null}>
+	 */
+	public static function session_cookie_landing_pages(): array {
+		return array(
+			'page name'              => array( 'product:123', 'product:123' ),
+			'page titles'            => array( '["Shop","Collections"]', 'other' ),
+			'oversized text'         => array( str_repeat( 'a', WC_Analytics_Tracking::MAX_CLIENT_PROPERTY_LENGTH + 100 ), 'other' ),
+			'not a string'           => array( array( 'Shop' ), 'other' ),
+			'missing, as the server writes it' => array( null, null ),
 		);
 	}
 

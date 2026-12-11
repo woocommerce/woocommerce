@@ -544,9 +544,23 @@ class WC_Analytics_Tracking {
 		// The client-writable cookie also affects first-party events.
 		return array(
 			'session_id'   => self::cap_property_value( $session_details['session_id'] ?? null ),
-			'landing_page' => self::cap_property_value( $session_details['landing_page'] ?? null ),
+			'landing_page' => self::get_landing_page( $session_details['landing_page'] ?? null ),
 			'is_engaged'   => self::cap_property_value( $session_details['is_engaged'] ?? null ),
 		);
+	}
+
+	/**
+	 * The session cookie's landing page as a page name, or `other` for anything else, such as page titles from an older version.
+	 *
+	 * @param mixed $landing_page The cookie's value, missing in a cookie the server wrote.
+	 * @return string|null
+	 */
+	private static function get_landing_page( $landing_page ) {
+		if ( null === $landing_page || '' === $landing_page ) {
+			return null;
+		}
+
+		return Page_Name::is_page_name( $landing_page ) ? $landing_page : 'other';
 	}
 
 	/**
