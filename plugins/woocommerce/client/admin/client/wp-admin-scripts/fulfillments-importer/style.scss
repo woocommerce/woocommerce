@@ -236,3 +236,42 @@
 		padding-block: 8px;
 	}
 }
+
+@media (max-width: 600px) {
+	.woocommerce-fulfillment-importer-mapping-table {
+		display: block;
+		min-width: 0;
+
+		tbody,
+		tr,
+		tbody th,
+		tbody td {
+			display: block;
+		}
+
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+
+		tbody tr {
+			padding-block: 12px;
+			border-bottom: 1px solid #ddd;
+		}
+
+		tbody th,
+		tbody td,
+		tbody td:last-child {
+			width: auto;
+			padding: 4px 0;
+			border: 0;
+		}
+
+		tbody td {
+			overflow-wrap: anywhere;
+		}
+	}
+}
