@@ -736,9 +736,10 @@ add_filter( 'editable_roles', 'wc_modify_editable_roles' );
 /**
  * Modify capabilities to prevent non-admin users editing admin users.
  *
- * $args[0] will be the user being edited in this case. Users who have `promote_users` or the administrator role
- * can only be managed by users who also have one of them. Shop managers can only manage users whose roles are
- * all in `woocommerce_shop_manager_editable_roles`, whatever other capabilities they were given.
+ * $args[0] will be the user being edited in this case, and $user_id the user the check is for, who is not always
+ * the logged-in user. Users who have `promote_users` or the administrator role can only be managed by users who
+ * also have one of them. Shop managers can only manage users whose roles are all in
+ * `woocommerce_shop_manager_editable_roles`, whatever other capabilities they were given.
  *
  * @param  array  $caps    Array of caps.
  * @param  string $cap     Name of the cap we are checking.
@@ -747,7 +748,7 @@ add_filter( 'editable_roles', 'wc_modify_editable_roles' );
  * @return array
  */
 function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
-	if ( is_multisite() && is_super_admin() ) {
+	if ( is_multisite() && is_super_admin( $user_id ) ) {
 		return $caps;
 	}
 	switch ( $cap ) {
@@ -759,10 +760,10 @@ function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
 				break;
 			}
 
-			$is_administrator = wc_current_user_has_role( 'administrator' );
-			$is_shop_manager  = ! $is_administrator && wc_current_user_has_role( 'shop_manager' );
+			$is_administrator = wc_user_has_role( $user_id, 'administrator' );
+			$is_shop_manager  = ! $is_administrator && wc_user_has_role( $user_id, 'shop_manager' );
 
-			if ( ! $is_shop_manager && ( $is_administrator || current_user_can( 'promote_users' ) ) ) {
+			if ( ! $is_shop_manager && ( $is_administrator || user_can( $user_id, 'promote_users' ) ) ) {
 				break;
 			}
 

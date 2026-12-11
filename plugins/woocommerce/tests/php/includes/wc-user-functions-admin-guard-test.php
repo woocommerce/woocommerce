@@ -111,6 +111,21 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The guard judges the user a check asks about, not the logged-in user.
+	 */
+	public function test_guard_judges_the_checked_user_not_the_logged_in_user(): void {
+		$administrator_id = $this->create_user( 'administrator' );
+		$user_manager_id  = $this->create_user( 'user_manager' );
+		$webmaster_id     = $this->create_user( 'webmaster' );
+
+		wp_set_current_user( $webmaster_id );
+		$this->assertFalse( user_can( $user_manager_id, 'edit_user', $administrator_id ), 'A user manager should not edit administrators, whoever is logged in' );
+
+		wp_set_current_user( $user_manager_id );
+		$this->assertTrue( user_can( $webmaster_id, 'edit_user', $administrator_id ), 'An administrator copy should edit administrators, whoever is logged in' );
+	}
+
+	/**
 	 * @testdox A user manager cannot edit, delete or remove administrators or users with an administrator-like role.
 	 *
 	 * @testWith ["edit_user"]
