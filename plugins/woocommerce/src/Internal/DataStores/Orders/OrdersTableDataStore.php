@@ -2513,8 +2513,11 @@ FROM $order_meta_table
 
 		// The 'backfill' context creates the post with the order's ID, which also moves the auto-increment forward.
 		$order->set_id( $highest_id + 1 );
-		$post_id = $this->maybe_create_backup_post( $order, 'backfill' );
-		$order->set_id( 0 );
+		try {
+			$post_id = $this->maybe_create_backup_post( $order, 'backfill' );
+		} finally {
+			$order->set_id( 0 );
+		}
 
 		if ( ! $post_id || $this->order_exists( $post_id ) ) {
 			throw new \Exception( esc_html__( 'Could not create order in posts table.', 'woocommerce' ) );
