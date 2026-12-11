@@ -132,7 +132,7 @@ export const WooPaymentsResetAccountModal = ( {
 						: sprintf(
 								/* translators: %s: Provider name */
 								__(
-									'Failed to reset your %s onboarding.',
+									'Failed to restart your %s onboarding.',
 									'woocommerce'
 								),
 								'WooPayments'
@@ -190,16 +190,16 @@ export const WooPaymentsResetAccountModal = ( {
 			? __( 'Yes, reset test account', 'woocommerce' )
 			: __( 'Yes, reset account', 'woocommerce' );
 	} else {
-		title = __( 'Reset onboarding', 'woocommerce' );
+		title = __( 'Restart onboarding', 'woocommerce' );
 		content = sprintf(
 			/* translators: %s: Provider name */
 			__(
-				'When you reset the %s onboarding your progress and the provided data will be lost. This action cannot be undone, but you can restart the onboarding any time.',
+				'When you restart the %s onboarding, your progress and the provided data will be lost and you will start again from the beginning. This action cannot be undone.',
 				'woocommerce'
 			),
 			'WooPayments'
 		);
-		buttonText = __( 'Yes, reset onboarding', 'woocommerce' );
+		buttonText = __( 'Yes, restart onboarding', 'woocommerce' );
 	}
 	return (
 		<>

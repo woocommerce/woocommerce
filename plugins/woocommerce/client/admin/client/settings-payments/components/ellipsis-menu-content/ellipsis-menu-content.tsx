@@ -308,7 +308,7 @@ export const EllipsisMenuContent = ( {
 					>
 						{ canResetAccount
 							? __( 'Reset account', 'woocommerce' )
-							: __( 'Reset onboarding', 'woocommerce' ) }
+							: __( 'Restart onboarding', 'woocommerce' ) }
 					</Button>
 				</div>
 			) }

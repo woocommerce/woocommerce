@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Settings > Payments: let merchants restart WooPayments onboarding whenever there is no WooPayments account, and have WooPayments clear its onboarding state and cached data when they do.
