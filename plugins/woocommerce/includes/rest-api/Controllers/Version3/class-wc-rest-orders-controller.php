@@ -8,6 +8,8 @@
  * @since    2.6.0
  */
 
+use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
+use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
@@ -403,6 +405,82 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			$schema = $this->add_cogs_related_schema( $schema );
 		}
 
+		$schema = $this->add_additional_checkout_fields_schema( $schema );
+
+		return $schema;
+	}
+
+	/**
+	 * Add the additional checkout fields to the schema.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $schema The original schema.
+	 * @return array The updated schema.
+	 */
+	private function add_additional_checkout_fields_schema( array $schema ): array {
+		$field_schema = array(
+			'type'       => 'object',
+			'properties' => array(
+				'id'        => array(
+					'description' => __( 'Field ID.', 'woocommerce' ),
+					'type'        => 'string',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+				'label'     => array(
+					'description' => __( 'Field label.', 'woocommerce' ),
+					'type'        => 'string',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+				'type'      => array(
+					'description' => __( 'Field type, such as text, select or checkbox. New types may be added.', 'woocommerce' ),
+					'type'        => 'string',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+				'value'     => array(
+					'description' => __( 'Field value formatted for display.', 'woocommerce' ),
+					'type'        => 'string',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+				'raw_value' => array(
+					'description' => __( 'Field value as stored. Usually a string, or a boolean for checkboxes.', 'woocommerce' ),
+					'type'        => array( 'string', 'boolean' ),
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			),
+		);
+
+		$groups = array(
+			'billing'  => __( 'Additional billing address fields.', 'woocommerce' ),
+			'shipping' => __( 'Additional shipping address fields.', 'woocommerce' ),
+			'contact'  => __( 'Additional contact fields.', 'woocommerce' ),
+			'order'    => __( 'Additional order fields.', 'woocommerce' ),
+		);
+
+		$properties = array();
+		foreach ( $groups as $group => $description ) {
+			$properties[ $group ] = array(
+				'description' => $description,
+				'type'        => 'array',
+				'context'     => array( 'view', 'edit' ),
+				'readonly'    => true,
+				'items'       => $field_schema,
+			);
+		}
+
+		$schema['properties']['additional_checkout_fields'] = array(
+			'description' => __( 'Additional checkout fields saved on the order, grouped by location.', 'woocommerce' ),
+			'type'        => 'object',
+			'context'     => array( 'view', 'edit' ),
+			'readonly'    => true,
+			'properties'  => $properties,
+		);
+
 		return $schema;
 	}
 
@@ -505,6 +583,91 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			$data['cost_of_goods_sold']['total_value'] = $order->get_cogs_total_value();
 		}
 
+		if ( $order instanceof WC_Order && rest_is_field_included( 'additional_checkout_fields', $this->get_fields_for_response( $request ) ) ) {
+			$data['additional_checkout_fields'] = $this->get_additional_checkout_fields_for_response( $order );
+		}
+
 		return $data;
+	}
+
+	/**
+	 * Get the additional checkout fields saved on an order, with labels and display values.
+	 *
+	 * Only fields that are registered and have a saved value are listed, same as in the order admin screen.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order $order The order.
+	 * @return array<string, list<array{id: string, label: string, type: string, value: string, raw_value: string|bool}>>
+	 */
+	private function get_additional_checkout_fields_for_response( WC_Order $order ): array {
+		/**
+		 * Service class managing checkout fields and its related extensibility points.
+		 *
+		 * @var CheckoutFields $checkout_fields
+		 */
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+
+		$groups = array(
+			'billing'  => array( 'address', 'billing' ),
+			'shipping' => array( 'address', 'shipping' ),
+			'contact'  => array( 'contact', 'other' ),
+			'order'    => array( 'order', 'other' ),
+		);
+
+		$response = array();
+		foreach ( $groups as $response_group => list( $location, $group ) ) {
+			$fields = $checkout_fields->get_order_additional_fields_with_values( $order, $location, $group, 'edit' );
+			$items  = array();
+			foreach ( $fields as $key => $field ) {
+				// Field types only format scalar values, so skip anything else stored in the meta.
+				if ( ! is_scalar( $field['value'] ) ) {
+					continue;
+				}
+
+				$display_value = $checkout_fields->format_additional_field_value( $field['value'], $field );
+				// Checkout saves text with HTML entities (& as &amp;), so decode it for apps that show plain text.
+				$display_value = is_scalar( $display_value ) ? html_entity_decode( (string) $display_value, ENT_QUOTES, 'UTF-8' ) : '';
+
+				$items[] = array(
+					'id'        => (string) $key,
+					'label'     => (string) ( $field['label'] ?? '' ),
+					'type'      => (string) ( $field['type'] ?? '' ),
+					'value'     => $display_value,
+					'raw_value' => $this->get_saved_additional_field_value( $order, $group, (string) $key, $field ),
+				);
+			}
+			$response[ $response_group ] = $items;
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Get the value saved on the order for an additional checkout field, ignoring the order meta get filter.
+	 *
+	 * Checkbox values are returned as booleans. A missing or non-scalar saved value is returned as an empty string.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order $order The order.
+	 * @param string   $group The field group (billing|shipping|other).
+	 * @param string   $key   The field ID.
+	 * @param array    $field The field definition.
+	 * @return string|bool
+	 */
+	private function get_saved_additional_field_value( WC_Order $order, string $group, string $key, array $field ) {
+		$value = $order->get_meta( CheckoutFields::get_group_key( $group ) . $key, true, 'edit' );
+
+		if ( ! is_scalar( $value ) || '' === $value ) {
+			return '';
+		}
+
+		// Same conversion as CheckboxFieldType::from_storage(), which CheckoutFields doesn't expose.
+		if ( 'checkbox' === ( $field['type'] ?? '' ) ) {
+			return '1' === $value;
+		}
+
+		return (string) $value;
 	}
 }

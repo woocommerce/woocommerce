@@ -1017,8 +1017,8 @@ class CheckoutFields {
 	/**
 	 * Formats a raw field value for display based on its type definition.
 	 *
-	 * @param string $value Value to format.
-	 * @param array  $field Additional field definition.
+	 * @param mixed $value Value to format.
+	 * @param array $field Additional field definition.
 	 * @return string
 	 */
 	public function format_additional_field_value( $value, $field ) {
