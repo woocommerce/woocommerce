@@ -10,7 +10,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 
 /**
- * Tests for the shipping-zone-create, shipping-zone-method-create and shipping-zone-method-update abilities.
+ * Tests for the shipping-zone-create and shipping-zone-method-create, -update and -delete abilities.
  */
 class ShippingWritesTest extends \WC_Unit_Test_Case {
 
@@ -135,6 +135,58 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 
 		return $result['zone']['id'];
+	}
+
+	/**
+	 * Register an extension method that extends a Core one, and add it to the default zone.
+	 *
+	 * @return int Instance ID.
+	 */
+	private function add_test_carrier_method(): int {
+		$carrier = new class() extends \WC_Shipping_Flat_Rate {
+			/**
+			 * Give the subclass its own method ID.
+			 *
+			 * @param int $instance_id Instance ID.
+			 */
+			public function __construct( $instance_id = 0 ) {
+				parent::__construct( $instance_id );
+				$this->id = 'test_carrier';
+			}
+		};
+		add_filter(
+			'woocommerce_shipping_methods',
+			static function ( array $methods ) use ( $carrier ): array {
+				$methods['test_carrier'] = $carrier;
+				return $methods;
+			}
+		);
+
+		return ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'test_carrier' );
+	}
+
+	/**
+	 * Add a Core method to a zone through the ability.
+	 *
+	 * @param int    $zone_id   Zone ID.
+	 * @param string $method_id Core method ID.
+	 * @param array  $input     Extra input, such as enabled or settings.
+	 * @return int Instance ID.
+	 */
+	private function add_method( int $zone_id, string $method_id, array $input = array() ): int {
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array_merge(
+				array(
+					'zone_id'   => $zone_id,
+					'method_id' => $method_id,
+				),
+				$input
+			)
+		);
+		$this->assertNotWPError( $result );
+
+		return $result['method']['instance_id'];
 	}
 
 	/**
@@ -391,6 +443,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	 * @testdox Should refuse a zone or method that does not exist.
 	 * @testWith ["woocommerce/shipping-zone-method-create", {"zone_id": 999999, "method_id": "flat_rate"}, "woocommerce_ability_shipping_zone_not_found"]
 	 *           ["woocommerce/shipping-zone-method-update", {"instance_id": 999999, "enabled": true}, "woocommerce_ability_shipping_method_not_found"]
+	 *           ["woocommerce/shipping-zone-method-delete", {"instance_id": 999999}, "woocommerce_ability_shipping_method_not_found"]
 	 *
 	 * @param string $ability Ability name.
 	 * @param array  $input   Ability input.
@@ -407,23 +460,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	 * @testdox Should refuse to change a method from an extension, even one that extends a Core method.
 	 */
 	public function test_refuses_extension_methods(): void {
-		$carrier  = new class() extends \WC_Shipping_Flat_Rate {
-			/**
-			 * Give the subclass its own method ID.
-			 *
-			 * @param int $instance_id Instance ID.
-			 */
-			public function __construct( $instance_id = 0 ) {
-				parent::__construct( $instance_id );
-				$this->id = 'test_carrier';
-			}
-		};
-		$register = static function ( array $methods ) use ( $carrier ): array {
-			$methods['test_carrier'] = $carrier;
-			return $methods;
-		};
-		add_filter( 'woocommerce_shipping_methods', $register );
-		$instance_id = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'test_carrier' );
+		$instance_id = $this->add_test_carrier_method();
 
 		$result = $this->run_ability(
 			'woocommerce/shipping-zone-method-update',
@@ -436,6 +473,98 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_shipping_method_unsupported', $result->get_error_code() );
 		$this->assertFalse( get_option( "woocommerce_test_carrier_{$instance_id}_settings" ), 'Nothing should be written for the extension method.' );
+	}
+
+	/**
+	 * @testdox Should remove one method, leave the others offered at checkout, and refuse a repeated call.
+	 */
+	public function test_deletes_a_method_and_keeps_the_others(): void {
+		$zone_id      = $this->create_germany_zone();
+		$flat_rate_id = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+		$pickup_id    = $this->add_method( $zone_id, 'local_pickup' );
+		$deleted      = 0;
+		add_action(
+			'woocommerce_shipping_zone_method_deleted',
+			static function () use ( &$deleted ): void {
+				++$deleted;
+			}
+		);
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $pickup_id ) );
+		$replay = $this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $pickup_id ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( $pickup_id, $result['method']['instance_id'] );
+		$this->assertSame( 'local_pickup', $result['method']['method_id'] );
+		$this->assertSame( $zone_id, $result['zone_id'] );
+		$this->assertSame( 1, $result['remaining_enabled_methods'] );
+		$this->assertSame( array( $flat_rate_id ), array_keys( ( new \WC_Shipping_Zone( $zone_id ) )->get_shipping_methods() ) );
+		$this->assertSame( array( 'flat_rate' => '5' ), $this->rates_for_cart_of( 40 ), 'The flat rate should still be offered.' );
+		$this->assertWPError( $replay );
+		$this->assertSame( 'woocommerce_ability_shipping_method_not_found', $replay->get_error_code() );
+		$this->assertSame( 1, $deleted, 'The deleted hook should fire once.' );
+	}
+
+	/**
+	 * @testdox Should report no enabled methods left when the last enabled one is removed, even with a disabled one still in the zone.
+	 */
+	public function test_reports_when_the_last_enabled_method_is_removed(): void {
+		$zone_id      = $this->create_germany_zone();
+		$flat_rate_id = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+		$this->add_method( $zone_id, 'free_shipping', array( 'enabled' => false ) );
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $flat_rate_id ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( 0, $result['remaining_enabled_methods'] );
+		$this->assertCount( 1, ( new \WC_Shipping_Zone( $zone_id ) )->get_shipping_methods(), 'The disabled method should stay.' );
+		$this->assertSame( array(), $this->rates_for_cart_of( 40 ), 'Checkout should offer no shipping to the zone.' );
+	}
+
+	/**
+	 * @testdox Should remove a method from an extension, which the other method writes refuse, without reporting its settings.
+	 */
+	public function test_deletes_extension_methods(): void {
+		$instance_id = $this->add_test_carrier_method();
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $instance_id ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'test_carrier', $result['method']['method_id'] );
+		$this->assertSame( 0, $result['zone_id'] );
+		$this->assertArrayNotHasKey( 'settings', $result['method'] );
+		$this->assertFalse( \WC_Shipping_Zones::get_shipping_method( $instance_id ) );
+	}
+
+	/**
+	 * @testdox Should refuse to delete a method for a user who may edit shipping settings but not delete them.
+	 */
+	public function test_delete_requires_settings_delete_permission(): void {
+		$instance_id = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
+		add_filter(
+			'woocommerce_rest_check_permissions',
+			static function ( $permission, $context ) {
+				return 'delete' === $context ? false : $permission;
+			},
+			10,
+			2
+		);
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $instance_id ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertInstanceOf( \WC_Shipping_Method::class, \WC_Shipping_Zones::get_shipping_method( $instance_id ), 'The method should stay.' );
+		$this->assertNotWPError(
+			$this->run_ability(
+				'woocommerce/shipping-zone-method-update',
+				array(
+					'instance_id' => $instance_id,
+					'enabled'     => false,
+				)
+			),
+			'Editing should still be allowed.'
+		);
 	}
 
 	/**
@@ -673,14 +802,16 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 					'settings'    => array( 'cost' => '9' ),
 				)
 			),
+			$this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $instance_id ) ),
 		);
 
 		foreach ( $results as $result ) {
 			$this->assertWPError( $result );
 			$this->assertSame( 'woocommerce_ability_shipping_disabled', $result->get_error_code() );
 		}
+		$this->assertStringNotContainsString( 'Turn it on', $results[3]->get_error_message(), 'A delete should not suggest turning shipping on for the whole store.' );
 		$this->assertCount( $zone_count, \WC_Shipping_Zones::get_zones(), 'No zone should be created.' );
-		$this->assertCount( 1, ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods(), 'No method should be added.' );
+		$this->assertCount( 1, ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods(), 'No method should be added or removed.' );
 		$this->assertFalse( get_option( "woocommerce_flat_rate_{$instance_id}_settings" ), 'The flat rate settings should stay untouched.' );
 	}
 
