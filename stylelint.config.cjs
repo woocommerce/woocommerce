@@ -3,18 +3,8 @@
  * stylistic rules) plus the relaxations that the existing code relies on.
  */
 module.exports = {
-	extends: [
-		'@wordpress/stylelint-config/scss-stylistic',
-		{
-			// Load validation for the installed Theme after the preset's token rules.
-			plugins: [
-				require.resolve( '@wordpress/theme-build-tools/stylelint-plugins/no-unknown-ds-tokens' ),
-			],
-		},
-	],
-	plugins: [
-		'@wordpress/theme-build-tools/stylelint-plugins/no-token-fallback-values',
-	],
+	extends: '@wordpress/stylelint-config/scss-stylistic',
+	plugins: [ '@wordpress/theme/stylelint-plugins/no-token-fallback-values' ],
 	reportNeedlessDisables: true,
 	ignoreFiles: [
 		'docs/**',

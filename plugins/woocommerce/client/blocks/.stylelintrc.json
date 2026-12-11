@@ -1,14 +1,7 @@
 {
-	"extends": [
-		"@wordpress/stylelint-config/scss-stylistic",
-		{
-			"plugins": [
-				"@wordpress/theme-build-tools/stylelint-plugins/no-unknown-ds-tokens"
-			]
-		}
-	],
+	"extends": "@wordpress/stylelint-config/scss-stylistic",
 	"plugins": [
-		"@wordpress/theme-build-tools/stylelint-plugins/no-token-fallback-values",
+		"@wordpress/theme/stylelint-plugins/no-token-fallback-values",
 		"./bin/stylelint-plugins/motion.js"
 	],
 	"reportNeedlessDisables": true,

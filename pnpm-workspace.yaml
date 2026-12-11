@@ -59,7 +59,7 @@ catalogs:
         '@wordpress/fields': 0.53.0
         '@wordpress/icons': 20.0.0
         '@wordpress/interface': 11.3.0
-        '@wordpress/theme': 5.1.0
+        '@wordpress/theme': 0.17.0
         '@wordpress/ui': 0.28.0
         '@wordpress/undo-manager': 2.3.0
         '@wordpress/views': 3.3.0
@@ -85,7 +85,6 @@ catalogs:
         '@wordpress/postcss-plugins-preset': 5.56.0
         '@wordpress/scripts': 37.2.0
         '@wordpress/stylelint-config': ^23.14.0
-        '@wordpress/theme-build-tools': 1.1.0
         axios: ^1.18.0
         babel-jest: 30.5.2
         babel-loader: 9.2.x
