@@ -10,6 +10,7 @@
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
@@ -54,6 +55,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 		'variation_id' => 0,
 		'quantity'     => 1,
 		'tax_class'    => '',
+		'tax_status'   => '',
 		'subtotal'     => 0,
 		'subtotal_tax' => 0,
 		'total'        => 0,
@@ -89,6 +91,22 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			$this->error( 'order_item_product_invalid_tax_class', __( 'Invalid tax class', 'woocommerce' ) );
 		}
 		$this->set_prop( 'tax_class', $value );
+	}
+
+	/**
+	 * Set the tax status of this order line.
+	 *
+	 * It is copied from the product when the product is added to the order, so later changes to
+	 * the product do not change how the order is taxed. Any value other than taxable, shipping
+	 * or none is saved as an empty string, which means no tax status is saved for the line.
+	 *
+	 * @since 11.5.0
+	 * @param string $value Tax status: taxable, shipping, none, or an empty string.
+	 * @return void
+	 */
+	public function set_tax_status( $value ) {
+		$valid_statuses = array( ProductTaxStatus::TAXABLE, ProductTaxStatus::SHIPPING, ProductTaxStatus::NONE );
+		$this->set_prop( 'tax_status', in_array( $value, $valid_statuses, true ) ? $value : '' );
 	}
 
 	/**
@@ -280,6 +298,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 		}
 		$this->set_name( $product->get_name() );
 		$this->set_tax_class( $product->get_tax_class() );
+		$this->set_tax_status( $product->get_tax_status() );
 	}
 
 	/**
@@ -525,11 +544,97 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	/**
 	 * Get tax status.
 	 *
+	 * Returns the tax status saved on this order line: the one the product had when it was added
+	 * to the order. Order lines created before 11.5.0 have none saved. For those, the status is
+	 * worked out from the taxes the order was charged if the order is paid, and is the product's
+	 * current tax status if it is not.
+	 *
+	 * @since 11.5.0 Returns the stored tax status when there is one.
 	 * @return string
 	 */
 	public function get_tax_status() {
+		$tax_status = $this->get_prop( 'tax_status', 'edit' );
+		if ( '' !== $tax_status ) {
+			return $tax_status;
+		}
+
+		$order = $this->get_order();
+		if ( $order instanceof WC_Order && ( $order->is_paid() || $order->get_date_paid( 'edit' ) ) ) {
+			return $this->get_tax_status_from_paid_order( $order );
+		}
+
 		$product = $this->get_product();
 		return $product ? $product->get_tax_status() : ProductTaxStatus::TAXABLE;
+	}
+
+	/**
+	 * Work out the tax status of a line without a stored one from what the paid order charged.
+	 *
+	 * A line with a tax rate is taxable. A line without one is "Shipping only" when shipping was charged
+	 * a rate in the line's tax class and no product line in that class has a rate, so recalculating keeps
+	 * that shipping tax. Otherwise no tax was charged on the line.
+	 *
+	 * @param WC_Order $order The paid order this line belongs to.
+	 * @return string
+	 */
+	private function get_tax_status_from_paid_order( WC_Order $order ): string {
+		if ( ! empty( $this->get_charged_rate_ids( $this->get_taxes() ) ) ) {
+			return ProductTaxStatus::TAXABLE;
+		}
+
+		$shipping_rate_ids = array();
+		foreach ( $order->get_shipping_methods() as $shipping_item ) {
+			$shipping_rate_ids = array_merge( $shipping_rate_ids, $this->get_charged_rate_ids( $shipping_item->get_taxes() ) );
+		}
+		if ( empty( $shipping_rate_ids ) ) {
+			return ProductTaxStatus::NONE;
+		}
+
+		$tax_class               = $this->get_tax_class();
+		$shipping_rate_classes   = wp_list_pluck( wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( $shipping_rate_ids ), 'tax_rate_class' );
+		$shipping_taxed_in_class = false;
+		foreach ( $shipping_rate_ids as $rate_id ) {
+			// A rate deleted since the sale has no known class. Count it as this class, so shipping stays taxed.
+			if ( ! isset( $shipping_rate_classes[ $rate_id ] ) || $tax_class === $shipping_rate_classes[ $rate_id ] ) {
+				$shipping_taxed_in_class = true;
+				break;
+			}
+		}
+		if ( ! $shipping_taxed_in_class ) {
+			return ProductTaxStatus::NONE;
+		}
+
+		foreach ( $order->get_items() as $item ) {
+			if ( ! ( $item instanceof self ) || $tax_class !== $item->get_tax_class() ) {
+				continue;
+			}
+			if ( ! empty( $this->get_charged_rate_ids( $item->get_taxes() ) ) ) {
+				return ProductTaxStatus::NONE;
+			}
+		}
+
+		return ProductTaxStatus::SHIPPING;
+	}
+
+	/**
+	 * Get the IDs of the tax rates an order item was charged.
+	 *
+	 * The admin order screen saves an empty amount under every rate of the order on the items that
+	 * were not charged that rate, so a rate counts only when it has an amount. A 0% rate has "0".
+	 *
+	 * @param array $taxes Taxes of a product or shipping item, as returned by its get_taxes().
+	 * @return int[]
+	 */
+	private function get_charged_rate_ids( array $taxes ): array {
+		$rate_ids = array();
+		$amounts  = is_array( $taxes['total'] ?? null ) ? $taxes['total'] : array();
+		foreach ( $amounts as $rate_id => $amount ) {
+			if ( is_scalar( $amount ) && '' !== (string) $amount ) {
+				$rate_ids[] = absint( $rate_id );
+			}
+		}
+
+		return $rate_ids;
 	}
 
 	/**

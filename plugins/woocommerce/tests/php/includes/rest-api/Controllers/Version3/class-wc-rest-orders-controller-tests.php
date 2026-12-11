@@ -2,6 +2,7 @@
 
 use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
@@ -2235,6 +2236,38 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( $sold_name, $reloaded->get_name(), 'The line should keep the name it was sold under.' );
 		$this->assertSame( $sold_tax_class, $reloaded->get_tax_class(), 'The line should keep the tax class it was sold under.' );
 		$this->assertSame( $sold_tax_class, $response->get_data()['line_items'][0]['tax_class'], 'The response should report the stored tax class.' );
+	}
+
+	/**
+	 * @testdox PUT /orders ignores a _tax_status entry in a product line's meta_data and saves the line's other meta.
+	 */
+	public function test_update_line_item_meta_data_cannot_set_tax_status(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = WC_Helper_Order::create_order( 1, $product );
+		$item    = current( $order->get_items() );
+		$this->assertSame( ProductTaxStatus::TAXABLE, $item->get_data()['tax_status'], 'Precondition: the line stores the product\'s tax status.' );
+
+		$response = $this->dispatch_line_item_update(
+			$order->get_id(),
+			array(
+				'id'        => $item->get_id(),
+				'meta_data' => array(
+					array(
+						'key'   => '_tax_status',
+						'value' => 'none',
+					),
+					array(
+						'key'   => 'gift_note',
+						'value' => 'Happy birthday',
+					),
+				),
+			)
+		);
+		$this->assertSame( 200, $response->get_status(), 'The update should succeed.' );
+
+		$reloaded = new WC_Order_Item_Product( $item->get_id() );
+		$this->assertSame( ProductTaxStatus::TAXABLE, $reloaded->get_data()['tax_status'], 'The line should keep its stored tax status.' );
+		$this->assertSame( 'Happy birthday', $reloaded->get_meta( 'gift_note' ), 'The line\'s other meta should be saved.' );
 	}
 
 	/**
