@@ -19,6 +19,10 @@ use Automattic\WooCommerce\Utilities\NumberUtil;
  * - WC_TAX_INVARIANTS_SCENARIOS: number of seeds (default DEFAULT_SCENARIOS).
  * - WC_TAX_INVARIANTS_SEED: run this seed only.
  * - WC_TAX_INVARIANTS_REPORT: write a JSON report of all violations to this path.
+ *
+ * wp-env doesn't pass host variables to PHPUnit, so set them with `env` in the container. A relative report path is
+ * written to the plugin folder, which is mounted from the host:
+ * pnpm wp-env:test run --env-cwd='wp-content/plugins/woocommerce' cli env WC_TAX_INVARIANTS_SEED=29 WC_TAX_INVARIANTS_REPORT=tax-report.json tests/php/bin/run-phpunit.sh -c phpunit.xml --filter WC_Tax_Invariants_Test
  */
 class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 
@@ -296,6 +300,10 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		$single = getenv( 'WC_TAX_INVARIANTS_SEED' );
 
 		if ( is_string( $single ) && '' !== $single ) {
+			if ( ! ctype_digit( $single ) || 1 > (int) $single ) {
+				throw new InvalidArgumentException( 'WC_TAX_INVARIANTS_SEED must be a whole number from 1, got "' . esc_html( $single ) . '".' );
+			}
+
 			return array( "seed $single" => array( (int) $single ) );
 		}
 
@@ -525,6 +533,11 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 			}
 		}
 
+		foreach ( $snapshot['rows'] ?? array() as $rate_id => $row ) {
+			$taxes[ "rate $rate_id tax row" ]      = $row['tax'];
+			$taxes[ "rate $rate_id shipping row" ] = $row['shipping'];
+		}
+
 		$found = array_filter( $taxes, fn( $tax ) => abs( $tax ) > 0.000001 );
 
 		if ( $found ) {
@@ -641,6 +654,7 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		}
 
 		$row_sum  = 0;
+		$amounts  = 0;
 		$rate_ids = array_unique( array_merge( array_keys( $snapshot['rows'] ), array_keys( $raw['tax'] ?? array() ), array_keys( $raw['shipping'] ?? array() ) ) );
 
 		foreach ( $rate_ids as $rate_id ) {
@@ -648,6 +662,7 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 				$want     = $per_line ? ( $expected[ $kind ][ $rate_id ] ?? 0 ) : $this->to_minor( $raw[ $kind ][ $rate_id ] ?? 0 );
 				$got      = $this->to_minor( $snapshot['rows'][ $rate_id ][ $kind ] ?? 0 );
 				$row_sum += $got;
+				$amounts += 0 !== $got ? 1 : 0;
 
 				if ( $want !== $got ) {
 					$this->violation( 'INV-TAX-ROWS', $step, "rate $rate_id $kind lines " . $this->format_minor( $want ) . ' ≠ row ' . $this->format_minor( $got ) );
@@ -655,7 +670,8 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 			}
 		}
 
-		if ( $per_line && $row_sum !== $this->to_minor( $snapshot['totals']['total_tax'] ) ) {
+		// With subtotal rounding, each row amount rounds on its own, so rows can differ from the total tax unless there is only one.
+		if ( ( $per_line || 1 === $amounts ) && $row_sum !== $this->to_minor( $snapshot['totals']['total_tax'] ) ) {
 			$this->violation( 'INV-TAX-ROWS', $step, 'rows ' . $this->format_minor( $row_sum ) . ' ≠ total tax ' . $this->raw( $snapshot['totals']['total_tax'] ) );
 		}
 	}
@@ -810,27 +826,25 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 	 * @param array  $right Actual snapshot.
 	 */
 	private function compare_raw( string $id, string $step, array $left, array $right ): void {
-		$flatten = static function ( array $snapshot ): array {
+		$flatten = static function ( array $values, string $prefix = '' ) use ( &$flatten ): array {
 			$flat = array();
-			array_walk_recursive(
-				$snapshot,
-				function ( $value, $key ) use ( &$flat ) {
-					$flat[] = array( $key, (float) $value );
-				}
-			);
+			foreach ( $values as $key => $value ) {
+				$path = '' === $prefix ? (string) $key : "$prefix.$key";
+				$flat = is_array( $value ) ? $flat + $flatten( $value, $path ) : $flat + array( $path => (float) $value );
+			}
 			return $flat;
 		};
 		$a       = $flatten( $left );
 		$b       = $flatten( $right );
 
-		if ( count( $a ) !== count( $b ) ) {
-			$this->violation( $id, $step, 'stored values ' . count( $a ) . ' → ' . count( $b ) );
-			return;
-		}
+		foreach ( array_keys( $a + $b ) as $path ) {
+			if ( ! isset( $a[ $path ], $b[ $path ] ) ) {
+				$this->violation( $id, $step, "$path " . ( isset( $a[ $path ] ) ? 'removed' : 'added' ) );
+				return;
+			}
 
-		foreach ( $a as $index => list( $key, $value ) ) {
-			if ( abs( $value - $b[ $index ][1] ) > 0.0000001 ) {
-				$this->violation( $id, $step, "$key " . $this->raw( $value ) . ' → ' . $this->raw( $b[ $index ][1] ) );
+			if ( abs( $a[ $path ] - $b[ $path ] ) > 0.0000001 ) {
+				$this->violation( $id, $step, "$path " . $this->raw( $a[ $path ] ) . ' → ' . $this->raw( $b[ $path ] ) );
 				return;
 			}
 		}
