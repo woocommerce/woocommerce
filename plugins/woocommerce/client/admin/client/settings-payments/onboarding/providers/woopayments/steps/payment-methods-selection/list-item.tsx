@@ -1,10 +1,12 @@
 /**
  * External dependencies
  */
+import clsx from 'clsx';
 import { decodeEntities } from '@wordpress/html-entities';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
 import { ToggleControl } from '@wordpress/components';
 import { useRef } from '@wordpress/element';
+import { __ } from '@wordpress/i18n';
 import { Notice } from '@wordpress/ui';
 
 /**
@@ -80,6 +82,7 @@ export const PaymentMethodListItem = ( {
 			: ( shouldRenderInMainListRef.current ?? false );
 
 	const shouldRender = isExpanded || baseVisibility;
+	const isRequired = method.required ?? false;
 
 	if ( ! shouldRender ) {
 		return null;
@@ -179,7 +182,18 @@ export const PaymentMethodListItem = ( {
 					</div>
 				) }
 				<div className="woocommerce-list__item-after">
-					<div className="woocommerce-list__item-after__actions wc-settings-prevent-change-event">
+					<div
+						className={ clsx(
+							'woocommerce-list__item-after__actions',
+							'wc-settings-prevent-change-event',
+							{ 'is-required': isRequired }
+						) }
+					>
+						{ isRequired && (
+							<span className="woocommerce-list__item-required-label">
+								{ __( 'Always on', 'woocommerce' ) }
+							</span>
+						) }
 						<ToggleControl
 							checked={
 								paymentMethodsState[ method.id ] ?? false
@@ -190,9 +204,7 @@ export const PaymentMethodListItem = ( {
 									[ method.id ]: isChecked,
 								} );
 							} }
-							disabled={
-								( method.required ?? false ) || isLoading
-							}
+							disabled={ isRequired || isLoading }
 							label=""
 						/>
 					</div>

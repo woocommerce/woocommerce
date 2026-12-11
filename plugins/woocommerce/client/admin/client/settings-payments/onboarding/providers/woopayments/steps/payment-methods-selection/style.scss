@@ -82,6 +82,11 @@
 			}
 
 			&__item-after {
+				// Don't let a long description squeeze the actions and wrap the
+				// "Always on" label. The cap still lets long translations wrap.
+				flex-shrink: 0;
+				max-width: 50%;
+
 				&__actions {
 					display: flex;
 					gap: $gap;
@@ -94,7 +99,50 @@
 					.components-button {
 						height: 32px;
 					}
+
+					// Required methods are locked on. The core disabled style greys out
+					// the whole toggle, which reads as "off", so keep the checked colours.
+					&.is-required {
+						align-items: center;
+
+						// High contrast mode keeps core's own disabled toggle, which each
+						// FormToggle version already draws as on.
+						@media not ( forced-colors: active ) {
+							.components-form-toggle.is-checked.is-disabled {
+								// The colour core gives a checked toggle, so this one matches the others.
+								$required-accent: var(--wpds-color-background-interactive-brand-strong);
+
+								// Older WordPress versions fade the whole disabled toggle instead,
+								// which would stack with the track opacity below.
+								opacity: 1;
+
+								.components-form-toggle__track {
+									background-color: $required-accent;
+									border-color: $required-accent;
+									opacity: 0.6;
+								}
+
+								// Newer toggles give a disabled thumb its own colour and border.
+								.components-form-toggle__thumb {
+									background-color: $white;
+									border-color: $required-accent;
+								}
+
+								// Newer toggles draw a "1" on the track; keep it readable on the accent.
+								svg.components-form-toggle__on-label {
+									color: var(--wpds-color-foreground-interactive-brand-strong);
+								}
+							}
+						}
+					}
 				}
+			}
+
+			&__item-required-label {
+				font-size: 13px;
+				line-height: 20px;
+				color: $gray-700;
+				text-align: end;
 			}
 
 			&__item-before {

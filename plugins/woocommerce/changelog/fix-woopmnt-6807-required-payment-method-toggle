@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show required payment methods, such as cards, as switched on in the WooPayments setup, with an "Always on" note.

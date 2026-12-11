@@ -17,8 +17,19 @@ type MockComponentProps = {
 };
 
 jest.mock( '@wordpress/components', () => ( {
-	ToggleControl: ( { checked }: { checked?: boolean } ) => (
-		<input type="checkbox" checked={ checked } readOnly />
+	ToggleControl: ( {
+		checked,
+		disabled,
+	}: {
+		checked?: boolean;
+		disabled?: boolean;
+	} ) => (
+		<input
+			type="checkbox"
+			checked={ checked }
+			disabled={ disabled }
+			readOnly
+		/>
 	),
 } ) );
 
@@ -94,6 +105,63 @@ const defaultProps = {
 describe( 'PaymentMethodListItem', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
+	} );
+
+	describe( 'Required payment method', () => {
+		it( 'shows a required method as always on', () => {
+			const method = createMethod( {
+				id: 'card',
+				enabled: true,
+				required: true,
+			} );
+
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ method }
+					paymentMethodsState={ { card: true } }
+				/>
+			);
+
+			expect( screen.getByText( 'Always on' ) ).toBeInTheDocument();
+			const toggle = screen.getByRole( 'checkbox' );
+			expect( toggle ).toBeChecked();
+			expect( toggle ).toBeDisabled();
+			// The class the "on" styling for required methods hangs off.
+			expect(
+				toggle.closest( '.woocommerce-list__item-after__actions' )
+			).toHaveClass( 'is-required' );
+		} );
+
+		it( 'does not show the always on note for an optional method', () => {
+			const method = createMethod( { required: false } );
+
+			render(
+				<PaymentMethodListItem { ...defaultProps } method={ method } />
+			);
+
+			expect( screen.queryByText( 'Always on' ) ).not.toBeInTheDocument();
+			expect( screen.getByRole( 'checkbox' ) ).not.toBeDisabled();
+		} );
+
+		it( 'does not show the always on note while an optional method is saving', () => {
+			const method = createMethod( { required: false } );
+
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ method }
+					isLoading
+				/>
+			);
+
+			expect( screen.queryByText( 'Always on' ) ).not.toBeInTheDocument();
+			const toggle = screen.getByRole( 'checkbox' );
+			expect( toggle ).toBeDisabled();
+			expect(
+				toggle.closest( '.woocommerce-list__item-after__actions' )
+			).not.toHaveClass( 'is-required' );
+		} );
 	} );
 
 	describe( 'Notice badge', () => {
