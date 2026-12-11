@@ -5,7 +5,11 @@ namespace Automattic\WooCommerce\StoreApi\Routes\V1\Ucp;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\OrderSchema;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutSessionClaim;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -59,12 +63,156 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	}
 
 	/**
+	 * The claim the request in progress holds on its checkout, if it took one.
+	 *
+	 * @var CheckoutSessionClaim|null
+	 */
+	private $claim = null;
+
+	/**
+	 * Whether the request still owns its checkout, which one that outlived its claim does not.
+	 *
+	 * @return bool
+	 */
+	protected function owns_checkout(): bool {
+		return null !== $this->claim && $this->claim->is_held();
+	}
+
+	/**
+	 * Dispatch the request, letting only one request at a time change a checkout.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	protected function get_response_by_request_method( \WP_REST_Request $request ) {
+		if ( 'GET' === $request->get_method() || '' === $this->route_cart_id( $request ) ) {
+			return parent::get_response_by_request_method( $request );
+		}
+
+		$claim = CheckoutSessionClaim::acquire( $this->bound_session_key() );
+
+		if ( false === $claim ) {
+			return $this->ucp_error( 'CONFLICT', __( 'This checkout session is being changed by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+		}
+
+		if ( null === $claim ) {
+			$response = $this->ucp_error( 'TRANSPORT_ERROR', __( 'The checkout session could not be locked. Please try again.', 'woocommerce' ), 'recoverable', 503 );
+			$response->header( 'Retry-After', (string) IdempotencyClaim::RETRY_AFTER_SECONDS );
+
+			return $response;
+		}
+
+		$this->claim = $claim;
+
+		$held = true;
+
+		try {
+			// The session was loaded before the claim was held, and a route may write to it without opening the checkout.
+			$response = $this->refuse_changed_session() ?? parent::get_response_by_request_method( $request );
+		} finally {
+			$session  = WC()->session;
+			$saveable = ! $session || method_exists( $session, 'save_data' );
+			$held     = $claim->is_held();
+
+			if ( $session && $saveable ) {
+				if ( $held ) {
+					// Saved before the release, so the next request to take the claim loads what this one wrote.
+					$session->save_data();
+				} else {
+					// The claim's new owner may have saved the session since: neither save may write over it.
+					remove_action( 'shutdown', array( $session, 'save_data' ), 20 );
+				}
+			}
+
+			// A session that cannot be saved on demand keeps the claim until shutdown, after it saves itself.
+			if ( $saveable ) {
+				$claim->release();
+			}
+
+			// The route instance outlives the request.
+			$this->claim = null;
+
+			// Here, so it also runs when the route threw after doing that work.
+			if ( ! $held ) {
+				$this->discard_unsaved_work();
+			}
+		}
+
+		// Nothing was saved, so the change the response reports was not made, and must not be stored for a replay either.
+		if ( ! $held && $response instanceof \WP_REST_Response && $response->get_status() < 400 ) {
+			return $this->taken_over_response();
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Undo what a request that lost its claim did outside its session, which was not saved.
+	 *
+	 * @return void
+	 */
+	protected function discard_unsaved_work(): void {}
+
+	/**
+	 * Build the response refusing a request that lost its claim to another.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	protected function taken_over_response(): \WP_REST_Response {
+		return $this->ucp_error( 'CONFLICT', __( 'This checkout session was taken over by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+	}
+
+	/**
+	 * Refuse a request whose session another request saved after this one loaded it.
+	 *
+	 * @return \WP_REST_Response|null The 409, or null when the session is as it was loaded.
+	 */
+	private function refuse_changed_session(): ?\WP_REST_Response {
+		if ( ! WC()->session || ! SessionConcurrencyGuard::has_changed( WC()->session ) ) {
+			return null;
+		}
+
+		return $this->ucp_error( 'CONFLICT', __( 'This checkout session was changed by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+	}
+
+	/**
 	 * Load the state of the checkout the route path names, refusing one that cannot be acted on.
 	 *
 	 * @param bool $for_update Whether the request changes the checkout, which a completed, canceled or paid-but-unconfirmed one refuses.
 	 * @return array<string, mixed>|\WP_REST_Response The state, or the 404/409 error response.
 	 */
 	protected function open_checkout( bool $for_update ) {
+		if ( $for_update ) {
+			$stored    = WC()->session ? WC()->session->get( self::CHECKOUT_SESSION_KEY ) : null;
+			$order_ids = array_unique(
+				array_filter(
+					array_map(
+						'absint',
+						array(
+							$this->get_draft_order_id(),
+							is_array( $stored ) ? ( $stored['order_id'] ?? 0 ) : 0,
+						)
+					)
+				)
+			);
+
+			foreach ( $order_ids as $order_id ) {
+				if ( ! OrderController::lock_order( $order_id ) ) {
+					return $this->ucp_error( 'CONFLICT', OrderController::get_order_lock_error_message(), 'recoverable', 409, '$.status' );
+				}
+			}
+
+			// Checked again: the Store API checkout may have saved the session while this request waited for a lock.
+			$refusal = $this->refuse_changed_session();
+
+			if ( null !== $refusal ) {
+				return $refusal;
+			}
+		}
+
 		$state = $this->checkout_state();
 
 		if ( null === $state ) {
