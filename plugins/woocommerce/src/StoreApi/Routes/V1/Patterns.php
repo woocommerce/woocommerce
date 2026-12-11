@@ -2,16 +2,6 @@
 
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
-use Automattic\WooCommerce\Blocks\BlockPatterns;
-use Automattic\WooCommerce\Blocks\Package;
-use Automattic\WooCommerce\Blocks\Patterns\PTKClient;
-use Automattic\WooCommerce\Blocks\Patterns\PTKPatternsStore;
-use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
-use Exception;
-use WP_Error;
-use WP_REST_Request;
-use WP_REST_Response;
-
 /**
  * Patterns class.
  *
@@ -74,11 +64,11 @@ class Patterns extends AbstractRoute {
 	/**
 	 * Fetch a single pattern from the PTK to ensure the API is available.
 	 *
-	 * @param WP_REST_Request $request Request object.
+	 * @param \WP_REST_Request $request Request object.
 	 *
-	 * @return WP_REST_Response|WP_Error
+	 * @return \WP_REST_Response|\WP_Error
 	 */
-	protected function get_route_response( WP_REST_Request $request ) {
+	protected function get_route_response( \WP_REST_Request $request ) {
 		return rest_ensure_response(
 			array(
 				'success' => true,
@@ -89,11 +79,11 @@ class Patterns extends AbstractRoute {
 	/**
 	 * Fetch the patterns from the PTK and update the transient.
 	 *
-	 * @param WP_REST_Request $request Request object.
+	 * @param \WP_REST_Request $request Request object.
 	 *
-	 * @return WP_REST_Response|WP_Error
+	 * @return \WP_REST_Response|\WP_Error
 	 */
-	protected function get_route_post_response( WP_REST_Request $request ) {
+	protected function get_route_post_response( \WP_REST_Request $request ) {
 		return rest_ensure_response(
 			array(
 				'success' => true,

@@ -2,9 +2,6 @@
 
 namespace Automattic\WooCommerce\Blocks\Patterns;
 
-use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
-use WP_Upgrader;
-
 /**
  * PTKPatterns class.
  *
@@ -58,8 +55,8 @@ class PTKPatternsStore {
 	/**
 	 * Cancel old fetch jobs when the WooCommerce plugin is updated.
 	 *
-	 * @param WP_Upgrader $upgrader_object WP_Upgrader instance.
-	 * @param array       $options Array of bulk item update data.
+	 * @param \WP_Upgrader $upgrader_object WP_Upgrader instance.
+	 * @param array        $options         Array of bulk item update data.
 	 *
 	 * @return void
 	 */
