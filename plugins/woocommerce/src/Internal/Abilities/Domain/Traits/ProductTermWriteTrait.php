@@ -15,30 +15,12 @@ defined( 'ABSPATH' ) || exit;
 trait ProductTermWriteTrait {
 
 	/**
-	 * The term as load() returned it, so save() writes only what the call changed on it.
-	 *
-	 * @var array<string, mixed>
-	 */
-	private array $loaded_term = array();
-
-	/**
 	 * Resource being changed.
 	 *
 	 * @return string
 	 */
 	public function get_resource(): string {
 		return 'product_term';
-	}
-
-	/**
-	 * Keep the term as it was loaded, so save() can tell what the call changed on it.
-	 *
-	 * @param \WP_Term $term Loaded term.
-	 * @return \WP_Term
-	 */
-	private function remember_loaded_term( \WP_Term $term ): \WP_Term {
-		$this->loaded_term = get_object_vars( $term );
-		return $term;
 	}
 
 	/**
@@ -63,7 +45,7 @@ trait ProductTermWriteTrait {
 	 */
 	protected function save( $subject ) {
 		$code = $subject->term_id > 0 ? 'woocommerce_ability_product_term_update_failed' : 'woocommerce_ability_product_term_create_failed';
-		$args = array_diff_assoc( get_object_vars( $subject ), $this->loaded_term );
+		$args = $this->get_changed_properties( $subject );
 		if ( 0 === $subject->term_id ) {
 			$name = (string) ( $args['name'] ?? '' );
 			unset( $args['name'] );

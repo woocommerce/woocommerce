@@ -87,7 +87,7 @@ class ProductTermUpdate extends ActionableAbility {
 				array( 'status' => 404 )
 			);
 		}
-		return $this->remember_loaded_term( $term );
+		return $term;
 	}
 
 	/**

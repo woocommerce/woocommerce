@@ -36,8 +36,8 @@ defined( 'ABSPATH' ) || exit;
  * with ExtensibleAbilities::register_resource(). The default save() saves a
  * `WC_Data` object. An ability for another object, such as a `WP_Term`, sets its
  * new values on the object in memory in change(), so the validators see them. Its
- * own save() writes every property of the object that the call changed, so what a
- * field's `stage_callback` set is saved in the same write as Core's values.
+ * own save() writes what get_changed_properties() returns, so what a field's
+ * `stage_callback` set is saved in the same write as Core's values.
  *
  * The object that load() returns is the primary object. An ability that saves
  * more objects returns them from change(). These are the secondary objects. The field
@@ -68,6 +68,13 @@ defined( 'ABSPATH' ) || exit;
  * @since 11.3.0
  */
 abstract class ActionableAbility extends Ability {
+
+	/**
+	 * The public properties of an object that is not `WC_Data`, as load() returned it.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $loaded_properties = array();
 
 	/**
 	 * Resource that the ability changes, for example `product` or `order`. The fields of this resource are written.
@@ -124,7 +131,8 @@ abstract class ActionableAbility extends Ability {
 	 * WC_Abstract_Order::get_last_save_error(). When the save fails or leaves
 	 * the object without an ID, it logs the error and returns a WP_Error with a
 	 * fixed message, so the exception text stays out of the response. An ability
-	 * for another kind of object, such as a `WP_Term`, overrides this method.
+	 * for another kind of object, such as a `WP_Term`, overrides this method and
+	 * writes what get_changed_properties() returns.
 	 *
 	 * @since 11.3.0
 	 *
@@ -153,6 +161,27 @@ abstract class ActionableAbility extends Ability {
 		}
 
 		return $subject->get_id() > 0 ? null : self::save_failed();
+	}
+
+	/**
+	 * The public properties that the call changed on an object that is not `WC_Data`, since load() returned it.
+	 * They hold Core's change and what each field's `stage_callback` set, so save() writes them in one write.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The object that load() returned.
+	 * @return array<string, mixed> Changed property names and their new values.
+	 */
+	protected function get_changed_properties( $subject ): array {
+		$changed = array();
+		foreach ( get_object_vars( $subject ) as $name => $value ) {
+			$loaded = $this->loaded_properties[ $name ] ?? null;
+			$same   = array_key_exists( $name, $this->loaded_properties ) && ( is_scalar( $value ) && is_scalar( $loaded ) ? (string) $value === (string) $loaded : $value === $loaded );
+			if ( ! $same ) {
+				$changed[ $name ] = $value;
+			}
+		}
+		return $changed;
 	}
 
 	/**
@@ -241,6 +270,7 @@ abstract class ActionableAbility extends Ability {
 		if ( is_wp_error( $subject ) ) {
 			return $subject;
 		}
+		$this->loaded_properties = $subject instanceof \WC_Data ? array() : get_object_vars( $subject );
 
 		$enabled = ExtensibleAbilities::is_enabled() && $this->is_extensible();
 		$writes  = $enabled && $this->writes_extension_fields();

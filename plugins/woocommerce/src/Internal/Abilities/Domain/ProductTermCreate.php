@@ -77,12 +77,10 @@ class ProductTermCreate extends ActionableAbility {
 			return self::get_unknown_taxonomy_error( $input['taxonomy'] );
 		}
 
-		return $this->remember_loaded_term(
-			new \WP_Term(
-				(object) array(
-					'term_id'  => 0,
-					'taxonomy' => $input['taxonomy'],
-				)
+		return new \WP_Term(
+			(object) array(
+				'term_id'  => 0,
+				'taxonomy' => $input['taxonomy'],
 			)
 		);
 	}
