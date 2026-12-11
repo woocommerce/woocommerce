@@ -189,16 +189,21 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shipped WooCommerce template parts still resolve from files.
+	 * @testdox Shipped WooCommerce templates still resolve from files.
+	 * @testWith ["checkout-header", "wp_template_part"]
+	 *           ["single-product", "wp_template"]
+	 *
+	 * @param string $slug          Shipped template slug.
+	 * @param string $template_type Template type.
 	 */
-	public function test_shipped_woocommerce_template_part_resolves(): void {
+	public function test_shipped_woocommerce_template_resolves( string $slug, string $template_type ): void {
 		$this->sut->init();
 
-		$template_part = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//checkout-header', 'wp_template_part' );
+		$template = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//' . $slug, $template_type );
 
-		$this->assertInstanceOf( \WP_Block_Template::class, $template_part, 'The shipped template part should resolve.' );
-		$this->assertSame( 'plugin', $template_part->source, 'The template part should come from WooCommerce.' );
-		$this->assertNotEmpty( $template_part->content, 'The shipped template part should have content.' );
+		$this->assertInstanceOf( \WP_Block_Template::class, $template, 'The shipped template should resolve.' );
+		$this->assertSame( 'plugin', $template->source, 'The template should come from WooCommerce.' );
+		$this->assertNotEmpty( $template->content, 'The shipped template should have content.' );
 	}
 
 	/**
