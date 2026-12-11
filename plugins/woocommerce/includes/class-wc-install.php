@@ -3365,6 +3365,10 @@ EOT;
 <div class="wp-block-woocommerce-checkout-shipping-methods-block"></div>
 <!-- /wp:woocommerce/checkout-shipping-methods-block -->
 
+<!-- wp:woocommerce/checkout-regulatory-fields-block -->
+<div class="wp-block-woocommerce-checkout-regulatory-fields-block"></div>
+<!-- /wp:woocommerce/checkout-regulatory-fields-block -->
+
 <!-- wp:woocommerce/checkout-payment-block -->
 <div class="wp-block-woocommerce-checkout-payment-block"></div>
 <!-- /wp:woocommerce/checkout-payment-block -->

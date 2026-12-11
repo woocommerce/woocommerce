@@ -12,6 +12,12 @@ import {
 	isString,
 } from '@woocommerce/types';
 import { noticeContexts } from '@woocommerce/base-context/event-emit/utils';
+import { dispatch } from '@wordpress/data';
+
+/**
+ * Internal dependencies
+ */
+import { store as validationStore } from '../validation';
 
 type ApiParamError = {
 	param: string;
@@ -104,6 +110,8 @@ const getErrorContextFromCode = ( code: string ): string => {
 		case 'woocommerce_rest_missing_email_address':
 		case 'woocommerce_rest_invalid_email_address':
 			return noticeContexts.CONTACT_INFORMATION;
+		case 'woocommerce_rest_invalid_regulatory_field':
+			return noticeContexts.REGULATORY_FIELDS;
 		default:
 			return noticeContexts.CART;
 	}
@@ -262,6 +270,19 @@ export const processErrorResponse = (
 	// Replace the generic invalid JSON message with something more user friendly.
 	if ( response.code === 'invalid_json' ) {
 		errorMessage = DEFAULT_ERROR_MESSAGE;
+	}
+
+	// Mark the regulatory field the server rejected as invalid. The key is the errorId its input uses in the Checkout block.
+	if (
+		response.code === 'woocommerce_rest_invalid_regulatory_field' &&
+		isString( response.data?.field )
+	) {
+		void dispatch( validationStore ).setValidationErrors( {
+			[ `regulatory_${ response.data.field }` ]: {
+				message: errorMessage,
+				hidden: false,
+			},
+		} );
 	}
 
 	createNotice( 'error', errorMessage, {

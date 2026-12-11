@@ -7585,4 +7585,137 @@ class Checkout extends \WP_Test_REST_TestCase {
 			}
 		}
 	}
+
+	/**
+	 * Builds a place-order request shipped to Brazil but billed to the UK.
+	 *
+	 * @param array<string, mixed> $extra_params Body params to add.
+	 */
+	private function build_brazil_checkout_post_request( array $extra_params = array() ): \WP_REST_Request {
+		$request = $this->build_checkout_post_request();
+		$params  = $request->get_body_params();
+
+		$params['shipping_address'] = (object) array_merge(
+			(array) $params['shipping_address'],
+			array(
+				'city'     => 'São Paulo',
+				'state'    => 'SP',
+				'postcode' => '01310-100',
+				'country'  => 'BR',
+			)
+		);
+		$request->set_body_params( array_merge( $params, $extra_params ) );
+
+		return $request;
+	}
+
+	/**
+	 * @testdox An order shipped to Brazil is rejected without a valid CPF/CNPJ and no order is left placed.
+	 *
+	 * @testWith [null]
+	 *           ["529.982.247-26"]
+	 *
+	 * @param string|null $tax_id Submitted CPF/CNPJ, or null to leave the field out.
+	 */
+	public function test_post_to_brazil_requires_valid_tax_id( ?string $tax_id ) {
+		$extra_params = null === $tax_id ? array() : array( 'regulatory_fields' => array( 'br_tax_id' => $tax_id ) );
+
+		$response = rest_get_server()->dispatch( $this->build_brazil_checkout_post_request( $extra_params ) );
+		$data     = $response->get_data();
+
+		$this->assertSame( 400, $response->get_status(), print_r( $data, true ) );
+		$this->assertSame( 'woocommerce_rest_invalid_regulatory_field', $data['code'] );
+		$this->assertSame( 'br_tax_id', $data['data']['field'] );
+	}
+
+	/**
+	 * @testdox An order shipped to Brazil with a valid CPF stores it without punctuation and returns it.
+	 */
+	public function test_post_to_brazil_stores_tax_id() {
+		$request = $this->build_brazil_checkout_post_request( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) );
+
+		$response = rest_get_server()->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
+		$this->assertSame( '52998224725', wc_get_order( $data['order_id'] )->get_meta( '_wc_regulatory_br_tax_id' ) );
+		$this->assertSame( '52998224725', $data['regulatory_fields']->br_tax_id );
+	}
+
+	/**
+	 * @testdox A PUT keeps a typed CPF/CNPJ for the session as typed, without validating it, and placing the order clears it.
+	 */
+	public function test_put_keeps_typed_tax_id_until_order_is_placed() {
+		$put_request = new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' );
+		$put_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$put_request->set_body_params( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982' ) ) );
+
+		$put_response = rest_get_server()->dispatch( $put_request );
+
+		$this->assertSame( 200, $put_response->get_status(), print_r( $put_response->get_data(), true ) );
+		$this->assertSame( '529.982', $put_response->get_data()['regulatory_fields']->br_tax_id );
+
+		$post_request  = $this->build_brazil_checkout_post_request( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) );
+		$post_response = rest_get_server()->dispatch( $post_request );
+
+		$this->assertSame( 200, $post_response->get_status(), print_r( $post_response->get_data(), true ) );
+		$this->assertNull( WC()->session->get( 'store_api_regulatory_fields' ) );
+	}
+
+	/**
+	 * @testdox A PUT that arrives after the order was placed, with the cart empty, does not keep the CPF/CNPJ for the next order.
+	 */
+	public function test_put_after_order_is_placed_does_not_keep_tax_id() {
+		$post_response = rest_get_server()->dispatch( $this->build_brazil_checkout_post_request( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) ) );
+		$this->assertSame( 200, $post_response->get_status(), print_r( $post_response->get_data(), true ) );
+		WC()->cart->empty_cart();
+
+		$put_request = new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' );
+		$put_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$put_request->set_body_params( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) );
+		rest_get_server()->dispatch( $put_request );
+
+		$this->assertNull( WC()->session->get( 'store_api_regulatory_fields' ) );
+	}
+
+	/**
+	 * @testdox While a failed order is retried, a PUT and a later GET return the CPF/CNPJ typed since, not the one stored on the order.
+	 */
+	public function test_retry_returns_tax_id_typed_after_order_was_created() {
+		$fail_payment = function () {
+			throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException( 'woocommerce_rest_checkout_payment_failed', 'Payment failed.', 400 );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $fail_payment );
+		$failed_response = rest_get_server()->dispatch( $this->build_brazil_checkout_post_request( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) ) );
+		remove_action( 'woocommerce_store_api_checkout_order_processed', $fail_payment );
+
+		$this->assertSame( 400, $failed_response->get_status(), print_r( $failed_response->get_data(), true ) );
+		$this->assertGreaterThan( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The failed order stays in the session to be retried.' );
+
+		$put_request = new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' );
+		$put_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$put_request->set_body_params( array( 'regulatory_fields' => array( 'br_tax_id' => '11.222.333/0001-81' ) ) );
+		$put_response = rest_get_server()->dispatch( $put_request );
+
+		$get_request = new \WP_REST_Request( 'GET', '/wc/store/v1/checkout' );
+		$get_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$get_response = rest_get_server()->dispatch( $get_request );
+
+		$this->assertSame( '11.222.333/0001-81', $put_response->get_data()['regulatory_fields']->br_tax_id );
+		$this->assertSame( '11.222.333/0001-81', $get_response->get_data()['regulatory_fields']->br_tax_id );
+	}
+
+	/**
+	 * @testdox An order shipped outside Brazil does not store a submitted CPF/CNPJ.
+	 */
+	public function test_post_outside_brazil_ignores_tax_id() {
+		$request = $this->build_checkout_post_request();
+		$request->set_body_params( array_merge( $request->get_body_params(), array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) ) );
+
+		$response = rest_get_server()->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
+		$this->assertSame( '', wc_get_order( $data['order_id'] )->get_meta( '_wc_regulatory_br_tax_id' ) );
+	}
 }
