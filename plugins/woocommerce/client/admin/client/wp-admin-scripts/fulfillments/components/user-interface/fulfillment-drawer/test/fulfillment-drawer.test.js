@@ -80,5 +80,4 @@ describe( 'FulfillmentDrawer', () => {
 
 		expect( wrapper.scrollLeft ).toBe( 0 );
 	} );
-
 } );
