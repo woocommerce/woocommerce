@@ -215,6 +215,28 @@ class ReportExporterTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A revenue export for an excessive interval range is skipped without reading the error as a response.
+	 */
+	public function test_revenue_export_with_excessive_intervals_is_skipped(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$exporter = new ReportCSVExporter(
+			'revenue',
+			array(
+				'after'    => '1970-01-01T00:00:00Z',
+				'before'   => '3000-01-01T00:00:00Z',
+				'interval' => 'hour',
+				'orderby'  => 'net_revenue',
+				'order'    => 'asc',
+			)
+		);
+
+		$exporter->prepare_data_to_export();
+
+		$this->assertSame( 0, $exporter->get_total_rows() );
+	}
+
+	/**
 	 * @testdox Downloading an export streams it without consuming it, so the link can be reused.
 	 */
 	public function test_streaming_an_export_leaves_it_in_place(): void {

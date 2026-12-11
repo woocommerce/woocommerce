@@ -34,7 +34,7 @@ use Automattic\WooCommerce\Admin\API\Reports\SqlQuery;
  *         $this->initialize_queries();
  *         // Do your magic ...
  *         // ... with a help of things like:
- *         $this->update_intervals_sql_params( $query_args, $db_interval_count, $expected_interval_count, $table_name );
+ *         $this->update_intervals_sql_params_for_zero_fill( $query_args, $db_interval_count, $expected_interval_count, $table_name );
  *         $this->total_query->add_sql_clause( 'where_time', $this->get_sql_clause( 'where_time' ) );
  *
  *         $totals = $wpdb->get_results(
@@ -50,13 +50,7 @@ use Automattic\WooCommerce\Admin\API\Reports\SqlQuery;
  *         $data->totals    = (object) $this->cast_numbers( $totals[0] );
  *         $data->intervals = $intervals;
  *
- *         if ( TimeInterval::intervals_missing( $expected_interval_count, $db_interval_count, $params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
- *             $this->fill_in_missing_intervals( $db_intervals, $query_args['adj_after'], $query_args['adj_before'], $query_args['interval'], $data );
- *             $this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
- *             $this->remove_extra_records( $data, $query_args['page'], $params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
- *         } else {
- *             $this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
- *         }
+ *         $this->assemble_interval_page( $db_intervals, $query_args, $params, $data, $db_interval_count, $expected_interval_count );
  *
  *         return $data;
  *    }
@@ -95,7 +89,16 @@ trait StatsDataStoreTrait {
 	public function get_noncached_data( $query_args ) {
 		$params                  = $this->get_limit_params( $query_args );
 		$expected_interval_count = TimeInterval::intervals_between( $query_args['after'], $query_args['before'], $query_args['interval'] );
-		$total_pages             = (int) ceil( $expected_interval_count / $params['per_page'] );
+
+		if ( 'date' !== strtolower( (string) $query_args['orderby'] ) && $expected_interval_count > self::MAX_STATS_INTERVAL_COUNT ) {
+			return new \WP_Error(
+				'woocommerce_analytics_report_intervals_exceeded',
+				__( 'The requested date range is too large for the selected interval. Choose a shorter date range or a larger interval.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$total_pages = (int) ceil( $expected_interval_count / $params['per_page'] );
 
 		// Default, empty data object.
 		$data = (object) array(

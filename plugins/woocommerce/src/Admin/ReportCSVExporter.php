@@ -489,6 +489,16 @@ class ReportCSVExporter extends \WC_CSV_Batch_Exporter {
 			$response = $this->controller->get_items( $request );
 		}
 
+		if ( is_wp_error( $response ) ) {
+			wc_get_logger()->warning(
+				sprintf( 'Skipping %s report export: %s', $this->report_type, $response->get_error_message() ),
+				array( 'source' => 'report-csv-exporter' )
+			);
+			$this->total_rows = 0;
+			$this->row_data   = array();
+			return;
+		}
+
 		// Use WP_REST_Server::response_to_data() to embed links in data.
 		add_filter( 'woocommerce_rest_check_permissions', '__return_true' );
 		$rest_server = rest_get_server();
