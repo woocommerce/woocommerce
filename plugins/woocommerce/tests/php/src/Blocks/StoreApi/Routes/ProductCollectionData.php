@@ -108,6 +108,7 @@ class ProductCollectionData extends ControllerTestCase {
 	 * @testdox QUERY accepts structured JSON parameters for collection data.
 	 */
 	public function test_query_items(): void {
+		update_option( 'woocommerce_allow_tracking', 'yes' );
 		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
 		$request->set_header( 'Content-Type', 'application/json' );
 		$request->set_body( wp_json_encode( array( 'calculate_price_range' => true ) ) );
@@ -119,6 +120,7 @@ class ProductCollectionData extends ControllerTestCase {
 		$this->assertSame( '1000', $data['price_range']->min_price );
 		$this->assertSame( '10000', $data['price_range']->max_price );
 		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+		$this->assertSame( 'yes', get_option( 'woocommerce_store_api_query_used' ) );
 	}
 
 	/**
@@ -133,6 +135,7 @@ class ProductCollectionData extends ControllerTestCase {
 	 * @param string $code         Expected error code.
 	 */
 	public function test_query_content_requirements( string $body, string $content_type, int $status, string $code ): void {
+		update_option( 'woocommerce_allow_tracking', 'yes' );
 		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
 		$request->set_body( $body );
 
@@ -145,6 +148,7 @@ class ProductCollectionData extends ControllerTestCase {
 		$this->assertSame( $status, $response->get_status() );
 		$this->assertSame( $code, $response->get_data()['code'] );
 		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+		$this->assertFalse( get_option( 'woocommerce_store_api_query_used', false ) );
 	}
 
 	/**

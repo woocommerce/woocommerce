@@ -48,6 +48,13 @@ class ProductCollectionData extends AbstractRoute {
 	const QUERY_CONTENT_TYPE = 'application/json';
 
 	/**
+	 * Option recording whether an opted-in store has used the HTTP QUERY method.
+	 *
+	 * @var string
+	 */
+	private const QUERY_USED_OPTION = 'woocommerce_store_api_query_used';
+
+	/**
 	 * Get the path of this REST route.
 	 *
 	 * @return string
@@ -94,6 +101,11 @@ class ProductCollectionData extends AbstractRoute {
 		$error    = $this->get_query_request_error( $request );
 		$response = $error ? $this->error_to_response( $error ) : parent::get_response( $request );
 		$response->header( 'Accept-Query', self::QUERY_CONTENT_TYPE );
+
+		if ( self::QUERY_METHOD === $request->get_method() && 200 === $response->get_status() && \WC_Site_Tracking::is_tracking_enabled() ) {
+			// Autoload this one-time flag so subsequent requests do not add a database read to this potentially hot endpoint.
+			add_option( self::QUERY_USED_OPTION, 'yes', '', true );
+		}
 
 		return $response;
 	}
