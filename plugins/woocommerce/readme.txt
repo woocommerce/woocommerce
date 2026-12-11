@@ -4,7 +4,7 @@ Tags: online store, ecommerce, shop, shopping cart, sell online
 Requires at least: 6.7
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 9.9.4
+Stable tag: 9.9.6
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -169,11 +169,11 @@ WooCommerce comes with some sample data you can use to see how products look; im
 
 == Changelog ==
 
-= 9.9.5 2025-06-23 =
+= 9.9.6 2025-12-18 =
 
 **WooCommerce**
 
-* Fix - Ensure block style is always loaded on demand for classic themes. [#58993](https://github.com/woocommerce/woocommerce/pull/58993)
+* Security - Fixed an authorization bypass vulnerability in the Store API order endpoint
 
 
 [See changelog for all versions](https://raw.githubusercontent.com/woocommerce/woocommerce/trunk/changelog.txt).
