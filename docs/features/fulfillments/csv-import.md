@@ -22,7 +22,7 @@ The wizard has four steps:
 
 1. **Upload**: choose the file. The **Update existing fulfillments when the tracking number matches** option is on by default. The delimiter is under **Advanced options**.
 2. **Mapping**: check which field each column holds. The **Send shipment notification emails to customers** option is off by default.
-3. **Import**: the browser sends the rows to the server in chunks. Leaving the page stops the import part way, so keep it open until the import finishes.
+3. **Import**: the browser asks the server to import the uploaded file in chunks of rows. Leaving the page stops the import part way, so keep it open until the import finishes.
 4. **Summary**: the counts of created, updated, skipped, and failed rows, and a file of the failed rows.
 
 ## File format
