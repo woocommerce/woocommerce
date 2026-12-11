@@ -1097,10 +1097,9 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 		$post_response_successful = null;
 		$post_response_code       = null;
 		if ( $enable_remote_post ) {
-			$post_response_code = get_transient( 'woocommerce_test_remote_post' );
-
-			if ( false === $post_response_code || is_wp_error( $post_response_code ) ) {
-				$response = wp_safe_remote_post(
+			$post_response_code = $this->get_remote_check_result(
+				'woocommerce_test_remote_post',
+				fn() => wp_safe_remote_post(
 					'https://ipnpb.paypal.com/cgi-bin/webscr',
 					array(
 						'timeout'     => 10,
@@ -1110,36 +1109,27 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 							'cmd' => '_notify-validate',
 						),
 					)
-				);
-				if ( ! is_wp_error( $response ) ) {
-					$post_response_code = $response['response']['code'];
-				}
-				set_transient( 'woocommerce_test_remote_post', $post_response_code, HOUR_IN_SECONDS );
-			}
+				)
+			);
 
-			$post_response_successful = ! is_wp_error( $post_response_code ) && $post_response_code >= 200 && $post_response_code < 300;
+			$post_response_successful = $this->is_successful_remote_check( $post_response_code );
 		}
 
 		// Test GET requests.
 		$get_response_successful = null;
 		$get_response_code       = null;
 		if ( $enable_remote_get ) {
-			$get_response_code = get_transient( 'woocommerce_test_remote_get' );
-
-			if ( false === $get_response_code || is_wp_error( $get_response_code ) ) {
-				$response = wp_safe_remote_get(
+			$get_response_code = $this->get_remote_check_result(
+				'woocommerce_test_remote_get',
+				fn() => wp_safe_remote_get(
 					'https://woocommerce.com/wc-api/product-key-api?request=ping&network=' . ( is_multisite() ? '1' : '0' ),
 					array(
 						'user-agent' => 'WooCommerce/' . WC()->version . '; ' . get_bloginfo( 'url' ),
 					)
-				);
-				if ( ! is_wp_error( $response ) ) {
-					$get_response_code = $response['response']['code'];
-				}
-				set_transient( 'woocommerce_test_remote_get', $get_response_code, HOUR_IN_SECONDS );
-			}
+				)
+			);
 
-			$get_response_successful = ! is_wp_error( $get_response_code ) && $get_response_code >= 200 && $get_response_code < 300;
+			$get_response_successful = $this->is_successful_remote_check( $get_response_code );
 		}
 
 		// Operating system.
@@ -1197,10 +1187,42 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 			'gzip_enabled'              => is_callable( 'gzopen' ),
 			'mbstring_enabled'          => extension_loaded( 'mbstring' ),
 			'remote_post_successful'    => $post_response_successful,
-			'remote_post_response'      => is_wp_error( $post_response_code ) ? $post_response_code->get_error_message() : $post_response_code,
+			'remote_post_response'      => $post_response_code,
 			'remote_get_successful'     => $get_response_successful,
-			'remote_get_response'       => is_wp_error( $get_response_code ) ? $get_response_code->get_error_message() : $get_response_code,
+			'remote_get_response'       => $get_response_code,
 		);
+	}
+
+	/**
+	 * Get the outcome of a remote connectivity check, running it at most once an hour.
+	 *
+	 * A failed request is remembered as its error message. Storing false instead would read back
+	 * as a cache miss under a persistent object cache, so every call would repeat the request.
+	 *
+	 * @param string   $transient Transient that remembers the outcome.
+	 * @param callable $request   Makes the request and returns its response or WP_Error.
+	 * @return int|string HTTP status code, or the error message when the request failed.
+	 */
+	private function get_remote_check_result( string $transient, callable $request ) {
+		$result = get_transient( $transient );
+
+		if ( false === $result ) {
+			$response = $request();
+			$result   = is_wp_error( $response ) ? $response->get_error_message() : wp_remote_retrieve_response_code( $response );
+			set_transient( $transient, $result, HOUR_IN_SECONDS );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Whether a remote check outcome is a 2xx HTTP status code.
+	 *
+	 * @param int|string $result HTTP status code, or the error message of a failed request.
+	 * @return bool
+	 */
+	private function is_successful_remote_check( $result ): bool {
+		return is_numeric( $result ) && $result >= 200 && $result < 300;
 	}
 
 	/**
