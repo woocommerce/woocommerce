@@ -73,8 +73,7 @@ class ProductTermUpdate extends ActionableAbility {
 	 * @return \WP_Term|\WP_Error
 	 */
 	protected function load( array $input ) {
-		$this->term_args = array();
-		$taxonomy        = $input['taxonomy'];
+		$taxonomy = $input['taxonomy'];
 		if ( ! self::is_writable_product_taxonomy( $taxonomy ) ) {
 			return self::get_unknown_taxonomy_error( $taxonomy );
 		}
@@ -88,7 +87,7 @@ class ProductTermUpdate extends ActionableAbility {
 				array( 'status' => 404 )
 			);
 		}
-		return $term;
+		return $this->remember_loaded_term( $term );
 	}
 
 	/**

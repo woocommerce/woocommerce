@@ -187,9 +187,10 @@ class ExtensibleAbilities {
 	 * value, `stage_callback` puts it on the object in memory, and `after_save_callback` writes it after
 	 * the save. Each one is optional, and each one is refused without `input_schema`.
 	 *
-	 * A field kept on the object, such as a meta value of a `WC_Data` object, has a `stage_callback`, and
-	 * Core saves the value with the object. A field kept elsewhere, such as a row in a table of the
-	 * extension or the meta of a term, has an `after_save_callback`, which gets the saved object and its ID.
+	 * A field kept on the object, such as a meta value of a `WC_Data` object or a property of a `WP_Term`,
+	 * has a `stage_callback`, and Core saves the value with the object. A field kept elsewhere, such as a row
+	 * in a table of the extension or the meta of a term, has an `after_save_callback`, which gets the saved
+	 * object and its ID.
 	 *
 	 * @since 11.3.0
 	 *
