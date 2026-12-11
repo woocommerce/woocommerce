@@ -552,6 +552,66 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox calculate_taxes only takes negative fee tax off Standard class shipping when the standard rate applies to shipping: $rate_applies_to_shipping.
+	 * @testWith [false, "0.00", -0.27]
+	 *           [true, "0.60", -0.47]
+	 *
+	 * The "Shipping tax class" setting is Standard and the product is in Reduced rate (4%), with Standard at 6%.
+	 * The product (20) takes 2/3 of the -10 fee at 4% (-0.27). Shipping (10) takes 1/3 at 6% (-0.20), but only when it's taxed.
+	 *
+	 * @param bool   $rate_applies_to_shipping Whether the standard rate's Shipping box is checked.
+	 * @param string $expected_shipping_tax    Expected shipping tax.
+	 * @param float  $expected_fee_tax         Expected fee tax.
+	 */
+	public function test_calculate_taxes_negative_fee_with_standard_class_shipping( bool $rate_applies_to_shipping, string $expected_shipping_tax, float $expected_fee_tax ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_shipping_tax_class', '' );
+		$rates = array(
+			''             => array( '6.0000', $rate_applies_to_shipping ),
+			'reduced-rate' => array( '4.0000', false ),
+		);
+		foreach ( $rates as $tax_class => list( $rate, $shipping ) ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => '',
+					'tax_rate'          => $rate,
+					'tax_rate_name'     => 'VAT',
+					'tax_rate_priority' => '1',
+					'tax_rate_compound' => '0',
+					'tax_rate_shipping' => $shipping ? '1' : '0',
+					'tax_rate_order'    => '1',
+					'tax_rate_class'    => $tax_class,
+				)
+			);
+		}
+
+		$order = wc_create_order();
+		$order->set_billing_country( 'US' );
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$product->set_tax_class( 'reduced-rate' );
+		$product->save();
+		$order->add_product( $product, 1 );
+
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_method_title( 'Flat rate' );
+		$shipping->set_total( '10' );
+		$order->add_item( $shipping );
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( 'Discount' );
+		$fee->set_total( '-10' );
+		$fee->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::TAXABLE );
+		$order->add_item( $fee );
+		$order->save();
+
+		$order->calculate_taxes();
+
+		$this->assertEquals( $expected_shipping_tax, wc_format_decimal( $order->get_shipping_tax(), 2 ), 'Shipping should only be taxed when the standard rate applies to shipping' );
+		$this->assertEqualsWithDelta( $expected_fee_tax, (float) $fee->get_total_tax(), 0.001, 'The fee should only take tax off shipping that is taxed' );
+	}
+
+	/**
 	 * @testdox set_taxes handles empty/null values gracefully.
 	 */
 	public function test_set_taxes_with_empty_values() {

@@ -38,7 +38,7 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 	public $legacy_fee_key = '';
 
 	/**
-	 * Tax location of the negative fee calculation in progress, used to find shipping rates for inherit shipping.
+	 * Tax location of the negative fee calculation in progress, used to find the rates that apply to shipping.
 	 *
 	 * @var array|null
 	 */
@@ -72,7 +72,7 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 		$order_item_tax_classes = $order->get_items_tax_classes();
 		$costs                  = array_fill_keys( $order_item_tax_classes, 0 );
 		$costs['non-taxable']   = 0;
-		$inherit_class          = null;
+		$shipping_class         = null;
 
 		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item ) {
 			if ( 0 > $item->get_total() ) {
@@ -80,11 +80,12 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 			}
 			if ( ProductTaxStatus::TAXABLE !== $item->get_tax_status() ) {
 				$costs['non-taxable'] += $item->get_total();
-			} elseif ( 'inherit' === $item->get_tax_class() ) {
-				$inherit_class           = $inherit_class ?? $this->get_inherit_tax_class( $order, $order_item_tax_classes );
-				$costs[ $inherit_class ] = ( $costs[ $inherit_class ] ?? 0 ) + $item->get_total();
+			} elseif ( 'shipping' === $item->get_type() ) {
+				// Every shipping line uses the shipping tax class setting, so the class only needs resolving once.
+				$shipping_class           = $shipping_class ?? $this->get_shipping_tax_class( $order, $order_item_tax_classes, $item->get_tax_class() );
+				$costs[ $shipping_class ] = ( $costs[ $shipping_class ] ?? 0 ) + $item->get_total();
 			} else {
-				// Shipping and fee lines can use a tax class that no product line uses.
+				// Fee lines can use a tax class that no product line uses.
 				$tax_class           = $item->get_tax_class();
 				$costs[ $tax_class ] = ( $costs[ $tax_class ] ?? 0 ) + $item->get_total();
 			}
@@ -94,25 +95,30 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 	}
 
 	/**
-	 * Get the tax class an inherit shipping line counts as when splitting a negative fee.
+	 * Get the tax class a shipping line counts as when splitting a negative fee.
 	 *
-	 * Resolves the class like WC_Abstract_Order::calculate_taxes() (standard first, then the order in the tax settings),
-	 * and counts shipping as non-taxable when no shipping tax rate applies to it, so the fee only takes tax off shipping
+	 * Resolves inherit shipping like WC_Abstract_Order::calculate_taxes() (standard first, then the order in the tax settings),
+	 * and counts shipping as non-taxable when no shipping tax rate applies to its class, so the fee only takes tax off shipping
 	 * that is taxed.
 	 *
 	 * @param WC_Order $order                  Order object.
 	 * @param string[] $order_item_tax_classes Tax classes of the order's taxable product lines.
+	 * @param string   $shipping_tax_class     The shipping line's tax class: a class slug, '' for standard, or 'inherit'.
 	 * @return string
 	 */
-	private function get_inherit_tax_class( $order, $order_item_tax_classes ) {
-		$found_classes = array_intersect( array_merge( array( '' ), WC_Tax::get_tax_class_slugs() ), $order_item_tax_classes );
+	private function get_shipping_tax_class( $order, $order_item_tax_classes, $shipping_tax_class ) {
+		$tax_class = (string) $shipping_tax_class;
 
-		if ( $found_classes ) {
-			$tax_class = current( $found_classes );
-		} elseif ( count( $order->get_items() ) ) {
-			return 'non-taxable';
-		} else {
-			$tax_class = '';
+		if ( 'inherit' === $tax_class ) {
+			$found_classes = array_intersect( array_merge( array( '' ), WC_Tax::get_tax_class_slugs() ), $order_item_tax_classes );
+
+			if ( $found_classes ) {
+				$tax_class = current( $found_classes );
+			} elseif ( count( $order->get_items() ) ) {
+				return 'non-taxable';
+			} else {
+				$tax_class = '';
+			}
 		}
 
 		if ( is_array( $this->tax_location ) && ! WC_Tax::find_shipping_rates( array_merge( $this->tax_location, array( 'tax_class' => $tax_class ) ) ) ) {

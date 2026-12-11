@@ -798,4 +798,60 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 		$this->assertEquals( $expected_shipping_tax, wc_format_decimal( WC()->cart->get_shipping_tax(), 2 ), 'Shipping should use the standard class rate that applies to shipping' );
 		$this->assertEquals( $expected_fee_tax, wc_format_decimal( WC()->cart->get_fee_tax(), 2 ), 'The fee should spread over shipping the same way the cart taxes it' );
 	}
+
+	/**
+	 * @testdox A negative fee only takes tax off Standard class shipping when the standard rate applies to shipping: $rate_applies_to_shipping.
+	 * @testWith [false, "0.00", "-0.27"]
+	 *           [true, "0.60", "-0.47"]
+	 *
+	 * The "Shipping tax class" setting is Standard and the product is in Reduced rate (4%), with Standard at 6%.
+	 * The product (20) takes 2/3 of the -10 fee at 4% (-0.27). Shipping (10) takes 1/3 at 6% (-0.20), but only when it's taxed.
+	 *
+	 * @param bool   $rate_applies_to_shipping Whether the standard rate's Shipping box is checked.
+	 * @param string $expected_shipping_tax    Expected shipping tax.
+	 * @param string $expected_fee_tax         Expected fee tax.
+	 */
+	public function test_negative_fee_tax_on_standard_class_shipping( bool $rate_applies_to_shipping, string $expected_shipping_tax, string $expected_fee_tax ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_shipping_tax_class', '' );
+		$rates = array(
+			''             => array( '6.0000', $rate_applies_to_shipping ),
+			'reduced-rate' => array( '4.0000', false ),
+		);
+		foreach ( $rates as $tax_class => list( $rate, $shipping ) ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => '',
+					'tax_rate_state'    => '',
+					'tax_rate'          => $rate,
+					'tax_rate_name'     => 'VAT',
+					'tax_rate_priority' => '1',
+					'tax_rate_compound' => '0',
+					'tax_rate_shipping' => $shipping ? '1' : '0',
+					'tax_rate_order'    => '1',
+					'tax_rate_class'    => $tax_class,
+				)
+			);
+		}
+
+		WC()->shipping()->enabled = true;
+		WC_Helper_Shipping::create_simple_flat_rate( 10 );
+		add_action( 'woocommerce_cart_calculate_fees', fn( $cart ) => $cart->add_fee( 'Discount', -10, true ) );
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$product->set_tax_class( 'reduced-rate' );
+		$product->save();
+
+		try {
+			WC()->cart->empty_cart();
+			WC()->cart->add_to_cart( $product->get_id(), 1 );
+			WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate' ) );
+			WC()->cart->calculate_totals();
+		} finally {
+			WC_Helper_Shipping::delete_simple_flat_rate();
+		}
+
+		$this->assertEquals( $expected_shipping_tax, wc_format_decimal( WC()->cart->get_shipping_tax(), 2 ), 'Shipping should only be taxed when the standard rate applies to shipping' );
+		$this->assertEquals( $expected_fee_tax, wc_format_decimal( WC()->cart->get_fee_tax(), 2 ), 'The fee should only take tax off shipping that is taxed' );
+	}
 }

@@ -257,19 +257,30 @@ final class WC_Cart_Totals {
 		$costs                = array_fill_keys( $item_tax_classes + $shipping_tax_classes + $fee_tax_classes, 0 );
 		$costs['non-taxable'] = 0;
 
-		foreach ( $this->items + $this->fees + $this->shipping as $item ) {
+		foreach ( $this->items + $this->fees as $item ) {
 			if ( 0 > $item->total ) {
 				continue;
 			}
 			if ( ! $item->taxable ) {
 				$costs['non-taxable'] += $item->total;
-			} elseif ( 'inherit' === $item->tax_class ) {
-				// Shipping is taxed before fees, so its own taxes show whether a fee should take tax off it.
-				$inherit_class           = $item->total_tax ? $this->get_inherit_shipping_tax_class() : 'non-taxable';
-				$costs[ $inherit_class ] = ( $costs[ $inherit_class ] ?? 0 ) + $item->total;
 			} else {
 				$costs[ $item->tax_class ] += $item->total;
 			}
+		}
+
+		foreach ( $this->shipping as $item ) {
+			if ( 0 > $item->total ) {
+				continue;
+			}
+			// Shipping is taxed before fees, so its own taxes show whether a fee should take tax off it.
+			if ( ! $item->taxable || ! $item->total_tax ) {
+				$tax_class = 'non-taxable';
+			} elseif ( 'inherit' === $item->tax_class ) {
+				$tax_class = $this->get_inherit_shipping_tax_class();
+			} else {
+				$tax_class = $item->tax_class;
+			}
+			$costs[ $tax_class ] = ( $costs[ $tax_class ] ?? 0 ) + $item->total;
 		}
 		return array_filter( $costs );
 	}
