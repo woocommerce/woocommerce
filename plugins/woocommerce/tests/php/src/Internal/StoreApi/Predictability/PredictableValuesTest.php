@@ -87,11 +87,17 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Restores what the harness changed.
+	 * Restores what the harness changed. The parent teardown, which rolls the database back and restores the hooks,
+	 * runs even when setting up failed before the harness began or the harness cannot restore its state.
 	 */
 	public function tearDown(): void {
-		$this->harness->end();
-		parent::tearDown();
+		try {
+			if ( $this->harness ) {
+				$this->harness->end();
+			}
+		} finally {
+			parent::tearDown();
+		}
 	}
 
 	/**
@@ -170,13 +176,16 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 			}
 		);
 
-		$answer = $this->answer();
-		if ( isset( $error_log ) ) {
-			ini_set( 'error_log', (string) $error_log ); // phpcs:ignore WordPress.PHP.IniSet.Risky -- Restores the log set above.
-			if ( isset( $this->caught_deprecated[ $hook ] ) ) {
-				// WordPress reports a deprecated name only when the request that works out the answer runs it.
-				$this->setExpectedDeprecated( $hook );
+		try {
+			$answer = $this->answer();
+		} finally {
+			if ( isset( $error_log ) ) {
+				ini_set( 'error_log', (string) $error_log ); // phpcs:ignore WordPress.PHP.IniSet.Risky -- Restores the log set above.
 			}
+		}
+		if ( isset( $error_log, $this->caught_deprecated[ $hook ] ) ) {
+			// WordPress reports a deprecated name only when the request that works out the answer runs it.
+			$this->setExpectedDeprecated( $hook );
 		}
 
 		$this->assertSame( $this->formula_values( self::ALL_KINDS, $values, $kinds ), $this->simple_product_lists( $answer ) );
