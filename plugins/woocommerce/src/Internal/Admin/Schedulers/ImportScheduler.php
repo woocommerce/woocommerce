@@ -56,6 +56,8 @@ abstract class ImportScheduler implements ImportInterface {
 	/**
 	 * Returns true if an import action is running right now, ignoring queued ones.
 	 *
+	 * @internal
+	 * @since 11.5.0
 	 * @return bool
 	 */
 	protected static function has_import_running(): bool {

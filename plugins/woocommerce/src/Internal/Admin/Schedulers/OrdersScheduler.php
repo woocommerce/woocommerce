@@ -643,7 +643,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			)
 		);
 		foreach ( $active_actions as $action ) {
-			// A catch-up queued before the cursor moved into its args has none and runs as a recurring import, so it must not count, or it would skip itself.
+			// Only batches with a cursor count: a (null, null) catch-up queued by an older version runs as the recurring import and would otherwise skip itself.
 			if ( isset( $action->get_args()[0] ) ) {
 				return true;
 			}
@@ -772,17 +772,19 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	 *
 	 * This method queries for orders updated since the last cursor position
 	 * (compound cursor: date + ID) and imports them into the analytics tables.
+	 * With a cursor it is a one-off batch (catch-up or continuation), which retries while an import is running;
+	 * without one it is the recurring import, which skips while any import or one-off batch is active.
 	 *
 	 * @internal
 	 * @param string|null $cursor_date Cursor date in 'Y-m-d H:i:s' format. Orders after this date will be processed. Null for the recurring import, which reads the cursor from the options.
-	 * @param int|null    $cursor_id   Cursor order ID. Combined with $cursor_date to form compound cursor.
+	 * @param int|null    $cursor_id   Cursor order ID, combined with $cursor_date. Null for the recurring import.
 	 * @return void
 	 */
 	public static function process_pending_batch( $cursor_date = null, $cursor_id = null ) {
 		$logger  = wc_get_logger();
 		$context = array( 'source' => 'wc-analytics-order-import' );
 
-		// A one-off batch has no next run: it waits only for an import that is running, then retries instead of dropping its orders.
+		// Nothing reruns a one-off batch, so it retries while an import is running rather than skipping. Queued imports do not block it.
 		$is_one_off = null !== $cursor_date;
 		if ( $is_one_off ? self::has_import_running() : self::is_importing() ) {
 			$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );

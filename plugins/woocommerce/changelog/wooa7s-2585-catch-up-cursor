@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Import orders changed before switching Analytics Updates to Immediately, even if new orders arrive or Updates is switched back quickly.
+Fix Analytics missing orders changed just before switching Updates to Immediately, including after a quick switch back.
