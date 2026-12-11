@@ -34,7 +34,7 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Update shipping method', 'woocommerce' ),
-			'description'         => __( 'Turn a flat rate, free shipping or local pickup method of a zone on or off, move it, or change its settings, such as the cost or the free shipping minimum. Get the instance_id from shipping-zones-query.', 'woocommerce' ),
+			'description'         => __( 'Turn a shipping method of a zone on or off, move it, or change its extension fields. Flat rate, free shipping and local pickup also take their settings, such as the cost or the free shipping minimum. Get the instance_id from shipping-zones-query.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -98,17 +98,13 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Check the changes. Settings are only for Core methods, since an extension keeps its own in fields.
+	 * Check the changes and set them on the method in memory.
 	 *
 	 * @param \WC_Shipping_Method $subject Method.
 	 * @param array               $input   Ability input.
 	 * @return null|\WP_Error
 	 */
 	protected function change( $subject, array $input ) {
-		if ( isset( $input['settings'] ) && ! self::is_core_method( $subject ) ) {
-			return self::get_unsupported_settings_error( $subject->id );
-		}
-
 		return $this->stage_method_changes( $subject, $input );
 	}
 

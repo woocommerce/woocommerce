@@ -14,10 +14,10 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingMethodWriteT
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Adds a flat rate, free shipping or local pickup method to a zone.
+ * Adds a method to a zone. Only flat rate, free shipping and local pickup take settings. Other methods take the enabled state, the order and extension fields.
  *
- * A method is a table row plus an option, not a WC_Data object, so a failed settings write removes the method again instead of rolling back.
- * Listeners then see woocommerce_shipping_zone_method_added and, right after, woocommerce_shipping_zone_method_deleted.
+ * The write runs in a transaction. Without one, a failed settings write removes the method again, so listeners see
+ * woocommerce_shipping_zone_method_added and, right after, woocommerce_shipping_zone_method_deleted.
  */
 class ShippingZoneMethodCreate extends ActionableAbility {
 
@@ -26,6 +26,15 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 
 	/** Ability name. */
 	public const ABILITY_NAME = 'woocommerce/shipping-zone-method-create';
+
+	/**
+	 * Hook name and callback of the filter that answers get_option() from the staged settings of the new method.
+	 * Without an instance ID, get_option() reads the global settings, so load() blanks the instance settings there,
+	 * and the filter gets either '' or the caller's empty value.
+	 *
+	 * @var array{0: string, 1: \Closure}|null
+	 */
+	private ?array $staged_option_filter = null;
 
 	/**
 	 * Get the ability registration arguments.
@@ -37,7 +46,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Add shipping method to zone', 'woocommerce' ),
-			'description'         => __( 'Add a flat rate, free shipping or local pickup method to a shipping zone, with its settings. Zone 0 covers every location no other zone matches.', 'woocommerce' ),
+			'description'         => __( 'Add a shipping method to a zone. Flat rate, free shipping and local pickup also take their settings. Methods from extensions take the enabled state, the order and extension fields. Zone 0 covers every location no other zone matches.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -48,8 +57,8 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 							'minimum' => 0,
 						),
 						'method_id' => array(
-							'type' => 'string',
-							'enum' => array_keys( self::$writable_method_settings ),
+							'type'        => 'string',
+							'description' => __( 'Method ID, such as flat_rate, free_shipping or local_pickup, or the ID of a method that an extension adds.', 'woocommerce' ),
 						),
 					),
 					self::get_method_write_input_properties()
@@ -93,27 +102,60 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 			return $zone;
 		}
 
-		// A woocommerce_shipping_methods callback can remove a Core method or replace its class.
-		$available = WC()->shipping()->get_shipping_methods();
+		$available = self::get_zone_method_prototypes();
 		$prototype = $available[ $input['method_id'] ] ?? null;
-		if ( ! $prototype instanceof \WC_Shipping_Method || ! self::is_core_method( $prototype ) ) {
-			return self::get_unsupported_method_error( $input['method_id'] );
+		if ( null === $prototype ) {
+			return self::get_unsupported_method_error( $input['method_id'], array_keys( $available ) );
 		}
 
 		$this->zone = $zone;
 		$class      = get_class( $prototype );
 		$method     = new $class( 0 );
 		$method->init_instance_settings();
-		add_filter(
+		$method->init_settings();
+		foreach ( array_keys( $method->get_instance_form_fields() ) as $key ) {
+			$method->settings[ $key ] = '';
+		}
+		$this->staged_option_filter = array(
 			'woocommerce_shipping_' . $method->id . '_option',
 			static function ( $value, $key, $option_method ) use ( $method ) {
-				return $option_method === $method && array_key_exists( $key, $method->get_instance_form_fields() ) ? $method->get_instance_option( $key ) : $value;
+				if ( $option_method !== $method || ! array_key_exists( $key, $method->get_instance_form_fields() ) ) {
+					return $value;
+				}
+				$method->settings[ $key ] = '';
+				return $method->get_instance_option( $key, '' === $value ? null : $value );
 			},
-			PHP_INT_MAX,
-			3
 		);
+		add_filter( $this->staged_option_filter[0], $this->staged_option_filter[1], PHP_INT_MAX, 3 );
 		self::copy_settings_to_properties( $method );
 		return $method;
+	}
+
+	/**
+	 * Run the change, and remove the filter that load() adds, whatever the outcome.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $input Ability input.
+	 * @return mixed|\WP_Error The output of prepare_response(), or the WP_Error of the step that refused the change.
+	 * @throws \Throwable When save() throws, after the rollback.
+	 */
+	public function execute_change( $input = null ) {
+		try {
+			return parent::execute_change( $input );
+		} finally {
+			$this->remove_staged_option_filter();
+		}
+	}
+
+	/**
+	 * Remove the filter that answers get_option() for the new method.
+	 */
+	private function remove_staged_option_filter(): void {
+		if ( null !== $this->staged_option_filter ) {
+			remove_filter( $this->staged_option_filter[0], $this->staged_option_filter[1], PHP_INT_MAX );
+			$this->staged_option_filter = null;
+		}
 	}
 
 	/**
