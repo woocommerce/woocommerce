@@ -173,11 +173,11 @@ class BlockPatterns {
 	/**
 	 * Register patterns from the Patterns Toolkit.
 	 *
-	 * @internal
 	 * @deprecated since 11.5.
 	 *
 	 * @return void
 	 */
 	public function register_ptk_patterns() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 }

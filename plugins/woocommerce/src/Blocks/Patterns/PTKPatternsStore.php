@@ -32,6 +32,7 @@ class PTKPatternsStore {
 	 * @return void
 	 */
 	public function flush_or_fetch_patterns() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
 	/**
@@ -41,6 +42,7 @@ class PTKPatternsStore {
 	 * @return void
 	 */
 	public function ensure_recurring_fetch_patterns_if_enabled() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
 	/**
@@ -49,6 +51,7 @@ class PTKPatternsStore {
 	 * @return array
 	 */
 	public function get_patterns() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return array();
 	}
 
@@ -60,7 +63,8 @@ class PTKPatternsStore {
 	 *
 	 * @return void
 	 */
-	public function fetch_patterns_on_plugin_update( $upgrader_object, $options ) {
+	public function fetch_patterns_on_plugin_update( $upgrader_object, $options ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
 	/**
@@ -70,6 +74,7 @@ class PTKPatternsStore {
 	 * @return void
 	 */
 	public function flush_cached_patterns() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
 	/**
@@ -78,5 +83,6 @@ class PTKPatternsStore {
 	 * @return void
 	 */
 	public function fetch_patterns() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 }

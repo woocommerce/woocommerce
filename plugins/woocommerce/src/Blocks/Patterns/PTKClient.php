@@ -20,7 +20,7 @@ class PTKClient {
 	 * @return array
 	 */
 	public function fetch_patterns( array $options = array() ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
-
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return array();
 	}
 
@@ -31,7 +31,7 @@ class PTKClient {
 	 * @return bool
 	 */
 	public function is_valid_schema( $patterns ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
-
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return true;
 	}
 }
