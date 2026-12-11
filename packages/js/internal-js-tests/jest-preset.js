@@ -43,6 +43,7 @@ const mapWpModules = [
 	'@wordpress/private-apis',
 	'@wordpress/core-data',
 	'@wordpress/components',
+	'@wordpress/compose',
 	'@wordpress/html-entities',
 	'@wordpress/notices',
 ];

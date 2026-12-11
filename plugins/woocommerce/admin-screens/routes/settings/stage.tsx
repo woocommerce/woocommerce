@@ -58,7 +58,7 @@ function SettingsForm( { config }: { config: SettingsEntityConfig } ) {
 	const { fields, hasFields, isSaving, loadError } = useSelect(
 		( select ) => {
 			const core = select( coreStore );
-			const editor = select( editorStore );
+			const editor: unknown = select( editorStore );
 			const fieldsStatus = getEntityFieldsStatus( editor, kind, name );
 			return {
 				fields: getEntityFields( editor, kind, name ),
@@ -174,7 +174,7 @@ function SettingsForm( { config }: { config: SettingsEntityConfig } ) {
 						<Notice.Description>
 							{ notice.message }
 						</Notice.Description>
-						<Notice.CloseIcon
+						<Notice.CloseIconButton
 							onClick={ () => {
 								setNotice( undefined );
 							} }

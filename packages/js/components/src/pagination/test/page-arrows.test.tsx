@@ -29,8 +29,8 @@ function getArrowPaths( container: HTMLElement ) {
 	);
 }
 
-const CHEVRON_LEFT_D = 'M14.6 7l-1.2-1L8 12l5.4 6 1.2-1-4.6-5z';
-const CHEVRON_RIGHT_D = 'M10.6 6L9.4 7l4.6 5-4.6 5 1.2 1 5.4-6z';
+const CHEVRON_LEFT_D = 'M14 6.5L9 12L14 17.5';
+const CHEVRON_RIGHT_D = 'M10 6.5L15 12L10 17.5';
 
 describe( 'PageArrows', () => {
 	afterEach( () => {

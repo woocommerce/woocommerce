@@ -21,6 +21,7 @@ const singletonWpModules = [
 	'@wordpress/block-editor',
 	'@wordpress/blocks',
 	'@wordpress/components',
+	'@wordpress/compose',
 	'@wordpress/core-data',
 	'@wordpress/data',
 	'@wordpress/editor',
