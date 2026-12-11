@@ -358,10 +358,12 @@ class CheckoutFields {
 				$validate_result = $this->is_valid_field( $field, $document_object );
 
 				if ( is_wp_error( $validate_result ) ) {
-					/* translators: %s: is the field label */
-					$error_message = sprintf( __( 'Please provide a valid %s', 'woocommerce' ), $field['label'] );
-					$error_code    = 'woocommerce_invalid_checkout_field';
-					$errors->add( $error_code, $error_message );
+					$error_data    = $validate_result->get_error_data();
+					$error_message = ! empty( $error_data['has_custom_message'] )
+						? $validate_result->get_error_message()
+						/* translators: %s: is the field label */
+						: sprintf( __( 'Please provide a valid %s', 'woocommerce' ), $field['label'] );
+					$errors->add( 'woocommerce_invalid_checkout_field', $error_message );
 				}
 
 				return $errors->has_errors() ? $errors : true;
