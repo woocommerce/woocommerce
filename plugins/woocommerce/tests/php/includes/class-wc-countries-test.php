@@ -1360,6 +1360,90 @@ class WC_Countries_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Use zh_CN as the locale.
+	 *
+	 * @internal
+	 *
+	 * @return string
+	 */
+	public function filter_zh_cn_locale() {
+		return 'zh_CN';
+	}
+
+	/**
+	 * Translate the full name format the way zh_CN does (family name first, no space), only while zh_CN is active.
+	 *
+	 * @internal
+	 *
+	 * @param string $translation Translated text.
+	 * @param string $text        Original text.
+	 * @param string $context     Context.
+	 * @param string $domain      Text domain.
+	 * @return string
+	 */
+	public function filter_zh_cn_full_name_translation( $translation, $text, $context, $domain ) {
+		if ( 'full name' === $context && 'woocommerce' === $domain && 'zh_CN' === determine_locale() ) {
+			return '%2$s%1$s';
+		}
+
+		return $translation;
+	}
+
+	/**
+	 * @testdox Full names use the store locale's format when the request runs in a different locale, such as an admin's profile language.
+	 */
+	public function test_full_names_use_the_store_locale_format_when_the_request_locale_differs(): void {
+		// Runs before the locale switcher's own filter, so switching to the store locale still takes effect.
+		add_filter( 'determine_locale', array( $this, 'filter_zh_cn_locale' ), 5 );
+		add_filter( 'gettext_with_context', array( $this, 'filter_zh_cn_full_name_translation' ), 10, 4 );
+
+		/* translators: 1: first name 2: last name */
+		$this->assertSame( 'GreenRachel', sprintf( _x( '%1$s %2$s', 'full name', 'woocommerce' ), 'Rachel', 'Green' ), 'The request locale should translate the format.' );
+
+		$sut = new WC_Countries();
+
+		$this->assertStringStartsWith(
+			'Rachel Green',
+			$sut->get_formatted_address(
+				array(
+					'first_name' => 'Rachel',
+					'last_name'  => 'Green',
+					'address_1'  => '90 Bedford Street',
+					'city'       => 'New York',
+					'state'      => 'NY',
+					'postcode'   => '10014',
+					'country'    => 'US',
+				),
+				', '
+			)
+		);
+
+		$order = new WC_Order();
+		$order->set_billing_first_name( 'Rachel' );
+		$order->set_billing_last_name( 'Green' );
+		$order->set_shipping_first_name( 'Ross' );
+		$order->set_shipping_last_name( 'Geller' );
+
+		$this->assertSame( 'Rachel Green', $order->get_formatted_billing_full_name() );
+		$this->assertSame( 'Ross Geller', $order->get_formatted_shipping_full_name() );
+		$this->assertSame( 'Rachel Green', $sut->get_formatted_full_name( 'Rachel', 'Green' ) );
+		$this->assertSame( 'zh_CN', determine_locale(), 'The request locale should be restored afterwards.' );
+	}
+
+	/**
+	 * @testdox Full names keep the translated format when the request locale matches the store locale.
+	 */
+	public function test_full_names_keep_the_translated_format_when_the_request_locale_matches_the_store_locale(): void {
+		add_filter( 'locale', array( $this, 'filter_zh_cn_locale' ) );
+		add_filter( 'determine_locale', array( $this, 'filter_zh_cn_locale' ), 5 );
+		add_filter( 'gettext_with_context', array( $this, 'filter_zh_cn_full_name_translation' ), 10, 4 );
+
+		$sut = new WC_Countries();
+
+		$this->assertSame( 'GreenRachel', $sut->get_formatted_full_name( 'Rachel', 'Green' ) );
+	}
+
+	/**
 	 * Record a geographical source-filter call for the active locale.
 	 *
 	 * @param string $type Geographical data type.

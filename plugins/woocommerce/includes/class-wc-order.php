@@ -1085,8 +1085,7 @@ class WC_Order extends WC_Abstract_Order {
 	 * @return string
 	 */
 	public function get_formatted_billing_full_name() {
-		/* translators: 1: first name 2: last name */
-		return sprintf( _x( '%1$s %2$s', 'full name', 'woocommerce' ), $this->get_billing_first_name(), $this->get_billing_last_name() );
+		return WC()->countries->get_formatted_full_name( $this->get_billing_first_name(), $this->get_billing_last_name() );
 	}
 
 	/**
@@ -1095,8 +1094,7 @@ class WC_Order extends WC_Abstract_Order {
 	 * @return string
 	 */
 	public function get_formatted_shipping_full_name() {
-		/* translators: 1: first name 2: last name */
-		return sprintf( _x( '%1$s %2$s', 'full name', 'woocommerce' ), $this->get_shipping_first_name(), $this->get_shipping_last_name() );
+		return WC()->countries->get_formatted_full_name( $this->get_shipping_first_name(), $this->get_shipping_last_name() );
 	}
 
 	/**
