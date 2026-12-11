@@ -55276,18 +55276,6 @@ parameters:
 			path: src/Internal/Admin/Settings/PaymentsRestController.php
 
 		-
-			message: '#^Left side of && is always true\.$#'
-			identifier: booleanAnd.leftAlwaysTrue
-			count: 1
-			path: src/Internal/Admin/Settings/SettingsUISchema.php
-
-		-
-			message: '#^Right side of && is always true\.$#'
-			identifier: booleanAnd.rightAlwaysTrue
-			count: 1
-			path: src/Internal/Admin/Settings/SettingsUISchema.php
-
-		-
 			message: '#^Parameter \#1 \$json of function json_decode expects string, string\|false given\.$#'
 			identifier: argument.type
 			count: 2

@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Remove the settings UI package from dependency extraction.
