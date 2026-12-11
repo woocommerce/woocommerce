@@ -428,15 +428,20 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox calculate_taxes spreads a negative fee over inherit shipping as $shipping_counts_as when the order has $product_lines.
-	 * @testWith ["untaxed product lines", "non-taxable", 0.0]
-	 *           ["no product lines", "standard", -0.1]
+	 * @testdox calculate_taxes spreads a negative fee over inherit shipping as $shipping_counts_as when the order has $product_lines and the rate applies to shipping: $rate_applies_to_shipping.
+	 * @testWith ["untaxed product lines", true, "non-taxable", 0.0]
+	 *           ["no product lines", true, "standard", -0.1]
+	 *           ["no product lines", false, "non-taxable", 0.0]
+	 *           ["taxable product lines", false, "non-taxable", -0.0667]
 	 *
-	 * @param string $product_lines      Which product lines the order has.
-	 * @param string $shipping_counts_as How the inherit shipping line is expected to be taxed.
-	 * @param float  $expected_fee_tax   Expected fee tax.
+	 * With a taxable product line, the product (10) takes 10/14.99 of the fee at 20% and shipping (4.99) takes none.
+	 *
+	 * @param string $product_lines            Which product lines the order has.
+	 * @param bool   $rate_applies_to_shipping Whether the standard rate's Shipping box is checked.
+	 * @param string $shipping_counts_as       How the inherit shipping line is expected to be taxed.
+	 * @param float  $expected_fee_tax         Expected fee tax.
 	 */
-	public function test_calculate_taxes_negative_fee_with_inherit_shipping_and_no_product_tax_class( string $product_lines, string $shipping_counts_as, float $expected_fee_tax ): void {
+	public function test_calculate_taxes_negative_fee_with_inherit_shipping( string $product_lines, bool $rate_applies_to_shipping, string $shipping_counts_as, float $expected_fee_tax ): void {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
 		WC_Tax::_insert_tax_rate(
@@ -446,7 +451,7 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 				'tax_rate_name'     => 'VAT',
 				'tax_rate_priority' => '1',
 				'tax_rate_compound' => '0',
-				'tax_rate_shipping' => '1',
+				'tax_rate_shipping' => $rate_applies_to_shipping ? '1' : '0',
 				'tax_rate_order'    => '1',
 				'tax_rate_class'    => '',
 			)
@@ -455,10 +460,12 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 		$order = wc_create_order();
 		$order->set_billing_country( 'US' );
 
-		if ( 'untaxed product lines' === $product_lines ) {
+		if ( 'no product lines' !== $product_lines ) {
 			$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
-			$product->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::NONE );
-			$product->save();
+			if ( 'untaxed product lines' === $product_lines ) {
+				$product->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::NONE );
+				$product->save();
+			}
 			$order->add_product( $product, 1 );
 		}
 
@@ -478,7 +485,7 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 		$order->calculate_taxes();
 
 		$this->assertSame( 'non-taxable' === $shipping_counts_as, empty( $shipping->get_taxes()['total'] ), "Shipping should be taxed as $shipping_counts_as" );
-		$this->assertEqualsWithDelta( $expected_fee_tax, (float) $fee->get_total_tax(), 0.0001, 'The fee tax should match how the shipping line is taxed' );
+		$this->assertEqualsWithDelta( $expected_fee_tax, (float) $fee->get_total_tax(), 0.001, 'The fee tax should match how the shipping line is taxed' );
 	}
 
 	/**

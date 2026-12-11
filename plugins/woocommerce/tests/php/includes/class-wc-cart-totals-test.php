@@ -684,12 +684,17 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A negative fee takes no tax off inherit shipping when no product in the cart is taxable.
+	 * @testdox A negative fee takes $expected_fee_tax tax off inherit shipping charging $shipping_tax tax when no product in the cart is taxable.
+	 * @testWith ["0.00", "0.00"]
+	 *           ["2.00", "-1.00"]
+	 *
+	 * @param string $shipping_tax     Tax the shipping rate charges; per-item shipping can tax an untaxed product's shipping.
+	 * @param string $expected_fee_tax Expected fee tax.
 	 */
-	public function test_negative_fee_takes_no_tax_off_inherit_shipping_without_taxable_products(): void {
+	public function test_negative_fee_tax_on_inherit_shipping_without_taxable_products( string $shipping_tax, string $expected_fee_tax ): void {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
-		WC_Tax::_insert_tax_rate(
+		$tax_rate_id = WC_Tax::_insert_tax_rate(
 			array(
 				'tax_rate_country'  => '',
 				'tax_rate_state'    => '',
@@ -704,7 +709,16 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 		);
 		WC()->shipping()->enabled = true;
 		WC_Helper_Shipping::create_simple_flat_rate( 10 );
-		add_action( 'woocommerce_cart_calculate_fees', fn( $cart ) => $cart->add_fee( 'Discount', -5, true ) );
+		add_filter(
+			'woocommerce_package_rates',
+			function ( $rates ) use ( $shipping_tax, $tax_rate_id ) {
+				foreach ( $rates as $rate ) {
+					$rate->set_taxes( (float) $shipping_tax ? array( $tax_rate_id => (float) $shipping_tax ) : array() );
+				}
+				return $rates;
+			}
+		);
+		add_action( 'woocommerce_cart_calculate_fees', fn( $cart ) => $cart->add_fee( 'Discount', -10, true ) );
 
 		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
 		$product->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::NONE );
@@ -720,7 +734,7 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 		}
 
 		$this->assertEquals( '10.00', wc_format_decimal( WC()->cart->get_shipping_total(), 2 ), 'Shipping should be added to the cart' );
-		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_shipping_tax(), 2 ), 'Shipping should not be taxed' );
-		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_fee_tax(), 2 ), 'The fee should take no tax off untaxed shipping' );
+		$this->assertEquals( $shipping_tax, wc_format_decimal( WC()->cart->get_shipping_tax(), 2 ), 'Shipping should keep the tax its rate charges' );
+		$this->assertEquals( $expected_fee_tax, wc_format_decimal( WC()->cart->get_fee_tax(), 2 ), 'The fee should only take tax off shipping that is taxed' );
 	}
 }
