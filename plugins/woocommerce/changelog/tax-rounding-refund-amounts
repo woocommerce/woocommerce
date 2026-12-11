@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Refund whole amounts when refunding part of an order line, so refunds in parts add up to the line.
