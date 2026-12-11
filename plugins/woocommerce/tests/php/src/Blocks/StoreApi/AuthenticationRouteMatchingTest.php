@@ -68,6 +68,32 @@ class AuthenticationRouteMatchingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should allow QUERY requests through Store API CORS handling.
+	 */
+	public function test_cors_headers_allow_query_requests(): void {
+		$headers = array();
+		$server  = $this->getMockBuilder( \WP_REST_Server::class )
+			->onlyMethods( array( 'send_header' ) )
+			->getMock();
+		$server->method( 'send_header' )->willReturnCallback(
+			static function ( $key, $value ) use ( &$headers ): void {
+				$headers[ $key ] = $value;
+			}
+		);
+
+		$this->sut->send_cors_headers( false, new \WP_REST_Response(), new \WP_REST_Request(), $server );
+
+		$this->assertSame( 'OPTIONS, GET, HEAD, QUERY, POST, PUT, PATCH, DELETE', $headers['Access-Control-Allow-Methods'] );
+	}
+
+	/**
+	 * @testdox Should expose QUERY discovery information to CORS clients.
+	 */
+	public function test_cors_headers_expose_accept_query(): void {
+		$this->assertContains( 'Accept-Query', $this->sut->exposed_cors_headers( array() ) );
+	}
+
+	/**
 	 * @testdox Should rate limit checkout requests in any letter case when checkout rate limiting is enabled.
 	 * @testWith ["/wc/store/v1/checkout"]
 	 *           ["/wc/Store/v1/checkout"]

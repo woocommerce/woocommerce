@@ -1,6 +1,8 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
+use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
 use Automattic\WooCommerce\StoreApi\Utilities\ProductQueryFilters;
 
 /**
@@ -34,6 +36,39 @@ class ProductCollectionData extends AbstractRoute {
 	const COUNTS_MAX_ITEMS = 25;
 
 	/**
+	 * HTTP method used for structured, read-only queries.
+	 *
+	 * @var string
+	 */
+	const QUERY_METHOD = 'QUERY';
+
+	/**
+	 * Media type accepted for QUERY request content.
+	 *
+	 * @var string
+	 */
+	const QUERY_CONTENT_TYPE = 'application/json';
+
+	/**
+	 * Option recording whether an opted-in store has used the HTTP QUERY method.
+	 *
+	 * @var string
+	 */
+	private const QUERY_USED_OPTION = 'woocommerce_store_api_query_used';
+
+	/**
+	 * Constructor.
+	 *
+	 * @param SchemaController $schema_controller Schema controller instance.
+	 * @param AbstractSchema   $schema Schema class for this route.
+	 */
+	public function __construct( SchemaController $schema_controller, AbstractSchema $schema ) {
+		parent::__construct( $schema_controller, $schema );
+		add_filter( 'rest_pre_dispatch', array( $this, 'validate_query_request' ), 10, 3 );
+		add_filter( 'rest_post_dispatch', array( $this, 'add_accept_query_header' ), 10, 3 );
+	}
+
+	/**
 	 * Get the path of this REST route.
 	 *
 	 * @return string
@@ -59,7 +94,7 @@ class ProductCollectionData extends AbstractRoute {
 	public function get_args() {
 		return [
 			[
-				'methods'             => \WP_REST_Server::READABLE,
+				'methods'             => \WP_REST_Server::READABLE . ',HEAD,' . self::QUERY_METHOD . ',OPTIONS',
 				'callback'            => [ $this, 'get_response' ],
 				'permission_callback' => '__return_true',
 				'args'                => $this->get_collection_params(),
@@ -67,6 +102,135 @@ class ProductCollectionData extends AbstractRoute {
 			],
 			'schema' => [ $this->schema, 'get_public_item_schema' ],
 		];
+	}
+
+	/**
+	 * Get the response and advertise the supported QUERY representation.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return \WP_REST_Response
+	 */
+	public function get_response( \WP_REST_Request $request ) {
+		$response = parent::get_response( $request );
+		$response->header( 'Accept-Query', self::QUERY_CONTENT_TYPE );
+
+		if ( self::QUERY_METHOD === $request->get_method() && 200 === $response->get_status() && \WC_Site_Tracking::is_tracking_enabled() ) {
+			// Autoload this one-time flag so subsequent requests do not add a database read to this potentially hot endpoint.
+			add_option( self::QUERY_USED_OPTION, 'yes', '', true );
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Validate QUERY content before WordPress validates endpoint parameters.
+	 *
+	 * @param mixed            $result Response to replace the requested version with.
+	 * @param \WP_REST_Server  $server REST server instance.
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return mixed
+	 */
+	public function validate_query_request( $result, \WP_REST_Server $server, \WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Required by the rest_pre_dispatch filter.
+		if ( ! empty( $result ) || self::QUERY_METHOD !== $request->get_method() || ! $this->is_request_to_route( $request ) ) {
+			return $result;
+		}
+
+		return $this->get_query_request_error( $request ) ?? $result;
+	}
+
+	/**
+	 * Add QUERY media type discovery to responses from this route.
+	 *
+	 * @param \WP_REST_Response $response Response object.
+	 * @param \WP_REST_Server   $server REST server instance.
+	 * @param \WP_REST_Request  $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return \WP_REST_Response
+	 */
+	public function add_accept_query_header( \WP_REST_Response $response, \WP_REST_Server $server, \WP_REST_Request $request ): \WP_REST_Response { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Required by the rest_post_dispatch filter.
+		if ( $this->is_request_to_route( $request ) ) {
+			$response->header( 'Accept-Query', self::QUERY_CONTENT_TYPE );
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Whether a request targets this route.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return bool
+	 */
+	private function is_request_to_route( \WP_REST_Request $request ): bool {
+		$route = '/' . trim( $this->get_namespace(), '/' ) . $this->get_path();
+
+		return 0 === strcasecmp( untrailingslashit( $route ), untrailingslashit( $request->get_route() ) );
+	}
+
+	/**
+	 * Validate the content requirements for QUERY requests.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return \WP_Error|null
+	 */
+	private function get_query_request_error( \WP_REST_Request $request ): ?\WP_Error {
+		if ( self::QUERY_METHOD !== $request->get_method() ) {
+			return null;
+		}
+
+		if ( '' === trim( $request->get_body() ) ) {
+			return $this->get_route_error_response(
+				'woocommerce_rest_query_content_required',
+				__( 'QUERY requests must include request content.', 'woocommerce' ),
+				400
+			);
+		}
+
+		$content_type = $request->get_content_type();
+
+		if ( null === $content_type ) {
+			return $this->get_route_error_response(
+				'woocommerce_rest_query_content_type_required',
+				__( 'QUERY requests must include a Content-Type header.', 'woocommerce' ),
+				400
+			);
+		}
+
+		if ( self::QUERY_CONTENT_TYPE !== $content_type['value'] ) {
+			return $this->get_route_error_response(
+				'woocommerce_rest_query_unsupported_content_type',
+				__( 'QUERY requests must use the application/json content type.', 'woocommerce' ),
+				415
+			);
+		}
+
+		$query = json_decode( $request->get_body() );
+
+		if ( JSON_ERROR_NONE !== json_last_error() ) {
+			return $this->get_route_error_response(
+				'rest_invalid_json',
+				__( 'Invalid JSON body passed.', 'woocommerce' ),
+				400,
+				array(
+					'json_error_code'    => json_last_error(),
+					'json_error_message' => json_last_error_msg(),
+				)
+			);
+		}
+
+		if ( ! is_object( $query ) ) {
+			return $this->get_route_error_response(
+				'woocommerce_rest_query_invalid_content',
+				__( 'QUERY request content must be a JSON object.', 'woocommerce' ),
+				400
+			);
+		}
+
+		return null;
 	}
 
 	/**

@@ -42,6 +42,17 @@ class WC_Tracker_Test extends \WC_Unit_Test_Case {
 	// phpcs:enable
 
 	/**
+	 * @testdox The tracker snapshot reports whether HTTP QUERY has been used.
+	 */
+	public function test_http_query_usage_snapshot(): void {
+		add_option( 'woocommerce_store_api_query_used', 'yes', '', true );
+
+		$tracking_data = WC_Tracker::get_tracking_data();
+
+		$this->assertSame( 'yes', $tracking_data['store_api']['http_query_used'] );
+	}
+
+	/**
 	 * Test the tracking of wc_admin being disabled via filter.
 	 */
 	public function test_wc_admin_disabled_get_tracking_data() {

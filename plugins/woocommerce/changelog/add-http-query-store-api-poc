@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Support structured HTTP QUERY requests for product collection data in the Store API.

@@ -131,6 +131,7 @@ class Authentication {
 	 */
 	public function exposed_cors_headers( $exposed_headers ) {
 		$exposed_headers[] = 'Cart-Token';
+		$exposed_headers[] = 'Accept-Query';
 		return $exposed_headers;
 	}
 
@@ -160,7 +161,7 @@ class Authentication {
 		$allowed_origin = is_allowed_http_origin( $origin );
 
 		// Send standard CORS headers.
-		$server->send_header( 'Access-Control-Allow-Methods', 'OPTIONS, GET, POST, PUT, PATCH, DELETE' );
+		$server->send_header( 'Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, QUERY, POST, PUT, PATCH, DELETE' );
 		if ( $allowed_origin ) {
 			$server->send_header( 'Access-Control-Allow-Credentials', 'true' );
 		}

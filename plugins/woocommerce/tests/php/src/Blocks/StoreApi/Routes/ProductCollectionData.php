@@ -101,6 +101,123 @@ class ProductCollectionData extends ControllerTestCase {
 		$this->assertEquals( null, $data['attribute_counts'] );
 		$this->assertEquals( null, $data['rating_counts'] );
 		$this->assertEquals( null, $data['taxonomy_counts'] );
+		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+	}
+
+	/**
+	 * @testdox QUERY accepts structured JSON parameters for collection data.
+	 */
+	public function test_query_items(): void {
+		update_option( 'woocommerce_allow_tracking', 'yes' );
+		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'calculate_price_range' => true ) ) );
+
+		$response = rest_get_server()->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '1000', $data['price_range']->min_price );
+		$this->assertSame( '10000', $data['price_range']->max_price );
+		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+		$this->assertSame( 'yes', get_option( 'woocommerce_store_api_query_used' ) );
+	}
+
+	/**
+	 * @testdox QUERY rejects requests without content or media type information.
+	 * @testWith ["", "application/json", 400, "woocommerce_rest_query_content_required"]
+	 *           ["{}", "", 400, "woocommerce_rest_query_content_type_required"]
+	 *           ["{}", "text/plain", 415, "woocommerce_rest_query_unsupported_content_type"]
+	 *           ["{", "application/json", 400, "rest_invalid_json"]
+	 *           ["[]", "application/json", 400, "woocommerce_rest_query_invalid_content"]
+	 *           ["null", "application/json", 400, "woocommerce_rest_query_invalid_content"]
+	 *           ["true", "application/json", 400, "woocommerce_rest_query_invalid_content"]
+	 *
+	 * @param string $body         Request body.
+	 * @param string $content_type Content-Type header value.
+	 * @param int    $status       Expected response status.
+	 * @param string $code         Expected error code.
+	 */
+	public function test_query_content_requirements( string $body, string $content_type, int $status, string $code ): void {
+		update_option( 'woocommerce_allow_tracking', 'yes' );
+		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
+		$request->set_body( $body );
+
+		if ( $content_type ) {
+			$request->set_header( 'Content-Type', $content_type );
+		}
+
+		$server   = rest_get_server();
+		$response = $server->dispatch( $request );
+		$response = apply_filters( 'rest_post_dispatch', rest_ensure_response( $response ), $server, $request );
+
+		$this->assertSame( $status, $response->get_status() );
+		$this->assertSame( $code, $response->get_data()['code'] );
+		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+		$this->assertFalse( get_option( 'woocommerce_store_api_query_used', false ) );
+	}
+
+	/**
+	 * @testdox QUERY content is validated before endpoint parameters.
+	 */
+	public function test_query_content_is_validated_before_endpoint_parameters(): void {
+		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
+		$request->set_header( 'Content-Type', 'text/plain' );
+		$request->set_body( '{}' );
+		$request->set_param( 'calculate_price_range', 'not-a-boolean' );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 415, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_query_unsupported_content_type', $response->get_data()['code'] );
+	}
+
+	/**
+	 * @testdox QUERY validation runs when an earlier pre-dispatch filter returns a falsy no-override value.
+	 */
+	public function test_query_validation_runs_after_falsy_pre_dispatch_result(): void {
+		$falsy_pre_dispatch = static function () {
+			return false;
+		};
+		add_filter( 'rest_pre_dispatch', $falsy_pre_dispatch, 5 );
+
+		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
+		$request->set_header( 'Content-Type', 'text/plain' );
+		$request->set_body( '{}' );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		remove_filter( 'rest_pre_dispatch', $falsy_pre_dispatch, 5 );
+
+		$this->assertSame( 415, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_query_unsupported_content_type', $response->get_data()['code'] );
+	}
+
+	/**
+	 * @testdox OPTIONS advertises GET, HEAD, QUERY, and OPTIONS support.
+	 */
+	public function test_query_method_discovery(): void {
+		$server   = rest_get_server();
+		$request  = new \WP_REST_Request( 'OPTIONS', '/wc/store/v1/products/collection-data' );
+		$response = $server->dispatch( $request );
+		$response = apply_filters( 'rest_post_dispatch', rest_ensure_response( $response ), $server, $request );
+		$methods  = array_map( 'trim', explode( ',', $response->get_headers()['Allow'] ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'GET', 'HEAD', 'QUERY', 'OPTIONS' ), $methods );
+		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+	}
+
+	/**
+	 * @testdox QUERY media type discovery is limited to the collection data route.
+	 */
+	public function test_query_media_type_discovery_is_route_scoped(): void {
+		$server   = rest_get_server();
+		$request  = new \WP_REST_Request( 'OPTIONS', '/wc/store/v1/products' );
+		$response = $server->dispatch( $request );
+		$response = apply_filters( 'rest_post_dispatch', rest_ensure_response( $response ), $server, $request );
+
+		$this->assertArrayNotHasKey( 'Accept-Query', $response->get_headers() );
 	}
 
 	/**

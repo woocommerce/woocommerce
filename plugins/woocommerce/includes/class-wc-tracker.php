@@ -352,6 +352,9 @@ class WC_Tracker {
 		// Cart & checkout tech (blocks or shortcodes).
 		$data['cart_checkout'] = self::get_cart_checkout_info();
 
+		// Store API usage.
+		$data['store_api']['http_query_used'] = 'yes' === get_option( 'woocommerce_store_api_query_used', 'no' ) ? 'yes' : 'no';
+
 		// Mini Cart block, which only exists since wp 5.9.
 		if ( version_compare( get_bloginfo( 'version' ), '5.9', '>=' ) ) {
 			$data['mini_cart_block'] = self::get_mini_cart_info();
