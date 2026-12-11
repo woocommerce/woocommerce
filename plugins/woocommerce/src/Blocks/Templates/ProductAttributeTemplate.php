@@ -190,11 +190,16 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 	 * @return \WP_Block_Template
 	 */
 	private function copy_catalog_into( \WP_Block_Template $template, \WP_Block_Template $catalog ): \WP_Block_Template {
-		$catalog_vars             = get_object_vars( $catalog );
-		$origin                   = $catalog_vars['origin'] ?? null;
-		$resolved                 = clone $template;
-		$resolved->content        = $catalog->content;
-		$resolved->source         = $catalog->source;
+		$catalog_vars      = get_object_vars( $catalog );
+		$origin            = $catalog_vars['origin'] ?? null;
+		$resolved          = clone $template;
+		$resolved->content = $catalog->content;
+
+		// A custom source would display UI to reset the template, so we don't copy it in that case.
+		if ( 'custom' !== $catalog->source ) {
+			$resolved->source = $catalog->source;
+		}
+
 		$resolved->origin         = is_string( $origin ) ? $origin : null;
 		$resolved->has_theme_file = ! empty( $catalog_vars['has_theme_file'] );
 
