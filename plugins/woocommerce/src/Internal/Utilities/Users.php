@@ -11,66 +11,6 @@ use WP_Error, WP_User;
  */
 class Users {
 	/**
-	 * Check whether WooCommerce treats a user as an administrator when it protects administrator accounts.
-	 *
-	 * True for users with the `administrator` role, and for users who can both promote users and activate plugins,
-	 * such as users with a copy of the administrator role. Only user management is affected. This reads the stored
-	 * capabilities, not `user_can()`, so it cannot recurse from inside a capability filter.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param int|WP_User $user User ID or object.
-	 *
-	 * @return bool
-	 */
-	public static function is_user_management_administrator( $user ): bool {
-		if ( ! $user instanceof WP_User ) {
-			$user = get_userdata( $user );
-		}
-
-		if ( ! $user instanceof WP_User || ! $user->exists() ) {
-			return false;
-		}
-
-		return in_array( 'administrator', $user->roles, true ) || self::has_user_management_administrator_capabilities( $user->allcaps );
-	}
-
-	/**
-	 * Check whether a role makes its users user-management administrators.
-	 *
-	 * True for the `administrator` role and for roles that can both promote users and activate plugins.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param string $role Role slug.
-	 *
-	 * @return bool
-	 */
-	public static function is_user_management_administrator_role( string $role ): bool {
-		if ( 'administrator' === $role ) {
-			return true;
-		}
-
-		$role_object = get_role( $role );
-
-		return null !== $role_object && self::has_user_management_administrator_capabilities( $role_object->capabilities );
-	}
-
-	/**
-	 * Check whether a set of capabilities includes both promoting users and activating plugins.
-	 *
-	 * A role that can activate plugins can already turn WooCommerce off, so it loses nothing by the user-management
-	 * guard not applying to it. Promoting users alone is not enough: user manager roles keep the guard.
-	 *
-	 * @param array<string,bool> $capabilities Capabilities, as stored on a role or user.
-	 *
-	 * @return bool
-	 */
-	private static function has_user_management_administrator_capabilities( array $capabilities ): bool {
-		return ! empty( $capabilities['promote_users'] ) && ! empty( $capabilities['activate_plugins'] );
-	}
-
-	/**
 	 * Indicates if the user qualifies as site administrator.
 	 *
 	 * In the context of multisite networks, this means that they must have the `manage_sites`
