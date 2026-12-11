@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Update the Jetpack Autoloader package to 6.0.4 to pick up upstream fixes and hardening.
