@@ -676,6 +676,15 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
+			'settings_search'                      => array(
+				'name'                         => __( 'Settings search', 'woocommerce' ),
+				'description'                  => __( 'Add a search box to the WooCommerce settings screens to find settings by name or description.', 'woocommerce' ),
+				'enabled_by_default'           => false,
+				'is_experimental'              => true,
+				'disable_ui'                   => false,
+				'skip_compatibility_checks'    => true,
+				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+			),
 			'cart_save_for_later'                  => array(
 				'name'                         => __( 'Save for Later in Cart', 'woocommerce' ),
 				'description'                  => __(

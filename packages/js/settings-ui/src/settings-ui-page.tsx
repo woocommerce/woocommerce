@@ -20,6 +20,7 @@ import type { ErrorInfo, ReactNode } from 'react';
  */
 import { createDataFormAdapter } from './dataform-adapter';
 import { DataForm } from './dataform-runtime';
+import { markSettingsElements } from './element-markers';
 import { HiddenInputs } from './hidden-inputs';
 import { error } from './diagnostics';
 import { resolveRegionComponent, resolveSaveHandler } from './registry';
@@ -651,6 +652,41 @@ export const SettingsUIPage = ( {
 		() => dataFormAdapter.getForm( values ),
 		[ dataFormAdapter, values ]
 	);
+	// The ids of the groups and fields go on their elements after each render: see markSettingsElements().
+	const formRef = useRef< HTMLDivElement >( null );
+	useEffect( () => {
+		if ( ! formRef.current ) {
+			return;
+		}
+		const fieldDefinitions = new Map(
+			dataFormAdapter.fields.map( ( field ) => [ field.id, field ] )
+		);
+		markSettingsElements(
+			formRef.current,
+			( dataForm.fields ?? [] ).flatMap( ( group ) =>
+				typeof group === 'string'
+					? []
+					: [
+							{
+								id: group.id,
+								fieldIds: ( group.children ?? [] )
+									.map( ( child ) =>
+										typeof child === 'string'
+											? child
+											: child.id
+									)
+									.filter(
+										( fieldId ) =>
+											fieldDefinitions
+												.get( fieldId )
+												?.isVisible?.( values ) ?? true
+									),
+							},
+						]
+			)
+		);
+	}, [ dataFormAdapter, dataForm, values ] );
+
 	const allFields = useMemo( () => getAllFields( schema ), [ schema ] );
 	const fieldsById = useMemo(
 		() => new Map( allFields.map( ( field ) => [ field.id, field ] ) ),
@@ -736,7 +772,7 @@ export const SettingsUIPage = ( {
 					{ saveNotice.message }
 				</Notice>
 			) : null }
-			<div className="wc-settings-ui">
+			<div className="wc-settings-ui" ref={ formRef }>
 				<DataForm
 					data={ values }
 					fields={ dataFormAdapter.fields }

@@ -59,6 +59,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\StoreSettingsGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsGroupsQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsSearch;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -125,6 +126,7 @@ class AbilitiesLoader {
 		SettingsQuery::class,
 		SettingsUpdate::class,
 		SettingsGroupsQuery::class,
+		SettingsSearch::class,
 		CustomerUpdate::class,
 	);
 
