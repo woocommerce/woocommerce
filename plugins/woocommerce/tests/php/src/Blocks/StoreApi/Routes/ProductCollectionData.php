@@ -101,6 +101,64 @@ class ProductCollectionData extends ControllerTestCase {
 		$this->assertEquals( null, $data['attribute_counts'] );
 		$this->assertEquals( null, $data['rating_counts'] );
 		$this->assertEquals( null, $data['taxonomy_counts'] );
+		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+	}
+
+	/**
+	 * @testdox QUERY accepts structured JSON parameters for collection data.
+	 */
+	public function test_query_items(): void {
+		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'calculate_price_range' => true ) ) );
+
+		$response = rest_get_server()->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '1000', $data['price_range']->min_price );
+		$this->assertSame( '10000', $data['price_range']->max_price );
+		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+	}
+
+	/**
+	 * @testdox QUERY rejects requests without content or media type information.
+	 * @testWith ["", "application/json", 400, "woocommerce_rest_query_content_required"]
+	 *           ["{}", "", 400, "woocommerce_rest_query_content_type_required"]
+	 *           ["{}", "text/plain", 415, "woocommerce_rest_query_unsupported_content_type"]
+	 *
+	 * @param string $body         Request body.
+	 * @param string $content_type Content-Type header value.
+	 * @param int    $status       Expected response status.
+	 * @param string $code         Expected error code.
+	 */
+	public function test_query_content_requirements( string $body, string $content_type, int $status, string $code ): void {
+		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
+		$request->set_body( $body );
+
+		if ( $content_type ) {
+			$request->set_header( 'Content-Type', $content_type );
+		}
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( $status, $response->get_status() );
+		$this->assertSame( $code, $response->get_data()['code'] );
+		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
+	}
+
+	/**
+	 * @testdox OPTIONS advertises GET, HEAD, QUERY, and OPTIONS support.
+	 */
+	public function test_query_method_discovery(): void {
+		$server   = rest_get_server();
+		$request  = new \WP_REST_Request( 'OPTIONS', '/wc/store/v1/products/collection-data' );
+		$response = $server->dispatch( $request );
+		$response = rest_send_allow_header( $response, $server, $request );
+		$methods  = array_map( 'trim', explode( ',', $response->get_headers()['Allow'] ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'GET', 'HEAD', 'QUERY', 'OPTIONS' ), $methods );
 	}
 
 	/**

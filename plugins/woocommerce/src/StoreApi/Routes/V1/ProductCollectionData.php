@@ -34,6 +34,20 @@ class ProductCollectionData extends AbstractRoute {
 	const COUNTS_MAX_ITEMS = 25;
 
 	/**
+	 * HTTP method used for structured, read-only queries.
+	 *
+	 * @var string
+	 */
+	const QUERY_METHOD = 'QUERY';
+
+	/**
+	 * Media type accepted for QUERY request content.
+	 *
+	 * @var string
+	 */
+	const QUERY_CONTENT_TYPE = 'application/json';
+
+	/**
 	 * Get the path of this REST route.
 	 *
 	 * @return string
@@ -59,7 +73,7 @@ class ProductCollectionData extends AbstractRoute {
 	public function get_args() {
 		return [
 			[
-				'methods'             => \WP_REST_Server::READABLE,
+				'methods'             => \WP_REST_Server::READABLE . ',HEAD,' . self::QUERY_METHOD . ',OPTIONS',
 				'callback'            => [ $this, 'get_response' ],
 				'permission_callback' => '__return_true',
 				'args'                => $this->get_collection_params(),
@@ -67,6 +81,62 @@ class ProductCollectionData extends AbstractRoute {
 			],
 			'schema' => [ $this->schema, 'get_public_item_schema' ],
 		];
+	}
+
+	/**
+	 * Get the response and advertise the supported QUERY representation.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return \WP_REST_Response
+	 */
+	public function get_response( \WP_REST_Request $request ) {
+		$error    = $this->get_query_request_error( $request );
+		$response = $error ? $this->error_to_response( $error ) : parent::get_response( $request );
+		$response->header( 'Accept-Query', self::QUERY_CONTENT_TYPE );
+
+		return $response;
+	}
+
+	/**
+	 * Validate the content requirements for QUERY requests.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return \WP_Error|null
+	 */
+	private function get_query_request_error( \WP_REST_Request $request ): ?\WP_Error {
+		if ( self::QUERY_METHOD !== $request->get_method() ) {
+			return null;
+		}
+
+		if ( '' === trim( $request->get_body() ) ) {
+			return $this->get_route_error_response(
+				'woocommerce_rest_query_content_required',
+				__( 'QUERY requests must include request content.', 'woocommerce' ),
+				400
+			);
+		}
+
+		$content_type = $request->get_content_type();
+
+		if ( null === $content_type ) {
+			return $this->get_route_error_response(
+				'woocommerce_rest_query_content_type_required',
+				__( 'QUERY requests must include a Content-Type header.', 'woocommerce' ),
+				400
+			);
+		}
+
+		if ( self::QUERY_CONTENT_TYPE !== $content_type['value'] ) {
+			return $this->get_route_error_response(
+				'woocommerce_rest_query_unsupported_content_type',
+				__( 'QUERY requests must use the application/json content type.', 'woocommerce' ),
+				415
+			);
+		}
+
+		return null;
 	}
 
 	/**
