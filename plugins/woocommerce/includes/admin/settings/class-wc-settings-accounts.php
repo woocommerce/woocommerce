@@ -136,22 +136,17 @@ class WC_Settings_Accounts extends WC_Settings_Page {
 				'checkboxgroup' => 'end',
 				'autoload'      => false,
 			),
+			// Removed in 11.5.0: passwords are always generated. Shown as checked and disabled so merchants see the change. Remove in 11.8.0.
 			array(
-				'title'             => __( 'Account creation options', 'woocommerce' ),
-				'desc'              => __( 'Send password setup link (recommended)', 'woocommerce' ),
-				'desc_tip'          => __( 'New users receive an email to set up their password.', 'woocommerce' ),
-				'id'                => 'woocommerce_registration_generate_password',
-				'abilities'         => array(
-					'read'  => true,
-					'write' => true,
-				),
-				'default'           => 'yes',
-				'type'              => 'checkbox',
-				'checkboxgroup'     => 'start',
-				'autoload'          => false,
-				'custom_attributes' => array(
-					'disabled-tooltip' => __( 'Enable an account creation method to use this feature.', 'woocommerce' ),
-				),
+				'title'         => __( 'Account creation options', 'woocommerce' ),
+				'desc'          => __( 'Send password setup link', 'woocommerce' ),
+				'desc_tip'      => __( 'New accounts get an email link to set their password. This option cannot be turned off.', 'woocommerce' ),
+				'id'            => 'woocommerce_registration_generate_password',
+				'type'          => 'checkbox',
+				'value'         => 'yes',
+				'disabled'      => true,
+				'is_option'     => false,
+				'checkboxgroup' => 'start',
 			),
 			array(
 				'title'             => __( 'Account creation options', 'woocommerce' ),
@@ -225,7 +220,7 @@ class WC_Settings_Accounts extends WC_Settings_Page {
 					'write' => true,
 				),
 				/* translators: %s privacy policy page name and link */
-				'default'   => sprintf( __( 'Your personal data will be used to support your experience throughout this website, to manage access to your account, and for other purposes described in our %s.', 'woocommerce' ), '[privacy_policy]' ),
+				'default'   => sprintf( __( 'By creating an account you agree to our %s.', 'woocommerce' ), '[privacy_policy]' ),
 				'type'      => 'textarea',
 				'css'       => 'min-width: 50%; height: 75px;',
 			),
@@ -419,8 +414,7 @@ class WC_Settings_Accounts extends WC_Settings_Page {
 				document.getElementById("woocommerce_enable_signup_from_checkout_for_subscriptions")
 			];
 			const inputs = [
-				document.getElementById("woocommerce_registration_generate_username"),
-				document.getElementById("woocommerce_registration_generate_password")
+				document.getElementById("woocommerce_registration_generate_username")
 			];
 			checkboxes.forEach(cb => cb && cb.addEventListener("change", function() {
 				const isChecked = checkboxes.some(cb => cb && cb.checked);

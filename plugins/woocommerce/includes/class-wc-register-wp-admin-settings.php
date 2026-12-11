@@ -163,6 +163,10 @@ class WC_Register_WP_Admin_Settings {
 				if ( ! isset( $setting['id'] ) ) {
 					continue;
 				}
+				// Display-only notice for a removed setting. Reading its option logs a deprecation notice on every REST request. Remove in 11.8.0.
+				if ( 'woocommerce_registration_generate_password' === $setting['id'] ) {
+					continue;
+				}
 				$setting['option_key'] = $setting['id'];
 				$new_setting           = $this->register_setting( $setting );
 				if ( $new_setting ) {
