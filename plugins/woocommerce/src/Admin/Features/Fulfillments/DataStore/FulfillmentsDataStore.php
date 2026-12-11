@@ -349,7 +349,7 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 	 * @param Fulfillment $data The fulfillment object to read.
 	 * @return array
 	 *
-	 * @throws \Exception If the fulfillment is not saved.
+	 * @throws \Exception If the fulfillment is not saved or the database query fails.
 	 */
 	public function read_meta( &$data ): array {
 		if ( ! $data->get_id() ) {
@@ -367,6 +367,8 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 			),
 			OBJECT
 		);
+
+		$this->throw_on_read_error();
 
 		return array_map(
 			function ( $meta ) {
@@ -546,9 +548,7 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 			);
 		}
 
-		if ( is_wp_error( $fulfillment_data ) ) {
-			throw new \Exception( esc_html__( 'Failed to read fulfillment data.', 'woocommerce' ) );
-		}
+		$this->throw_on_read_error();
 
 		// Create Fulfillment objects from the data.
 		$fulfillments = array();
@@ -628,6 +628,29 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 		}
 
 		return (int) $rows_deleted;
+	}
+
+	/**
+	 * Throw if the last read query failed, as $wpdb returns an empty result in that case.
+	 * The database error is only logged, because the exception message can reach REST responses.
+	 *
+	 * @return void
+	 *
+	 * @throws \RuntimeException If the last database query failed.
+	 */
+	private function throw_on_read_error(): void {
+		global $wpdb;
+
+		if ( '' === $wpdb->last_error ) {
+			return;
+		}
+
+		wc_get_logger()->error(
+			sprintf( 'Failed to read fulfillment data: %s', $wpdb->last_error ),
+			array( 'source' => 'fulfillments' )
+		);
+
+		throw new \RuntimeException( esc_html__( 'Failed to read fulfillment data.', 'woocommerce' ) );
 	}
 
 	/**
