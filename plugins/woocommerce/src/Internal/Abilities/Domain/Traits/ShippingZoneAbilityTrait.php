@@ -152,11 +152,13 @@ trait ShippingZoneAbilityTrait {
 
 	/**
 	 * Set the public properties of a method that share a name with an instance setting, such as `title`, from get_option(), as the method's own init() does.
+	 * The method's ID, instance ID, enabled state and order come from its zone row, so a setting with one of those names does not change them.
 	 *
 	 * @param \WC_Shipping_Method $method Method.
 	 */
 	private static function copy_settings_to_properties( \WC_Shipping_Method $method ): void {
-		foreach ( array_intersect_key( get_object_vars( $method ), $method->get_instance_form_fields() ) as $key => $value ) {
+		$row_properties = array_flip( array( 'id', 'instance_id', 'enabled', 'method_order' ) );
+		foreach ( array_diff_key( array_intersect_key( get_object_vars( $method ), $method->get_instance_form_fields() ), $row_properties ) as $key => $value ) {
 			$method->$key = $method->get_option( $key );
 		}
 	}
