@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-Report the checkout type shoppers actually see in checkout analytics events, so block checkouts no longer count as shortcode.
