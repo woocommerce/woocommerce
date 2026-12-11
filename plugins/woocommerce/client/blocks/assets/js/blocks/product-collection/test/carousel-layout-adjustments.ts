@@ -135,6 +135,9 @@ describe( 'Product Collection Block - Carousel Layout Adjustments', () => {
 			} );
 			expect( headingAfterGrid ).toBeInTheDocument();
 			expect( headingAfterGrid.parentElement ).not.toBe( groupBlock );
+			expect( console ).toHaveWarnedWith(
+				'`__experimentalShowHowTo` prop in wp.components.FormTokenField is deprecated since version 7.1. Please use `help` prop instead. Note: The `help` prop now defaults to the previous how-to text. Pass an empty string to hide it.'
+			);
 		} );
 	} );
 

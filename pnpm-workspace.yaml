@@ -1,56 +1,54 @@
 catalogs:
-    # A curated set of `@wordpress/*` packages that are bundled with our minimum supported WordPress version.
+    # WordPress packages from the wp-7.1 release line and their companion type declarations.
     wp-min:
         '@types/wordpress__block-editor': 15.0.6
         '@types/wordpress__block-library': 2.6.3
-        '@types/wordpress__blocks': 12.5.18
-        '@types/wordpress__edit-post': 8.4.2
-        '@types/wordpress__viewport': 5.5.3
-        '@wordpress/a11y': 4.33.1
-        '@wordpress/api-fetch': 7.33.1
-        '@wordpress/blob': 4.33.1
-        '@wordpress/block-editor': 15.6.9
-        '@wordpress/block-library': 9.33.10
-        '@wordpress/blocks': 15.6.3
-        '@wordpress/commands': 1.33.5
-        '@wordpress/components': 30.6.5
-        '@wordpress/compose': 7.33.1
-        '@wordpress/core-data': 7.33.9
-        '@wordpress/create-block': 4.76.1
-        '@wordpress/data': 10.33.1
-        '@wordpress/data-controls': 4.33.1
-        '@wordpress/date': 5.33.1
-        '@wordpress/deprecated': 4.33.1
-        '@wordpress/dom': 4.33.1
-        '@wordpress/dom-ready': 4.33.1
-        '@wordpress/e2e-test-utils-playwright': 1.33.2
-        '@wordpress/edit-post': 8.33.11
-        '@wordpress/editor': 14.33.11
-        '@wordpress/element': 6.33.1
-        '@wordpress/format-library': 5.33.9
-        '@wordpress/hooks': 4.33.1
-        '@wordpress/html-entities': 4.33.1
-        '@wordpress/i18n': 6.6.1
-        '@wordpress/interactivity': 6.33.3
-        '@wordpress/interactivity-router': 2.33.3
-        '@wordpress/is-shallow-equal': 5.33.1
-        '@wordpress/keyboard-shortcuts': 5.33.1
-        '@wordpress/keycodes': 4.33.1
-        '@wordpress/media-utils': 5.33.1
-        '@wordpress/notices': 5.33.1
-        '@wordpress/patterns': 2.33.9
-        '@wordpress/plugins': 7.33.5
-        '@wordpress/preferences': 4.33.5
-        '@wordpress/primitives': 4.33.1
-        '@wordpress/priority-queue': 3.33.1
-        '@wordpress/private-apis': ^1.33.1 # Use a caret range to make sure we are using an up-to-date private package list.
-        '@wordpress/rich-text': 7.33.2
-        '@wordpress/route': 0.6.1
-        '@wordpress/server-side-render': 6.9.5
-        '@wordpress/url': 4.33.1
-        '@wordpress/viewport': 6.33.1
-        '@wordpress/warning': 3.33.1
-        '@wordpress/wordcount': 4.33.1
+        '@types/wordpress__blocks': 15.10.2
+        '@wordpress/a11y': wp-7.1
+        '@wordpress/api-fetch': wp-7.1
+        '@wordpress/blob': wp-7.1
+        '@wordpress/block-editor': wp-7.1
+        '@wordpress/block-library': wp-7.1
+        '@wordpress/blocks': wp-7.1
+        '@wordpress/commands': wp-7.1
+        '@wordpress/components': wp-7.1
+        '@wordpress/compose': wp-7.1
+        '@wordpress/core-data': wp-7.1
+        '@wordpress/create-block': wp-7.1
+        '@wordpress/data': wp-7.1
+        '@wordpress/data-controls': wp-7.1
+        '@wordpress/date': wp-7.1
+        '@wordpress/deprecated': wp-7.1
+        '@wordpress/dom': wp-7.1
+        '@wordpress/dom-ready': wp-7.1
+        '@wordpress/e2e-test-utils-playwright': wp-7.1
+        '@wordpress/edit-post': wp-7.1
+        '@wordpress/editor': wp-7.1
+        '@wordpress/element': wp-7.1
+        '@wordpress/format-library': wp-7.1
+        '@wordpress/hooks': wp-7.1
+        '@wordpress/html-entities': wp-7.1
+        '@wordpress/i18n': wp-7.1
+        '@wordpress/interactivity': wp-7.1
+        '@wordpress/interactivity-router': wp-7.1
+        '@wordpress/is-shallow-equal': wp-7.1
+        '@wordpress/keyboard-shortcuts': wp-7.1
+        '@wordpress/keycodes': wp-7.1
+        '@wordpress/media-utils': wp-7.1
+        '@wordpress/notices': wp-7.1
+        '@wordpress/patterns': wp-7.1
+        '@wordpress/plugins': wp-7.1
+        '@wordpress/preferences': wp-7.1
+        '@wordpress/primitives': wp-7.1
+        '@wordpress/priority-queue': wp-7.1
+        '@wordpress/private-apis': wp-7.1
+        '@wordpress/rich-text': wp-7.1
+        '@wordpress/route': wp-7.1
+        '@wordpress/server-side-render': wp-7.1
+        '@wordpress/url': wp-7.1
+        '@wordpress/viewport': wp-7.1
+        '@wordpress/warning': wp-7.1
+        '@wordpress/wordcount': wp-7.1
 
     # `@wordpress/*` runtime packages that WooCommerce needs to bundle because
     # they are not provided as WordPress script externals.
@@ -186,7 +184,6 @@ overrides:
 
 patchedDependencies:
     '@wordpress/edit-site@5.15.0': bin/patches/@wordpress__edit-site@5.15.0.patch
-    '@wordpress/e2e-test-utils-playwright@1.33.2': bin/patches/@wordpress__e2e-test-utils-playwright@1.33.2.patch
 
 # Quality of life tweaks (migrated from .npmrc)
 childConcurrency: 8 # 5 by default
