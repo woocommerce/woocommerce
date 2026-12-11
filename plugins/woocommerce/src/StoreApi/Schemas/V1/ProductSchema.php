@@ -1008,9 +1008,28 @@ class ProductSchema extends AbstractSchema {
 			$sale_price    = $product->is_on_sale() ? $product->get_sale_price() : '';
 		}
 
-		$prices['price']         = $this->prepare_money_response( $price_function( $product ), $price_decimals );
-		$prices['regular_price'] = $this->prepare_money_response( $price_function( $product, [ 'price' => $regular_price ] ), $price_decimals );
-		$prices['sale_price']    = $this->prepare_money_response( $price_function( $product, [ 'price' => $sale_price ] ), $price_decimals );
+		// Prices split as the cart splits them, so they match the cart line.
+		$prices['price']         = $this->prepare_money_response( $price_function( $product, [ 'round_tax' => true ] ), $price_decimals );
+		$prices['regular_price'] = $this->prepare_money_response(
+			$price_function(
+				$product,
+				[
+					'price'     => $regular_price,
+					'round_tax' => true,
+				]
+			),
+			$price_decimals
+		);
+		$prices['sale_price']    = $this->prepare_money_response(
+			$price_function(
+				$product,
+				[
+					'price'     => $sale_price,
+					'round_tax' => true,
+				]
+			),
+			$price_decimals
+		);
 		$prices['price_range']   = $this->get_price_range( $product, $tax_display_mode );
 
 		return $this->prepare_currency_response( $prices );
@@ -1063,7 +1082,7 @@ class ProductSchema extends AbstractSchema {
 
 			foreach ( $children as $child ) {
 				if ( '' !== $child->get_price() ) {
-					$child_prices[] = $price_function( $child );
+					$child_prices[] = $price_function( $child, [ 'round_tax' => true ] );
 				}
 			}
 
