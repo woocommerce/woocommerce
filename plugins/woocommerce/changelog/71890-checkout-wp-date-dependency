@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Stop loading the date library and its dependencies on every checkout when no date fields are present.
