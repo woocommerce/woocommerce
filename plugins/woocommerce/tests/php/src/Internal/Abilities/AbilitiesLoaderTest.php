@@ -44,6 +44,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-terms-query',
 		'woocommerce/product-term-create',
 		'woocommerce/product-term-update',
+		'woocommerce/product-term-delete',
 		'woocommerce/product-attributes-query',
 		'woocommerce/product-attribute-create',
 		'woocommerce/products-query',
@@ -325,6 +326,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'woocommerce/product-term-update'         => array(
 				'readonly'    => false,
 				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/product-term-delete'         => array(
+				'readonly'    => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/product-create'              => array(
@@ -1137,6 +1143,13 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'name'     => 'Forbidden',
 				),
 			),
+			'product-term-delete'         => array(
+				'woocommerce/product-term-delete',
+				array(
+					'taxonomy' => 'product_cat',
+					'id'       => 1,
+				),
+			),
 			'product-attributes-query'    => array(
 				'woocommerce/product-attributes-query',
 				array(),
@@ -1424,6 +1437,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'product-term-update'            => array(
 				'woocommerce/product-term-update',
+				$missing_id + array( 'taxonomy' => 'product_cat' ),
+			),
+			'product-term-delete'            => array(
+				'woocommerce/product-term-delete',
 				$missing_id + array( 'taxonomy' => 'product_cat' ),
 			),
 			'product-reviews-query'          => array( 'woocommerce/product-reviews-query', array() ),
