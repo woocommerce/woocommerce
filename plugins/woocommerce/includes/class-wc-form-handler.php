@@ -854,13 +854,16 @@ class WC_Form_Handler {
 					return;
 				}
 
-				// woocommerce_order_needs_payment can keep an order payable in a status order_moved_past_payment() counts as paid.
-				if ( ! $order->needs_payment() && PaymentRecovery::order_moved_past_payment( $order ) ) {
-					wp_safe_redirect( $order->get_checkout_order_received_url() );
-					exit;
+				if ( ! $order->needs_payment() ) {
+					// The request this one waited for paid the order: show that payment.
+					if ( PaymentRecovery::order_moved_past_payment( $order ) ) {
+						wp_safe_redirect( $order->get_checkout_order_received_url() );
+						exit;
+					}
+					return;
 				}
 
-				if ( ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
+				if ( $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 					return;
 				}
 

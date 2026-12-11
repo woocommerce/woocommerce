@@ -167,18 +167,25 @@ class CheckoutOrder extends AbstractCartRoute {
 			return $authorized;
 		}
 
-		// woocommerce_order_needs_payment can keep an order payable in a status order_moved_past_payment() counts as paid.
-		if ( $order && ! $order->needs_payment() && PaymentRecovery::order_moved_past_payment( $order ) ) {
-			return $this->prepare_item_for_response(
-				(object) [
-					'order'          => $order,
-					'payment_result' => $this->get_order_received_payment_result( $order ),
-				],
-				$request
-			);
+		if ( ! $order ) {
+			return $this->get_unpayable_order_error();
 		}
 
-		if ( ! $order || ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
+		if ( ! $order->needs_payment() ) {
+			// The request this one waited for paid the order: show that payment.
+			if ( PaymentRecovery::order_moved_past_payment( $order ) ) {
+				return $this->prepare_item_for_response(
+					(object) [
+						'order'          => $order,
+						'payment_result' => $this->get_order_received_payment_result( $order ),
+					],
+					$request
+				);
+			}
+			return $this->get_unpayable_order_error();
+		}
+
+		if ( $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 			return $this->get_unpayable_order_error();
 		}
 
