@@ -64,6 +64,7 @@ class ProductCollectionData extends AbstractRoute {
 	 */
 	public function __construct( SchemaController $schema_controller, AbstractSchema $schema ) {
 		parent::__construct( $schema_controller, $schema );
+		add_filter( 'rest_pre_dispatch', array( $this, 'validate_query_request' ), 10, 3 );
 		add_filter( 'rest_post_dispatch', array( $this, 'add_accept_query_header' ), 10, 3 );
 	}
 
@@ -111,8 +112,7 @@ class ProductCollectionData extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		$error    = $this->get_query_request_error( $request );
-		$response = $error ? $this->error_to_response( $error ) : parent::get_response( $request );
+		$response = parent::get_response( $request );
 		$response->header( 'Accept-Query', self::QUERY_CONTENT_TYPE );
 
 		if ( self::QUERY_METHOD === $request->get_method() && 200 === $response->get_status() && \WC_Site_Tracking::is_tracking_enabled() ) {
@@ -121,6 +121,23 @@ class ProductCollectionData extends AbstractRoute {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Validate QUERY content before WordPress validates endpoint parameters.
+	 *
+	 * @param mixed            $result Response to replace the requested version with.
+	 * @param \WP_REST_Server  $server REST server instance.
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return mixed
+	 */
+	public function validate_query_request( $result, \WP_REST_Server $server, \WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Required by the rest_pre_dispatch filter.
+		if ( null !== $result || self::QUERY_METHOD !== $request->get_method() || ! $this->is_request_to_route( $request ) ) {
+			return $result;
+		}
+
+		return $this->get_query_request_error( $request ) ?? $result;
 	}
 
 	/**
@@ -133,13 +150,24 @@ class ProductCollectionData extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function add_accept_query_header( \WP_REST_Response $response, \WP_REST_Server $server, \WP_REST_Request $request ): \WP_REST_Response { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Required by the rest_post_dispatch filter.
-		$route = '/' . trim( $this->get_namespace(), '/' ) . $this->get_path();
-
-		if ( 0 === strcasecmp( untrailingslashit( $route ), untrailingslashit( $request->get_route() ) ) ) {
+		if ( $this->is_request_to_route( $request ) ) {
 			$response->header( 'Accept-Query', self::QUERY_CONTENT_TYPE );
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Whether a request targets this route.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return bool
+	 */
+	private function is_request_to_route( \WP_REST_Request $request ): bool {
+		$route = '/' . trim( $this->get_namespace(), '/' ) . $this->get_path();
+
+		return 0 === strcasecmp( untrailingslashit( $route ), untrailingslashit( $request->get_route() ) );
 	}
 
 	/**
@@ -177,6 +205,28 @@ class ProductCollectionData extends AbstractRoute {
 				'woocommerce_rest_query_unsupported_content_type',
 				__( 'QUERY requests must use the application/json content type.', 'woocommerce' ),
 				415
+			);
+		}
+
+		$query = json_decode( $request->get_body() );
+
+		if ( JSON_ERROR_NONE !== json_last_error() ) {
+			return $this->get_route_error_response(
+				'rest_invalid_json',
+				__( 'Invalid JSON body passed.', 'woocommerce' ),
+				400,
+				array(
+					'json_error_code'    => json_last_error(),
+					'json_error_message' => json_last_error_msg(),
+				)
+			);
+		}
+
+		if ( ! is_object( $query ) ) {
+			return $this->get_route_error_response(
+				'woocommerce_rest_query_invalid_content',
+				__( 'QUERY request content must be a JSON object.', 'woocommerce' ),
+				400
 			);
 		}
 

@@ -128,6 +128,10 @@ class ProductCollectionData extends ControllerTestCase {
 	 * @testWith ["", "application/json", 400, "woocommerce_rest_query_content_required"]
 	 *           ["{}", "", 400, "woocommerce_rest_query_content_type_required"]
 	 *           ["{}", "text/plain", 415, "woocommerce_rest_query_unsupported_content_type"]
+	 *           ["{", "application/json", 400, "rest_invalid_json"]
+	 *           ["[]", "application/json", 400, "woocommerce_rest_query_invalid_content"]
+	 *           ["null", "application/json", 400, "woocommerce_rest_query_invalid_content"]
+	 *           ["true", "application/json", 400, "woocommerce_rest_query_invalid_content"]
 	 *
 	 * @param string $body         Request body.
 	 * @param string $content_type Content-Type header value.
@@ -143,12 +147,29 @@ class ProductCollectionData extends ControllerTestCase {
 			$request->set_header( 'Content-Type', $content_type );
 		}
 
-		$response = rest_get_server()->dispatch( $request );
+		$server   = rest_get_server();
+		$response = $server->dispatch( $request );
+		$response = apply_filters( 'rest_post_dispatch', rest_ensure_response( $response ), $server, $request );
 
 		$this->assertSame( $status, $response->get_status() );
 		$this->assertSame( $code, $response->get_data()['code'] );
 		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
 		$this->assertFalse( get_option( 'woocommerce_store_api_query_used', false ) );
+	}
+
+	/**
+	 * @testdox QUERY content is validated before endpoint parameters.
+	 */
+	public function test_query_content_is_validated_before_endpoint_parameters(): void {
+		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
+		$request->set_header( 'Content-Type', 'text/plain' );
+		$request->set_body( '{}' );
+		$request->set_param( 'calculate_price_range', 'not-a-boolean' );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 415, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_query_unsupported_content_type', $response->get_data()['code'] );
 	}
 
 	/**
