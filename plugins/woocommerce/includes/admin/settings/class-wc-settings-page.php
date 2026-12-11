@@ -116,6 +116,7 @@ if ( ! class_exists( 'WC_Settings_Page', false ) ) :
 		 * @return SettingsUIPageInterface|null
 		 */
 		public function get_settings_ui_page(): ?SettingsUIPageInterface {
+			wc_deprecated_function( __METHOD__, '11.5.0' );
 			return null;
 		}
 
@@ -129,6 +130,7 @@ if ( ! class_exists( 'WC_Settings_Page', false ) ) :
 		 * @return string The body classes, unchanged.
 		 */
 		public function add_settings_ui_body_class( $classes ) {
+			wc_deprecated_function( __METHOD__, '11.5.0' );
 			return $classes;
 		}
 

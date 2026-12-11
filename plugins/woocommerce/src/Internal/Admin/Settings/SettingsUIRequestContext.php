@@ -10,7 +10,7 @@ namespace Automattic\WooCommerce\Internal\Admin\Settings;
 use Automattic\WooCommerce\Admin\Settings\SettingsUIPageInterface;
 
 /**
- * Resolves and caches Settings UI state for the active settings request.
+ * No-op stub for the removed Settings UI request context.
  *
  * Settings UI rendering is never enabled. The methods stay so settings files from an older
  * release, loaded during an update, fall back to the classic renderer instead of failing.
@@ -66,7 +66,7 @@ class SettingsUIRequestContext {
 	}
 
 	/**
-	 * Reset cached contexts.
+	 * No-op retained for compatibility with older callers.
 	 */
 	public static function reset(): void {}
 

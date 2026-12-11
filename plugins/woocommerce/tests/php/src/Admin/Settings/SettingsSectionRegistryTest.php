@@ -114,6 +114,38 @@ class SettingsSectionRegistryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not translate the payment gateway collision notice.
+	 */
+	public function test_gateway_collision_notice_is_not_translated(): void {
+		$this->setExpectedDeprecated( SettingsSectionRegistry::class . '::register' );
+		$this->setExpectedIncorrectUsage( SettingsSectionRegistry::class . '::register' );
+		$gettext_filter = static function ( $translation, $text, $domain ) {
+			return 'woocommerce' === $domain ? 'Übersetzt: ' . $text : $translation;
+		};
+		$messages       = array();
+		$notice_action  = static function ( $function_name, $message ) use ( &$messages ): void {
+			$messages[ $function_name ] = $message;
+		};
+
+		add_filter( 'gettext', $gettext_filter, 10, 3 );
+		add_action( 'doing_it_wrong_run', $notice_action, 10, 2 );
+
+		try {
+			SettingsSectionRegistry::get_instance()->register( $this->get_registered_section( 'bacs' ) );
+		} finally {
+			remove_filter( 'gettext', $gettext_filter, 10 );
+			remove_action( 'doing_it_wrong_run', $notice_action, 10 );
+		}
+
+		$this->assertArrayHasKey( SettingsSectionRegistry::class . '::register', $messages, 'The collision should raise a notice.' );
+		$this->assertStringStartsWith(
+			'The settings section &quot;checkout/bacs&quot; conflicts with an existing payment gateway section.',
+			$messages[ SettingsSectionRegistry::class . '::register' ],
+			'The notice should be the escaped English message.'
+		);
+	}
+
+	/**
 	 * Build a parent settings page.
 	 *
 	 * @return \WC_Settings_Page
