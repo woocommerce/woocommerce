@@ -69,6 +69,7 @@
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@wordpress/components": "catalog:wp-min",
+		"@wordpress/compose": "catalog:wp-min",
 		"@wordpress/core-data": "catalog:wp-min",
 		"@wordpress/data": "catalog:wp-min",
 		"@wordpress/html-entities": "catalog:wp-min",
