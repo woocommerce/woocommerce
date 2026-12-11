@@ -30,7 +30,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	/**
 	 * Hook name and callback of the filter that answers get_option() from the staged settings of the new method.
 	 * Without an instance ID, get_option() reads the global settings, so load() blanks the instance settings there,
-	 * and the filter gets either '' or the caller's empty value.
+	 * and the filter gets either '' or the caller's empty value, which it returns without staging it.
 	 *
 	 * @var array{0: string, 1: \Closure}|null
 	 */
@@ -109,7 +109,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		$this->zone = $zone;
 		$class      = get_class( $prototype );
 		$method     = new $class( 0 );
-		self::load_instance_settings( $method );
+		$method->init_instance_settings();
 		$method->init_settings();
 		foreach ( array_keys( $method->get_instance_form_fields() ) as $key ) {
 			$method->settings[ $key ] = '';
@@ -121,7 +121,8 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 					return $value;
 				}
 				$method->settings[ $key ] = '';
-				return $method->get_instance_option( $key, '' === $value ? null : $value );
+				$staged                   = $method->get_instance_option( $key );
+				return '' === $staged && '' !== $value ? $value : $staged;
 			},
 		);
 		add_filter( $this->staged_option_filter[0], $this->staged_option_filter[1], PHP_INT_MAX, 3 );
@@ -168,13 +169,12 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Add the method to the zone and write what the call changed on it, then give the object its stored enabled state and order, so after-save callbacks get them.
+	 * Add the method to the zone and write it, then give the object its stored enabled state and order when the call did not set them, so after-save callbacks get them.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$changed     = $this->get_changed_properties( $subject );
 		$instance_id = $this->zone->add_shipping_method( $subject->id );
 		$stored      = $instance_id ? \WC_Shipping_Zones::get_shipping_method( $instance_id ) : false;
 		if ( ! $stored instanceof \WC_Shipping_Method ) {
@@ -184,10 +184,14 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 			return new \WP_Error( 'woocommerce_ability_shipping_method_create_failed', __( 'The shipping method could not be added to the zone.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
-		$subject->instance_id  = $instance_id;
-		$subject->enabled      = $changed['enabled'] ?? $stored->enabled;
-		$subject->method_order = $changed['method_order'] ?? $stored->method_order;
-		$error                 = $this->write_changed_properties( $subject, $changed );
+		$subject->instance_id = $instance_id;
+		if ( ! in_array( 'enabled', $this->sent_changes, true ) ) {
+			$subject->enabled = $stored->enabled;
+		}
+		if ( ! in_array( 'order', $this->sent_changes, true ) ) {
+			$subject->method_order = $stored->method_order;
+		}
+		$error = $this->write_method( $subject );
 		if ( is_wp_error( $error ) ) {
 			$this->zone->delete_shipping_method( $instance_id );
 			return $error;

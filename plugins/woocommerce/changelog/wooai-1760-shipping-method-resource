@@ -1,4 +1,4 @@
 Significance: minor
 Type: update
 
-Shipping method abilities can add and update methods from extensions, and a failed write leaves the method unchanged.
+Shipping method abilities can add and update shipping methods from extensions.

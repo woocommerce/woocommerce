@@ -26,6 +26,13 @@ trait ShippingMethodWriteTrait {
 	private \WC_Shipping_Zone $zone;
 
 	/**
+	 * Which of `settings`, `enabled` and `order` the input sent, so save() writes them from the method.
+	 *
+	 * @var string[]
+	 */
+	private array $sent_changes = array();
+
+	/**
 	 * Resource being changed.
 	 *
 	 * @return string
@@ -43,6 +50,8 @@ trait ShippingMethodWriteTrait {
 	 * @return null|\WP_Error
 	 */
 	private function stage_method_changes( \WC_Shipping_Method $method, array $input ): ?\WP_Error {
+		$this->sent_changes = array_keys( array_intersect_key( $input, array_flip( array( 'settings', 'enabled', 'order' ) ) ) );
+
 		if ( isset( $input['settings'] ) && ! self::is_core_method( $method ) ) {
 			return self::get_unsupported_settings_error( $method->id );
 		}
@@ -80,34 +89,38 @@ trait ShippingMethodWriteTrait {
 	}
 
 	/**
-	 * Write the changed settings, enabled state and order of a method. Settings go through the same filter and option as the
-	 * settings screen, and the enabled state and order through the zone method service. Nothing is written when nothing changed.
+	 * Write the whole instance settings of a method when the input sent settings or a field's `stage_callback` ran on it,
+	 * through the same filter and option as the settings screen. Write the enabled state and order that the input sent
+	 * through the zone method service. update_option() also returns false when the stored value is the same, so only
+	 * a stored value that differs counts as a failed write.
 	 *
-	 * @param \WC_Shipping_Method  $method  Method with its instance ID.
-	 * @param array<string, mixed> $changed Changed properties, from get_changed_properties().
+	 * @param \WC_Shipping_Method $method Method with its instance ID.
 	 * @return null|\WP_Error
 	 */
-	private function write_changed_properties( \WC_Shipping_Method $method, array $changed ): ?\WP_Error {
-		if ( array_key_exists( 'instance_settings', $changed ) ) {
+	private function write_method( \WC_Shipping_Method $method ): ?\WP_Error {
+		if ( in_array( 'settings', $this->sent_changes, true ) || $this->has_staged_fields( $method ) ) {
+			$option = $method->get_instance_option_key();
 			/**
 			 * This filter is documented in src/Internal/RestApi/Routes/V4/ShippingZoneMethod/ShippingZoneMethodService.php
 			 *
 			 * @since 9.4.0
 			 */
 			$settings = apply_filters( 'woocommerce_shipping_' . $method->id . '_instance_settings_values', $method->instance_settings, $method );
-			update_option( $method->get_instance_option_key(), $settings );
+			if ( ! update_option( $option, $settings ) && maybe_serialize( get_option( $option ) ) !== maybe_serialize( $settings ) ) {
+				return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', __( 'The settings of the shipping method could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
+			}
 			\WC_Cache_Helper::get_transient_version( 'shipping', true );
 			$method->init_instance_settings();
 			self::copy_settings_to_properties( $method );
 		}
 
-		$row = array_filter(
-			array(
-				'enabled' => $changed['enabled'] ?? null,
-				'order'   => $changed['method_order'] ?? null,
-			),
-			static fn( $value ): bool => null !== $value
-		);
+		$row = array();
+		if ( in_array( 'enabled', $this->sent_changes, true ) ) {
+			$row['enabled'] = 'yes' === $method->enabled;
+		}
+		if ( in_array( 'order', $this->sent_changes, true ) ) {
+			$row['order'] = (int) $method->method_order;
+		}
 		if ( empty( $row ) ) {
 			return null;
 		}

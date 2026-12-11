@@ -151,21 +151,6 @@ trait ShippingZoneAbilityTrait {
 	}
 
 	/**
-	 * Load the instance settings of a method with the default of each missing setting, so a later read
-	 * does not add a default that save() would take for a change.
-	 *
-	 * @param \WC_Shipping_Method $method Method.
-	 */
-	private static function load_instance_settings( \WC_Shipping_Method $method ): void {
-		$method->init_instance_settings();
-		foreach ( $method->get_instance_form_fields() as $key => $field ) {
-			if ( 'title' !== $method->get_field_type( $field ) ) {
-				$method->get_instance_option( $key );
-			}
-		}
-	}
-
-	/**
 	 * Set the public properties of a method that share a name with an instance setting, such as `title`, from get_option(), as the method's own init() does.
 	 *
 	 * @param \WC_Shipping_Method $method Method.
