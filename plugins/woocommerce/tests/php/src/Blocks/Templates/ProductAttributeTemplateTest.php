@@ -133,6 +133,36 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should create a Products by Attribute override when Product Catalog is already saved.
+	 */
+	public function test_rest_save_creates_attribute_override_when_catalog_is_saved(): void {
+		$this->save_block_template( ProductCatalogTemplate::SLUG, self::CATALOG_MARKER );
+		$catalog = get_block_template( get_stylesheet() . '//' . ProductCatalogTemplate::SLUG, 'wp_template' );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$request = new \WP_REST_Request( 'PUT', '/wp/v2/templates/' . get_stylesheet() . '//' . ProductAttributeTemplate::SLUG );
+		$request->set_body_params(
+			array(
+				'content' => '<!-- wp:paragraph --><p>' . self::ATTRIBUTE_MARKER . '</p><!-- /wp:paragraph -->',
+			)
+		);
+		$response = rest_do_request( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), 'Saving Products by Attribute should succeed.' );
+		$this->assertSame( 'custom', $data['source'], 'Saving should create a Products by Attribute override.' );
+		$this->assertNotSame( (int) $catalog->wp_id, (int) $data['wp_id'], 'Saving should leave the Product Catalog post alone.' );
+
+		$saved = get_block_template( get_stylesheet() . '//' . ProductAttributeTemplate::SLUG, 'wp_template' );
+		$this->assertInstanceOf( \WP_Block_Template::class, $saved, 'The saved attribute template should resolve.' );
+		$this->assertStringContainsString( self::ATTRIBUTE_MARKER, $saved->content, 'The Products by Attribute override should persist.' );
+		$this->assertStringNotContainsString( self::CATALOG_MARKER, $saved->content, 'The Products by Attribute override should keep its own content.' );
+
+		$catalog_after = get_block_template( get_stylesheet() . '//' . ProductCatalogTemplate::SLUG, 'wp_template' );
+		$this->assertStringContainsString( self::CATALOG_MARKER, $catalog_after->content, 'Product Catalog should keep its saved content.' );
+	}
+
+	/**
 	 * Save a block template for the active theme.
 	 *
 	 * @param string $slug    Template slug.
