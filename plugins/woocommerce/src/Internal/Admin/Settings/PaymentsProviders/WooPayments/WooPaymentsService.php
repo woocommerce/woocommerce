@@ -1757,37 +1757,43 @@ class WooPaymentsService {
 		// Lock the onboarding to prevent concurrent actions.
 		$this->set_onboarding_lock();
 
+		$has_account = null;
 		try {
+			$has_account = $this->has_account();
+
 			// Before resetting the onboarding, record its details for tracking purposes.
 			$event_props = array(
-				'has_account'  => $this->has_account(),
-				'account_mode' => $this->has_account() ? ( $this->has_live_account() ? 'live' : 'test' ) : 'none',
+				'has_account'  => $has_account,
+				'account_mode' => $has_account ? ( $this->has_live_account() ? 'live' : 'test' ) : 'none',
 				'test_account' => $this->has_test_account(),
 				'source'       => $source,
 			);
 
-			if ( $this->has_account() ) {
-				// Call the WooPayments API to reset onboarding.
-				$response = $this->proxy->call_static(
-					Utils::class,
-					'rest_endpoint_post_request',
-					'/wc/v3/payments/onboarding/reset',
-					array(
-						'from'   => ! empty( $from ) ? esc_attr( $from ) : self::FROM_PAYMENT_SETTINGS,
-						'source' => $source,
-					)
-				);
-			} else {
-				// If there is no account to reset, we can just use a success response.
-				$response = array(
-					'success' => true,
-				);
-			}
+			// Call the WooPayments API to reset onboarding.
+			// Without an account, this lets WooPayments clear its onboarding state and cached data.
+			$response = $this->proxy->call_static(
+				Utils::class,
+				'rest_endpoint_post_request',
+				'/wc/v3/payments/onboarding/reset',
+				array(
+					'from'   => ! empty( $from ) ? esc_attr( $from ) : self::FROM_PAYMENT_SETTINGS,
+					'source' => $source,
+				)
+			);
 		} catch ( Exception $e ) {
 			// Catch any exceptions to allow for proper error handling and onboarding unlock.
 			$response = $this->get_onboarding_client_api_exception_error(
 				$e,
 				esc_html__( 'An unexpected error happened while resetting onboarding.', 'woocommerce' )
+			);
+		}
+
+		// WooPayments versions that can only reset an existing account reject a reset without one.
+		// With no account there is nothing on the WooPayments side that must be undone, so a failed
+		// reset there does not fail the reset here.
+		if ( false === $has_account && ( ! is_array( $response ) || empty( $response['success'] ) ) ) {
+			$response = array(
+				'success' => true,
 			);
 		}
 
