@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-Keep a visit in one analytics session until 30 minutes pass without a page view, so session counts may drop and conversion rates rise.

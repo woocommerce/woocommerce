@@ -154,15 +154,37 @@ class Html2Text_Test extends \Email_Editor_Unit_Test {
 	}
 
 	/**
-	 * Test zero-width non-joiner removal
+	 * Test zero-width non-joiners are kept inside words, and spacers made of them add nothing
+	 *
+	 * @dataProvider zero_width_non_joiner_provider
+	 * @param string $html     The input HTML.
+	 * @param string $expected The expected text.
 	 */
-	public function test_zero_width_non_joiners(): void {
-		$html     = "Hello\u{200c}world\u{200c}test";
-		$expected = 'Helloworldtest';
+	public function test_zero_width_non_joiners( string $html, string $expected ): void {
+		$this->assertSame( $expected, Html2Text::convert( $html ) );
+	}
 
-		$result = Html2Text::convert( $html );
+	/**
+	 * Zero-width non-joiner cases
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public static function zero_width_non_joiner_provider(): array {
+		return array(
+			'inside a Persian word'   => array( "<p>\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}</p>", "\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}" ),
+			'end of a Malayalam word' => array( '<p>&#x0D28;&#x0D4D;&zwnj;</p>', "\u{0D28}\u{0D4D}\u{200C}" ),
+			'two between letters'     => array( '<p>a&zwnj;&zwnj;b</p>', "a\u{200C}\u{200C}b" ),
+			'spacer paragraph'        => array( '<p>Above</p><p>&zwnj;</p><p>Below</p>', "Above\n\nBelow" ),
+			'spacer between blocks'   => array( '<div>Above</div>&zwnj;<div>Below</div>', "Above\nBelow" ),
+			'preheader padding'       => array( '<div>&zwnj;&nbsp;&zwnj;&nbsp;</div><p>Hi</p>', 'Hi' ),
+		);
+	}
 
-		$this->assertEquals( $expected, $result );
+	/**
+	 * Test escape sequences written as plain text are not treated as special characters
+	 */
+	public function test_escape_sequence_text_is_kept(): void {
+		$this->assertSame( 'Use \u00a0 or \u200c in JSON', Html2Text::convert( '<p>Use \u00a0 or \u200c in JSON</p>' ) );
 	}
 
 	/**

@@ -3525,6 +3525,52 @@ class WC_REST_Products_Controller_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Non-array attributes leave existing attributes unchanged, while an empty array clears them.
+	 * @testWith [null]
+	 *           [false]
+	 *           [true]
+	 *           [42]
+	 *           ["invalid"]
+	 *           [[]]
+	 *
+	 * @param mixed $attributes Attributes payload.
+	 */
+	public function test_batch_update_handles_non_array_attributes( $attributes ): void {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Color' );
+		$attribute->set_options( array( 'Green' ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/batch' );
+		$request->set_body_params(
+			array(
+				'update' => array(
+					array(
+						'id'         => $product->get_id(),
+						'name'       => 'Updated product',
+						'attributes' => $attributes,
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayNotHasKey( 'error', $data['update'][0], 'The attributes payload should not reject the update.' );
+		$saved_product = wc_get_product( $product->get_id() );
+		$this->assertSame( 'Updated product', $saved_product->get_name(), 'Other product fields should still be updated.' );
+		if ( is_array( $attributes ) ) {
+			$this->assertSame( array(), $saved_product->get_attributes(), 'An empty array should still clear attributes.' );
+		} else {
+			$this->assertCount( 1, $saved_product->get_attributes(), 'Non-array input should preserve existing attributes.' );
+			$this->assertSame( array( 'Green' ), $saved_product->get_attributes()['color']->get_options() );
+		}
+	}
+
+	/**
 	 * Creates a global attribute with two terms that share the name "Green" but have different slugs.
 	 *
 	 * @return array{0: array, 1: int, 2: int} Attribute data, first term ID, second term ID.

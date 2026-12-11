@@ -13,6 +13,10 @@
 /plugins/woocommerce/client/blocks/assets/js/base/stores/ @woocommerce/billow
 /plugins/woocommerce/src/Blocks/Utils/BlocksSharedState.php @woocommerce/billow
 
+# Optimistic cart updates - model of predictable cart values and the checks that keep it complete
+/plugins/woocommerce/src/Internal/StoreApi/Predictability/ @woocommerce/billow
+/plugins/woocommerce/tests/php/src/Internal/StoreApi/Predictability/ @woocommerce/billow
+
 # Core cart and checkout related files
 /plugins/woocommerce/includes/class-wc-cart*.php @woocommerce/rubik
 /plugins/woocommerce/includes/class-wc-checkout*.php @woocommerce/rubik

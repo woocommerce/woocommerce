@@ -871,7 +871,11 @@ class WC_Email extends WC_Settings_API {
 	 * @return string
 	 */
 	public function get_option( $key, $empty_value = null ) {
-		$value = parent::get_option( $key, $empty_value );
+		// Don't pass $empty_value to parent::get_option(), which mutates $this->settings[$key] in memory.
+		$value = parent::get_option( $key );
+		if ( ! is_null( $empty_value ) && '' === $value ) {
+			$value = $empty_value;
+		}
 		return apply_filters( 'woocommerce_email_get_option', $value, $this, $value, $key, $empty_value );
 	}
 
