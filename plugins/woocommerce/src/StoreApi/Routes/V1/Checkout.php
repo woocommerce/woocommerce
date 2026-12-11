@@ -161,16 +161,14 @@ class Checkout extends AbstractCartRoute {
 	}
 
 	/**
-	 * Load the cart session and build the checkout response for the request.
+	 * Get the route response based on the type of request.
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @throws RouteException If the persisted session changed after this request loaded it.
 	 * @return \WP_REST_Response
 	 */
-	protected function get_cart_response( \WP_REST_Request $request ) {
+	public function get_response( \WP_REST_Request $request ) {
 		$this->reset_request_state();
 
 		try {

@@ -2021,7 +2021,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
 		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
 
-		WC()->cart->apply_coupon( self::TEST_COUPON_CODE );
+		WC()->cart->apply_coupon( 'test' );
 
 		$coupon = new \WC_Coupon( self::TEST_COUPON_CODE );
 
@@ -2057,12 +2057,11 @@ class Checkout extends \WP_Test_REST_TestCase {
 					'phone'      => '',
 				),
 				'payment_method'   => WC_Gateway_BACS::ID,
-				'expected_total'   => '2800',
+				'expected_total'   => '3000',
 			)
 		);
 		$response = rest_get_server()->dispatch( $request );
 		$this->assertEquals( 409, $response->get_status() );
-		$this->assertSame( 'woocommerce_rest_cart_coupon_error', $response->get_data()['code'] );
 	}
 
 	/**
@@ -7529,105 +7528,6 @@ class Checkout extends \WP_Test_REST_TestCase {
 			),
 			'The order note should name the gateway that returned no result.'
 		);
-	}
-
-	/**
-	 * @testdox An error notice queued before checkout does not stop the order being placed.
-	 */
-	public function test_error_notice_queued_before_checkout_does_not_block_the_order() {
-		$this->queue_error_notice_from_earlier_request();
-
-		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
-		$data     = $response->get_data();
-
-		$this->assertSame( 200, $response->get_status(), 'An earlier notice must not fail checkout: ' . print_r( $data, true ) );
-		$this->assertSame( 'success', $data['payment_result']['payment_status'] );
-	}
-
-	/**
-	 * @testdox An error notice added during the checkout request before cart validation fails the order.
-	 */
-	public function test_error_notice_added_before_cart_validation_fails_the_order() {
-		$this->queue_error_notice_from_earlier_request();
-		add_action(
-			'woocommerce_store_api_checkout_update_customer_from_request',
-			function () {
-				wc_add_notice( 'Blocked by an extension.', 'error' );
-			}
-		);
-
-		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
-		$data     = $response->get_data();
-
-		$this->assertSame( 409, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
-		$this->assertSame( 'woocommerce_rest_cart_item_error', $data['code'] );
-		$this->assertSame( 'Blocked by an extension.', $data['message'] );
-	}
-
-	/**
-	 * @testdox An error notice added during checkout still fails a legacy gateway payment.
-	 */
-	public function test_error_notice_added_during_checkout_fails_legacy_payment() {
-		$this->queue_error_notice_from_earlier_request();
-		add_action(
-			'woocommerce_store_api_checkout_order_processed',
-			function () {
-				wc_add_notice( 'Blocked by an extension.', 'error' );
-			}
-		);
-
-		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
-		$data     = $response->get_data();
-
-		$this->assertSame( 400, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
-		$this->assertSame( 'woocommerce_rest_checkout_process_payment_error', $data['code'] );
-		$this->assertSame( 'Blocked by an extension.', $data['message'] );
-	}
-
-	/**
-	 * @testdox A cart check that skips its error when the same notice is already queued still fails the order.
-	 */
-	public function test_cart_check_with_duplicate_guard_fails_the_order() {
-		$this->queue_error_notice_from_earlier_request( 'Your order is below the minimum amount.' );
-		add_action(
-			'woocommerce_check_cart_items',
-			function () {
-				if ( ! wc_has_notice( 'Your order is below the minimum amount.', 'error' ) ) {
-					wc_add_notice( 'Your order is below the minimum amount.', 'error' );
-				}
-			}
-		);
-
-		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
-		$data     = $response->get_data();
-
-		$this->assertSame( 409, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
-		$this->assertSame( 'Your order is below the minimum amount.', $data['message'] );
-	}
-
-	/**
-	 * @testdox A legacy gateway error with the same text as an earlier notice is still shown to the shopper.
-	 */
-	public function test_legacy_gateway_error_matching_an_earlier_notice_is_shown() {
-		$this->queue_error_notice_from_earlier_request( 'The test gateway declined the card.' );
-		$this->use_bacs_gateway_returning_nothing( 'The test gateway declined the card.' );
-
-		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
-		$data     = $response->get_data();
-
-		$this->assertSame( 400, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
-		$this->assertSame( 'woocommerce_rest_checkout_process_payment_error', $data['code'] );
-		$this->assertSame( 'The test gateway declined the card.', $data['message'] );
-	}
-
-	/**
-	 * Queue an error notice as an earlier page would, and let the cart load inside the next request as it does in a real one.
-	 *
-	 * @param string $notice Notice text.
-	 */
-	private function queue_error_notice_from_earlier_request( string $notice = 'You cannot add another "Test" to your cart.' ): void {
-		wc_add_notice( $notice, 'error' );
-		unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
 	}
 
 	/**

@@ -532,9 +532,6 @@ class CartController {
 		// Before running actions, store notices.
 		$previous_notices = WC()->session->get( 'wc_notices' );
 
-		// Hide notices from earlier requests, so a callback that checks for an existing notice still adds its own.
-		NoticeHandler::hide_earlier_notices();
-
 		/**
 		 * Fires when cart items are being validated.
 		 *
@@ -553,8 +550,6 @@ class CartController {
 		do_action( 'woocommerce_check_cart_items' );
 
 		$cart_errors = NoticeHandler::convert_notices_to_wp_errors( 'woocommerce_rest_cart_item_error' );
-
-		NoticeHandler::show_earlier_notices();
 
 		// Restore notices.
 		WC()->session->set( 'wc_notices', $previous_notices );
