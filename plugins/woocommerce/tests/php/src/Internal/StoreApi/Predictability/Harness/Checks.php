@@ -590,8 +590,8 @@ class Checks {
 	}
 
 	/**
-	 * The model check: every entry names only values, kinds, routes and placeholders of the vocabulary, every reviewed
-	 * callback uses one identity form, every registration entry names one callback on a hook that changes no value,
+	 * The model check: every entry names only values, kinds, routes and placeholders of the vocabulary, every pluggable
+	 * function's entry names the file WooCommerce defines it in, every reviewed callback uses one identity form, every registration entry names one callback on a hook that changes no value,
 	 * every deprecated name points to a hook in the model and every deprecated name WooCommerce fires itself also has an
 	 * entry of its own, every built-name entry lists names or families the model knows, and the line rules are the two
 	 * the answer applies.
@@ -656,8 +656,12 @@ class Checks {
 						$bad( $section, $name, sprintf( 'uses the placeholder "%s", which is not one of %s', $placeholder, implode( ', ', array_keys( $model['placeholders'] ) ) ) );
 					}
 				}
-				if ( 'pluggable' === $section && ( ! isset( $entry['file'] ) || ! is_file( WC_ABSPATH . $entry['file'] ) ) ) {
-					$bad( $section, $name, 'does not name the file of WooCommerce\'s definition' );
+				if ( 'pluggable' === $section ) {
+					// The answer counts the function as replaced wherever it is not defined in that file.
+					$defined = function_exists( $name ) ? (string) ( new \ReflectionFunction( $name ) )->getFileName() : '';
+					if ( ! isset( $entry['file'] ) || '' === $defined || realpath( WC_ABSPATH . $entry['file'] ) !== realpath( $defined ) ) {
+						$bad( $section, $name, sprintf( 'does not name the file of WooCommerce\'s definition%s', '' === $defined ? '' : sprintf( '; WooCommerce defines it in %s', $this->scanner->relative( $defined ) ) ) );
+					}
 				}
 			}
 		}
