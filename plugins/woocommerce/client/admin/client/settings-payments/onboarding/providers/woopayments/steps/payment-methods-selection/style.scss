@@ -82,6 +82,11 @@
 			}
 
 			&__item-after {
+				// Don't let a long description squeeze the actions and wrap the
+				// "Always on" label. The cap still lets long translations wrap.
+				flex-shrink: 0;
+				max-width: 50%;
+
 				&__actions {
 					display: flex;
 					gap: $gap;
@@ -123,6 +128,7 @@
 				font-size: 13px;
 				line-height: 20px;
 				color: $gray-700;
+				text-align: end;
 			}
 
 			&__item-before {
