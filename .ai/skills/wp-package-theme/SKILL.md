@@ -5,7 +5,7 @@ description: "Use when styling an interface with WordPress Design System design 
 
 # Style with `@wordpress/theme`
 
-This skill ships with the `@wordpress/theme` package and matches the installed version. If the project uses `@wordpress/ui`, use the `wp-package-ui` skill for components. When replacing `@wordpress/components` components with `@wordpress/ui` ones, follow the migration reference in the `wp-package-ui` skill.
+Use the `wp-package-ui` skill for components. When replacing `@wordpress/components` components with `@wordpress/ui` ones, follow the migration reference in the `wp-package-ui` skill.
 
 ## Choose tokens
 

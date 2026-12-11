@@ -5,7 +5,7 @@ description: "Use when creating or changing an interface with the WordPress Desi
 
 # Build interfaces with `@wordpress/ui`
 
-This skill ships with the `@wordpress/ui` package and matches the installed version. Check the installed package for the exports and props you use.
+Check the installed `@wordpress/ui` package for the exports and props you use.
 
 For design tokens, read the **Design Tokens** section of the `README.md` in the installed `@wordpress/theme` package, which `@wordpress/ui` depends on.
 
