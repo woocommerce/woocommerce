@@ -185,51 +185,6 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Loading the cart sets aside earlier error notices so cart errors do not include them.
-	 */
-	public function test_load_cart_sets_aside_earlier_notices(): void {
-		$sut = new CartController();
-		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
-
-		$sut->load_cart();
-		$errors = $sut->get_cart_errors();
-
-		$this->assertFalse( $errors->has_errors(), 'An earlier notice should not be reported as a cart error.' );
-		$this->assertSame( 0, wc_notice_count( 'error' ), 'The earlier notice should be out of the session while the request runs.' );
-	}
-
-	/**
-	 * @testdox Restoring earlier notices puts them back ahead of notices added during the request.
-	 */
-	public function test_restore_earlier_notices_keeps_notices_added_during_the_request(): void {
-		$sut = new CartController();
-		wc_add_notice( 'Earlier notice.', 'error' );
-		$sut->load_cart();
-		wc_add_notice( 'Notice from this request.', 'error' );
-
-		$sut->restore_earlier_notices();
-
-		$this->assertSame(
-			array( 'Earlier notice.', 'Notice from this request.' ),
-			wp_list_pluck( wc_get_notices( 'error' ), 'notice' )
-		);
-	}
-
-	/**
-	 * @testdox Cart errors include error notices added during the request before validation.
-	 */
-	public function test_get_cart_errors_reports_notices_added_during_the_request(): void {
-		$sut = new CartController();
-		wc_add_notice( 'Earlier notice.', 'error' );
-		$sut->load_cart();
-		wc_add_notice( 'Item removed while loading the cart.', 'error' );
-
-		$errors = $sut->get_cart_errors();
-
-		$this->assertSame( array( 'Item removed while loading the cart.' ), $errors->get_error_messages( 'woocommerce_rest_cart_item_error' ) );
-	}
-
-	/**
 	 * Test that get_shipping_packages returns packages with package_id and package_name.
 	 */
 	public function test_get_shipping_packages_includes_package_id_and_package_name() {

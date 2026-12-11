@@ -6,7 +6,6 @@ use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
-use Automattic\WooCommerce\StoreApi\Utilities\CartController;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
@@ -162,24 +161,6 @@ class Checkout extends AbstractCartRoute {
 	}
 
 	/**
-	 * Get the route response based on the type of request.
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @throws RouteException If the persisted session changed after this request loaded it.
-	 * @return \WP_REST_Response
-	 */
-	public function get_response( \WP_REST_Request $request ) {
-		try {
-			return $this->get_checkout_response( $request );
-		} finally {
-			if ( $this->cart_controller instanceof CartController ) {
-				$this->cart_controller->restore_earlier_notices();
-			}
-		}
-	}
-
-	/**
 	 * Load the cart session and build the checkout response for the request.
 	 *
 	 * @param \WP_REST_Request $request Request object.
@@ -189,7 +170,7 @@ class Checkout extends AbstractCartRoute {
 	 * @throws RouteException If the persisted session changed after this request loaded it.
 	 * @return \WP_REST_Response
 	 */
-	private function get_checkout_response( \WP_REST_Request $request ) {
+	protected function get_cart_response( \WP_REST_Request $request ) {
 		$this->reset_request_state();
 
 		try {

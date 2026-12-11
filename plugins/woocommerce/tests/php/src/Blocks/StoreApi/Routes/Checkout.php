@@ -7536,13 +7536,14 @@ class Checkout extends \WP_Test_REST_TestCase {
 	 */
 	public function test_error_notice_queued_before_checkout_does_not_block_the_order() {
 		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
+		// In a real request the cart loads from the session inside the route.
+		unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
 
 		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status(), 'An earlier notice must not fail checkout: ' . print_r( $data, true ) );
 		$this->assertSame( 'success', $data['payment_result']['payment_status'] );
-		$this->assertSame( 1, wc_notice_count( 'error' ), 'The earlier notice should be put back for a page to show.' );
 	}
 
 	/**

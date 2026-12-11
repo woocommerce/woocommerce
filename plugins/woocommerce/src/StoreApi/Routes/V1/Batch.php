@@ -2,6 +2,7 @@
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
 use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
+use Automattic\WooCommerce\StoreApi\Utilities\NoticeHandler;
 use Automattic\WooCommerce\StoreApi\Routes\RouteInterface;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use WP_REST_Request;
@@ -116,6 +117,9 @@ class Batch extends AbstractRoute implements RouteInterface {
 	 * @return WP_REST_Response
 	 */
 	public function get_response( WP_REST_Request $request ) {
+		// One record of earlier notices for all sub-requests, because only the first one loads the cart.
+		NoticeHandler::start_ignoring_earlier_notices();
+
 		try {
 			foreach ( $request['requests'] as $args ) {
 				$parsed_path = wp_parse_url( $args['path'], PHP_URL_PATH );
@@ -130,6 +134,8 @@ class Batch extends AbstractRoute implements RouteInterface {
 			$response = $this->get_route_error_response( 'woocommerce_rest_unknown_server_error', $error->getMessage(), 500 );
 		} catch ( \Throwable $error ) {
 			$response = UnexpectedErrorResponse::create( $error, static::class );
+		} finally {
+			NoticeHandler::stop_ignoring_earlier_notices();
 		}
 
 		if ( is_wp_error( $response ) ) {

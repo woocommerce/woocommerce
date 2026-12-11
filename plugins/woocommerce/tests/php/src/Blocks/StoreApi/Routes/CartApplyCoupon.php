@@ -330,6 +330,8 @@ class CartApplyCoupon extends ControllerTestCase {
 	public function test_apply_coupon_ignores_error_notice_from_earlier_request(): void {
 		wc()->cart->remove_coupons();
 		wc_add_notice( 'You cannot add another "Test Product 1" to your cart.', 'error' );
+		// In a real request the cart loads from the session inside the route.
+		unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
 
 		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/apply-coupon' );
 		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
@@ -344,7 +346,7 @@ class CartApplyCoupon extends ControllerTestCase {
 
 		$this->assertSame( 200, $response->get_status(), 'The coupon should be applied.' );
 		$this->assertSame( array(), $data['errors'], 'The earlier notice should not appear as a cart error.' );
-		$this->assertSame( 1, wc_notice_count( 'error' ), 'The earlier notice should be put back for a page to show.' );
+		$this->assertSame( 1, wc_notice_count( 'error' ), 'The earlier notice should stay queued for a page to show.' );
 	}
 
 	/**

@@ -13,6 +13,7 @@ use Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartController;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
+use Automattic\WooCommerce\StoreApi\Utilities\NoticeHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 
@@ -130,12 +131,12 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
+		NoticeHandler::start_ignoring_earlier_notices();
+
 		try {
 			return $this->get_cart_response( $request );
 		} finally {
-			if ( $this->cart_controller instanceof CartController ) {
-				$this->cart_controller->restore_earlier_notices();
-			}
+			NoticeHandler::stop_ignoring_earlier_notices();
 		}
 	}
 
@@ -148,7 +149,7 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	 *
 	 * @return \WP_REST_Response
 	 */
-	private function get_cart_response( \WP_REST_Request $request ) {
+	protected function get_cart_response( \WP_REST_Request $request ) {
 		try {
 			$this->load_cart_session( $request );
 		} catch ( \Throwable $error ) {

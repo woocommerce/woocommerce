@@ -27,13 +27,6 @@ class CartController {
 	use DraftOrderTrait;
 
 	/**
-	 * Notices queued by earlier requests, set aside by load_cart() until restore_earlier_notices() runs.
-	 *
-	 * @var array|null
-	 */
-	private $earlier_notices = null;
-
-	/**
 	 * Makes the cart and sessions available to a route by loading them from core.
 	 */
 	public function load_cart() {
@@ -42,48 +35,10 @@ class CartController {
 			wc_load_cart();
 		}
 
-		// Before the cart loads, so notices added while loading it still count as errors for this request.
-		$this->set_aside_earlier_notices();
-
 		// Load cart from session.
 		$cart               = $this->get_cart_instance();
 		$cart->cart_context = 'store-api';
 		$cart->get_cart();
-	}
-
-	/**
-	 * Take notices queued by earlier requests out of the session, so they are not reported as errors for this request.
-	 */
-	private function set_aside_earlier_notices(): void {
-		if ( null !== $this->earlier_notices || null === WC()->session || ! function_exists( 'wc_get_notices' ) ) {
-			return;
-		}
-
-		$this->earlier_notices = wc_get_notices();
-
-		if ( ! empty( $this->earlier_notices ) ) {
-			wc_clear_notices();
-		}
-	}
-
-	/**
-	 * Put back the notices set aside by load_cart(), ahead of any notices this request left queued.
-	 *
-	 * @since 11.5.0
-	 */
-	public function restore_earlier_notices(): void {
-		$earlier_notices       = $this->earlier_notices;
-		$this->earlier_notices = null;
-
-		if ( empty( $earlier_notices ) || null === WC()->session ) {
-			return;
-		}
-
-		foreach ( wc_get_notices() as $notice_type => $notices ) {
-			$earlier_notices[ $notice_type ] = array_merge( $earlier_notices[ $notice_type ] ?? array(), $notices );
-		}
-
-		wc_set_notices( $earlier_notices );
 	}
 
 	/**
