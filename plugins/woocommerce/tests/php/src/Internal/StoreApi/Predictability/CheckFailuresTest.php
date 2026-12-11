@@ -703,6 +703,8 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$model['hooks']['woocommerce_traced_route']   = array( 'in' => array( 'checkout' ) );
 		$model['hooks']['woocommerce_traced_{nope}']  = array();
 		$model['hooks']['woocommerce_traced_scalar']  = array( 'in' => 'update' );
+		$model['hooks']['woocommerce_traced_null']    = array( 'in' => null );
+		$model['hooks']['woocommerce_traced_nowhere'] = array( 'in' => array() );
 		$model['pluggable']['wc_tax_enabled']['file'] = 'woocommerce.php';
 		$model['deprecated']['woocommerce_traced_old']         = 'woocommerce_traced_missing';
 		$model['deprecated_calls']['woocommerce_traced_fired'] = 'woocommerce_traced_missing';
@@ -738,6 +740,8 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'names "checkout" in "in"', $this->message_about( $messages, '"woocommerce_traced_route"' ) );
 		$this->assertStringContainsString( 'uses the placeholder "{nope}"', $this->message_about( $messages, '"woocommerce_traced_{nope}"' ) );
 		$this->assertStringContainsString( 'has an "in" that is not a list', $this->message_about( $messages, '"woocommerce_traced_scalar"' ) );
+		$this->assertStringContainsString( 'has an "in" that is not a list', $this->message_about( $messages, '"woocommerce_traced_null"' ) );
+		$this->assertNoMessageAbout( $messages, '"woocommerce_traced_nowhere"' );
 		$this->assertStringContainsString( 'WooCommerce defines it in includes/wc-conditional-functions.php', $this->message_about( $messages, '"wc_tax_enabled"' ) );
 		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"woocommerce_traced_old"' ) );
 		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"deprecated_calls" entry "woocommerce_traced_fired" stands' ) );

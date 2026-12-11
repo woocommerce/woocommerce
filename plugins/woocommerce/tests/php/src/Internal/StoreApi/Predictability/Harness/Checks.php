@@ -688,7 +688,8 @@ class Checks {
 				if ( ! empty( $entry['every_setting'] ) && array_key_exists( 'values', $entry ) ) {
 					$bad( $section, $name, 'applies to every setting and also states values; its values are those of the settings known in each kind' );
 				}
-				$in = $entry['in'] ?? array();
+				// As Model::takes_part() reads it: a present "in", even null, is the list of routes and kinds.
+				$in = array_key_exists( 'in', $entry ) ? $entry['in'] : array();
 				if ( ! is_array( $in ) ) {
 					$bad( $section, $name, 'has an "in" that is not a list' );
 					$in = array();
