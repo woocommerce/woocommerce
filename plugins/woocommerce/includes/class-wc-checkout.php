@@ -1127,6 +1127,23 @@ class WC_Checkout {
 	}
 
 	/**
+	 * Whether a shipping field has a billing field to mirror it when the shipping address is the billing address.
+	 *
+	 * When "ship to a different address" is off, shipping fields are copied from billing and skipped in
+	 * validation, because the billing twin is already collected and validated. A shipping field with no
+	 * billing twin (for example a custom shipping_email added after billing_email was removed) has nothing
+	 * to mirror from, so its posted value is the only source and it still needs validating.
+	 *
+	 * @since 11.5.0
+	 * @param string $key            Shipping field key, e.g. shipping_email.
+	 * @param array  $billing_fields Billing checkout fields.
+	 * @return bool
+	 */
+	private function shipping_field_has_billing_twin( $key, $billing_fields ) {
+		return isset( $billing_fields[ 'billing_' . substr( $key, strlen( 'shipping_' ) ) ] );
+	}
+
+	/**
 	 * Get posted data from the checkout form.
 	 *
 	 * @since  3.1.0
@@ -1151,7 +1168,25 @@ class WC_Checkout {
 		foreach ( $this->get_checkout_fields() as $fieldset_key => $fieldset ) {
 			if ( $this->maybe_skip_fieldset( $fieldset_key, $data ) ) {
 				$skipped[] = $fieldset_key;
-				continue;
+
+				// The shipping address mirrors billing, so fields with a billing twin are copied
+				// from billing below. A shipping field with no billing twin has nothing to mirror
+				// from, so keep reading its posted value instead of dropping it.
+				if ( 'shipping' === $fieldset_key && ( WC()->cart->needs_shipping_address() || wc_ship_to_billing_address_only() ) ) {
+					$billing_fields = $this->get_checkout_fields( 'billing' );
+
+					foreach ( $fieldset as $key => $field ) {
+						if ( $this->shipping_field_has_billing_twin( $key, $billing_fields ) ) {
+							unset( $fieldset[ $key ] );
+						}
+					}
+
+					if ( empty( $fieldset ) ) {
+						continue;
+					}
+				} else {
+					continue;
+				}
 			}
 
 			foreach ( $fieldset as $key => $field ) {
@@ -1193,7 +1228,13 @@ class WC_Checkout {
 
 		if ( in_array( 'shipping', $skipped, true ) && ( WC()->cart->needs_shipping_address() || wc_ship_to_billing_address_only() ) ) {
 			foreach ( $this->get_checkout_fields( 'shipping' ) as $key => $field ) {
-				$data[ $key ] = isset( $data[ 'billing_' . substr( $key, 9 ) ] ) ? $data[ 'billing_' . substr( $key, 9 ) ] : '';
+				$billing_key = 'billing_' . substr( $key, 9 );
+
+				if ( isset( $data[ $billing_key ] ) ) {
+					$data[ $key ] = $data[ $billing_key ];
+				} elseif ( ! isset( $data[ $key ] ) ) {
+					$data[ $key ] = '';
+				}
 			}
 		}
 
@@ -1256,6 +1297,8 @@ class WC_Checkout {
 	 * @param  WP_Error $errors Validation error.
 	 */
 	protected function validate_posted_data( &$data, &$errors ) {
+		$billing_fields = $this->get_checkout_fields( 'billing' );
+
 		foreach ( $this->get_checkout_fields() as $fieldset_key => $fieldset ) {
 			$validate_fieldset = true;
 			if ( $this->maybe_skip_fieldset( $fieldset_key, $data ) ) {
@@ -1270,7 +1313,15 @@ class WC_Checkout {
 				$format      = array_filter( isset( $field['validate'] ) ? (array) $field['validate'] : array() );
 				$field_label = isset( $field['label'] ) ? $field['label'] : '';
 
-				if ( $validate_fieldset &&
+				// When the shipping address mirrors billing, fields with a billing twin are validated
+				// as billing fields. A shipping field with no billing twin has nothing to mirror from,
+				// so validate it on its own instead of skipping it with the rest of the fieldset.
+				$validate_field = $validate_fieldset;
+				if ( ! $validate_field && 'shipping' === $fieldset_key && ( WC()->cart->needs_shipping_address() || wc_ship_to_billing_address_only() ) ) {
+					$validate_field = ! $this->shipping_field_has_billing_twin( $key, $billing_fields );
+				}
+
+				if ( $validate_field &&
 					( isset( $field['type'] ) && 'country' === $field['type'] && '' !== $data[ $key ] ) &&
 					! WC()->countries->country_exists( $data[ $key ] ) ) {
 						/* translators: ISO 3166-1 alpha-2 country code */
@@ -1292,7 +1343,7 @@ class WC_Checkout {
 					$country      = $this->get_fieldset_country( $fieldset_key, $data );
 					$data[ $key ] = wc_format_postcode( $data[ $key ], $country );
 
-					if ( $validate_fieldset && '' !== $data[ $key ] && ! WC_Validation::is_postcode( $data[ $key ], $country ) ) {
+					if ( $validate_field && '' !== $data[ $key ] && ! WC_Validation::is_postcode( $data[ $key ], $country ) ) {
 						switch ( $country ) {
 							case 'IE':
 								/* translators: %1$s: field name, %2$s finder.eircode.ie URL */
@@ -1311,7 +1362,7 @@ class WC_Checkout {
 					// This is a safe sanitize to prevent copy-paste issues with invisible chars. Won't ensure validation.
 					$data[ $key ] = wc_remove_non_displayable_chars( $data[ $key ] );
 
-					if ( $validate_fieldset && '' !== $data[ $key ] && ! WC_Validation::is_phone( $data[ $key ], $country ) ) {
+					if ( $validate_field && '' !== $data[ $key ] && ! WC_Validation::is_phone( $data[ $key ], $country ) ) {
 						/* translators: %s: phone number */
 						$errors->add( $key . '_validation', sprintf( __( '%s is not a valid phone number.', 'woocommerce' ), '<strong>' . esc_html( $field_label ) . '</strong>' ), array( 'id' => $key ) );
 					}
@@ -1321,7 +1372,7 @@ class WC_Checkout {
 					$email_is_valid = is_email( $data[ $key ] );
 					$data[ $key ]   = sanitize_email( $data[ $key ] );
 
-					if ( $validate_fieldset && ! $email_is_valid ) {
+					if ( $validate_field && ! $email_is_valid ) {
 						/* translators: %s: email address */
 						$errors->add( $key . '_validation', sprintf( __( '%s is not a valid email address.', 'woocommerce' ), '<strong>' . esc_html( $field_label ) . '</strong>' ), array( 'id' => $key ) );
 						continue;
@@ -1341,14 +1392,14 @@ class WC_Checkout {
 							$data[ $key ] = $valid_state_values[ $data[ $key ] ];
 						}
 
-						if ( $validate_fieldset && ! in_array( $data[ $key ], $valid_state_values, true ) ) {
+						if ( $validate_field && ! in_array( $data[ $key ], $valid_state_values, true ) ) {
 							/* translators: 1: state field 2: valid states */
 							$errors->add( $key . '_validation', sprintf( __( '%1$s is not valid. Please enter one of the following: %2$s', 'woocommerce' ), '<strong>' . esc_html( $field_label ) . '</strong>', implode( ', ', $valid_states ) ), array( 'id' => $key ) );
 						}
 					}
 				}
 
-				if ( $validate_fieldset && $required && '' === $data[ $key ] ) {
+				if ( $validate_field && $required && '' === $data[ $key ] ) {
 					/* translators: %s: field name */
 					$errors->add( $key . '_required', apply_filters( 'woocommerce_checkout_required_field_notice', sprintf( __( '%s is a required field.', 'woocommerce' ), '<strong>' . esc_html( $field_label ) . '</strong>' ), $field_label, $key ), array( 'id' => $key ) );
 				}
