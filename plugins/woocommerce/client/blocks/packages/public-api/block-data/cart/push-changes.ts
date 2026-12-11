@@ -255,7 +255,8 @@ const debouncedUpdateCustomerData = debounce( () => {
 
 /**
  * Sends the changes without waiting for the debounce. Pushes do not overlap, so while one is running
- * the changes are sent when it ends; the scheduled run is kept as a fallback and finds nothing left to send.
+ * the changes are sent when it ends. The scheduled run is kept: when this push is blocked by validation
+ * errors the form has not cleared yet, such as after address autocomplete changes the country, it sends the changes.
  */
 export const flushChanges = (): void => {
 	if ( localState.doingPush ) {
@@ -263,7 +264,6 @@ export const flushChanges = (): void => {
 		return;
 	}
 
-	debouncedUpdateCustomerData.clear();
 	updateCustomerData();
 };
 
