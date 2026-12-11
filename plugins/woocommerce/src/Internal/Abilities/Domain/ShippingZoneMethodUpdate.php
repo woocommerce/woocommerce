@@ -92,7 +92,7 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 		}
 
 		$this->zone = $zone;
-		self::load_instance_settings( $method );
+		$method->init_instance_settings();
 		return $method;
 	}
 
@@ -108,13 +108,13 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Write what the call changed on the method.
+	 * Write the method.
 	 *
 	 * @param \WC_Shipping_Method $subject Method.
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		return $this->write_changed_properties( $subject, $this->get_changed_properties( $subject ) );
+		return $this->write_method( $subject );
 	}
 
 	/**

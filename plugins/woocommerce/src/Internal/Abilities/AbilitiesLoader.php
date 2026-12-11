@@ -274,11 +274,9 @@ class AbilitiesLoader {
 				'object_id_callback'   => static fn( \WC_Shipping_Method $method ): int => (int) $method->get_instance_id(),
 				'object_type_callback' => static fn( \WC_Shipping_Method $method ): string => (string) $method->id,
 				'clean_cache_callback' => static function ( \WC_Shipping_Method $method ): void {
-					$option     = $method->get_instance_option_key();
-					$alloptions = wp_load_alloptions();
-					if ( isset( $alloptions[ $option ] ) ) {
-						unset( $alloptions[ $option ] );
-						wp_cache_set( 'alloptions', $alloptions, 'options' );
+					$option = $method->get_instance_option_key();
+					if ( array_key_exists( $option, wp_load_alloptions() ) ) {
+						wp_cache_delete( 'alloptions', 'options' );
 					}
 					wp_cache_delete( $option, 'options' );
 					\WC_Cache_Helper::get_transient_version( 'shipping', true );

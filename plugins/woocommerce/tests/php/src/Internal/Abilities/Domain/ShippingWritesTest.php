@@ -614,6 +614,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			array(
 				'zone_id'   => 0,
 				'method_id' => 'free_shipping',
+				'settings'  => array( 'title' => 'Free' ),
 			)
 		);
 
@@ -626,6 +627,20 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'live', get_option( "woocommerce_test_carrier_{$instance_id}_settings" )['test_mode'] ?? null, 'What a stage callback sets should be saved on an update that sends only the field.' );
 		$this->assertSame( 'live', $mode_update['method']['extensions']['test-ext']['mode'] );
 		$this->assertSame( 'none', $validated[4][4], 'A new method should answer get_option() with the empty value the caller passes.' );
+		$this->assertSame( '', get_option( 'woocommerce_free_shipping_' . $free_shipping['method']['instance_id'] . '_settings' )['requires'] ?? null, 'The empty value of a read should not be saved.' );
+
+		$fresh    = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'test_carrier' );
+		$fee_only = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $fresh,
+				'extensions'  => array( 'test-ext' => array( 'fee' => '6' ) ),
+			)
+		);
+
+		$this->assertNotWPError( $fee_only );
+		$this->assertSame( '6', get_option( 'test_fee_' . $fresh ) );
+		$this->assertFalse( get_option( "woocommerce_test_carrier_{$fresh}_settings" ), 'An update that sends only a field with an after-save callback should not write the settings.' );
 		$this->assertFalse( has_filter( 'woocommerce_shipping_free_shipping_option' ), 'The create should remove the filter it adds.' );
 	}
 
