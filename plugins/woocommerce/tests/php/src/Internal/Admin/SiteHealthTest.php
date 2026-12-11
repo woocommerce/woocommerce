@@ -289,9 +289,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'recommended', $result['status'], 'Request failures should not be reported as a confirmed security failure.' );
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'Request failures should report that the result could not be verified.' );
 
+		$first_run_count = $request_count;
 		$this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		$this->assertSame( 2, $request_count, 'Each run should check again instead of reusing an earlier result.' );
+		$this->assertSame( 2 * $first_run_count, $request_count, 'Each run should check again instead of reusing an earlier result.' );
 	}
 
 	/**
@@ -322,17 +323,45 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Upload directory protection check links to the manual checks in the web server's guide when it can't verify protection.
+	 */
+	public function test_uploads_directory_protection_links_to_manual_checks_when_unverified(): void {
+		global $is_apache, $is_nginx;
+
+		$was_apache      = $is_apache;
+		$was_nginx       = $is_nginx;
+		$is_apache       = false; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$is_nginx        = true; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$filter_callback = static function () {
+			return new WP_Error( 'http_request_failed', 'Request failed.' );
+		};
+
+		add_filter( 'pre_http_request', $filter_callback );
+
+		try {
+			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		} finally {
+			$is_apache = $was_apache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$is_nginx  = $was_nginx; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+
+		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A failed request should report that the result could not be verified.' );
+		$this->assertStringContainsString( 'using_nginx_server_to_protect_your_uploads_directory/#check-your-configuration', $result['actions'], 'The result should link to the manual checks for NGINX.' );
+	}
+
+	/**
 	 * @testdox Upload directory protection check is critical when directory browsing is exposed with the redirect download method.
 	 */
 	public function test_uploads_directory_protection_is_critical_when_directory_browsing_is_exposed(): void {
 		update_option( 'woocommerce_file_download_method', 'redirect' );
+		$uploads = wp_get_upload_dir();
 
-		$filter_callback = static function ( $_preempt, $_parsed_args, $_url ) {
-			unset( $_preempt, $_parsed_args, $_url );
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads ) {
+			unset( $_preempt, $_parsed_args );
 
 			return array(
 				'headers'  => array(),
-				'body'     => '<html><body>Index of /woocommerce_uploads/</body></html>',
+				'body'     => self::get_folder_response_body( 'listing', $url, str_replace( $uploads['baseurl'], $uploads['basedir'], strtok( $url, '?' ) ) ),
 				'response' => array(
 					'code'    => 200,
 					'message' => 'OK',
@@ -498,6 +527,203 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Upload directory protection check reports files reached through a rewritten path, like NGINX multisite rules allow.
+	 * @testWith ["served", "", "install", 404, "critical"]
+	 *           ["served", "/blog", "install", 404, "critical"]
+	 *           ["served", "/wp-shop", "install", 404, "critical"]
+	 *           ["served", "/wp-shop", "root", 404, "critical"]
+	 *           ["wrapped", "", "install", 404, "critical"]
+	 *           ["served", "", "install", 503, "critical"]
+	 *           ["blocked", "", "install", 404, "good"]
+	 *           ["failed", "", "install", 404, "recommended"]
+	 *           ["unavailable", "", "install", 404, "recommended"]
+	 *
+	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "wrapped" returns it inside other markup, "blocked" returns 404, "failed" fails the request, "unavailable" returns 503.
+	 * @param string $install_path    Path WordPress is installed in, or '' for the domain root.
+	 * @param string $rewrite_scope   Where the rewrite strips a segment: "install" after the install path, "root" at the start of the path.
+	 * @param int    $canonical_code  Response code for the file's own URL in the WooCommerce uploads directory.
+	 * @param string $expected_status Expected Site Health status.
+	 */
+	public function test_uploads_directory_protection_checks_rewritten_path( string $rewritten_path, string $install_path, string $rewrite_scope, int $canonical_code, string $expected_status ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_downloadable( true );
+		$product->save();
+
+		add_filter(
+			'upload_dir',
+			static function ( $uploads ) use ( $install_path ) {
+				$uploads['baseurl'] = preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path, $uploads['baseurl'] );
+				return $uploads;
+			}
+		);
+		add_filter(
+			'site_url',
+			static function ( $site_url ) use ( $install_path ) {
+				return preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path, $site_url );
+			}
+		);
+		$uploads         = wp_get_upload_dir();
+		$requested_paths = array();
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $install_path, $rewrite_scope, $rewritten_path, $canonical_code, &$requested_paths ) {
+			unset( $_preempt, $_parsed_args );
+
+			// Like `rewrite ^/blog(/[^/]+)?(/wp-.*) /blog$2 last;` or `rewrite ^(/[^/]+)?(/wp-.*) $2 last;`, which bypass an
+			// `internal` location. NGINX only applies them to paths that don't exist.
+			$rewrite_base  = 'install' === $rewrite_scope ? preg_quote( $install_path, '#' ) : '';
+			$rewritten_url = file_exists( str_replace( $uploads['baseurl'], $uploads['basedir'], $url ) )
+				? $url
+				: preg_replace( '#^(https?://[^/]+' . $rewrite_base . ')/[^/]+(/wp-)#', '$1$2', $url );
+			$path          = str_replace( $uploads['baseurl'], $uploads['basedir'], $rewritten_url );
+			$is_rewritten  = $rewritten_url !== $url;
+
+			$requested_paths[] = $path;
+
+			if ( $is_rewritten && 'failed' === $rewritten_path ) {
+				return new WP_Error( 'http_request_failed', 'Connection failed.' );
+			}
+
+			$contents  = file_exists( $path ) ? file_get_contents( $path ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			$responses = array(
+				'served'      => array( 200, $contents ),
+				'wrapped'     => array( 200, "<pre>{$contents}</pre>" ),
+				'blocked'     => array( 404, 'Not Found' ),
+				'unavailable' => array( 503, 'Service Unavailable' ),
+			);
+
+			if ( $is_rewritten ) {
+				list( $code, $body ) = $responses[ $rewritten_path ];
+			} elseif ( false !== strpos( $url, '/woocommerce_uploads/' ) ) {
+				list( $code, $body ) = array( $canonical_code, 'Error' );
+			} else {
+				list( $code, $body ) = $responses['served'];
+			}
+
+			return array(
+				'headers'  => array(),
+				'body'     => $body,
+				'response' => array(
+					'code'    => $code,
+					'message' => '',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( $expected_status, $result['status'], 'Files served through a rewritten path should be critical, and a failed or unavailable request for that path should mean the result could not be verified.' );
+		foreach ( $requested_paths as $path ) {
+			$this->assertFileDoesNotExist( $path, 'Each temporary file should be deleted after its requests.' );
+		}
+	}
+
+	/**
+	 * @testdox Upload directory protection check with the redirect download method reports the directory or folders inside it that list their files.
+	 * @testWith ["listing", 200, true, 200, "critical"]
+	 *           ["Forbidden", 403, true, 200, "good"]
+	 *           ["not-found-page", 200, true, 200, "good"]
+	 *           ["Forbidden", 403, false, 200, "recommended"]
+	 *           ["listing", 503, true, 200, "critical"]
+	 *           ["", 0, true, 200, "recommended"]
+	 *           ["", 302, true, 200, "recommended"]
+	 *           ["", 408, true, 200, "recommended"]
+	 *           ["", 425, true, 200, "recommended"]
+	 *           ["", 429, true, 200, "recommended"]
+	 *           ["listing", 200, true, 0, "critical"]
+	 *           ["Forbidden", 403, true, 0, "recommended"]
+	 *           ["Forbidden", 403, true, 503, "recommended"]
+	 *           ["Forbidden", 403, true, 301, "recommended"]
+	 *           ["Forbidden", 403, true, 200, "good", "<html><body>Directory access is forbidden.</body></html>"]
+	 *           ["Checking your browser", 200, true, 200, "recommended", "Checking your browser"]
+	 *           ["Forbidden", 403, true, 200, "critical", "listing"]
+	 *           ["Forbidden", 403, true, 200, "critical", "files-only listing"]
+	 *           ["", 0, true, 200, "critical", "listing"]
+	 *
+	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's contents, "files-only listing" leaves out folders, "not-found-page" is a page naming the requested URL.
+	 * @param int    $folder_code     Response code for that folder, or 0 to fail the request.
+	 * @param bool   $uploads_served  Whether ordinary uploads, outside the WooCommerce uploads directory, are served.
+	 * @param int    $root_code       Response code for the directory itself, or 0 to fail the request.
+	 * @param string $expected_status Expected Site Health status.
+	 * @param string $root_body       Response body for the directory itself, as for a folder; a replaced index.html, for example.
+	 */
+	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, bool $uploads_served, int $root_code, string $expected_status, string $root_body = '' ): void {
+		update_option( 'woocommerce_file_download_method', 'redirect' );
+		$uploads         = wp_get_upload_dir();
+		$folder_paths    = array();
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, $uploads_served, $root_code, $root_body, &$folder_paths ) {
+			unset( $_preempt, $_parsed_args );
+
+			$path    = str_replace( $uploads['baseurl'], $uploads['basedir'], strtok( $url, '?' ) );
+			$is_root = '/woocommerce_uploads/' === substr( $path, -strlen( '/woocommerce_uploads/' ) );
+
+			if ( false === strpos( $url, '/woocommerce_uploads/' ) ) {
+				return array(
+					'headers'  => array(),
+					'body'     => $uploads_served ? file_get_contents( $path ) : 'Forbidden', // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+					'response' => array(
+						'code'    => $uploads_served ? 200 : 403,
+						'message' => '',
+					),
+					'cookies'  => array(),
+					'filename' => null,
+				);
+			}
+
+			if ( ! $is_root ) {
+				$folder_paths[] = $path;
+			}
+
+			$code = $is_root ? $root_code : $folder_code;
+
+			if ( 0 === $code ) {
+				return new WP_Error( 'http_request_failed', 'Connection failed.' );
+			}
+
+			return array(
+				'headers'  => array(),
+				'body'     => self::get_folder_response_body( $is_root ? $root_body : $folder_body, $url, $path ),
+				'response' => array(
+					'code'    => $code,
+					'message' => '',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( $expected_status, $result['status'], 'Only a directory or folder response that lists the temporary files should be reported as browsable, and protection should only be confirmed when ordinary uploads are served.' );
+		$this->assertNotEmpty( $folder_paths, 'The check should request a folder inside the directory.' );
+		$this->assertSame( array(), glob( $uploads['basedir'] . '/woocommerce_uploads/wc-site-health-*' ), 'The temporary folder and files should be deleted after the requests.' );
+	}
+
+	/**
+	 * Build a response body for a folder request in the folder listing test.
+	 *
+	 * @param string $kind "listing", "files-only listing", "not-found-page", or a literal body.
+	 * @param string $url  The requested URL.
+	 * @param string $path The folder's path on disk.
+	 * @return string
+	 */
+	private static function get_folder_response_body( string $kind, string $url, string $path ): string {
+		if ( 'listing' === $kind ) {
+			return implode( "\n", scandir( $path ) );
+		}
+
+		if ( 'files-only listing' === $kind ) {
+			return implode( "\n", array_filter( scandir( $path ), static fn( $name ) => is_file( $path . $name ) ) );
+		}
+
+		return 'not-found-page' === $kind ? "<html><body>Page not found: {$url}</body></html>" : $kind;
+	}
+
+	/**
 	 * @testdox Upload directory protection check is registered to run asynchronously through the REST API.
 	 */
 	public function test_uploads_directory_protection_is_registered_as_async_test(): void {
@@ -545,14 +771,29 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Upload directory protection check is inconclusive when the temporary file cannot be written.
+	 * @testdox Upload directory protection check is inconclusive when the temporary file or folder cannot be written.
+	 * @testWith ["force"]
+	 *           ["redirect"]
+	 *
+	 * @param string $download_method File download method.
 	 */
-	public function test_uploads_directory_protection_is_inconclusive_when_file_cannot_be_written(): void {
+	public function test_uploads_directory_protection_is_inconclusive_when_file_cannot_be_written( string $download_method ): void {
+		update_option( 'woocommerce_file_download_method', $download_method );
 		$request_count       = 0;
 		$http_callback       = static function () use ( &$request_count ) {
 			++$request_count;
 
-			return new WP_Error( 'http_request_failed', 'Unexpected request.' );
+			// The directory's blank index.html.
+			return array(
+				'headers'  => array(),
+				'body'     => '',
+				'response' => array(
+					'code'    => 200,
+					'message' => '',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
 		};
 		$upload_dir_callback = static function ( $upload_dir ) {
 			$upload_dir['basedir'] .= '/wc-missing-directory';
@@ -567,7 +808,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'recommended', $result['status'], 'A file that cannot be written should not be reported as a confirmed security failure.' );
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A file that cannot be written should report that the result could not be verified.' );
-		$this->assertSame( 0, $request_count, 'No request should be made without a temporary file.' );
+		$this->assertSame( 0, $request_count, 'No request should be made without a temporary file or folder.' );
 	}
 
 	/**
