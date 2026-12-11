@@ -63,7 +63,7 @@ class PTKPatternsStore {
 	 *
 	 * @return void
 	 */
-	public function fetch_patterns_on_plugin_update( $upgrader_object, $options ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
+	public function fetch_patterns_on_plugin_update( $upgrader_object, $options ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- deprecated stub
 		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
