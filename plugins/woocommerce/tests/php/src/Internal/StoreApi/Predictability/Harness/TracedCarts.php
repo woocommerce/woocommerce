@@ -309,8 +309,6 @@ class TracedCarts {
 			)
 		);
 		update_option( 'woocommerce_checkout_page_id', $checkout );
-		update_option( 'permalink_structure', '/%postname%/' );
-		$GLOBALS['wp_rewrite']->init();
 		$this->customer_id = wp_insert_user(
 			array(
 				'user_login' => 'traced_customer',

@@ -85,7 +85,8 @@ class TracedRun {
 		$run->recorder = new TraceRecorder( $run->scanner );
 		$carts         = new TracedCarts();
 		$carts->create_store();
-		// WordPress built its permalink structures at bootstrap, before the store set pretty permalinks.
+		// Pretty permalinks, as stores use. WordPress built its permalink structures at bootstrap, before this.
+		update_option( 'permalink_structure', '/%postname%/' );
 		$GLOBALS['wp_rewrite']->init();
 		foreach ( get_post_types( array(), 'objects' ) as $post_type ) {
 			$post_type->add_rewrite_rules();
