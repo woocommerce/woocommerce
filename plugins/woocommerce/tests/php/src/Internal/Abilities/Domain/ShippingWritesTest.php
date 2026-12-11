@@ -7,12 +7,18 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests for the shipping-zone-create, shipping-zone-method-create and shipping-zone-method-update abilities.
  */
 class ShippingWritesTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	private const GERMANY = array(
 		array(
@@ -59,6 +65,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$wp_actions['init']        = max( 1, (int) ( $wp_actions['init'] ?? 0 ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		parent::setUp();
+		$this->isolate_extensible_abilities();
 
 		wc_get_container()->get( AbilitiesLoader::class )->init();
 		self::reset_registries();
@@ -201,6 +208,18 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 		$zones = $this->run_ability( 'woocommerce/shipping-zones-query', array( 'include' => array( $zone_id ) ) );
 		$this->assertSame( array( 'flat_rate', 'free_shipping' ), array_column( $zones['zones'][0]['methods'], 'method_id' ) );
+
+		$pickup = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => $zone_id,
+				'method_id' => 'local_pickup',
+				'enabled'   => false,
+				'order'     => 0,
+			)
+		);
+		$stored = \WC_Shipping_Zones::get_shipping_method( $pickup['method']['instance_id'] );
+		$this->assertSame( array( 'no', 0 ), array( $stored->enabled, (int) $stored->method_order ), 'An explicit enabled state and order should be stored on create.' );
 	}
 
 	/**
@@ -233,9 +252,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refresh cart rates when the settings are saved but the enabled state is not.
+	 * @testdox Should roll back the settings and keep the old cart rates when the rest of the write fails.
 	 */
-	public function test_saved_settings_reach_the_cart_when_the_rest_of_the_write_fails(): void {
+	public function test_failed_write_rolls_back_the_settings(): void {
 		global $wpdb;
 
 		$zone_id = $this->create_germany_zone();
@@ -258,7 +277,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			'woocommerce/shipping-zone-method-update',
 			array(
 				'instance_id' => $created['method']['instance_id'],
-				'enabled'     => true,
+				'enabled'     => false,
 				'settings'    => array( 'cost' => '7' ),
 			)
 		);
@@ -267,8 +286,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $updated );
 		$this->assertSame( 'woocommerce_ability_shipping_method_update_failed', $updated->get_error_code() );
+		$this->assertSame( '5', get_option( "woocommerce_flat_rate_{$created['method']['instance_id']}_settings" )['cost'] );
 		WC()->cart->calculate_totals();
-		$this->assertSame( '7', WC()->shipping()->get_packages()[0]['rates'][ 'flat_rate:' . $created['method']['instance_id'] ]->get_cost() );
+		$this->assertSame( '5', WC()->shipping()->get_packages()[0]['rates'][ 'flat_rate:' . $created['method']['instance_id'] ]->get_cost() );
 	}
 
 	/**
@@ -404,7 +424,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse to change a method from an extension, even one that extends a Core method.
+	 * @testdox Should refuse settings for a method from an extension on create and update, even one that extends a Core method.
 	 */
 	public function test_refuses_extension_methods(): void {
 		$carrier  = new class() extends \WC_Shipping_Flat_Rate {
@@ -434,8 +454,274 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_method_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
 		$this->assertFalse( get_option( "woocommerce_test_carrier_{$instance_id}_settings" ), 'Nothing should be written for the extension method.' );
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'test_carrier',
+				'settings'  => array( 'cost' => '1' ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
+		$this->assertCount( 1, ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods(), 'No method should be added.' );
+	}
+
+	/**
+	 * @testdox Should return and write the extension fields of a method, save what a stage callback sets, and show validators and after-save callbacks the changed method.
+	 */
+	public function test_extension_fields_of_a_method(): void {
+		$primed      = array();
+		$entries     = array();
+		$validated   = array();
+		$after_saved = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$primed, &$entries, &$validated, &$after_saved ): void {
+				ExtensibleAbilities::register_prime(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $objects ) use ( &$primed ): array {
+							$primed = array_map( static fn( \WC_Shipping_Method $method ): int => $method->get_instance_id(), $objects );
+							return array_fill_keys( $primed, true );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'            => 'shipping_method',
+						'namespace'           => 'test-ext',
+						'field'               => 'fee',
+						'object_types'        => array( 'include' => array( 'test_carrier' ) ),
+						'output_schema'       => array( 'type' => 'string' ),
+						'input_schema'        => array( 'type' => 'string' ),
+						'get_callback'        => static function ( \WC_Shipping_Method $method, $entry ) use ( &$entries ) {
+							$entries[ $method->get_instance_id() ] = $entry;
+							return get_option( 'test_fee_' . $method->get_instance_id(), '1' );
+						},
+						'after_save_callback' => static function ( \WC_Shipping_Method $method, string $fee ): void {
+							update_option( 'test_fee_' . $method->get_instance_id(), $fee );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'shipping_method',
+						'namespace'      => 'test-ext',
+						'field'          => 'parked_at',
+						'object_types'   => array( 'include' => array( 'test_carrier' ) ),
+						'output_schema'  => array( 'type' => 'integer' ),
+						'input_schema'   => array( 'type' => 'integer' ),
+						'get_callback'   => static fn( \WC_Shipping_Method $method ): int => (int) $method->method_order,
+						'stage_callback' => static function ( \WC_Shipping_Method $method, int $order ): void {
+							$method->enabled      = 'no';
+							$method->method_order = $order;
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'shipping_method',
+						'namespace'      => 'test-ext',
+						'field'          => 'mode',
+						'object_types'   => array( 'include' => array( 'test_carrier' ) ),
+						'output_schema'  => array( 'type' => 'string' ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'get_callback'   => static fn( \WC_Shipping_Method $method ): string => (string) ( get_option( $method->get_instance_option_key() )['test_mode'] ?? '' ),
+						'stage_callback' => static function ( \WC_Shipping_Method $method, string $mode ): void {
+							$method->instance_settings['test_mode'] = $mode;
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( ValidationContext $context ) use ( &$validated ): void {
+							$method      = $context->object();
+							$validated[] = array( $method->enabled, (int) $method->method_order, $method->get_option( 'cost' ), $method->get_title(), $method->get_option( 'requires', 'none' ) );
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$after_saved ): void {
+							foreach ( $context->saved() as $method ) {
+								$after_saved[] = array( $method->get_instance_id(), $method->enabled, (int) $method->method_order );
+							}
+						},
+					)
+				);
+			}
+		);
+		$carrier = new class() extends \WC_Shipping_Flat_Rate {
+			/**
+			 * Give the subclass its own method ID.
+			 *
+			 * @param int $instance_id Instance ID.
+			 */
+			public function __construct( $instance_id = 0 ) {
+				parent::__construct( $instance_id );
+				$this->id = 'test_carrier';
+			}
+		};
+		add_filter(
+			'woocommerce_shipping_methods',
+			static function ( array $methods ) use ( $carrier ): array {
+				$methods['test_carrier'] = $carrier;
+				return $methods;
+			}
+		);
+		$instance_id = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'test_carrier' );
+		$flat_rate   = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
+
+		$update = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $instance_id,
+				'enabled'     => false,
+				'order'       => 5,
+				'extensions'  => array( 'test-ext' => array( 'fee' => '7' ) ),
+			)
+		);
+		$create = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'flat_rate',
+				'enabled'   => false,
+				'settings'  => array(
+					'cost'  => '3',
+					'title' => 'Express',
+				),
+			)
+		);
+		$query  = $this->run_ability( 'woocommerce/shipping-zones-query', array( 'include' => array( 0 ) ) );
+
+		$this->assertNotWPError( $update );
+		$this->assertNotWPError( $create );
+		$this->assertSame( array( 'no', 5 ), array_slice( $validated[0], 0, 2 ), 'The validator should see the new enabled state and order.' );
+		$this->assertSame( array( 'no', '3', 'Express' ), array( $validated[1][0], $validated[1][2], $validated[1][3] ), 'The validator should read the new enabled state and settings of a new method through its getters.' );
+		$this->assertSame( array( $create['method']['instance_id'], 'no', $create['method']['order'] ), $after_saved[1], 'The after-save callback should see the saved new method.' );
+		$this->assertSame( '7', $update['method']['extensions']['test-ext']['fee'] );
+		$this->assertEqualsCanonicalizing( array( $instance_id, $flat_rate, $create['method']['instance_id'] ), $primed );
+		$this->assertTrue( $entries[ $instance_id ], 'The query should pass the primed entry to the field.' );
+		$methods = array_column( $query['zones'][0]['methods'], null, 'instance_id' );
+		$this->assertSame( '7', $methods[ $instance_id ]['extensions']['test-ext']['fee'] );
+		$this->assertArrayNotHasKey( 'extensions', $methods[ $flat_rate ], 'A method of another type gets no field.' );
+
+		$carrier_create = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'    => 0,
+				'method_id'  => 'test_carrier',
+				'extensions' => array(
+					'test-ext' => array(
+						'fee'  => '9',
+						'mode' => 'test',
+					),
+				),
+			)
+		);
+		$mode_update    = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $instance_id,
+				'extensions'  => array( 'test-ext' => array( 'mode' => 'live' ) ),
+			)
+		);
+		$free_shipping  = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'free_shipping',
+				'settings'  => array( 'title' => 'Free' ),
+			)
+		);
+
+		$this->assertNotWPError( $carrier_create );
+		$this->assertNotWPError( $free_shipping );
+		$this->assertSame( '9', $carrier_create['method']['extensions']['test-ext']['fee'] );
+		$this->assertSame( '9', get_option( 'test_fee_' . $carrier_create['method']['instance_id'] ), 'The field of a new extension method should be written.' );
+		$this->assertNotWPError( $mode_update );
+		$this->assertSame( 'test', get_option( 'woocommerce_test_carrier_' . $carrier_create['method']['instance_id'] . '_settings' )['test_mode'] ?? null, 'What a stage callback sets on a new method should be saved.' );
+		$this->assertSame( 'live', get_option( "woocommerce_test_carrier_{$instance_id}_settings" )['test_mode'] ?? null, 'What a stage callback sets should be saved on an update that sends only the field.' );
+		$this->assertSame( 'live', $mode_update['method']['extensions']['test-ext']['mode'] );
+		$this->assertSame( 'none', $validated[4][4], 'A new method should answer get_option() with the empty value the caller passes.' );
+		$this->assertSame( '', get_option( 'woocommerce_free_shipping_' . $free_shipping['method']['instance_id'] . '_settings' )['requires'] ?? null, 'The empty value of a read should not be saved.' );
+
+		$fresh = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'test_carrier' );
+		update_option( "woocommerce_test_carrier_{$fresh}_settings", array( 'title' => 'Fresh' ) );
+		$settings_writes = did_action( "update_option_woocommerce_test_carrier_{$fresh}_settings" );
+		$fee_only        = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $fresh,
+				'extensions'  => array( 'test-ext' => array( 'fee' => '6' ) ),
+			)
+		);
+
+		$this->assertNotWPError( $fee_only );
+		$this->assertSame( '6', get_option( 'test_fee_' . $fresh ) );
+		$this->assertSame( $settings_writes, did_action( "update_option_woocommerce_test_carrier_{$fresh}_settings" ), 'An update that sends only a field with an after-save callback should not write the settings.' );
+
+		$parked_create = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'    => 0,
+				'method_id'  => 'test_carrier',
+				'extensions' => array( 'test-ext' => array( 'parked_at' => 42 ) ),
+			)
+		);
+		$parked_update = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $fresh,
+				'extensions'  => array( 'test-ext' => array( 'parked_at' => 43 ) ),
+			)
+		);
+		$created_row   = \WC_Shipping_Zones::get_shipping_method( $parked_create['method']['instance_id'] );
+		$updated_row   = \WC_Shipping_Zones::get_shipping_method( $fresh );
+
+		$this->assertSame( array( 'no', 42 ), array( $created_row->enabled, (int) $created_row->method_order ), 'The enabled state and order a stage callback sets should be saved on create.' );
+		$this->assertSame( array( 'no', 43 ), array( $updated_row->enabled, (int) $updated_row->method_order ), 'The enabled state and order a stage callback sets should be saved on update.' );
+
+		add_filter(
+			'woocommerce_shipping_instance_form_fields_test_carrier',
+			static function ( array $fields ): array {
+				$fields['enabled'] = array(
+					'type'    => 'checkbox',
+					'default' => 'yes',
+				);
+				return $fields;
+			}
+		);
+		$explicit_off = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'test_carrier',
+				'enabled'   => false,
+			)
+		);
+		$staged_off   = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'    => 0,
+				'method_id'  => 'test_carrier',
+				'extensions' => array( 'test-ext' => array( 'parked_at' => 44 ) ),
+			)
+		);
+
+		$this->assertSame( 'no', \WC_Shipping_Zones::get_shipping_method( $explicit_off['method']['instance_id'] )->enabled, 'An instance setting named enabled should not override the enabled state the input sent.' );
+		$this->assertSame( 'no', \WC_Shipping_Zones::get_shipping_method( $staged_off['method']['instance_id'] )->enabled, 'An instance setting named enabled should not override the enabled state a stage callback set.' );
+		$this->assertFalse( has_filter( 'woocommerce_shipping_free_shipping_option' ), 'The create should remove the filter it adds.' );
 	}
 
 	/**

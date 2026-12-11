@@ -111,8 +111,8 @@ class ExtensibleAbilities {
 	 * Register a resource that abilities format, so extensions can register fields on it.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_resources_init` action. A call after that action is refused.
-	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`
-	 * and `coupon` there. An extension registers a resource that its own abilities format, and then calls
+	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`,
+	 * `coupon` and `shipping_method` there. An extension registers a resource that its own abilities format, and then calls
 	 * `add_fields_to_object()` and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
 	 * Registering the same resource again does nothing.
 	 *
@@ -128,8 +128,9 @@ class ExtensibleAbilities {
 	 *     @type callable $object_type_callback Receives an object of the resource and returns its type as a string,
 	 *                                          which the `object_types` of a field are compared with. Core's `product`
 	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
-	 *                                          discount type, its `customer` the user role and its `product_review`
-	 *                                          the comment type.
+	 *                                          discount type, its `customer` the user role, its `product_review`
+	 *                                          the comment type and its `shipping_method` the method ID, such as
+	 *                                          `flat_rate`.
 	 *     @type callable $parent_types_callback Optional. Receives an object of the resource and returns the other
 	 *                                          types it counts as, so a field that lists one of them also applies to
 	 *                                          the object unless the field is `exact`. Core's `product` returns
