@@ -597,7 +597,7 @@ class Checks {
 			if ( isset( $this->model['product_classes'][ $class ] ) ) {
 				continue;
 			}
-			$type       = class_exists( $class ) ? ( new $class() )->get_type() : '<type>';
+			$type       = $this->product_type( $class ) ?? '<type>';
 			$messages[] = sprintf(
 				"WooCommerce declares the product class %s (%s), and the model does not list it.\n  Add it to \"product_classes\" in %s:\n    '%s' => '%s',\n  Lines and adds of products of this class are then predicted as WooCommerce's own: check that the client formulas hold for them.",
 				$class,
@@ -608,13 +608,33 @@ class Checks {
 			);
 		}
 		foreach ( $this->model['product_classes'] as $class => $type ) {
+			$reported = $this->product_type( (string) $class );
 			if ( ! isset( $products[ $class ] ) ) {
 				$messages[] = sprintf( "The model lists the product class %s, which WooCommerce no longer declares.\n  Remove it from \"product_classes\" in %s.", $class, self::MODEL_FILE );
-			} elseif ( class_exists( $class ) && ( new $class() )->get_type() !== $type ) {
-				$messages[] = sprintf( "The product class %s reports the type \"%s\", and the model gives it \"%s\".\n  Set its type in \"product_classes\" in %s.", $class, ( new $class() )->get_type(), $type, self::MODEL_FILE );
+			} elseif ( null !== $reported && $reported !== $type ) {
+				$messages[] = sprintf( "The product class %s reports the type \"%s\", and the model gives it \"%s\".\n  Set its type in \"product_classes\" in %s.", $class, $reported, $type, self::MODEL_FILE );
 			}
 		}
 		return $messages;
+	}
+
+	/**
+	 * The type a product of a class reports, from a product created without arguments, or null when the class does not
+	 * exist or its constructor needs the product, which WC_Product_Factory always passes.
+	 *
+	 * @param string $class_name Class.
+	 * @return string|null
+	 */
+	private function product_type( string $class_name ): ?string {
+		if ( ! class_exists( $class_name ) ) {
+			return null;
+		}
+		$class       = new \ReflectionClass( $class_name );
+		$constructor = $class->getConstructor();
+		if ( ! $class->isInstantiable() || ( $constructor && $constructor->getNumberOfRequiredParameters() > 0 ) ) {
+			return null;
+		}
+		return ( new $class_name() )->get_type();
 	}
 
 	/**

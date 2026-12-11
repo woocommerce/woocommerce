@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Checks
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\ImportedProduct;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Products\BaseProduct;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\RequestHarness;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\RequiredIdProduct;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\SourceScanner;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TraceRecorder;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TracedCarts;
@@ -673,6 +674,24 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( "'" . ImportedProduct::class . "' => 'traced_imported',", $this->message_about( $messages, 'product class ' . ImportedProduct::class ) );
 		$this->assertCount( 1, $messages, 'No message names the abstract class.' );
+	}
+
+	/**
+	 * @testdox The product-class check names a product class whose constructor needs the product without creating one, proposing an entry whose type the contributor fills in, and accepts it once listed.
+	 */
+	public function test_product_class_check_names_a_class_it_cannot_create_without_a_product(): void {
+		$scanner  = new SourceScanner();
+		$fixtures = array( ( new \ReflectionClass( RequiredIdProduct::class ) )->getFileName() );
+		$declared = $scanner->class_parents( array_merge( $scanner->php_files( array( 'includes', 'src' ) ), $fixtures ) );
+
+		$message = $this->message_about( $this->checks()->product_classes( $declared ), 'product class ' . RequiredIdProduct::class );
+
+		$this->assertStringContainsString( "'" . RequiredIdProduct::class . "' => '<type>',", $message );
+
+		$model = ( new Model() )->get();
+		$model['product_classes'][ RequiredIdProduct::class ] = 'traced_required_id';
+
+		$this->assertSame( array(), $this->checks( $model )->product_classes( $declared ) );
 	}
 
 	/**
