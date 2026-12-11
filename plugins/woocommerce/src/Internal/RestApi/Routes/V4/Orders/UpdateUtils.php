@@ -44,6 +44,13 @@ class UpdateUtils {
 	private $order_schema;
 
 	/**
+	 * The order whose line item is being prepared, so a product line takes its prices-include-tax setting.
+	 *
+	 * @var WC_Order|null
+	 */
+	private $order_for_item = null;
+
+	/**
 	 * Initialize the update utils.
 	 *
 	 * @internal
@@ -216,7 +223,13 @@ class UpdateUtils {
 		}
 
 		// Prepare item data.
-		$item = $this->$method( $line_item_data, $action, $item );
+		$this->order_for_item = $order;
+
+		try {
+			$item = $this->$method( $line_item_data, $action, $item );
+		} finally {
+			$this->order_for_item = null;
+		}
 
 		/**
 		 * Allow extensions be notified before the item is saved.
@@ -381,7 +394,7 @@ class UpdateUtils {
 
 		// A line priced from its product is split from that price when the order's taxes are calculated.
 		if ( $priced && $item instanceof WC_Order_Item_Product ) {
-			wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $item, $product, null, $request_data );
+			wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $item, $product, $this->order_for_item, $request_data );
 		}
 
 		if ( ! $item->has_cogs() || ! $this->cogs_is_enabled() ) {

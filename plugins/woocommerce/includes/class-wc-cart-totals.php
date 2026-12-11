@@ -193,6 +193,7 @@ final class WC_Cart_Totals {
 			'total_tax'          => 0,
 			'taxes'              => array(),
 			'split'              => false,
+			'coupon_total'       => 0,
 		);
 	}
 
@@ -703,8 +704,9 @@ final class WC_Cart_Totals {
 		$this->calculate_discounts();
 
 		foreach ( $this->items as $item_key => $item ) {
-			$item->total     = $this->get_discounted_price_in_cents( $item_key );
-			$item->total_tax = 0;
+			$item->total        = $this->get_discounted_price_in_cents( $item_key );
+			$item->coupon_total = $item->total;
+			$item->total_tax    = 0;
 
 			if ( has_filter( 'woocommerce_get_discounted_price' ) ) {
 				$item->total = wc_add_number_precision(
@@ -978,10 +980,25 @@ final class WC_Cart_Totals {
 		$calculator = wc_get_container()->get( LineTaxCalculator::class );
 
 		foreach ( $this->split_line_discounts as $item_key => $coupon_discounts ) {
-			$item     = $this->items[ $item_key ];
-			$discount = (int) round( $item->price ) - (int) round( $item->total + $item->total_tax );
+			$item         = $this->items[ $item_key ];
+			$coupon_total = (int) round( $item->coupon_total );
+			$coupon_tax   = $item->total_tax;
+
+			// When woocommerce_get_discounted_price changes the price, the coupons only get the discount and tax of the
+			// price they set.
+			if ( (int) round( $item->total + $item->total_tax ) !== $coupon_total ) {
+				if ( ! $item->price_includes_tax ) {
+					$coupon_tax = 0;
+				} elseif ( (int) round( $item->price ) === $coupon_total ) {
+					$coupon_tax = $item->subtotal_tax;
+				} else {
+					$coupon_tax = array_sum( $calculator->split_price( $coupon_total, $item->tax_rates )['taxes'] );
+				}
+			}
+
+			$discount = (int) round( $item->price ) - $coupon_total;
 			$amounts  = $calculator->share( $discount, $coupon_discounts );
-			$taxes    = $calculator->share( (int) round( $item->subtotal_tax - $item->total_tax ), $coupon_discounts );
+			$taxes    = $calculator->share( (int) round( $item->subtotal_tax - $coupon_tax ), $coupon_discounts );
 
 			foreach ( $coupon_discounts as $coupon_code => $coupon_discount ) {
 				$this->coupon_discount_tax_totals[ $coupon_code ] = ( $this->coupon_discount_tax_totals[ $coupon_code ] ?? 0 ) + $taxes[ $coupon_code ];

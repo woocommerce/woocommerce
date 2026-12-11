@@ -2902,6 +2902,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_shipping_total( $shipping_total );
 
 		// Sum fee costs.
+		$fee_totals = array();
+
+		foreach ( $this->get_fees() as $fee ) {
+			$fee_totals[ spl_object_id( $fee ) ] = (float) $fee->get_total();
+		}
+
 		list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total );
 
 		// Calculate taxes for items, shipping, discounts. Note; this also triggers save().
@@ -2909,11 +2915,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->calculate_taxes();
 
 			// Lines split from their entered price can get new amounts before tax, so read the item totals again and cap
-			// negative fees against them. If a cap changes, the fee taxes need calculating again.
+			// negative fees against them, from the fees' totals before the first cap. If a fee changes, its taxes need
+			// calculating again.
 			$cart_subtotal = $this->get_cart_subtotal_for_order();
 			$cart_total    = (float) $this->get_cart_total_for_order();
 
-			list( $fees_total, $capped ) = $this->cap_negative_fees( $cart_total, $shipping_total );
+			list( $fees_total, $capped ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals );
 
 			if ( $capped ) {
 				$this->calculate_taxes();
@@ -2958,30 +2965,37 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Cap negative fees so they don't take the order below zero, and add up the fees.
 	 *
-	 * @param float $cart_total     Items total before tax.
-	 * @param float $shipping_total Shipping total before tax.
-	 * @return array The fees total, and whether a fee was capped.
+	 * @param float   $cart_total     Items total before tax.
+	 * @param float   $shipping_total Shipping total before tax.
+	 * @param float[] $fee_totals     Fee totals to cap from, keyed by spl_object_id(). Defaults to their current totals.
+	 * @return array The fees total, and whether a fee total changed.
 	 */
-	private function cap_negative_fees( float $cart_total, float $shipping_total ): array {
+	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array() ): array {
 		$price_decimals = wc_get_price_decimals();
 		$fees_total     = 0;
-		$capped         = false;
+		$changed        = false;
 
 		foreach ( $this->get_fees() as $item ) {
-			$fee_total = (float) $item->get_total();
+			$current   = (float) $item->get_total();
+			$fee_total = $fee_totals[ spl_object_id( $item ) ] ?? $current;
 
 			if ( 0 > $fee_total ) {
 				$max_discount = NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
 
 				if ( $fee_total < $max_discount && 0 > $max_discount ) {
-					$item->set_total( $max_discount );
-					$capped = true;
+					$fee_total = $max_discount;
 				}
 			}
+
+			if ( $fee_total !== $current ) {
+				$item->set_total( $fee_total );
+				$changed = true;
+			}
+
 			$fees_total += (float) $item->get_total();
 		}
 
-		return array( $fees_total, $capped );
+		return array( $fees_total, $changed );
 	}
 
 	/**
@@ -3279,7 +3293,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	protected function add_order_item_totals_discount_row( &$total_rows, $tax_display ) {
-		if ( $this->get_total_discount() > 0 ) {
+		if ( $this->get_total_discount( TaxDisplayMode::EXCLUSIVE === $tax_display ) > 0 ) {
 			$total_rows['discount'] = array(
 				'type'  => 'discount',
 				'label' => __( 'Discount:', 'woocommerce' ),

@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Helper_Order;
 use WC_Helper_Product;
@@ -357,7 +358,12 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( '29.97', wc_get_order( $order->get_id() )->get_total() );
+		$updated = wc_get_order( $order->get_id() );
+		$item    = current( $updated->get_items() );
+
+		$this->assertSame( '29.97', $updated->get_total() );
+		$this->assertIsArray( $item->get_meta( EnteredLinePrice::META_KEY ), 'Snapshot kept' );
+		$this->assertSame( round( (float) $item->get_total(), 2 ), (float) $item->get_total(), 'Whole-penny price before tax' );
 	}
 
 	/**
