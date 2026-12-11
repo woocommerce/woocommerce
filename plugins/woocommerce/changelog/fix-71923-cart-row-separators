@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Cart block: separate cart item rows at medium and mobile widths whether or not cross-sells are shown, and let themes override the row separator.
