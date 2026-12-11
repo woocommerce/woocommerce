@@ -6,7 +6,7 @@ namespace Automattic\WooCommerce\StoreApi\Schemas\V1;
 /**
  * PatternsSchema class.
  *
- * @deprecated since 11.5.
+ * @deprecated since 11.5, unwired and kept as a stub only.
  */
 class PatternsSchema extends AbstractSchema {
 	/**

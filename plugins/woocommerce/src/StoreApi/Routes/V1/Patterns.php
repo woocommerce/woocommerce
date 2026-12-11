@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 /**
  * Patterns class.
  *
- * @deprecated since 11.5.
+ * @deprecated since 11.5, unwired and kept as a stub only.
  */
 class Patterns extends AbstractRoute {
 	/**

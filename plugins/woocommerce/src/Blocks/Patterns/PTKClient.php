@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\Blocks\Patterns;
  * PatternsToolkit class.
  *
  * @internal
- * @deprecated since 11.5.
+ * @deprecated since 11.5, unwired and kept as a stub only.
  */
 class PTKClient {
 	/**
