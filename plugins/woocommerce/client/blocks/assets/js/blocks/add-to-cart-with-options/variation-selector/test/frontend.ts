@@ -27,7 +27,6 @@ type VariationContext = {
 const mockClearErrors = jest.fn();
 const mockAddError = jest.fn();
 const mockSetQuantity = jest.fn();
-const mockGetConfig = jest.fn();
 const mockGetElement = jest.fn();
 
 let mockContext: VariationContext;
@@ -78,7 +77,6 @@ jest.mock(
 				? mockProductContext
 				: mockContext
 		),
-		getConfig: mockGetConfig,
 		getElement: mockGetElement,
 	} ),
 	{ virtual: true }
@@ -127,12 +125,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		mockProductsState.productVariationInContext = null;
 		mockProductsState.productVariations = {};
 		mockProductsState.findProduct.mockReturnValue( null );
-		mockGetConfig.mockReturnValue( {
-			errorMessages: {
-				variableProductMissingAttributes: 'Choose options.',
-				variableProductOutOfStock: 'Variation unavailable.',
-			},
-		} );
 
 		jest.isolateModules( () => {
 			jest.requireActual( '../frontend' );
@@ -345,7 +337,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		expect( mockProductContext?.variationId ).toBe( 101 );
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'variableProductOutOfStock',
-			message: 'Variation unavailable.',
 			group: 'variable-product',
 		} );
 
@@ -356,7 +347,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		getRegisteredStore().callbacks.validateVariation();
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'variableProductMissingAttributes',
-			message: 'Choose options.',
 			group: 'variable-product',
 		} );
 	} );
