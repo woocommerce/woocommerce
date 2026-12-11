@@ -657,7 +657,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Serves a cart read, then some changes, through a traced harness.
+	 * Serves a cart read, then some changes of a simple product's line, through a traced harness.
 	 *
 	 * @param callable|null $site_code Code the site runs on every request.
 	 * @param string[]      $changes   Changes: "add", "update" or "coupon".
@@ -665,8 +665,8 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	 * @return TraceRecorder
 	 */
 	private function trace( ?callable $site_code, array $changes, ?callable $after = null ): TraceRecorder {
-		$store = new TracedCarts();
-		$store->create_store();
+		$product  = \WC_Helper_Product::create_simple_product();
+		$coupon   = in_array( 'coupon', $changes, true ) ? \WC_Helper_Coupon::create_coupon( 'tracedcoupon' )->get_code() : '';
 		$recorder = new TraceRecorder( new SourceScanner() );
 		$harness  = new RequestHarness( $recorder );
 		$harness->begin();
@@ -685,7 +685,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 						'POST',
 						'/cart/add-item',
 						array(
-							'id'       => $store->products['simple']->get_id(),
+							'id'       => $product->get_id(),
 							'quantity' => 1,
 						),
 						$options + array( 'kind' => 'add_new' )
@@ -695,13 +695,13 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 						'POST',
 						'/cart/update-item',
 						array(
-							'key'      => $store->key_of( $cart, $store->products['simple']->get_id() ),
+							'key'      => ( new TracedCarts() )->key_of( $cart, $product->get_id() ),
 							'quantity' => 3,
 						),
 						$options + array( 'kind' => 'update' )
 					)['body'];
 				} else {
-					$harness->request( 'POST', '/cart/apply-coupon', array( 'code' => $store->coupon ), $options );
+					$harness->request( 'POST', '/cart/apply-coupon', array( 'code' => $coupon ), $options );
 				}
 			}
 		} finally {
