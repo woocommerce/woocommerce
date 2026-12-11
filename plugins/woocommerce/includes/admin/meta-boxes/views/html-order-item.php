@@ -176,7 +176,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 			</div>
 		</div>
 		<div class="refund" style="display: none;">
-			<input type="text" name="refund_line_total[<?php echo absint( $item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_total wc_input_price" />
+			<input type="text" name="refund_line_total[<?php echo absint( $item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_total wc_input_price" data-refunded_total="<?php echo esc_attr( wc_format_localized_price( abs( $refunded ) ) ); ?>" />
 		</div>
 	</td>
 
@@ -219,7 +219,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 					</div>
 				</div>
 				<div class="refund" style="display: none;">
-					<input type="text" name="refund_line_tax[<?php echo absint( $item_id ); ?>][<?php echo esc_attr( $tax_item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_tax wc_input_price" data-tax_id="<?php echo esc_attr( $tax_item_id ); ?>" />
+					<input type="text" name="refund_line_tax[<?php echo absint( $item_id ); ?>][<?php echo esc_attr( $tax_item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_tax wc_input_price" data-tax_id="<?php echo esc_attr( $tax_item_id ); ?>" data-refunded_tax="<?php echo esc_attr( wc_format_localized_price( abs( $refunded ) ) ); ?>" />
 				</div>
 			</td>
 			<?php
