@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+bash tasks/build-package.sh
+mirror=$(cat build/mirrors.txt)
+cd build
+fixture=$(mktemp -d "$PWD/consumer.XXXXXX")
+trap 'rm -rf -- "$fixture"' EXIT
+cd "$fixture"
+cat > composer.json <<JSON
+{
+	"repositories": [
+		{ "type": "path", "url": "../$mirror", "options": { "symlink": false } }
+	],
+	"require": { "woocommerce/extension-changelogger": "@dev" }
+}
+JSON
+composer install --no-interaction --no-dev --no-plugins --no-scripts --prefer-dist
+php <<'PHP'
+<?php
+require "vendor/autoload.php";
+foreach ( [
+	Automattic\WooCommerce\ExtensionTools\Changelogger\Changelog_Formatter::class,
+	Automattic\WooCommerce\ExtensionTools\Testing\Test_Bootstrap::class,
+] as $class ) {
+	if ( ! class_exists( $class ) ) {
+		throw new RuntimeException( "Missing $class in distribution" );
+	}
+}
+PHP
