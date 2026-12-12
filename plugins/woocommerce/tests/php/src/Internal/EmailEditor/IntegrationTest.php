@@ -536,6 +536,7 @@ class IntegrationTest extends WC_Unit_Test_Case {
 		$captured_status = null;
 		$handler_filter  = function () use ( &$captured_status ) {
 			return function ( $message, $title, $args ) use ( &$captured_status ) {
+				unset( $title );
 				$captured_status = $args['response'] ?? null;
 				throw new \WPDieException( $message ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 			};

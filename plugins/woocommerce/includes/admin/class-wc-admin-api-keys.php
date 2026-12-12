@@ -83,7 +83,7 @@ class WC_Admin_API_Keys {
 
 			if ( $key_id && $user_id && ! current_user_can( 'edit_user', $user_id ) ) {
 				if ( get_current_user_id() !== $user_id ) {
-					wp_die( esc_html__( 'You do not have permission to edit this API Key', 'woocommerce' ) );
+					wp_die( esc_html__( 'You do not have permission to edit this API Key', 'woocommerce' ), 403 );
 				}
 			}
 
