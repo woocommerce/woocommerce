@@ -334,11 +334,21 @@ case "$(basename "$0")" in
       [[ "$3" == --branch=11.2.0 ]]
       target="\${!#}/plugins/woocommerce"
       mkdir -p "$target/bin"
+      touch "$target/composer.lock"
       printf ' * Version: 11.2.0\\n' > "$target/woocommerce.php"
       printf '<?php\\n' > "$target/bin/generate-feature-config.php"
     fi ;;
   mysql) cat >/dev/null ;;
-  mysqladmin|composer) : ;;
+  mysqladmin|sleep) : ;;
+  composer)
+    if [[ "$1" == install && -n "\${HTTP_STATUS:-}" ]]; then
+      if [[ "\${HTTP_STATUS}" == once && -e "$FIXTURE/retried" ]]; then
+        exit 0
+      fi
+      touch "$FIXTURE/retried"
+      echo "Failed to download vendor/library from dist: The file could not be downloaded (HTTP/2 \${HTTP_STATUS/once/504} )" >&2
+      exit 100
+    fi ;;
   *) exit 2 ;;
 esac
 `,
@@ -351,6 +361,7 @@ esac
 		'mysql',
 		'mysqladmin',
 		'composer',
+		'sleep',
 	] ) {
 		fs.symlinkSync( executable, path.join( directory, name ) );
 	}
@@ -405,6 +416,30 @@ esac
 				path.join( tests, 'wp-tests-config.php' ),
 			] ),
 			`${ wpDirectory }/\n${ password }`
+		);
+	}
+
+	// Retry only a locked download. The install and its plugins run at most once.
+	for ( const [ response, attempts, status ] of [
+		[ 'once', 2, 0 ],
+		[ '504', 3, 100 ],
+		[ '403', 1, 100 ],
+	] ) {
+		fs.writeFileSync( requests, '' );
+		const result = spawnSync( 'bash', [ ...install, '7.0', '11.2.0' ], {
+			cwd: directory,
+			env: { ...env, GITHUB_ACTIONS: 'true', HTTP_STATUS: response },
+			encoding: 'utf8',
+		} );
+		const calls = fs.readFileSync( requests, 'utf8' ).split( '\n' );
+		assert.equal( result.status, status, result.stderr );
+		assert.equal(
+			calls.filter( ( arg ) => arg === '--download-only' ).length,
+			attempts
+		);
+		assert.equal(
+			calls.filter( ( arg ) => arg === 'install' ).length,
+			attempts + ( status === 0 ? 1 : 0 )
 		);
 	}
 
