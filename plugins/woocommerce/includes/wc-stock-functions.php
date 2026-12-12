@@ -549,3 +549,102 @@ function wc_get_low_stock_amount( WC_Product $product ) {
 
 	return (int) $low_stock_amount;
 }
+
+/**
+ * Schedule a stock status resync when the out-of-stock threshold changes.
+ *
+ * Stock status is derived from the global threshold on product save
+ * (WC_Product::validate_props()), so changing the threshold alone left
+ * existing products with a stale status until their next save. Find the
+ * products whose stored status disagrees with the new threshold and resync
+ * them asynchronously in batches, reusing the canonical product save path.
+ *
+ * @since 11.4.0
+ * @param mixed $old_value Previous threshold value (or the option name on add_option).
+ * @param mixed $new_value New threshold value (or the option value on add_option).
+ */
+function wc_schedule_stock_status_resync_after_threshold_change( $old_value, $new_value = null ) {
+	// The add_option hook passes ( $option, $value ); update_option passes ( $old_value, $value, $option ).
+	if ( 'woocommerce_notify_no_stock_amount' === $old_value ) {
+		$old_value = 0;
+	}
+	if ( null === $new_value ) {
+		$new_value = get_option( 'woocommerce_notify_no_stock_amount', 0 );
+	}
+	$old_value = abs( (float) $old_value );
+	$new_value = abs( (float) $new_value );
+	if ( $old_value === $new_value || 'yes' !== get_option( 'woocommerce_manage_stock', 'yes' ) ) {
+		return;
+	}
+	if ( ! function_exists( 'as_enqueue_async_action' ) ) {
+		return;
+	}
+
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$product_ids = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT product_id FROM {$wpdb->prefix}wc_product_meta_lookup
+			WHERE stock_quantity IS NOT NULL
+			AND (
+				( stock_status = 'instock' AND stock_quantity <= %f )
+				OR ( stock_status IN ( 'outofstock', 'onbackorder' ) AND stock_quantity > %f )
+			)",
+			$new_value,
+			$new_value
+		)
+	);
+
+	foreach ( array_chunk( array_map( 'intval', $product_ids ), 50 ) as $batch ) {
+		as_enqueue_async_action( 'woocommerce_resync_stock_status_after_threshold_change', array( $batch ), 'woocommerce-stock-threshold' );
+	}
+}
+add_action( 'add_option_woocommerce_notify_no_stock_amount', 'wc_schedule_stock_status_resync_after_threshold_change', 10, 2 );
+add_action( 'update_option_woocommerce_notify_no_stock_amount', 'wc_schedule_stock_status_resync_after_threshold_change', 10, 2 );
+
+/**
+ * Resync stock status for a batch of products after a threshold change.
+ *
+ * Saving each product lets WC_Product::validate_props() re-derive the
+ * status from the current threshold and updates the product, the lookup
+ * table and the outofstock visibility term in one consistent path.
+ *
+ * @since 11.4.0
+ * @param int[] $product_ids Product IDs to resync.
+ * @param int   $retry_count Number of times this batch has already been retried.
+ */
+function wc_resync_stock_status_after_threshold_change( $product_ids, $retry_count = 0 ) {
+	$failed_ids = array();
+
+	foreach ( (array) $product_ids as $product_id ) {
+		try {
+			$product = wc_get_product( (int) $product_id );
+			if ( $product && $product->managing_stock() ) {
+				$product->save();
+			}
+		} catch ( Throwable $e ) {
+			// Isolate the failure so the rest of the batch still resyncs.
+			$failed_ids[] = (int) $product_id;
+			wc_get_logger()->error(
+				sprintf(
+					'Stock status resync failed for product %d: %s',
+					(int) $product_id,
+					$e->getMessage()
+				),
+				array( 'source' => 'woocommerce-stock-threshold' )
+			);
+		}
+	}
+
+	// Retry failed products a bounded number of times; these actions are not
+	// recurring, so Action Scheduler would not reschedule them on its own.
+	if ( $failed_ids && $retry_count < 3 && function_exists( 'as_schedule_single_action' ) ) {
+		as_schedule_single_action(
+			time() + 5 * MINUTE_IN_SECONDS,
+			'woocommerce_resync_stock_status_after_threshold_change',
+			array( $failed_ids, $retry_count + 1 ),
+			'woocommerce-stock-threshold'
+		);
+	}
+}
+add_action( 'woocommerce_resync_stock_status_after_threshold_change', 'wc_resync_stock_status_after_threshold_change' );
