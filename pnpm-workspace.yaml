@@ -80,7 +80,7 @@ catalogs:
         '@jest/globals': 30.5.2
         '@oclif/core': ^4.13.5
         '@wordpress/browserslist-config': next
-        '@wordpress/build': 0.24.0
+        '@wordpress/build': 0.29.0
         '@wordpress/env': 12.0.0
         '@wordpress/jest-preset-default': 14.2.0
         '@wordpress/prettier-config': 4.56.0
