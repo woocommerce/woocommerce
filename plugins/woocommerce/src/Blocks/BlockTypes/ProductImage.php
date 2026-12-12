@@ -378,7 +378,7 @@ class ProductImage extends AbstractBlock {
 			)
 		);
 
-		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => esc_attr( $classes ) ) );
+		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $classes ) );
 
 		if ( $product ) {
 			$inner_content = $this->render_anchor(

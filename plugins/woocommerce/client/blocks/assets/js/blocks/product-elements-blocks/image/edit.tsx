@@ -114,10 +114,7 @@ const Edit = ( {
 		borderColor,
 		style: blockStyle,
 		...imageAttributes
-	} = attributes as BlockAttributes & {
-		fontSize?: string;
-		borderColor?: string;
-	};
+	} = attributes;
 	const imageStyle = {
 		dimensions: blockStyle?.dimensions,
 		spacing: { padding: blockStyle?.spacing?.padding },
