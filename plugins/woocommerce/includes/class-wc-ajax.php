@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Internal\Orders\CouponsController;
 use Automattic\WooCommerce\Internal\Orders\TaxesController;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
+use Automattic\WooCommerce\Internal\Admin\Orders\ItemStockValidator;
 use Automattic\WooCommerce\Internal\Admin\Orders\MetaBoxes\CustomMetaBox;
 use Automattic\WooCommerce\Internal\Products\ProductsOrderingMoveService;
 use Automattic\WooCommerce\Internal\Utilities\Users;
@@ -737,12 +738,19 @@ class WC_AJAX {
 			$status = sanitize_text_field( wp_unslash( $_GET['status'] ) );
 			$order  = wc_get_order( absint( wp_unslash( $_GET['order_id'] ) ) );
 
-			if ( wc_is_order_status( 'wc-' . $status ) && $order ) {
+			if ( wc_is_order_status( 'wc-' . $status ) && $order instanceof WC_Order ) {
 				// Initialize payment gateways in case order has hooked status transition actions.
 				WC()->payment_gateways();
 
-				$order->update_status( $status, '', true );
-				do_action( 'woocommerce_order_edit_status', $order->get_id(), $status );
+				if ( wc_get_container()->get( ItemStockValidator::class )->validate_status_change( $order, $status ) ) {
+					$order->update_status( $status, '', true );
+					/**
+					 * This action is documented in includes/class-wc-order.php.
+					 *
+					 * @since 3.0.0
+					 */
+					do_action( 'woocommerce_order_edit_status', $order->get_id(), $status );
+				}
 			}
 		}
 

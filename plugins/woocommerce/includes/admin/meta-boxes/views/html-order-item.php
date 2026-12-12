@@ -63,6 +63,9 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 		<?php do_action( 'woocommerce_before_order_itemmeta', $item_id, $item, $product ); ?>
 		<?php require __DIR__ . '/html-order-item-meta.php'; ?>
 		<?php do_action( 'woocommerce_after_order_itemmeta', $item_id, $item, $product ); ?>
+		<?php if ( ! empty( $stock_errors[ $item_id ] ) ) : ?>
+			<div class="notice notice-error inline"><p><?php echo esc_html( $stock_errors[ $item_id ] ); ?></p></div>
+		<?php endif; ?>
 	</td>
 
 	<?php do_action( 'woocommerce_admin_order_item_values', $product, $item, absint( $item_id ) ); ?>

@@ -4423,12 +4423,6 @@ parameters:
 			path: includes/admin/list-tables/class-wc-admin-list-table-orders.php
 
 		-
-			message: '#^Cannot call method update_status\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/admin/list-tables/class-wc-admin-list-table-orders.php
-
-		-
 			message: '#^Expected 2 @param tags, found 1\.$#'
 			identifier: paramTag.count
 			count: 1
@@ -5119,48 +5113,6 @@ parameters:
 			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
 
 		-
-			message: '#^Cannot call method get_customer_id\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
-			message: '#^Cannot call method get_order_key\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
-			message: '#^Cannot call method get_payment_method\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
-			message: '#^Cannot call method save\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
-			message: '#^Cannot call method set_props\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
-			message: '#^Cannot call method set_status\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
-			message: '#^Cannot call method update_meta_data\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 2
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
 			message: '#^Default value of the parameter \#1 \$order \(false\) of method WC_Meta_Box_Order_Data\:\:get_billing_fields\(\) is incompatible with type WC_Order\.$#'
 			identifier: parameter.defaultValue
 			count: 1
@@ -5223,18 +5175,6 @@ parameters:
 		-
 			message: '#^PHPDoc tag @param has invalid value \(bool TRUE if the note should be displayed\. FALSE otherwise\.\)\: Unexpected token "TRUE", expected variable at offset 167 on line 6$#'
 			identifier: phpDoc.parseError
-			count: 1
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
-			message: '#^Parameter \#1 \$order of static method WC_Meta_Box_Order_Data\:\:get_billing_fields\(\) expects WC_Order, WC_Order\|WC_Order_Refund\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
-
-		-
-			message: '#^Parameter \#1 \$order of static method WC_Meta_Box_Order_Data\:\:get_shipping_fields\(\) expects WC_Order, WC_Order\|WC_Order_Refund\|false given\.$#'
-			identifier: argument.type
 			count: 1
 			path: includes/admin/meta-boxes/class-wc-meta-box-order-data.php
 
@@ -5745,7 +5685,7 @@ parameters:
 		-
 			message: '#^Variable \$order might not be defined\.$#'
 			identifier: variable.undefined
-			count: 76
+			count: 12
 			path: includes/admin/meta-boxes/views/html-order-items.php
 
 		-
@@ -8150,12 +8090,6 @@ parameters:
 
 		-
 			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:add_order_note\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-ajax.php
-
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:update_status\(\)\.$#'
 			identifier: method.notFound
 			count: 1
 			path: includes/class-wc-ajax.php
@@ -53718,12 +53652,6 @@ parameters:
 		-
 			message: '#^Access to property \$cap on an unknown class Automattic\\WooCommerce\\Internal\\Admin\\Orders\\WP_Post_Type\.$#'
 			identifier: class.notFound
-			count: 1
-			path: src/Internal/Admin/Orders/ListTable.php
-
-		-
-			message: '#^Call to an undefined method WC_Order\|WC_Order_Refund\:\:update_status\(\)\.$#'
-			identifier: method.notFound
 			count: 1
 			path: src/Internal/Admin/Orders/ListTable.php
 
