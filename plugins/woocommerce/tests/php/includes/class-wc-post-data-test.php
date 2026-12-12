@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
+use Automattic\WooCommerce\Tests\Internal\AbilitiesApi\TestVariableProduct;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
@@ -633,5 +634,55 @@ class WC_Post_Data_Test extends \WC_Unit_Test_Case {
 			$wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = '_default_attributes'", $product->get_id() ) ),
 			'A row holding an object should not be rewritten'
 		);
+	}
+
+	/**
+	 * Data provider for test_type_change_deletes_variations_by_class.
+	 *
+	 * @return array[]
+	 */
+	public function data_provider_type_changes(): array {
+		return array(
+			'extension variable type to simple' => array( TestVariableProduct::class, WC_Product_Simple::class, true ),
+			'variable to simple'                => array( WC_Product_Variable::class, WC_Product_Simple::class, true ),
+			'variable to extension variable'    => array( WC_Product_Variable::class, TestVariableProduct::class, true ),
+			'extension variable to variable'    => array( TestVariableProduct::class, WC_Product_Variable::class, false ),
+			'simple with children to external'  => array( WC_Product_Simple::class, WC_Product_External::class, false ),
+		);
+	}
+
+	/**
+	 * @testdox A type change deletes the variations when the product stops being variable, judged by its class.
+	 *
+	 * @dataProvider data_provider_type_changes
+	 *
+	 * @param string $from    Class of the product before the change.
+	 * @param string $to      Class of the product after the change.
+	 * @param bool   $deleted Whether the variations should be deleted.
+	 */
+	public function test_type_change_deletes_variations_by_class( string $from, string $to, bool $deleted ): void {
+		add_filter(
+			'woocommerce_product_class',
+			static fn( $classname, $product_type ) => 'test-variable' === $product_type ? TestVariableProduct::class : $classname,
+			10,
+			2
+		);
+		add_filter(
+			'woocommerce_data_stores',
+			static fn( array $stores ): array => $stores + array( 'product-test-variable' => 'WC_Product_Variable_Data_Store_CPT' )
+		);
+		$product = new $from();
+		$product->save();
+		$ids = array();
+		for ( $i = 0; $i < 2; $i++ ) {
+			$variation = new WC_Product_Variation();
+			$variation->set_parent_id( $product->get_id() );
+			$ids[] = $variation->save();
+		}
+
+		( new $to( $product->get_id() ) )->save();
+
+		$remaining = array_filter( $ids, static fn( $id ) => null !== get_post( $id ) );
+		$this->assertSame( $deleted ? array() : $ids, array_values( $remaining ) );
 	}
 }

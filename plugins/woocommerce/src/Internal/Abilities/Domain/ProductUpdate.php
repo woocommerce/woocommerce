@@ -416,10 +416,10 @@ class ProductUpdate extends ActionableAbility {
 	 * Whether a type change deletes the variations of a product. A product of
 	 * a variable class that becomes a product of a class that is not variable
 	 * always loses its variations. Here the ability differs from WooCommerce on
-	 * purpose: WooCommerce keeps them when the old type is not exactly
-	 * `variable` or when the filter returns false, and they stay without a
-	 * variable parent. Between two variable classes the filter decides. It gets
-	 * the product with its new class, as WooCommerce passes it in the save.
+	 * purpose: WooCommerce keeps them when the filter returns false, and they
+	 * stay without a variable parent. Between two variable classes the filter
+	 * decides. It gets the product with its new class, as WooCommerce passes
+	 * it in the save.
 	 *
 	 * @param \WC_Product $product Product before the change.
 	 * @param string      $type    New product type.
