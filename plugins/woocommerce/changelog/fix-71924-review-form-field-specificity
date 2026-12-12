@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Review Form: the Name and Email fields now follow the theme.json / Global Styles text input border, and default to a text-coloured border.
