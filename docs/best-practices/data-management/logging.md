@@ -9,62 +9,35 @@ WooCommerce has its own robust system for logging, which can be used for debuggi
 
 ## Viewing logs
 
-You can view the entries created by the logger by going to **WooCommerce > Status > Logs**. The log viewing interface depends on which log storage method is configured (see the "Configuring the logger" section below).
+For instructions on browsing, searching, and interpreting logs in the WordPress dashboard, see [Finding PHP error logs](https://woocommerce.com/document/finding-php-error-logs/#woocommerce-logger).
 
 ### File system
 
-With the default file system storage method, the first thing you will see is the list of existing log files:
-
-![The default log viewing interface, showing a list of log files](/img/doc_images/file-browse.png)
-
-The name of a log file is based on the source of the entries it contains (meaning the extension or the part of the WooCommerce codebase), as well as the date the entries were generated. In this file browsing view, you can sort the files in different ways as well as filtering them to show only those from a specific source. Clicking on a file will take you to a single file view, where you can see the actual log entries:
-
-![The contents of a log file](/img/doc_images/file-view-new.png)
-
-Click on a line number in the file to highlight it. This can also be used to link to a specific line in a file from elsewhere.
-
-From the file browser view, you can sort and filter a list of log files, and then search for a string within the contents of those files:
-
-![A list of search results](/img/doc_images/search-results.png)
-
-Clicking on a search result line number will take you to that line in the single file view.
+The default file handler groups entries by source and UTC date. Log files rotate at 5 MB by default. See [Log file storage location](#log-file-storage-location) for details on the storage path.
 
 ### Database
 
-With the database storage method, you will see a list of log entries, starting with the most recent:
-
-![The log viewing interface when log entries are stored in the database](/img/doc_images/database-logs.png)
-
-These entries can be sorted by timestamp, level, and source, as well as filtered to only show a particular source or a minimum level. You can also search for a string within the log entry message fields.
+The database handler stores individual entries in the `{$wpdb->prefix}woocommerce_log` table.
 
 ## Configuring the logger
 
-From the Logs screen at **WooCommerce > Status > Logs**, click the "Settings" link to make configuration changes:
-
-![The Logs settings screen](/img/doc_images/settings.png)
+For dashboard controls and defaults, see [WooCommerce log settings](https://woocommerce.com/document/finding-php-error-logs/#section-5).
 
 ### Logger
 
-Uncheck the box here to turn off all logging. This is not recommended in most circumstances, as logging can provide valuable information about what is happening on your site!
+The logger setting controls whether WooCommerce records new entries.
 
 ### Log storage
 
-Out-of-the-box, WooCommerce has two different log storage methods available:
-
-* **File system** - Log entries are recorded to files. Files are differentiated by the `source` value for the log entry (see the "Adding logs" section below), and by the current date. The files are stored in the `wc-logs` subdirectory of the site's `uploads` directory. A custom directory can be defined using the `woocommerce_log_directory` filter hook. Log files can be up to 5 MB in size, after which the log file will rotate.
-* **Database** - Log entries are recorded to the database, in the `{$wpdb->prefix}woocommerce_log` table.
-
-If you change this setting, and you already have some log entries, those entries will not be migrated to the other storage method, but neither will they be deleted.
+The storage setting selects the default handler. Existing entries stay with their original storage method when the setting changes. See [Log handlers](#log-handlers) for the classes behind each storage method.
 
 ### Retention period
 
-The logger will periodically go through and delete logs that are older than this time period, as a space-saving measure. If log entries are stored in the file system, the entire log file that is beyond the retention period will be deleted, while with database storage, individual log entries will be deleted.
+Cleanup applies to whole files with file system storage and to individual entries with database storage.
 
 ### Level threshold
 
-Each log entry has a severity level (see the "Adding logs" section below). This sets a minimum severity level, and any log entries that are generated that are not at or above the minimum level will not be recorded. Use this setting with caution!
-
-If this setting is set to "None", it means that all log entries will be recorded, regardless of severity level.
+The global threshold applies before entries reach individual handlers. See [Level](#level) for the severity order and how the global threshold interacts with handler settings.
 
 ## Adding logs
 
@@ -93,7 +66,7 @@ The message is the main content of a log entry. Make sure it's understandable by
 
 ### Context
 
-The context parameter is intended to be used to store additional structured data related to the log entry. For example, in a log entry about an order, you may want to include contents of the related order object. When the logger is generating an entry, the data in the context parameter is converted to JSON before it is stored. So, if you want to add multiple pieces of context data, each should be added as a separate key within the context array.
+The context parameter is intended to be used to store additional structured data related to the log entry. For example, for an order-related error you could include an internal order ID when it is needed for troubleshooting. Avoid logging entire order objects, customer details, credentials, or payment information. When the logger is generating an entry, the data in the context parameter is converted to JSON before it is stored. So, if you want to add multiple pieces of context data, each should be added as a separate key within the context array.
 
 There are two specific keys that can be added to the context array that will cause special behavior:
 
