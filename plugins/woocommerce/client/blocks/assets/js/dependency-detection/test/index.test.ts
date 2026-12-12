@@ -10,12 +10,10 @@ describe( 'Dependency Detection entry point', () => {
 		globals.__WC_GLOBAL_EXPORTS_PLACEHOLDER__ = {};
 		globals.__WC_PLUGIN_URL_PLACEHOLDER__ =
 			'https://example.com/wp-content/plugins/woocommerce/';
-		jest.spyOn( console, 'info' ).mockImplementation( () => {} );
 		delete win.wc;
 	} );
 
 	afterEach( () => {
-		jest.restoreAllMocks();
 		delete win.wc;
 		delete globals.__WC_GLOBAL_EXPORTS_PLACEHOLDER__;
 		delete globals.__WC_PLUGIN_URL_PLACEHOLDER__;
@@ -26,6 +24,9 @@ describe( 'Dependency Detection entry point', () => {
 			// eslint-disable-next-line @typescript-eslint/no-var-requires
 			require( '../index' );
 		} );
+
+		// The module logs an info message when it loads.
+		expect( console ).toHaveInformed();
 
 		const proxyBefore = win.wc;
 
