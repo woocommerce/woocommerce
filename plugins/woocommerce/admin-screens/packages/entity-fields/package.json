@@ -4,7 +4,9 @@
 	"description": "Fields of the experimental settings screens, registered on the server with the Entity fields API.",
 	"module": "build-module/cheque/index.mjs",
 	"wpScriptModuleExports": {
-		"./cheque": "./build-module/cheque/index.mjs"
+		"./bacs": "./build-module/bacs/index.mjs",
+		"./cheque": "./build-module/cheque/index.mjs",
+		"./cod": "./build-module/cod/index.mjs"
 	},
 	"wpCopyFiles": {
 		"files": [
