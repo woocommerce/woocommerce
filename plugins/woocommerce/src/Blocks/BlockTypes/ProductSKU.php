@@ -1,7 +1,8 @@
 <?php
+declare( strict_types = 1 );
+
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
-use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 use Automattic\WooCommerce\Enums\ProductType;
 use WP_Block;
 
@@ -73,13 +74,18 @@ class ProductSKU extends AbstractBlock {
 			return '';
 		}
 
-		$styles_and_classes     = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes );
+		$classes = 'wc-block-components-product-sku wc-block-grid__product-sku product_meta wp-block-post-terms';
+		if ( ! empty( $attributes['fontSize'] ) ) {
+			// Preserve the legacy class for backward compatibility.
+			$classes .= ' has-font-size';
+		}
+
 		$interactive_attributes = '';
 		$fallback_text          = $show_when_undefined ? __( 'N/A', 'woocommerce' ) : '';
 		$sku_text               = '' === $product_sku ? $fallback_text : $product_sku;
 		if ( $is_interactive ) {
 			if ( ! $show_when_undefined ) {
-				$styles_and_classes['classes'] .= ' wc-block-components-product-sku--hide-when-unavailable';
+				$classes .= ' wc-block-components-product-sku--hide-when-unavailable';
 			}
 
 			wp_enqueue_script_module( 'woocommerce/product-sku' );
@@ -110,13 +116,12 @@ class ProductSKU extends AbstractBlock {
 		}
 
 		return sprintf(
-			'<div class="wc-block-components-product-sku wc-block-grid__product-sku wp-block-woocommerce-product-sku product_meta wp-block-post-terms %1$s" style="%2$s">
-				%3$s
-				<span class="sku" %4$s>%5$s</span>
-				%6$s
+			'<div %1$s>
+				%2$s
+				<span class="sku" %3$s>%4$s</span>
+				%5$s
 			</div>',
-			esc_attr( $styles_and_classes['classes'] ),
-			esc_attr( $styles_and_classes['styles'] ?? '' ),
+			get_block_wrapper_attributes( array( 'class' => $classes ) ),
 			$prefix,
 			$interactive_attributes,
 			esc_html( $sku_text ),
