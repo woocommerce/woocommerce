@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent a fatal TypeError in wc_get_dimension() when the dimension is empty or non-numeric by casting it to a float first, the same way wc_get_weight() already does.
