@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Fix permission-denied screens in the WooCommerce admin so they report "forbidden" (403) instead of a server error (500).
+Fix permission-denied messages in the admin so they no longer show up as server errors.
