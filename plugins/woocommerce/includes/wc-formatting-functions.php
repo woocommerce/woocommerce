@@ -434,23 +434,22 @@ function wc_clean_sku( $sku ) {
 	$sku = (string) $sku;
 	$sku = wp_check_invalid_utf8( $sku );
 
+	// SKUs are single-line values: replace line breaks and tabs with a space
+	// before tag handling, so removing them cannot join characters into a tag
+	// (e.g. "<scr\ript>" must not become "<script>").
+	$sku = str_replace( array( "\r", "\n", "\t", "\v", "\f" ), ' ', $sku );
+
+	// Remove percent-encoded octets, as sanitize_text_field() does, before tag
+	// handling so octet removal cannot join characters into a tag either.
+	// Inner spaces are preserved regardless of whether an octet was present.
+	while ( preg_match( '/%[a-f0-9]{2}/i', $sku, $match ) ) {
+		$sku = str_replace( $match[0], '', $sku );
+	}
+
 	if ( str_contains( $sku, '<' ) ) {
 		$sku = wp_pre_kses_less_than( $sku );
 		$sku = wp_strip_all_tags( $sku );
 	}
-
-	// Remove percent-encoded octets, as sanitize_text_field() does.
-	$found_octets = false;
-	while ( preg_match( '/%[a-f0-9]{2}/i', $sku, $match ) ) {
-		$sku          = str_replace( $match[0], '', $sku );
-		$found_octets = true;
-	}
-	if ( $found_octets ) {
-		$sku = trim( preg_replace( '/ +/', ' ', $sku ) );
-	}
-
-	// SKUs are single-line values: drop line breaks and tabs, keep spaces.
-	$sku = str_replace( array( "\r", "\n", "\t" ), '', $sku );
 
 	return trim( $sku );
 }

@@ -1243,8 +1243,14 @@ class WC_Tests_Formatting_Functions extends WC_Unit_Test_Case {
 	public function test_wc_clean_sku_preserves_double_spacing() {
 		$this->assertEquals( '13212312  312312', wc_clean_sku( '13212312  312312' ) );
 		$this->assertEquals( 'ABC   123', wc_clean_sku( '  ABC   123  ' ) );
-		$this->assertEquals( 'ABC 123', wc_clean_sku( "ABC\t 123\n" ) );
+		$this->assertEquals( 'ABC  123', wc_clean_sku( "ABC\t 123\n" ) );
 		$this->assertEquals( 'ABC123', wc_clean_sku( '<b>ABC</b>123' ) );
+		// Line breaks/tabs are replaced before tag stripping, so they cannot
+		// join characters into a tag that survives sanitization (stored XSS).
+		$this->assertEquals( 'alert(1)', wc_clean_sku( "<scr\ript>alert(1)</scr\ript>" ) );
+		$this->assertEquals( 'alert(1)', wc_clean_sku( "<scr\tipt>alert(1)</scr\tipt>" ) );
+		// Percent-encoded octet removal must not collapse repeated inner spaces.
+		$this->assertEquals( 'A  B  C', wc_clean_sku( 'A  B%41  C' ) );
 		$this->assertEquals( '', wc_clean_sku( '' ) );
 	}
 }

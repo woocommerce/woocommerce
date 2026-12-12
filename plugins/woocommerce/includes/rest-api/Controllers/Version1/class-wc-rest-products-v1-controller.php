@@ -2653,7 +2653,7 @@ class WC_REST_Products_V1_Controller extends WC_REST_Posts_Controller {
 		$params['sku'] = array(
 			'description'       => __( 'Limit result set to products with a specific SKU.', 'woocommerce' ),
 			'type'              => 'string',
-			'sanitize_callback' => 'sanitize_text_field',
+			'sanitize_callback' => 'wc_clean_sku',
 			'validate_callback' => 'rest_validate_request_arg',
 		);
 
