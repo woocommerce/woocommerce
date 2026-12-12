@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Filters: the editor price slider uses the currency of the Store API response.
