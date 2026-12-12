@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Ask whether items were returned when you refund an amount on an order item without entering a quantity.
