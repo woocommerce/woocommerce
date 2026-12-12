@@ -1466,4 +1466,30 @@ class WC_Webhook_Test extends WC_Unit_Test_Case {
 			$this->assertSame( 32, strspn( $delivery_id, '0123456789abcdef' ), 'The delivery ID should contain only lowercase hex characters.' );
 		}
 	}
+
+	/**
+	 * @testdox log_delivery() fires the disabled action once when a failed delivery disables the webhook.
+	 */
+	public function test_log_delivery_fires_the_disabled_action_once(): void {
+		$webhook = new WC_Webhook();
+		$webhook->set_status( 'active' );
+		$webhook->set_topic( 'order.created' );
+		$webhook->set_delivery_url( 'https://example.com/webhook' );
+		$webhook->set_user_id( 1 );
+		$webhook->set_failure_count( 6 );
+		$webhook->save();
+		$fired = did_action( 'woocommerce_webhook_disabled_due_delivery_failures' );
+
+		$request = array(
+			'method'     => 'POST',
+			'user-agent' => 'WooCommerce',
+			'headers'    => array(),
+			'body'       => '',
+		);
+		$webhook->log_delivery( '1', $request, new WP_Error( 'http_request_failed', 'Failed' ), 0.1 );
+		$webhook->save();
+
+		$this->assertSame( 1, did_action( 'woocommerce_webhook_disabled_due_delivery_failures' ) - $fired );
+		$this->assertSame( 'disabled', wc_get_webhook( $webhook->get_id() )->get_status() );
+	}
 }

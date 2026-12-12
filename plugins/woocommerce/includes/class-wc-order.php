@@ -171,6 +171,9 @@ class WC_Order extends WC_Abstract_Order {
 			 */
 			$valid_completed_statuses = apply_filters( 'woocommerce_valid_order_statuses_for_payment_complete', OrderStatus::PAYMENT_COMPLETE_STATUSES, $this );
 			if ( $this->has_status( $valid_completed_statuses ) ) {
+				$unpaid_changes    = $this->changes;
+				$unpaid_transition = $this->status_transition;
+
 				if ( ! empty( $transaction_id ) ) {
 					$this->set_transaction_id( $transaction_id );
 				}
@@ -195,8 +198,16 @@ class WC_Order extends WC_Abstract_Order {
 				$payment_complete_note = $payment_method && $transaction_id ? sprintf( __( 'Payment via %1$s (%2$s).', 'woocommerce' ), $payment_method, $transaction_id ) : __( 'Payment complete.', 'woocommerce' );
 
 				$this->set_status( $next_status, false );
-				$this->add_order_note( $payment_complete_note, false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) );
+				$payment_note_id = $this->add_order_note( $payment_complete_note, false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) );
 				$this->save();
+
+				// Undo the payment on this object, so a retry pays it again and a later save stores no paid status.
+				if ( $this->save_failed_before_write() ) {
+					$this->changes           = $unpaid_changes;
+					$this->status_transition = $unpaid_transition;
+					wc_delete_order_note( $payment_note_id );
+					return false;
+				}
 
 				/**
 				 * Fires after the payment of an order is completed and the order is saved.
@@ -314,9 +325,24 @@ class WC_Order extends WC_Abstract_Order {
 		$this->maybe_set_user_billing_email();
 		$this->maybe_clear_payment_mode();
 		parent::save();
-		$this->status_transition();
+
+		// A status that was not stored keeps its transition, so the save that stores it fires the hooks.
+		if ( ! $this->save_failed_before_write() ) {
+			$this->status_transition();
+		}
 
 		return $this->get_id();
+	}
+
+	/**
+	 * Whether the last save() failed before the data store stored the changed props, such as the status.
+	 *
+	 * A save that fails later, for example while it saves the items, has stored them.
+	 *
+	 * @return bool
+	 */
+	private function save_failed_before_write(): bool {
+		return null !== $this->get_last_save_error() && ! empty( $this->changes );
 	}
 
 	/**

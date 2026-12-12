@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Send order status emails and report a completed payment only after the order saves, not when the save fails.
