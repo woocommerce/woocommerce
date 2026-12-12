@@ -106,6 +106,23 @@ const Edit = ( {
 
 	const { product, isResolving } = useProduct( context.postId );
 
+	// Core block supports style the editor wrapper from useBlockProps, as on the
+	// store. The inner image box only gets the inner container padding and the
+	// aspect ratio, so border, font size, shadow and margin are not drawn twice.
+	const {
+		fontSize,
+		borderColor,
+		style: blockStyle,
+		...imageAttributes
+	} = attributes as BlockAttributes & {
+		fontSize?: string;
+		borderColor?: string;
+	};
+	const imageStyle = {
+		dimensions: blockStyle?.dimensions,
+		spacing: { padding: blockStyle?.spacing?.padding },
+	};
+
 	return (
 		<div { ...blockProps }>
 			{ /* Don't show controls in product gallery as we rely on
@@ -166,7 +183,8 @@ const Edit = ( {
 				</InspectorControls>
 			) }
 			<Block
-				{ ...{ ...attributes, ...context } }
+				{ ...{ ...imageAttributes, ...context } }
+				style={ imageStyle }
 				showSaleBadge={ showSaleBadge }
 				isAdmin={ true }
 				product={ product }

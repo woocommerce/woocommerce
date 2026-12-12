@@ -1125,7 +1125,7 @@ Display the main product image.
 - **Name:** woocommerce/product-image
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** dimensions (aspectRatio), email, interactivity (clientNavigation), spacing (margin, padding), typography (fontSize), ~~html~~
+- **Supports:** dimensions (aspectRatio), email, interactivity (clientNavigation), shadow, spacing (margin, padding), typography (fontSize), ~~html~~
 - **Attributes:** aspectRatio, height, imageSizing, productId, saleBadgeAlign, scale, showProductLink, showSaleBadge, width
 
 ## Product Price - woocommerce/product-price
