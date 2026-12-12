@@ -386,6 +386,9 @@ class WC_Install {
 			// Run again for stores whose database was already at 11.3.0 or later, as they skip the 11.2.2 key.
 			'wc_update_1122_remove_objects_from_default_attributes',
 		),
+		'11.5.0'   => array(
+			'wc_update_1150_remove_ptk_patterns',
+		),
 	);
 
 	/**
