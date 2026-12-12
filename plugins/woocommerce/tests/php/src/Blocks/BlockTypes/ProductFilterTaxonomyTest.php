@@ -78,6 +78,40 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not fatal when get_terms() returns no terms for a hierarchical taxonomy filter.
+	 */
+	public function test_renders_without_fatal_when_get_terms_returns_no_terms(): void {
+		$term = wp_insert_term( 'Hidden Category', 'product_cat' );
+
+		$this->assertNotWPError( $term );
+
+		$term_id                = (int) $term['term_id'];
+		$this->term_ids[]       = $term_id;
+		$this->taxonomy_counts  = array( $term_id => 1 );
+
+		// Simulate a plugin filtering out all terms from get_terms(), while term
+		// counts (from a direct SQL query) remain non-empty. See #72170.
+		$hide_terms = function ( $terms, $taxonomies, $args ) {
+			if ( in_array( 'product_cat', (array) $taxonomies, true ) && empty( $args['object_ids'] ) ) {
+				return array();
+			}
+			return $terms;
+		};
+		add_filter( 'get_terms', $hide_terms, 10, 3 );
+		wc_get_container()->get( TaxonomyHierarchyData::class )->clear_cache( 'product_cat' );
+
+		try {
+			$output = $this->render_taxonomy_filter_with_checkbox_list();
+		} finally {
+			remove_filter( 'get_terms', $hide_terms, 10 );
+			wc_get_container()->get( TaxonomyHierarchyData::class )->clear_cache( 'product_cat' );
+		}
+
+		$this->assertIsString( $output );
+		$this->assertStringNotContainsString( 'Hidden Category', $output );
+	}
+
+	/**
 	 * Render a taxonomy filter block with a checkbox list inner block.
 	 *
 	 * @return string
