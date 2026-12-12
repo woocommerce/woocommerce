@@ -11,7 +11,7 @@
 		"build": "node scripts/build-zip.mjs",
 		"lint": "wp-scripts lint-js scripts --max-warnings 0 && wp-scripts lint-md-docs README.md",
 		"validate": "node scripts/validate-theme.mjs",
-		"changelog": "composer exec -- changelogger",
+		"changelog": "XDEBUG_MODE=off composer install --quiet && composer exec -- changelogger",
 		"wp-env": "node scripts/env.mjs"
 	},
 	"devDependencies": {

@@ -14,11 +14,12 @@
 function usage() {
 	global $argv;
 	echo <<<EOH
-USAGE: {$argv[0]} [--debug|-v] [--list] [-p <path>|--path=<path>] [--pr-number=<pr-number>|<base-ref> <head-ref>]
+USAGE: {$argv[0]} [--debug|-v] [--list] [--allow-missing] [-p <path>|--path=<path>] [--pr-number=<pr-number>|<base-ref> <head-ref>]
 Checks that a monorepo commit contains a Changelogger change entry for each
 project touched.
   --debug, -v              Display verbose output.
   --list, -l               Just list projects, no explanatory output.
+  --allow-missing          Do not fail for touched projects without a change entry.
   --path=<path>, -p <path> Project path to check for changed files.
   --pr-number=<pr-number>  PR number for change detection. If specified, fetches the changes list via GitHub client.
   <base-ref>               Base git ref to compare for changed files.
@@ -32,6 +33,7 @@ $short_options = 'vhp:';
 $long_options = array(
 	'debug',
 	'list',
+	'allow-missing',
 	'help',
 	'path:',
 	'pr-number:',
@@ -47,6 +49,8 @@ $list      = isset( $options['l'] ) || isset( $options['list'] );
 $verbose   = isset( $options['v'] ) || isset( $options['debug'] );
 $path      = $options['path'] ?? $options['p'] ?? false;
 $pr_number = $options['pr-number'] ?? false;
+
+$allow_missing = isset( $options['allow-missing'] );
 
 if ( ! $pr_number && $arg_count !== 2 ) {
 	fprintf( STDERR, "\e[1;31mBase and head refs should be provided.\e[0m\n" );
@@ -148,6 +152,7 @@ fclose( $pipes[0] );
 
 $ok_projects      = array();
 $touched_projects = array();
+$entry_projects   = array();
 // phpcs:ignore WordPress.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
 while ( ( $line = fgets( $pipes[1] ) ) ) {
 	$line  = trim( $line );
@@ -185,6 +190,10 @@ while ( ( $line = fgets( $pipes[1] ) ) ) {
 		} else {
 			debug( 'PR touches file %s, marking %s as having a change file.', $line, $project_match );
 			$ok_projects[ $project_match ] = true;
+			// Deleted entries also show up in the diff; only entries that still exist need validating.
+			if ( file_exists( $base_path . '/' . $line ) ) {
+				$entry_projects[ $project_match ] = true;
+			}
 		}
 		continue;
 	}
@@ -210,7 +219,7 @@ if ( $status ) {
 ksort( $touched_projects );
 $exit = 0;
 foreach ( $touched_projects as $slug => $files ) {
-	if ( empty( $ok_projects[ $slug ] ) ) {
+	if ( empty( $ok_projects[ $slug ] ) && ! $allow_missing ) {
 		if ( $list ) {
 			echo "$slug\n";
 		} elseif ( getenv( 'CI' ) ) {
@@ -238,12 +247,13 @@ if ( $exit && ! getenv( 'CI' ) && ! $list ) {
 }
 
 // On success in CI, export list of passed package for further validation.
+// Also list projects with an added or edited change entry, even when nothing else in them changed, so the entry is validated.
 if ( ! $exit && getenv( 'CI' ) ) {
 	$passed_packages = array_map(
 		function ( string $slug ) {
 			return json_decode( file_get_contents( sprintf( './%s/package.json', $slug ) ), true )['name'] ?? ( './' . $slug );
 		},
-		array_keys( $touched_projects )
+		array_keys( $touched_projects + $entry_projects )
 	);
 	echo sprintf( "Passed validation: %s", implode( ', ', $passed_packages ) ), PHP_EOL;
 }

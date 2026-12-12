@@ -79,6 +79,7 @@ jobs:
       needs-code-validation: ${{ steps.target-changes.outputs.needs-code-validation }}
       needs-phpstan-validation: ${{ steps.target-changes.outputs.needs-phpstan-validation }}
       needs-changelog-validation: ${{ steps.target-changes.outputs.needs-changelog-validation }}
+      changelog-entries-changed: ${{ steps.target-changes.outputs.changelog-entries-changed }}
       needs-markdown-validation:  ${{ steps.target-changes.outputs.needs-markdown-validation }}
       needs-syncpack-validation:  ${{ steps.target-changes.outputs.needs-syncpack-validation }}
       # 'true' when every PR in a merge group was opened by woocommercebot. A merge group
@@ -147,6 +148,9 @@ jobs:
               - '.github/workflows/phpstan.yml'
             needs-changelog-validation:
               - '{packages,plugins,themes}/*/!((changelog/*)|(readme.txt))'
+            changelog-entries-changed:
+              - added|modified: '{packages,plugins,themes}/**/changelog/*'
+              - added|modified: 'tools/theme-cli/changelog/*'
             needs-markdown-validation:
               - '*.md'
               - '!(.github/**)/**/*.md'
@@ -803,15 +807,22 @@ jobs:
 
   validate-changelog:
     name: 'Validate changelog'
+    # Ticking "does not require a changelog entry" skips only the missing-entries check: any
+    # change entry the PR adds or edits is still validated, so an invalid one cannot reach trunk.
     if: |-
       ${{
         ! cancelled() &&
         github.event_name == 'pull_request' &&
         github.event.pull_request.user.login != 'woocommercebot' &&
         github.event.pull_request.user.login != 'github-actions[bot]' &&
-        needs.identify-jobs-to-run.outputs.needs-changelog-validation == 'true' &&
         ( github.event.pull_request.base.ref == 'trunk' || startsWith( github.event.pull_request.base.ref, 'release/' ) ) &&
-        ! contains( github.event.pull_request.body, '[x] This Pull Request does not require a changelog' )
+        (
+          needs.identify-jobs-to-run.outputs.changelog-entries-changed == 'true' ||
+          (
+            needs.identify-jobs-to-run.outputs.needs-changelog-validation == 'true' &&
+            ! contains( github.event.pull_request.body, '[x] This Pull Request does not require a changelog' )
+          )
+        )
       }}
     needs: [ 'identify-jobs-to-run' ]
     runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
@@ -830,8 +841,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          # Require entries only in the cases that required them before: code changed and no opt-out.
+          ALLOW_MISSING: ${{ ( needs.identify-jobs-to-run.outputs.needs-changelog-validation != 'true' || contains( github.event.pull_request.body, '[x] This Pull Request does not require a changelog' ) ) && '--allow-missing' || '' }}
         run: |
-            passed=$( php tools/monorepo/check-changelogger-use.php --debug --pr-number=${{ github.event.pull_request.number }} | tee -a /dev/stderr | grep 'Passed validation' )
+            passed=$( php tools/monorepo/check-changelogger-use.php --debug $ALLOW_MISSING --pr-number=${{ github.event.pull_request.number }} | tee -a /dev/stderr | grep 'Passed validation' )
             echo "passed=${passed/Passed validation: /}" >> $GITHUB_OUTPUT
 
       - name: 'Validate - existing entries'
