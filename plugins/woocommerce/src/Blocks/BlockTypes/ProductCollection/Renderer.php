@@ -40,6 +40,14 @@ class Renderer {
 	);
 
 	/**
+	 * The render states of the outer product collection blocks, saved while
+	 * a nested product collection block renders, with the parsed block of each.
+	 *
+	 * @var array
+	 */
+	private $render_state_stack = array();
+
+	/**
 	 * Whether an ancestor block provided a `cart` product reference context
 	 * for the Product Collection currently being rendered.
 	 *
@@ -64,6 +72,20 @@ class Renderer {
 
 		// Interactivity API: Add navigation directives to the product collection block.
 		add_filter( 'render_block_woocommerce/product-collection', array( $this, 'handle_rendering' ), 10, 2 );
+
+		// Save the render state before the block renders, so a nested product collection doesn't overwrite it.
+		add_filter(
+			'render_block_data',
+			function ( $parsed_block ) {
+				if ( 'woocommerce/product-collection' === ( $parsed_block['blockName'] ?? '' ) ) {
+					$this->render_state_stack[] = array( $this->render_state, $this->has_cart_reference_context, $parsed_block );
+					$this->reset_render_state();
+				}
+				return $parsed_block;
+			},
+			10,
+			1
+		);
 
 		// Disable block render if the ProductTemplate block is empty.
 		add_filter(
@@ -138,18 +160,18 @@ class Renderer {
 			// router-region so the Interactivity Router can refresh it when
 			// the cart changes.
 			if ( $is_cart_reference ) {
-				$this->reset_render_state();
-				return $this->render_empty_placeholder();
+				$placeholder = $this->render_empty_placeholder();
+				$this->restore_render_state();
+				return $placeholder;
 			}
 
-			$this->reset_render_state();
+			$this->restore_render_state();
 			return '';
 		}
 
 		$block_content = $this->enhance_product_collection_with_interactivity( $block_content, $block );
 
-		// Reset the render state for the next render.
-		$this->reset_render_state();
+		$this->restore_render_state();
 
 		return $block_content;
 	}
@@ -202,6 +224,26 @@ class Renderer {
 			'has_no_results_block' => false,
 		);
 		$this->has_cart_reference_context = false;
+	}
+
+	/**
+	 * Restore the render state saved before the block rendered, or reset it if none was saved.
+	 * When an outer product collection is still rendering, its parsed block is restored too.
+	 */
+	private function restore_render_state(): void {
+		$saved_state = array_pop( $this->render_state_stack );
+
+		if ( null === $saved_state ) {
+			$this->reset_render_state();
+			return;
+		}
+
+		list( $this->render_state, $this->has_cart_reference_context ) = $saved_state;
+
+		$outer_state = end( $this->render_state_stack );
+		if ( false !== $outer_state ) {
+			$this->parsed_block = $outer_state[2];
+		}
 	}
 
 	/**
