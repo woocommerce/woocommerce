@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Orders\OrderAttributionController;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
@@ -57,6 +58,25 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 	}
 
 	/**
+	 * The hand-off of an order this request created, which only its session, once saved, records.
+	 *
+	 * @var array<string, mixed>|null
+	 */
+	private $unsaved_hand_off = null;
+
+	/**
+	 * Cancel the order this request created: a retry finds no record of it, and would make another beside it.
+	 *
+	 * @return void
+	 */
+	protected function discard_unsaved_work(): void {
+		if ( null !== $this->unsaved_hand_off ) {
+			$this->cancel_handed_off_order( $this->unsaved_hand_off, __( 'UCP checkout session could not be saved.', 'woocommerce' ) );
+			$this->unsaved_hand_off = null;
+		}
+	}
+
+	/**
 	 * Hand a ready checkout over to the buyer to pay in the browser.
 	 *
 	 * No payment is taken through the API, so `payment` is ignored. The cart becomes a pending
@@ -76,6 +96,9 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
+		// The route instance outlives the request.
+		$this->unsaved_hand_off = null;
+
 		$state = $this->open_checkout( true );
 
 		if ( $state instanceof \WP_REST_Response ) {
@@ -133,6 +156,13 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 			return $this->checkout_response( $checkout_id, $state, 200, $cart );
 		}
 
+		// A request slow enough to lose its claim must not write an order beside its new owner's.
+		if ( ! $this->owns_checkout() ) {
+			return $this->taken_over_response();
+		}
+
+		$created = ! $order;
+
 		if ( $order ) {
 			$this->order_controller->update_order_from_cart( $order );
 		} else {
@@ -187,6 +217,25 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 			throw $e;
 		}
 
+		// Checked again before the order becomes payable: the hooks above may have stalled this request past its claim.
+		// The order stays a draft, which the payment page refuses.
+		$refusal = $this->owns_checkout() ? null : $this->taken_over_response();
+
+		// The order lock too, as the Store API checkout does: it may have lapsed since, and an order made here has none yet.
+		if ( null === $refusal && ! OrderController::lock_order( $order->get_id() ) ) {
+			$refusal = $this->ucp_error( 'CONFLICT', OrderController::get_order_lock_error_message(), 'recoverable', 409, '$.status' );
+		}
+
+		if ( null !== $refusal ) {
+			// Only an order made here: the request that took over may hold coupons and stock on a draft it reused, and this request's own holds on that draft expire.
+			if ( $created ) {
+				wc_release_coupons_for_order( $order );
+				wc_release_stock_for_order( $order );
+			}
+
+			return $refusal;
+		}
+
 		// The payment page only takes an order awaiting payment, which a checkout draft is not.
 		$order->set_status( OrderStatus::PENDING );
 		$order->save();
@@ -221,6 +270,11 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 			}
 
 			throw $error;
+		}
+
+		// Only an order made here: a request that took over may have handed off a draft it reused.
+		if ( $created ) {
+			$this->unsaved_hand_off = $state;
 		}
 
 		$this->save_checkout_state( $state );

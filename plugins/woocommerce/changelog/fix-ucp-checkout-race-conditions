@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent concurrent AI checkout requests from creating inconsistent orders.
