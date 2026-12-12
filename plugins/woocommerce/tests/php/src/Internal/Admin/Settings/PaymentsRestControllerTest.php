@@ -40,6 +40,8 @@ class PaymentsRestControllerTest extends WC_Unit_Test_Case {
 	/**
 	 * The ID of the store admin user.
 	 *
+	 * Tests that expect extension suggestions switch to a super admin, because on multisite only super admins can install plugins.
+	 *
 	 * @var int
 	 */
 	protected $store_admin_id;
@@ -194,6 +196,7 @@ class PaymentsRestControllerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_get_payment_providers_by_manager_with_install_plugins_cap() {
 		// Arrange.
+		wp_set_current_user( self::create_super_admin() );
 		$this->mock_providers();
 		$this->mock_extension_suggestions( 'US' );
 		$this->mock_extension_suggestions_categories();
@@ -272,6 +275,7 @@ class PaymentsRestControllerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_get_payment_providers_with_enabled_pg() {
 		// Arrange.
+		wp_set_current_user( self::create_super_admin() );
 		$this->mock_providers( false, false, false, true );
 		$this->mock_extension_suggestions( 'US' );
 		$this->mock_extension_suggestions_categories();
@@ -322,6 +326,7 @@ class PaymentsRestControllerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_get_payment_providers_without_offline_pms() {
 		// Arrange.
+		wp_set_current_user( self::create_super_admin() );
 		$this->mock_providers( false, true, false, true );
 		$this->mock_extension_suggestions( 'US' );
 		$this->mock_extension_suggestions_categories();
@@ -414,6 +419,7 @@ class PaymentsRestControllerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_get_payment_providers_without_any_pgs() {
 		// Arrange.
+		wp_set_current_user( self::create_super_admin() );
 		$this->mock_providers( false, true, true );
 		$this->mock_extension_suggestions( 'US' );
 		$this->mock_extension_suggestions_categories();
@@ -461,6 +467,7 @@ class PaymentsRestControllerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_get_payment_providers_with_no_location() {
 		// Arrange.
+		wp_set_current_user( self::create_super_admin() );
 		$this->mock_providers();
 		$this->mock_extension_suggestions( 'LI' );
 		$this->mock_extension_suggestions_categories();

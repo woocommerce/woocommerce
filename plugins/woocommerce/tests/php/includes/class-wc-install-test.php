@@ -514,7 +514,11 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 		delete_option( 'woocommerce_feature_ucp_enabled' );
 		WC_Install::enable_ai_shopping_for_newly_installed();
 		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ucp_enabled' ) );
-		$this->assertFileExists( $file, 'Plain permalinks get the connection URL file on the same request' );
+		if ( is_multisite() ) {
+			$this->assertFileDoesNotExist( $file, 'Multisite never gets the file, as one file under ABSPATH cannot serve every site' );
+		} else {
+			$this->assertFileExists( $file, 'Plain permalinks get the connection URL file on the same request' );
+		}
 		wp_delete_file( $file );
 
 		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
