@@ -150,18 +150,19 @@ class MarketingRecommendations extends WC_REST_Controller {
 			'type'       => 'object',
 			'properties' => array(
 				'learn_more_url' => array(
-					'description' => __( 'URL to learn more about the channel before completing setup.', 'woocommerce' ),
+					'description' => __( 'URL to learn more about the channel before completing setup. Sanitized to allow only HTTP(S) protocols. Empty when unavailable.', 'woocommerce' ),
 					'type'        => 'string',
 					'default'     => '',
 					'context'     => array( 'view' ),
 					'readonly'    => true,
 				),
 				'section'        => array(
-					'type'     => 'string',
-					'enum'     => array( MarketingChannelSection::CHANNELS, MarketingChannelSection::CROSS_CHANNELS ),
-					'default'  => MarketingChannelSection::CHANNELS,
-					'context'  => array( 'view' ),
-					'readonly' => true,
+					'description' => __( 'Marketing overview section for the channel: "channels" or "cross-channels". Missing or invalid values default to "channels".', 'woocommerce' ),
+					'type'        => 'string',
+					'enum'        => array( MarketingChannelSection::CHANNELS, MarketingChannelSection::CROSS_CHANNELS ),
+					'default'     => MarketingChannelSection::CHANNELS,
+					'context'     => array( 'view' ),
+					'readonly'    => true,
 				),
 				'title'          => array(
 					'type'     => 'string',
