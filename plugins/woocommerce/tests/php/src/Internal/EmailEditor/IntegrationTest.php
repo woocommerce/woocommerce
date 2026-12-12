@@ -523,6 +523,38 @@ class IntegrationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The preview page permission denial responds with HTTP 403.
+	 */
+	public function test_preview_page_permission_denial_uses_403_status(): void {
+		$subscriber_id = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+		wp_set_current_user( $subscriber_id );
+
+		$_GET['preview_woo_block_email'] = 'true';
+		$_GET['email_id']                = 'customer_processing_order';
+		$_REQUEST['_wpnonce']            = wp_create_nonce( 'preview-woo-block-email' );
+
+		$captured_status = null;
+		$handler_filter  = function () use ( &$captured_status ) {
+			return function ( $message, $title, $args ) use ( &$captured_status ) {
+				$captured_status = $args['response'] ?? null;
+				throw new \WPDieException( $message ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			};
+		};
+		add_filter( 'wp_die_handler', $handler_filter, 99 );
+
+		try {
+			$this->sut->render_block_email_preview_page();
+			$this->fail( 'Expected wp_die() to be called.' );
+		} catch ( \WPDieException $e ) {
+			$this->assertStringContainsString( 'permission', $e->getMessage() );
+		} finally {
+			remove_filter( 'wp_die_handler', $handler_filter, 99 );
+		}
+
+		$this->assertSame( 403, $captured_status );
+	}
+
+	/**
 	 * @testdox The preview page dies for an unregistered email type.
 	 */
 	public function test_preview_page_dies_for_unknown_email_type(): void {

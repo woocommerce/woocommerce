@@ -227,7 +227,7 @@ class WC_Admin_API_Keys {
 			if ( $key_id && $user_id && ( current_user_can( 'edit_user', $user_id ) || get_current_user_id() === $user_id ) ) {
 				$this->remove_key( $key_id );
 			} else {
-				wp_die( esc_html__( 'You do not have permission to revoke this API Key', 'woocommerce' ) );
+				wp_die( esc_html__( 'You do not have permission to revoke this API Key', 'woocommerce' ), 403 );
 			}
 		}
 
@@ -242,7 +242,7 @@ class WC_Admin_API_Keys {
 		check_admin_referer( 'woocommerce-settings' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to edit API Keys', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to edit API Keys', 'woocommerce' ), 403 );
 		}
 
 		if ( isset( $_REQUEST['action'] ) ) {
@@ -262,7 +262,7 @@ class WC_Admin_API_Keys {
 	 */
 	private function bulk_revoke_key( $keys ) {
 		if ( ! current_user_can( 'remove_users' ) ) {
-			wp_die( esc_html__( 'You do not have permission to revoke API Keys', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to revoke API Keys', 'woocommerce' ), 403 );
 		}
 
 		$qty = 0;
