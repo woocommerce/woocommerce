@@ -3,60 +3,88 @@
     "name": "Nepal",
     "states": [
         {
-            "code": "BAG",
+            "code": "P3",
             "name": "Bagmati"
         },
         {
-            "code": "BHE",
-            "name": "Bheri"
-        },
-        {
-            "code": "DHA",
-            "name": "Dhaulagiri"
-        },
-        {
-            "code": "GAN",
+            "code": "P4",
             "name": "Gandaki"
         },
         {
-            "code": "JAN",
-            "name": "Janakpur"
-        },
-        {
-            "code": "KAR",
+            "code": "P6",
             "name": "Karnali"
         },
         {
-            "code": "KOS",
+            "code": "P1",
             "name": "Koshi"
         },
         {
-            "code": "LUM",
+            "code": "P5",
             "name": "Lumbini"
         },
         {
+            "code": "P2",
+            "name": "Madhesh"
+        },
+        {
+            "code": "P7",
+            "name": "Sudurpashchim"
+        },
+        {
+            "code": "BAG",
+            "name": "Bagmati (former zone)"
+        },
+        {
+            "code": "BHE",
+            "name": "Bheri (former zone)"
+        },
+        {
+            "code": "DHA",
+            "name": "Dhaulagiri (former zone)"
+        },
+        {
+            "code": "GAN",
+            "name": "Gandaki (former zone)"
+        },
+        {
+            "code": "JAN",
+            "name": "Janakpur (former zone)"
+        },
+        {
+            "code": "KAR",
+            "name": "Karnali (former zone)"
+        },
+        {
+            "code": "KOS",
+            "name": "Koshi (former zone)"
+        },
+        {
+            "code": "LUM",
+            "name": "Lumbini (former zone)"
+        },
+        {
             "code": "MAH",
-            "name": "Mahakali"
+            "name": "Mahakali (former zone)"
         },
         {
             "code": "MEC",
-            "name": "Mechi"
+            "name": "Mechi (former zone)"
         },
         {
             "code": "NAR",
-            "name": "Narayani"
+            "name": "Narayani (former zone)"
         },
         {
             "code": "RAP",
-            "name": "Rapti"
+            "name": "Rapti (former zone)"
         },
         {
             "code": "SAG",
-            "name": "Sagarmatha"
+            "name": "Sagarmatha (former zone)"
         },
         {
             "code": "SET",
-            "name": "Seti"
+            "name": "Seti (former zone)"
         }
     ],
     "_links": {

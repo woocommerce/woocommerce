@@ -1000,6 +1000,60 @@ class WC_Countries_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Nepal lists its seven provinces under their ISO 3166-2 codes.
+	 */
+	public function test_nepal_lists_its_seven_provinces(): void {
+		$states = ( new WC_Countries() )->get_states( 'NP' );
+
+		$expected = array(
+			'P1' => 'Koshi',
+			'P2' => 'Madhesh',
+			'P3' => 'Bagmati',
+			'P4' => 'Gandaki',
+			'P5' => 'Lumbini',
+			'P6' => 'Karnali',
+			'P7' => 'Sudurpashchim',
+		);
+		foreach ( $expected as $code => $name ) {
+			$this->assertSame( $name, $states[ $code ] ?? null, "Province {$code} should be listed as {$name}." );
+		}
+	}
+
+	/**
+	 * Orders, addresses, shipping zones and tax rates store these codes, and they don't map one-to-one to provinces.
+	 *
+	 * @testdox Nepal keeps the codes of its 14 former zones, labeled as former zones.
+	 */
+	public function test_nepal_keeps_former_zone_codes(): void {
+		$states = ( new WC_Countries() )->get_states( 'NP' );
+
+		foreach ( array( 'BAG', 'BHE', 'DHA', 'GAN', 'JAN', 'KAR', 'KOS', 'LUM', 'MAH', 'MEC', 'NAR', 'RAP', 'SAG', 'SET' ) as $code ) {
+			$this->assertArrayHasKey( $code, $states, "Stored addresses using {$code} should still resolve to a name." );
+			$this->assertStringEndsWith( '(former zone)', $states[ $code ], "{$code} should be labeled as a former zone." );
+		}
+	}
+
+	/**
+	 * Checkout and the Store API turn a state name into its code, so a shared name would pick one code silently.
+	 *
+	 * @testdox Every Nepal state has a distinct name.
+	 */
+	public function test_nepal_state_names_are_distinct(): void {
+		$states = ( new WC_Countries() )->get_states( 'NP' );
+
+		$this->assertSame( array_values( $states ), array_values( array_unique( $states ) ), 'Two Nepal states share a name.' );
+	}
+
+	/**
+	 * @testdox 'get_address_fields' labels the Nepal state field as a province.
+	 */
+	public function test_get_address_fields_labels_the_nepal_state_as_a_province(): void {
+		$fields = ( new WC_Countries() )->get_address_fields( 'NP', 'billing_' );
+
+		$this->assertSame( 'Province', $fields['billing_state']['label'], 'Nepal is divided into provinces.' );
+	}
+
+	/**
 	 * @testdox 'get_address_fields' builds the billing phone from the phone setting, like the other address fields.
 	 *
 	 * @testWith ["required", true]
