@@ -1710,7 +1710,7 @@ class WC_Form_Handler {
 		$nonce_value = isset( $_POST['woocommerce-register-nonce'] ) ? wp_unslash( $_POST['woocommerce-register-nonce'] ) : $nonce_value; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
 		if ( isset( $_POST['register'], $_POST['email'] ) && wp_verify_nonce( $nonce_value, 'woocommerce-register' ) ) {
-			if ( 'yes' !== get_option( 'woocommerce_enable_myaccount_registration' ) ) {
+			if ( ! WC_Shortcode_My_Account::is_registration_enabled() ) {
 				wc_add_notice( __( 'Registration is disabled.', 'woocommerce' ), 'error' );
 				return;
 			}
