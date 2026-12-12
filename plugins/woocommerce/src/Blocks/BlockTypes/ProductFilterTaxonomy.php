@@ -526,7 +526,7 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 		$container      = wc_get_container();
 		$hierarchy_data = $container->get( TaxonomyHierarchyData::class )->get_hierarchy_map( $taxonomy );
 
-		$sorted_term = $this->sort_hierarchy_terms( $hierarchy_data['tree'], $orderby, $order, $taxonomy_counts );
+		$sorted_term = $this->sort_hierarchy_terms( $hierarchy_data['tree'] ?? array(), $orderby, $order, $taxonomy_counts );
 
 		$flat_list = array();
 		$this->flatten_terms_list( $sorted_term, $flat_list );
