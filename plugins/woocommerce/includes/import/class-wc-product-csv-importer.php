@@ -641,7 +641,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	 * @return string
 	 */
 	public function parse_sku_field( $value ) {
-		return sanitize_text_field( $this->unescape_data( $value ) );
+		return wc_clean_sku( $this->unescape_data( $value ) );
 	}
 
 	/**
