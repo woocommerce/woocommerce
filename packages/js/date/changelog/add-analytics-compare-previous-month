@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add `getComparePeriods()` and `getValidCompare()` to offer compare options per period, and add `previous_week`, `previous_month` and `previous_year_match_day_of_week` compare values. `getDateParamsFromQuery()` now replaces a compare value the period does not offer with its first option.

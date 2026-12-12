@@ -1,8 +1,9 @@
 /**
  * External dependencies
  */
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { usesServerSideSearch } from '@woocommerce/data';
+import { getCurrentDates } from '@woocommerce/date';
 
 /**
  * Whether a report should render its empty search state.
@@ -52,4 +53,19 @@ export function getEmptyMessage( query, limitBy ) {
 	}
 
 	return __( 'No data for the selected date range', 'woocommerce' );
+}
+
+/**
+ * Label for the compared range in summary number tooltips, e.g. "Same day last year:".
+ *
+ * @param {Object} query            Current query object.
+ * @param {string} defaultDateRange The store's default date range.
+ * @return {string} The label.
+ */
+export function getComparisonLabel( query, defaultDateRange ) {
+	return sprintf(
+		/* translators: %s: name of the compared date range, e.g. "Same day last year" */
+		__( '%s:', 'woocommerce' ),
+		getCurrentDates( query, defaultDateRange ).secondary.label
+	);
 }

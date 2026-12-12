@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Analytics: compare a day with the same day last week, month or year, and only list compare options that fit the date range.
