@@ -30,7 +30,8 @@ test( 'the npm tarball includes the extension lint presets', ( context ) => {
 	const root = path.join( directory, 'package' );
 	assert.deepEqual(
 		fs.readdirSync( path.join( root, 'configs' ) ).sort(),
-		fs.readdirSync( path.join( __dirname, '..', 'configs' ) ).sort()
+		[ 'phpstan.neon', 'stylelint-legacy-scss.json' ],
+		'Add a load check for each shipped preset'
 	);
 	const load = createRequire( path.join( root, 'package.json' ) );
 	assert.deepEqual(
