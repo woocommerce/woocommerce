@@ -29,6 +29,13 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	private $registered_order_statuses = array();
 
 	/**
+	 * Whether HPOS was in use before a test switched order storage, or null when the test did not switch it.
+	 *
+	 * @var bool|null
+	 */
+	private $hpos_enabled_before_test = null;
+
+	/**
 	 * @testdox Order coupon amounts and totals respect the filtered VAT exemption when applied and recalculated.
 	 * @testWith ["yes", "yes", null, true]
 	 *           ["no", "yes", null, true]
@@ -394,6 +401,26 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		$this->registered_order_statuses = array();
 
 		parent::tearDown();
+
+		// Switch storage back only after parent::tearDown() has rolled back the test's orders. Switching while they
+		// exist fails, because the orders created in one storage are not synced to the other.
+		if ( null !== $this->hpos_enabled_before_test ) {
+			OrderHelper::toggle_cot_feature_and_usage( $this->hpos_enabled_before_test );
+			$this->hpos_enabled_before_test = null;
+		}
+	}
+
+	/**
+	 * Switches order storage for the current test; tearDown() switches it back.
+	 *
+	 * @param bool $hpos_enabled Whether to use HPOS (true) or posts (false) for order storage.
+	 */
+	private function use_order_storage( bool $hpos_enabled ): void {
+		if ( null === $this->hpos_enabled_before_test ) {
+			$this->hpos_enabled_before_test = OrderUtil::custom_orders_table_usage_is_enabled();
+		}
+
+		OrderHelper::toggle_cot_feature_and_usage( $hpos_enabled );
 	}
 
 	/**
@@ -3221,32 +3248,27 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	 * @param bool $hpos_enabled Whether HPOS is enabled.
 	 */
 	public function test_initial_order_creation_with_too_long_status_falls_back_to_pending( bool $hpos_enabled ): void {
-		$prev_hpos = OrderUtil::custom_orders_table_usage_is_enabled();
-		OrderHelper::toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->use_order_storage( $hpos_enabled );
 
-		try {
-			// 'wc-' + 23 characters = 26, well over the 20-character storage limit.
-			$too_long_status = 'awaiting-carrier-pickup';
-			$this->register_custom_order_status( $too_long_status );
+		// 'wc-' + 23 characters = 26, well over the 20-character storage limit.
+		$too_long_status = 'awaiting-carrier-pickup';
+		$this->register_custom_order_status( $too_long_status );
 
-			// 1. Direct instantiation: new WC_Order() before read.
-			$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
-			$order = new WC_Order();
-			$order->set_status( $too_long_status );
-			$order->save();
+		// 1. Direct instantiation: new WC_Order() before read.
+		$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
+		$order = new WC_Order();
+		$order->set_status( $too_long_status );
+		$order->save();
 
-			$this->assertSame( OrderStatus::PENDING, $order->get_status() );
-			$this->assertSame( OrderStatus::PENDING, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( OrderStatus::PENDING, wc_get_order( $order->get_id() )->get_status() );
 
-			// 2. Factory creation via wc_create_order().
-			$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
-			$order_from_factory = wc_create_order( array( 'status' => $too_long_status ) );
-			$this->assertInstanceOf( WC_Order::class, $order_from_factory );
-			$this->assertSame( OrderStatus::PENDING, $order_from_factory->get_status() );
-			$this->assertSame( OrderStatus::PENDING, wc_get_order( $order_from_factory->get_id() )->get_status() );
-		} finally {
-			OrderHelper::toggle_cot_feature_and_usage( $prev_hpos );
-		}
+		// 2. Factory creation via wc_create_order().
+		$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
+		$order_from_factory = wc_create_order( array( 'status' => $too_long_status ) );
+		$this->assertInstanceOf( WC_Order::class, $order_from_factory );
+		$this->assertSame( OrderStatus::PENDING, $order_from_factory->get_status() );
+		$this->assertSame( OrderStatus::PENDING, wc_get_order( $order_from_factory->get_id() )->get_status() );
 	}
 
 	/**
@@ -3256,37 +3278,32 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	 * @param bool $hpos_enabled Whether HPOS is enabled.
 	 */
 	public function test_updating_existing_order_in_exception_status_preserves_status( bool $hpos_enabled ): void {
-		$prev_hpos = OrderUtil::custom_orders_table_usage_is_enabled();
-		OrderHelper::toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->use_order_storage( $hpos_enabled );
 
-		try {
-			// 'wc-' + 23 characters = 26, well over the 20-character storage limit.
-			$too_long_status = 'awaiting-carrier-pickup';
-			$this->register_custom_order_status( $too_long_status );
+		// 'wc-' + 23 characters = 26, well over the 20-character storage limit.
+		$too_long_status = 'awaiting-carrier-pickup';
+		$this->register_custom_order_status( $too_long_status );
 
-			foreach ( array( OrderStatus::TRASH, OrderStatus::AUTO_DRAFT ) as $exception_status ) {
-				$order = WC_Helper_Order::create_order();
-				$order->set_status( $exception_status );
-				$order->save();
+		foreach ( array( OrderStatus::TRASH, OrderStatus::AUTO_DRAFT ) as $exception_status ) {
+			$order = WC_Helper_Order::create_order();
+			$order->set_status( $exception_status );
+			$order->save();
 
-				$this->assertSame( $exception_status, $order->get_status() );
+			$this->assertSame( $exception_status, $order->get_status() );
 
-				// Direct set_status() should preserve the exception status and warn.
-				$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
-				$order->set_status( $too_long_status );
-				$this->assertSame( $exception_status, $order->get_status() );
-				$order->save();
-				$this->assertSame( $exception_status, wc_get_order( $order->get_id() )->get_status() );
+			// Direct set_status() should preserve the exception status and warn.
+			$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
+			$order->set_status( $too_long_status );
+			$this->assertSame( $exception_status, $order->get_status() );
+			$order->save();
+			$this->assertSame( $exception_status, wc_get_order( $order->get_id() )->get_status() );
 
-				// update_status() should return false, warn, and preserve the exception status.
-				$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
-				$result = $order->update_status( $too_long_status );
-				$this->assertFalse( $result, 'update_status() must return false when the requested status could not be applied.' );
-				$this->assertSame( $exception_status, $order->get_status() );
-				$this->assertSame( $exception_status, wc_get_order( $order->get_id() )->get_status() );
-			}
-		} finally {
-			OrderHelper::toggle_cot_feature_and_usage( $prev_hpos );
+			// update_status() should return false, warn, and preserve the exception status.
+			$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
+			$result = $order->update_status( $too_long_status );
+			$this->assertFalse( $result, 'update_status() must return false when the requested status could not be applied.' );
+			$this->assertSame( $exception_status, $order->get_status() );
+			$this->assertSame( $exception_status, wc_get_order( $order->get_id() )->get_status() );
 		}
 	}
 
@@ -3297,36 +3314,31 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	 * @param bool $hpos_enabled Whether HPOS is enabled.
 	 */
 	public function test_updating_an_existing_order_to_a_too_long_status_preserves_status( bool $hpos_enabled ): void {
-		$prev_hpos = OrderUtil::custom_orders_table_usage_is_enabled();
-		OrderHelper::toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->use_order_storage( $hpos_enabled );
 
-		try {
-			// 'wc-' + 23 characters = 26, well over the 20-character storage limit.
-			$too_long_status = 'awaiting-carrier-pickup';
-			$this->register_custom_order_status( $too_long_status );
+		// 'wc-' + 23 characters = 26, well over the 20-character storage limit.
+		$too_long_status = 'awaiting-carrier-pickup';
+		$this->register_custom_order_status( $too_long_status );
 
-			$order = WC_Helper_Order::create_order();
-			$order->set_status( OrderStatus::PROCESSING );
-			$order->save();
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
 
-			$this->assertSame( OrderStatus::PROCESSING, $order->get_status() );
+		$this->assertSame( OrderStatus::PROCESSING, $order->get_status() );
 
-			// Direct set_status() should preserve existing status and warn.
-			$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
-			$order->set_status( $too_long_status );
-			$this->assertSame( OrderStatus::PROCESSING, $order->get_status() );
-			$order->save();
-			$this->assertSame( OrderStatus::PROCESSING, wc_get_order( $order->get_id() )->get_status() );
+		// Direct set_status() should preserve existing status and warn.
+		$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
+		$order->set_status( $too_long_status );
+		$this->assertSame( OrderStatus::PROCESSING, $order->get_status() );
+		$order->save();
+		$this->assertSame( OrderStatus::PROCESSING, wc_get_order( $order->get_id() )->get_status() );
 
-			// update_status() should return false, warn, and preserve existing status.
-			$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
-			$result = $order->update_status( $too_long_status );
-			$this->assertFalse( $result, 'update_status() must return false when the requested status could not be applied.' );
-			$this->assertSame( OrderStatus::PROCESSING, $order->get_status() );
-			$this->assertSame( OrderStatus::PROCESSING, wc_get_order( $order->get_id() )->get_status() );
-		} finally {
-			OrderHelper::toggle_cot_feature_and_usage( $prev_hpos );
-		}
+		// update_status() should return false, warn, and preserve existing status.
+		$this->setExpectedIncorrectUsage( 'WC_Abstract_Order::set_status' );
+		$result = $order->update_status( $too_long_status );
+		$this->assertFalse( $result, 'update_status() must return false when the requested status could not be applied.' );
+		$this->assertSame( OrderStatus::PROCESSING, $order->get_status() );
+		$this->assertSame( OrderStatus::PROCESSING, wc_get_order( $order->get_id() )->get_status() );
 	}
 
 	/**
