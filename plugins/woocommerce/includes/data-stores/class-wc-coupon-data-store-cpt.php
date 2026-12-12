@@ -369,6 +369,11 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 			}
 		}
 
+		if ( $this->update_used_by( $coupon ) ) {
+			$this->updated_props[] = 'used_by';
+			$updated_props[]       = 'used_by';
+		}
+
 		/**
 		 * Fires after a coupon's properties have been updated, with its historical
 		 * payload: the properties written by every save performed through this data
@@ -399,6 +404,89 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 	}
 
 	/**
+	 * Persist explicitly replaced usage records, keeping one meta row per use.
+	 *
+	 * @param WC_Coupon $coupon Coupon object.
+	 * @return bool Whether any usage records changed.
+	 * @throws WC_Data_Exception If a usage record cannot be written.
+	 */
+	private function update_used_by( $coupon ) {
+		if ( $coupon->get_object_read() && ! array_key_exists( 'used_by', $coupon->get_changes() ) ) {
+			return false;
+		}
+
+		// Requested usage values, normalized for storage.
+		$values = array_values( array_map( 'strtolower', array_map( 'strval', $coupon->get_used_by( 'edit' ) ) ) );
+		// Stored usage rows, including their metadata IDs.
+		$records = $this->get_used_by_records( $coupon->get_id() );
+		// Stored values used to reconcile email records.
+		$previous = array_column( $records, 'meta_value' );
+		// Occurrences still needed after matching stored rows.
+		$to_add = array_count_values( $values );
+		// Metadata IDs of surplus rows to remove.
+		$to_delete = array();
+
+		foreach ( $records as $record ) {
+			if ( ! empty( $to_add[ $record->meta_value ] ) ) {
+				--$to_add[ $record->meta_value ];
+			} else {
+				$to_delete[] = $record->meta_id;
+			}
+		}
+
+		if ( ! $to_delete && ! array_filter( $to_add ) ) {
+			$coupon->read_used_by();
+			return false;
+		}
+
+		foreach ( $to_delete as $meta_id ) {
+			if ( ! delete_metadata_by_mid( 'post', $meta_id ) && get_metadata_by_mid( 'post', $meta_id ) ) {
+				throw new WC_Data_Exception( 'coupon_usage_update_failed', esc_html__( 'Unable to remove coupon usage records.', 'woocommerce' ) );
+			}
+		}
+
+		foreach ( $values as $value ) {
+			if ( empty( $to_add[ $value ] ) ) {
+				continue;
+			}
+			if ( ! add_post_meta( $coupon->get_id(), '_used_by', wp_slash( $value ) ) ) {
+				throw new WC_Data_Exception( 'coupon_usage_update_failed', esc_html__( 'Unable to add a coupon usage record.', 'woocommerce' ) );
+			}
+			--$to_add[ $value ];
+		}
+
+		foreach ( array_unique( array_diff( $values, $previous ) ) as $value ) {
+			$this->add_used_by_emails( $coupon, $value );
+		}
+
+		foreach ( array_unique( array_diff( $previous, $values ) ) as $value ) {
+			$this->maybe_remove_used_by_emails( $coupon, $value );
+		}
+
+		$this->refresh_coupon_data( $coupon );
+		$coupon->read_used_by();
+
+		return true;
+	}
+
+	/**
+	 * Get usage records with their metadata IDs so duplicates can be removed individually.
+	 *
+	 * @param int $coupon_id Coupon ID.
+	 * @return stdClass[] Usage records with meta_id and meta_value properties.
+	 */
+	private function get_used_by_records( $coupon_id ) {
+		global $wpdb;
+
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meta_id, meta_value FROM $wpdb->postmeta WHERE post_id = %d AND meta_key = '_used_by' ORDER BY meta_id;",
+				$coupon_id
+			)
+		);
+	}
+
+	/**
 	 * Increase usage count for current coupon.
 	 *
 	 * @since 3.0.0
@@ -419,7 +507,7 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 		if ( $used_by ) {
 			$this->add_coupon_used_by( $coupon, $used_by, $coupon_held_key_for_user );
 			$this->add_used_by_emails( $coupon, $used_by, $order );
-			$coupon->set_used_by( (array) get_post_meta( $coupon->get_id(), '_used_by' ) );
+			$coupon->read_used_by();
 		}
 
 		do_action( 'woocommerce_increase_coupon_usage_count', $coupon, $new_count, $used_by );
@@ -684,7 +772,7 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 			if ( $meta_id ) {
 				delete_metadata_by_mid( 'post', $meta_id );
 				$this->maybe_remove_used_by_emails( $coupon, $used_by );
-				$coupon->set_used_by( (array) get_post_meta( $coupon->get_id(), '_used_by' ) );
+				$coupon->read_used_by();
 				$this->refresh_coupon_data( $coupon );
 			}
 		}
