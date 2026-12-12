@@ -79,7 +79,7 @@
 	}
 
 	// Zero specificity, so a border set in Global Styles still applies.
-	@at-root :where(.wp-block-button.wc-block-components-product-button .wc-block-components-product-button__button) {
+	@at-root :where(#{&} .wc-block-components-product-button__button) {
 		border-style: none;
 	}
 
