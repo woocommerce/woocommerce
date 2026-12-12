@@ -1131,7 +1131,7 @@ class WC_REST_Products_V1_Controller extends WC_REST_Posts_Controller {
 
 		// SKU.
 		if ( isset( $request['sku'] ) ) {
-			$product->set_sku( wc_clean( $request['sku'] ) );
+			$product->set_sku( wc_clean_sku( $request['sku'] ) );
 		}
 
 		// Attributes.
@@ -1407,7 +1407,7 @@ class WC_REST_Products_V1_Controller extends WC_REST_Posts_Controller {
 
 			// SKU.
 			if ( isset( $data['sku'] ) ) {
-				$variation->set_sku( wc_clean( $data['sku'] ) );
+				$variation->set_sku( wc_clean_sku( $data['sku'] ) );
 			}
 
 			// Thumbnail.

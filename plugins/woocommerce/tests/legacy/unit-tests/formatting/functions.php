@@ -1234,4 +1234,17 @@ class WC_Tests_Formatting_Functions extends WC_Unit_Test_Case {
 
 		$this->assertEquals( "12\xC3\x28" . '3456', wc_remove_non_displayable_chars( $malformed ) );
 	}
+
+	/**
+	 * Test wc_clean_sku() preserves repeated inner spacing in SKUs.
+	 *
+	 * @since 11.4.0
+	 */
+	public function test_wc_clean_sku_preserves_double_spacing() {
+		$this->assertEquals( '13212312  312312', wc_clean_sku( '13212312  312312' ) );
+		$this->assertEquals( 'ABC   123', wc_clean_sku( '  ABC   123  ' ) );
+		$this->assertEquals( 'ABC 123', wc_clean_sku( "ABC\t 123\n" ) );
+		$this->assertEquals( 'ABC123', wc_clean_sku( '<b>ABC</b>123' ) );
+		$this->assertEquals( '', wc_clean_sku( '' ) );
+	}
 }

@@ -1176,7 +1176,7 @@ class WC_REST_Products_V2_Controller extends WC_REST_CRUD_Controller {
 
 		// SKU.
 		if ( isset( $request['sku'] ) ) {
-			$product->set_sku( wc_clean( $request['sku'] ) );
+			$product->set_sku( wc_clean_sku( $request['sku'] ) );
 		}
 
 		// MPN.
