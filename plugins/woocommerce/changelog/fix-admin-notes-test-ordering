@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Fix a flaky admin notes REST API test; no production change.

@@ -14,13 +14,14 @@ namespace Automattic\WooCommerce\Internal\Caches;
  * Invalidation is per coupon and happens in two layers:
  *
  * - On write, the hooks delete the lookup entry of the coupon's stored code whenever the coupon
- *   crosses the `publish` boundary or is deleted. Every other coupon's entry stays warm.
+ *   crosses the `publish` boundary, is deleted, or is renamed while published. Every other
+ *   coupon's entry stays warm.
  * - On read, wc_get_coupon_id_by_code() only trusts a cached entry while every coupon id in it
- *   still belongs to a published coupon (see is_lookup_entry_stale()). The check reads the core
- *   post cache, which WordPress cleans on every post write, so it also catches what deleting one
- *   key cannot reach: the same code cached under another key (raw vs. sanitized form, surrounding
- *   whitespace, or a spelling the accent-insensitive database collation treats as equal), and a
- *   lookup that started before the delete and wrote the old id back after it.
+ *   still belongs to a published coupon that carries the looked-up code (see
+ *   is_lookup_entry_stale()). The check reads the core post cache, which WordPress cleans on every
+ *   post write, so it also catches what deleting one key cannot reach: the same code cached under
+ *   another key (raw vs. sanitized form, or surrounding whitespace), a coupon renamed while it
+ *   stays published, and a lookup that started before the delete and wrote the old id back after it.
  *
  * Known limitations:
  *
@@ -32,13 +33,6 @@ namespace Automattic\WooCommerce\Internal\Caches;
  *   every read would write an entry the next read throws away. The check is on the class name, so
  *   a store that extends WC_Coupon_Data_Store_CPT is treated the same way, even one that inherits
  *   get_ids_by_code() unchanged and would pass the check.
- * - Renaming the code of a coupon that stays published crosses no boundary, so the old code
- *   keeps resolving to the coupon until the cache entry expires or the coupon is unpublished.
- *   This is pre-existing behaviour, not something this class introduced. The read layer does not
- *   close it either: is_lookup_entry_stale() checks that the ids still belong to published
- *   coupons, not that they still carry the code the entry was cached under. Comparing the two in
- *   PHP would reject the aliases the database collation resolves (see the third limitation), and
- *   turn every read of such an entry into a re-resolve.
  * - wc_get_coupon_id_by_code() hashes the caller's raw input while `post_title` holds the
  *   sanitized code, so for codes with kses-escapable characters the two are different keys.
  *   Publishing a newer coupon under a code that is already cached under such a raw alias does not
@@ -70,6 +64,7 @@ class CouponCodeLookupInvalidator {
 	final public function init(): void {
 		add_action( 'transition_post_status', array( $this, 'handle_transition_post_status' ), 10, 3 );
 		add_action( 'deleted_post', array( $this, 'handle_deleted_post' ), 10, 2 );
+		add_action( 'post_updated', array( $this, 'handle_post_updated' ), 10, 3 );
 	}
 
 	/**
@@ -136,7 +131,8 @@ class CouponCodeLookupInvalidator {
 	 * Check whether a cached lookup entry can no longer be trusted.
 	 *
 	 * An entry is stale as soon as one of its ids no longer belongs to a published coupon, i.e.
-	 * the coupon was unpublished, trashed or deleted after the entry was written. The posts are
+	 * the coupon was unpublished, trashed or deleted after the entry was written, or, when a code
+	 * is given, to a coupon that no longer carries that code because it was renamed. The posts are
 	 * read from the core post cache, which every post write cleans, so the check does not depend
 	 * on which key the entry was cached under. A cold post cache costs one query for the whole
 	 * entry, a warm one none.
@@ -144,13 +140,16 @@ class CouponCodeLookupInvalidator {
 	 * "Published coupon" is what WC_Coupon_Data_Store_CPT::get_ids_by_code() resolves, so callers
 	 * must only apply this to entries that data store wrote. See the known limitations above.
 	 *
-	 * @param array $ids The coupon ids stored in the lookup entry.
+	 * @param array  $ids  The coupon ids stored in the lookup entry.
+	 * @param string $code The code the entry was looked up for. Empty skips the code check.
 	 * @return bool True if the entry must not be used.
 	 *
 	 * @since 11.2.0
+	 * @since 11.5.0 Added the `$code` parameter.
 	 */
-	public function is_lookup_entry_stale( array $ids ): bool {
-		$ids = array_filter( array_map( 'absint', $ids ) );
+	public function is_lookup_entry_stale( array $ids, string $code = '' ): bool {
+		$ids  = array_filter( array_map( 'absint', $ids ) );
+		$code = wc_sanitize_coupon_code( $code );
 
 		if ( empty( $ids ) ) {
 			return true;
@@ -163,6 +162,10 @@ class CouponCodeLookupInvalidator {
 			$post = get_post( $id );
 
 			if ( ! $post instanceof \WP_Post || 'shop_coupon' !== $post->post_type || 'publish' !== $post->post_status ) {
+				return true;
+			}
+
+			if ( '' !== $code && ! wc_is_same_coupon( $post->post_title, $code ) ) {
 				return true;
 			}
 		}
@@ -194,6 +197,35 @@ class CouponCodeLookupInvalidator {
 
 		if ( 'publish' === $old_status || 'publish' === $new_status ) {
 			$this->invalidate( $post->post_title );
+		}
+	}
+
+	/**
+	 * Delete the lookup entries of the old and the new code when a published coupon is renamed.
+	 *
+	 * The new code's entry may hold only an older coupon with that code, and the read-side check
+	 * cannot add the renamed one to it. Deleting the old code's entry also covers coupon data
+	 * stores that skip the read-side check.
+	 *
+	 * @param int      $post_id     Post id.
+	 * @param \WP_Post $post_after  Post object after the update.
+	 * @param \WP_Post $post_before Post object before the update.
+	 * @return void
+	 *
+	 * @since 11.5.0
+	 *
+	 * @internal
+	 */
+	public function handle_post_updated( $post_id, $post_after, $post_before ): void {
+		if (
+			$post_after instanceof \WP_Post
+			&& $post_before instanceof \WP_Post
+			&& 'shop_coupon' === $post_after->post_type
+			&& 'publish' === $post_after->post_status
+			&& $post_after->post_title !== $post_before->post_title
+		) {
+			$this->invalidate( $post_before->post_title );
+			$this->invalidate( $post_after->post_title );
 		}
 	}
 

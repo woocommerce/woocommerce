@@ -6,7 +6,7 @@ import { createClient, WP_API_PATH } from '@woocommerce/e2e-utils-playwright';
 /**
  * Internal dependencies
  */
-import { expect, test, locks } from '../../fixtures/fixtures';
+import { expect, test, locks, tags } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 import {
 	deleteEmailPost,
@@ -18,7 +18,7 @@ import { admin } from '../../test-data/data';
 
 test.describe(
 	'WooCommerce Email Editor Delete',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 

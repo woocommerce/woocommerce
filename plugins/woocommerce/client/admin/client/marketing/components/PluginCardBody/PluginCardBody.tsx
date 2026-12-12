@@ -2,6 +2,10 @@
  * External dependencies
  */
 import clsx from 'clsx';
+import { __, sprintf } from '@wordpress/i18n';
+// eslint-disable-next-line @wordpress/use-recommended-components -- Keep the existing components styling; Marketing does not provide the @wordpress/ui theme tokens.
+import { ExternalLink } from '@wordpress/components';
+import type { JSX, ReactNode } from 'react';
 
 /**
  * Internal dependencies
@@ -19,8 +23,10 @@ type PluginCardBodyProps = {
 	 */
 	pills?: Array< JSX.Element >;
 
-	description: React.ReactNode;
+	description: ReactNode;
 	button?: JSX.Element;
+	learnMoreUrl?: string;
+	onLearnMore?: () => void;
 };
 
 /**
@@ -33,12 +39,18 @@ export const PluginCardBody = ( {
 	pills,
 	description,
 	button,
+	learnMoreUrl,
+	onLearnMore,
 }: PluginCardBodyProps ) => {
 	return (
 		<CardBody
 			className={ clsx(
 				'woocommerce_marketing_plugin_card_body',
-				className
+				className,
+				{
+					'woocommerce_marketing_plugin_card_body--has-learn-more':
+						!! learnMoreUrl,
+				}
 			) }
 		>
 			<div className="woocommerce_marketing_plugin_card_body__icon">
@@ -52,6 +64,25 @@ export const PluginCardBody = ( {
 				<div className="woocommerce_marketing_plugin_card_body__details-description">
 					{ description }
 				</div>
+				{ learnMoreUrl && (
+					<p className="woocommerce_marketing_plugin_card_body__details-learn-more">
+						<ExternalLink
+							href={ learnMoreUrl }
+							onClick={ onLearnMore }
+						>
+							<span aria-hidden="true">
+								{ __( 'Learn more', 'woocommerce' ) }
+							</span>
+							<span className="screen-reader-text">
+								{ sprintf(
+									// translators: %s: The channel name.
+									__( 'Learn more about %s', 'woocommerce' ),
+									name
+								) }
+							</span>
+						</ExternalLink>
+					</p>
+				) }
 			</div>
 			{ button }
 		</CardBody>

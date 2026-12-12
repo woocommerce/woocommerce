@@ -104,33 +104,6 @@ if ( ! class_exists( 'WC_Admin_Settings', false ) ) :
 			WC()->query->add_endpoints();
 
 			do_action( 'woocommerce_settings_saved' );
-
-			self::maybe_redirect_after_settings_ui_save();
-		}
-
-		/**
-		 * Redirect to the requested Settings UI destination after a form-post save.
-		 */
-		private static function maybe_redirect_after_settings_ui_save(): void {
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- The settings nonce is verified before this method is called.
-			if ( empty( $_POST['wc_settings_ui_redirect_to'] ) ) {
-				return;
-			}
-
-			$redirect_to = wp_validate_redirect(
-				esc_url_raw(
-					// phpcs:ignore WordPress.Security.NonceVerification.Missing -- The settings nonce is verified before this method is called.
-					wp_unslash( $_POST['wc_settings_ui_redirect_to'] )
-				),
-				''
-			);
-
-			if ( '' === $redirect_to ) {
-				return;
-			}
-
-			wp_safe_redirect( $redirect_to );
-			exit;
 		}
 
 		/**
@@ -242,6 +215,78 @@ if ( ! class_exists( 'WC_Admin_Settings', false ) ) :
 		}
 
 		/**
+		 * Get the stored value of a settings field.
+		 *
+		 * When save_fields() saves a field that sets 'field_name', it stores the value under that name, so read it from there.
+		 * Fields it skips, other names, and values not stored there are read through the field ID as before.
+		 *
+		 * @param array $field    Field definition with 'id', 'type', 'field_name' and 'default' set.
+		 * @param bool  $is_saved Whether save_fields() saves this field.
+		 * @return mixed
+		 */
+		private static function get_field_value( $field, $is_saved ) {
+			$field_name = $field['field_name'];
+
+			if (
+				$is_saved
+				&& $field_name !== $field['id']
+				&& is_string( $field_name )
+				&& is_string( $field['type'] )
+				// save_fields() hands types with a legacy update action to that action instead of saving them.
+				&& ! has_action( 'woocommerce_update_option_' . sanitize_title( $field['type'] ) )
+			) {
+				$location = self::resolve_field_name( $field_name );
+				if ( null !== $location ) {
+					list( $option_name, $setting_name ) = $location;
+
+					$stored = get_option( $option_name, null );
+					if ( null !== $setting_name ) {
+						$stored = is_array( $stored ) ? ( $stored[ $setting_name ] ?? null ) : null;
+					}
+
+					if ( null !== $stored && ! is_object( $stored ) ) {
+						// Read it again through self::get_option() so it is unslashed the same way as a read by ID.
+						return self::get_option( $field_name, $field['default'] );
+					}
+				}
+			}
+
+			return self::get_option( $field['id'], $field['default'] );
+		}
+
+		/**
+		 * Get the option and setting name that save_fields() stores a field name under.
+		 *
+		 * @param string $field_name Field name, like 'my_option' or 'my_options[enabled]'.
+		 * @return array{string, string|null}|null Option and setting name, or null when save_fields() can't store the field there.
+		 */
+		private static function resolve_field_name( string $field_name ): ?array {
+			if ( ! preg_match( '/^([^\[\]]+)(?:\[([^\[\]]+)\])?$/', $field_name, $matches ) ) {
+				return null;
+			}
+
+			$option_name  = $matches[1];
+			$setting_name = null;
+			if ( isset( $matches[2] ) ) {
+				// Resolve the name the way save_fields() does: parse_str() stores 'a.b[c]' under 'a_b'.
+				parse_str( $field_name, $parsed_name );
+				$option_name   = (string) key( $parsed_name );
+				$parsed_option = $parsed_name[ $option_name ] ?? null;
+				if ( ! is_array( $parsed_option ) ) {
+					return null;
+				}
+				$setting_name = (string) key( $parsed_option );
+			}
+
+			// save_fields() writes a setting name of '0' over the whole option, and update_option() rejects names that trim to '' or '0'.
+			if ( empty( trim( $option_name ) ) || '0' === $setting_name ) {
+				return null;
+			}
+
+			return array( $option_name, $setting_name );
+		}
+
+		/**
 		 * Output admin fields.
 		 *
 		 * Loops through the woocommerce options array and outputs each field.
@@ -253,6 +298,8 @@ if ( ! class_exists( 'WC_Admin_Settings', false ) ) :
 				if ( ! isset( $value['type'] ) ) {
 					continue;
 				}
+				// Same skip rules as save_fields(), checked before a missing ID is filled in.
+				$is_saved = isset( $value['id'] ) && ! ( isset( $value['is_option'] ) && false === $value['is_option'] );
 				if ( ! isset( $value['id'] ) ) {
 					$value['id'] = '';
 				}
@@ -294,7 +341,7 @@ if ( ! class_exists( 'WC_Admin_Settings', false ) ) :
 					$value['suffix'] = '';
 				}
 				if ( ! isset( $value['value'] ) ) {
-					$value['value'] = self::get_option( $value['id'], $value['default'] );
+					$value['value'] = self::get_field_value( $value, $is_saved );
 				}
 
 				if ( ! is_null( $value['fixed_value'] ?? null ) ) {
@@ -1064,12 +1111,39 @@ if ( ! class_exists( 'WC_Admin_Settings', false ) ) :
 				do_action( 'woocommerce_update_option', $option );
 			}
 
+			$update_options = self::validate_price_separator_settings( $update_options );
+
 			// Save all options in our array.
 			foreach ( $update_options as $name => $value ) {
 				update_option( $name, $value, $autoload_options[ $name ] ? 'yes' : 'no' );
 			}
 
 			return true;
+		}
+
+		/**
+		 * Keep the stored price separators if the sanitized pair would display the same character.
+		 *
+		 * @param array $options Sanitized options to save.
+		 * @return array Options to save after validation.
+		 */
+		private static function validate_price_separator_settings( array $options ): array {
+			$thousand_separator = $options['woocommerce_price_thousand_sep'] ?? null;
+			$decimal_separator  = $options['woocommerce_price_decimal_sep'] ?? null;
+			if ( ! is_string( $thousand_separator ) || ! is_string( $decimal_separator ) ) {
+				return $options;
+			}
+
+			// An empty thousand separator disables grouping. An empty decimal separator displays as a period.
+			$thousand_separator = html_entity_decode( stripslashes( $thousand_separator ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$decimal_separator  = html_entity_decode( $decimal_separator ? stripslashes( $decimal_separator ) : '.', ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+			if ( '' !== $thousand_separator && $thousand_separator === $decimal_separator ) {
+				unset( $options['woocommerce_price_thousand_sep'], $options['woocommerce_price_decimal_sep'] );
+				self::add_error( __( 'Use different characters for the thousand and decimal separators. Your previous separators are still in use.', 'woocommerce' ) );
+			}
+
+			return $options;
 		}
 
 		/**

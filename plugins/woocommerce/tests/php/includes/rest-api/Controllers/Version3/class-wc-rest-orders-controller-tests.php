@@ -71,7 +71,6 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		unregister_post_type( 'shop_test' );
 
 		$this->toggle_cot_feature_and_usage( $this->cot_state );
-		remove_all_filters( 'wc_allow_changing_orders_storage_while_sync_is_pending' );
 
 		parent::tearDown();
 	}
@@ -248,6 +247,128 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$this->assertEquals( 200, $response->get_status() );
 		$this->assertCount( 5, $response->get_data() );
+	}
+
+	/**
+	 * @testdox GMT date filters should treat a date with an explicit offset as the same instant on a non-UTC site.
+	 *
+	 * @dataProvider data_provider_gmt_date_filters_with_offset
+	 *
+	 * @param bool   $hpos_enabled   Whether HPOS is the authoritative order storage.
+	 * @param string $param          The date filter parameter.
+	 * @param string $value          The date filter value.
+	 * @param bool   $expect_matched Whether the order should be returned.
+	 */
+	public function test_orders_gmt_date_filters_respect_explicit_offsets( bool $hpos_enabled, string $param, string $value, bool $expect_matched ): void {
+		global $wpdb;
+
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		update_option( 'timezone_string', 'Europe/Athens' );
+
+		$utc_date = '2026-09-24 14:40:20';
+		$order    = new WC_Order();
+		$order->set_date_created( strtotime( $utc_date . ' UTC' ) );
+		$order->save();
+
+		// Saving stamps the current time as the modification date, so pin it in storage.
+		if ( $hpos_enabled ) {
+			$wpdb->update( OrdersTableDataStore::get_orders_table_name(), array( 'date_updated_gmt' => $utc_date ), array( 'id' => $order->get_id() ) );
+		} else {
+			$wpdb->update( $wpdb->posts, array( 'post_modified_gmt' => $utc_date ), array( 'ID' => $order->get_id() ) );
+		}
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/orders' );
+		$request->set_param( 'include', array( $order->get_id() ) );
+		$request->set_param( 'dates_are_gmt', true );
+		$request->set_param( $param, $value );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			$expect_matched ? array( $order->get_id() ) : array(),
+			wp_list_pluck( $response->get_data(), 'id' ),
+			"Order modified and created at {$utc_date} UTC should " . ( $expect_matched ? '' : 'not ' ) . "match {$param}={$value}."
+		);
+	}
+
+	/**
+	 * Data provider for test_orders_gmt_date_filters_respect_explicit_offsets.
+	 *
+	 * @return array
+	 */
+	public function data_provider_gmt_date_filters_with_offset(): array {
+		$cases = array(
+			'after, Z'                   => array( 'after', '2026-09-24T14:39:52Z', true ),
+			'before, Z'                  => array( 'before', '2026-09-24T14:39:52Z', false ),
+			'modified_after, Z'          => array( 'modified_after', '2026-09-24T14:39:52Z', true ),
+			'modified_before, Z'         => array( 'modified_before', '2026-09-24T14:39:52Z', false ),
+			'modified_after, +02:00'     => array( 'modified_after', '2026-09-24T16:00:00+02:00', true ),
+			'modified_before, +02:00'    => array( 'modified_before', '2026-09-24T16:00:00+02:00', false ),
+			'modified_after, no offset'  => array( 'modified_after', '2026-09-24T14:39:52', true ),
+			'modified_before, no offset' => array( 'modified_before', '2026-09-24T14:39:52', false ),
+			// Boundaries between the order's UTC and local times only match when the GMT columns are compared.
+			'after, Z, later'            => array( 'after', '2026-09-24T15:00:00Z', false ),
+			'before, Z, later'           => array( 'before', '2026-09-24T15:00:00Z', true ),
+			'modified_after, Z, later'   => array( 'modified_after', '2026-09-24T15:00:00Z', false ),
+			'modified_before, Z, later'  => array( 'modified_before', '2026-09-24T15:00:00Z', true ),
+		);
+
+		$storage_modes = array(
+			'HPOS'  => true,
+			'posts' => false,
+		);
+
+		$data = array();
+		foreach ( $storage_modes as $storage => $hpos_enabled ) {
+			foreach ( $cases as $label => $case ) {
+				$data[ "{$storage}: {$label}" ] = array_merge( array( $hpos_enabled ), $case );
+			}
+		}
+
+		return $data;
+	}
+
+	/**
+	 * @testdox GMT date filters should pass offset dates to the object query filter as UTC, and other dates unchanged.
+	 *
+	 * @testWith ["2026-09-24T14:39:52Z", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T16:39:52+02:00", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T16:39:52+02", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T09:09:52-05:30", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T14:39:52.750Z", "2026-09-24 14:39:52"]
+	 *           ["2026-09-25T00:30:00+03:00", "2026-09-24 21:30:00"]
+	 *           ["2026-09-24T14:39:52", "2026-09-24T14:39:52"]
+	 *           ["2026-09-24 14:39:52", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T14:39:52.123", "2026-09-24T14:39:52.123"]
+	 *
+	 * @param string $value    The date filter value.
+	 * @param string $expected The value expected in the object query.
+	 */
+	public function test_orders_gmt_date_filters_pass_utc_values_to_object_query( string $value, string $expected ): void {
+		update_option( 'timezone_string', 'Europe/Athens' );
+
+		$date_query = null;
+		add_filter(
+			'woocommerce_rest_shop_order_object_query',
+			function ( $args ) use ( &$date_query ) {
+				$date_query = $args['date_query'] ?? null;
+				return $args;
+			}
+		);
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/orders' );
+		$request->set_param( 'dates_are_gmt', true );
+		$request->set_param( 'after', $value );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertContains(
+			array(
+				'column' => 'post_date_gmt',
+				'after'  => $expected,
+			),
+			$date_query
+		);
 	}
 
 	/**
@@ -2078,8 +2199,100 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( $variation->get_id(), $reloaded->get_product()->get_id(), 'get_product() should continue to resolve to the variation.' );
 		$this->assertSame( $parent->get_id(), $response_item['product_id'], 'The response should retain the variable parent product ID.' );
 		$this->assertSame( $variation->get_id(), $response_item['variation_id'], 'The response should retain the variation ID.' );
-		$this->assertSame( $parent->get_name(), $reloaded->get_name(), 'The line-item name should retain its pre-regression resynchronization behavior.' );
-		$this->assertSame( $parent->get_tax_class(), $reloaded->get_tax_class(), 'The line-item tax class should retain its pre-regression resynchronization behavior.' );
+		$this->assertSame( 'Historical line item name', $reloaded->get_name(), 'Naming the line\'s own parent should leave the name it was sold under alone.' );
+		$this->assertSame( '', $reloaded->get_tax_class(), 'Naming the line\'s own parent should leave the tax class it was sold under alone.' );
+	}
+
+	/**
+	 * @testdox PUT /orders naming a line's own product keeps the name and tax class it was sold with, on a completed order too.
+	 */
+	public function test_update_line_item_with_unchanged_product_keeps_name_and_tax_class(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = WC_Helper_Order::create_order( 1, $product );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item           = current( $order->get_items() );
+		$sold_name      = $item->get_name();
+		$sold_tax_class = $item->get_tax_class();
+
+		$product->set_name( 'Renamed after the sale' );
+		$product->set_tax_class( 'reduced-rate' );
+		$product->save();
+		$this->assertSame( 'reduced-rate', $product->get_tax_class(), 'Precondition: the product moved to another tax class.' );
+
+		$response = $this->dispatch_line_item_update(
+			$order->get_id(),
+			array(
+				'id'         => $item->get_id(),
+				'product_id' => $product->get_id(),
+				'quantity'   => 3,
+			)
+		);
+		$this->assertSame( 200, $response->get_status(), 'An update naming the line\'s own product should succeed.' );
+
+		$reloaded = new WC_Order_Item_Product( $item->get_id() );
+		$this->assertSame( 3, $reloaded->get_quantity(), 'The posted quantity should be applied.' );
+		$this->assertSame( $sold_name, $reloaded->get_name(), 'The line should keep the name it was sold under.' );
+		$this->assertSame( $sold_tax_class, $reloaded->get_tax_class(), 'The line should keep the tax class it was sold under.' );
+		$this->assertSame( $sold_tax_class, $response->get_data()['line_items'][0]['tax_class'], 'The response should report the stored tax class.' );
+	}
+
+	/**
+	 * @testdox PUT /orders switching a line to another product takes that product's name and tax class.
+	 */
+	public function test_update_line_item_with_another_product_takes_its_name_and_tax_class(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = WC_Helper_Order::create_order( 1, $product );
+		$item    = current( $order->get_items() );
+		$other   = WC_Helper_Product::create_simple_product();
+		$other->set_name( 'The other product' );
+		$other->set_tax_class( 'reduced-rate' );
+		$other->save();
+
+		$response = $this->dispatch_line_item_update(
+			$order->get_id(),
+			array(
+				'id'         => $item->get_id(),
+				'product_id' => $other->get_id(),
+			)
+		);
+		$this->assertSame( 200, $response->get_status(), 'Switching the line to another product should succeed.' );
+
+		$reloaded = new WC_Order_Item_Product( $item->get_id() );
+		$this->assertSame( $other->get_id(), $reloaded->get_product_id(), 'The line should point at the other product.' );
+		$this->assertSame( 'The other product', $reloaded->get_name(), 'The line should take the other product\'s name.' );
+		$this->assertSame( 'reduced-rate', $reloaded->get_tax_class(), 'The line should take the other product\'s tax class.' );
+	}
+
+	/**
+	 * @testdox PUT /orders echoing a line's variation keeps the name and tax class it was sold with.
+	 */
+	public function test_update_line_item_with_echoed_variation_keeps_name_and_tax_class(): void {
+		list( $parent, $variation ) = $this->create_variable_product_with_color_variation();
+		list( $order, $item_id )    = $this->create_order_with_variation_line_item( $variation );
+		$item                       = new WC_Order_Item_Product( $item_id );
+		$item->set_name( 'Historical line item name' );
+		$item->set_tax_class( '' );
+		$item->save();
+		$variation->set_tax_class( 'reduced-rate' );
+		$variation->save();
+
+		$response = $this->dispatch_line_item_update(
+			$order->get_id(),
+			array(
+				'id'           => $item_id,
+				'product_id'   => $parent->get_id(),
+				'variation_id' => $variation->get_id(),
+				'quantity'     => 2,
+			)
+		);
+		$this->assertSame( 200, $response->get_status(), 'Echoing the line\'s own variation should succeed.' );
+
+		$reloaded = new WC_Order_Item_Product( $item_id );
+		$this->assertSame( 2, $reloaded->get_quantity(), 'The posted quantity should be applied.' );
+		$this->assertSame( $variation->get_id(), $reloaded->get_variation_id(), 'The variation should be kept.' );
+		$this->assertSame( 'Historical line item name', $reloaded->get_name(), 'The line should keep the name it was sold under.' );
+		$this->assertSame( '', $reloaded->get_tax_class(), 'The line should keep the tax class it was sold under.' );
 	}
 
 	/**
@@ -2108,9 +2321,9 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox PUT /orders rethrows extension validation errors while the existing variation is still valid.
+	 * @testdox PUT /orders with an unchanged parent leaves an existing variation alone, so an extension veto on restoring it is never consulted.
 	 */
-	public function test_update_line_item_rethrows_extension_validation_error_for_existing_variation(): void {
+	public function test_update_line_item_with_unchanged_parent_does_not_restore_an_existing_variation(): void {
 		list( $parent, $variation ) = $this->create_variable_product_with_color_variation();
 		list( $order, $item_id )    = $this->create_order_with_variation_line_item( $variation );
 		$extension_validation_armed = false;
@@ -2149,9 +2362,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		$this->assertSame( 'product_variation', get_post_type( $variation->get_id() ), 'Precondition: the stored variation still exists.' );
 		$this->assertTrue( $extension_validation_armed, 'Precondition: the filtered order item subclass handled the update.' );
-		$this->assertSame( 400, $response->get_status(), 'Extension validation should reject the update.' );
-		$this->assertSame( 'order_item_product_invalid_variation_id', $response->get_data()['code'], 'The extension validation error should be preserved.' );
-		$this->assertSame( $variation->get_id(), (int) wc_get_order_item_meta( $item_id, '_variation_id' ), 'The failed update should not demote the line item.' );
+		$this->assertSame( 200, $response->get_status(), 'Nothing is restored, so the extension veto has nothing to reject.' );
+		$this->assertSame( $variation->get_id(), (int) wc_get_order_item_meta( $item_id, '_variation_id' ), 'The line item should keep its variation.' );
 	}
 
 	/**

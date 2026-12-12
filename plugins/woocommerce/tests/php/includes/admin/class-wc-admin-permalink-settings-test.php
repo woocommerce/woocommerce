@@ -150,6 +150,69 @@ class WC_Admin_Permalink_Settings_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should warn only when the shared permalink prefix leaves the sampled category URL without an archive rule.
+	 * @testWith ["/%postname%/", "collections", "/collections/%product_cat%", true]
+	 *           ["/%postname%/", "collections", "catalog/collections/%product_cat%", true]
+	 *           ["/%postname%/", "product-category", "/collections/%product_cat%", false]
+	 *           ["/index.php/%postname%/", "collections", "catalog/collections/%product_cat%", false]
+	 *           ["/%postname%/", "collections", "/collections/%product_cat%", false, "index.php?product_cat=$matches[1]"]
+	 *           ["/%postname%/", "collections", "/collections/%product_cat%", false, "index.php?taxonomy=product_cat&term=$matches[1]"]
+	 *           ["/%postname%/", "collections", "/collections/%product_cat%", false, null, "category-archive"]
+	 *           ["", "collections", "/collections/%product_cat%", false]
+	 * @param string      $structure       WordPress permalink structure.
+	 * @param string      $category_base   WooCommerce category base.
+	 * @param string      $product_base    WooCommerce product base.
+	 * @param bool        $expect_warning  Whether the settings show the warning.
+	 * @param string|null $alternate_query Rewrite target for an extension's replacement archive rules.
+	 * @param string|null $link_base       Base used when an extension supplies alternate category URLs.
+	 */
+	public function test_category_permalink_warning_reads_generated_rules( string $structure, string $category_base, string $product_base, bool $expect_warning, ?string $alternate_query = null, ?string $link_base = null ): void {
+		global $wp_rewrite;
+
+		self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
+		update_option( 'home', home_url( '/store' ) );
+		update_option( 'permalink_structure', $structure );
+		update_option(
+			'woocommerce_permalinks',
+			array(
+				'category_base' => $category_base,
+				'product_base'  => $product_base,
+			)
+		);
+
+		if ( null !== $link_base ) {
+			add_filter(
+				'term_link',
+				static fn ( $link, $term, $taxonomy ) => 'product_cat' === $taxonomy ? home_url( '/' . $link_base . '/' . $term->slug . '/' ) : $link,
+				10,
+				3
+			);
+		}
+
+		if ( null !== $alternate_query ) {
+			add_filter(
+				'rewrite_rules_array',
+				static fn ( $rules ) => array( $category_base . '/([^/]+)/?$' => $alternate_query ) + $rules,
+				99
+			);
+		}
+
+		$original_rewrite = $wp_rewrite;
+		$wp_rewrite       = new WP_Rewrite(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate the generated rules for this test.
+		try {
+			$wp_rewrite->add_rewrite_tag( '%product_cat%', '(.+?)', 'product_cat=' );
+			$wp_rewrite->add_rewrite_tag( '%product%', '([^/]+)', 'product=' );
+			$wp_rewrite->add_permastruct( 'product_cat', $category_base . '/%product_cat%', array( 'with_front' => false ) );
+			$wp_rewrite->add_permastruct( 'product', $product_base . '/%product%', array( 'with_front' => false ) );
+			$wp_rewrite->rewrite_rules();
+
+			$this->assertSame( $expect_warning, str_contains( $this->render_settings(), 'id="woocommerce-product-category-permalink-warning"' ) );
+		} finally {
+			$wp_rewrite = $original_rewrite; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original rewrite object.
+		}
+	}
+
+	/**
 	 * Parse rendered settings HTML into an XPath query object.
 	 *
 	 * @param string $html Rendered settings HTML.
@@ -243,6 +306,45 @@ class WC_Admin_Permalink_Settings_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'product', get_option( 'woocommerce_permalinks' )['product_base'], 'The Default base should be stored in the site locale.' );
 		$this->assert_only_radio_checked( $html, 'default' );
+	}
+
+	/**
+	 * A multilingual plugin can filter `locale` per request, which moves get_locale() and the
+	 * wc_switch_to_site_locale() window away from the configured site locale. The Default base is
+	 * initialized and compared in the configured site locale, so the screen must keep reporting
+	 * Default for the base wc_get_permalink_structure() persisted.
+	 *
+	 * @testdox Should keep "Default" checked when a locale filter changes the request locale.
+	 */
+	public function test_default_structure_stays_checked_when_a_locale_filter_changes_the_request_locale(): void {
+		$this->ensure_shop_page();
+		$this->activate_french_product_slug_translation();
+		add_filter( 'locale', static fn() => 'fr_FR' );
+		$this->assertSame( 'fr_FR', determine_locale(), 'The request locale should follow the locale filter.' );
+
+		delete_option( 'woocommerce_permalinks' );
+		wc_get_permalink_structure();
+		$html = $this->render_settings();
+
+		$this->assertSame( 'product', get_option( 'woocommerce_permalinks' )['product_base'], 'The Default base should be initialized in the site locale.' );
+		$this->assert_only_radio_checked( $html, 'default' );
+	}
+
+	/**
+	 * @testdox An unchanged save keeps a bare base shown as Custom.
+	 */
+	public function test_unchanged_save_keeps_a_bare_custom_base(): void {
+		$this->ensure_shop_page();
+		update_option( 'woocommerce_permalinks', array( 'product_base' => 'waren' ) );
+
+		$html  = $this->render_settings();
+		$xpath = $this->get_xpath( $html );
+		$this->assert_only_radio_checked( $html, 'custom' );
+		$this->save_and_render(
+			$xpath->query( '//input[@name="product_permalink"][@checked]' )->item( 0 )->getAttribute( 'value' ),
+			$xpath->query( '//input[@name="product_permalink_structure"]' )->item( 0 )->getAttribute( 'value' )
+		);
+		$this->assertSame( 'waren', get_option( 'woocommerce_permalinks' )['product_base'] );
 	}
 
 	/**
@@ -424,15 +526,6 @@ class WC_Admin_Permalink_Settings_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * A custom base carrying no usable characters sanitizes down to the empty string, and an empty
-	 * product_base never survives: wc_get_permalink_structure() drops it and refills the option
-	 * from the request locale, outside any locale window, then writes it back. An administrator
-	 * browsing in their own language therefore persisted that language's slug. Resolving to the
-	 * site-locale default at save time keeps the stored value deterministic.
-	 *
-	 * The locales have to diverge for this to be observable: when they agree, the refill produces
-	 * the same slug the fix stores and nothing looks wrong.
-	 *
 	 * @testdox Should store the site-locale Default base when the posted custom structure sanitizes to nothing.
 	 *
 	 * @testWith [""]
@@ -450,18 +543,11 @@ class WC_Admin_Permalink_Settings_Test extends WC_Unit_Test_Case {
 
 		$html = $this->save_and_render( 'custom', $posted_structure );
 
-		$this->assertSame( 'product', get_option( 'woocommerce_permalinks' )['product_base'], 'An empty base must never reach the option, where the request locale would refill it.' );
+		$this->assertSame( 'product', get_option( 'woocommerce_permalinks' )['product_base'] );
 		$this->assert_only_radio_checked( $html, 'default' );
 	}
 
 	/**
-	 * Both permalink fields are free-form request input; an array reaching trim() or
-	 * wc_sanitize_permalink() is a fatal, since both are declared to take a string. The custom
-	 * branch has its own path: a scalar 'custom' radio with an array structure field used to store
-	 * '/', which wc_sanitize_permalink() collapses to '', leaving wc_get_permalink_structure() to
-	 * refill the option in the next request's locale. Both now resolve to the default base
-	 * directly, in the site locale.
-	 *
 	 * @testdox Should fall back to the Default base when a posted permalink field is not a string.
 	 *
 	 * @testWith [["custom"], ["widgets"]]

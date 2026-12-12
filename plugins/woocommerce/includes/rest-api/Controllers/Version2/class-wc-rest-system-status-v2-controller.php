@@ -1097,11 +1097,10 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 		$post_response_successful = null;
 		$post_response_code       = null;
 		if ( $enable_remote_post ) {
-			$post_response_code = get_transient( 'woocommerce_test_remote_post' );
-
-			if ( false === $post_response_code || is_wp_error( $post_response_code ) ) {
-				$response = wp_safe_remote_post(
-					'https://www.paypal.com/cgi-bin/webscr',
+			$post_response_code = $this->get_remote_check_result(
+				'woocommerce_test_remote_post',
+				fn() => wp_safe_remote_post(
+					'https://ipnpb.paypal.com/cgi-bin/webscr',
 					array(
 						'timeout'     => 10,
 						'user-agent'  => 'WooCommerce/' . WC()->version . '; ' . get_bloginfo( 'url' ),
@@ -1110,36 +1109,27 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 							'cmd' => '_notify-validate',
 						),
 					)
-				);
-				if ( ! is_wp_error( $response ) ) {
-					$post_response_code = $response['response']['code'];
-				}
-				set_transient( 'woocommerce_test_remote_post', $post_response_code, HOUR_IN_SECONDS );
-			}
+				)
+			);
 
-			$post_response_successful = ! is_wp_error( $post_response_code ) && $post_response_code >= 200 && $post_response_code < 300;
+			$post_response_successful = $this->is_successful_remote_check( $post_response_code );
 		}
 
 		// Test GET requests.
 		$get_response_successful = null;
 		$get_response_code       = null;
 		if ( $enable_remote_get ) {
-			$get_response_code = get_transient( 'woocommerce_test_remote_get' );
-
-			if ( false === $get_response_code || is_wp_error( $get_response_code ) ) {
-				$response = wp_safe_remote_get(
+			$get_response_code = $this->get_remote_check_result(
+				'woocommerce_test_remote_get',
+				fn() => wp_safe_remote_get(
 					'https://woocommerce.com/wc-api/product-key-api?request=ping&network=' . ( is_multisite() ? '1' : '0' ),
 					array(
 						'user-agent' => 'WooCommerce/' . WC()->version . '; ' . get_bloginfo( 'url' ),
 					)
-				);
-				if ( ! is_wp_error( $response ) ) {
-					$get_response_code = $response['response']['code'];
-				}
-				set_transient( 'woocommerce_test_remote_get', $get_response_code, HOUR_IN_SECONDS );
-			}
+				)
+			);
 
-			$get_response_successful = ! is_wp_error( $get_response_code ) && $get_response_code >= 200 && $get_response_code < 300;
+			$get_response_successful = $this->is_successful_remote_check( $get_response_code );
 		}
 
 		// Operating system.
@@ -1197,10 +1187,42 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 			'gzip_enabled'              => is_callable( 'gzopen' ),
 			'mbstring_enabled'          => extension_loaded( 'mbstring' ),
 			'remote_post_successful'    => $post_response_successful,
-			'remote_post_response'      => is_wp_error( $post_response_code ) ? $post_response_code->get_error_message() : $post_response_code,
+			'remote_post_response'      => $post_response_code,
 			'remote_get_successful'     => $get_response_successful,
-			'remote_get_response'       => is_wp_error( $get_response_code ) ? $get_response_code->get_error_message() : $get_response_code,
+			'remote_get_response'       => $get_response_code,
 		);
+	}
+
+	/**
+	 * Get the outcome of a remote connectivity check, running it at most once an hour.
+	 *
+	 * A failed request is remembered as its error message. Storing false instead would read back
+	 * as a cache miss under a persistent object cache, so every call would repeat the request.
+	 *
+	 * @param string   $transient Transient that remembers the outcome.
+	 * @param callable $request   Makes the request and returns its response or WP_Error.
+	 * @return int|string HTTP status code, or the error message when the request failed.
+	 */
+	private function get_remote_check_result( string $transient, callable $request ) {
+		$result = get_transient( $transient );
+
+		if ( false === $result || is_wp_error( $result ) ) {
+			$response = $request();
+			$result   = is_wp_error( $response ) ? $response->get_error_message() : wp_remote_retrieve_response_code( $response );
+			set_transient( $transient, $result, HOUR_IN_SECONDS );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Whether a remote check outcome is a 2xx HTTP status code.
+	 *
+	 * @param int|string $result HTTP status code, or the error message of a failed request.
+	 * @return bool
+	 */
+	private function is_successful_remote_check( $result ): bool {
+		return is_numeric( $result ) && $result >= 200 && $result < 300;
 	}
 
 	/**
@@ -1505,65 +1527,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 				);
 			}
 
-			/**
-			 * Scan the theme directory for all WC templates to see if our theme
-			 * overrides any of them.
-			 */
-			$override_files     = array();
-			$outdated_templates = false;
-			$scan_files         = WC_Admin_Status::scan_template_files( WC()->plugin_path() . '/templates/' );
-
-			// Include *-product_<cat|tag> templates for backwards compatibility.
-			$scan_files[] = 'content-product_cat.php';
-			$scan_files[] = 'taxonomy-product_cat.php';
-			$scan_files[] = 'taxonomy-product_tag.php';
-
-			$wc_templates_dir = WC()->plugin_path() . '/templates/';
-
-			foreach ( $scan_files as $file ) {
-				$located = wc_locate_template( $file, WC()->template_path(), $wc_templates_dir );
-
-				/**
-				 * Allow 3rd party plugins to filter the template file location.
-				 *
-				 * @param string $located       The located template path.
-				 * @param string $file          The template file name.
-				 * @param array  $args          Template arguments.
-				 * @param string $template_path The template path.
-				 * @param string $default_path  The default path.
-				 *
-				 * @since 2.1.0
-				 */
-				$located = apply_filters( 'wc_get_template', $located, $file, array(), WC()->template_path(), $wc_templates_dir );
-
-				// Check if the template is overridden (located outside WC core templates dir).
-				$override_file = false;
-				if ( 0 !== strpos( $located, $wc_templates_dir ) && file_exists( $located ) ) {
-					$override_file = $located;
-				}
-
-				if ( ! empty( $override_file ) ) {
-					$core_file = $file;
-
-					// Update *-product_<cat|tag> template name before searching in core.
-					if ( false !== strpos( $core_file, '-product_cat' ) || false !== strpos( $core_file, '-product_tag' ) ) {
-						$core_file = str_replace( '_', '-', $core_file );
-					}
-
-					$core_version     = WC_Admin_Status::get_file_version( WC()->plugin_path() . '/templates/' . $core_file );
-					$override_version = WC_Admin_Status::get_file_version( $override_file );
-					if ( $core_version && '' !== $override_version && version_compare( $override_version, $core_version, '<' ) ) {
-						if ( ! $outdated_templates ) {
-							$outdated_templates = true;
-						}
-					}
-					$override_files[] = array(
-						'file'         => str_replace( ABSPATH, '', $override_file ),
-						'version'      => $override_version,
-						'core_version' => $core_version,
-					);
-				}
-			}
+			$templates = $this->get_template_overrides();
 
 			$active_theme_info = array(
 				'name'                    => $active_theme->name,
@@ -1572,10 +1536,10 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 				'author_url'              => esc_url_raw( $active_theme->{'Author URI'} ),
 				'is_child_theme'          => is_child_theme(),
 				'is_block_theme'          => wp_is_block_theme(),
-				'has_woocommerce_support' => current_theme_supports( 'woocommerce' ),
+				'has_woocommerce_support' => wc_current_theme_supports_woocommerce_or_fse(),
 				'has_woocommerce_file'    => ( file_exists( get_stylesheet_directory() . '/woocommerce.php' ) || file_exists( get_template_directory() . '/woocommerce.php' ) ),
-				'has_outdated_templates'  => $outdated_templates,
-				'overrides'               => $override_files,
+				'has_outdated_templates'  => $templates['has_outdated_templates'],
+				'overrides'               => $templates['overrides'],
 			);
 
 			$theme_info = array_merge( $active_theme_info, $parent_theme_info );
@@ -1583,6 +1547,79 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 		}
 
 		return $theme_info;
+	}
+
+	/**
+	 * Scan the template files WooCommerce would load, after the template filters, for theme overrides.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @return array{overrides: array<int, array<string, string>>, has_outdated_templates: bool}
+	 */
+	public function get_template_overrides(): array {
+		$override_files     = array();
+		$outdated_templates = false;
+		$scan_files         = WC_Admin_Status::scan_template_files( WC()->plugin_path() . '/templates/' );
+
+		// Include *-product_<cat|tag> templates for backwards compatibility.
+		$scan_files[] = 'content-product_cat.php';
+		$scan_files[] = 'taxonomy-product_cat.php';
+		$scan_files[] = 'taxonomy-product_tag.php';
+
+		$wc_templates_dir = WC()->plugin_path() . '/templates/';
+
+		foreach ( $scan_files as $file ) {
+			$located = wc_locate_template( $file, WC()->template_path(), $wc_templates_dir );
+
+			/**
+			 * Allow 3rd party plugins to filter the template file location.
+			 *
+			 * @param string $located       The located template path.
+			 * @param string $file          The template file name.
+			 * @param array  $args          Template arguments.
+			 * @param string $template_path The template path.
+			 * @param string $default_path  The default path.
+			 *
+			 * @since 2.1.0
+			 */
+			$located = apply_filters( 'wc_get_template', $located, $file, array(), WC()->template_path(), $wc_templates_dir );
+			if ( ! is_string( $located ) || '' === $located ) {
+				continue;
+			}
+
+			// Check if the template is overridden (located outside WC core templates dir).
+			$override_file = false;
+			if ( 0 !== strpos( $located, $wc_templates_dir ) && file_exists( $located ) ) {
+				$override_file = $located;
+			}
+
+			if ( ! empty( $override_file ) ) {
+				$core_file = $file;
+
+				// Update *-product_<cat|tag> template name before searching in core.
+				if ( false !== strpos( $core_file, '-product_cat' ) || false !== strpos( $core_file, '-product_tag' ) ) {
+					$core_file = str_replace( '_', '-', $core_file );
+				}
+
+				$core_version     = WC_Admin_Status::get_file_version( WC()->plugin_path() . '/templates/' . $core_file );
+				$override_version = WC_Admin_Status::get_file_version( $override_file );
+				if ( $core_version && '' !== $override_version && version_compare( $override_version, $core_version, '<' ) ) {
+					if ( ! $outdated_templates ) {
+						$outdated_templates = true;
+					}
+				}
+				$override_files[] = array(
+					'file'         => str_replace( ABSPATH, '', $override_file ),
+					'version'      => $override_version,
+					'core_version' => $core_version,
+				);
+			}
+		}
+
+		return array(
+			'overrides'              => $override_files,
+			'has_outdated_templates' => $outdated_templates,
+		);
 	}
 
 	/**

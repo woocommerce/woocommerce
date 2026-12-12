@@ -3,8 +3,10 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductsQuery;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -12,6 +14,69 @@ use WC_Unit_Test_Case;
  * Tests for the products-query ability.
  */
 class ProductsQueryTest extends WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
+
+	/**
+	 * User with permission to query products.
+	 *
+	 * @var int
+	 */
+	private static $shop_manager_id;
+
+	/**
+	 * Create the user shared by the read-only queries.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$shop_manager_id = $factory->user->create( array( 'role' => 'shop_manager' ) );
+	}
+
+	/**
+	 * Run queries as a shop manager.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		wp_set_current_user( self::$shop_manager_id );
+	}
+
+	/**
+	 * @testdox Should pass only readable products to extension prime callbacks.
+	 */
+	public function test_products_query_primes_only_readable_products(): void {
+		$readable_id = WC_Helper_Product::create_simple_product()->get_id();
+		$excluded_id = WC_Helper_Product::create_simple_product()->get_id();
+		$primed_ids  = array();
+
+		$this->enable_extensible_abilities(
+			static function () use ( &$primed_ids ) {
+				ExtensibleAbilities::register_prime(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $products ) use ( &$primed_ids ) {
+							foreach ( $products as $product ) {
+								$primed_ids[] = $product->get_id();
+							}
+							return array();
+						},
+					)
+				);
+			}
+		);
+
+		$can_read = static fn( $allowed, $context, $id, $type ) => $allowed && ! ( 'product' === $type && 'read' === $context && $excluded_id === $id );
+		add_filter( 'woocommerce_rest_check_permissions', $can_read, 10, 4 );
+		try {
+			$result = ProductsQuery::execute( array() );
+		} finally {
+			remove_filter( 'woocommerce_rest_check_permissions', $can_read );
+		}
+
+		$this->assertSame( 2, $result['total'] );
+		$this->assertSame( array( $readable_id ), $primed_ids );
+	}
 
 	/**
 	 * @testdox Should return the categories, tags and brands of each product with decoded names.
@@ -163,11 +228,11 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the featured image first and then the gallery, without duplicates.
+	 * @testdox Should identify the main image and return each image once in display order.
 	 */
-	public function test_returns_images_in_order(): void {
-		$featured = $this->create_image( 'featured.jpg', 'Featured', 'Front view' );
+	public function test_returns_unique_images_in_display_order(): void {
 		$gallery  = $this->create_image( 'gallery.jpg', 'Gallery', '' );
+		$featured = $this->create_image( 'featured.jpg', 'Featured', 'Front view' );
 		$product  = WC_Helper_Product::create_simple_product();
 		$product->set_image_id( $featured );
 		$product->set_gallery_image_ids( array( $gallery, $featured ) );
@@ -175,10 +240,25 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
-		$this->assertSame( array( $featured, $gallery ), array_column( $item['images'], 'id' ) );
-		$this->assertSame( 'Featured', $item['images'][0]['name'] );
-		$this->assertSame( 'Front view', $item['images'][0]['alt'] );
-		$this->assertStringEndsWith( 'featured.jpg', $item['images'][0]['src'] );
+		$this->assertSame( $featured, $item['featured_image']['id'] );
+		$this->assertSame( array( $gallery, $featured ), array_column( $item['images'], 'id' ) );
+		$this->assertSame( 'Featured', $item['featured_image']['name'] );
+		$this->assertSame( 'Front view', $item['featured_image']['alt'] );
+		$this->assertStringEndsWith( 'featured.jpg', $item['featured_image']['src'] );
+	}
+
+	/**
+	 * @testdox Should omit an inherited featured image when reading a variation for editing.
+	 */
+	public function test_omits_inherited_variation_featured_image(): void {
+		$parent_image = $this->create_image( 'shirt.jpg', 'Shirt', '' );
+		$parent       = WC_Helper_Product::create_variation_product();
+		$parent->set_image_id( $parent_image );
+		$parent->save();
+		$variation = wc_get_product( $parent->get_children()[0] );
+
+		$this->assertSame( $parent_image, (int) $variation->get_image_id(), 'The storefront inherits the parent image.' );
+		$this->assertArrayNotHasKey( 'featured_image', $this->query_single( $variation->get_id() ) );
 	}
 
 	/**
@@ -192,7 +272,7 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
-		$this->assertSame( 'Bob\'s mug -- "x"', $item['images'][0]['name'] );
+		$this->assertSame( 'Bob\'s mug -- "x"', $item['featured_image']['name'] );
 	}
 
 	/**
@@ -208,6 +288,124 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should find products and variations whose GTIN equals any of the GTINs sent, and nothing for GTINs nobody has.
+	 */
+	public function test_filters_by_global_unique_id(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_global_unique_id( '4006381333931' );
+		$product->save();
+		$longer = WC_Helper_Product::create_simple_product();
+		$longer->set_global_unique_id( '40063813339310' );
+		$longer->save();
+		$variation = wc_get_product( WC_Helper_Product::create_variation_product()->get_children()[0] );
+		$variation->set_global_unique_id( '0012345678912' );
+		$variation->save();
+
+		$find = static fn( array $gtins ): array => array_column( ProductsQuery::execute( array( 'global_unique_id' => $gtins ) )['products'], 'id' );
+
+		$this->assertSame( array( $product->get_id() ), $find( array( '4006381333931' ) ), 'A GTIN that only shares a prefix should not match.' );
+		$this->assertEqualsCanonicalizing( array( $product->get_id(), $variation->get_id() ), $find( array( '4006381333931', '0012345678912' ) ) );
+		$this->assertSame( array( $variation->get_id() ), $find( array( '0012345678912', '9999999999999' ) ) );
+		$this->assertSame( array(), $find( array( '9999999999999' ) ) );
+	}
+
+	/**
+	 * @testdox Should return the exact total of matching products on partial, empty and out-of-range pages.
+	 */
+	public function test_returns_total_across_pages(): void {
+		$product_ids = array();
+		foreach ( range( 1, 11 ) as $i ) {
+			$product_ids[] = WC_Helper_Product::create_simple_product( true, array( 'name' => "Total product {$i}" ) )->get_id();
+		}
+
+		$last = ProductsQuery::execute( array( 'page' => 2 ) );
+		$this->assertSame( 11, $last['total'] );
+		$this->assertSame( 2, $last['total_pages'] );
+		$this->assertCount( 1, $last['products'] );
+
+		$beyond = ProductsQuery::execute( array( 'page' => 3 ) );
+		$this->assertSame( array(), $beyond['products'] );
+		$this->assertSame( 11, $beyond['total'], 'An out-of-range page should keep the matching total.' );
+		$this->assertSame( 2, $beyond['total_pages'] );
+
+		$none = ProductsQuery::execute( array( 'search' => 'no-such-product-xyz' ) );
+		$this->assertSame( 0, $none['total'] );
+		$this->assertSame( 0, $none['total_pages'] );
+		$this->assertSame( array(), $none['products'] );
+		$none_beyond = ProductsQuery::execute(
+			array(
+				'search' => 'no-such-product-xyz',
+				'page'   => 3,
+			)
+		);
+		$this->assertSame( 0, $none_beyond['total'] );
+		$this->assertSame( 0, $none_beyond['total_pages'] );
+
+		$id = ProductsQuery::execute( array( 'id' => $product_ids[0] ) );
+		$this->assertSame( 1, $id['total'] );
+		$this->assertSame( 1, $id['total_pages'] );
+
+		$schema = ProductsQuery::get_registration_args()['output_schema'];
+		$this->assertTrue( rest_validate_value_from_schema( $last, $schema, 'products' ) );
+	}
+
+	/**
+	 * @testdox Should preserve filtered page sizes on full, partial and empty pages.
+	 */
+	public function test_pagination_follows_filtered_page_size(): void {
+		for ( $i = 0; $i < 11; ++$i ) {
+			WC_Helper_Product::create_simple_product();
+		}
+
+		$callback = static function ( $args ) {
+			if ( 10 === $args['posts_per_page'] ) {
+				$args['posts_per_page'] = 5;
+			}
+			return $args;
+		};
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $callback );
+		try {
+			foreach ( array(
+				1 => 5,
+				3 => 1,
+				4 => 0,
+			) as $page => $rows ) {
+				$result = ProductsQuery::execute(
+					array(
+						'page'     => $page,
+						'per_page' => 10,
+					)
+				);
+				$this->assertCount( $rows, $result['products'] );
+				$this->assertSame( 11, $result['total'] );
+				$this->assertSame( 3, $result['total_pages'] );
+				$this->assertSame( 10, $result['per_page'] );
+			}
+		} finally {
+			remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $callback );
+		}
+	}
+
+	/**
+	 * @testdox Should narrow the total with extension query filters.
+	 */
+	public function test_total_follows_extension_query_filter(): void {
+		$kept     = WC_Helper_Product::create_simple_product();
+		$excluded = WC_Helper_Product::create_simple_product();
+
+		$callback = static function ( $args ) use ( $excluded ) {
+			$args['post__not_in'] = array( $excluded->get_id() );
+			return $args;
+		};
+		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $callback );
+		$result = ProductsQuery::execute( array() );
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $callback );
+
+		$this->assertSame( 1, $result['total'] );
+		$this->assertSame( $kept->get_id(), $result['products'][0]['id'] );
+	}
+
+	/**
 	 * @testdox Should match the output schema when listing products.
 	 */
 	public function test_list_output_matches_schema(): void {
@@ -219,6 +417,33 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 		$schema = ProductsQuery::get_registration_args()['output_schema'];
 
 		$this->assertTrue( rest_validate_value_from_schema( $result, $schema, 'products' ) );
+	}
+
+	/**
+	 * @testdox Should return each product exactly once across pages when products share a creation date.
+	 */
+	public function test_pages_products_with_the_same_date_once_each(): void {
+		$ids = array();
+		for ( $i = 0; $i < 7; $i++ ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$product->set_date_created( '2026-01-01T10:00:00' );
+			$product->save();
+			$ids[] = $product->get_id();
+		}
+
+		$paged = array();
+		for ( $page = 1; $page <= 3; $page++ ) {
+			$result = ProductsQuery::execute(
+				array(
+					'page'     => $page,
+					'per_page' => 3,
+				)
+			);
+			$paged  = array_merge( $paged, array_column( $result['products'], 'id' ) );
+		}
+
+		rsort( $ids );
+		$this->assertSame( $ids, $paged, 'Products with the same date should be sorted by ID, newest first.' );
 	}
 
 	/**

@@ -3,6 +3,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+/**
+ * Internal dependencies
+ */
+import { RECENT_PAGES_COOKIE } from '../page-name';
+import { getCookie } from '../utils';
+
 const TRACKING_SCRIPT_URL = 'https://stats.wp.com/s-202642.js';
 
 jest.mock( '../public-path', () => ( {} ) );
@@ -26,12 +32,16 @@ const isTrackingScriptLoaded = () =>
 /**
  * Print the s.js tag the way PHP does, then run the entry point as a fresh page load and let its dynamic import settle.
  *
- * @param printedTag     - `held` with a consent plugin, `regular` without one.
- * @param consentManaged - Whether a consent plugin decides, so the client waits for a delayed WP Consent API script.
+ * @param printedTag              - `held` with a consent plugin, `regular` without one.
+ * @param consentManaged          - Whether a consent plugin decides, so the client waits for a delayed WP Consent API script.
+ * @param statisticsConsentCookie - The cookie the WP Consent API stores the statistics choice in.
+ * @param cookiePath              - The store's path, which the recent pages cookie is kept under.
  */
 async function loadPage(
 	printedTag: 'held' | 'regular' = 'held',
-	consentManaged = printedTag === 'held'
+	consentManaged = printedTag === 'held',
+	statisticsConsentCookie?: string,
+	cookiePath?: string
 ) {
 	const tag = document.createElement( 'script' );
 	tag.setAttribute( 'src', TRACKING_SCRIPT_URL );
@@ -49,6 +59,8 @@ async function loadPage(
 		pages: {},
 		assets_url: '',
 		consentManaged,
+		statisticsConsentCookie,
+		cookiePath,
 	};
 	// A fresh registry also makes the dynamic import of `../init` run its mock factory again.
 	jest.resetModules();
@@ -106,8 +118,13 @@ describe( 'client entry point', () => {
 		delete window.wp_has_consent;
 		delete window.waitfor_consent_hook;
 		delete window.wp_consent_type;
+		delete window.wp_fallback_consent_type;
 		delete window._wca;
 		document.cookie = 'tk_or=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+		document.cookie = `${ RECENT_PAGES_COOKIE }=; path=/store-a/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+		document.cookie = `${ RECENT_PAGES_COOKIE }=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+		document.cookie = 'wp_consent_statistics=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+		window.history.pushState( {}, '', '/' );
 	} );
 
 	it( 'loads s.js and analytics when statistics consent is given', async () => {
@@ -189,6 +206,17 @@ describe( 'client entry point', () => {
 
 	it( 'loads s.js and analytics without waiting for a delayed WP Consent API script that no consent plugin uses', async () => {
 		await loadPage( 'held', false );
+
+		expect( isTrackingScriptLoaded() ).toBe( true );
+		expect( mockInitAnalytics ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'loads s.js and analytics when a plugin set an opt-in consent type in the browser and no consent plugin decides', async () => {
+		window.wp_fallback_consent_type = '';
+		window.wp_consent_type = 'optin';
+		window.wp_has_consent = () => false;
+
+		await loadPage( 'held', false, 'wp_consent_statistics' );
 
 		expect( isTrackingScriptLoaded() ).toBe( true );
 		expect( mockInitAnalytics ).toHaveBeenCalledTimes( 1 );
@@ -301,6 +329,68 @@ describe( 'client entry point', () => {
 		await loadDelayedConsentApi( false );
 
 		expect( document.cookie ).not.toContain( 'tk_or=' );
+	} );
+
+	it( 'clears cookies from an earlier visit right away when a stored choice denies statistics, before a delayed WP Consent API script loads', async () => {
+		document.cookie = 'wp_consent_statistics=deny; path=/';
+		document.cookie = 'tk_or=1; path=/';
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/`;
+
+		await loadPage( 'held', true, 'wp_consent_statistics' );
+
+		expect( document.cookie ).not.toContain( 'tk_or=' );
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
+	} );
+
+	it( 'clears the recent pages under the store path right away when a stored choice denies statistics', async () => {
+		window.history.pushState( {}, '', '/store-a/shop/' );
+		document.cookie = 'wp_consent_statistics=deny; path=/';
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/store-a/`;
+
+		await loadPage( 'held', true, 'wp_consent_statistics', '/store-a/' );
+
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
+	} );
+
+	it( 'keeps cookies while a delayed WP Consent API script has not loaded and no choice is stored', async () => {
+		document.cookie = 'tk_or=1; path=/';
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/`;
+
+		await loadPage( 'held', true, 'wp_consent_statistics' );
+
+		expect( document.cookie ).toContain( 'tk_or=1' );
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).not.toBeNull();
+	} );
+
+	it( 'forgets the recent pages when statistics consent is withdrawn on the page', async () => {
+		window.wp_has_consent = () => true;
+		await loadPage();
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/`;
+
+		changeConsent( 'deny' );
+
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
+	} );
+
+	it( 'forgets the recent pages under the store path when statistics consent is withdrawn', async () => {
+		window.history.pushState( {}, '', '/store-a/shop/' );
+		window.wp_has_consent = () => true;
+		await loadPage();
+		Object.assign( window.wcAnalytics ?? {}, { cookiePath: '/store-a/' } );
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/store-a/`;
+
+		changeConsent( 'deny' );
+
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
+	} );
+
+	it( 'forgets the recent pages from an earlier visit when statistics consent is denied on load', async () => {
+		window.wp_has_consent = () => false;
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/`;
+
+		await loadPage();
+
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
 	it( 'keeps the tracking cookies when there is no consent plugin', async () => {

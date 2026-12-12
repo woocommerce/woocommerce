@@ -32,15 +32,13 @@ export const useUser = () => {
 	}, [] );
 
 	const currentUserCan = ( capability: string ) => {
-		if ( userData.user && userData.user.is_super_admin ) {
+		if ( userData.user?.is_super_admin ) {
 			return true;
 		}
 
-		if ( userData.user && userData.user.capabilities[ capability ] ) {
-			return true;
-		}
-
-		return false;
+		// Before it resolves, core-data's current user is `{}`, with no
+		// capabilities to read.
+		return Boolean( userData.user?.capabilities?.[ capability ] );
 	};
 
 	return {

@@ -65,6 +65,10 @@ class CheckoutLink {
 			return;
 		}
 
+		// The redirect depends on the visitor's session, so page caches must not store it.
+		\WC_Cache_Helper::set_nocache_constants();
+		nocache_headers();
+
 		if ( ! $this->validate_checkout_link() ) {
 			$redirect = add_query_arg( 'wc_error', rawurlencode( __( 'The provided checkout link was out of date or invalid. No products were added to the cart.', 'woocommerce' ) ), wc_get_cart_url() );
 		} else {
@@ -111,7 +115,6 @@ class CheckoutLink {
 			$segments           = $this->split_escaped( $raw_product, ':', 4 );
 			$product_identifier = $segments[0] ?? '';
 			$quantity           = '' !== ( $segments[1] ?? '' ) ? absint( $segments[1] ) : 1;
-			$variation_data     = $this->parse_product_data( $segments[2] ?? '' );
 			$cart_item_data     = $this->parse_product_data( $segments[3] ?? '' );
 
 			if ( ! $product_identifier || ! $quantity ) {
@@ -128,6 +131,26 @@ class CheckoutLink {
 
 			if ( ! $product_id ) {
 				continue;
+			}
+
+			$product           = wc_get_product( $product_id );
+			$attribute_product = $product instanceof \WC_Product_Variation ? wc_get_product( $product->get_parent_id() ) : $product;
+			$variation_data    = $this->parse_key_value_pairs( $segments[2] ?? '', true, $attribute_product ? $attribute_product->get_attributes() : [] );
+
+			if ( $product && $product->is_sold_individually() ) {
+				/**
+				 * Filters the cart item data kept for a sold-individually product or variation added via a checkout link.
+				 *
+				 * Empty by default, so repeated adds of the same product share one cart item and the one-per-order
+				 * limit holds. Returning data lets it vary, so the limit is no longer guaranteed.
+				 *
+				 * @since 11.3.1
+				 *
+				 * @param array       $cart_item_data Cart item data to keep. Empty by default.
+				 * @param array       $raw_cart_item_data Cart item data parsed from the link, before stripping.
+				 * @param \WC_Product $product The resolved product or variation.
+				 */
+				$cart_item_data = (array) apply_filters( 'woocommerce_checkout_link_sold_individually_cart_item_data', [], $cart_item_data, $product );
 			}
 
 			$variation = array_map(
@@ -161,6 +184,21 @@ class CheckoutLink {
 	 * @return array<string, string> Sanitized product data.
 	 */
 	protected function parse_product_data( $raw_data ) {
+		return $this->parse_key_value_pairs( $raw_data, false );
+	}
+
+	/**
+	 * Parse a semicolon-separated list of key-value pairs.
+	 *
+	 * Variation keys are matched against attribute names and labels, which may contain non-ASCII characters, so they
+	 * are not passed through sanitize_key(). Cart item data keys keep using sanitize_key().
+	 *
+	 * @param string                  $raw_data     Raw data from the checkout link.
+	 * @param bool                    $is_variation Whether the data holds variation attributes.
+	 * @param \WC_Product_Attribute[] $attributes Product attributes used to resolve variation keys.
+	 * @return array<string, string> Sanitized data.
+	 */
+	private function parse_key_value_pairs( $raw_data, bool $is_variation, array $attributes = [] ) {
 		$data = [];
 
 		foreach ( $this->split_escaped( $raw_data, ';' ) as $pair ) {
@@ -169,7 +207,7 @@ class CheckoutLink {
 			}
 
 			list( $key, $value ) = explode( '=', $pair, 2 );
-			$key                 = sanitize_key( $key );
+			$key                 = $is_variation ? $this->sanitize_variation_attribute_key( $key, $attributes ) : sanitize_key( $key );
 
 			if ( '' !== $key ) {
 				$data[ $key ] = sanitize_text_field( $value );
@@ -177,6 +215,39 @@ class CheckoutLink {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Normalize a variation attribute key from a checkout link.
+	 *
+	 * Prefer canonical keys, then match bare attribute names before treating `attribute_` as a prefix.
+	 * Custom attribute names may themselves include that prefix.
+	 * Other keys are kept so CartController can match them to attribute names or labels.
+	 *
+	 * @param string                  $key        Raw key from the checkout link.
+	 * @param \WC_Product_Attribute[] $attributes Product attributes used to resolve variation keys.
+	 * @return string Normalized key.
+	 */
+	private function sanitize_variation_attribute_key( $key, array $attributes ) {
+		$key = strtolower( trim( $key ) );
+
+		if ( 0 === strpos( $key, 'attribute_' ) ) {
+			foreach ( $attributes as $attribute ) {
+				if ( $attribute->get_variation() && wc_variation_attribute_name( $attribute->get_name() ) === $key ) {
+					return $key;
+				}
+			}
+
+			foreach ( $attributes as $attribute ) {
+				if ( $attribute->get_variation() && strtolower( $attribute->get_name() ) === $key ) {
+					return wc_variation_attribute_name( $attribute->get_name() );
+				}
+			}
+
+			$key = wc_variation_attribute_name( (string) substr( $key, strlen( 'attribute_' ) ) );
+		}
+
+		return $key;
 	}
 
 	/**
@@ -222,7 +293,7 @@ class CheckoutLink {
 	}
 
 	/**
-	 * Process the query params and return the checkout link to redirect to complete with session token.
+	 * Process the query params and return the checkout link to redirect to complete with a cart link token.
 	 *
 	 * @return string The checkout link.
 	 */
@@ -310,14 +381,16 @@ class CheckoutLink {
 					'products',
 					'coupon',
 					'checkout-link',
+					'session',
 				],
 				add_query_arg( wp_unslash( $_SERVER['QUERY_STRING'] ), '', $redirect_url ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			);
 		}
 
-		// If the user is logged in, the session is tied to the user ID. Do not use a cart token.
+		// Logged-in sessions are tied to the user ID. Guests get a link token so the cart survives opening the URL in
+		// another browser, such as leaving an in-app browser. It can't be used as a Store API Cart-Token.
 		if ( ! is_user_logged_in() ) {
-			$session_token = CartTokenUtils::get_cart_token( (string) wc()->session->get_customer_id() );
+			$session_token = CartTokenUtils::get_cart_link_token( (string) wc()->session->get_customer_id() );
 			$redirect_url  = add_query_arg( 'session', $session_token, $redirect_url );
 		}
 

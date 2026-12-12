@@ -44,11 +44,12 @@ Each hack below represents functionality that should ideally be supported throug
 
 - Unregisters the default `move-to-trash` action
 - Registers a custom trash action specific to email posts
-- Hooks into both `core.registerPostTypeSchema` (WP 6.8+) and `core.registerPostTypeActions` (WP 6.7+) for compatibility
+- Only changes the email's own post type; other post types, such as attachments, keep core's action
+- Hooks into `core.registerPostTypeSchema`, which fires when the editor registers the post type's actions
 
 **Upstream solution needed:** A filter or configuration option to customize built-in entity actions without needing to unregister and re-register them.
 
-**WordPress 7.2+:** Entity actions are registered on the server (`wp_entity_actions_api_init`) and `core.registerPostTypeSchema` no longer fires in the email editor, so this hack has no effect. `Email_Editor::register_entity_actions()` in the PHP package replaces core's action instead for post types that opt in with the `woocommerce_email_editor_replace_trash_action` PHP filter (other post types keep core's "Trash…"), and the `@woocommerce/email-editor/entity-actions` script module reads its JavaScript parts from the `woocommerce_email_editor_entity_actions` filter ([entity-actions.ts](../entity-actions.ts)). This hack can be removed once WordPress 7.2 is the minimum.
+**WordPress 7.2+:** Entity actions are registered on the server (`wp_entity_actions_api_init`) and the private `registerEntityAction` and `unregisterEntityAction` actions are gone, so `initHacks()` skips this hack. `core.registerPostTypeSchema` still fires, for example for `attachment` when the media editor modal opens from “Edit image”. `Email_Editor::register_entity_actions()` in the PHP package replaces core's action instead for post types that opt in with the `woocommerce_email_editor_replace_trash_action` PHP filter (other post types keep core's "Trash…"), and the `@woocommerce/email-editor/entity-actions` script module reads its JavaScript parts from the `woocommerce_email_editor_entity_actions` filter ([entity-actions.ts](../entity-actions.ts)). This hack can be removed once WordPress 7.2 is the minimum.
 
 ---
 
@@ -63,8 +64,23 @@ Each hack below represents functionality that should ideally be supported throug
 - Registers a custom reset template action that maintains previous behavior
 - Applies modifications only to `wp_template` post type
 
-**WordPress 7.2+:** Like the trash hack, this has no effect. Core's "Reset" action resets email templates correctly, and core no longer offers "Duplicate" for templates.
+**WordPress 7.2+:** Like the trash hack, `initHacks()` skips it. Core's "Reset" action resets email templates correctly, and core no longer offers "Duplicate" for templates.
 
 **Solution needed:** We need to find out how to align the email editor with the Active Templates feature. We should aim to integrate with the Site editor to add support for email templates and that way we could support the template management and new actions introduced in the Active Templates feature.
+
+---
+
+### 5. Post Lock ([post-lock.tsx](post-lock.tsx))
+
+**Purpose:** Keeps the email's post lock while its template is edited, and sends "Exit editor" in the "already being edited" dialog to the email listing.
+
+**Missing Upstream API:** Core's editor refreshes the lock of whichever post is current (the template, after "Edit template"), and links "Exit editor" to the WordPress post list.
+
+**What it does:**
+
+- Puts the email's ID in the heartbeat's `wp-refresh-post-lock` data, so the email stays locked while its template is edited.
+- Points the post list link in `.editor-post-locked-modal` to `urls.listings` on `pointerdown` and `click`, so a middle-click and "Open link in new tab" go there too.
+
+**Upstream solution needed:** A setting for the post list URL of the lock dialog, and a way to keep refreshing the lock of the post the lock belongs to.
 
 ---

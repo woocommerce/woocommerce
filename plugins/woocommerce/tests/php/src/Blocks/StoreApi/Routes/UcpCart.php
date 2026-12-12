@@ -10,11 +10,12 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
  * Tests for the /wc/ucp/v1/carts endpoints.
  */
-class UcpCart extends ControllerTestCase {
+class UcpCart extends UcpCartTestCase {
 	/**
 	 * Published product IDs shared by the class, oldest first.
 	 *
@@ -40,9 +41,11 @@ class UcpCart extends ControllerTestCase {
 	);
 
 	/**
-	 * Option behind the `ucp` feature.
+	 * The global size attribute the class fixtures created, or 0 when one already existed.
+	 *
+	 * @var int
 	 */
-	private const FEATURE_OPTION = 'woocommerce_feature_ucp_enabled';
+	private static $size_attribute_id = 0;
 
 	/**
 	 * Create immutable fixtures before route registration starts.
@@ -86,9 +89,14 @@ class UcpCart extends ControllerTestCase {
 
 		self::$limited_stock_id = $limited[0]->get_id();
 
-		$fixtures  = new \Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData();
-		$parent    = $fixtures->get_variable_product( array( 'name' => 'UCP Cart Tee' ), array( $fixtures->get_product_attribute( 'size', array( 'small', 'large' ) ) ) );
-		$variation = $fixtures->get_variation_product(
+		$fixtures             = new \Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData();
+		$attribute_ids_before = array_map( 'intval', wc_get_attribute_taxonomy_ids() );
+		$size                 = $fixtures->get_product_attribute( 'size', array( 'small', 'large' ) );
+		// The helper matches "size" as a label before a slug, so check the ID it returns, not the slug.
+		$size_existed            = in_array( (int) $size['attribute_id'], $attribute_ids_before, true );
+		self::$size_attribute_id = $size_existed ? 0 : $size['attribute_id'];
+		$parent                  = $fixtures->get_variable_product( array( 'name' => 'UCP Cart Tee' ), array( $size ) );
+		$variation               = $fixtures->get_variation_product(
 			$parent->get_id(),
 			array( 'pa_size' => 'small' ),
 			array( 'regular_price' => '12.00' )
@@ -115,72 +123,24 @@ class UcpCart extends ControllerTestCase {
 				array( self::$limited_stock_id, self::$variable['variation'], self::$variable['parent'] )
 			)
 		);
+
+		// Class fixtures are committed, so a created attribute would outlive the class, and a later
+		// fixture asking for a "Size" attribute would get this one with its lowercase label.
+		if ( self::$size_attribute_id ) {
+			wc_delete_attribute( self::$size_attribute_id );
+			self::$size_attribute_id = 0;
+		}
 	}
 
 	/**
-	 * The session, customer and cart the harness set up, so `simulate_new_request()`
-	 * can swap them for a test and tearDown can put them back.
-	 *
-	 * @var array{session: \WC_Session|null, customer: \WC_Customer|null, cart: \WC_Cart|null, loaded: int|null, totals: int|null}
-	 */
-	private $wc_globals_backup = array();
-
-	/**
-	 * Enable the UCP routes and rebuild the REST server so they register.
+	 * Start every test from a fresh request, as a UCP client would.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
 
-		// Inside the per-test transaction, so the rollback turns the flag off again;
-		// the routes register on the rebuilt server.
-		update_option( self::FEATURE_OPTION, 'yes' );
-		$this->initialize_store_api_server();
-
-		// A per-test DB transaction rolls back rows but not the WC() singletons, so a test
-		// that swaps them would leak into the next one. Keep the originals to restore.
-		$this->wc_globals_backup = array(
-			'session'  => WC()->session,
-			'customer' => WC()->customer,
-			'cart'     => WC()->cart,
-			'loaded'   => $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] ?? null,
-			'totals'   => $GLOBALS['wp_actions']['woocommerce_after_calculate_totals'] ?? null,
-		);
-
-		$this->simulate_new_request();
-	}
-
-	/**
-	 * Restore the cancellation marker and the WC() singletons.
-	 */
-	protected function tearDown(): void {
-		unset( $_SERVER['HTTP_CART_TOKEN'] );
-
-		if ( WC()->session ) {
-			WC()->session->set( AbstractCartRoute::CANCELLED_SESSION_KEY, null );
-		}
-
-		if ( WC()->cart instanceof \WC_Cart ) {
-			\WC_Cart_Session::set_updates_enabled_for_cart( WC()->cart, true );
-		}
-
-		// Undo any `simulate_new_request()` swap so the next test gets the cart, session and
-		// customer the harness built, not a bare one left behind here.
-		WC()->session  = $this->wc_globals_backup['session'];
-		WC()->customer = $this->wc_globals_backup['customer'];
-		WC()->cart     = $this->wc_globals_backup['cart'];
-		$markers       = array(
-			'woocommerce_load_cart_from_session' => 'loaded',
-			'woocommerce_after_calculate_totals' => 'totals',
-		);
-		foreach ( $markers as $action => $key ) {
-			if ( null === $this->wc_globals_backup[ $key ] ) {
-				unset( $GLOBALS['wp_actions'][ $action ] );
-			} else {
-				$GLOBALS['wp_actions'][ $action ] = $this->wc_globals_backup[ $key ]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the per-process markers the harness cleared.
-			}
-		}
-
-		parent::tearDown();
+		// No request has run yet, so there is nothing to persist. Saving here would write the harness's own
+		// session, and leave its cookie flag and its concurrency baseline changed for every later test.
+		$this->simulate_new_request( '', false );
 	}
 
 	/**
@@ -194,6 +154,9 @@ class UcpCart extends ControllerTestCase {
 	private function request( string $method, string $path, array $body = array() ) {
 		$request = new \WP_REST_Request( $method, '/wc/ucp/v1' . $path );
 		$request->set_header( 'content-type', 'application/json' );
+		// A write needs a key of its own, since idempotency is enforced by default. The
+		// key is what these tests are not about: see the UcpIdempotency suite for that.
+		$request->set_header( 'Idempotency-Key', wp_generate_uuid4() );
 		$request->set_body( wp_json_encode( $body ) );
 
 		return rest_get_server()->dispatch( $request );
@@ -237,9 +200,10 @@ class UcpCart extends ControllerTestCase {
 	 * minted or was given.
 	 *
 	 * @param string $cart_token Cart token the next request carries, or '' for none.
+	 * @param bool   $persist    Whether to save the current session first, as the end of a request does.
 	 */
-	private function simulate_new_request( string $cart_token = '' ): void {
-		if ( WC()->session ) {
+	private function simulate_new_request( string $cart_token = '', bool $persist = true ): void {
+		if ( $persist && WC()->session ) {
 			// WC_Session_Handler::save_data() is a no-op without a session cookie, and no
 			// cookie is ever sent in this suite. A real cart request sets one through
 			// woocommerce_set_cart_cookies, so flip the same flag before saving.
@@ -313,14 +277,10 @@ class UcpCart extends ControllerTestCase {
 		$bind->setAccessible( true );
 		$bind->invoke( $route, new \WP_REST_Request( 'POST', '/wc/ucp/v1/carts' ) );
 
-		try {
-			$this->assertSame(
-				SessionHandler::class,
-				apply_filters( 'woocommerce_session_handler', \WC_Session_Handler::class )
-			);
-		} finally {
-			remove_filter( 'woocommerce_session_handler', array( AbstractCartRoute::class, 'session_handler_class' ) );
-		}
+		$this->assertSame(
+			SessionHandler::class,
+			apply_filters( 'woocommerce_session_handler', \WC_Session_Handler::class )
+		);
 	}
 
 	/**
@@ -450,8 +410,8 @@ class UcpCart extends ControllerTestCase {
 
 		$this->assertSame( '2026-04-08', $data['ucp']['version'] );
 		$this->assertSame( 'success', $data['ucp']['status'] );
-		// The envelope names only the capability relevant to the operation answered.
-		$this->assertSame( array( 'dev.ucp.shopping.cart' ), array_keys( $data['ucp']['capabilities'] ) );
+		// The envelope names only the capability relevant to the operation answered, and its extensions.
+		$this->assertSame( array( 'dev.ucp.shopping.cart', 'dev.ucp.shopping.discount' ), array_keys( $data['ucp']['capabilities'] ) );
 
 		$this->assertNotEmpty( $data['id'] );
 		$this->assertSame( get_woocommerce_currency(), $data['currency'] );
@@ -473,11 +433,30 @@ class UcpCart extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox The continue URL names the cart's session with a link token, which is not a cart token.
+	 */
+	public function test_continue_url_carries_a_link_token_not_the_cart_token(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
+		$data = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( $data['continue_url'], PHP_URL_QUERY ), $query );
+
+		$this->assertSame(
+			Utils::session_id_payload( $data['id'] )['user_id'],
+			CartTokenUtils::get_cart_link_customer_id( $query['session'] )
+		);
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $query['session'] ) );
+		$this->assertStringStartsWith( wc_get_cart_url(), $data['continue_url'] );
+	}
+
+	/**
 	 * Line items outside the JSON document do not act.
 	 */
 	public function test_line_items_in_the_query_string_are_ignored(): void {
 		$request = new \WP_REST_Request( 'POST', '/wc/ucp/v1/carts' );
 		$request->set_header( 'content-type', 'application/json' );
+		$request->set_header( 'Idempotency-Key', wp_generate_uuid4() );
 		$request->set_query_params( array( 'line_items' => array( $this->line_item( 0, 2 ) ) ) );
 		$request->set_body( '{}' );
 
@@ -847,7 +826,7 @@ class UcpCart extends ControllerTestCase {
 
 		// The returned id is signed from the session the create wrote to. It must be a fresh
 		// token, not the preloaded cookie session, or the create clobbered that shopper's cart.
-		$written_customer = CartTokenUtils::get_cart_token_payload( $data['id'] )['user_id'];
+		$written_customer = Utils::session_id_payload( $data['id'] )['user_id'];
 		$this->assertNotSame( $cookie_customer, $written_customer, 'A create must not write the preloaded cookie session.' );
 	}
 
@@ -909,6 +888,7 @@ class UcpCart extends ControllerTestCase {
 		$this->assertCount( 1, $data['line_items'] );
 		$this->assertSame( 2, $data['line_items'][0]['quantity'] );
 		$this->assertSame( 'CANCELED', $data['messages'][0]['code'] );
+		$this->assertArrayNotHasKey( 'continue_url', $data );
 
 		foreach ( array( 'GET', 'PUT' ) as $method ) {
 			$after = $this->request( $method, '/carts/' . $created['id'] )->get_data();
@@ -1037,7 +1017,7 @@ class UcpCart extends ControllerTestCase {
 		try {
 			$this->simulate_new_request();
 			$created = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
-			$this->assertNotSame( (string) $user_id, CartTokenUtils::get_cart_token_payload( $created['id'] )['user_id'] );
+			$this->assertNotSame( (string) $user_id, Utils::session_id_payload( $created['id'] )['user_id'] );
 
 			// What shutdown would write.
 			WC()->session->save_data();
@@ -1092,12 +1072,12 @@ class UcpCart extends ControllerTestCase {
 		$this->request( 'POST', '/carts/' . $cancelled['id'] . '/cancel' );
 
 		// As over HTTP, the bootstrap has already bound the session to the header's token.
-		$this->simulate_new_request( $cancelled['id'] );
+		$this->simulate_new_request( CartTokenUtils::get_cart_token( Utils::session_id_payload( $cancelled['id'] )['user_id'] ) );
 		$fresh = $this->create_cart( array( $this->line_item( 1, 1 ) ) );
 
 		$this->assertNotSame(
-			CartTokenUtils::get_cart_token_payload( $cancelled['id'] )['user_id'],
-			CartTokenUtils::get_cart_token_payload( $fresh['id'] )['user_id']
+			Utils::session_id_payload( $cancelled['id'] )['user_id'],
+			Utils::session_id_payload( $fresh['id'] )['user_id']
 		);
 
 		$this->simulate_new_request( $cancelled['id'] );
@@ -1105,10 +1085,67 @@ class UcpCart extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox The cart id opens the cart on the UCP routes only: not through the Store API, nor as a session link.
+	 */
+	public function test_cart_id_is_no_store_api_credential(): void {
+		$created = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $created['id'] ) );
+		$this->assertSame( '', CartTokenUtils::get_cart_link_customer_id( $created['id'] ) );
+
+		$this->simulate_new_request( $created['id'] );
+		$store_api = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) );
+
+		$this->assertSame( array(), $store_api->get_data()['items'] );
+	}
+
+	/**
+	 * @testdox An expired cart id and a Store API cart token for the same session are both refused.
+	 */
+	public function test_expired_ids_and_store_api_tokens_are_refused(): void {
+		$created     = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+		$session_key = Utils::session_id_payload( $created['id'] )['user_id'];
+
+		foreach ( array( Utils::session_id( $session_key, time() - 1 ), CartTokenUtils::get_cart_token( $session_key ) ) as $id ) {
+			$this->simulate_new_request();
+			$this->assertSame( 'not_found', $this->request( 'GET', '/carts/' . $id )->get_data()['messages'][0]['code'] );
+		}
+	}
+
+	/**
+	 * @testdox The expiry is set when the cart is created, and the session row ends with it.
+	 */
+	public function test_cart_expiry_is_fixed_at_creation(): void {
+		global $wpdb;
+
+		$one_hour = static function (): int {
+			return HOUR_IN_SECONDS;
+		};
+		add_filter( 'woocommerce_ucp_session_lifetime', $one_hour );
+		$created = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+		remove_filter( 'woocommerce_ucp_session_lifetime', $one_hour );
+		$payload = Utils::session_id_payload( $created['id'] );
+
+		$this->assertSame( gmdate( 'c', $payload['exp'] ), $created['expires_at'] );
+		$this->assertEqualsWithDelta( time() + HOUR_IN_SECONDS, $payload['exp'], 5 );
+
+		$this->simulate_new_request();
+		$read = $this->request( 'PUT', '/carts/' . $created['id'], array( 'line_items' => array( $this->line_item( 0, 2 ) ) ) )->get_data();
+		$this->simulate_new_request();
+
+		$this->assertSame( $created['id'], $read['id'] );
+		$this->assertSame( $created['expires_at'], $read['expires_at'] );
+		$this->assertSame(
+			$payload['exp'],
+			(int) $wpdb->get_var( $wpdb->prepare( "SELECT session_expiry FROM {$wpdb->prefix}woocommerce_sessions WHERE session_key = %s", $payload['user_id'] ) )
+		);
+	}
+
+	/**
 	 * Cancelling a cart must not break a storefront session cloned from it.
 	 *
-	 * The marker lives in the WooCommerce session, which a storefront session cloned
-	 * from this token would carry too, so only the UCP routes may act on it.
+	 * The marker lives in the WooCommerce session, which the buyer's browser can
+	 * reach through `continue_url`, so only the UCP routes may act on it.
 	 */
 	public function test_cancelling_a_cart_leaves_the_storefront_session_usable(): void {
 		$created = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
@@ -1141,9 +1178,19 @@ class UcpCart extends ControllerTestCase {
 		$this->assertSame( '', CartTokenUtils::get_request_cart_token(), 'after update' );
 
 		// A request that arrived with its own token keeps it, rather than being cleared.
-		$_SERVER['HTTP_CART_TOKEN'] = $created['id'];
+		$inherited                  = CartTokenUtils::get_cart_token( 't_another_session' );
+		$_SERVER['HTTP_CART_TOKEN'] = $inherited;
 		$this->request( 'GET', '/carts/' . $created['id'] );
-		$this->assertSame( $created['id'], CartTokenUtils::get_request_cart_token(), 'inherited token preserved' );
+		$this->assertSame( $inherited, CartTokenUtils::get_request_cart_token(), 'inherited token preserved' );
+
+		// The request object is left as it arrived too, with or without a header of its own.
+		$request = new \WP_REST_Request( 'GET', '/wc/ucp/v1/carts/' . $created['id'] );
+		rest_get_server()->dispatch( $request );
+		$this->assertNull( $request->get_header( 'Cart-Token' ), 'no header added' );
+
+		$request->set_header( 'Cart-Token', $inherited );
+		rest_get_server()->dispatch( $request );
+		$this->assertSame( $inherited, $request->get_header( 'Cart-Token' ), 'inherited header preserved' );
 	}
 
 	/**
@@ -1231,5 +1278,111 @@ class UcpCart extends ControllerTestCase {
 		$this->assertSame( 'recoverable', $data['messages'][0]['severity'] );
 		$this->assertSame( '$.line_items', $data['messages'][0]['path'] );
 		$this->assertSame( 'Only 1 of "UCP Cart Mug" left.', $data['messages'][0]['content'] );
+	}
+
+	/**
+	 * @testdox Submitted discount codes apply as coupons, and each rejected one is warned about at its index.
+	 */
+	public function test_discount_codes_apply_and_rejected_codes_are_warned(): void {
+		\WC_Helper_Coupon::create_coupon( 'save5', array( 'coupon_amount' => '5' ) );
+		$expired = new \WC_Coupon();
+		$expired->set_code( 'gone10' );
+		$expired->set_amount( 10 );
+		$expired->set_date_expires( time() - DAY_IN_SECONDS );
+		$expired->save();
+
+		$data = $this->request(
+			'POST',
+			'/carts',
+			array(
+				'line_items' => array( $this->line_item( 0, 2 ) ),
+				'discounts'  => array( 'codes' => array( ' SAVE5 ', 'nope', 'gone10' ) ),
+			)
+		)->get_data();
+
+		$this->assertSame( array( 'save5', 'nope', 'gone10' ), $data['discounts']['codes'], 'Rejected codes are still echoed.' );
+		$this->assertSame(
+			array(
+				array(
+					'code'   => 'save5',
+					'title'  => 'save5',
+					'amount' => 500,
+				),
+			),
+			$data['discounts']['applied']
+		);
+		$this->assertSame( -500, $this->total( $data['totals'], 'discount' ) );
+		$this->assertSame( 3498, $this->total( $data['totals'], 'total' ) );
+		$this->assertSame(
+			array(
+				'$.discounts.codes[1]' => 'discount_code_invalid',
+				'$.discounts.codes[2]' => 'discount_code_expired',
+			),
+			array_column( $data['messages'], 'code', 'path' )
+		);
+		$this->assertSame( array( 'warning', 'warning' ), array_column( $data['messages'], 'type' ) );
+
+		$too_many = $this->request( 'POST', '/carts', array( 'discounts' => array( 'codes' => array_fill( 0, AbstractCartRoute::DISCOUNT_CODES_MAX + 1, 'save5' ) ) ) );
+		$this->assertSame( 400, $too_many->get_status() );
+		$this->assertSame( '$.discounts.codes', $too_many->get_data()['messages'][0]['path'] );
+	}
+
+	/**
+	 * @testdox Submitted codes replace the applied ones, an empty list clears them, and omitting them leaves them alone.
+	 */
+	public function test_discount_codes_replace_the_applied_set(): void {
+		\WC_Helper_Coupon::create_coupon( 'save5', array( 'coupon_amount' => '5' ) );
+		\WC_Helper_Coupon::create_coupon( 'take2', array( 'coupon_amount' => '2' ) );
+		$created = $this->request(
+			'POST',
+			'/carts',
+			array(
+				'line_items' => array( $this->line_item( 0, 1 ) ),
+				'discounts'  => array( 'codes' => array( 'save5' ) ),
+			)
+		)->get_data();
+		$path    = '/carts/' . $created['id'];
+
+		$this->simulate_new_request( $created['id'] );
+		$replaced = $this->request( 'PUT', $path, array( 'discounts' => array( 'codes' => array( 'take2' ) ) ) )->get_data();
+		$this->assertSame( array( 'take2' ), array_column( $replaced['discounts']['applied'], 'code' ) );
+
+		$this->simulate_new_request( $created['id'] );
+		$untouched = $this->request( 'PUT', $path, array( 'line_items' => array( $this->line_item( 0, 2 ) ) ) )->get_data();
+		$this->assertSame( array( 'take2' ), $untouched['discounts']['codes'], 'Without a submission the applied codes are echoed.' );
+
+		$this->simulate_new_request( $created['id'] );
+		$cleared = $this->request( 'PUT', $path, array( 'discounts' => array( 'codes' => array() ) ) )->get_data();
+		$this->assertSame(
+			array(
+				'codes'   => array(),
+				'applied' => array(),
+			),
+			$cleared['discounts']
+		);
+		$this->assertNull( $this->total( $cleared['totals'], 'discount' ) );
+	}
+
+	/**
+	 * @testdox A store with coupons off declares no discount extension and rejects every submitted code.
+	 */
+	public function test_discount_codes_are_rejected_when_coupons_are_disabled(): void {
+		\WC_Helper_Coupon::create_coupon( 'save5', array( 'coupon_amount' => '5' ) );
+		update_option( 'woocommerce_enable_coupons', 'no' );
+
+		$data = $this->request(
+			'POST',
+			'/carts',
+			array(
+				'line_items' => array( $this->line_item( 0, 1 ) ),
+				'discounts'  => array( 'codes' => array( 'save5' ) ),
+			)
+		)->get_data();
+
+		$this->assertSame( array( 'dev.ucp.shopping.cart' ), array_keys( $data['ucp']['capabilities'] ) );
+		$this->assertArrayNotHasKey( 'discounts', $data );
+		$this->assertSame( 'discount_code_invalid', $data['messages'][0]['code'] );
+		$this->assertSame( '$.discounts.codes[0]', $data['messages'][0]['path'] );
+		$this->assertSame( 1999, $this->total( $data['totals'], 'total' ) );
 	}
 }

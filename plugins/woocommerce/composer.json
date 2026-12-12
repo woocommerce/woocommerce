@@ -2,7 +2,7 @@
 	"name": "woocommerce/woocommerce",
 	"description": "An eCommerce toolkit that helps you sell anything. Beautifully.",
 	"homepage": "https://woocommerce.com/",
-	"version": "11.4.0",
+	"version": "11.5.0",
 	"type": "wordpress-plugin",
 	"license": "GPL-2.0-or-later",
 	"prefer-stable": true,
@@ -16,7 +16,10 @@
 			"type": "path",
 			"url": "../../packages/php/monorepo-plugin",
 			"options": {
-				"symlink": false
+				"symlink": false,
+				"versions": {
+					"woocommerce/monorepo-plugin": "dev-trunk"
+				}
 			}
 		},
 		{
@@ -30,7 +33,10 @@
 			"type": "path",
 			"url": "../../packages/php/email-editor",
 			"options": {
-				"symlink": false
+				"symlink": false,
+				"versions": {
+					"woocommerce/email-editor": "3.2.0.1"
+				}
 			}
 		},
 		{
@@ -41,11 +47,11 @@
 	"require": {
 		"php": ">=7.4",
 		"automattic/block-delimiter": "0.3.4",
-		"automattic/jetpack-a8c-mc-stats": "^3.0.0",
+		"automattic/jetpack-a8c-mc-stats": "^4.0.1",
 		"automattic/jetpack-autoloader": "5.0.0",
 		"automattic/jetpack-config": "3.0.0",
-		"automattic/jetpack-connection": "^6.11.1",
-		"automattic/jetpack-constants": "^3.0.1",
+		"automattic/jetpack-connection": "^9.13.0",
+		"automattic/jetpack-constants": "^4.0.1",
 		"automattic/tracks-shared-utils": "^1.1",
 		"composer/installers": "^1.9",
 		"maxmind-db/reader": "^1.11",

@@ -51,7 +51,7 @@ We strongly prefer that integration plugins are built and maintained by the comp
 
 In particular, payment extensions must be developed/maintained by Woo or the payment provider directly, and meet minimum quality standards.
 
-If you're a third-party developer building an integration for a system you don't operate, we encourage you to connect with that company directly or [contact our Marketplace team](#questions-about-your-billing-structure) to discuss your specific situation.
+If you're a third-party developer building an integration for a system you don't operate, we encourage you to connect with that company directly or apply and tell us about the situation in your submission.
 
 ### Appropriate billing structure
 
@@ -74,16 +74,17 @@ If you sell your theme elsewhere with multi-site licenses or tiered packages, yo
 
 ## Business services
 
-Business services (such as consulting, development, or managed services) require a formal agreement and prior approval from the Marketplace team before listing.
+[Business services](https://woocommerce.com/product-category/business-services/) do not connect to the merchant's WooCommerce store, but are ecommerce-related businesses such as consulting, development, or managed services. These require a formal agreement and prior approval from the Marketplace team before listing. 
 
-If you offer business services that complement WooCommerce and would like to explore listing on the Marketplace, please [contact the Marketplace team](#questions-about-your-billing-structure) to discuss your offering and eligibility requirements.
+If you offer business services that complement WooCommerce and would like to explore listing on the Marketplace, please [contact the Marketplace team](https://woocommerce.com/partnerships-contact/) to discuss your offering and eligibility requirements.
 
 ## Questions about your billing structure?
 
-If you're unsure which monetization model applies to your plugin, theme, or service, or if you'd like to discuss partnership options before submitting for review, please [contact the Marketplace team](https://woocommerce.com/partnerships-contact/). 
+You don't need to settle your billing structure before you apply. Once approved as a vendor, [submit your product](/docs/woo-marketplace/submitting-your-product/), and we'll confirm the right model with you during the submission process. If you have questions you'd like answered first, you can [contact the Partnerships team](https://woocommerce.com/partnerships-contact/).
 
 ## Related resources
 
 - [Marketplace Vendor Agreement](https://woocommerce.com/woo-vendor-agreement/) — Standard terms for all Marketplace vendors
 - [Billing API for SaaS Products](/docs/woo-marketplace/billing-api-saas/) — Technical documentation for integrating with our billing system
 - [Submitting Your Product](/docs/woo-marketplace/submitting-your-product/) — Complete submission guidelines
+- [Payouts and revenue share](/docs/woo-marketplace/payouts-and-revenue-share/) — How revenue share works and when vendors are paid

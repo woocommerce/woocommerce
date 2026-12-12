@@ -92,6 +92,24 @@ async function placeOrder( page: Page ) {
 		await page
 			.getByPlaceholder( 'Notes about your order' )
 			.fill( 'Test note' );
+
+		// Leaving an address field sends the address to the server straight away.
+		// Place order does not wait for that request, and a checkout that overlaps
+		// it can be refused with "Your cart changed during checkout".
+		await page.evaluate( 'document.activeElement.blur()' );
+		await page.waitForFunction( () => {
+			return (
+				! window.wp.data
+					.select( 'wc/store/checkout' )
+					.isCalculating() &&
+				! window.wp.data
+					.select( 'wc/store/cart' )
+					.isShippingRateBeingSelected() &&
+				! window.wp.data
+					.select( 'wc/store/cart' )
+					.isCustomerDataUpdating()
+			);
+		} );
 	}
 
 	await page.getByRole( 'button', { name: 'Place order' } ).click();

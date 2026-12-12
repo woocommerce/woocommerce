@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Internal\DataStores\Orders\{ CustomOrdersTableControl
 use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\ProductAttributesLookup\DataRegenerator;
+use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Synchronize as Download_Directories_Sync;
 use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
@@ -375,6 +376,10 @@ class WC_Install {
 			'wc_update_1130_delete_stock_notification_sync_notice_option',
 			'wc_update_1130_backfill_order_stats_payment_method',
 		),
+		'11.3.1'   => array(
+			'wc_update_1131_redact_deferred_customer_passwords',
+			'wc_update_1131_invalidate_postcode_match_caches',
+		),
 		'11.4.0'   => array(
 			'wc_update_1140_re_enable_autoload_options',
 			'wc_update_1140_add_mpn_to_product_lookup_table',
@@ -423,6 +428,7 @@ class WC_Install {
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_analytics_scheduled_import' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_product_instance_caching_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'disable_legacy_variation_price_hash_for_newly_installed' ), 20 );
+		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_ai_shopping_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_updated', array( __CLASS__, 'enable_email_improvements_for_existing_merchants' ), 20 );
 		add_action( 'woocommerce_run_update_callback', array( __CLASS__, 'run_update_callback' ) );
 		add_action( 'woocommerce_update_db_to_current_version', array( __CLASS__, 'update_db_version' ) );
@@ -751,10 +757,10 @@ class WC_Install {
 	private static function create_lock(): bool {
 		global $wpdb;
 
-		// Insert will fail if it already exists so this functions as a mutex.
+		// INSERT IGNORE affects no rows if another request holds the lock, so contention isn't logged as a DB error.
 		$created_lock = $wpdb->query(
 			$wpdb->prepare(
-				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('wc_installing', %d, 'no')",
+				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('wc_installing', %d, 'no')",
 				time()
 			)
 		);
@@ -1124,13 +1130,16 @@ class WC_Install {
 	 * @return array
 	 */
 	public static function cron_schedules( $schedules ) {
+		// Translating before `after_setup_theme` would load the text domain too early (WP 6.7+ notice), so fall back to English labels unless that hook has run (or is running) or the text domain is already loaded.
+		$translate = did_action( 'after_setup_theme' ) || doing_action( 'after_setup_theme' ) || is_textdomain_loaded( 'woocommerce' );
+
 		$schedules['monthly']     = array(
 			'interval' => MONTH_IN_SECONDS,
-			'display'  => __( 'Monthly', 'woocommerce' ),
+			'display'  => $translate ? __( 'Monthly', 'woocommerce' ) : 'Monthly',
 		);
 		$schedules['fifteendays'] = array(
 			'interval' => 15 * DAY_IN_SECONDS,
-			'display'  => __( 'Every 15 Days', 'woocommerce' ),
+			'display'  => $translate ? __( 'Every 15 Days', 'woocommerce' ) : 'Every 15 Days',
 		);
 		return $schedules;
 	}
@@ -1282,11 +1291,11 @@ class WC_Install {
 
 			foreach ( $subsections as $subsection ) {
 				foreach ( $section->get_settings( $subsection ) as $value ) {
-					if ( isset( $value['default'] ) && isset( $value['id'] ) ) {
-						$autoload          = isset( $value['autoload'] ) ? (bool) $value['autoload'] : true;
-						$skip_initial_save = isset( $value['skip_initial_save'] ) ? (bool) $value['skip_initial_save'] : false;
+					if ( isset( $value['default'], $value['id'] ) ) {
+						$autoload          = (bool) ( $value['autoload'] ?? true );
+						$skip_initial_save = (bool) ( $value['skip_initial_save'] ?? false );
 						if ( ! $skip_initial_save ) {
-							add_option( $value['id'], $value['default'], '', ( $autoload ? 'yes' : 'no' ) );
+							add_option( $value['id'], $value['default'], '', $autoload );
 						}
 					}
 				}
@@ -1294,10 +1303,13 @@ class WC_Install {
 		}
 
 		// Define other defaults if not in setting screens.
-		add_option( 'woocommerce_single_image_width', '600', '', 'yes' );
-		add_option( 'woocommerce_thumbnail_image_width', '300', '', 'yes' );
-		add_option( 'woocommerce_checkout_highlight_required_fields', 'yes', '', 'yes' );
-		add_option( 'woocommerce_demo_store', 'no', '', 'no' );
+		add_option( 'woocommerce_single_image_width', '600', '', true );
+		add_option( 'woocommerce_thumbnail_image_width', '300', '', true );
+		add_option( 'woocommerce_checkout_highlight_required_fields', 'yes', '', true );
+		add_option( 'woocommerce_demo_store', 'no', '', false );
+		add_option( 'woocommerce_catalog_columns', '4', '', true );
+		add_option( 'woocommerce_catalog_rows', '4', '', true );
+		add_option( 'woocommerce_default_catalog_orderby', 'menu_order', '', true );
 
 		if ( self::is_new_install() ) {
 			// Define initial tax classes.
@@ -1404,6 +1416,23 @@ class WC_Install {
 	 */
 	public static function disable_legacy_variation_price_hash_for_newly_installed(): void {
 		add_option( 'woocommerce_use_legacy_get_variations_price_hash', 'no', '', true );
+	}
+
+	/**
+	 * Turn on AI shopping (the UCP feature) for new stores, whether or not its required steps pass.
+	 * Existing stores keep their setting, and a value set before this runs is kept.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @return void
+	 */
+	public static function enable_ai_shopping_for_newly_installed(): void {
+		$feature_controller = wc_get_container()->get( FeaturesController::class );
+		if ( false === get_option( $feature_controller->feature_enable_option_name( 'ucp' ) ) ) {
+			$feature_controller->change_feature_enable( 'ucp', true );
+			// As when the switch turns it on: plain permalinks are served from the static file, which this request would not write.
+			wc_get_container()->get( UcpDiscovery::class )->maybe_sync_file();
+		}
 	}
 
 	/**
@@ -1829,6 +1858,7 @@ class WC_Install {
 
 		// Clear table caches.
 		delete_transient( 'wc_attribute_taxonomies' );
+		WC_Cache_Helper::invalidate_cache_group( 'woocommerce-attributes' );
 		TaxesDataStore::flush_lookup_columns_cache();
 		OrdersStatsDataStore::flush_payment_method_column_cache();
 
@@ -2113,6 +2143,19 @@ CREATE TABLE {$wpdb->prefix}wc_rate_limits (
   PRIMARY KEY  (rate_limit_id),
   UNIQUE KEY rate_limit_key (rate_limit_key($max_index_length))
 ) $collate;
+CREATE TABLE {$wpdb->prefix}wc_ucp_idempotency_keys (
+  idempotency_key_id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  idempotency_key varchar(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  request_fingerprint char(64) NOT NULL,
+  state varchar(16) NOT NULL DEFAULT 'in_progress',
+  response_status smallint(5) unsigned NULL,
+  response_body longtext NULL,
+  created_at datetime NOT NULL,
+  completed_at datetime NULL,
+  PRIMARY KEY  (idempotency_key_id),
+  UNIQUE KEY idempotency_key (idempotency_key),
+  KEY created_at (created_at)
+) $collate;
 $product_attributes_lookup_table_creation_sql
 CREATE TABLE {$wpdb->prefix}wc_product_download_directories (
 	url_id bigint(20) unsigned NOT NULL auto_increment,
@@ -2262,6 +2305,7 @@ $stock_notifications_table_schema;
 			"{$wpdb->prefix}woocommerce_tax_rates",
 			"{$wpdb->prefix}wc_reserved_stock",
 			"{$wpdb->prefix}wc_rate_limits",
+			"{$wpdb->prefix}wc_ucp_idempotency_keys",
 			"{$wpdb->prefix}wc_product_attributes_lookup",
 			"{$wpdb->prefix}wc_stock_notifications",
 			"{$wpdb->prefix}wc_stock_notificationmeta",

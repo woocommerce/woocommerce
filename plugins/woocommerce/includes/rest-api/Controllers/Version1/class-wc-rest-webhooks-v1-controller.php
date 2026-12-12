@@ -267,8 +267,13 @@ class WC_REST_Webhooks_V1_Controller extends WC_REST_Controller {
 		$prepared_args['paginate'] = true;
 
 		// Get the webhooks.
-		$webhooks    = array();
-		$data_store  = WC_Data_Store::load( 'webhook' );
+		$webhooks   = array();
+		$data_store = WC_Data_Store::load( 'webhook' );
+		/**
+		 * Paginated results, as paginate is set to true above.
+		 *
+		 * @var stdClass $results
+		 */
 		$results     = $data_store->search_webhooks( $prepared_args );
 		$webhook_ids = $results->webhooks;
 
@@ -424,11 +429,22 @@ class WC_REST_Webhooks_V1_Controller extends WC_REST_Controller {
 
 		// Update delivery URL.
 		if ( ! empty( $request['delivery_url'] ) ) {
-			if ( wc_is_valid_url( $request['delivery_url'] ) ) {
-				$webhook->set_delivery_url( $request['delivery_url'] );
-			} else {
+			if ( ! wc_is_valid_url( $request['delivery_url'] ) ) {
 				return new WP_Error( "woocommerce_rest_{$this->post_type}_invalid_delivery_url", __( 'Webhook delivery URL must be a valid URL starting with http:// or https://.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
+
+			// Clients can send back the filtered URL from the response without editing it.
+			$delivery_url = esc_url_raw( $request['delivery_url'], array( 'http', 'https' ) );
+			if ( esc_url_raw( $webhook->get_delivery_url(), array( 'http', 'https' ) ) !== $delivery_url ) {
+				$webhook->set_delivery_url( $request['delivery_url'] );
+			}
+		}
+
+		// Payloads are built as the author, so whoever changes where they go becomes the author.
+		// Code running without a logged-in user, such as scheduled tasks, keeps the existing author.
+		$editor_id = get_current_user_id();
+		if ( $editor_id && array_key_exists( 'delivery_url', $webhook->get_changes() ) ) {
+			$webhook->set_user_id( $editor_id );
 		}
 
 		// Update secret.

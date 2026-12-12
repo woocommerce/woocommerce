@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Preserve product attributes when a REST API batch update supplies a non-array attributes value.

@@ -292,8 +292,6 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 		\WC_Install::maybe_set_store_id();
 		$existing_store_id = get_option( \WC_Install::STORE_ID_OPTION );
 		$this->assertSame( $store_id, $existing_store_id );
-		// cleanup.
-		delete_option( \WC_Install::STORE_ID_OPTION );
 	}
 
 	/**
@@ -370,13 +368,6 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 		$shop_id       = 10;
 		WC_Install::is_new_install();
 		$this->assertFalse( $counted_posts, 'For established stores (version and shop ID both set), we do not need to count the number of existing products.' );
-
-		// Cleanup.
-		remove_filter( 'option_woocommerce_version', $supply_version );
-		remove_filter( 'woocommerce_get_shop_page_id', $supply_shop_id );
-		remove_filter( 'wp_count_posts', $supply_post_count );
-		remove_filter( 'pre_option_woocommerce_coming_soon', $supply_coming_soon );
-		remove_filter( 'pre_option_woocommerce_task_list_completed_lists', $supply_completed_lists );
 	}
 
 	/**
@@ -415,6 +406,65 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Cron schedule labels are not translated before after_setup_theme and init, but are translated afterwards.
+	 */
+	public function test_cron_schedules_are_not_translated_before_init(): void {
+		global $wp_actions, $l10n;
+
+		$translate = fn( $translation ) => 'translated:' . $translation;
+		add_filter( 'gettext', $translate );
+
+		$original_init_count  = $wp_actions['init'] ?? null;
+		$original_setup_count = $wp_actions['after_setup_theme'] ?? null;
+		$original_l10n        = $l10n['woocommerce'] ?? null;
+		unset( $wp_actions['init'], $wp_actions['after_setup_theme'], $l10n['woocommerce'] );
+
+		try {
+			$early = WC_Install::cron_schedules( array() );
+
+			// After `after_setup_theme` but before `init`, translations are safe to load.
+			$wp_actions['after_setup_theme'] = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Simulate the hook having fired.
+
+			$setup = WC_Install::cron_schedules( array() );
+			unset( $wp_actions['after_setup_theme'] );
+
+			// Before both hooks, but with the text domain already loaded, translations are also safe.
+			$l10n['woocommerce'] = new Translations(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Simulate a loaded text domain.
+
+			$loaded = WC_Install::cron_schedules( array() );
+		} finally {
+			if ( null !== $original_init_count ) {
+				$wp_actions['init'] = $original_init_count; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the init action count after simulating a pre-init call.
+			}
+			if ( null !== $original_setup_count ) {
+				$wp_actions['after_setup_theme'] = $original_setup_count; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the action count.
+			}
+			if ( null !== $original_l10n ) {
+				$l10n['woocommerce'] = $original_l10n; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the loaded text domain.
+			} else {
+				unset( $l10n['woocommerce'] );
+			}
+		}
+
+		$late = WC_Install::cron_schedules( array() );
+		remove_filter( 'gettext', $translate );
+
+		$this->assertSame( 'translated:Monthly', $setup['monthly']['display'] );
+		$this->assertSame( 'translated:Every 15 Days', $setup['fifteendays']['display'] );
+
+		$this->assertSame( 'translated:Monthly', $loaded['monthly']['display'] );
+		$this->assertSame( 'translated:Every 15 Days', $loaded['fifteendays']['display'] );
+
+		$this->assertSame( 'Monthly', $early['monthly']['display'] );
+		$this->assertSame( 'Every 15 Days', $early['fifteendays']['display'] );
+		$this->assertSame( MONTH_IN_SECONDS, $early['monthly']['interval'] );
+		$this->assertSame( 15 * DAY_IN_SECONDS, $early['fifteendays']['interval'] );
+
+		$this->assertSame( 'translated:Monthly', $late['monthly']['display'] );
+		$this->assertSame( 'translated:Every 15 Days', $late['fifteendays']['display'] );
+	}
+
+	/**
 	 * @testdox Stores already on 11.3 schedule the MPN schema migration when upgrading.
 	 */
 	public function test_mpn_migration_is_scheduled_after_113(): void {
@@ -447,6 +497,30 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 		WC_Install::check_version();
 
 		$this->assertNotNull( WC()->queue()->get_next( 'woocommerce_run_update_callback', null, 'woocommerce-db-updates' ) );
+	}
+
+	/**
+	 * @testdox New stores get AI shopping on, with the connection URL file under plain permalinks; a value already stored, as on a store that updates, is kept.
+	 */
+	public function test_ai_shopping_is_on_for_new_stores_only(): void {
+		$this->assertSame( 20, has_action( 'woocommerce_newly_installed', array( WC_Install::class, 'enable_ai_shopping_for_newly_installed' ) ), 'It runs on a new install only' );
+		$this->assertFalse( has_action( 'woocommerce_updated', array( WC_Install::class, 'enable_ai_shopping_for_newly_installed' ) ), 'Not when a store updates' );
+
+		$file = get_temp_dir() . uniqid( 'wc-ucp-' ) . '/.well-known/ucp';
+		add_filter( 'woocommerce_ucp_discovery_file_path', fn() => $file );
+		$this->set_permalink_structure( '' );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		delete_option( 'woocommerce_feature_ucp_enabled' );
+		WC_Install::enable_ai_shopping_for_newly_installed();
+		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ucp_enabled' ) );
+		$this->assertFileExists( $file, 'Plain permalinks get the connection URL file on the same request' );
+		wp_delete_file( $file );
+
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
+		WC_Install::enable_ai_shopping_for_newly_installed();
+		$this->assertSame( 'no', get_option( 'woocommerce_feature_ucp_enabled' ), 'A value set before is kept' );
+		$this->assertFileDoesNotExist( $file, 'No file while it stays off' );
 	}
 
 	/**
@@ -519,11 +593,6 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 
 		// Assert that the schema includes fulfillment_status index.
 		$this->assertStringContainsString( 'KEY fulfillment_status (fulfillment_status),', $schema, 'Schema should include fulfillment_status index for new installations.' );
-
-		// Cleanup.
-		remove_filter( 'option_woocommerce_version', $supply_version );
-		remove_filter( 'woocommerce_get_shop_page_id', $supply_shop_id );
-		remove_filter( 'pre_option_woocommerce_feature_fulfillments_enabled', $supply_feature_enabled );
 	}
 
 	/**
@@ -564,10 +633,6 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 
 		// Assert that the schema does NOT include fulfillment_status index.
 		$this->assertStringNotContainsString( 'KEY fulfillment_status (fulfillment_status),', $schema, 'Schema should NOT include fulfillment_status index for new installations without fulfillments feature enabled.' );
-
-		// Cleanup.
-		remove_filter( 'option_woocommerce_version', $supply_version );
-		remove_filter( 'woocommerce_get_shop_page_id', $supply_shop_id );
 	}
 
 	/**
@@ -609,11 +674,6 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 
 		// Assert that the schema does NOT include fulfillment_status column.
 		$this->assertStringNotContainsString( 'fulfillment_status', $schema, 'Schema should NOT include fulfillment_status column for existing installations without the column.' );
-
-		// Cleanup.
-		remove_filter( 'option_woocommerce_version', $supply_version );
-		remove_filter( 'woocommerce_get_shop_page_id', $supply_shop_id );
-		remove_filter( 'pre_option_' . \Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore::OPTION_ORDER_STATS_TABLE_HAS_COLUMN_ORDER_FULFILLMENT_STATUS, $supply_column_status );
 	}
 
 	/**
@@ -655,11 +715,6 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 
 		// Assert that the schema DOES include fulfillment_status column for consistency.
 		$this->assertStringContainsString( 'fulfillment_status', $schema, 'Schema should include fulfillment_status column for existing installations that already have the column.' );
-
-		// Cleanup.
-		remove_filter( 'option_woocommerce_version', $supply_version );
-		remove_filter( 'woocommerce_get_shop_page_id', $supply_shop_id );
-		remove_filter( 'pre_option_' . \Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore::OPTION_ORDER_STATS_TABLE_HAS_COLUMN_ORDER_FULFILLMENT_STATUS, $supply_column_status );
 	}
 
 	/**
@@ -926,6 +981,32 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 			'You may be interested in…',
 			$untranslated,
 			'Dropping the translation should fall back to the English source string.'
+		);
+	}
+
+	/**
+	 * @testdox Should not log a database error or take over a fresh installation lock held by another request.
+	 */
+	public function test_install_lock_contention_does_not_log_database_error(): void {
+		global $wpdb, $EZSQL_ERROR;
+
+		$lock_value = (string) time();
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('wc_installing', %s, 'no')",
+				$lock_value
+			)
+		);
+
+		$errors_before = count( (array) $EZSQL_ERROR );
+
+		WC_Install::install();
+
+		$this->assertCount( $errors_before, (array) $EZSQL_ERROR, 'Lock contention must not record a database error.' );
+		$this->assertSame(
+			$lock_value,
+			$wpdb->get_var( "SELECT option_value FROM {$wpdb->options} WHERE option_name = 'wc_installing'" ),
+			'A fresh lock held elsewhere must not be taken over or released.'
 		);
 	}
 

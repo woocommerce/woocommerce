@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Admin;
 use Automattic\WooCommerce\Admin\ReportExporter;
 use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\Internal\Admin\FeaturePlugin;
+use Automattic\WooCommerce\Internal\Admin\Schedulers\OrdersScheduler;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use WC_Unit_Test_Case;
 
@@ -18,8 +19,6 @@ class FeaturePluginTest extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		delete_option( Analytics::TOGGLE_OPTION_NAME );
-		remove_filter( 'woocommerce_admin_disabled', '__return_true', PHP_INT_MAX );
-		remove_filter( 'woocommerce_admin_features', array( $this, 'disable_analytics_feature' ), PHP_INT_MAX );
 
 		parent::tearDown();
 	}
@@ -145,8 +144,6 @@ class FeaturePluginTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Serving and expiring existing exports stays enabled when Analytics is disabled.
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
 	 */
 	public function test_export_files_are_still_handled_when_analytics_is_disabled(): void {
 		$export_hook        = ReportExporter::get_action( 'export_report' );
@@ -170,6 +167,67 @@ class FeaturePluginTest extends WC_Unit_Test_Case {
 		$this->assertSame( 10, has_action( 'wc_admin_daily', $cleanup_callback ), 'Existing exports should still expire.' );
 		$this->assertFalse( has_action( $export_hook, $scheduler_callback ), 'Export generation should stay disabled.' );
 		$this->assertFalse( has_action( $scheduler_hook, $scheduler_callback ), 'Export scheduling should stay disabled.' );
+	}
+
+	/**
+	 * @testdox The recurring order import is unscheduled when Analytics is disabled.
+	 */
+	public function test_recurring_order_import_is_unscheduled_when_analytics_is_disabled(): void {
+		$batch_hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+
+		$this->assertIsString( $batch_hook, 'The batch import hook should be defined.' );
+
+		remove_action( 'action_scheduler_ensure_recurring_actions', array( OrdersScheduler::class, 'schedule_recurring_batch_processor' ) );
+		OrdersScheduler::schedule_recurring_batch_processor();
+		$this->assertTrue( as_has_scheduled_action( $batch_hook, array(), OrdersScheduler::$group ), 'The batch import should be scheduled before Analytics is disabled.' );
+
+		// Simulate a site where Analytics was turned off earlier, so only the daily check can clean up.
+		remove_action( 'update_option_' . Analytics::TOGGLE_OPTION_NAME, array( OrdersScheduler::class, 'handle_analytics_option_change' ) );
+		remove_action( 'add_option_' . Analytics::TOGGLE_OPTION_NAME, array( OrdersScheduler::class, 'handle_analytics_option_added' ) );
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+
+		FeaturePlugin::instance()->includes();
+		$this->assertTrue( as_has_scheduled_action( $batch_hook, array(), OrdersScheduler::$group ), 'The batch import should stay scheduled until the daily check runs.' );
+		do_action( 'action_scheduler_ensure_recurring_actions' );
+
+		$this->assertFalse( as_has_scheduled_action( $batch_hook, array(), OrdersScheduler::$group ), 'The batch import has no callback without Analytics, so it should not stay scheduled.' );
+	}
+
+	/**
+	 * @testdox The recurring order import is scheduled right away when Analytics is turned back on.
+	 */
+	public function test_recurring_order_import_is_scheduled_when_analytics_is_turned_back_on(): void {
+		$batch_hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+
+		$this->assertIsString( $batch_hook, 'The batch import hook should be defined.' );
+
+		update_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION, 'yes' );
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+		remove_action( 'update_option_' . Analytics::TOGGLE_OPTION_NAME, array( OrdersScheduler::class, 'handle_analytics_option_change' ) );
+		FeaturePlugin::instance()->includes();
+		as_unschedule_all_actions( $batch_hook, array(), OrdersScheduler::$group );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'yes' );
+
+		$this->assertTrue( as_has_scheduled_action( $batch_hook, array(), OrdersScheduler::$group ), 'Turning Analytics back on should not wait for the daily check.' );
+	}
+
+	/**
+	 * @testdox Turning Analytics back on does not queue the order import while a legacy filter keeps it disabled.
+	 */
+	public function test_recurring_order_import_is_not_scheduled_when_analytics_is_turned_back_on_but_disabled_by_legacy_filter(): void {
+		$batch_hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+
+		$this->assertIsString( $batch_hook, 'The batch import hook should be defined.' );
+
+		update_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION, 'yes' );
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+		add_filter( 'woocommerce_admin_disabled', '__return_true', PHP_INT_MAX );
+		as_unschedule_all_actions( $batch_hook, array(), OrdersScheduler::$group );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'yes' );
+
+		$this->assertFalse( as_has_scheduled_action( $batch_hook, array(), OrdersScheduler::$group ), 'Nothing handles the order import while a legacy filter disables Analytics.' );
 	}
 
 	/**

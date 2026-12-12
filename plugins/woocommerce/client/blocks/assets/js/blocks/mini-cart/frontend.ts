@@ -10,12 +10,12 @@ import {
 	useRef,
 	withSyncEvent,
 } from '@wordpress/interactivity';
-import '@woocommerce/stores/woocommerce/cart';
+import '@woocommerce/stores/woocommerce';
 import '@woocommerce/stores/store-notices';
 import type {
 	Store as WooCommerce,
 	WooCommerceConfig,
-} from '@woocommerce/stores/woocommerce/cart';
+} from '@woocommerce/stores/woocommerce';
 import {
 	formatPriceWithCurrency,
 	normalizeCurrencyResponse,
@@ -26,12 +26,13 @@ import {
  */
 import type { CartItem, Currency } from '@woocommerce/types';
 import { getFocusableElements } from '../../utils/get-focusable-elements';
-import { translateJQueryEventToNative } from '../../base/stores/woocommerce/legacy-events';
+import { translateJQueryEventToNative } from '../../base/stores/woocommerce/cart/legacy-events';
 import {
 	isItemDataEntryVisible,
 	isLastVisibleEntry,
 	buildCartItemDataAttr,
 	renderEntryFieldHTML,
+	resolveCartItemDataEntry,
 } from './utils/item-data';
 import type { ItemData, CartItemDataAttr } from './utils/item-data';
 
@@ -436,7 +437,34 @@ function resolveDataItemAttr(): ItemData | undefined {
 		dataProperty: DataProperty;
 	} >();
 
-	return itemData || cartItemState.cartItem[ dataProperty ]?.[ 0 ];
+	if ( dataProperty !== 'item_data' && dataProperty !== 'variation' ) {
+		return undefined;
+	}
+
+	return resolveCartItemDataEntry(
+		cartItemState.cartItem[ dataProperty ],
+		itemData
+	);
+}
+
+/**
+ * Resolves the entry for the callbacks that render HTML. Only `item_data`
+ * entries are rendered as HTML, so `variation` entries are never returned.
+ */
+function resolveItemDataEntryForHTML(): ItemData | undefined {
+	const { itemData, dataProperty } = getContext< {
+		itemData: ItemData;
+		dataProperty: DataProperty;
+	} >();
+
+	if ( dataProperty !== 'item_data' ) {
+		return undefined;
+	}
+
+	return resolveCartItemDataEntry(
+		cartItemState.cartItem.item_data,
+		itemData
+	);
 }
 
 const { state: cartItemState } = store(
@@ -790,17 +818,15 @@ const { state: cartItemState } = store(
 
 			// Used to index cart item data attributes for wp-each-key.
 			get cartItemDataKey(): string {
-				const { itemData, dataProperty } = getContext< {
-					itemData: ItemData;
-					dataProperty: DataProperty;
-				} >();
-
-				const dataItemAttr =
-					itemData || cartItemState.cartItem[ dataProperty ]?.[ 0 ];
+				const dataItemAttr = resolveDataItemAttr();
 
 				if ( ! dataItemAttr ) {
 					return '';
 				}
+
+				const { dataProperty } = getContext< {
+					dataProperty: DataProperty;
+				} >();
 
 				let name = '';
 				let value = '';
@@ -831,15 +857,10 @@ const { state: cartItemState } = store(
 					dataProperty: DataProperty;
 				} >();
 
-				// The cart item's `item_data`/`variation` array elements are
-				// structurally compatible with `ItemData` for every field
-				// these pure helpers read (name/value/hidden sources), even
-				// though the two array types aren't nominally identical.
-				const items = cartItemState.cartItem[
-					dataProperty
-				] as ItemData[];
-
-				return isLastVisibleEntry( items, itemData );
+				return isLastVisibleEntry(
+					cartItemState.cartItem[ dataProperty ],
+					itemData
+				);
 			},
 		},
 
@@ -870,18 +891,9 @@ const { state: cartItemState } = store(
 			},
 
 			*changeQuantity(): Generator< unknown, void > {
-				const variation = cartItemState.cartItem.variation.map(
-					( { raw_attribute: rawAttribute, ...rest } ) => ( {
-						...rest,
-						attribute: rawAttribute,
-					} )
-				);
-				yield actions.addCartItem( {
-					id: cartItemState.cartItem.id,
+				yield actions.updateCartItem( {
 					key: cartItemState.cartItem.key,
 					quantity: cartItemState.cartItem.quantity,
-					variation,
-					type: cartItemState.cartItem.type,
 				} );
 			},
 
@@ -892,36 +904,18 @@ const { state: cartItemState } = store(
 			*incrementQuantity(): Generator< unknown, void > {
 				const { multiple_of: multipleOf = 1 } =
 					cartItemState.cartItem.quantity_limits;
-				const variation = cartItemState.cartItem.variation.map(
-					( { raw_attribute: rawAttribute, ...rest } ) => ( {
-						...rest,
-						attribute: rawAttribute,
-					} )
-				);
-				yield actions.addCartItem( {
-					id: cartItemState.cartItem.id,
+				yield actions.updateCartItem( {
 					key: cartItemState.cartItem.key,
 					quantity: cartItemState.cartItem.quantity + multipleOf,
-					variation,
-					type: cartItemState.cartItem.type,
 				} );
 			},
 
 			*decrementQuantity(): Generator< unknown, void > {
 				const { multiple_of: multipleOf = 1 } =
 					cartItemState.cartItem.quantity_limits;
-				const variation = cartItemState.cartItem.variation.map(
-					( { raw_attribute: rawAttribute, ...rest } ) => ( {
-						...rest,
-						attribute: rawAttribute,
-					} )
-				);
-				yield actions.addCartItem( {
-					id: cartItemState.cartItem.id,
+				yield actions.updateCartItem( {
 					key: cartItemState.cartItem.key,
 					quantity: cartItemState.cartItem.quantity - multipleOf,
-					variation,
-					type: cartItemState.cartItem.type,
 				} );
 			},
 
@@ -954,7 +948,7 @@ const { state: cartItemState } = store(
 				const { ref } = getElement();
 				renderEntryFieldHTML(
 					ref,
-					resolveDataItemAttr(),
+					resolveItemDataEntryForHTML(),
 					'name',
 					trimWords
 				);
@@ -964,7 +958,7 @@ const { state: cartItemState } = store(
 				const { ref } = getElement();
 				renderEntryFieldHTML(
 					ref,
-					resolveDataItemAttr(),
+					resolveItemDataEntryForHTML(),
 					'value',
 					trimWords
 				);

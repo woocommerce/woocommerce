@@ -64,6 +64,8 @@ trait ProductAbilityTrait {
 		if ( $creating ) {
 			$type_schema['default']      = ProductType::SIMPLE;
 			$type_schema['description'] .= ' ' . __( 'A product without a type is simple.', 'woocommerce' );
+		} else {
+			$type_schema['description'] .= ' ' . __( 'Changing the type of a variable product deletes all its variations for good. Only a change between two variable types can keep them, when the extension that owns one of the types says so. A variation cannot change its type.', 'woocommerce' );
 		}
 
 		$properties = $creating ? array() : array(
@@ -81,7 +83,7 @@ trait ProductAbilityTrait {
 				self::add_product_type_notes(
 					array_merge(
 						self::get_product_mutation_field_schemas_for_fields( $fields, false, $creating ),
-						$creating && in_array( 'attributes', $fields, true ) ? array( 'attributes' => self::get_product_create_attributes_schema() ) : array()
+						in_array( 'attributes', $fields, true ) ? array( 'attributes' => self::get_product_input_attributes_schema() ) : array()
 					),
 					$configs
 				)
@@ -91,15 +93,14 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Get the schema of the `attributes` input of a create. A variable product
-	 * takes attributes with their options, and a variation takes the option it
-	 * picks for each attribute. The ability checks the shape against the type.
-	 * An update takes the parent shape only: a variation's options change
-	 * through the `variations` input of its parent.
+	 * Get the schema of the `attributes` input. A variable product takes
+	 * attributes with their options, and a variation takes the option it picks
+	 * for each attribute. The ability checks the shape against the type. An
+	 * update of a variation refuses `attributes` and names its parent route.
 	 *
 	 * @return array
 	 */
-	private static function get_product_create_attributes_schema(): array {
+	private static function get_product_input_attributes_schema(): array {
 		return array(
 			'type'        => 'array',
 			'description' => __( 'On a variable product, the attributes with their options. On a variation, the option it picks for each attribute of its parent.', 'woocommerce' ),
@@ -288,6 +289,11 @@ trait ProductAbilityTrait {
 			'attributes'         => self::get_product_attributes_schema( $for_variation ),
 			'variations'         => array( 'type' => 'array' ),
 			'sku'                => array( 'type' => 'string' ),
+			'global_unique_id'   => array(
+				'type'        => 'string',
+				'description' => __( 'GTIN, UPC, EAN or ISBN, unique in the store. Empty removes it.', 'woocommerce' ),
+				'pattern'     => self::get_global_unique_id_input_pattern(),
+			),
 			'regular_price'      => array(
 				'type'        => 'string',
 				'description' => __( 'Decimal price as a string, without a currency symbol or thousand separators.', 'woocommerce' ),
@@ -318,7 +324,10 @@ trait ProductAbilityTrait {
 				'type'        => 'boolean',
 				'description' => __( 'Whether the product gives the customer files to download.', 'woocommerce' ),
 			),
-			'manage_stock'       => array( 'type' => 'boolean' ),
+			'manage_stock'       => array(
+				'type'        => 'boolean',
+				'description' => __( 'Whether the product tracks its stock quantity. On a variable product, a variation that does not track its own stock uses the stock of the product.', 'woocommerce' ),
+			),
 			'stock_quantity'     => array(
 				'type'        => self::get_product_stock_quantity_schema_type(),
 				'description' => __( 'Available stock quantity when product-level stock management is used.', 'woocommerce' ),
@@ -347,7 +356,12 @@ trait ProductAbilityTrait {
 			'categories'         => self::get_product_id_list_input_schema( __( 'Category IDs, replacing the current ones. Empty means the default category.', 'woocommerce' ) ),
 			'tags'               => self::get_product_id_list_input_schema( __( 'Tag IDs, replacing the current ones.', 'woocommerce' ) ),
 			'brands'             => self::get_product_id_list_input_schema( __( 'Brand IDs, replacing the current ones.', 'woocommerce' ) ),
-			'images'             => self::get_product_id_list_input_schema( __( 'Image attachment IDs, replacing the current ones. The first is the featured image.', 'woocommerce' ) ),
+			'featured_image_id'  => array(
+				'type'        => 'integer',
+				'description' => __( 'Featured image attachment ID. Omit to keep the current image. Set to 0 to clear it. A variation can then display its parent’s image.', 'woocommerce' ),
+				'minimum'     => 0,
+			),
+			'images'             => self::get_product_id_list_input_schema( __( 'Gallery image attachment IDs in display order. Replaces the gallery. Use an empty list to clear it.', 'woocommerce' ) ),
 			'catalog_visibility' => array(
 				'type' => 'string',
 				'enum' => array_keys( wc_get_product_visibility_options() ),
@@ -469,7 +483,7 @@ trait ProductAbilityTrait {
 	 */
 	protected static function get_variation_config(): array {
 		return array(
-			'fields'        => array( 'sku', 'description', 'status', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
+			'fields'        => array( 'sku', 'global_unique_id', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
 			'product_props' => array(),
 		);
 	}
@@ -512,7 +526,11 @@ trait ProductAbilityTrait {
 				$fields = array_values( array_diff( $fields, array( 'attributes' ) ) );
 			}
 		} elseif ( is_a( $classname, \WC_Product_Variable::class, true ) ) {
-			$fields = array_merge( $fields, array( 'attributes', 'variations', 'tax_status', 'sold_individually', 'weight', 'dimensions', 'shipping_class' ) );
+			$fields        = array_merge( $fields, array( 'attributes', 'variations', 'tax_status', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity' ) );
+			$product_props = array(
+				'date_on_sale_from' => null,
+				'date_on_sale_to'   => null,
+			);
 		} elseif ( is_a( $classname, \WC_Product_External::class, true ) ) {
 			$fields        = array_merge( $fields, $price_fields, array( 'external_url', 'button_text' ) );
 			$product_props = array(
@@ -550,6 +568,13 @@ trait ProductAbilityTrait {
 		 * @param string             $product_type Product type.
 		 */
 		$fields = apply_filters( 'woocommerce_ability_product_type_fields', $fields, $product_type );
+
+		// Added after the filter so callbacks written before featured_image_id existed still get it whenever they keep images.
+		$images_position = is_array( $fields ) ? array_search( 'images', array_values( $fields ), true ) : false;
+		if ( false !== $images_position && ! in_array( 'featured_image_id', $fields, true ) ) {
+			$fields = array_values( $fields );
+			array_splice( $fields, (int) $images_position, 0, array( 'featured_image_id' ) );
+		}
 
 		return array(
 			'fields'        => $fields,
@@ -617,7 +642,7 @@ trait ProductAbilityTrait {
 	 * @return array<int, string>
 	 */
 	private static function get_common_product_mutation_fields(): array {
-		return array( 'name', 'sku', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
+		return array( 'name', 'sku', 'global_unique_id', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
 	}
 
 	/**
@@ -711,6 +736,7 @@ trait ProductAbilityTrait {
 			'parent_id'          => 'set_parent_id',
 			'name'               => 'set_name',
 			'sku'                => 'set_sku',
+			'global_unique_id'   => 'set_global_unique_id',
 			'regular_price'      => 'set_regular_price',
 			'sale_price'         => 'set_sale_price',
 			'description'        => 'set_description',
@@ -728,6 +754,8 @@ trait ProductAbilityTrait {
 			'categories'         => 'set_category_ids',
 			'tags'               => 'set_tag_ids',
 			'brands'             => 'set_brand_ids',
+			'featured_image_id'  => 'set_image_id',
+			'images'             => 'set_gallery_image_ids',
 			'catalog_visibility' => 'set_catalog_visibility',
 			'featured'           => 'set_featured',
 			'date_on_sale_from'  => 'set_date_on_sale_from',
@@ -737,6 +765,13 @@ trait ProductAbilityTrait {
 			'weight'             => 'set_weight',
 			'shipping_class'     => 'set_shipping_class_id',
 		);
+
+		// Read both fields before either setter runs so a request can swap the featured image with a gallery image.
+		$current_image_ids = array();
+		if ( $product->get_id() && ( isset( $input['featured_image_id'] ) || isset( $input['images'] ) ) ) {
+			$current_image_ids   = $product->get_gallery_image_ids( 'edit' );
+			$current_image_ids[] = (int) $product->get_image_id( 'edit' );
+		}
 
 		foreach ( $setters as $field => $setter ) {
 			if (
@@ -749,7 +784,7 @@ trait ProductAbilityTrait {
 
 			$prepared_value = 'attributes' === $field
 				? self::prepare_product_attributes( $product, $input[ $field ] )
-				: self::prepare_product_field_value( $field, $input[ $field ] );
+				: self::prepare_product_field_value( $field, $input[ $field ], $current_image_ids );
 			if ( is_wp_error( $prepared_value ) ) {
 				$refused->merge_from( $prepared_value );
 				continue;
@@ -762,22 +797,8 @@ trait ProductAbilityTrait {
 			}
 		}
 
-		foreach ( array( 'images', 'dimensions' ) as $field ) {
-			if ( ! in_array( $field, $product_config['fields'], true ) || ! array_key_exists( $field, $input ) ) {
-				continue;
-			}
-
-			$prepared_value = self::prepare_product_field_value( $field, $input[ $field ] );
-			if ( is_wp_error( $prepared_value ) ) {
-				$refused->merge_from( $prepared_value );
-				continue;
-			}
-
-			if ( 'images' === $field ) {
-				self::set_product_images( $product, $prepared_value );
-			} else {
-				self::set_product_dimensions( $product, $prepared_value );
-			}
+		if ( isset( $input['dimensions'] ) && in_array( 'dimensions', $product_config['fields'], true ) ) {
+			self::set_product_dimensions( $product, array_map( 'wc_format_decimal', $input['dimensions'] ) );
 		}
 
 		return $refused->has_errors() ? $refused : null;
@@ -824,6 +845,74 @@ trait ProductAbilityTrait {
 		}
 
 		return $product_id;
+	}
+
+	/**
+	 * Check an `edit` or `delete` permission on a product ID, as the REST API does.
+	 * An ID that is not a product or variation passes for users who could act on
+	 * any product and read private ones, so they get the not-found error instead
+	 * of a permission error.
+	 *
+	 * @param int    $product_id Product or variation ID.
+	 * @param string $context    `edit` or `delete`.
+	 * @return bool
+	 */
+	protected static function check_product_permission( int $product_id, string $context ): bool {
+		if ( $product_id <= 0 ) {
+			return false;
+		}
+
+		if ( in_array( get_post_type( $product_id ), array( 'product', 'product_variation' ), true ) ) {
+			return (bool) wc_rest_check_post_permissions( 'product', $context, self::get_product_permission_id( $product_id ) );
+		}
+
+		if ( ! wc_rest_check_post_permissions( 'product', 'read' ) ) {
+			return false;
+		}
+
+		if ( 'edit' === $context ) {
+			return (bool) wc_rest_check_post_permissions( 'product', 'batch' );
+		}
+
+		$type_object = get_post_type_object( 'product' );
+		$permission  = $type_object instanceof \WP_Post_Type && current_user_can( $type_object->cap->delete_others_posts );
+
+		/**
+		 * Filter a REST API permission check, as wc_rest_check_post_permissions() does.
+		 *
+		 * @since 2.6.0
+		 *
+		 * @param bool   $permission Whether the current user has the permission.
+		 * @param string $context    Permission context.
+		 * @param int    $object_id  Object ID, 0 for no object.
+		 * @param string $post_type  Post type.
+		 */
+		return (bool) apply_filters( 'woocommerce_rest_check_permissions', $permission, 'delete', 0, 'product' );
+	}
+
+	/**
+	 * Check an `edit` or `delete` permission on a loaded product. The check on
+	 * the input ID passes for an ID that was not a product yet, and a product
+	 * may have been created at that ID since.
+	 *
+	 * @param \WC_Product $product Loaded product or variation.
+	 * @param string      $context `edit` or `delete`.
+	 * @return null|\WP_Error
+	 */
+	protected static function recheck_product_permission( \WC_Product $product, string $context ): ?\WP_Error {
+		// The data store clears a variation's parent ID when its post parent is not a product.
+		$parent_id     = $product instanceof \WC_Product_Variation ? $product->get_parent_id( 'edit' ) : 0;
+		$permission_id = $parent_id > 0 ? $parent_id : $product->get_id();
+
+		if ( wc_rest_check_post_permissions( 'product', $context, $permission_id ) ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'woocommerce_ability_product_forbidden',
+			'delete' === $context ? __( 'You are not allowed to delete this product.', 'woocommerce' ) : __( 'You are not allowed to edit this product.', 'woocommerce' ),
+			array( 'status' => rest_authorization_required_code() )
+		);
 	}
 
 	/**
@@ -1023,10 +1112,11 @@ trait ProductAbilityTrait {
 	/**
 	 * Check that no variation picks the same options as another variation in
 	 * the list or a saved variation of the parent, and that no variation in the
-	 * list carries the SKU of the parent or of another variation in the list. A
-	 * saved variation that the input names is left out, because the input
-	 * changes or deletes it. `set_sku()` already checks a SKU against the saved
-	 * products, but not against the parent's SKU before the parent is saved.
+	 * list carries the SKU or GTIN of the parent or of another variation in the
+	 * list. A saved variation that the input names is left out, because the
+	 * input changes or deletes it. `set_sku()` and `set_global_unique_id()`
+	 * already check a value against the saved products, but not against the
+	 * parent's value before the parent is saved.
 	 *
 	 * @param \WC_Product_Variable    $parent_product Parent product.
 	 * @param \WC_Product_Variation[] $variations     Variations to save, in input order.
@@ -1037,6 +1127,8 @@ trait ProductAbilityTrait {
 		$combinations = array();
 		$parent_sku   = $parent_product->get_sku( 'edit' );
 		$skus         = '' === $parent_sku ? array() : array( $parent_sku => true );
+		$parent_gtin  = $parent_product->get_global_unique_id( 'edit' );
+		$gtins        = '' === $parent_gtin ? array() : array( strtoupper( $parent_gtin ) => true );
 		$child_ids    = $parent_product->get_id() > 0 ? self::read_variation_children( $parent_product, true )['all'] : array();
 		_prime_post_caches( $child_ids );
 		foreach ( $child_ids as $child_id ) {
@@ -1068,6 +1160,17 @@ trait ProductAbilityTrait {
 				);
 			}
 			$skus[ $sku ] = true;
+
+			$gtin = strtoupper( $variation->get_global_unique_id( 'edit' ) );
+			if ( '' !== $gtin && isset( $gtins[ $gtin ] ) ) {
+				return new \WP_Error(
+					'woocommerce_product_variation_global_unique_id_duplicate',
+					/* translators: %d: variation position. */
+					sprintf( __( 'Variation %d repeats the GTIN of the product or of another variation. Give each one its own GTIN.', 'woocommerce' ), $position ),
+					array( 'status' => 400 )
+				);
+			}
+			$gtins[ $gtin ] = true;
 		}
 
 		return null;
@@ -1356,17 +1459,6 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Set the featured image from the first ID and the gallery from the rest.
-	 *
-	 * @param \WC_Product     $product   Product object.
-	 * @param array<int, int> $image_ids Attachment IDs.
-	 */
-	private static function set_product_images( \WC_Product $product, array $image_ids ): void {
-		$product->set_image_id( $image_ids[0] ?? '' );
-		$product->set_gallery_image_ids( array_slice( $image_ids, 1 ) );
-	}
-
-	/**
 	 * Set only the dimensions in the input, so the others keep their value.
 	 *
 	 * @param \WC_Product           $product    Product object.
@@ -1392,11 +1484,13 @@ trait ProductAbilityTrait {
 	 */
 	protected static function apply_product_type_config( \WC_Product $product, array $product_config ): void {
 		$prop_setters = array(
-			'virtual'        => 'set_virtual',
-			'downloadable'   => 'set_downloadable',
-			'manage_stock'   => 'set_manage_stock',
-			'stock_quantity' => 'set_stock_quantity',
-			'stock_status'   => 'set_stock_status',
+			'virtual'           => 'set_virtual',
+			'downloadable'      => 'set_downloadable',
+			'manage_stock'      => 'set_manage_stock',
+			'stock_quantity'    => 'set_stock_quantity',
+			'stock_status'      => 'set_stock_status',
+			'date_on_sale_from' => 'set_date_on_sale_from',
+			'date_on_sale_to'   => 'set_date_on_sale_to',
 		);
 
 		foreach ( $product_config['product_props'] as $prop => $value ) {
@@ -1424,29 +1518,59 @@ trait ProductAbilityTrait {
 			return null;
 		}
 
-		return new \WP_Error(
-			'woocommerce_product_field_unsupported',
-			sprintf(
-				/* translators: 1: product type, 2: comma-separated list of the fields sent, 3: comma-separated list of the fields the type takes. */
-				__( 'The %1$s product type does not take %2$s. It takes %3$s.', 'woocommerce' ),
-				$product->get_type(),
-				implode( ', ', $unsupported ),
-				implode( ', ', $supported )
-			),
-			array( 'status' => 400 )
+		$message = sprintf(
+			/* translators: 1: product type, 2: comma-separated list of the fields sent, 3: comma-separated list of the fields the type takes. */
+			__( 'The %1$s product type does not take %2$s. It takes %3$s.', 'woocommerce' ),
+			$product->get_type(),
+			implode( ', ', $unsupported ),
+			implode( ', ', $supported )
 		);
+
+		$parent = in_array( 'attributes', $unsupported, true ) ? self::get_variable_parent( $product ) : null;
+		if ( null !== $parent && self::parent_route_takes_attributes( $parent, $product ) ) {
+			$message .= ' ' . sprintf(
+				/* translators: %d: parent product ID. */
+				__( 'To change the options of a variation, update its parent product %d and send the variation in the variations input, with its id and attributes.', 'woocommerce' ),
+				$parent->get_id()
+			);
+		}
+
+		$message .= ' ' . __( 'No product changes were saved.', 'woocommerce' );
+
+		/* translators: Suggested next steps for the caller, usually an agent acting on behalf of the merchant, when omitting a field would change the requested result. */
+		$message .= ' ' . __( 'If you can fulfill the request another way, do so. If you can do only part and the merchant’s conditions allow it, explain what they would need to do and ask whether they want you to do your part. Wait for their agreement.', 'woocommerce' );
+
+		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
+	}
+
+	/**
+	 * Whether an update of the parent takes `variations`, and an item of that
+	 * input takes `attributes` for this variation. That item uses the create
+	 * fields, so when it takes `attributes`, the refusal came from a direct update.
+	 *
+	 * @param \WC_Product_Variable $parent_product Parent.
+	 * @param \WC_Product          $variation      Variation.
+	 * @return bool
+	 */
+	private static function parent_route_takes_attributes( \WC_Product_Variable $parent_product, \WC_Product $variation ): bool {
+		$parent_config    = self::get_product_config_for_product( $parent_product );
+		$variation_config = self::get_product_config_for_product( $variation, true );
+
+		return ! is_wp_error( $parent_config ) && in_array( 'variations', $parent_config['fields'], true )
+			&& ! is_wp_error( $variation_config ) && in_array( 'attributes', $variation_config['fields'], true );
 	}
 
 	/**
 	 * Prepare a product field value before passing it to the product setter.
 	 *
-	 * @param string $field Field name.
-	 * @param mixed  $value Field value.
+	 * @param string $field             Field name.
+	 * @param mixed  $value             Field value.
+	 * @param int[]  $current_image_ids Image IDs already assigned to the product.
 	 * @return mixed|\WP_Error
 	 */
-	private static function prepare_product_field_value( string $field, $value ) {
-		if ( in_array( $field, array( 'name', 'description', 'short_description' ), true ) ) {
-			return wp_filter_post_kses( $value );
+	private static function prepare_product_field_value( string $field, $value, array $current_image_ids ) {
+		if ( in_array( $field, array( 'name', 'description', 'short_description' ), true ) && is_string( $value ) ) {
+			return wp_kses_post( $value );
 		}
 
 		if ( in_array( $field, array( 'status', 'stock_status', 'external_url' ), true ) ) {
@@ -1467,7 +1591,16 @@ trait ProductAbilityTrait {
 		}
 
 		if ( 'images' === $field ) {
-			return self::prepare_product_image_ids( $value );
+			return self::prepare_product_image_ids( $value, $current_image_ids );
+		}
+
+		if ( 'featured_image_id' === $field ) {
+			if ( 0 === $value ) {
+				return '';
+			}
+			$image_ids = self::prepare_product_image_ids( array( $value ), $current_image_ids );
+
+			return is_wp_error( $image_ids ) ? $image_ids : $value;
 		}
 
 		if ( in_array( $field, array( 'date_on_sale_from', 'date_on_sale_to' ), true ) ) {
@@ -1476,10 +1609,6 @@ trait ProductAbilityTrait {
 
 		if ( 'weight' === $field ) {
 			return wc_format_decimal( $value );
-		}
-
-		if ( 'dimensions' === $field ) {
-			return array_map( 'wc_format_decimal', $value );
 		}
 
 		if ( 'shipping_class' === $field ) {
@@ -1523,22 +1652,27 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Check that every ID is an image attachment.
+	 * Validate image attachments and require read access for new assignments.
 	 *
-	 * @param int[] $value Attachment IDs.
+	 * @param int[] $value       Requested attachment IDs.
+	 * @param int[] $current_ids Featured and gallery IDs already assigned to this product.
 	 * @return array<int, int>|\WP_Error
 	 */
-	private static function prepare_product_image_ids( array $value ) {
-		$image_ids = array_values( array_unique( $value ) );
-
-		$invalid_ids = array_filter( $image_ids, static fn( int $image_id ): bool => ! wp_attachment_is_image( $image_id ) );
+	private static function prepare_product_image_ids( array $value, array $current_ids ) {
+		$image_ids   = array_values( array_unique( $value ) );
+		$current_ids = array_fill_keys( $current_ids, true );
+		$invalid_ids = array_filter(
+			$image_ids,
+			static fn( int $image_id ): bool => ! wp_attachment_is_image( $image_id )
+				|| ( ! isset( $current_ids[ $image_id ] ) && ! current_user_can( 'read_post', $image_id ) )
+		);
 
 		if ( ! empty( $invalid_ids ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_product_image_invalid',
 				sprintf(
 					/* translators: %s: comma-separated attachment IDs. */
-					__( 'These IDs are not images in the media library: %s.', 'woocommerce' ),
+					__( 'Cannot use these IDs as image attachments: %s.', 'woocommerce' ),
 					implode( ', ', $invalid_ids )
 				),
 				array( 'status' => 400 )
@@ -1608,6 +1742,16 @@ trait ProductAbilityTrait {
 		}
 
 		return $term->term_id;
+	}
+
+	/**
+	 * Characters a GTIN input may contain. The setter would strip any other character, so the schema
+	 * refuses it instead. The pattern ends with (?![\s\S]) because $ also matches before a final newline.
+	 *
+	 * @return string
+	 */
+	private static function get_global_unique_id_input_pattern(): string {
+		return '^[' . \WC_Product::GLOBAL_UNIQUE_ID_CHARACTERS . ']*(?![\s\S])';
 	}
 
 	/**
@@ -1739,6 +1883,7 @@ trait ProductAbilityTrait {
 	 * @return array|\WP_Error
 	 */
 	protected static function format_products_for_response( array $products ) {
+		ExtensibleAbilities::prime( 'product', $products );
 		$formatted = array();
 		foreach ( $products as $product ) {
 			$data = self::format_product_for_response( $product );
@@ -1761,6 +1906,14 @@ trait ProductAbilityTrait {
 		$low_stock_amount = $product->get_low_stock_amount();
 		$permalink        = $product->get_permalink();
 
+		$images = array();
+		foreach ( $product->get_gallery_image_ids() as $attachment_id ) {
+			$image = self::format_product_image_for_response( (int) $attachment_id );
+			if ( null !== $image ) {
+				$images[] = $image;
+			}
+		}
+
 		$data = array(
 			'id'                 => $product->get_id(),
 			'name'               => $product->get_name(),
@@ -1768,6 +1921,7 @@ trait ProductAbilityTrait {
 			'type'               => $product->get_type(),
 			'status'             => $product->get_status(),
 			'sku'                => $product->get_sku(),
+			'global_unique_id'   => $product->get_global_unique_id(),
 			'currency'           => get_woocommerce_currency(),
 			'currency_symbol'    => html_entity_decode(
 				get_woocommerce_currency_symbol(),
@@ -1790,7 +1944,7 @@ trait ProductAbilityTrait {
 			'featured'           => (bool) $product->get_featured(),
 			'description'        => $product->get_description(),
 			'short_description'  => $product->get_short_description(),
-			'images'             => self::format_product_images_for_response( $product ),
+			'images'             => $images,
 			'weight'             => $product->get_weight(),
 			'dimensions'         => array(
 				'length' => $product->get_length(),
@@ -1830,6 +1984,7 @@ trait ProductAbilityTrait {
 
 		$data += array_filter(
 			array(
+				'featured_image'    => self::format_product_image_for_response( self::get_featured_image_id_for_response( $product ) ),
 				'date_on_sale_from' => self::format_date_for_response( $product->get_date_on_sale_from( 'edit' ), false ),
 				'date_on_sale_to'   => self::format_date_for_response( $product->get_date_on_sale_to( 'edit' ), false ),
 				'date_created'      => self::format_date_for_response( $product->get_date_created(), false ),
@@ -1924,8 +2079,10 @@ trait ProductAbilityTrait {
 	 *
 	 * The variation schemas list a field for every `WC_Product_Variation`
 	 * subclass type, such as one from the `woocommerce_ability_variation_product_type`
-	 * filter. A write still refuses the field when the variation's exact type is
-	 * not in `object_types`.
+	 * filter. A field with an `exclude` list is listed unless it excludes
+	 * `variation`, which then covers every variation. With `exact`, a variation
+	 * of another type can still take it. A write still refuses the field when it
+	 * does not apply to the variation.
 	 *
 	 * @param array<string, mixed> $args Field arguments from `register_field()`.
 	 * @return bool
@@ -1934,7 +2091,10 @@ trait ProductAbilityTrait {
 		if ( empty( $args['object_types'] ) ) {
 			return true;
 		}
-		foreach ( $args['object_types'] as $object_type ) {
+		if ( isset( $args['object_types']['exclude'] ) ) {
+			return ! empty( $args['object_types']['exact'] ) || ! in_array( ProductType::VARIATION, $args['object_types']['exclude'], true );
+		}
+		foreach ( $args['object_types']['include'] as $object_type ) {
 			if ( is_a( \WC_Product_Factory::get_product_classname( 0, $object_type ), \WC_Product_Variation::class, true ) ) {
 				return true;
 			}
@@ -1972,30 +2132,35 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Featured image first, then the gallery. Unlike the REST API, a product without images gets no placeholder.
+	 * Keep the attachment ID even when its full-size URL is unavailable.
 	 *
-	 * @param \WC_Product $product Product object.
-	 * @return array<int, array{id: int, src: string, name: string, alt: string}>
+	 * @param int $attachment_id Image attachment ID.
+	 * @return array|null
 	 */
-	private static function format_product_images_for_response( \WC_Product $product ): array {
-		$images = array();
-
-		foreach ( self::get_product_image_ids( $product ) as $attachment_id ) {
-			$attachment = wp_get_attachment_image_src( $attachment_id, 'full' );
-
-			if ( ! is_array( $attachment ) ) {
-				continue;
-			}
-
-			$images[] = array(
-				'id'   => $attachment_id,
-				'src'  => (string) $attachment[0],
-				'name' => get_post_field( 'post_title', $attachment_id ),
-				'alt'  => (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
-			);
+	private static function format_product_image_for_response( int $attachment_id ): ?array {
+		if ( ! $attachment_id || ! wp_attachment_is_image( $attachment_id ) ) {
+			return null;
 		}
 
-		return $images;
+		$image = array( 'id' => $attachment_id );
+		$src   = wp_get_attachment_image_src( $attachment_id, 'full' );
+		if ( is_array( $src ) ) {
+			$image['src'] = (string) $src[0];
+		}
+		$image['name'] = get_post_field( 'post_title', $attachment_id );
+		$image['alt']  = (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+
+		return $image;
+	}
+
+	/**
+	 * Get the featured image for editing. For variations, skip display filters and parent fallback so callers can write back the stored selection.
+	 *
+	 * @param \WC_Product $product Product object.
+	 * @return int
+	 */
+	private static function get_featured_image_id_for_response( \WC_Product $product ): int {
+		return (int) $product->get_image_id( $product instanceof \WC_Product_Variation ? 'edit' : 'view' );
 	}
 
 	/**
@@ -2005,7 +2170,7 @@ trait ProductAbilityTrait {
 	 * @return array<int, int>
 	 */
 	protected static function get_product_image_ids( \WC_Product $product ): array {
-		$image_ids = array_merge( array( (int) $product->get_image_id() ), array_map( 'intval', $product->get_gallery_image_ids() ) );
+		$image_ids = array_merge( array( self::get_featured_image_id_for_response( $product ) ), array_map( 'intval', $product->get_gallery_image_ids() ) );
 
 		return array_values( array_unique( array_filter( $image_ids ) ) );
 	}
@@ -2025,6 +2190,20 @@ trait ProductAbilityTrait {
 	 * @return array
 	 */
 	private static function get_single_product_output_schema(): array {
+		$image_schema = array(
+			'type'                 => 'object',
+			'properties'           => array(
+				'id'   => array( 'type' => 'integer' ),
+				'src'  => array(
+					'type'   => 'string',
+					'format' => 'uri',
+				),
+				'name' => array( 'type' => 'string' ),
+				'alt'  => array( 'type' => 'string' ),
+			),
+			'additionalProperties' => false,
+		);
+
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
@@ -2045,6 +2224,7 @@ trait ProductAbilityTrait {
 					'enum' => self::get_product_output_status_slugs(),
 				),
 				'sku'                => array( 'type' => 'string' ),
+				'global_unique_id'   => array( 'type' => 'string' ),
 				'currency'           => array(
 					'type' => 'string',
 					'enum' => array_keys( get_woocommerce_currencies() ),
@@ -2145,22 +2325,11 @@ trait ProductAbilityTrait {
 				'featured'           => array( 'type' => 'boolean' ),
 				'description'        => array( 'type' => 'string' ),
 				'short_description'  => array( 'type' => 'string' ),
+				'featured_image'     => $image_schema + array( 'description' => __( 'Featured image. Omitted when none is set on the product or variation, including when a variation displays only its parent’s image.', 'woocommerce' ) ),
 				'images'             => array(
 					'type'        => 'array',
-					'description' => __( 'Featured image first, then the gallery.', 'woocommerce' ),
-					'items'       => array(
-						'type'                 => 'object',
-						'properties'           => array(
-							'id'   => array( 'type' => 'integer' ),
-							'src'  => array(
-								'type'   => 'string',
-								'format' => 'uri',
-							),
-							'name' => array( 'type' => 'string' ),
-							'alt'  => array( 'type' => 'string' ),
-						),
-						'additionalProperties' => false,
-					),
+					'description' => __( 'Gallery images in stored order.', 'woocommerce' ),
+					'items'       => $image_schema,
 				),
 				'weight'             => array(
 					'type'        => 'string',

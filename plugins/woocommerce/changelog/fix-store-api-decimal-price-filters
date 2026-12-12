@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Keep legacy price filters working when URLs produce decimal price values.

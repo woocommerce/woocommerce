@@ -2,7 +2,7 @@
 	"name": "@woocommerce/plugin-woocommerce",
 	"private": true,
 	"title": "WooCommerce",
-	"version": "11.4.0",
+	"version": "11.5.0",
 	"homepage": "https://woocommerce.com/",
 	"repository": {
 		"type": "git",
@@ -48,7 +48,6 @@
 		"env:test:restart": "pnpm wp-env:test destroy --force && pnpm wp-env:test start --update",
 		"env:test:start": "pnpm wp-env:test start --update",
 		"env:test:stop": "pnpm wp-env:test stop",
-		"preinstall": "npx only-allow pnpm",
 		"postinstall": "rimraf -g vendor/woocommerce packages/email-editor packages/blueprint && XDEBUG_MODE=off composer install --quiet",
 		"lint": "pnpm --if-present '/^lint:lang:.*$/'",
 		"lint:changes:branch": "pnpm '/^lint:changes:branch:.*$/'",
@@ -102,15 +101,16 @@
 		"test:metrics": "USE_WP_ENV=1 pnpm playwright test --config=tests/metrics/playwright.config.js",
 		"test:metrics:ci": "../../.github/workflows/scripts/run-metrics.sh",
 		"test:metrics:ci:unified-editor-assets": "pnpm wp-env:e2e run cli wp option update woocommerce_feature_block_editor_unified_assets_enabled yes && pnpm test:metrics:ci",
-		"test:php:env": "sh ./client/blocks/bin/copy-blocks-json.sh && pnpm wp-env:test run --env-cwd='wp-content/plugins/woocommerce' cli tests/php/bin/run-phpunit.sh -c phpunit.xml --verbose",
-		"test:php:env:hpos-off": "sh ./client/blocks/bin/copy-blocks-json.sh && pnpm wp-env:test run --env-cwd='wp-content/plugins/woocommerce' cli env DISABLE_HPOS=1 tests/php/bin/run-phpunit.sh -c phpunit.xml --verbose",
+		"test:php:env": "sh ./client/blocks/bin/copy-blocks-json.sh && pnpm test:php:env:run",
+		"test:php:env:hpos-off": "sh ./client/blocks/bin/copy-blocks-json.sh && pnpm test:php:env:run:hpos-off",
+		"test:php:env:run": "pnpm wp-env:test run --env-cwd='wp-content/plugins/woocommerce' cli tests/php/bin/run-phpunit.sh -c phpunit.xml --verbose",
+		"test:php:env:run:hpos-off": "pnpm wp-env:test run --env-cwd='wp-content/plugins/woocommerce' cli env DISABLE_HPOS=1 tests/php/bin/run-phpunit.sh -c phpunit.xml --verbose",
 		"test:php:env:watch": "sh ./client/blocks/bin/copy-blocks-json.sh && pnpm wp-env:test run --env-cwd='wp-content/plugins/woocommerce' cli vendor/bin/phpunit-watcher watch --verbose",
 		"test:plugincheck": "pnpm wp-env:e2e run cli wp plugin check ${PLUGIN_SLUG:-woocommerce}",
 		"test:unit": "pnpm test:php",
 		"test:unit:watch": "pnpm test:php:watch",
 		"test:unit:env": "pnpm test:php:env",
 		"test:unit:env:watch": "pnpm test:php:env:watch",
-		"update-wp-env": "php ./tests/e2e/bin/update-wp-env.php",
 		"watch:build": "pnpm watch:build:project",
 		"watch:build:admin": "pnpm watch:build:project:admin",
 		"watch:build:blocks": "pnpm watch:build:project:blocks",
@@ -123,7 +123,7 @@
 		"watch:build:project:packages": "node ./bin/watch-packages.mjs",
 		"wp-env": "wp-env",
 		"wp-env:e2e": "wp-env --config .wp-env.e2e.json",
-		"wp-env:test": "wp-env --config .wp-env.test.json"
+		"wp-env:test": "wp-env --config \"${WC_TEST_ENV_CONFIG:-.wp-env.test.json}\""
 	},
 	"lint-staged": {
 		"*.php": [
@@ -148,7 +148,11 @@
 				"changes": [
 					"composer.lock",
 					"**/*.php",
-					"**/*.js"
+					"**/*.{js,jsx,ts,tsx}"
+				],
+				"ignore": [
+					"client/admin/client/**/*.{js,jsx,ts,tsx}",
+					"client/blocks/{assets,packages,tests}/**/*.{js,jsx,ts,tsx}"
 				]
 			},
 			"tests": [
@@ -156,8 +160,13 @@
 					"name": "PHP: 8.5 WP: latest",
 					"testType": "unit:php",
 					"command": "test:php:env",
-					"shardingArguments": [],
-					"onlyForDependencies": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
+					"onlyForDependencies": [
+						"@woocommerce/email-editor-config"
+					],
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
@@ -169,7 +178,8 @@
 						"phpunit.xml",
 						"client/blocks/assets/js/**/block.json",
 						"client/blocks/bin/copy-blocks-json.sh",
-						"tests/php/bin/run-phpunit.sh"
+						"tests/php/bin/run-phpunit.sh",
+						"tests/php/bin/test-env-setup.sh"
 					],
 					"testEnv": {
 						"start": "env:test --debug",
@@ -188,8 +198,13 @@
 					"name": "PHP: 8.3 WP: latest",
 					"testType": "unit:php",
 					"command": "test:php:env",
-					"shardingArguments": [],
-					"onlyForDependencies": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
+					"onlyForDependencies": [
+						"@woocommerce/email-editor-config"
+					],
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
@@ -201,7 +216,8 @@
 						"phpunit.xml",
 						"client/blocks/assets/js/**/block.json",
 						"client/blocks/bin/copy-blocks-json.sh",
-						"tests/php/bin/run-phpunit.sh"
+						"tests/php/bin/run-phpunit.sh",
+						"tests/php/bin/test-env-setup.sh"
 					],
 					"testEnv": {
 						"start": "env:test --debug",
@@ -220,8 +236,13 @@
 					"name": "PHP: 7.4 WP: latest - 1",
 					"testType": "unit:php",
 					"command": "test:php:env",
-					"shardingArguments": [],
-					"onlyForDependencies": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
+					"onlyForDependencies": [
+						"@woocommerce/email-editor-config"
+					],
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
@@ -233,7 +254,8 @@
 						"phpunit.xml",
 						"client/blocks/assets/js/**/block.json",
 						"client/blocks/bin/copy-blocks-json.sh",
-						"tests/php/bin/run-phpunit.sh"
+						"tests/php/bin/run-phpunit.sh",
+						"tests/php/bin/test-env-setup.sh"
 					],
 					"testEnv": {
 						"start": "env:test --debug",
@@ -253,7 +275,10 @@
 					"optional": true,
 					"testType": "unit:php",
 					"command": "test:php:env",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
 					"onlyForDependencies": [],
 					"changes": [
 						"tests/legacy/**",
@@ -262,7 +287,8 @@
 						"phpunit.xml",
 						"client/blocks/assets/js/**/block.json",
 						"client/blocks/bin/copy-blocks-json.sh",
-						"tests/php/bin/run-phpunit.sh"
+						"tests/php/bin/run-phpunit.sh",
+						"tests/php/bin/test-env-setup.sh"
 					],
 					"testEnv": {
 						"start": "env:test --debug",
@@ -715,6 +741,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -750,6 +777,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -786,6 +814,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -811,7 +840,10 @@
 					"name": "PHP: 8.5 WP: latest (HPOS:off)",
 					"testType": "unit:php",
 					"command": "test:php:env:hpos-off",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
 					"onlyForDependencies": [],
 					"changes": [
 						"client/admin/config/*.json",
@@ -824,7 +856,8 @@
 						"phpunit.xml",
 						"client/blocks/assets/js/**/block.json",
 						"client/blocks/bin/copy-blocks-json.sh",
-						"tests/php/bin/run-phpunit.sh"
+						"tests/php/bin/run-phpunit.sh",
+						"tests/php/bin/test-env-setup.sh"
 					],
 					"testEnv": {
 						"start": "env:test --debug",
@@ -852,6 +885,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -906,6 +940,7 @@
 						"templates/**/*.php",
 						"templates/**/*.html",
 						"tests/metrics/**",
+						"tests/e2e/mu-plugins/**",
 						".wp-env.e2e.json"
 					],
 					"onlyForDependencies": [
@@ -940,6 +975,7 @@
 						"templates/**/*.php",
 						"templates/**/*.html",
 						"tests/metrics/**",
+						"tests/e2e/mu-plugins/**",
 						".wp-env.e2e.json"
 					],
 					"onlyForDependencies": [
@@ -964,8 +1000,12 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
 					"shardingArguments": [
-						"--shard=1/2",
-						"--shard=2/2"
+						"--shard=1/6",
+						"--shard=2/6",
+						"--shard=3/6",
+						"--shard=4/6",
+						"--shard=5/6",
+						"--shard=6/6"
 					],
 					"changes": [
 						"patterns/**/*.php",
@@ -976,6 +1016,7 @@
 						"templates/**/*.html",
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1015,14 +1056,10 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
 					],
 					"changes": [
 						"patterns/**/*.php",
@@ -1033,6 +1070,7 @@
 						"templates/**/*.html",
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1071,7 +1109,12 @@
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
+					],
 					"changes": [],
 					"onlyForDependencies": [
 						"@woocommerce/block-library"
@@ -1097,14 +1140,11 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/5",
+						"--shard=2/5",
+						"--shard=3/5",
+						"--shard=4/5",
+						"--shard=5/5"
 					],
 					"changes": [],
 					"onlyForDependencies": [
@@ -1130,7 +1170,12 @@
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
+					],
 					"changes": [],
 					"onlyForDependencies": [
 						"@woocommerce/block-library"
@@ -1156,14 +1201,11 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/5",
+						"--shard=2/5",
+						"--shard=3/5",
+						"--shard=4/5",
+						"--shard=5/5"
 					],
 					"changes": [],
 					"onlyForDependencies": [
@@ -1189,7 +1231,12 @@
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:unified-editor-assets:parallel",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
+					],
 					"changes": [
 						"patterns/**/*.php",
 						"includes/**/*.php",
@@ -1232,14 +1279,11 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:unified-editor-assets:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/5",
+						"--shard=2/5",
+						"--shard=3/5",
+						"--shard=4/5",
+						"--shard=5/5"
 					],
 					"changes": [
 						"patterns/**/*.php",
@@ -1284,12 +1328,17 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
 					"shardingArguments": [
-						"--shard=1/2",
-						"--shard=2/2"
+						"--shard=1/6",
+						"--shard=2/6",
+						"--shard=3/6",
+						"--shard=4/6",
+						"--shard=5/6",
+						"--shard=6/6"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1328,18 +1377,15 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1377,12 +1423,17 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
 					"shardingArguments": [
-						"--shard=1/2",
-						"--shard=2/2"
+						"--shard=1/6",
+						"--shard=2/6",
+						"--shard=3/6",
+						"--shard=4/6",
+						"--shard=5/6",
+						"--shard=6/6"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1420,18 +1471,15 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1535,13 +1583,13 @@
 		"@typescript-eslint/eslint-plugin": "^8.63.0",
 		"@typescript-eslint/parser": "^8.63.0",
 		"@woocommerce/e2e-utils-playwright": "workspace:*",
+		"@woocommerce/email-editor-config": "workspace:*",
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/eslint-plugin": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
-		"@wordpress/browserslist-config": "next",
 		"@wordpress/e2e-test-utils-playwright": "catalog:wp-min",
 		"@wordpress/env": "catalog:tooling",
-		"axios": "^0.34.0",
+		"axios": "catalog:tooling",
 		"config": "3.3.7",
 		"dotenv": "^10.0.0",
 		"eslint": "catalog:tooling",

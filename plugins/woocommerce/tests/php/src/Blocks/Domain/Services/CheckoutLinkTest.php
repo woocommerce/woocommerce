@@ -6,11 +6,54 @@ namespace Automattic\WooCommerce\Tests\Blocks\Domain\Services;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutLink;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\CouponHelper;
+use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 
 /**
  * Unit tests for CheckoutLink.
  */
 class CheckoutLinkTest extends \WC_Unit_Test_Case {
+	/**
+	 * @testdox A generated checkout link adds the selected variation to the cart.
+	 */
+	public function test_generated_variation_checkout_link_adds_to_cart(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Size' );
+		$attribute->set_options( [ 'Large' ] );
+		$attribute->set_variation( true );
+
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_status( ProductStatus::PUBLISH );
+		$product->set_attributes( [ $attribute ] );
+		$product->save();
+
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( [ 'size' => 'Large' ] );
+		$variation->set_regular_price( '20' );
+		$variation->set_status( ProductStatus::PUBLISH );
+		$variation->save();
+		\WC_Product_Variable::sync( $product->get_id() );
+		$product = wc_get_product( $product->get_id() );
+
+		$previous_get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		try {
+			$_GET = [ 'attribute_size' => 'Large' ];
+			$sut  = new \WC_Structured_Data();
+			$sut->generate_product_data( $product );
+			$url = $sut->get_data()[0]['offers'][0]['checkoutPageURLTemplate'];
+			wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+			$_GET = wp_slash( $query );
+			$this->get_checkout_link_service()->get_checkout_link_test();
+			$items = array_values( WC()->cart->get_cart() );
+			$this->assertCount( 1, $items );
+			$this->assertSame( $variation->get_id(), $items[0]['variation_id'] );
+			$this->assertSame( [ 'attribute_size' => 'Large' ], $items[0]['variation'] );
+		} finally {
+			$_GET = $previous_get;
+		}
+	}
+
 	/**
 	 * @testdox Installing-mode requests queue the endpoint rewrite without replacing persisted rules.
 	 */
@@ -53,7 +96,7 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox Adds legacy products, quantities, SKUs, variations, additional data, and a coupon from a checkout link.
 	 */
-	public function test_products_and_coupon_are_added_and_token_in_url(): void {
+	public function test_products_and_coupon_are_added(): void {
 		$legacy_product      = \WC_Helper_Product::create_simple_product();
 		$quantity_product    = \WC_Helper_Product::create_simple_product();
 		$sku_product         = \WC_Helper_Product::create_simple_product();
@@ -114,7 +157,31 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'alpha,beta;gamma:delta', $cart_by_product[ $variable_product->get_id() ]['note'], 'Escaped delimiters should be retained in additional product data.' );
 		$this->assertArrayNotHasKey( 'nyp', $cart_by_product[ $variable_product->get_id() ]['variation'], 'Additional product data should not be treated as variation data.' );
 		$this->assertSame( [ 'test-coupon' ], WC()->cart->get_applied_coupons(), 'The checkout-link coupon should be applied.' );
-		$this->assertStringContainsString( 'session=', $url, 'Guest checkout links should include a cart session token.' );
+		$this->assert_url_has_cart_link_token( $url );
+	}
+
+	/**
+	 * @testdox Replaces an incoming session token with the guest's own cart link token.
+	 */
+	public function test_incoming_session_token_is_replaced(): void {
+		$product                 = \WC_Helper_Product::create_simple_product();
+		$original_query          = $_SERVER['QUERY_STRING'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Saved only to restore it after the test.
+		$_GET['products']        = (string) $product->get_id();
+		$_SERVER['QUERY_STRING'] = 'products=' . $product->get_id() . '&session=example-token&utm_source=newsletter';
+
+		try {
+			$url = $this->get_checkout_link_service()->get_checkout_link_test();
+		} finally {
+			if ( null === $original_query ) {
+				unset( $_SERVER['QUERY_STRING'] );
+			} else {
+				$_SERVER['QUERY_STRING'] = $original_query;
+			}
+		}
+
+		$this->assertStringNotContainsString( 'example-token', $url, 'An incoming session token should not be forwarded to the checkout URL.' );
+		$this->assert_url_has_cart_link_token( $url );
+		$this->assertStringContainsString( 'utm_source=newsletter', $url, 'Other query args should still be forwarded.' );
 	}
 
 	/**
@@ -212,7 +279,7 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 		$this->assertSame( [ $simple_product->get_id() ], array_values( wp_list_pluck( WC()->cart->get_cart(), 'product_id' ) ), 'Only the resolvable product should be added to the cart.' );
 		$this->assertStringStartsWith( $variable_product->get_permalink(), $url, 'The shopper should be sent to the first product that needs options.' );
 		$this->assertStringContainsString( 'attribute_pa_colour=blue', $url, 'Attributes of the first product that needs options should be preselected.' );
-		$this->assertStringContainsString( 'session=', $url, 'Guests should keep the cart through the session token.' );
+		$this->assert_url_has_cart_link_token( $url );
 
 		$notices = wc_get_notices( 'error' );
 
@@ -254,7 +321,234 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
 
 		$this->assertStringNotContainsString( 'attribute_pa_size', $url, 'An unpublished product page should not be used as the redirect.' );
-		$this->assertStringContainsString( 'Missing variation data', $query['wc_error'] ?? '', 'The add to cart error should still be shown.' );
+		$this->assertSame( 'This item is not available for purchase.', $query['wc_error'], 'The add to cart error should not name the unpublished product or its attributes.' );
+	}
+
+	/**
+	 * Assert the URL carries a cart link token for the current session, not a Store API cart token.
+	 *
+	 * @param string $url The checkout link redirect URL.
+	 */
+	private function assert_url_has_cart_link_token( string $url ): void {
+		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+
+		$token = (string) ( $query['session'] ?? '' );
+
+		$this->assertNotSame( '', $token, 'Guest checkout links should include a session token so the cart can move to another browser.' );
+		$this->assertSame( (string) WC()->session->get_customer_id(), CartTokenUtils::get_cart_link_customer_id( $token ), 'The token should name the guest session.' );
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $token ), 'The token should not be usable as a Store API Cart-Token.' );
+	}
+
+	/**
+	 * @testdox Strips cart item data for sold-individually products and variations by default, restores it only where the override filter allows, and still blocks a later plain add.
+	 */
+	public function test_cart_item_data_does_not_bypass_sold_individually(): void {
+		$default_product = \WC_Helper_Product::create_simple_product();
+		$default_product->set_sold_individually( true );
+		$default_product->save();
+
+		$overridden_product = \WC_Helper_Product::create_simple_product();
+		$overridden_product->set_sold_individually( true );
+		$overridden_product->save();
+
+		$variable_product = \WC_Helper_Product::create_variation_product();
+		$variable_product->set_sold_individually( true );
+		$variable_product->save();
+
+		$variation_id = wc_get_product_id_by_sku( 'DUMMY SKU VARIABLE SMALL' );
+
+		add_filter(
+			'woocommerce_checkout_link_sold_individually_cart_item_data',
+			function ( $cart_item_data, $raw_cart_item_data, $product ) use ( $overridden_product ) {
+				return $product->get_id() === $overridden_product->get_id() ? $raw_cart_item_data : $cart_item_data;
+			},
+			10,
+			3
+		);
+
+		$_GET['products'] = implode(
+			',',
+			[
+				$default_product->get_id() . ':1::note=a',
+				$default_product->get_id() . ':1::note=b',
+				$overridden_product->get_id() . ':1::nyp=120',
+				$variation_id . ':1:pa_colour=red;pa_number=0:note=a',
+			]
+		);
+
+		$this->get_checkout_link_service()->get_checkout_link_test();
+
+		$cart_items = array_column( WC()->cart->get_cart(), null, 'product_id' );
+
+		$this->assertCount( 3, $cart_items, 'Each sold-individually product and variation should only be added to the cart once.' );
+		$this->assertSame( 1, $cart_items[ $default_product->get_id() ]['quantity'], 'A sold-individually product should keep a quantity of one.' );
+		$this->assertArrayNotHasKey( 'note', $cart_items[ $default_product->get_id() ], 'Cart item data should be dropped by default, even across several entries.' );
+		$this->assertSame( WC()->cart->generate_cart_id( $default_product->get_id() ), $cart_items[ $default_product->get_id() ]['key'], 'A sold-individually product should keep its plain cart item key.' );
+		$this->assertSame( '120', $cart_items[ $overridden_product->get_id() ]['nyp'] ?? null, 'The override filter should restore data only for the product it targets.' );
+		$this->assertArrayNotHasKey( 'note', $cart_items[ $variable_product->get_id() ], 'Cart item data should be dropped for a variation whose parent is sold individually.' );
+
+		$this->assertFalse( WC()->cart->add_to_cart( $default_product->get_id() ), 'A later plain add should not bypass the sold-individually limit either.' );
+		$this->assertCount( 3, WC()->cart->get_cart(), 'The cart should still only contain one line per product.' );
+	}
+
+	/**
+	 * Custom attribute names, the checkout link keys that should select them, the cart item key they are stored under,
+	 * and the locale to run under.
+	 *
+	 * The German slug depends on the site locale ("grose" in en_US, "groesse" in de_DE), so those cases pin the
+	 * locale to de_DE. A null locale leaves the current one untouched.
+	 *
+	 * @return array<string, array{string, string, string, string|null}>
+	 */
+	public function non_ascii_attribute_provider(): array {
+		return [
+			'Chinese name'          => [ '尺寸', '尺寸', 'attribute_%e5%b0%ba%e5%af%b8', null ],
+			'Chinese prefixed name' => [ '尺寸', 'attribute_尺寸', 'attribute_%e5%b0%ba%e5%af%b8', null ],
+			'Cyrillic name'         => [ 'Размер', 'Размер', 'attribute_%d1%80%d0%b0%d0%b7%d0%bc%d0%b5%d1%80', null ],
+			'German name'           => [ 'Größe', 'Größe', 'attribute_groesse', 'de_DE' ],
+			'German prefixed name'  => [ 'Größe', 'attribute_Größe', 'attribute_groesse', 'de_DE' ],
+			'Spanish name'          => [ 'Tamaño', 'Tamaño', 'attribute_tamano', null ],
+			'Name with a space'     => [ 'Color Name', 'Color Name', 'attribute_color-name', null ],
+			'Lowercase ASCII label' => [ 'Color Name', 'color name', 'attribute_color-name', null ],
+			'Prefix in bare name'   => [ 'attribute_Color Name', 'attribute_Color Name', 'attribute_attribute_color-name', null ],
+			'Prefix in full key'    => [ 'attribute_Color Name', 'attribute_attribute_Color Name', 'attribute_attribute_color-name', null ],
+			'Chinese prefix name'   => [ 'attribute_尺寸', 'attribute_尺寸', 'attribute_attribute_%e5%b0%ba%e5%af%b8', null ],
+		];
+	}
+
+	/**
+	 * @testdox Adds the variation when the checkout link uses the "$link_key" key for the "$attribute_name" attribute.
+	 * @dataProvider non_ascii_attribute_provider
+	 *
+	 * @param string      $attribute_name Custom attribute name.
+	 * @param string      $link_key       Variation key used in the checkout link.
+	 * @param string      $expected_key   Expected cart item variation key.
+	 * @param string|null $locale         Locale to run the test under, or null to keep the current one.
+	 */
+	public function test_variation_with_non_ascii_attribute_name_is_added( string $attribute_name, string $link_key, string $expected_key, ?string $locale ): void {
+		$locale_filter = static function () use ( $locale ) {
+			return $locale;
+		};
+
+		if ( null !== $locale ) {
+			add_filter( 'locale', $locale_filter );
+		}
+
+		try {
+			list( $product, $variation ) = $this->create_custom_attribute_variation( $attribute_name, 'L' );
+
+			$_GET['products'] = $product->get_id() . ':1:' . $link_key . '=L';
+
+			$url   = $this->get_checkout_link_service()->get_checkout_link_test();
+			$items = array_values( WC()->cart->get_cart() );
+		} finally {
+			remove_filter( 'locale', $locale_filter );
+		}
+
+		$this->assertCount( 1, $items, 'The variation should be added to the cart.' );
+		$this->assertSame( $variation->get_id(), $items[0]['variation_id'], 'The matching variation should be added.' );
+		$this->assertArrayHasKey( $expected_key, $items[0]['variation'], 'The cart item should store the attribute under its variation name.' );
+		$this->assertSame( 'L', $items[0]['variation'][ $expected_key ], 'The cart item should store the chosen value.' );
+		$this->assertStringStartsWith( wc_get_checkout_url(), $url, 'The shopper should continue to checkout.' );
+	}
+
+	/**
+	 * @testdox Canonical variation keys take priority over matching bare attribute names.
+	 */
+	public function test_canonical_variation_key_takes_priority_over_bare_name(): void {
+		list( $product, $variation ) = $this->create_custom_attribute_variation( 'Color', 'L' );
+
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'attribute_Color' );
+		$attribute->set_options( [ 'L', 'M' ] );
+		$attribute->set_variation( true );
+		$product->set_attributes( array_merge( [ $attribute ], array_values( $product->get_attributes() ) ) );
+		$product->save();
+
+		$variation->set_attributes(
+			[
+				'attribute_color'           => 'L',
+				'attribute_attribute_color' => 'M',
+			]
+		);
+		$variation->save();
+		\WC_Product_Variable::sync( $product->get_id() );
+
+		$_GET['products'] = $product->get_id() . ':1:attribute_color=L;attribute_attribute_color=M';
+
+		$url   = $this->get_checkout_link_service()->get_checkout_link_test();
+		$items = array_values( WC()->cart->get_cart() );
+
+		$this->assertCount( 1, $items, 'Both attributes should retain their distinct keys.' );
+		$this->assertSame( $variation->get_id(), $items[0]['variation_id'] );
+		$this->assertArrayHasKey( 'attribute_color', $items[0]['variation'] );
+		$this->assertSame( 'L', $items[0]['variation']['attribute_color'] );
+		$this->assertArrayHasKey( 'attribute_attribute_color', $items[0]['variation'] );
+		$this->assertSame( 'M', $items[0]['variation']['attribute_attribute_color'] );
+		$this->assertStringStartsWith( wc_get_checkout_url(), $url );
+	}
+
+	/**
+	 * Attribute names and expected cart item keys for "Any" variations.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public function any_non_ascii_attribute_provider(): array {
+		return [
+			'Chinese name'           => [ '尺寸', 'attribute_%e5%b0%ba%e5%af%b8' ],
+			'Prefix in Chinese name' => [ 'attribute_尺寸', 'attribute_attribute_%e5%b0%ba%e5%af%b8' ],
+		];
+	}
+
+	/**
+	 * @testdox Adds an "Any" variation when the checkout link uses a non-ASCII attribute name.
+	 * @dataProvider any_non_ascii_attribute_provider
+	 *
+	 * @param string $attribute_name Custom attribute name.
+	 * @param string $expected_key   Expected cart item variation key.
+	 */
+	public function test_any_variation_with_non_ascii_attribute_name_is_added( string $attribute_name, string $expected_key ): void {
+		list( , $variation ) = $this->create_custom_attribute_variation( $attribute_name, '' );
+
+		$_GET['products'] = $variation->get_id() . ':1:' . $attribute_name . '=L';
+
+		$this->get_checkout_link_service()->get_checkout_link_test();
+		$items = array_values( WC()->cart->get_cart() );
+
+		$this->assertCount( 1, $items, 'The "Any" variation should be added to the cart.' );
+		$this->assertSame( $variation->get_id(), $items[0]['variation_id'], 'The "Any" variation should be added.' );
+		$this->assertArrayHasKey( $expected_key, $items[0]['variation'], 'The "Any" attribute should be stored under its variation name.' );
+		$this->assertSame( 'L', $items[0]['variation'][ $expected_key ], 'The chosen value should be stored for the "Any" attribute.' );
+	}
+
+	/**
+	 * Create a published variable product with one custom variation attribute and one variation.
+	 *
+	 * @param string $attribute_name  Custom attribute name.
+	 * @param string $variation_value Attribute value of the variation, or an empty string for "Any".
+	 * @return array{\WC_Product_Variable, \WC_Product_Variation}
+	 */
+	private function create_custom_attribute_variation( string $attribute_name, string $variation_value ): array {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( $attribute_name );
+		$attribute->set_options( [ 'L', 'M' ] );
+		$attribute->set_variation( true );
+
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_status( ProductStatus::PUBLISH );
+		$product->set_attributes( [ $attribute ] );
+		$product->save();
+
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( [ wc_variation_attribute_name( $attribute_name ) => $variation_value ] );
+		$variation->set_regular_price( '20' );
+		$variation->set_status( ProductStatus::PUBLISH );
+		$variation->save();
+		\WC_Product_Variable::sync( $product->get_id() );
+
+		return [ wc_get_product( $product->get_id() ), wc_get_product( $variation->get_id() ) ];
 	}
 
 	/**

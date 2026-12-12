@@ -13,18 +13,22 @@ export type Notice = {
 	dismissible: boolean;
 };
 
-type NoticeWithId = Notice & {
+/**
+ * A notice in a notices list. Its HTML is kept in `state.noticesHtml` under the
+ * same ID.
+ */
+type NoticeReference = Omit< Notice, 'notice' > & {
 	id: string;
 };
 
 const getStoreNoticeContext = (): {
-	notices: NoticeWithId[];
-	notice: NoticeWithId;
+	notices: NoticeReference[];
+	notice: NoticeReference;
 } | null => {
 	try {
 		return getContextFn< {
-			notices: NoticeWithId[];
-			notice: NoticeWithId;
+			notices: NoticeReference[];
+			notice: NoticeReference;
 		} >();
 	} catch ( e ) {
 		return null;
@@ -34,11 +38,11 @@ const getStoreNoticeContext = (): {
 // Todo: Go back to the Store Notices block context once more than one context
 // can be added to an element (https://github.com/WordPress/gutenberg/discussions/62720).
 const getProductCollectionContext = (): {
-	notices: NoticeWithId[];
+	notices: NoticeReference[];
 } | null => {
 	try {
 		return getContextFn< {
-			notices: NoticeWithId[];
+			notices: NoticeReference[];
 		} >( 'woocommerce/product-collection' );
 	} catch ( e ) {
 		return null;
@@ -46,11 +50,17 @@ const getProductCollectionContext = (): {
 };
 
 type StoreNoticesState = {
+	/**
+	 * Notice HTML, keyed by notice ID. This must stay the only source of
+	 * notice HTML: only `addNotice` and the server state may write to it, and
+	 * values from the element context must never be copied into it.
+	 */
+	noticesHtml: Record< string, string >;
 	get role(): string;
 	get isError(): boolean;
 	get isSuccess(): boolean;
 	get isInfo(): boolean;
-	get notices(): NoticeWithId[];
+	get notices(): NoticeReference[];
 };
 
 export type Store = {
@@ -84,6 +94,7 @@ const { state } = store< Store >(
 	'woocommerce/store-notices',
 	{
 		state: {
+			noticesHtml: {},
 			get role() {
 				const context = getStoreNoticeContext();
 				if (
@@ -124,20 +135,26 @@ const { state } = store< Store >(
 		},
 		actions: {
 			addNotice: ( notice: Notice ): string => {
-				const { notices } = state;
+				if ( typeof notice?.notice !== 'string' ) {
+					return '';
+				}
+
+				const { notices, noticesHtml } = state;
 
 				// Prevent adding an extra notice with the same message.
 				const existingNotice = notices.find(
-					( n ) => n.notice === notice.notice
+					( n ) => noticesHtml[ n.id ] === notice.notice
 				);
 				const noticeId = existingNotice
 					? existingNotice.id
 					: generateNoticeId();
 
 				if ( ! existingNotice ) {
+					noticesHtml[ noticeId ] = notice.notice;
 					notices.push( {
-						...notice,
 						id: noticeId,
+						type: notice.type,
+						dismissible: notice.dismissible,
 					} );
 				}
 
@@ -145,7 +162,7 @@ const { state } = store< Store >(
 			},
 
 			removeNotice: ( noticeId: string | PointerEvent ) => {
-				const { notices } = state;
+				const { notices, noticesHtml } = state;
 
 				const resolvedId =
 					typeof noticeId === 'string'
@@ -162,17 +179,24 @@ const { state } = store< Store >(
 				);
 				if ( index !== -1 ) {
 					notices.splice( index, 1 );
+					delete noticesHtml[ resolvedId ];
 				}
 			},
 		},
 		callbacks: {
 			renderNoticeContent: () => {
-				const context = getStoreNoticeContext();
+				const id = getStoreNoticeContext()?.notice?.id;
 				const { ref } = getElement();
 
-				if ( ref && context?.notice ) {
-					// Note: Notice content is sanitized server-side via wp_kses.
-					ref.innerHTML = context.notice.notice;
+				if ( ! ref || typeof id !== 'string' ) {
+					return;
+				}
+
+				// Never take the notice HTML from the context. It must always
+				// come from `state.noticesHtml`.
+				const html = state.noticesHtml[ id ];
+				if ( typeof html === 'string' ) {
+					ref.innerHTML = html;
 				}
 			},
 

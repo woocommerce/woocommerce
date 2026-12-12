@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep uppercase words such as "CEP" or "ZIP" in Checkout block validation errors, and name the field in the malformed postcode error.

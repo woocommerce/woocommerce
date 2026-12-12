@@ -14,7 +14,9 @@ use Automattic\WooCommerce\Admin\API\Reports\Orders\DataStore as OrderDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Products\DataStore as ProductsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
+use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -60,6 +62,31 @@ class OrdersScheduler extends ImportScheduler {
 	 * @var string
 	 */
 	const SCHEDULED_IMPORT_OPTION = 'woocommerce_analytics_scheduled_import';
+
+	/**
+	 * Skip reason: the record is not an order or refund with an ID and creation date.
+	 */
+	private const SKIP_NOT_TRACKED = 'not_tracked';
+
+	/**
+	 * Skip reason: the record is a test order (e.g., WCPay test mode).
+	 */
+	private const SKIP_TEST_ORDER = 'test_order';
+
+	/**
+	 * Skip reason: the `woocommerce_analytics_orders_import_where_clauses` conditions exclude the record.
+	 */
+	private const SKIP_EXCLUDED = 'excluded';
+
+	/**
+	 * Skip reason: the exclusion check failed, so whether the record is excluded is unknown.
+	 */
+	private const SKIP_EXCLUSION_CHECK_FAILED = 'exclusion_check_failed';
+
+	/**
+	 * Skip reason: the record is trashed and Analytics does not hold it yet.
+	 */
+	private const SKIP_TRASHED = 'trashed';
 
 	/**
 	 * Legacy option name before the rename in 10.5.0.
@@ -146,6 +173,10 @@ class OrdersScheduler extends ImportScheduler {
 		add_action( 'add_option_' . self::SCHEDULED_IMPORT_OPTION, array( __CLASS__, 'handle_scheduled_import_option_added' ), 10, 2 );
 		add_action( 'update_option_' . self::SCHEDULED_IMPORT_OPTION, array( __CLASS__, 'handle_scheduled_import_option_change' ), 10, 2 );
 		add_action( 'delete_option', array( __CLASS__, 'handle_scheduled_import_option_before_delete' ), 10, 1 );
+
+		// Stop the recurring import as soon as Analytics is turned off, nothing handles it after that.
+		add_action( 'update_option_' . Analytics::TOGGLE_OPTION_NAME, array( __CLASS__, 'handle_analytics_option_change' ), 10, 2 );
+		add_action( 'add_option_' . Analytics::TOGGLE_OPTION_NAME, array( __CLASS__, 'handle_analytics_option_added' ), 10, 2 );
 
 		OrdersStatsDataStore::init();
 		CouponsDataStore::init();
@@ -398,47 +429,25 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			return;
 		}
 
-		$type = $order->get_type();
-
-		// If the order isn't the right type, skip sync.
-		if ( 'shop_order' !== $type && 'shop_order_refund' !== $type ) {
-			return;
-		}
-
-		// If the order has no id or date created, skip sync.
-		if ( ! $order->get_id() || ! $order->get_date_created() ) {
-			return;
-		}
-
-		// Skip test orders (e.g., WCPay test mode) from analytics.
-		if ( self::is_test_order( $order ) ) {
+		$skip_reason = self::get_import_skip_reason( $order );
+		if ( self::SKIP_TEST_ORDER === $skip_reason ) {
 			wc_get_logger()->debug(
 				sprintf( 'Skipping test order #%d from analytics import.', $order_id ),
 				array( 'source' => 'wc-analytics-order-import' )
 			);
-			return;
-		}
-
-		$excluded = self::is_excluded_from_import( (int) $order_id );
-		if ( null === $excluded ) {
+		} elseif ( self::SKIP_EXCLUSION_CHECK_FAILED === $skip_reason ) {
 			// The exclusion is unknown, so neither import the record nor drop it: keep it on the list
 			// Analytics settings retries.
 			self::record_failed_order_import( $order_id );
-			return;
-		}
-		if ( $excluded ) {
+		} elseif ( self::SKIP_EXCLUDED === $skip_reason ) {
 			// The record is excluded, so drop it from the list Analytics settings retries.
 			self::clear_failed_order_import( $order_id );
+		}
+		if ( null !== $skip_reason ) {
 			return;
 		}
 
-		// Skip trashed records Analytics does not already hold: importing one creates a
-		// wc_customer_lookup row via Order::get_report_customer_id() that nothing removes
-		// while the order stays trashed. Records trashed after being imported keep their
-		// stats row, so their status still syncs.
-		if ( OrderStatus::TRASH === $order->get_status() && ! self::has_order_stats_row( $order_id ) ) {
-			return;
-		}
+		$type = $order->get_type();
 
 		OrdersStatsDataStore::sync_order( $order_id );
 		ProductsDataStore::sync_order_products( $order_id );
@@ -475,6 +484,44 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		 * @param int $order_id Order or refund ID.
 		 */
 		do_action( 'woocommerce_order_scheduler_after_import_order', $order_id );
+	}
+
+	/**
+	 * Get why the import would skip an order or refund, so code that builds Analytics rows outside it applies the same rules.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Abstract_Order $order Order or refund.
+	 * @return string|null The skip reason, or null when the import stores the record.
+	 */
+	public static function get_import_skip_reason( \WC_Abstract_Order $order ): ?string {
+		$type = $order->get_type();
+		if ( ( 'shop_order' !== $type && 'shop_order_refund' !== $type ) || ! $order->get_id() || ! $order->get_date_created() ) {
+			return self::SKIP_NOT_TRACKED;
+		}
+
+		if ( self::is_test_order( $order ) ) {
+			return self::SKIP_TEST_ORDER;
+		}
+
+		$excluded = self::is_excluded_from_import( (int) $order->get_id() );
+		if ( null === $excluded ) {
+			return self::SKIP_EXCLUSION_CHECK_FAILED;
+		}
+		if ( $excluded ) {
+			return self::SKIP_EXCLUDED;
+		}
+
+		// Importing a trashed record Analytics does not hold yet would create a wc_customer_lookup row via
+		// Order::get_report_customer_id() that nothing removes while the order stays trashed. Records trashed
+		// after being imported keep their stats row, so their status still syncs.
+		if ( OrderStatus::TRASH === $order->get_status() && ! self::has_order_stats_row( (int) $order->get_id() ) ) {
+			return self::SKIP_TRASHED;
+		}
+
+		return null;
 	}
 
 	/**
@@ -562,11 +609,90 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		if ( null === $action_hook ) {
 			return;
 		}
-		if ( ActionSchedulerUtil::has_scheduled_action( $action_hook ) ) {
+		// Match empty args only: one-off batches (catch-up, continuation) share this hook and must not count as the recurring import.
+		if ( ActionSchedulerUtil::has_scheduled_action( $action_hook, array() ) ) {
 			return;
 		}
 
-		ActionSchedulerUtil::schedule_recurring( time(), self::get_import_interval(), $action_hook, array(), static::$group ?? '', true );
+		// A queued or running one-off batch already imports up to now. Starting the recurring import too would run two chains on one cursor and import orders twice.
+		$interval = self::get_import_interval();
+		$start    = self::has_active_one_off_batch() ? time() + $interval : time();
+
+		ActionSchedulerUtil::schedule_recurring( $start, $interval, $action_hook, array(), static::$group ?? '', true );
+	}
+
+	/**
+	 * Whether a one-off import batch (catch-up or continuation) is queued or running.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @return bool
+	 */
+	public static function has_active_one_off_batch(): bool {
+		$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+		if ( null === $action_hook ) {
+			return false;
+		}
+
+		$active_actions = WC()->queue()->search(
+			array(
+				'hook'     => $action_hook,
+				'status'   => array( \ActionScheduler_Store::STATUS_PENDING, \ActionScheduler_Store::STATUS_RUNNING ),
+				'group'    => (string) static::$group,
+				'per_page' => 10,
+			)
+		);
+		foreach ( $active_actions as $action ) {
+			// Only batches with a cursor count: a (null, null) catch-up queued by an older version runs as the recurring import and would otherwise skip itself.
+			if ( isset( $action->get_args()[0] ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Unschedule the recurring batch processor for order imports.
+	 *
+	 * @internal
+	 */
+	public static function unschedule_recurring_batch_processor(): void {
+		$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+		if ( null !== $action_hook ) {
+			as_unschedule_all_actions( $action_hook, array(), static::$group ?? '' );
+		}
+	}
+
+	/**
+	 * Unschedule the recurring batch processor when Analytics is disabled, and schedule it again when it is enabled.
+	 *
+	 * @internal
+	 * @param mixed $old_value The old value of the option.
+	 * @param mixed $new_value The new value of the option.
+	 * @return void
+	 */
+	public static function handle_analytics_option_change( $old_value, $new_value ): void {
+		if ( 'no' === $new_value ) {
+			self::unschedule_recurring_batch_processor();
+		} elseif ( 'yes' === $new_value && ! Features::is_analytics_disabled_by_legacy_filters() && self::is_scheduled_import_enabled() ) {
+			self::schedule_recurring_batch_processor();
+		}
+	}
+
+	/**
+	 * Unschedule the recurring batch processor when Analytics is first saved as disabled.
+	 *
+	 * A missing option means Analytics is on, so saving 'no' adds the option and skips the update hook.
+	 *
+	 * @internal
+	 * @param string $option The option name.
+	 * @param mixed  $value  The option value.
+	 * @return void
+	 */
+	public static function handle_analytics_option_added( $option, $value ): void {
+		unset( $option );
+		self::handle_analytics_option_change( null, $value );
 	}
 
 	/**
@@ -586,20 +712,19 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	public static function handle_scheduled_import_option_change( $old_value, $new_value ) {
 		// If switching from scheduled to immediate import.
 		if ( 'yes' === $old_value && 'no' === $new_value ) {
-			// Unschedule the recurring batch processor.
-			$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
-			if ( null !== $action_hook ) {
-				as_unschedule_all_actions( $action_hook, array(), static::$group ?? '' );
-			}
+			self::unschedule_recurring_batch_processor();
 
 			// Schedule an immediate catchup batch to process all orders up to now.
-			// This ensures no orders are missed during the transition.
-			self::schedule_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION, array( null, null ) );
+			// It carries the current cursor: switching back to scheduled resets the cursor, possibly before this batch runs.
+			$cursor_date = get_option( self::LAST_PROCESSED_ORDER_DATE_OPTION );
+			$cursor      = is_string( $cursor_date ) && '' !== $cursor_date
+				? array( $cursor_date, (int) get_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0 ) )
+				: array( self::get_default_cursor_date(), 0 );
+			self::schedule_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION, $cursor );
 		} elseif ( 'no' === $old_value && 'yes' === $new_value ) {
 			// Switching from immediate to scheduled import.
 			// Set the last processed order date to now with 1 minute buffer to ensure no orders are missed.
-			update_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ) );
-			update_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0 );
+			self::save_cursor( gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ), 0 );
 
 			// Schedule the recurring batch processor.
 			self::schedule_recurring_batch_processor();
@@ -647,25 +772,46 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	 *
 	 * This method queries for orders updated since the last cursor position
 	 * (compound cursor: date + ID) and imports them into the analytics tables.
+	 * With a cursor it is a one-off batch (catch-up or continuation), which retries while an import is running;
+	 * without one it is the recurring import, which skips while any import or one-off batch is active.
 	 *
 	 * @internal
-	 * @param string|null $cursor_date Cursor date in 'Y-m-d H:i:s' format. Orders after this date will be processed.
-	 * @param int|null    $cursor_id   Cursor order ID. Combined with $cursor_date to form compound cursor.
+	 * @param string|null $cursor_date Cursor date in 'Y-m-d H:i:s' format. Orders after this date will be processed. Null for the recurring import, which reads the cursor from the options.
+	 * @param int|null    $cursor_id   Cursor order ID, combined with $cursor_date. Null for the recurring import.
 	 * @return void
 	 */
 	public static function process_pending_batch( $cursor_date = null, $cursor_id = null ) {
 		$logger  = wc_get_logger();
 		$context = array( 'source' => 'wc-analytics-order-import' );
 
-		if ( self::is_importing() ) {
-			// No need to process if an import is already in progress.
+		// Nothing reruns a one-off batch, so it retries while an import is running rather than skipping. Queued imports do not block it.
+		$is_one_off = null !== $cursor_date;
+		if ( $is_one_off ? self::has_import_running() : self::is_importing() ) {
+			$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+			if ( $is_one_off && null !== $action_hook ) {
+				$retry_id = ActionSchedulerUtil::schedule_single( time() + MINUTE_IN_SECONDS, $action_hook, array( $cursor_date, $cursor_id ), static::$group ?? '' );
+				if ( 0 === $retry_id ) {
+					$logger->error( sprintf( 'Could not schedule a retry of the batch. Orders after %s (ID: %d) were not imported.', $cursor_date, (int) $cursor_id ), $context );
+					return;
+				}
+
+				$logger->info( 'Import is already in progress, retrying the batch in a minute.', $context );
+				return;
+			}
+
 			$logger->info( 'Import is already in progress, skipping batch import.', $context );
+			return;
+		}
+
+		// A pending or running one-off batch covers the same orders, so running now would import them twice.
+		if ( ! $is_one_off && self::has_active_one_off_batch() ) {
+			$logger->info( 'A catch-up or continuation batch is still importing, skipping this scheduled run.', $context );
 			return;
 		}
 
 		// Load cursor position from options if not provided.
 		// If the cursor date is not provided, use the last 24 hours as the default since `action_scheduler_ensure_recurring_actions` runs daily so 24 hours is enough.
-		$default_cursor_date = gmdate( 'Y-m-d H:i:s', strtotime( '-24 hours' ) );
+		$default_cursor_date = self::get_default_cursor_date();
 		$cursor_date         = $cursor_date ?? get_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, $default_cursor_date );
 		$cursor_id           = $cursor_id ?? (int) get_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0 );
 
@@ -696,8 +842,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		if ( empty( $orders ) ) {
 			$logger->info( 'No orders to process', $context );
 			// Update the cursor position to the start time of the batch so that the next batch will start from that point.
-			update_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, gmdate( 'Y-m-d H:i:s', (int) $start_time ), false );
-			update_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0, false );
+			self::save_cursor( gmdate( 'Y-m-d H:i:s', (int) $start_time ), 0 );
 			return;
 		}
 
@@ -723,8 +868,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		}
 
 		// Save the updated cursor position.
-		update_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, $cursor_date, false );
-		update_option( self::LAST_PROCESSED_ORDER_ID_OPTION, $cursor_id, false );
+		self::save_cursor( $cursor_date, (int) $cursor_id );
 
 		$elapsed_time = microtime( true ) - $start_time;
 		$logger->info(
@@ -749,6 +893,28 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 				array( $cursor_date, $cursor_id )
 			);
 		}
+	}
+
+	/**
+	 * Cursor date used when no import has recorded one yet: the last 24 hours.
+	 *
+	 * @return string Date in 'Y-m-d H:i:s' format, GMT.
+	 */
+	private static function get_default_cursor_date(): string {
+		return gmdate( 'Y-m-d H:i:s', strtotime( '-24 hours' ) );
+	}
+
+	/**
+	 * Save the import cursor.
+	 *
+	 * The ID goes first: a reader between the two writes then gets the old date with the new ID, which at worst re-imports orders, instead of the new date with the old ID, which can skip one.
+	 *
+	 * @param string $cursor_date Cursor date in 'Y-m-d H:i:s' format, GMT.
+	 * @param int    $cursor_id   Cursor order ID.
+	 */
+	private static function save_cursor( string $cursor_date, int $cursor_id ): void {
+		update_option( self::LAST_PROCESSED_ORDER_ID_OPTION, $cursor_id, false );
+		update_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, $cursor_date, false );
 	}
 
 	/**

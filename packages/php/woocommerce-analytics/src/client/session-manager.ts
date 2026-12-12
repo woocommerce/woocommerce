@@ -2,6 +2,7 @@
  * Internal dependencies
  */
 import { COOKIE_NAME } from './constants';
+import { isPageName } from './page-name';
 import { getCookie } from './utils';
 import type { SessionCookieData } from './types/shared';
 
@@ -30,15 +31,26 @@ export default class SessionManager {
 	};
 
 	/**
-	 * Load existing session or create new one
+	 * Load the existing session, or start a new one. A cookie with an id but no landing page was
+	 * written by the server, so that id starts a new session on this page.
 	 */
 	loadOrCreateSession() {
 		const cookie = this.getSessionCookie();
 
-		if ( cookie && cookie.session_id ) {
-			// Load existing session
+		if ( cookie && cookie.session_id && ! cookie.landing_page ) {
+			// The server wrote it for an event after the session expired: the session starts on this page.
+			this.createNewSession( cookie.session_id );
+		} else if ( cookie && cookie.session_id ) {
+			// Page titles from an older version, or an edited value, are rewritten so the cookie never carries text.
+			const landingPage = isPageName( cookie.landing_page ) ? cookie.landing_page : 'other';
+			// A page view is activity: the session ends 30 minutes after the last one, not the first.
+			this.setSessionCookie( {
+				...cookie,
+				landing_page: landingPage,
+				expires: this.getSessionExpirationTime(),
+			} );
 			this.sessionId = cookie.session_id;
-			this.landingPage = cookie.landing_page || null;
+			this.landingPage = landingPage;
 			this.isEngaged = cookie.is_engaged || false;
 			this.isNewSession = false;
 		} else {
@@ -48,22 +60,28 @@ export default class SessionManager {
 
 	/**
 	 * Create a new session
+	 *
+	 * @param sessionId - Id for the session; random by default.
 	 */
-	createNewSession() {
+	createNewSession( sessionId: string = this.generateRandomUuid() ) {
 		this.isNewSession = true;
 
+		const page = window.wcAnalytics?.page;
 		const sessionData = {
-			session_id: this.generateRandomUuid(),
-			landing_page: JSON.stringify( window.wcAnalytics?.breadcrumbs || [] ),
+			session_id: sessionId,
+			// A page name, not page titles: store text in this cookie trips firewall rules such as OWASP CRS 942550.
+			// Falls back to 'other': a cookie without a landing page is one the server wrote.
+			landing_page: isPageName( page ) ? page : 'other',
 			expires: this.getSessionExpirationTime(),
 		};
 
-		if ( this.setSessionCookie( sessionData ) ) {
-			// Only set session data if cookie was set successfully
-			this.sessionId = sessionData.session_id;
-			this.landingPage = sessionData.landing_page;
-			this.isEngaged = false;
+		if ( ! this.setSessionCookie( sessionData ) ) {
+			return;
 		}
+
+		this.sessionId = sessionData.session_id;
+		this.landingPage = sessionData.landing_page;
+		this.isEngaged = false;
 	}
 
 	/**
@@ -95,26 +113,19 @@ export default class SessionManager {
 		const encoded = encodeURIComponent( JSON.stringify( sessionData ) );
 		const expires = sessionData.expires || this.getSessionExpirationTime();
 
-		document.cookie = `${ COOKIE_NAME }=${ encoded }; expires=${ expires }; path=/; secure; samesite=strict`;
+		document.cookie = `${ COOKIE_NAME }=${ encoded }; expires=${ expires }; path=/; secure; samesite=lax`;
 
 		const isCookieSet = getCookie( COOKIE_NAME ) === encoded;
 		return isCookieSet;
 	}
 
 	/**
-	 * Generate session expiration time
-	 * 30 minutes from now or at midnight UTC, whichever comes first
+	 * Generate session expiration time, 30 minutes from now
 	 *
 	 * @return string
 	 */
 	getSessionExpirationTime(): string {
-		const thirtyMinutesFromNow = Date.now() + 30 * 60 * 1000;
-		const midnightUTC = new Date();
-		midnightUTC.setUTCDate( midnightUTC.getUTCDate() + 1 );
-		midnightUTC.setUTCHours( 0, 0, 0, 0 );
-
-		const expirationTime = Math.min( thirtyMinutesFromNow, midnightUTC.getTime() );
-		return new Date( expirationTime ).toUTCString();
+		return new Date( Date.now() + 30 * 60 * 1000 ).toUTCString();
 	}
 
 	/**
@@ -184,7 +195,7 @@ export default class SessionManager {
 	 */
 	clearSession() {
 		// Clear cookie
-		document.cookie = `${ COOKIE_NAME }=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; secure; samesite=strict`;
+		document.cookie = `${ COOKIE_NAME }=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; secure; samesite=lax`;
 
 		// Reset session variables
 		this.sessionId = null;

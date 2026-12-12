@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Utils;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use WP_Style_Engine;
 
@@ -87,6 +88,31 @@ class Styles_Helper {
 		// Any function name, so CSS color functions need no list here. The bracket has to close:
 		// `rgb(` is not a color either.
 		return 1 === preg_match( '/^[a-z][a-z0-9-]*\(.*\)$/', $value );
+	}
+
+	/**
+	 * Whether email clients can render a color value.
+	 *
+	 * Hex, a color keyword, and rgb() or hsl() with plain arguments are safe. Any other CSS function,
+	 * such as color-mix(), light-dark() or var(), is not: clients drop the whole declaration.
+	 *
+	 * @param mixed $color CSS color value. Untyped, because theme data arrives through filters.
+	 * @return bool
+	 */
+	public static function is_email_safe_color( $color ): bool {
+		if ( ! is_string( $color ) ) {
+			return false;
+		}
+
+		$color = strtolower( trim( $color ) );
+
+		if ( false !== strpos( $color, '(' ) ) {
+			// Nothing nested: rgb(var(--red), 0, 0) is as unusable as var() alone.
+			return 1 === preg_match( '/^(rgb|hsl)a?\([^()]+\)$/', $color );
+		}
+
+		// Hex, or a keyword such as `white`. Keywords are not checked against the CSS color names.
+		return self::is_color_literal( $color ) || 1 === preg_match( '/^[a-z]+$/', $color );
 	}
 
 	/**
@@ -195,9 +221,12 @@ class Styles_Helper {
 			)
 		);
 
+		$block_style = $block_attributes['style'] ?? array();
+
+		// Some third-party blocks store a string here (e.g. Calendly's "style":"inline"), which is not a style object.
 		return array_replace_recursive(
 			$normalized_colors,
-			$block_attributes['style'] ?? array()
+			is_array( $block_style ) ? $block_style : array()
 		);
 	}
 
@@ -408,6 +437,17 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Converts a font size to a plain px length that email clients read, flattening clamp().
+	 *
+	 * @param string $font_size Font size, such as 32px, 2rem or clamp(…).
+	 * @return string|null The px length, or null when the value isn't a single readable size.
+	 */
+	public static function get_static_font_size( string $font_size ): ?string {
+		$px = self::convert_to_px( (string) self::clamp_to_static_px( $font_size ), false );
+		return null !== $px && preg_match( '/^\d+(\.\d+)?px$/', $px ) ? $px : null;
+	}
+
+	/**
 	 * Remove the CSS unit from a string.
 	 *
 	 * @param string $input The string to remove the unit from.
@@ -458,5 +498,51 @@ class Styles_Helper {
 		}
 		// Default.
 		return $min_px ?? $max_px ?? $clamp_str;
+	}
+
+	/**
+	 * Get the block's own left and right padding plus border width, in pixels.
+	 *
+	 * The block's email width includes these, so its content gets what's left. Percentages resolve against the block's email width, as CSS padding does.
+	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
+	 * @param array             $block_attrs Block attributes.
+	 * @param float             $email_width Block's email width in pixels.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return float
+	 */
+	public static function get_horizontal_box_width( array $block_attrs, float $email_width, Rendering_Context $rendering_context ): float {
+		$padding = $block_attrs['style']['spacing']['padding'] ?? array();
+		$border  = $block_attrs['style']['border'] ?? array();
+		$padding = is_array( $padding ) ? $padding : array();
+		$border  = is_array( $border ) ? $border : array();
+
+		$values = array( $padding['left'] ?? '0px', $padding['right'] ?? '0px' );
+		foreach ( array( 'left', 'right' ) as $side ) {
+			$side_border = is_array( $border[ $side ] ?? null ) ? $border[ $side ] : array();
+			$values[]    = $side_border['width'] ?? $border['width'] ?? '0px';
+		}
+
+		$variables_map = null;
+		$total         = 0.0;
+		foreach ( $values as $value ) {
+			if ( ! is_string( $value ) && ! is_numeric( $value ) ) {
+				continue;
+			}
+			$value = (string) $value;
+			if ( Preset_Variable_Resolver::is_preset_reference( $value ) ) {
+				$variables_map = $variables_map ?? Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+				$value         = Preset_Variable_Resolver::resolve( $value, $variables_map );
+			}
+			if ( '%' === substr( trim( $value ), -1 ) ) {
+				$total += $email_width * self::parse_value( $value ) / 100;
+				continue;
+			}
+			$px     = self::convert_to_px( $value, false );
+			$total += self::parse_value( $px ?? $value );
+		}
+
+		return $total;
 	}
 }

@@ -5,6 +5,7 @@
  */
 import './public-path';
 import { consentManager } from './consent';
+import { forgetRecentPages } from './page-name';
 import { clearTrackingCookies } from './tracking-cookies';
 import { activateTrackingScript } from './tracking-script';
 
@@ -27,12 +28,19 @@ jQuery( () => {
 			startTracking();
 		} else {
 			clearTrackingCookies();
+			forgetRecentPages( window.wcAnalytics?.cookiePath );
 			// Until s.js loads, events wait in this array, and s.js sends them when it arrives.
 			if ( Array.isArray( window._wca ) ) {
 				window._wca.length = 0;
 			}
 		}
 	} );
+
+	// A delay-JS plugin can hold the WP Consent API script back indefinitely, so clear a stored denial's cookies now.
+	if ( consentManager.getStoredStatisticsChoice() === 'deny' ) {
+		clearTrackingCookies();
+		forgetRecentPages( window.wcAnalytics.cookiePath );
+	}
 
 	consentManager.waitForConsentApi( () =>
 		consentManager.waitForConsentType( () => {
@@ -41,6 +49,7 @@ jQuery( () => {
 			} else {
 				// Consent may have been withdrawn on a page without analytics, after an earlier visit set these.
 				clearTrackingCookies();
+				forgetRecentPages( window.wcAnalytics?.cookiePath );
 			}
 		} )
 	);

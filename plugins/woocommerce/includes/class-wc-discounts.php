@@ -234,7 +234,7 @@ class WC_Discounts {
 	 * @return int
 	 */
 	public function get_discounted_price_in_cents( $item ) {
-		return absint( NumberUtil::round( $item->price - $this->get_discount( $item->key, true ) ) );
+		return (int) max( 0, NumberUtil::round( $item->price - $this->get_discount( $item->key, true ) ) );
 	}
 
 	/**
@@ -362,6 +362,8 @@ class WC_Discounts {
 	protected function apply_coupon_percent( $coupon, $items_to_apply ) {
 		$total_discount        = 0;
 		$cart_total            = 0;
+		$items_discount_total  = 0;
+		$items_to_adjust       = array();
 		$limit_usage_qty       = 0;
 		$applied_count         = 0;
 		$adjust_final_discount = true;
@@ -398,19 +400,25 @@ class WC_Discounts {
 			}
 
 			$discount       = wc_round_discount( min( $discounted_price, $discount ), 0 );
-			$cart_total     = $cart_total + $price_to_discount;
 			$total_discount = $total_discount + $discount;
 			$applied_count  = $applied_count + $apply_quantity;
 
 			// Store code and discount amount per item.
 			$this->discounts[ $coupon->get_code() ][ $item->key ] += $discount;
+
+			// Only lines the coupon applies to and that still have a price left can take rounding cents.
+			if ( $apply_quantity > 0 && $discount < $discounted_price ) {
+				$cart_total           = $cart_total + $price_to_discount;
+				$items_discount_total = $items_discount_total + $discount;
+				$items_to_adjust[]    = $item;
+			}
 		}
 
-		// Work out how much discount would have been given to the cart as a whole and compare to what was discounted on all line items.
+		// Work out how much discount would have been given to these lines as a whole and compare to what was discounted on them.
 		$cart_total_discount = wc_round_discount( $cart_total * ( $coupon_amount / 100 ), 0 );
 
-		if ( $total_discount < $cart_total_discount && $adjust_final_discount ) {
-			$total_discount += $this->apply_coupon_remainder( $coupon, $items_to_apply, $cart_total_discount - $total_discount );
+		if ( $items_discount_total < $cart_total_discount && $adjust_final_discount ) {
+			$total_discount += $this->apply_coupon_remainder( $coupon, $items_to_adjust, $cart_total_discount - $items_discount_total );
 		}
 
 		return $total_discount;
@@ -589,6 +597,25 @@ class WC_Discounts {
 			}
 		}
 		return $total_discount;
+	}
+
+	/**
+	 * Ensure coupons are enabled for the store when validating a cart, or throw exception.
+	 *
+	 * Coupons applied to a cart before coupons were disabled are kept in the session, so they are rejected here.
+	 * A `woocommerce_coupons_enabled` callback that returns true keeps them valid, as on the apply paths. One that
+	 * returns false while the setting is on (e.g. to hide the coupon form on a page) doesn't remove applied coupons.
+	 *
+	 * @since  11.4.0
+	 * @throws Exception Error message.
+	 * @return bool
+	 */
+	protected function validate_coupons_enabled() {
+		if ( $this->object instanceof WC_Cart && 'yes' !== get_option( 'woocommerce_enable_coupons' ) && ! wc_coupons_enabled() ) {
+			throw new Exception( esc_html__( 'Coupons are disabled.', 'woocommerce' ), WC_Coupon::E_WC_COUPON_INVALID_FILTERED ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		}
+
+		return true;
 	}
 
 	/**
@@ -1245,6 +1272,7 @@ class WC_Discounts {
 	 */
 	public function is_coupon_valid( $coupon ) {
 		try {
+			$this->validate_coupons_enabled();
 			$this->validate_coupon_exists( $coupon );
 			$this->validate_coupon_usage_limit( $coupon );
 			$this->validate_coupon_user_usage_limit( $coupon );

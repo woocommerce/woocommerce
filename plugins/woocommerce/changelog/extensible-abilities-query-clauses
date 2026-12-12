@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Let experimental extensible abilities resources declare the query filter clauses they accept; behind a feature flag.
+

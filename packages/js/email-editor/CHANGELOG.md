@@ -2,6 +2,38 @@
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.2](https://www.npmjs.com/package/@woocommerce/email-editor/v/3.0.2) - 2026-12-11 
+
+-   Patch - Fix the email editor crash on WordPress 7.2 when editing an image from the media library. [#72101]
+-   Patch - Keep the standard trash action for items that are not emails, such as media, while the email editor is open. [#72101]
+
+## [3.0.1](https://www.npmjs.com/package/@woocommerce/email-editor/v/3.0.1) - 2026-12-10 
+
+-   Patch - Keep an email locked while its template is edited, and send "Exit editor" to the email list. [#71818]
+
+## [3.0.0](https://www.npmjs.com/package/@woocommerce/email-editor/v/3.0.0) - 2026-12-07 
+
+-   Patch - In the email editor on WordPress 7.2, hide the site’s Styles panel, the Preferences item and the template panel’s Create new button. [#71438]
+-   Patch - Keep email style values set to 0, false or a number, and drop empty ones without an error, when the email editor saves styles. [#71312]
+-   Patch - Prevent the email editor from failing when an email has no content field or a template has no post types. [#71312]
+-   Patch - Show the background image notice only on blocks that offer a background image. Shadow is now turned off in the email editor PHP package, so update both packages together. [#71718]
+-   Patch - Track block and pattern inserts that replace an empty paragraph, blocks added with "/" (new slash_inserter source), and patterns picked from inserter search. [#71605]
+-   Patch - Wrap personalization tag categories onto more rows in the Personalization Tags modal so none are hidden. [#70931]
+-   Minor - Add the `readOnlySiteIdentityBlocks` editor setting, which stops Site Title and Site Logo blocks from changing site settings. [#71323]
+-   Minor - Add filters to hide or redirect “Send a test email” and add help to its error; remove the MailPoet defaults from that error. [#71357]
+-   Minor - Make the email template easier to find, with an Edit template option in the email canvas and in the sidebar. [#71534]
+-   Minor - Use Stack, Text, Card and Link from @wordpress/ui in the email editor’s Styles sidebar and dialogs, and the @wordpress/components Notice on the template picker’s Recent tab. [#70916]
+-   Major [ **BREAKING CHANGE** ] - Require WordPress 7.0 or newer and remove the code that kept the editor working on WordPress 6.7 and 6.8. [#71322]
+
+## [2.6.0](https://www.npmjs.com/package/@woocommerce/email-editor/v/2.6.0) - 2026-11-11 
+
+-   Patch - Keep the cursor after a personalization tag typed by hand in the email editor. [#70784]
+-   Patch - Only offer font weights and styles in the email editor Appearance list that the selected font can show. [#70047]
+-   Patch - Support WordPress 7.2: return to the email list after trashing an email and keep editor telemetry working. [#70140]
+-   Minor - Show the email editor's delete action instead of core's "Trash…" on WordPress 7.2 for email post types that opt in. [#70177]
+-   Minor - Convert personalization tags typed into the Preformatted block in the email editor. [#70784]
+-   Minor - Keep the Separator block styles (Default, Wide Line, Dots) in the email editor. [#70573]
+
 ## [2.5.1](https://www.npmjs.com/package/@woocommerce/email-editor/v/2.5.1) - 2026-10-22 
 
 -   Patch - Insert personalization tags at the cursor instead of the end of the text, and edit the tag you clicked, including in captions and button text. [#69794]

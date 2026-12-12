@@ -578,6 +578,8 @@ function wc_ship_to_billing_address_only() {
  * Create a new order refund programmatically.
  *
  * Returns a new refund object on success which can then be used to add additional data.
+ * If processing fails after the gateway refunds the payment, returns a
+ * woocommerce_refund_post_payment_error with the retained refund ID and refunded_payment set to true.
  *
  * @since 2.2
  * @throws Exception Throws exceptions when fail to create, but returns WP_Error instead.
@@ -585,7 +587,7 @@ function wc_ship_to_billing_address_only() {
  * @return WC_Order_Refund|WP_Error
  */
 function wc_create_refund( $args = array() ) {
-	$default_args = array(
+	$default_args     = array(
 		'amount'         => 0,
 		'reason'         => null,
 		'order_id'       => 0,
@@ -594,6 +596,7 @@ function wc_create_refund( $args = array() ) {
 		'refund_payment' => false,
 		'restock_items'  => false,
 	);
+	$payment_refunded = false;
 
 	try {
 		$args  = wp_parse_args( $args, $default_args );
@@ -653,9 +656,13 @@ function wc_create_refund( $args = array() ) {
 				// later to be used for revoking download permission.
 				// checking if the item is a product, as we only need to revoke download permission for products.
 				if ( $item->is_type( 'line_item' ) ) {
+					$product_id = $item->get_product_id();
+					if ( $item instanceof WC_Order_Item_Product && $item->get_variation_id() ) {
+						$product_id = $item->get_variation_id();
+					}
 					$refunded_order_and_products[ $item_id ] = array(
 						'order_id'   => $order->get_id(),
-						'product_id' => $item->get_product_id(),
+						'product_id' => $product_id,
 					);
 				}
 
@@ -716,8 +723,13 @@ function wc_create_refund( $args = array() ) {
 					return $result;
 				}
 
+				// A gateway refund cannot be rolled back, even if saving its local paid flag fails.
+				$payment_refunded = true;
 				$refund->set_refunded_payment( true );
 				$refund->save();
+				if ( $refund->get_last_save_error() ) {
+					throw $refund->get_last_save_error();
+				}
 			}
 
 			if ( $args['restock_items'] ) {
@@ -781,11 +793,42 @@ function wc_create_refund( $args = array() ) {
 			$order->calculate_cogs_total_value();
 		}
 		$order->save();
+		if ( $payment_refunded && $order->get_last_save_error() ) {
+			throw $order->get_last_save_error();
+		}
 
 		do_action( 'woocommerce_refund_created', $refund->get_id(), $args );
 		do_action( 'woocommerce_order_refunded', $order->get_id(), $refund->get_id() );
 
 	} catch ( Exception $e ) {
+		if ( $payment_refunded && isset( $refund ) ) {
+			$error = new WP_Error(
+				'woocommerce_refund_post_payment_error',
+				sprintf(
+					/* translators: 1: refund ID, 2: processing error message. */
+					__( 'The payment gateway refunded the payment, but processing refund %1$d could not be completed: %2$s Do not refund again. Check the order and the payment gateway instead.', 'woocommerce' ),
+					$refund->get_id(),
+					$e->getMessage()
+				),
+				array(
+					'status'           => 500,
+					'refund_id'        => $refund->get_id(),
+					'refunded_payment' => true,
+				)
+			);
+
+			try {
+				if ( isset( $order ) && $order instanceof WC_Order ) {
+					$order->add_order_note( $error->get_error_message() );
+				}
+			} catch ( Throwable $note_error ) {
+				// A failed note must not replace the original error or undo the gateway refund.
+				return $error;
+			}
+
+			return $error;
+		}
+
 		if ( isset( $refund ) && is_a( $refund, 'WC_Order_Refund' ) ) {
 			$refund->delete( true );
 		}
@@ -870,6 +913,12 @@ function wc_restock_refunded_items( $order, $refunded_line_items ) {
 
 		$old_stock = $product->get_stock_quantity();
 		$new_stock = wc_update_product_stock( $product, $qty_to_refund, 'increase' );
+
+		if ( is_wp_error( $new_stock ) || false === $new_stock ) {
+			/* translators: %s item name. */
+			$order->add_order_note( sprintf( __( 'Unable to restore stock for item %s.', 'woocommerce' ), $item->get_name() ), 0, false, array( 'note_group' => OrderNoteGroup::ERROR ) );
+			continue;
+		}
 
 		// Update _reduced_stock meta to track changes.
 		$item_stock_reduced = $item_stock_reduced - $qty_to_refund;
@@ -978,11 +1027,17 @@ add_action( 'woocommerce_order_status_refunded', 'wc_order_fully_refunded' );
  *
  * @since  2.6.0
  * @param  string $term Term to search.
- * @return array List of orders ID.
+ * @return array List of orders ID, empty when the term has no text left after sanitizing.
  */
 function wc_order_search( $term ) {
+	$term = str_replace( 'Order #', '', sanitize_text_field( $term ) );
+
+	if ( '' === $term ) {
+		return array();
+	}
+
 	$data_store = WC_Data_Store::load( 'order' );
-	return $data_store->search_orders( str_replace( 'Order #', '', wc_clean( $term ) ) );
+	return $data_store->search_orders( $term );
 }
 
 /**
@@ -999,7 +1054,7 @@ function wc_update_total_sales_counts( $order_id ) {
 	}
 
 	$recorded_sales  = $order->get_data_store()->get_recorded_sales( $order );
-	$reflected_order = in_array( $order->get_status(), array( OrderStatus::CANCELLED, OrderStatus::TRASH ), true );
+	$reflected_order = in_array( $order->get_status(), array( OrderStatus::CANCELLED, OrderStatus::FAILED, OrderStatus::TRASH ), true );
 
 	if ( ! $reflected_order && 'woocommerce_before_delete_order' === current_action() ) {
 		$reflected_order = true;
@@ -1038,6 +1093,7 @@ function wc_update_total_sales_counts( $order_id ) {
 add_action( 'woocommerce_order_status_completed', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_processing', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_on-hold', 'wc_update_total_sales_counts' );
+add_action( 'woocommerce_order_status_failed', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_completed_to_cancelled', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_processing_to_cancelled', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_on-hold_to_cancelled', 'wc_update_total_sales_counts' );
@@ -1089,9 +1145,34 @@ function wc_update_coupon_usage_counts( $order_id ) {
 
 	$is_invalid = $order->has_status( $invalid_statuses );
 
+	$stored_coupon_codes = null;
 	if ( $is_invalid && $has_recorded ) {
 		$action = 'reduce';
-		$order->get_data_store()->set_recorded_coupon_usage_counts( $order, false );
+		if ( $data_store->has_callable( 'clear_recorded_coupon_usage_counts' ) ) {
+			if ( ! $data_store->clear_recorded_coupon_usage_counts( $order ) ) {
+				// Another request already gave the uses back, or changed the order status since this order was loaded.
+				wc_release_coupons_for_order( $order );
+				return;
+			}
+		} else {
+			$order->get_data_store()->set_recorded_coupon_usage_counts( $order, false );
+		}
+
+		if ( $data_store->has_callable( 'get_item_ids' ) ) {
+			try {
+				$stored_item_ids = $data_store->get_item_ids( $order, 'coupon' );
+			} catch ( Exception $e ) {
+				// Give nothing back rather than risk giving a use back twice.
+				$stored_item_ids = array();
+			}
+
+			$stored_coupon_codes = array();
+			foreach ( $order->get_items( 'coupon' ) as $coupon_item ) {
+				if ( $coupon_item instanceof WC_Order_Item_Coupon && in_array( $coupon_item->get_id(), $stored_item_ids, true ) ) {
+					$stored_coupon_codes[] = $coupon_item->get_code();
+				}
+			}
+		}
 	} elseif ( ! $is_invalid && $coupon_codes && ! $has_recorded ) {
 		$action = 'increase';
 		$order->get_data_store()->set_recorded_coupon_usage_counts( $order, true );
@@ -1116,7 +1197,10 @@ function wc_update_coupon_usage_counts( $order_id ) {
 
 			switch ( $action ) {
 				case 'reduce':
-					$coupon->decrease_usage_count( $identities[ $coupon->get_id() ] ?? $used_by );
+					// A coupon removed from the order after it was loaded here already gave its use back.
+					if ( null === $stored_coupon_codes || in_array( $code, $stored_coupon_codes, true ) ) {
+						$coupon->decrease_usage_count( $identities[ $coupon->get_id() ] ?? $used_by );
+					}
 					break;
 				case 'increase':
 					$coupon->increase_usage_count( $used_by, $order );
@@ -1185,7 +1269,7 @@ function wc_cancel_unpaid_orders() {
 	}
 
 	$data_store    = WC_Data_Store::load( 'order' );
-	$unpaid_orders = $data_store->get_unpaid_orders( strtotime( '-' . absint( $held_duration ) . ' MINUTES', current_time( 'timestamp' ) ) );
+	$unpaid_orders = $data_store->get_unpaid_orders( (int) strtotime( '-' . absint( $held_duration ) . ' MINUTES', current_time( 'timestamp' ) ) ); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- get_unpaid_orders() expects a site-local timestamp.
 
 	if ( $unpaid_orders ) {
 		foreach ( $unpaid_orders as $unpaid_order ) {
@@ -1267,6 +1351,7 @@ function wc_get_order_note( $data ) {
  * Get order notes.
  *
  * @since  3.2.0
+ * @since  11.5.0 Return an empty array when order_id or post_id is explicitly provided as 0 or empty without order__in/post__in.
  * @param  array $args Query arguments {
  *     Array of query parameters.
  *
@@ -1293,6 +1378,8 @@ function wc_get_order_note( $data ) {
  * @return stdClass[]              Array of stdClass objects with order notes details.
  */
 function wc_get_order_notes( $args ) {
+	$has_null_order_id = is_array( $args ) && array_key_exists( 'order_id', $args ) && null === $args['order_id'];
+
 	$key_mapping = array(
 		'limit'         => 'number',
 		'page'          => 'paged',
@@ -1305,6 +1392,17 @@ function wc_get_order_notes( $args ) {
 		if ( isset( $args[ $query_key ] ) ) {
 			$args[ $db_key ] = $args[ $query_key ];
 			unset( $args[ $query_key ] );
+		}
+	}
+
+	// WP_Comment_Query treats post_id = 0/empty as "no filter" and returns notes across all orders.
+	if ( is_array( $args ) && empty( $args['post__in'] ) ) {
+		if ( array_key_exists( 'post_id', $args ) ) {
+			if ( ! is_numeric( $args['post_id'] ) || (int) $args['post_id'] <= 0 ) {
+				return array();
+			}
+		} elseif ( $has_null_order_id ) {
+			return array();
 		}
 	}
 

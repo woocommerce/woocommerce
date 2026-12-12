@@ -1,3 +1,0 @@
-Significance: patch
-Type: fix
-Comment: Send only a Cache-Control header on the unreleased UCP cart routes, dropping the Store API browser headers.

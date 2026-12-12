@@ -30,7 +30,7 @@ const program = new Command( 'ci-jobs' )
 	)
 	.option(
 		'-e --event <event>',
-		'Github event for which to run the jobs. If not specified, all events will be considered.',
+		'Github event for which to run the jobs, or a comma-separated list of events. If not specified, all events will be considered.',
 		''
 	)
 	.option( '--json', 'Save the jobs in a json file.' )
@@ -185,6 +185,8 @@ const program = new Command( 'ci-jobs' )
 						testType,
 						optional,
 						usesSharedPluginBuild,
+						command,
+						testEnv,
 					} ) => ( {
 						name,
 						projectName,
@@ -192,6 +194,8 @@ const program = new Command( 'ci-jobs' )
 						testType,
 						optional,
 						usesSharedPluginBuild,
+						command,
+						testEnv,
 					} )
 				);
 			} );

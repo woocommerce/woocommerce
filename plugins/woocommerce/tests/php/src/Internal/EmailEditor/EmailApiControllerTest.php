@@ -65,9 +65,6 @@ class EmailApiControllerTest extends \WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		parent::tearDown();
-		update_option( 'woocommerce_feature_block_email_editor_enabled', 'no' );
-		delete_option( 'woocommerce_' . $this->email_type . '_settings' );
-		remove_all_filters( 'woocommerce_transactional_emails_for_block_editor' );
 		WCEmailTemplateSyncRegistry::reset_cache();
 	}
 
@@ -312,6 +309,7 @@ class EmailApiControllerTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$mock_email->method( 'supports_cc_bcc' )->willReturn( true );
+		$mock_email->method( 'is_customer_email' )->willReturn( true );
 		$mock_email->method( 'get_default_subject' )->willReturn( 'Default Subject' );
 		$mock_email->method( 'get_form_fields' )->willReturn(
 			array(
@@ -331,6 +329,7 @@ class EmailApiControllerTest extends \WC_Unit_Test_Case {
 		$result    = $controller->get_email_data( $post_data );
 		$this->assertNull( $result['recipient'] );
 		$this->assertNull( $result['send_on_unpaid_timeout'] );
+		$this->assertTrue( $result['is_customer_email'], 'The editor needs this to say who receives an email without a recipient field.' );
 	}
 
 	/**

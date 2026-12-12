@@ -6,6 +6,13 @@ This package covers functionality for bootstrapping the email editor JS applicat
 
 You can locate the JS package in [`packages/js/email-editor`](https://github.com/woocommerce/woocommerce/tree/trunk/packages/js/email-editor)
 
+## Requirements
+
+- WordPress 7.0 or newer
+- PHP 7.4 or newer
+
+Call `Dependency_Check::are_dependencies_met()` before you initialize the editor. It returns `false` on an older WordPress version.
+
 ## Workflow Commands
 
 Note: The package is developed in [the WooCommerce monorepo](https://github.com/woocommerce/woocommerce/tree/trunk/packages/php/email-editor).
@@ -101,9 +108,9 @@ We may add, update and delete any of them.
 | `woocommerce_email_editor_send_preview_email`                      | `Array` $post_data                                               | `boolean` Result of processing. Was email sent successfully? | Allows override of the send preview mail function. Folks may choose to use custom implementation                                                                       |
 | `woocommerce_email_editor_post_sent_status_args`                   | `Array` `sent` post status args                                  | `Array` register_post_status args                            | Allows update of the argument for the sent post status                                                                                                                 |
 | `woocommerce_email_blocks_renderer_parsed_blocks`                  | `Array` Parsed blocks data                                       | `Array` Parsed blocks data                                   | You can modify the parsed blocks before they are processed by email renderer.                                                                                          |
-| `woocommerce_email_editor_rendering_email_context`                 | `Array` $email_context                                           | `Array` $email_context                                       | Applied during email rendering to provide context data (e.g., `recipient_email`, `user_id`, `order_id`) to block renderers.                                            |
-| `woocommerce_email_editor_send_preview_email_rendered_data`        | `string` $data Rendered email, `WP_Post` $post                   | `string` Rendered email                                      | Allows modifying the rendered email when displaying or sending it in preview                                                                                           |
-| `woocommerce_email_editor_send_preview_email_personalizer_context` | `string` $content_styles, `WP_Post` $post` $personalizer_context | `Array` Personalizer context data                            | Allows modifying the personalizer context data for the send preview email function                                                                                     |
+| `woocommerce_email_editor_rendering_email_context`                 | `Array` $email_context, `WP_Post or null` $post, `WP_Block_Template or null` $template                                           | `Array` $email_context                                       | Applied during email rendering to provide context data (e.g., `recipient_email`, `user_id`, `order_id`) to block renderers.                                            |
+| `woocommerce_email_editor_send_preview_email_rendered_data`        | `array` $rendered_data, `WP_Post` $post | `array` Rendered email | Allows modifying the rendered email when displaying or sending it in preview                                                                                           |
+| `woocommerce_email_editor_send_preview_email_personalizer_context` | `array` $personalizer_context, `WP_Post` or `null` $post | `array` Personalizer context data | Allows modifying the personalizer context data for the send preview email function                                                                                     |
 | `woocommerce_email_editor_send_preview_email_subject`              | `string` $subject, `WP_Post` $post                               | `string` The email subject                                   | Allows modifying the subject of the preview email before it is sent or rendered. Defaults to the post title.                                                           |
 | `woocommerce_email_editor_synced_site_styles`                      | `Array` $synced_data, `Array` $site_data                         | `Array` Modified synced data                                 | Used to filter the synced site style data before applying to email theme.                                                                                              |
 | `woocommerce_email_editor_site_style_sync_enabled`                 | `bool` $enabled                                                  | `bool`                                                       | Use to control whether site style sync functionality is enabled or disabled. Returning `false` will disable site theme sync.                                           |

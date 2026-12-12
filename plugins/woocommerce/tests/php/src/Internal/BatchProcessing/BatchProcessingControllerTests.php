@@ -248,6 +248,44 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Enqueuing sees a list created by a concurrent request even when this request cached the option as missing.
+	 */
+	public function test_enqueue_processor_ignores_stale_notoptions_entry(): void {
+		global $wpdb;
+
+		delete_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME );
+		// Caches the option as missing in 'notoptions' for this request.
+		$this->assertSame( array(), $this->sut->get_enqueued_processors() );
+
+		// A concurrent request created the option after this request cached it as missing.
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME,
+				'option_value' => maybe_serialize( array( 'Processor\\B' ) ),
+				'autoload'     => 'off',
+			)
+		);
+
+		$this->sut->enqueue_processor( 'Processor\\A' );
+
+		$this->assertSame( array( 'Processor\\B', 'Processor\\A' ), $this->sut->get_enqueued_processors() );
+	}
+
+	/**
+	 * @testdox Enqueuing and removing a processor leaves other options' notoptions entries in place.
+	 */
+	public function test_mutations_keep_unrelated_notoptions_entries(): void {
+		$unrelated = 'wc_test_unrelated_missing_option';
+		get_option( $unrelated );
+
+		$this->sut->enqueue_processor( 'Processor\\A' );
+		$this->sut->remove_processor( 'Processor\\A' );
+
+		$this->assertArrayHasKey( $unrelated, (array) wp_cache_get( 'notoptions', 'options' ) );
+	}
+
+	/**
 	 * @testdox Removing a processor re-reads the freshest list, so a concurrently-added processor is not dropped.
 	 */
 	public function test_remove_processor_uses_fresh_state(): void {
@@ -349,7 +387,7 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Removing the last processor deletes that processor's stored state.
+	 * @testdox Removing the last processor clears that processor's stored state.
 	 */
 	public function test_remove_processor_clears_state_when_no_others_remain(): void {
 		$processor = get_class( $this->test_process );
@@ -362,10 +400,60 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 
 		$this->sut->remove_processor( $processor );
 
-		$this->assertFalse(
+		$this->assertSame(
+			array(),
 			get_option( $state_option ),
-			'Removing the last processor must delete its stored state, not leave it orphaned.'
+			'Removing the last processor must clear its stored state, not leave it orphaned.'
 		);
+	}
+
+	/**
+	 * @testdox Dequeuing a processor resets its state without marking the option missing, and creates no state for a processor that had none.
+	 */
+	public function test_dequeue_processor_resets_state_without_notoptions_entry(): void {
+		$processor    = get_class( $this->test_process );
+		$state_option = $this->get_processor_state_option_name( $processor );
+		$stateless    = $this->get_processor_state_option_name( 'Processor\\Stateless' );
+		update_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME, array( $processor, 'Processor\\Stateless' ), false );
+		update_option( $state_option, array( 'recent_failures' => 2 ), false );
+
+		$dequeue = new \ReflectionMethod( $this->sut, 'dequeue_processor' );
+		$dequeue->setAccessible( true );
+		$dequeue->invoke( $this->sut, $processor );
+		$this->assertArrayNotHasKey( $state_option, (array) wp_cache_get( 'notoptions', 'options' ) );
+
+		$dequeue->invoke( $this->sut, 'Processor\\Stateless' );
+
+		$details = new \ReflectionMethod( $this->sut, 'get_process_details' );
+		$details->setAccessible( true );
+		$this->assertSame( 0, $details->invoke( $this->sut, $this->test_process )['recent_failures'] );
+		$this->assertFalse( get_option( $stateless ), 'Clearing must not create state for a processor that never had any.' );
+	}
+
+	/**
+	 * @testdox Removing a processor resets state written by a concurrent request after this request cached it as missing.
+	 */
+	public function test_remove_processor_resets_state_created_after_cached_miss(): void {
+		global $wpdb;
+
+		$processor    = get_class( $this->test_process );
+		$state_option = $this->get_processor_state_option_name( $processor );
+		$this->sut->enqueue_processor( $processor );
+		$this->assertFalse( get_option( $state_option ) );
+
+		// A concurrent request stored failure state after this request cached the option as missing.
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => $state_option,
+				'option_value' => maybe_serialize( array( 'recent_failures' => 2 ) ),
+				'autoload'     => 'off',
+			)
+		);
+
+		$this->sut->remove_processor( $processor );
+
+		$this->assertSame( array(), get_option( $state_option ) );
 	}
 
 	/**

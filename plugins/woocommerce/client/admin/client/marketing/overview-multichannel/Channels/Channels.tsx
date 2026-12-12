@@ -7,6 +7,7 @@ import {
 	forwardRef,
 	useImperativeHandle,
 	useRef,
+	useEffect,
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import {
@@ -29,13 +30,26 @@ import {
 	SmartPluginCardBody,
 } from '~/marketing/components';
 import { RegisteredChannel } from '~/marketing/types';
+import type { PluginInstallAction } from '~/marketing/components/PluginCardBody/SmartPluginCardBody';
+import {
+	MARKETING_CHANNEL_SECTIONS,
+	MarketingChannelSection,
+} from '~/marketing/sections';
 import { RegisteredChannelCardBody } from './RegisteredChannelCardBody';
 import './Channels.scss';
 
 type ChannelsProps = {
+	title: string;
+	section?: MarketingChannelSection;
+	onView?: ( section: MarketingChannelSection ) => void;
 	registeredChannels: Array< RegisteredChannel >;
 	recommendedChannels: Array< RecommendedChannel >;
-	onInstalledAndActivated?: ( pluginSlug: string ) => void;
+	pendingActions?: Partial< Record< string, PluginInstallAction > >;
+	onInstalledAndActivated?: ( pluginSlug: string ) => void | Promise< void >;
+	onInstallingChange?: (
+		pluginSlug: string,
+		action: PluginInstallAction | null
+	) => void;
 };
 
 export type ChannelsRef = {
@@ -48,10 +62,24 @@ export type ChannelsRef = {
 
 export const Channels = forwardRef< ChannelsRef, ChannelsProps >(
 	(
-		{ registeredChannels, recommendedChannels, onInstalledAndActivated },
+		{
+			section = MARKETING_CHANNEL_SECTIONS.CHANNELS,
+			title,
+			onView,
+			registeredChannels,
+			recommendedChannels,
+			pendingActions = {},
+			onInstalledAndActivated,
+			onInstallingChange,
+		},
 		ref
 	) => {
 		const hasRegisteredChannels = registeredChannels.length >= 1;
+		const isChannelsSection =
+			section === MARKETING_CHANNEL_SECTIONS.CHANNELS;
+		useEffect( () => {
+			onView?.( section );
+		}, [ section, onView ] );
 
 		/**
 		 * State to collapse / expand the recommended channels.
@@ -75,12 +103,13 @@ export const Channels = forwardRef< ChannelsRef, ChannelsProps >(
 		);
 
 		return (
-			<Card className="woocommerce-marketing-channels-card">
+			<Card
+				className="woocommerce-marketing-channels-card"
+				data-section={ section }
+			>
 				<CardHeader>
-					<CardHeaderTitle>
-						{ __( 'Channels', 'woocommerce' ) }
-					</CardHeaderTitle>
-					{ ! hasRegisteredChannels && (
+					<CardHeaderTitle>{ title }</CardHeaderTitle>
+					{ isChannelsSection && ! hasRegisteredChannels && (
 						<CardHeaderDescription>
 							{ __(
 								'Start by adding a channel to your store',
@@ -93,7 +122,10 @@ export const Channels = forwardRef< ChannelsRef, ChannelsProps >(
 				{ /* Registered channels section. */ }
 				{ registeredChannels.map( ( el, idx ) => (
 					<Fragment key={ el.slug }>
-						<RegisteredChannelCardBody registeredChannel={ el } />
+						<RegisteredChannelCardBody
+							registeredChannel={ el }
+							section={ section }
+						/>
 						{ idx !== registeredChannels.length - 1 && (
 							<CardDivider />
 						) }
@@ -114,7 +146,12 @@ export const Channels = forwardRef< ChannelsRef, ChannelsProps >(
 											setExpanded( ! expanded )
 										}
 									>
-										{ __( 'Add channels', 'woocommerce' ) }
+										{ isChannelsSection
+											? __(
+													'Add channels',
+													'woocommerce'
+												)
+											: __( 'Add tools', 'woocommerce' ) }
 										<Icon
 											icon={
 												expanded
@@ -132,8 +169,20 @@ export const Channels = forwardRef< ChannelsRef, ChannelsProps >(
 								<Fragment key={ el.plugin }>
 									<SmartPluginCardBody
 										plugin={ el }
+										section={ section }
+										pendingAction={
+											Object.hasOwn(
+												pendingActions,
+												el.product
+											)
+												? pendingActions[ el.product ]
+												: undefined
+										}
 										onInstalledAndActivated={
 											onInstalledAndActivated
+										}
+										onInstallingChange={
+											onInstallingChange
 										}
 									/>
 									{ idx !==

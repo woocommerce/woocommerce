@@ -1,11 +1,12 @@
 /**
  * External dependencies
  */
+import type { ComponentType } from 'react';
 import { useEffect } from '@wordpress/element';
 import { Params } from 'react-router-dom';
 
 export type Page = {
-	container?: JSX.Element;
+	container?: ComponentType< Record< string, unknown > >;
 	path?: string;
 	breadcrumbs:
 		| string[]
