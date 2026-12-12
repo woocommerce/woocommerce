@@ -19,13 +19,6 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 	private $taxonomy_counts = array();
 
 	/**
-	 * Term IDs created during tests.
-	 *
-	 * @var array
-	 */
-	private $term_ids = array();
-
-	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
@@ -43,9 +36,7 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
-		foreach ( $this->term_ids as $term_id ) {
-			wp_delete_term( $term_id, 'product_cat' );
-		}
+		remove_filter( 'woocommerce_pre_product_filter_data', array( $this, 'filter_product_filter_data' ), 10 );
 
 		parent::tearDown();
 	}
@@ -59,7 +50,6 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 		$this->assertNotWPError( $term );
 
 		$term_id                       = (int) $term['term_id'];
-		$this->term_ids[]              = $term_id;
 		$this->taxonomy_counts         = array( $term_id => 1 );
 		$stored_term                   = get_term( $term_id, 'product_cat' );
 		$expected_serialized_label     = 'Indoor &amp; Tropical Bonsai';
@@ -86,7 +76,6 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 		$this->assertNotWPError( $term );
 
 		$term_id                = (int) $term['term_id'];
-		$this->term_ids[]       = $term_id;
 		$this->taxonomy_counts  = array( $term_id => 1 );
 
 		// Simulate a plugin filtering out all terms from get_terms(), while term
