@@ -1,7 +1,8 @@
 <?php
+declare( strict_types = 1 );
+
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
-use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 use Automattic\WooCommerce\Blocks\Utils\ProductAvailabilityUtils;
 use Automattic\WooCommerce\Enums\ProductType;
 
@@ -105,11 +106,13 @@ class ProductStockIndicator extends AbstractBlock {
 			return '';
 		}
 
-		$total_stock        = $product_to_render->get_stock_quantity();
-		$classes_and_styles = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes );
+		$total_stock = $product_to_render->get_stock_quantity();
 
-		$classnames  = isset( $classes_and_styles['classes'] ) ? ' ' . $classes_and_styles['classes'] . ' ' : '';
-		$classnames .= sprintf( ' wc-block-components-product-stock-indicator--%s', $availability['class'] );
+		$classes = 'wc-block-components-product-stock-indicator wc-block-components-product-stock-indicator--' . $availability['class'];
+		if ( ! empty( $attributes['fontSize'] ) ) {
+			// Preserve the legacy class for backward compatibility.
+			$classes .= ' has-font-size';
+		}
 
 		$is_backorder_notification_visible = $product_to_render->is_in_stock() && $product_to_render->backorders_require_notification();
 
@@ -121,8 +124,7 @@ class ProductStockIndicator extends AbstractBlock {
 			);
 		}
 
-		$wrapper_attributes = array();
-		$watch_attribute    = '';
+		$wrapper_attributes = array( 'class' => $classes );
 
 		if ( $is_interactive && 'out-of-stock' !== $availability['class'] ) {
 			wp_enqueue_script_module( 'woocommerce/product-elements' );
@@ -134,16 +136,10 @@ class ProductStockIndicator extends AbstractBlock {
 
 		$output_text = $low_stock_text ?? $availability['availability'];
 
-		$output  = '';
-		$output .= '<div class="wc-block-components-product-stock-indicator wp-block-woocommerce-product-stock-indicator ' . esc_attr( $classnames ) . '"';
-		$output .= isset( $classes_and_styles['styles'] ) ? ' style="' . esc_attr( $classes_and_styles['styles'] ) . '"' : '';
-		if ( $is_interactive && 'out-of-stock' !== $availability['class'] ) {
-			$output .= ' ' . get_block_wrapper_attributes( $wrapper_attributes );
-		}
-		$output .= '>';
-		$output .= wp_kses_post( $output_text );
-		$output .= '</div>';
-
-		return $output;
+		return sprintf(
+			'<div %1$s>%2$s</div>',
+			get_block_wrapper_attributes( $wrapper_attributes ),
+			wp_kses_post( $output_text )
+		);
 	}
 }
