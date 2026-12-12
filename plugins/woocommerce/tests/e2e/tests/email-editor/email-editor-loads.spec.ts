@@ -405,6 +405,24 @@ test.describe(
 			);
 
 			await accessAndTrackEmailPost( page );
+
+			// The editor takes the tags from the data preloaded into the page, so
+			// the mocked request is sent only when the tags are loaded again.
+			await page.waitForFunction(
+				() =>
+					window.wp.data
+						.select( 'email-editor/editor' )
+						?.getPersonalizationTagsList().length > 0
+			);
+			await Promise.all( [
+				page.waitForResponse( /v1(\/|%2F)personalization_tags/ ),
+				page.evaluate( () =>
+					window.wp.data
+						.dispatch( 'email-editor/editor' )
+						.invalidatePersonalizationTagsCache()
+				),
+			] );
+
 			const canvas = page
 				.locator( 'iframe[name="editor-canvas"]' )
 				.contentFrame();

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the global post unchanged while the editor data is preloaded, so the admin page title shows the edited email.
