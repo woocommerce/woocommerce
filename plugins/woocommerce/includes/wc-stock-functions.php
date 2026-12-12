@@ -611,13 +611,40 @@ add_action( 'update_option_woocommerce_notify_no_stock_amount', 'wc_schedule_sto
  *
  * @since 11.4.0
  * @param int[] $product_ids Product IDs to resync.
+ * @param int   $retry_count Number of times this batch has already been retried.
  */
-function wc_resync_stock_status_after_threshold_change( $product_ids ) {
+function wc_resync_stock_status_after_threshold_change( $product_ids, $retry_count = 0 ) {
+	$failed_ids = array();
+
 	foreach ( (array) $product_ids as $product_id ) {
-		$product = wc_get_product( (int) $product_id );
-		if ( $product && $product->managing_stock() ) {
-			$product->save();
+		try {
+			$product = wc_get_product( (int) $product_id );
+			if ( $product && $product->managing_stock() ) {
+				$product->save();
+			}
+		} catch ( Throwable $e ) {
+			// Isolate the failure so the rest of the batch still resyncs.
+			$failed_ids[] = (int) $product_id;
+			wc_get_logger()->error(
+				sprintf(
+					'Stock status resync failed for product %d: %s',
+					(int) $product_id,
+					$e->getMessage()
+				),
+				array( 'source' => 'woocommerce-stock-threshold' )
+			);
 		}
+	}
+
+	// Retry failed products a bounded number of times; these actions are not
+	// recurring, so Action Scheduler would not reschedule them on its own.
+	if ( $failed_ids && $retry_count < 3 && function_exists( 'as_schedule_single_action' ) ) {
+		as_schedule_single_action(
+			time() + 5 * MINUTE_IN_SECONDS,
+			'woocommerce_resync_stock_status_after_threshold_change',
+			array( $failed_ids, $retry_count + 1 ),
+			'woocommerce-stock-threshold'
+		);
 	}
 }
 add_action( 'woocommerce_resync_stock_status_after_threshold_change', 'wc_resync_stock_status_after_threshold_change' );
