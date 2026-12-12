@@ -376,34 +376,6 @@ test.describe(
 			// change in a title this batch does not otherwise touch.
 			await enableEmailEditor( baseURL );
 
-			// WooCommerce's own categories fit on one row, so mock extra ones in the
-			// REST response, as if extensions had registered them.
-			const extraCategories = [
-				'Subscriber',
-				'Subscription',
-				'Membership',
-				'Booking',
-				'Coupon',
-				'Affiliate',
-			];
-			await page.route(
-				/v1(\/|%2F)personalization_tags/,
-				async ( route ) => {
-					const response = await route.fetch();
-					const registeredTags = await response.json();
-					const extraTags = extraCategories.map( ( category ) => ( {
-						...registeredTags[ 0 ],
-						name: `${ category } tag`,
-						token: `[e2e/${ category.toLowerCase() }-tag]`,
-						category,
-					} ) );
-					await route.fulfill( {
-						response,
-						json: [ ...registeredTags, ...extraTags ],
-					} );
-				}
-			);
-
 			await accessAndTrackEmailPost( page );
 			const canvas = page
 				.locator( 'iframe[name="editor-canvas"]' )
@@ -441,31 +413,30 @@ test.describe(
 				page.getByRole( 'heading', { name: 'Personalization Tags' } )
 			).toBeVisible();
 
-			// Every category stays visible, with no sideways scrolling.
+			// Show only the Order tags through the Category filter.
 			const modal = page.locator(
 				'.woocommerce-personalization-tags-modal'
 			);
-			for ( const category of [ 'All', ...extraCategories ] ) {
-				await expect(
-					modal.getByRole( 'menuitem', {
-						name: category,
-						exact: true,
-					} )
-				).toBeInViewport( { ratio: 1 } );
-			}
-			const horizontalOverflow = await modal
-				.locator( '.components-modal__content' )
-				.evaluate(
-					( element ) => element.scrollWidth - element.clientWidth
-				);
-			expect( horizontalOverflow ).toBeLessThanOrEqual( 0 );
+			await modal.getByRole( 'button', { name: 'Add filter' } ).click();
+			await page.getByRole( 'menuitem', { name: 'Category' } ).click();
+			await modal
+				.getByRole( 'option' )
+				.filter( { hasText: 'Order' } )
+				.click();
+			await modal
+				.getByRole( 'heading', { name: 'Personalization Tags' } )
+				.click();
+			const paymentUrlRow = modal
+				.getByRole( 'row' )
+				.filter( { hasText: 'Payment URL' } );
+			await expect( paymentUrlRow ).toBeVisible();
+			await expect(
+				modal.getByRole( 'row' ).filter( { hasText: 'Customer Email' } )
+			).toHaveCount( 0 );
 
 			// Set a URL personalization tag as the button link.
-			await page
-				.locator(
-					'.woocommerce-personalization-tags-modal-category-group-item'
-				)
-				.filter( { hasText: 'Payment URL' } )
+			await paymentUrlRow.hover();
+			await paymentUrlRow
 				.getByRole( 'button', { name: 'Set as URL' } )
 				.click();
 			await expect(

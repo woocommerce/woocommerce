@@ -309,6 +309,13 @@ const jsConfig = {
 						return null;
 					}
 
+					// DataViews imports it, but WordPress up to 7.2 doesn't register a `wp-react-inert-value` script.
+					if (
+						request.startsWith( '@wordpress/react-inert-value' )
+					) {
+						return null;
+					}
+
 					// Skip requesting to external if the import path is from the build or build-module directory for WordPress packages.
 					// This is required for @wordpress/edit-site to work and also can reduce the bundle size when we don't need to load the entire WordPress package.
 					if (

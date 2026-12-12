@@ -130,13 +130,11 @@ test.describe(
 			await expect(
 				page.getByLabel( 'Scrollable section' )
 			).toContainText( 'Customer Email' );
-			await page
-				.locator( 'div' )
-				.filter( {
-					hasText:
-						/^Customer Email\[woocommerce\/customer-email\]Insert$/,
-				} )
-				.getByRole( 'button' )
+			const tagsModal = page.locator(
+				'.woocommerce-personalization-tags-modal'
+			);
+			await tagsModal
+				.getByRole( 'button', { name: 'Customer Email', exact: true } )
 				.click();
 
 			// fill the preheader.
@@ -155,17 +153,11 @@ test.describe(
 			await expect(
 				page.getByRole( 'heading', { name: 'Personalization Tags' } )
 			).toBeVisible();
-			await expect(
-				page.getByText( 'Customer First Name' )
-			).toBeVisible();
-			await page.getByText( 'Customer First Name[' ).click();
-			await page
-				.locator( 'div' )
-				.filter( {
-					hasText:
-						/^Customer First Name\[woocommerce\/customer-first-name\]Insert$/,
+			await tagsModal
+				.getByRole( 'button', {
+					name: 'Customer First Name',
+					exact: true,
 				} )
-				.getByRole( 'button' )
 				.click();
 			await page
 				.getByRole( 'button', { name: 'Save', exact: true } )

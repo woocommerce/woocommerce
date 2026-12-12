@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Show personalization tags in a searchable table with a category filter, and insert a tag by clicking its name. The window now uses `@wordpress/dataviews`, so consumers must bundle `@wordpress/react-inert-value` (`@wordpress/dependency-extraction-webpack-plugin` 7+ does it), because WordPress 7.0–7.2 don't register a `wp-react-inert-value` script. The `personalization_tags_modal_category_menu_clicked` event is replaced by `personalization_tags_modal_category_filter_changed`.
