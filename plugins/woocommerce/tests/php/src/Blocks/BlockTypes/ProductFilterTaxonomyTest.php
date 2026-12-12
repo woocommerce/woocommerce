@@ -33,15 +33,6 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Tear down test fixtures.
-	 */
-	public function tearDown(): void {
-		remove_filter( 'woocommerce_pre_product_filter_data', array( $this, 'filter_product_filter_data' ), 10 );
-
-		parent::tearDown();
-	}
-
-	/**
 	 * @testdox Should render decoded taxonomy term labels in checkbox filters.
 	 */
 	public function test_renders_decoded_taxonomy_term_labels_in_checkbox_filters(): void {
