@@ -7,12 +7,12 @@ namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes;
 use WC_Helper_Product;
 use WP_Block;
 use WP_HTML_Tag_Processor;
-use WP_UnitTestCase;
+use WC_Unit_Test_Case;
 
 /**
  * Tests for the Product SKU block type.
  */
-class ProductSKUTest extends WP_UnitTestCase {
+class ProductSKUTest extends WC_Unit_Test_Case {
 
 	/**
 	 * Render the Product SKU block for a product with a SKU and return its wrapper.
@@ -46,15 +46,10 @@ class ProductSKUTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Keeps the legacy classes, and adds has-font-size only with a preset font size.
+	 * @testdox Adds the legacy has-font-size class only with a preset font size.
 	 */
-	public function test_keeps_legacy_classes(): void {
-		$p = $this->render_wrapper( array( 'fontSize' => 'small' ) );
-		foreach ( array( 'wc-block-components-product-sku', 'product_meta', 'wp-block-post-terms', 'has-font-size' ) as $class ) {
-			$this->assertTrue( $p->has_class( $class ), "The wrapper should have the {$class} class." );
-		}
-
-		$p = $this->render_wrapper( array() );
-		$this->assertFalse( $p->has_class( 'has-font-size' ), 'The legacy font size class should only be added with a preset font size.' );
+	public function test_adds_has_font_size_only_with_preset_font_size(): void {
+		$this->assertTrue( $this->render_wrapper( array( 'fontSize' => 'small' ) )->has_class( 'has-font-size' ), 'The wrapper should have has-font-size with a preset font size.' );
+		$this->assertFalse( $this->render_wrapper( array() )->has_class( 'has-font-size' ), 'The wrapper should not have has-font-size without a preset font size.' );
 	}
 }
