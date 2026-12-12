@@ -10,9 +10,16 @@ cd "$fixture"
 cat > composer.json <<JSON
 {
 	"repositories": [
-		{ "type": "path", "url": "../$mirror", "options": { "symlink": false } }
+		{
+			"type": "path",
+			"url": "../$mirror",
+			"options": {
+				"symlink": false,
+				"versions": { "woocommerce/extension-changelogger": "dev-local" }
+			}
+		}
 	],
-	"require": { "woocommerce/extension-changelogger": "@dev" }
+	"require": { "woocommerce/extension-changelogger": "dev-local" }
 }
 JSON
 composer install --no-interaction --no-dev --no-plugins --no-scripts --prefer-dist

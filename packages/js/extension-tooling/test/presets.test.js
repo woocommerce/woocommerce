@@ -28,6 +28,10 @@ test( 'the npm tarball includes the extension lint presets', ( context ) => {
 	execFileSync( 'tar', [ '-xzf', archive ], { cwd: directory } );
 
 	const root = path.join( directory, 'package' );
+	assert.deepEqual(
+		fs.readdirSync( path.join( root, 'configs' ) ).sort(),
+		fs.readdirSync( path.join( __dirname, '..', 'configs' ) ).sort()
+	);
 	const load = createRequire( path.join( root, 'package.json' ) );
 	assert.deepEqual(
 		load( '@woocommerce/extension-tooling/stylelint/legacy-scss' ),
@@ -35,10 +39,12 @@ test( 'the npm tarball includes the extension lint presets', ( context ) => {
 			rules: { 'selector-class-pattern': null },
 		}
 	);
+	// The documented PHPStan preset promises level 8 with a two-process cap.
 	assert.equal(
 		fs
 			.readFileSync( path.join( root, 'configs/phpstan.neon' ), 'utf8' )
-			.trim(),
+			.trim()
+			.replace( /\r\n/g, '\n' ),
 		'parameters:\n    level: 8\n    parallel:\n        maximumNumberOfProcesses: 2'
 	);
 } );
