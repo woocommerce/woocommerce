@@ -9,6 +9,8 @@ use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\ProductSchema;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\Ucp\UcpProductSchema;
 use Automattic\WooCommerce\StoreApi\StoreApi;
+use Automattic\WooCommerce\Internal\ProductVariations\VariationMatcher;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
  * Maps WooCommerce products to the UCP catalog product shape.
@@ -208,7 +210,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 *
 	 * @param \WC_Product $product WooCommerce product.
 	 * @param array       $inputs Identifiers from the lookup request that resolved to this product,
-	 *                            each `{ id, variation_id }` with the variation it named or 0 for
+	 *                            each `{ id, variant_id }` with the variant it named, or '' for
 	 *                            the product itself.
 	 * @return array
 	 */
@@ -217,8 +219,8 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		$required      = array();
 		$names_product = false;
 		foreach ( $inputs as $input ) {
-			if ( $input['variation_id'] > 0 ) {
-				$required[] = (int) $input['variation_id'];
+			if ( '' !== $input['variant_id'] ) {
+				$required[] = $input['variant_id'];
 				continue;
 			}
 
@@ -240,17 +242,19 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			$correlations = array();
 
 			foreach ( $inputs as $input ) {
-				// The resolved variation decides the match: the raw id may carry
-				// leading zeros the resolver already normalized.
-				$names_variant = $input['variation_id'] > 0;
+				// The resolved id decides the match: the raw id may carry leading
+				// zeros the resolver already normalized.
+				$names_variant = '' !== $input['variant_id'];
+				$exact         = $input['variant_id'] === $variant['id'];
 
-				if ( $names_variant && (int) $input['variation_id'] !== (int) $variant['id'] ) {
+				// A bare variation id stands for every value of its "Any" attributes.
+				if ( $names_variant && ! $exact && 0 !== strpos( $variant['id'], $input['variant_id'] . ':' ) ) {
 					continue;
 				}
 
 				$correlations[] = array(
 					'id'    => $input['id'],
-					'match' => $names_variant ? 'exact' : 'featured',
+					'match' => $exact ? 'exact' : 'featured',
 				);
 			}
 
@@ -278,38 +282,44 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 *
 	 * @param \WC_Product $product WooCommerce product.
 	 * @param array       $selected Selected option values, each `{ name, label, id? }`.
-	 * @param int         $variation_id Variation the request named, or 0 when it named the product.
+	 * @param string|int  $variant_id Variant the request named, or '' when it named the product.
 	 * @return array
 	 */
-	public function map_detail_product( \WC_Product $product, array $selected = array(), int $variation_id = 0 ): array {
+	public function map_detail_product( \WC_Product $product, array $selected = array(), $variant_id = '' ): array {
+		// The parameter was an integer variation id before, 0 when the request named the product.
+		$variant_id = is_int( $variant_id ) && $variant_id <= 0 ? '' : (string) $variant_id;
+
 		if ( ! $product instanceof \WC_Product_Variable ) {
 			return $this->map_product( $product );
 		}
 
-		$item = $this->item( $product );
+		$item                      = $this->item( $product );
+		list( $axes, $attributes ) = $this->variation_data( $product, $item );
 
-		if ( empty( $selected ) && $variation_id <= 0 ) {
-			return $this->map_featured_selection( $product, $item );
+		if ( empty( $selected ) && '' === $variant_id ) {
+			return $this->map_featured_selection( $product, $item, $axes, $attributes );
 		}
 
 		// UCP: a variant id fully determines the selection state, so the
 		// request's `selected` is ignored rather than merged.
-		if ( $variation_id > 0 ) {
+		if ( '' !== $variant_id ) {
+			list( $variation_id, $values ) = Utils::parse_variant_id( $variant_id );
+
 			// A named variation the price filter excludes excludes the product:
 			// its siblings would come back under a selection describing it.
 			if ( empty( $this->filter_by_price( $product, array( $variation_id ) ) ) ) {
 				return $this->map_item( $product, $item, array(), false, array() );
 			}
 
-			$selected = $this->variation_options_by_id( $item )[ $variation_id ] ?? array();
+			$selected = $this->options( array_diff( array_merge( $attributes[ $variation_id ] ?? array(), $values ), array( '' ) ), $axes );
 		}
 
 		// Only matches inside the price filter stop the relaxation, as for the featured selection.
-		$in_range = $this->filter_by_price( $product, array_map( 'intval', array_column( (array) $item['variations'], 'id' ) ) );
+		$in_range = $this->filter_by_price( $product, array_keys( $attributes ) );
 		$matching = array();
 
 		while ( ! empty( $selected ) ) {
-			$matching = array_values( array_intersect( $this->match_selection( $item, $selected ), $in_range ) );
+			$matching = array_values( array_intersect( $this->match_selection( $attributes, $this->selected_values( $selected, $axes ) ), $in_range ) );
 
 			if ( ! empty( $matching ) ) {
 				break;
@@ -318,8 +328,8 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			array_pop( $selected );
 		}
 
-		$required           = $variation_id > 0 ? array( $variation_id ) : array();
-		$mapped             = $this->map_item( $product, $item, $required, false, empty( $matching ) ? null : $matching );
+		$required           = '' !== $variant_id ? array( $variant_id ) : array();
+		$mapped             = $this->map_item( $product, $item, $required, false, empty( $matching ) ? null : $matching, (array) $this->selected_values( $selected, $axes ) );
 		$mapped['selected'] = $selected;
 
 		return $mapped;
@@ -369,31 +379,24 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 *
 	 * @param \WC_Product_Variable $product The variable product.
 	 * @param array                $item Its Store API item response.
+	 * @param array                $axes Variation attributes, from variation_data().
+	 * @param array                $attributes Values by attribute key for each variation id, from variation_data().
 	 * @return array
 	 */
-	private function map_featured_selection( \WC_Product_Variable $product, array $item ): array {
-		$defaults = $this->default_selection( $product, $item );
-		$in_range = $this->filter_by_price( $product, array_map( 'intval', array_column( (array) $item['variations'], 'id' ) ) );
-		$matching = array_values( array_intersect( $this->match_selection( $item, $defaults ), $in_range ) );
+	private function map_featured_selection( \WC_Product_Variable $product, array $item, array $axes, array $attributes ): array {
+		$defaults = (array) $this->selected_values( $this->default_selection( $product, $item ), $axes );
+		$in_range = $this->filter_by_price( $product, array_keys( $attributes ) );
+		$matching = array_values( array_intersect( $this->match_selection( $attributes, $defaults ), $in_range ) );
+
+		// An attribute the first default match leaves as "Any" takes the default.
+		$required = empty( $matching ) ? array() : array( Utils::variant_id( $matching[0], $defaults ) );
 
 		// Default matches go first; the returned prices may still drop some, so the first variant built is featured.
-		$mapped   = $this->map_item( $product, $item, array(), false, array_merge( $matching, array_diff( $in_range, $matching ) ) );
-		$featured = (int) ( $mapped['variants'][0]['id'] ?? 0 );
-		if ( $featured <= 0 ) {
-			return $mapped;
+		$mapped = $this->map_item( $product, $item, $required, false, array_merge( $matching, array_diff( $in_range, $matching ) ) );
+
+		if ( ! empty( $mapped['variants'] ) ) {
+			$mapped['selected'] = $mapped['variants'][0]['options'] ?? array();
 		}
-
-		$selected = $this->variation_options_by_id( $item )[ $featured ] ?? array();
-
-		// An attribute the featured variation leaves as "Any" takes the default.
-		$fixed = array_column( $selected, 'name' );
-		foreach ( $defaults as $default ) {
-			if ( ! in_array( $default['name'], $fixed, true ) ) {
-				$selected[] = $default;
-			}
-		}
-
-		$mapped['selected'] = $selected;
 
 		return $mapped;
 	}
@@ -445,14 +448,15 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 *
 	 * @param \WC_Product $product The product to map.
 	 * @param array       $item Its Store API item response.
-	 * @param array       $required_variation_ids Variation ids the per-product cap must not drop.
+	 * @param array       $required_variation_ids Variant ids the per-product cap must not drop.
 	 * @param bool        $only_required Build only the named variations.
 	 * @param array|null  $candidates Variation ids to build from, or null for every visible one.
+	 * @param array       $selected Selected values by attribute key, narrowing "Any" attributes.
 	 * @return array
 	 */
-	private function map_item( \WC_Product $product, array $item, array $required_variation_ids, bool $only_required, ?array $candidates = null ): array {
+	private function map_item( \WC_Product $product, array $item, array $required_variation_ids, bool $only_required, ?array $candidates = null, array $selected = array() ): array {
 		$currency = $this->get_currency();
-		$variants = $this->build_variants( $product, $item, $currency, $required_variation_ids, $only_required, $candidates );
+		$variants = $this->build_variants( $product, $item, $currency, $required_variation_ids, $only_required, $candidates, $selected );
 
 		$mapped = array(
 			'id'          => (string) $item['id'],
@@ -619,19 +623,21 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	/**
 	 * Build variants from product, bounded by the per-product cap.
 	 *
-	 * The loop stops at the cap rather than building everything and slicing, so
-	 * variations past it are never loaded. Named variations go first, so the cap
-	 * can only drop variants nobody asked for by id.
+	 * A variation leaving attributes as "Any" yields one variant per value it can be
+	 * sold with. Variants are listed lazily and the loop stops at the cap, so nothing
+	 * past it is built. Named variants go first, so the cap can only drop variants
+	 * nobody asked for by id.
 	 *
 	 * @param \WC_Product $product WooCommerce product.
 	 * @param array       $item Its Store API item response.
 	 * @param string      $currency ISO 4217 currency code.
-	 * @param array       $required_variation_ids Variation ids the request named directly.
-	 * @param bool        $only_required Build nothing beyond $required_variation_ids.
+	 * @param array       $required_variant_ids Variant ids the request named directly.
+	 * @param bool        $only_required Build nothing beyond what the request named.
 	 * @param array|null  $candidates Variation ids to build from, or null for every visible one.
+	 * @param array       $selected Selected values by attribute key, narrowing "Any" attributes.
 	 * @return array
 	 */
-	private function build_variants( \WC_Product $product, array $item, string $currency, array $required_variation_ids, bool $only_required, ?array $candidates ): array {
+	private function build_variants( \WC_Product $product, array $item, string $currency, array $required_variant_ids, bool $only_required, ?array $candidates, array $selected = array() ): array {
 		if ( ! $product instanceof \WC_Product_Variable ) {
 			$variant = $this->build_simple_variant( $product, $item, $currency );
 
@@ -643,62 +649,114 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			return $this->in_price_range( $variant['price']['amount'] ) ? array( $variant ) : array();
 		}
 
-		$children = array_map( 'intval', null === $candidates ? $product->get_visible_children() : $candidates );
-		$children = $this->filter_by_price( $product, $children );
-		$required = array_values( array_intersect( $children, array_map( 'intval', $required_variation_ids ) ) );
-		$options  = $this->variation_options_by_id( $item );
+		list( $axes, $all ) = $this->variation_data( $product, $item );
 
-		// With a price filter the named variations may all be gone; build nothing then.
-		if ( $only_required && ( ! empty( $required ) || ! empty( $this->price_bounds ) ) ) {
-			// Bounded by the request's own id cap; nothing left out, nothing to
-			// disclose.
-			$variants              = $this->build_variation_list( $required, $options, $currency );
-			$this->variant_budget -= count( $variants );
-
-			return $variants;
+		// Candidates keep their order. With a price filter the named variations may all be gone; nothing is built then.
+		$attributes = array();
+		foreach ( $this->filter_by_price( $product, $candidates ?? array_keys( $all ) ) as $id ) {
+			if ( isset( $all[ $id ] ) ) {
+				$attributes[ (int) $id ] = $all[ $id ];
+			}
 		}
 
-		$required_first = array_merge( $required, array_values( array_diff( $children, $required ) ) );
+		// Only an "Any" variation can lose values to an earlier one, so only a product with one pays for the cart's rules.
+		$matcher = wc_get_container()->get( VariationMatcher::class );
+		$earlier = array_filter( $attributes, static fn( $own ) => in_array( '', $own, true ) )
+			? $matcher->get_variation_attributes( $product )
+			: array();
+		$specs   = array();
+		$stream  = array();
 
-		// The floor keeps named variations and at least one variant: an empty
+		// Availability loads the variation and runs the storefront's filters, so it is asked once, and only of a variation about to take a value.
+		$checked   = array();
+		$available = static function ( int $id ) use ( &$checked, $matcher, $product ): bool {
+			if ( ! isset( $checked[ $id ] ) ) {
+				$variation      = wc_get_product( $id );
+				$checked[ $id ] = $variation instanceof \WC_Product_Variation && $matcher->is_available( $variation, $product );
+			}
+
+			return $checked[ $id ];
+		};
+
+		foreach ( $required_variant_ids as $variant_id ) {
+			list( $variation_id, $values ) = Utils::parse_variant_id( (string) $variant_id );
+
+			foreach ( $this->variant_specs( $variation_id, $attributes[ $variation_id ] ?? null, $axes, $values + $selected, $earlier, $available ) as $spec ) {
+				$specs[ $spec['id'] ] = $spec;
+				break;
+			}
+
+			// A bare variation id leads with its first variant and stands for the others too.
+			if ( empty( $values ) ) {
+				$stream[] = $variation_id;
+			}
+		}
+
+		if ( ! $only_required ) {
+			$stream = array_merge( $stream, array_keys( $attributes ) );
+		}
+
+		// The floor keeps named variants and at least one variant: an empty
 		// `variants` array would violate the schema's `minItems: 1`.
-		$floor    = max( 1, count( $required ) );
-		$cap      = max( $floor, min( self::MAX_VARIANTS_PER_PRODUCT, $this->variant_budget ) );
-		$variants = $this->build_variation_list( $required_first, $options, $currency, $cap );
+		$cap   = max( 1, count( $specs ), min( self::MAX_VARIANTS_PER_PRODUCT, $this->variant_budget ) );
+		$total = 0;
+
+		foreach ( array_unique( $stream ) as $variation_id ) {
+			foreach ( $this->variant_specs( $variation_id, $attributes[ $variation_id ] ?? null, $axes, $selected, $earlier, $available ) as $spec ) {
+				if ( isset( $specs[ $spec['id'] ] ) ) {
+					continue;
+				}
+
+				if ( count( $specs ) >= $cap ) {
+					// An upper bound, counted without listing: values an earlier variation takes are not netted out.
+					foreach ( array_unique( $stream ) as $id ) {
+						$sizes = array();
+						foreach ( $attributes[ $id ] ?? array() as $key => $value ) {
+							$sizes[] = '' === $value && ! isset( $selected[ $key ] ) ? count( $axes[ $key ]['terms'] ) : 1;
+						}
+						$total += (int) array_product( $sizes );
+					}
+					break 2;
+				}
+
+				$specs[ $spec['id'] ] = $spec;
+			}
+		}
+
+		$variants = $this->build_variation_list( $specs, $currency );
 
 		$this->variant_budget -= count( $variants );
 
-		$this->record_truncation( $item, count( $variants ), count( $children ) );
+		$this->record_truncation( $item, count( $variants ), 0 === $total ? 0 : max( $total, count( $variants ) + 1 ) );
 
 		return $variants;
 	}
 
 	/**
-	 * Hydrate and transform variations in order, stopping at an optional limit.
+	 * Hydrate and transform variants in order, loading each variation once.
 	 *
-	 * The limit is applied while iterating rather than by slicing afterwards, so
-	 * variations past it are never loaded.
-	 *
-	 * @param array    $variation_ids Variation ids, in the order to build them.
-	 * @param array    $options Selected options keyed by variation id, from the parent item.
-	 * @param string   $currency ISO 4217 currency code.
-	 * @param int|null $limit Maximum variants to build, or null for no limit.
+	 * @param array  $specs Variants to build, each `{ id, variation_id, options }`.
+	 * @param string $currency ISO 4217 currency code.
 	 * @return array
 	 */
-	private function build_variation_list( array $variation_ids, array $options, string $currency, ?int $limit = null ): array {
+	private function build_variation_list( array $specs, string $currency ): array {
 		$variants = array();
+		$loaded   = array();
 
-		foreach ( $variation_ids as $variation_id ) {
-			if ( null !== $limit && count( $variants ) >= $limit ) {
-				break;
+		foreach ( $specs as $spec ) {
+			$variation_id = $spec['variation_id'];
+
+			if ( ! isset( $loaded[ $variation_id ] ) ) {
+				$variation               = wc_get_product( $variation_id );
+				$loaded[ $variation_id ] = $variation instanceof \WC_Product_Variation ? array( $variation, $this->item( $variation ) ) : array();
 			}
 
-			$variation = wc_get_product( $variation_id );
-			if ( ! $variation instanceof \WC_Product_Variation ) {
+			if ( empty( $loaded[ $variation_id ] ) ) {
 				continue;
 			}
 
-			$variant = $this->build_variation_variant( $variation, $this->item( $variation ), $options[ (int) $variation_id ] ?? array(), $currency );
+			$variant       = $this->build_variation_variant( $loaded[ $variation_id ][0], $loaded[ $variation_id ][1], $spec['options'], $currency );
+			$variant['id'] = $spec['id'];
 
 			// The returned amount is the authority, should it differ from the cached price list.
 			if ( $this->in_price_range( $variant['price']['amount'] ) ) {
@@ -707,6 +765,218 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		}
 
 		return $variants;
+	}
+
+	/**
+	 * Read a variable product's variation attributes and each visible variation's values for them.
+	 *
+	 * @param \WC_Product $product The variable product.
+	 * @param array       $item Its Store API item response.
+	 * @return array{0: array<string, array{name: string, terms: array<string>}>, 1: array<int, array<string, string>>}
+	 *         `{ name, terms }` by attribute key as the cart reads it, terms being names by slug; and
+	 *         values by attribute key for each variation id, '' for "Any".
+	 */
+	private function variation_data( \WC_Product $product, array $item ): array {
+		$names = $this->term_names( $item );
+		$axes  = array();
+		$keys  = array();
+
+		foreach ( $product->get_attributes() as $attribute ) {
+			if ( $attribute instanceof \WC_Product_Attribute && $attribute->get_variation() ) {
+				$name          = wc_attribute_label( $attribute->get_name(), $product );
+				$key           = wc_variation_attribute_name( $attribute->get_name() );
+				$keys[ $name ] = $key;
+				$axes[ $key ]  = array(
+					'name'  => $name,
+					'terms' => $names[ $name ] ?? array(),
+				);
+			}
+		}
+
+		$attributes = array();
+
+		foreach ( (array) $item['variations'] as $variation ) {
+			$attributes[ (int) $variation['id'] ] = array();
+
+			foreach ( (array) $variation['attributes'] as $attribute ) {
+				if ( isset( $keys[ $attribute['name'] ] ) ) {
+					$attributes[ (int) $variation['id'] ][ $keys[ $attribute['name'] ] ] = (string) $attribute['value'];
+				}
+			}
+		}
+
+		return array( $axes, $attributes );
+	}
+
+	/**
+	 * Present attribute values as options.
+	 *
+	 * @param array $values Values by attribute key.
+	 * @param array $axes Variation attributes, from variation_data().
+	 * @return array List of `{ name, label }`.
+	 */
+	private function options( array $values, array $axes ): array {
+		$options = array();
+
+		foreach ( $values as $key => $value ) {
+			$options[] = array(
+				'name'  => $axes[ $key ]['name'] ?? (string) $key,
+				'label' => $axes[ $key ]['terms'][ $value ] ?? (string) $value,
+			);
+		}
+
+		return $options;
+	}
+
+	/**
+	 * Resolve selected options to attribute values, a label naming a term by its name or slug.
+	 *
+	 * @param array $selected Selected option values, each `{ name, label }`.
+	 * @param array $axes Variation attributes, from variation_data().
+	 * @return array|null Values by attribute key, or null when an option names no value the product has.
+	 */
+	private function selected_values( array $selected, array $axes ): ?array {
+		$values = array();
+
+		foreach ( $selected as $option ) {
+			if ( ! isset( $option['name'], $option['label'] ) ) {
+				continue;
+			}
+
+			foreach ( $axes as $key => $axis ) {
+				foreach ( 0 === strcasecmp( $axis['name'], (string) $option['name'] ) ? $axis['terms'] : array() as $slug => $name ) {
+					if ( 0 === strcasecmp( (string) $slug, (string) $option['label'] ) || 0 === strcasecmp( $name, (string) $option['label'] ) ) {
+						$values[ $key ] = (string) $slug;
+						continue 3;
+					}
+				}
+			}
+
+			return null;
+		}
+
+		return $values;
+	}
+
+	/**
+	 * List the variants a variation is sold as: one per combination of values for its "Any"
+	 * attributes, less those an earlier variation takes, as on the storefront and in the cart.
+	 *
+	 * @param int        $variation_id Variation id.
+	 * @param array|null $own Its values by attribute key, '' for "Any"; null yields nothing.
+	 * @param array      $axes Variation attributes, from variation_data().
+	 * @param array      $narrow Values to hold attributes to, by attribute key.
+	 * @param array      $earlier The product's variations in matching order, from VariationMatcher::get_variation_attributes().
+	 * @param callable   $available Whether the variation with the given id is available; one that is not takes nothing.
+	 * @return \Generator Yields `{ id, variation_id, options }`.
+	 */
+	private function variant_specs( int $variation_id, ?array $own, array $axes, array $narrow, array $earlier, callable $available ): \Generator {
+		if ( null === $own ) {
+			return;
+		}
+
+		$sets = array();
+		foreach ( $own as $key => $value ) {
+			$values       = '' !== $value ? array( $value ) : array_map( 'strval', array_keys( $axes[ $key ]['terms'] ) );
+			$sets[ $key ] = isset( $narrow[ $key ] ) ? array_intersect( $values, array( $narrow[ $key ] ) ) : $values;
+		}
+
+		$claims = array();
+		foreach ( in_array( '', $own, true ) ? $earlier : array() as $earlier_id => $fixed ) {
+			if ( $earlier_id === $variation_id ) {
+				break;
+			}
+
+			$claim = array();
+			foreach ( array_diff( $fixed, array( '' ) ) as $key => $value ) {
+				if ( ! in_array( $value, $sets[ $key ] ?? array(), true ) ) {
+					continue 2;
+				}
+
+				if ( count( $sets[ $key ] ) > 1 ) {
+					$claim[ $key ] = $value;
+				}
+			}
+
+			if ( ! $available( $earlier_id ) ) {
+				continue;
+			}
+
+			$claims[] = $claim;
+		}
+
+		foreach ( $this->combinations( $sets, $claims ) as $values ) {
+			yield array(
+				'id'           => Utils::variant_id( $variation_id, $values ),
+				'variation_id' => $variation_id,
+				'options'      => $this->options( $values, $axes ),
+			);
+		}
+	}
+
+	/**
+	 * Walk the cartesian product of value sets, last set fastest, less the combinations claimed.
+	 *
+	 * Claimed branches are cut rather than walked: a claim with one key left takes its value
+	 * out of that set, and one with none left takes the whole branch. A branch found empty is
+	 * remembered by the sets and claims it was entered with, so the same claims met again
+	 * under other values of unrelated keys cost one lookup, whatever order the keys are in.
+	 *
+	 * @param array $sets Values by key.
+	 * @param array $claims Combinations to leave out, each a value by key for some of the keys.
+	 * @param array $dead Branches found empty so far, for the walk's own use.
+	 * @return \Generator Yields one value by key.
+	 */
+	private function combinations( array $sets, array $claims = array(), array &$dead = array() ): \Generator {
+		$branch = $claims ? (string) wp_json_encode( array( $sets, $claims ) ) : '';
+		if ( isset( $dead[ $branch ] ) ) {
+			return;
+		}
+
+		foreach ( $claims as $index => $claim ) {
+			if ( empty( $claim ) ) {
+				return;
+			}
+
+			if ( 1 === count( $claim ) ) {
+				$sets[ key( $claim ) ] = array_diff( $sets[ key( $claim ) ], $claim );
+				unset( $claims[ $index ] );
+			}
+		}
+
+		if ( in_array( array(), $sets, true ) ) {
+			return;
+		}
+
+		if ( empty( $sets ) ) {
+			yield array();
+			return;
+		}
+
+		$key    = array_key_first( $sets );
+		$values = $sets[ $key ];
+		$found  = false;
+		unset( $sets[ $key ] );
+
+		foreach ( $values as $value ) {
+			// A claim naming another value for this key is out of the branch; the rest carry on without the key.
+			$open = array();
+			foreach ( $claims as $claim ) {
+				if ( ( $claim[ $key ] ?? $value ) === $value ) {
+					unset( $claim[ $key ] );
+					$open[] = $claim;
+				}
+			}
+
+			foreach ( $this->combinations( $sets, $open, $dead ) as $rest ) {
+				$found = true;
+				yield array( $key => $value ) + $rest;
+			}
+		}
+
+		if ( ! $found && '' !== $branch ) {
+			$dead[ $branch ] = true;
+		}
 	}
 
 	/**
@@ -887,40 +1157,6 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	}
 
 	/**
-	 * Build each visible variation's selected options from the parent item.
-	 *
-	 * An attribute left as "Any" on a variation has a null value and is omitted.
-	 *
-	 * @param array $item Store API item response of the variable product.
-	 * @return array Variation id => list of `{ name, label }`.
-	 */
-	private function variation_options_by_id( array $item ): array {
-		$names   = $this->term_names( $item );
-		$options = array();
-
-		foreach ( (array) $item['variations'] as $variation ) {
-			$selected = array();
-
-			foreach ( (array) $variation['attributes'] as $attribute ) {
-				if ( null === $attribute['value'] || '' === (string) $attribute['value'] ) {
-					continue;
-				}
-
-				$name       = (string) $attribute['name'];
-				$value      = (string) $attribute['value'];
-				$selected[] = array(
-					'name'  => $name,
-					'label' => $names[ $name ][ $value ] ?? $value,
-				);
-			}
-
-			$options[ (int) $variation['id'] ] = $selected;
-		}
-
-		return $options;
-	}
-
-	/**
 	 * Build product options for variable products.
 	 *
 	 * Lists the values the visible variations actually use, in the attribute's
@@ -1068,63 +1304,22 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	}
 
 	/**
-	 * Find the visible variations carrying every selected option value.
+	 * Find the visible variations a selection can be bought as.
 	 *
-	 * Matches on the parent item's variation attributes, so no variation is loaded
-	 * to be rejected. A label matches a term's name or its slug, case-insensitively,
-	 * and a variation left as "Any" for an attribute accepts every label, as the
+	 * A variation left as "Any" for an attribute accepts each of its values, as the
 	 * storefront does.
 	 *
-	 * @param array $item Store API item response of the variable product.
-	 * @param array $selected Selected option values, each `{ name, label }`.
+	 * @param array      $attributes Values by attribute key for each variation id, from variation_data().
+	 * @param array|null $selected Selected values by attribute key, from selected_values().
 	 * @return array Matching variation ids.
 	 */
-	private function match_selection( array $item, array $selected ): array {
-		$selection = array();
-		foreach ( $selected as $option ) {
-			if ( isset( $option['name'], $option['label'] ) ) {
-				$selection[ strtolower( (string) $option['name'] ) ] = strtolower( (string) $option['label'] );
-			}
-		}
-
-		if ( empty( $selection ) ) {
-			return array();
-		}
-
-		$names = $this->term_names( $item );
-
-		// A name no variation attribute carries can never match; without this
-		// check the "Any" rule below would accept it on every variation.
-		$known = array_fill_keys( array_map( 'strtolower', array_keys( $names ) ), true );
-		if ( array_diff_key( $selection, $known ) ) {
-			return array();
-		}
-
+	private function match_selection( array $attributes, ?array $selected ): array {
 		$matching = array();
 
-		foreach ( (array) $item['variations'] as $variation ) {
-			$values = array();
-			foreach ( (array) $variation['attributes'] as $attribute ) {
-				if ( null === $attribute['value'] || '' === (string) $attribute['value'] ) {
-					continue;
-				}
-
-				$name  = (string) $attribute['name'];
-				$value = (string) $attribute['value'];
-
-				$values[ strtolower( $name ) ] = array(
-					strtolower( $value ),
-					strtolower( $names[ $name ][ $value ] ?? $value ),
-				);
+		foreach ( $attributes as $variation_id => $own ) {
+			if ( ! empty( $selected ) && ! array_diff_assoc( array_intersect_key( array_diff( $own, array( '' ) ), $selected ), $selected ) ) {
+				$matching[] = $variation_id;
 			}
-
-			foreach ( $selection as $name => $label ) {
-				if ( isset( $values[ $name ] ) && ! in_array( $label, $values[ $name ], true ) ) {
-					continue 2;
-				}
-			}
-
-			$matching[] = (int) $variation['id'];
 		}
 
 		return $matching;

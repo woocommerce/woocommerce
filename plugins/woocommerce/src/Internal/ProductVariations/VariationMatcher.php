@@ -71,6 +71,26 @@ class VariationMatcher {
 	}
 
 	/**
+	 * Get the attributes of a product's variations, in the order a selection is matched against them.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param WC_Product_Variable $parent_product Parent variable product.
+	 * @return array<int, array<string, string>> Attributes by variation ID, keyed by attribute meta key. A variation that is not available matches nothing; see is_available().
+	 */
+	public function get_variation_attributes( WC_Product_Variable $parent_product ): array {
+		$child_ids = array_values( array_map( 'absint', $parent_product->get_children() ) );
+		_prime_post_caches( $child_ids );
+
+		$attributes = array();
+		foreach ( $child_ids as $child_id ) {
+			$attributes[ $child_id ] = wc_get_product_variation_attributes( $child_id );
+		}
+
+		return $attributes;
+	}
+
+	/**
 	 * Whether the variation's stored attributes match the selection.
 	 *
 	 * Empty attribute values are "any" and match every selection.
@@ -97,11 +117,13 @@ class VariationMatcher {
 	/**
 	 * Whether the variation can be selected from the catalog.
 	 *
+	 * @since 11.4.0
+	 *
 	 * @param WC_Product_Variation $variation      Variation to check.
 	 * @param WC_Product_Variable  $parent_product Parent variable product.
 	 * @return bool
 	 */
-	private function is_available( WC_Product_Variation $variation, WC_Product_Variable $parent_product ): bool {
+	public function is_available( WC_Product_Variation $variation, WC_Product_Variable $parent_product ): bool {
 		if ( ! $variation->exists() ) {
 			return false;
 		}
