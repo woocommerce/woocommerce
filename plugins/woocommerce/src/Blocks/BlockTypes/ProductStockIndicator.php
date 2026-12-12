@@ -5,6 +5,8 @@ namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\Utils\ProductAvailabilityUtils;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Enums\StockDisplayFormat;
+use WC_Product;
 
 /**
  * ProductStockIndicator class.
@@ -66,6 +68,20 @@ class ProductStockIndicator extends AbstractBlock {
 	}
 
 	/**
+	 * Whether the product is low on stock, using the same rule as the Store API's low_stock_remaining.
+	 *
+	 * @param \WC_Product $product Product to check.
+	 * @return bool
+	 */
+	private function is_low_stock( $product ): bool {
+		$stock_quantity = $product->get_stock_quantity();
+
+		return StockDisplayFormat::NEVER !== get_option( 'woocommerce_stock_format' )
+			&& null !== $stock_quantity
+			&& $stock_quantity <= wc_get_low_stock_amount( $product );
+	}
+
+	/**
 	 * Renders the stock indicator block.
 	 *
 	 * This method handles both direct product context and global product context,
@@ -106,6 +122,12 @@ class ProductStockIndicator extends AbstractBlock {
 			return '';
 		}
 
+		$hide_when_in_stock = ! empty( $attributes['hideWhenInStock'] );
+
+		if ( $hide_when_in_stock && ! $is_interactive && 'in-stock' === $availability['class'] && ! $this->is_low_stock( $product_to_render ) ) {
+			return '';
+		}
+
 		$total_stock = $product_to_render->get_stock_quantity();
 
 		$classes = 'wc-block-components-product-stock-indicator wc-block-components-product-stock-indicator--' . $availability['class'];
@@ -132,6 +154,26 @@ class ProductStockIndicator extends AbstractBlock {
 			$wrapper_attributes['data-wp-text']        = 'state.productInContext.stock_availability.text';
 			$wrapper_attributes['aria-live']           = 'polite';
 			$wrapper_attributes['aria-atomic']         = 'true';
+			if ( $hide_when_in_stock ) {
+				// Matches the JS getter, so the in-stock label is already empty before the scripts load.
+				wp_interactivity_state(
+					'woocommerce/product-elements',
+					array(
+						'stockIndicatorText' => static function () {
+							$product = wp_interactivity_state( 'woocommerce/products' )['productInContext'] ?? null;
+							$product = $product instanceof \Closure ? $product() : $product;
+							$status  = (array) ( $product['stock_availability'] ?? array() );
+
+							if ( 'in-stock' === ( $status['class'] ?? null ) && null === ( $product['low_stock_remaining'] ?? null ) ) {
+								return '';
+							}
+
+							return $status['text'] ?? '';
+						},
+					)
+				);
+				$wrapper_attributes['data-wp-text'] = 'woocommerce/product-elements::state.stockIndicatorText';
+			}
 		}
 
 		$output_text = $low_stock_text ?? $availability['availability'];

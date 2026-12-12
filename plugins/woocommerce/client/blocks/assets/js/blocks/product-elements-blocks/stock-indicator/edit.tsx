@@ -1,8 +1,16 @@
 /**
  * External dependencies
  */
+import { __ } from '@wordpress/i18n';
 import EditProductLink from '@woocommerce/editor-components/edit-product-link';
-import { useBlockProps } from '@wordpress/block-editor';
+import { InspectorControls, useBlockProps } from '@wordpress/block-editor';
+import {
+	ToggleControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToolsPanel as ToolsPanel,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToolsPanelItem as ToolsPanelItem,
+} from '@wordpress/components';
 import type { BlockEditProps } from '@wordpress/blocks';
 import { ProductQueryContext as Context } from '@woocommerce/blocks/product-query/types';
 
@@ -14,6 +22,7 @@ import type { BlockAttributes } from './types';
 
 const Edit = ( {
 	attributes,
+	setAttributes,
 	context,
 }: BlockEditProps< BlockAttributes > & { context: Context } ): JSX.Element => {
 	const { style, ...blockProps } = useBlockProps( {
@@ -35,6 +44,44 @@ const Edit = ( {
 			 */
 			style={ attributes.isDescendantOfAllProducts ? undefined : style }
 		>
+			<InspectorControls>
+				<ToolsPanel
+					label={ __( 'Settings', 'woocommerce' ) }
+					resetAll={ () =>
+						setAttributes( { hideWhenInStock: undefined } )
+					}
+				>
+					<ToolsPanelItem
+						label={ __(
+							'Only show low or no stock',
+							'woocommerce'
+						) }
+						hasValue={ () => !! attributes.hideWhenInStock }
+						onDeselect={ () =>
+							setAttributes( { hideWhenInStock: undefined } )
+						}
+						isShownByDefault
+					>
+						<ToggleControl
+							__nextHasNoMarginBottom
+							label={ __(
+								'Only show low or no stock',
+								'woocommerce'
+							) }
+							help={ __(
+								'Shows low stock, out of stock, and backorder. Hides other products.',
+								'woocommerce'
+							) }
+							checked={ !! attributes.hideWhenInStock }
+							onChange={ ( value ) =>
+								setAttributes( {
+									hideWhenInStock: value || undefined,
+								} )
+							}
+						/>
+					</ToolsPanelItem>
+				</ToolsPanel>
+			</InspectorControls>
 			<EditProductLink />
 			<Block { ...blockAttrs } />
 		</div>
