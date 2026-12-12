@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\SharedStores;
 use Automattic\WooCommerce\Blocks\Domain\Services\Hydration;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\SharedStores\ProductsStore as TestedProductsStore;
+use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
 use WC_Helper_Product;
 use WC_Product_Grouped;
 
@@ -473,6 +474,159 @@ class ProductsStore extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( '<span id="product" data-wp-text="state.products.' . $product->get_id() . '.name">' . $product->get_name() . '</span>', $html );
 		$this->assertStringContainsString( '>' . wc_get_product( $variation_id )->get_sku() . '</span>', $html );
 		$this->assertStringContainsString( '<span id="absent" data-wp-text="state.products.999999.name"></span>', $html );
+	}
+
+	/**
+	 * @testdox Directives bound to state.productScope render the seed's, the product's and the cart line's values once product data is loaded.
+	 */
+	public function test_product_scope_directives_render_seed_product_and_cart_line(): void {
+		$this->reset_interactivity_state();
+		$variable     = WC_Helper_Product::create_variation_product();
+		$simple       = WC_Helper_Product::create_simple_product();
+		$attributes   = array(
+			'attribute_pa_size'   => 'huge',
+			'attribute_pa_colour' => 'red',
+			'attribute_pa_number' => '2',
+		);
+		$variation_id = ( new \WC_Product_Data_Store_CPT() )->find_matching_product_variation( $variable, $attributes );
+		// The cart line then names the term "Bright Red" where the selection carries its slug, "red".
+		wp_update_term( get_term_by( 'slug', 'red', 'pa_colour' )->term_id, 'pa_colour', array( 'name' => 'Bright Red' ) );
+		WC()->cart->add_to_cart( $variable->get_id(), 2, $variation_id, $attributes );
+
+		$this->assertArrayNotHasKey( 'productScope', wp_interactivity_state( 'woocommerce' ), 'A page that loads no product data should get no productScope.' );
+
+		try {
+			$this->reset_cart_state();
+			BlocksSharedState::load_cart_state( 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce' );
+			TestedProductsStore::load_product( $this->consent, $variable->get_id() );
+			TestedProductsStore::load_variations( $this->consent, $variable->get_id() );
+			TestedProductsStore::load_product( $this->consent, $simple->get_id() );
+			wp_interactivity_state(
+				'woocommerce',
+				array(
+					'template'      => array(
+						'productId' => $simple->get_id(),
+						'variation' => null,
+					),
+					'productScopes' => array(
+						'form' => array(
+							'draftCartItem' => array(
+								'id'        => $variable->get_id(),
+								'variation' => array(
+									array(
+										'attribute' => 'attribute_pa_size',
+										'value'     => 'huge',
+									),
+									array(
+										'attribute' => 'Colour',
+										'value'     => 'red',
+									),
+									array(
+										'attribute' => 'number',
+										'value'     => '2',
+									),
+								),
+								'quantity'  => 4,
+							),
+						),
+					),
+				)
+			);
+
+			$bindings = '<i class="id" data-wp-text="state.productScope.productId"></i>'
+				. '<i class="product" data-wp-text="state.productScope.product.id"></i>'
+				. '<i class="base" data-wp-text="state.productScope.baseProduct.name"></i>'
+				. '<i class="quantity" data-wp-text="state.productScope.draftCartItem.quantity"></i>'
+				. '<i class="in-cart" data-wp-text="state.productScope.cartItem.quantity"></i>'
+				. '<button data-wp-bind--disabled="!state.productScope.productVariation"></button>';
+			$html     = wp_interactivity_process_directives(
+				'<div data-wp-interactive="woocommerce">'
+				. '<p data-wp-context=\'{ "productId": ' . $variable->get_id() . ', "scopeName": "form" }\'>' . $bindings . '</p>'
+				. '<p data-wp-context=\'{ "scopeName": "page" }\'>' . $bindings . '</p>'
+				. '<em data-wp-text="state.template.productId"></em>'
+				. '</div>'
+			);
+		} finally {
+			$this->reset_cart_state();
+		}
+
+		list( , $seeded_scope, $template_scope ) = explode( '<p ', $html );
+
+		$this->assertSame(
+			array( (string) $variable->get_id(), (string) $variation_id, $variable->get_name(), '4', '2' ),
+			$this->get_bound_texts( $seeded_scope ),
+			'A seeded scope should render its seed, the variation its selection matches, and that variation\'s cart line.'
+		);
+		$this->assertStringContainsString( '<button data-wp-bind--disabled', $seeded_scope, 'A scope with a matching variation should not disable the button.' );
+		$this->assertSame(
+			array( (string) $simple->get_id(), (string) $simple->get_id(), $simple->get_name(), '1', '' ),
+			$this->get_bound_texts( $template_scope ),
+			'A scope that declares no product should render the template\'s product, quantity 1 and no cart line.'
+		);
+		$this->assertStringContainsString( '<button disabled data-wp-bind--disabled', $template_scope, 'A scope without a variation should disable the button.' );
+		$this->assertStringContainsString( '>' . $simple->get_id() . '</em>', $html );
+	}
+
+	/**
+	 * @testdox state.productScope reads a field from the seed, then from the context, and resolves malformed input to nothing.
+	 */
+	public function test_product_scope_reads_seed_then_context_and_tolerates_malformed_input(): void {
+		$variable = WC_Helper_Product::create_variation_product();
+		$simple   = WC_Helper_Product::create_simple_product();
+		TestedProductsStore::load_product( $this->consent, $variable->get_id() );
+		TestedProductsStore::load_variations( $this->consent, $variable->get_id() );
+		TestedProductsStore::load_product( $this->consent, $simple->get_id() );
+		wp_interactivity_state(
+			'woocommerce',
+			array(
+				'productScopes' => array(
+					'seeded' => array( 'draftCartItem' => array( 'id' => $simple->get_id() ) ),
+					'no-id'  => array( 'draftCartItem' => array( 'id' => null ) ),
+					'broken' => 'not a record',
+				),
+			)
+		);
+
+		$bindings = '<i class="id" data-wp-text="state.productScope.productId"></i>'
+			. '<i class="product" data-wp-text="state.productScope.product.name"></i>'
+			. '<i class="scope" data-wp-text="state.productScope.scopeName"></i>';
+		$html     = wp_interactivity_process_directives(
+			'<div data-wp-interactive="woocommerce">'
+			. '<p data-wp-context=\'{ "productId": ' . $variable->get_id() . ', "scopeName": "seeded" }\'>' . $bindings . '</p>'
+			// A selection that leaves attributes of every "huge" variation unselected matches none.
+			. '<p data-wp-context=\'{ "productId": ' . $variable->get_id() . ', "variation": [ { "attribute": "size", "value": "huge" } ] }\'>' . $bindings . '</p>'
+			. '<p data-wp-context=\'{ "productId": [ 1 ], "variation": "red", "scopeName": "broken", "cartItemKey": 5 }\'>' . $bindings . '</p>'
+			. '<p data-wp-context=\'{ "productId": ' . $simple->get_id() . ', "scopeName": "no-id" }\'>' . $bindings . '</p>'
+			. '</div>'
+		);
+
+		list( , $seeded_scope, $declared_scope, $malformed_scope, $no_id_scope ) = explode( '<p ', $html );
+
+		$this->assertSame( array( (string) $simple->get_id(), $simple->get_name(), 'seeded' ), $this->get_bound_texts( $seeded_scope ), 'A seed\'s product should win over the declared one.' );
+		$this->assertSame( array( (string) $variable->get_id(), $variable->get_name(), 'wc:' ), $this->get_bound_texts( $declared_scope ), 'An incomplete selection should resolve to the parent product.' );
+		$this->assertSame( array( '', '', 'broken' ), $this->get_bound_texts( $malformed_scope ), 'Malformed input should resolve to no product.' );
+		$this->assertSame( array( (string) $simple->get_id(), $simple->get_name(), 'no-id' ), $this->get_bound_texts( $no_id_scope ), 'A seed without a product should leave the declared one.' );
+	}
+
+	/**
+	 * The texts that data-wp-text directives rendered in the `<i>` elements of a piece of HTML, in order.
+	 *
+	 * @param string $html The processed HTML.
+	 * @return string[]
+	 */
+	private function get_bound_texts( string $html ): array {
+		preg_match_all( '#<i [^>]*>([^<]*)</i>#', $html, $matches );
+
+		return $matches[1];
+	}
+
+	/**
+	 * Make BlocksSharedState forget the cart it published, so the next load reads the current cart.
+	 */
+	private function reset_cart_state(): void {
+		$property = new \ReflectionProperty( BlocksSharedState::class, 'blocks_shared_cart_state' );
+		$property->setAccessible( true );
+		$property->setValue( null, null );
 	}
 
 	/**
