@@ -410,6 +410,25 @@ class WC_Product_CSV_Exporter_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox CSV exports include an "Attribute N used for variations" column so the flag survives importing an edited CSV.
+	 */
+	public function test_export_includes_attribute_used_for_variations_column(): void {
+		$product = WC_Helper_Product::create_variation_product();
+
+		$exporter          = new WC_Product_CSV_Exporter();
+		$generate_row_data = ( new ReflectionClass( WC_Product_CSV_Exporter::class ) )->getMethod( 'generate_row_data' );
+		$generate_row_data->setAccessible( true );
+		$row = $generate_row_data->invoke( $exporter, $product );
+
+		$column_names = ( new ReflectionClass( WC_Product_CSV_Exporter::class ) )->getProperty( 'column_names' );
+		$column_names->setAccessible( true );
+		$columns = $column_names->getValue( $exporter );
+
+		$this->assertSame( 'Attribute 1 used for variations', $columns['attributes:in_variation1'] );
+		$this->assertSame( 1, $row['attributes:in_variation1'], 'Attributes used for variations should be exported as 1.' );
+	}
+
+	/**
 	 * @testdox Exporting a product loaded before its global attribute is deleted leaves the value empty without a warning.
 	 */
 	public function test_export_row_for_product_loaded_before_its_global_attribute_is_deleted(): void {

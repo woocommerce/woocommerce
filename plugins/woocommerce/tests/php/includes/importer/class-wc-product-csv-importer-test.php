@@ -3461,4 +3461,80 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 'Path C:\\temp\\nliteral', $post->post_content, 'The description should keep its backslash and the literal \\n text.' );
 		$this->assertSame( "Line one\nLine two", $post->post_excerpt, 'An escaped newline should become a line break.' );
 	}
+
+	/**
+	 * @testdox Editing the attribute name in the CSV keeps the attribute usable for variations when the CSV has an "Attribute N used for variations" column (issue #43190).
+	 */
+	public function test_import_keeps_used_for_variations_from_csv_column_when_attribute_is_edited_43190(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$color_id   = wc_create_attribute(
+			array(
+				'name' => 'Color 43190',
+				'slug' => 'color-43190',
+			)
+		);
+		$couleur_id = wc_create_attribute(
+			array(
+				'name' => 'Couleur 43190',
+				'slug' => 'couleur-43190',
+			)
+		);
+
+		register_taxonomy( wc_attribute_taxonomy_name_by_id( $color_id ), 'product' );
+		wp_insert_term( 'Red', wc_attribute_taxonomy_name_by_id( $color_id ), array( 'slug' => 'red' ) );
+		wp_insert_term( 'Blue', wc_attribute_taxonomy_name_by_id( $color_id ), array( 'slug' => 'blue' ) );
+		register_taxonomy( wc_attribute_taxonomy_name_by_id( $couleur_id ), 'product' );
+		wp_insert_term( 'Rouge', wc_attribute_taxonomy_name_by_id( $couleur_id ) );
+		wp_insert_term( 'Bleu', wc_attribute_taxonomy_name_by_id( $couleur_id ) );
+
+		$product = new WC_Product_Variable();
+		$product->set_name( 'Variable product 43190' );
+		$product->set_sku( 'csv-43190' );
+
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_id( $color_id );
+		$attribute->set_name( wc_attribute_taxonomy_name_by_id( $color_id ) );
+		$attribute->set_options( array( 'red', 'blue' ) );
+		$attribute->set_visible( true );
+		$attribute->set_variation( true );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$csv_file = trailingslashit( get_temp_dir() ) . 'import-attribute-in-variation-43190.csv';
+		file_put_contents( $csv_file, "SKU,Type,Name,Attribute 1 name,Attribute 1 value(s),Attribute 1 visible,Attribute 1 global,Attribute 1 used for variations\ncsv-43190,variable,Variable product 43190,Couleur 43190,\"Rouge, Bleu\",1,1,1\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Test fixture written to the temp dir.
+
+		try {
+			// Map the columns the way the admin import UI does, so the new header is auto-mapped too.
+			$headers    = ( new WC_Product_CSV_Importer( $csv_file, array( 'parse' => false ) ) )->get_raw_keys();
+			$controller = new WC_Product_CSV_Importer_Controller();
+			$auto_map   = new ReflectionMethod( $controller, 'auto_map_columns' );
+			$auto_map->setAccessible( true );
+
+			$importer = new WC_Product_CSV_Importer(
+				$csv_file,
+				array(
+					'parse'           => true,
+					'update_existing' => true,
+					'mapping'         => array_combine( $headers, $auto_map->invoke( $controller, $headers ) ),
+				)
+			);
+			$data     = $importer->import();
+		} finally {
+			wp_delete_file( $csv_file );
+		}
+
+		$this->assertEmpty( $data['failed'], 'The CSV row should import without errors.' );
+
+		$attributes = wc_get_product( $product->get_id() )->get_attributes();
+		$couleur    = wc_attribute_taxonomy_name_by_id( $couleur_id );
+
+		$this->assertArrayHasKey( $couleur, $attributes, 'The edited attribute should be imported.' );
+		$this->assertTrue( $attributes[ $couleur ]->get_visible(), 'The edited attribute should stay visible.' );
+		$this->assertTrue( $attributes[ $couleur ]->get_variation(), 'The edited attribute should stay used for variations.' );
+
+		WC_Helper_Product::delete_product( $product->get_id() );
+		wc_delete_attribute( $color_id );
+		wc_delete_attribute( $couleur_id );
+	}
 }

@@ -497,14 +497,20 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 				// Get name.
 				$attribute_name = $attribute_id ? wc_attribute_taxonomy_name_by_id( $attribute_id ) : $attribute['name'];
 
-				// Set if is a variation attribute based on existing attributes if possible so updates via CSV do not change this.
-				$is_variation = 0;
+				// Use the value from the "Attribute N used for variations" column when the CSV has it, as
+				// the attribute may have been renamed in the CSV and no longer matches the existing one.
+				// Otherwise fall back to the existing attribute so updates via CSV do not change this.
+				if ( isset( $attribute['in_variation'] ) ) {
+					$is_variation = $attribute['in_variation'] ? 1 : 0;
+				} else {
+					$is_variation = 0;
 
-				if ( $existing_attributes ) {
-					foreach ( $existing_attributes as $existing_attribute ) {
-						if ( $existing_attribute->get_name() === $attribute_name ) {
-							$is_variation = $existing_attribute->get_variation();
-							break;
+					if ( $existing_attributes ) {
+						foreach ( $existing_attributes as $existing_attribute ) {
+							if ( $existing_attribute->get_name() === $attribute_name ) {
+								$is_variation = $existing_attribute->get_variation();
+								break;
+							}
 						}
 					}
 				}
