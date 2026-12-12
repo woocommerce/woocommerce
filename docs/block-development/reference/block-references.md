@@ -1199,7 +1199,7 @@ Displays an on-sale badge if the product is on-sale.
 - **Name:** woocommerce/product-sale-badge
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/single-product, woocommerce/product-template, core/post-template, woocommerce/product-gallery
-- **Supports:** align, color (background, gradients, text, ~~link~~), email, interactivity (clientNavigation), spacing (margin), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** align, color (background, gradients, text, ~~link~~), email, interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** badgeContent, prefix, productId, saleText, suffix
 
 ## Product SKU - woocommerce/product-sku

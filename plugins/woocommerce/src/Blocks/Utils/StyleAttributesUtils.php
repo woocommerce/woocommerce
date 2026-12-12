@@ -6,8 +6,8 @@ use Automattic\WooCommerce\Utilities\ArrayUtil;
 /**
  * StyleAttributesUtils class used for getting class and style from attributes.
  *
- * Prefer Core Block Supports. For explicit style generation, use wp_style_engine_get_styles().
- * Avoid new uses of this class; migrate existing ones when touched, preserving rendered styles.
+ * Prefer Core Block Supports. For a block that prints its styles on an inner element, use get_inner_element_styles().
+ * Avoid new uses of the other methods; migrate existing ones when touched, preserving rendered styles.
  */
 class StyleAttributesUtils {
 
@@ -89,6 +89,69 @@ class StyleAttributesUtils {
 		}
 
 		return $spacing_value;
+	}
+
+	/**
+	 * Get the classes and inline styles for a block that prints its style supports on an inner element.
+	 *
+	 * The core style engine builds the CSS and preset classes, grouped the way core block supports do.
+	 * This adds the classes the engine leaves out: text align, align and the legacy has-font-size.
+	 * To keep a style off the inner element, remove it from the attributes before calling.
+	 * Use `declarations` to read single values, such as a color for a CSS variable; presets come back as CSS variables.
+	 *
+	 * @since 11.5.0
+	 * @param array $attributes Block attributes.
+	 * @return array{classes: string, styles: string, declarations: array<string, string>}
+	 */
+	public static function get_inner_element_styles( $attributes ): array {
+		$style   = is_array( $attributes['style'] ?? null ) ? $attributes['style'] : array();
+		$presets = array(
+			'textColor'       => array( 'color', 'text', 'color' ),
+			'backgroundColor' => array( 'color', 'background', 'color' ),
+			'gradient'        => array( 'color', 'gradient', 'gradient' ),
+			'fontSize'        => array( 'typography', 'fontSize', 'font-size' ),
+			'fontFamily'      => array( 'typography', 'fontFamily', 'font-family' ),
+			'borderColor'     => array( 'border', 'color', 'color' ),
+		);
+		foreach ( $presets as $attribute => list( $group, $property, $preset ) ) {
+			if ( ! empty( $attributes[ $attribute ] ) && is_string( $attributes[ $attribute ] ) ) {
+				if ( ! is_array( $style[ $group ] ?? null ) ) {
+					$style[ $group ] = array();
+				}
+				$style[ $group ][ $property ] = 'var:preset|' . $preset . '|' . $attributes[ $attribute ];
+			}
+		}
+
+		// As in core, only color and typography presets become classes. Border, spacing and shadow presets stay CSS variables.
+		$with_classes = wp_style_engine_get_styles(
+			array_intersect_key( $style, array_flip( array( 'color', 'typography' ) ) ),
+			array( 'convert_vars_to_classnames' => true )
+		);
+		$with_vars    = wp_style_engine_get_styles( array_intersect_key( $style, array_flip( array( 'border', 'spacing', 'shadow' ) ) ) );
+
+		$classes    = array( $with_classes['classnames'] ?? '', $with_vars['classnames'] ?? '' );
+		$text_align = $attributes['textAlign'] ?? $style['typography']['textAlign'] ?? '';
+		if ( is_string( $text_align ) && '' !== $text_align ) {
+			$classes[] = 'has-text-align-' . $text_align;
+		}
+		if ( ! empty( $attributes['fontSize'] ) ) {
+			// Keep the legacy class for themes that target it.
+			$classes[] = 'has-font-size';
+		}
+		if ( ! empty( $attributes['align'] ) && is_string( $attributes['align'] ) ) {
+			$classes[] = 'align' . $attributes['align'];
+		}
+
+		// The style engine always turns a preset border color into a class, so pass it as a CSS variable to get its value.
+		if ( is_string( $style['border']['color'] ?? null ) ) {
+			$style['border']['color'] = preg_replace( '/^var:preset\|color\|(.+)$/', 'var(--wp--preset--color--$1)', $style['border']['color'] );
+		}
+
+		return array(
+			'classes'      => implode( ' ', array_filter( $classes ) ),
+			'styles'       => ( $with_classes['css'] ?? '' ) . ( $with_vars['css'] ?? '' ),
+			'declarations' => wp_style_engine_get_styles( $style )['declarations'] ?? array(),
+		);
 	}
 
 	/**

@@ -43,4 +43,15 @@ class ProductPriceTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( $expected_interactive, str_contains( $markup, 'data-wp-watch="callbacks.updateValue"' ) );
 	}
+	/**
+	 * @testdox Product Price prints a preset corner radius as a CSS variable on the inner price element, and leaves margin off it.
+	 */
+	public function test_inner_price_gets_preset_radius_but_not_margin(): void {
+		$product = WC_Helper_Product::create_simple_product();
+
+		$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product->get_id() . '} --><!-- wp:woocommerce/product-price {"style":{"border":{"radius":"var:preset|border-radius|md","width":"1px","style":"solid"},"spacing":{"margin":{"top":"8px"}}}} /--><!-- /wp:woocommerce/single-product -->' );
+
+		$this->assertMatchesRegularExpression( '/<div class="wc-block-components-product-price[^>]*style="[^"]*border-radius:var\(--wp--preset--border-radius--md\)/', $markup );
+		$this->assertDoesNotMatchRegularExpression( '/<div class="wc-block-components-product-price[^>]*style="[^"]*margin/', $markup );
+	}
 }
