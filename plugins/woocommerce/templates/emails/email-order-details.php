@@ -12,7 +12,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails
- * @version 11.2.0
+ * @version 11.5.0
  */
 
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
@@ -139,7 +139,7 @@ endif;
 			?>
 		</tbody>
 	</table>
-	<?php if ( $display_section_divider ) : ?>
+	<?php if ( $display_section_divider && ( ! $email_improvements_enabled || $block_email_editor_enabled ) ) : ?>
 		<hr style="border: 0; border-top: 1px solid #1E1E1E; border-top-color: rgba(30, 30, 30, 0.2); margin: 20px 0;">
 	<?php endif; ?>
 	<table class="td font-family <?php echo esc_attr( $order_table_class ); ?>" cellspacing="0" cellpadding="6" style="width: 100%;" border="1">
@@ -194,7 +194,7 @@ endif;
 		?>
 	</table>
 	<?php if ( $order->get_customer_note() && $email_improvements_enabled ) { ?>
-		<?php if ( $display_section_divider ) : ?>
+		<?php if ( $display_section_divider && $block_email_editor_enabled ) : ?>
 			<hr style="border: 0; border-top: 1px solid #1E1E1E; border-top-color: rgba(30, 30, 30, 0.2); margin: 20px 0;">
 		<?php endif; ?>
 		<table class="td font-family <?php echo esc_attr( $order_table_class ); ?>" cellspacing="0" cellpadding="6" style="width: 100%;" border="1" role="presentation">
