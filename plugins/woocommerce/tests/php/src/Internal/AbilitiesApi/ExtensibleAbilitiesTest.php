@@ -5255,6 +5255,104 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should give the after-save callbacks a plugin-deleted order once, with its ID and items, when an items filter deletes it again.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $hpos Whether to use the custom orders table.
+	 */
+	public function test_the_after_save_callbacks_see_an_order_once_that_an_items_filter_deletes_again( bool $hpos ): void {
+		$original = OrderUtil::custom_orders_table_usage_is_enabled();
+		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
+		$this->toggle_cot_feature_and_usage( $hpos );
+		$this->disable_cot_sync();
+
+		try {
+			$bystander_id   = \WC_Helper_Order::create_order()->get_id();
+			$order_id       = \WC_Helper_Order::create_order()->get_id();
+			$other          = self::create_order_with_every_item_type();
+			$other_id       = $other->get_id();
+			$expected_items = array(
+				$order_id => self::get_item_ids( wc_get_order( $order_id ) ),
+				$other_id => self::get_item_ids( $other ),
+			);
+			$reads          = 0;
+			add_action(
+				'woocommerce_delete_order',
+				static function ( $deleted_id ) use ( $order_id, $other_id ) {
+					$other = wc_get_order( $other_id );
+					if ( $order_id === (int) $deleted_id && $other ) {
+						$other->delete( true );
+					}
+				}
+			);
+			$this->add_test_filter(
+				'woocommerce_order_get_items',
+				static function ( $items, $order ) use ( $other_id, &$reads ) {
+					if ( $order->get_id() === $other_id && wc_get_order( $other_id ) ) {
+						if ( ++$reads > 5 ) {
+							throw new \RuntimeException( 'The items filter deleted the order in a loop.' );
+						}
+						$order->delete( true );
+					}
+					return $items;
+				},
+				10,
+				2
+			);
+			$deleted      = array();
+			$items        = array();
+			$item_parents = array();
+			$this->register_after_save(
+				'order',
+				'test-ext',
+				static function ( AfterSaveContext $context ) use ( &$deleted, &$items, &$item_parents ) {
+					foreach ( $context->deleted() as $deleted_order ) {
+						$id                  = $deleted_order->get_id();
+						$deleted[]           = $id;
+						$items[ $id ]        = self::get_item_ids( $deleted_order );
+						$item_parents[ $id ] = array_values(
+							array_unique(
+								array_map(
+									static fn( \WC_Order_Item $item ): int => $item->get_order_id(),
+									$deleted_order->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) )
+								)
+							)
+						);
+					}
+				}
+			);
+			$this->reset_registries();
+			AbilitiesLoader::init_extensions();
+
+			$result = $this->run_ability(
+				'woocommerce/order-delete',
+				array(
+					'id'    => $order_id,
+					'force' => true,
+				)
+			);
+
+			$this->assertSame( 'deleted', $result['status'] );
+			$this->assertFalse( wc_get_order( $other_id ) );
+			$this->assertInstanceOf( \WC_Order::class, wc_get_order( $bystander_id ), 'An unrelated order should survive.' );
+			$this->assertSame( array( $order_id, $other_id ), $deleted );
+			$this->assertSame( $expected_items, $items );
+			$this->assertSame(
+				array(
+					$order_id => array( $order_id ),
+					$other_id => array( $other_id ),
+				),
+				$item_parents,
+				'Each copied item should still point to its order.'
+			);
+		} finally {
+			$this->toggle_cot_feature_and_usage( $original );
+			remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
+		}
+	}
+
+	/**
 	 * @testdox Should remove the order-delete listeners after a forced delete, also when a plugin throws during it.
 	 * @testWith [false]
 	 *           [true]
