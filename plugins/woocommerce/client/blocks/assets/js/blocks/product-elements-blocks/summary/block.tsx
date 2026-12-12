@@ -102,7 +102,13 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	const summaryClassName = isAdmin
 		? undefined
 		: 'wc-block-components-product-summary';
-	const ownClassName = isAdmin ? undefined : className;
+	const wrapperClassName = isAdmin
+		? undefined
+		: clsx( className, summaryClassName, {
+				'wp-block-woocommerce-product-summary':
+					isDescendantOfAllProducts,
+				[ `${ parentClassName }__product-summary` ]: parentClassName,
+			} );
 
 	if ( isDescendentOfSingleProductTemplate ) {
 		return (
@@ -118,16 +124,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	}
 
 	if ( ! product ) {
-		return (
-			<div
-				className={ clsx( ownClassName, summaryClassName, {
-					'wp-block-woocommerce-product-summary':
-						isDescendantOfAllProducts,
-					[ `${ parentClassName }__product-summary` ]:
-						parentClassName,
-				} ) }
-			/>
-		);
+		return <div className={ wrapperClassName } />;
 	}
 
 	if ( ! source ) {
@@ -141,17 +138,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	return (
 		<>
 			<Summary
-				className={ clsx(
-					ownClassName,
-					styleProps.className,
-					summaryClassName,
-					{
-						'wp-block-woocommerce-product-summary':
-							isDescendantOfAllProducts,
-						[ `${ parentClassName }__product-summary` ]:
-							parentClassName,
-					}
-				) }
+				className={ clsx( wrapperClassName, styleProps.className ) }
 				source={ source }
 				maxLength={ maxLength }
 				countType={ blocksConfig.wordCountType || 'words' }
