@@ -57,4 +57,120 @@ class StyleAttributesUtilsTest extends WC_Unit_Test_Case {
 			'requested and excluded font_size' => array( array( 'font_size' ), array( 'font_size' ), '', '' ),
 		);
 	}
+
+	/**
+	 * @testdox get_inner_element_styles() prints presets as core does and adds the classes the style engine leaves out.
+	 *
+	 * @dataProvider provider_inner_element_styles
+	 *
+	 * @param array              $attributes       Block attributes.
+	 * @param array<int, string> $expected_classes Classes that must be printed, in any order.
+	 * @param array<int, string> $expected_styles  CSS declarations that must be printed.
+	 */
+	public function test_get_inner_element_styles( array $attributes, array $expected_classes, array $expected_styles ): void {
+		$result = StyleAttributesUtils::get_inner_element_styles( $attributes );
+
+		$classes = array_filter( explode( ' ', $result['classes'] ) );
+		sort( $classes );
+		sort( $expected_classes );
+		$this->assertSame( $expected_classes, $classes );
+
+		$styles = array_filter( explode( ';', $result['styles'] ) );
+		sort( $styles );
+		sort( $expected_styles );
+		$this->assertSame( $expected_styles, $styles );
+	}
+
+	/**
+	 * @testdox get_inner_element_styles() returns preset values as CSS variables, including a preset border color.
+	 */
+	public function test_get_inner_element_styles_returns_declarations(): void {
+		$declarations = StyleAttributesUtils::get_inner_element_styles(
+			array(
+				'textColor'   => 'contrast',
+				'borderColor' => 'accent',
+				'style'       => array( 'color' => array( 'background' => '#eee' ) ),
+			)
+		)['declarations'];
+
+		$this->assertSame( 'var(--wp--preset--color--contrast)', $declarations['color'] ?? null );
+		$this->assertSame( '#eee', $declarations['background-color'] ?? null );
+		$this->assertSame( 'var(--wp--preset--color--accent)', $declarations['border-color'] ?? null );
+	}
+
+	/**
+	 * @return array<string, array{array, array<int, string>, array<int, string>}>
+	 */
+	public function provider_inner_element_styles(): array {
+		return array(
+			'color and font size presets become classes' => array(
+				array(
+					'textColor'       => 'contrast',
+					'backgroundColor' => 'base',
+					'fontSize'        => 'small',
+				),
+				array( 'has-text-color', 'has-contrast-color', 'has-background', 'has-base-background-color', 'has-small-font-size', 'has-font-size' ),
+				array(),
+			),
+			'custom gradient'                            => array(
+				array( 'style' => array( 'color' => array( 'gradient' => 'linear-gradient(red,blue)' ) ) ),
+				array( 'has-background' ),
+				array( 'background:linear-gradient(red,blue)' ),
+			),
+			'border, spacing and shadow presets stay CSS variables' => array(
+				array(
+					'style' => array(
+						'border'  => array(
+							'radius' => 'var:preset|border-radius|md',
+							'top'    => array(
+								'color' => 'var:preset|color|contrast',
+								'width' => '2px',
+							),
+						),
+						'spacing' => array( 'padding' => array( 'top' => 'var:preset|spacing|20' ) ),
+						'shadow'  => 'var:preset|shadow|natural',
+					),
+				),
+				array(),
+				array(
+					'border-radius:var(--wp--preset--border-radius--md)',
+					'border-top-color:var(--wp--preset--color--contrast)',
+					'border-top-width:2px',
+					'padding-top:var(--wp--preset--spacing--20)',
+					'box-shadow:var(--wp--preset--shadow--natural)',
+				),
+			),
+			'border color preset'                        => array(
+				array(
+					'borderColor' => 'contrast',
+					'style'       => array( 'border' => array( 'width' => '1px' ) ),
+				),
+				array( 'has-border-color', 'has-contrast-border-color' ),
+				array( 'border-width:1px' ),
+			),
+			'text align and align'                       => array(
+				array(
+					'textAlign' => 'center',
+					'align'     => 'wide',
+					'className' => 'extra',
+				),
+				array( 'has-text-align-center', 'alignwide' ),
+				array(),
+			),
+			'presets with malformed style groups'        => array(
+				array(
+					'textColor'   => 'contrast',
+					'fontSize'    => 'small',
+					'borderColor' => 'contrast',
+					'style'       => array(
+						'color'      => 'invalid',
+						'typography' => 'invalid',
+						'border'     => 'invalid',
+					),
+				),
+				array( 'has-text-color', 'has-contrast-color', 'has-small-font-size', 'has-font-size', 'has-border-color', 'has-contrast-border-color' ),
+				array(),
+			),
+		);
+	}
 }
