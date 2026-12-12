@@ -73,7 +73,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertNull( $data['fix_first'] );
 		$this->assertSame( array(), $data['sections'] );
 		$this->assertSame( 'AI shopping', $data['overview']['shopping']['title'] );
-		$this->assertStringContainsString( 'path=/sales-readiness', $data['overview']['view_all']['href'] );
+		$this->assertStringContainsString( 'tab=ai-tools&section=health', $data['overview']['view_all']['href'] );
 
 		wc_get_container()->get( AgentReadiness::class )->refresh_report();
 		$data = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
