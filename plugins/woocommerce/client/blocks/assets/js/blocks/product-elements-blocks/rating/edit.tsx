@@ -24,11 +24,6 @@ const Edit = (
 	const blockProps = useBlockProps( {
 		className: 'wp-block-woocommerce-product-rating',
 	} );
-	const blockAttrs = {
-		...attributes,
-		...context,
-		shouldDisplayMockedReviewsWhenProductHasNoReviews: true,
-	};
 	const isDescendentOfQueryLoop = Number.isFinite( context.queryId );
 
 	const { product } = useProduct( context.postId );
@@ -44,9 +39,13 @@ const Edit = (
 				/>
 			</BlockControls>
 			<div { ...blockProps }>
+				{ /* blockProps already holds the block's styles, so Block doesn't get them. */ }
 				<Block
 					isAdmin={ true }
-					{ ...blockAttrs }
+					productId={ attributes.productId }
+					postId={ context.postId }
+					textAlign={ attributes.textAlign }
+					shouldDisplayMockedReviewsWhenProductHasNoReviews={ true }
 					isDescendentOfQueryLoop={ isDescendentOfQueryLoop }
 					product={ product }
 				/>
