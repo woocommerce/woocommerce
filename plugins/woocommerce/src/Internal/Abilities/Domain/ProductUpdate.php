@@ -105,6 +105,17 @@ class ProductUpdate extends ActionableAbility {
 			return $product;
 		}
 
+		// Computed once: the save follows this answer, so the delete check must too.
+		$this->type_deletes = isset( $input['type'] ) && self::type_change_deletes_variations( $product, $input['type'] );
+
+		$error = self::recheck_product_permission( $product, 'edit' );
+		if ( ! $error && ( $this->type_deletes || self::input_deletes_variations( $input ) ) ) {
+			$error = self::recheck_product_permission( $product, 'delete' );
+		}
+		if ( $error ) {
+			return $error;
+		}
+
 		if ( empty( array_diff( array_keys( $input ), array( 'id' ) ) ) ) {
 			return new \WP_Error(
 				'woocommerce_product_update_no_fields',
@@ -127,7 +138,6 @@ class ProductUpdate extends ActionableAbility {
 					array( 'status' => 400 )
 				);
 			}
-			$this->type_deletes = self::type_change_deletes_variations( $product, $input['type'] );
 			$this->variable_old = $product instanceof \WC_Product_Variable ? $product->get_type() : '';
 			if ( $this->type_deletes && isset( $input['variations'] ) ) {
 				return new \WP_Error(
@@ -386,10 +396,20 @@ class ProductUpdate extends ActionableAbility {
 			return false;
 		}
 		$product = is_string( $input['type'] ?? null ) ? wc_get_product( $product_id ) : null;
-		$deletes = ! empty( array_filter( array_column( $input['variations'] ?? array(), 'delete' ) ) )
+		$deletes = self::input_deletes_variations( $input )
 			|| ( $product instanceof \WC_Product && self::type_change_deletes_variations( $product, $input['type'] ) );
 
 		return ! $deletes || self::check_product_permission( $product_id, 'delete' );
+	}
+
+	/**
+	 * Whether the input lists variations to delete.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	private static function input_deletes_variations( $input ): bool {
+		return ! empty( array_filter( array_column( $input['variations'] ?? array(), 'delete' ) ) );
 	}
 
 	/**

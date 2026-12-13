@@ -154,4 +154,28 @@ describe( 'AgentConnect', () => {
 			screen.getByRole( 'button', { name: 'Connect to WordPress.com' } )
 		).toBeInTheDocument();
 	} );
+
+	it( 'points to Safe Mode instead of offering Connect in an identity crisis', () => {
+		render(
+			<AgentConnect
+				connect={ {
+					...connect,
+					identity_crisis: true,
+					url: '',
+					action: '',
+					nonce: '',
+				} }
+			/>
+		);
+
+		expect(
+			screen.getByText( 'This store’s address changed', {
+				exact: false,
+				selector: '.components-notice__content',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Connect to WordPress.com' } )
+		).not.toBeInTheDocument();
+	} );
 } );

@@ -13,7 +13,6 @@ import {
 } from './core/columns';
 import { enhancePostContentBlock } from './core/post-content';
 import { disableGroupVariations } from './core/group';
-import { disableImageFilter, hideExpandOnClick } from './core/image';
 import {
 	disableCertainRichTextFormats,
 	extendRichTextFormats,
@@ -21,10 +20,7 @@ import {
 } from './core/rich-text';
 import { enhanceButtonsBlock } from './core/buttons';
 import { enhanceEmbedBlock } from './core/embed';
-import {
-	alterSupportConfiguration,
-	removeBlockStylesFromAllBlocks,
-} from './core/general-block-support';
+import { removeBlockStylesFromAllBlocks } from './core/general-block-support';
 import { enhanceQuoteBlock } from './core/quote';
 import { filterSetUrlAttribute } from './core/block-edit';
 import { enhanceSocialLinksBlock } from './core/social-links';
@@ -44,8 +40,6 @@ export function initBlocks() {
 	}
 	filterSetUrlAttribute();
 	deactivateStackOnMobile();
-	hideExpandOnClick();
-	disableImageFilter();
 	disableCertainRichTextFormats();
 	disableColumnsLayoutAndEnhanceColumnsBlock();
 	disableGroupVariations();
@@ -55,7 +49,6 @@ export function initBlocks() {
 	enhanceQuoteBlock();
 	extendRichTextFormats();
 	activatePersonalizationTagsReplacing();
-	alterSupportConfiguration();
 	enhanceSocialLinksBlock();
 	enhanceSiteLogoBlock();
 	enhanceSiteTitleBlock();

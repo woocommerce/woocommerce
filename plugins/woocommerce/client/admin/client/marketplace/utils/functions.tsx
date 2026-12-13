@@ -336,6 +336,23 @@ function setProductAutoUpdate(
 	} );
 }
 
+/**
+ * Ask the store for the WooCommerce.com link where the admin can review a subscribed product.
+ */
+function getReviewUrl( subscription: Subscription ): Promise< string > {
+	const data = new URLSearchParams();
+	data.append( 'product_key', subscription.product_key );
+
+	return apiFetch< { url: string } >( {
+		path: '/wc/v3/marketplace/subscriptions/review-url',
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/x-www-form-urlencoded',
+		},
+		body: data,
+	} ).then( ( response ) => response.url );
+}
+
 function disconnectProduct( subscription: Subscription ): Promise< void > {
 	if ( subscription.active === false ) {
 		return Promise.resolve();
@@ -503,7 +520,8 @@ function addNotice(
 	status?: NoticeStatus,
 	options?: Partial< NoticeOptions >
 ) {
-	if ( status === NoticeStatus.Error ) {
+	// Success notices are snackbars; the others stay on the page until dismissed.
+	if ( status && status !== NoticeStatus.Success ) {
 		void dispatch( noticeStore ).addNotice(
 			productKey,
 			message,
@@ -774,6 +792,7 @@ export {
 	connectProduct,
 	activateProductPlugin,
 	setProductAutoUpdate,
+	getReviewUrl,
 	enableAutorenewalUrl,
 	fetchCategories,
 	fetchDiscoverPageData,

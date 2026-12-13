@@ -6,6 +6,7 @@ require_once __DIR__ . '/FulfillmentsCsvReadTracker.php';
 
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Fulfillment;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentException;
+use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentOrderLock;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\FulfillmentsCsvImporter;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\ImportSession;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
@@ -48,24 +49,94 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Turn the fulfillments feature on for each test.
+	 * Retry delay of the order lock before the test, put back in tearDown.
+	 *
+	 * @var int
+	 */
+	private int $lock_retry_delay;
+
+	/**
+	 * Turn the fulfillments feature on for each test, and make the order lock retry without waiting.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		FulfillmentsHelper::enable_fulfillments();
+		$this->lock_retry_delay = $this->lock_retry_delay_property()->getValue();
+		$this->lock_retry_delay_property()->setValue( null, 0 );
 	}
 
 	/**
-	 * Clean up any temp files between tests.
+	 * Clean up any temp files between tests and put the lock retry delay back.
 	 */
 	public function tearDown(): void {
-		foreach ( $this->temp_files as $path ) {
-			if ( file_exists( $path ) ) {
-				wp_delete_file( $path );
+		try {
+			foreach ( $this->temp_files as $path ) {
+				if ( file_exists( $path ) ) {
+					wp_delete_file( $path );
+				}
 			}
+			$this->temp_files = array();
+			$this->lock_retry_delay_property()->setValue( null, $this->lock_retry_delay );
+		} finally {
+			parent::tearDown();
 		}
-		$this->temp_files = array();
-		parent::tearDown();
+	}
+
+	/**
+	 * The private static property that holds the retry delay of the order lock.
+	 *
+	 * @return \ReflectionProperty
+	 */
+	private function lock_retry_delay_property(): \ReflectionProperty {
+		$property = new \ReflectionProperty( FulfillmentOrderLock::class, 'retry_delay' );
+		$property->setAccessible( true );
+		return $property;
+	}
+
+	/**
+	 * Run a callback with database errors suppressed, putting the setting back afterwards.
+	 *
+	 * @param callable $callback Callback.
+	 * @return mixed What the callback returned.
+	 */
+	private function without_db_errors( callable $callback ) {
+		global $wpdb;
+		$suppressed = $wpdb->suppress_errors( true );
+		try {
+			return $callback();
+		} finally {
+			$wpdb->suppress_errors( $suppressed );
+		}
+	}
+
+	/**
+	 * Make the logger record warnings and errors.
+	 *
+	 * @return \stdClass With `warnings` and `errors`, lists of logged messages.
+	 */
+	private function record_log(): \stdClass {
+		$log    = (object) array(
+			'warnings' => array(),
+			'errors'   => array(),
+		);
+		$logger = $this->createMock( \WC_Logger_Interface::class );
+		$logger->method( 'warning' )->willReturnCallback(
+			function ( $message ) use ( $log ) {
+				$log->warnings[] = $message;
+			}
+		);
+		$logger->method( 'error' )->willReturnCallback(
+			function ( $message ) use ( $log ) {
+				$log->errors[] = $message;
+			}
+		);
+		add_filter(
+			'woocommerce_logging_class',
+			function () use ( $logger ) {
+				return $logger;
+			}
+		);
+		return $log;
 	}
 
 	/**
@@ -1609,7 +1680,6 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	 * @testdox A row whose order fulfillments cannot be read fails without caching the failure.
 	 */
 	public function test_unreadable_fulfillments_fail_the_row(): void {
-		global $wpdb;
 		$order = OrderHelper::create_order();
 		$reads = 0;
 		add_filter(
@@ -1622,13 +1692,11 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 				return $query;
 			}
 		);
-		$suppress = $wpdb->suppress_errors( true );
 
-		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n{$order->get_id()},TRK-2,ups\n" );
+		$result = $this->without_db_errors( fn() => $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n{$order->get_id()},TRK-2,ups\n" ) );
 
-		$wpdb->suppress_errors( $suppress );
 		$this->assertSame( array( FulfillmentsCsvImporter::CODE_STORE_READ_FAILED, FulfillmentsCsvImporter::CODE_STORE_READ_FAILED ), array_column( $result['rows'], 'code' ) );
-		$this->assertSame( 2, $reads, 'A failed read is not cached, so the next row reads again' );
+		$this->assertSame( 2, $reads, 'Every row reads the fulfillments of its order' );
 	}
 
 	/**
@@ -2040,5 +2108,626 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array( false, true ), array_column( $result['rows'], 'notified' ), 'A later row is notified normally' );
 		$this->assertFalse( doing_action( 'woocommerce_fulfillment_created_notification' ), 'The interrupted action is taken off the filter stack' );
 		$this->assertCount( 1, $this->fulfillments_of( $order ) );
+	}
+
+	/**
+	 * @testdox import_chunk() imports nothing when the file ends before the rows the caller still expects.
+	 *
+	 * @testWith [2, true]
+	 *           [3, false]
+	 *
+	 * @param int  $remaining_rows Rows the caller expects, of the two in the file.
+	 * @param bool $imports        Whether the chunk is imported.
+	 */
+	public function test_import_chunk_refuses_a_file_that_ends_before_the_expected_rows( int $remaining_rows, bool $imports ): void {
+		$first  = OrderHelper::create_order();
+		$second = OrderHelper::create_order();
+		$file   = $this->make_csv( "order_number,tracking_number,shipment_provider\n{$first->get_id()},EOF-1,ups\n{$second->get_id()},EOF-2,ups\n" );
+
+		$chunk = ( new FulfillmentsCsvImporter( $file ) )->import_chunk( 10, self::IMPORT_MAPPING, array( 'remaining_rows' => $remaining_rows ) );
+
+		$this->assertSame( $imports ? null : 'unexpected_eof', $chunk['error']['code'] ?? null );
+		$this->assertCount( $imports ? 1 : 0, $this->fulfillments_of( $first ), 'A chunk that ended early writes none of its rows' );
+		$this->assertCount( $imports ? 1 : 0, $this->fulfillments_of( $second ), 'Its last row is not written either' );
+	}
+
+	/**
+	 * @testdox import_chunk() imports nothing when the stream stops inside a row.
+	 */
+	public function test_import_chunk_writes_nothing_when_the_stream_stops_inside_a_row(): void {
+		$first   = OrderHelper::create_order();
+		$second  = OrderHelper::create_order();
+		$header  = "order_number,tracking_number,shipment_provider\n";
+		$row_one = "{$first->get_id()},CUT-1,ups\n";
+		$path    = $this->make_csv( $header . $row_one . "{$second->get_id()},CUT-2,ups\n" );
+
+		// The stream ends a few bytes into the second row, which then reads as a shorter row.
+		FulfillmentsCsvReadTracker::$fail_after = strlen( $header . $row_one ) + strlen( (string) $second->get_id() ) + 3;
+		try {
+			$chunk = ( new FulfillmentsCsvImporter( 'wcimp://' . $path ) )->import_chunk( 10, self::IMPORT_MAPPING, array( 'remaining_rows' => 2 ) );
+		} finally {
+			FulfillmentsCsvReadTracker::$fail_after = null;
+		}
+
+		$this->assertSame( 'unexpected_eof', $chunk['error']['code'] ?? null, 'A read that stops before the expected rows is an error' );
+		$this->assertCount( 0, $this->fulfillments_of( $first ), 'The complete row before the cut is not written either' );
+		$this->assertCount( 0, $this->fulfillments_of( $second ), 'The cut row is not written' );
+	}
+
+	/**
+	 * Read the lock row of an order.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return string|null Null when no import holds the lock.
+	 */
+	private function order_lock_value( int $order_id ): ?string {
+		global $wpdb;
+		return $wpdb->get_var(
+			$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'woocommerce_fulfillment_order_lock_' . $order_id )
+		);
+	}
+
+	/**
+	 * Write the lock row of an order, as another import holding the lock would.
+	 *
+	 * @param int    $order_id Order ID.
+	 * @param string $value    Lock value.
+	 */
+	private function set_order_lock( int $order_id, string $value ): void {
+		global $wpdb;
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)",
+				'woocommerce_fulfillment_order_lock_' . $order_id,
+				$value
+			)
+		);
+	}
+
+	/**
+	 * @testdox A row whose order another import has locked fails as busy and writes nothing.
+	 */
+	public function test_row_of_an_order_locked_by_another_import_fails_as_busy(): void {
+		$order = OrderHelper::create_order();
+		$other = ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000';
+		$this->set_order_lock( $order->get_id(), $other );
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n" );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_FAILED, $result['rows'][0]['status'] );
+		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null );
+		$this->assertSame( 'Another import was changing this order, or saving this row took too long. Import this row again in a few minutes.', $result['rows'][0]['message'] );
+		$this->assertSame( $order->get_id(), $result['rows'][0]['order_id'] );
+		$this->assertCount( 0, $this->fulfillments_of( $order ) );
+		$this->assertSame( $other, $this->order_lock_value( $order->get_id() ), 'The lock of the other import is left alone' );
+	}
+
+	/**
+	 * Record the lock row of an order each time the fulfillments of that order are read.
+	 *
+	 * @param int                     $order_id Order ID.
+	 * @param array<int, string|null> $seen     Receives the lock value at each read, null when the order was not locked.
+	 */
+	private function watch_lock_at_fulfillments_read( int $order_id, array &$seen ): void {
+		add_filter(
+			'query',
+			function ( $query ) use ( $order_id, &$seen ) {
+				if ( false !== strpos( $query, 'wc_order_fulfillments WHERE entity_type' ) && false !== strpos( $query, "entity_id = '{$order_id}'" ) ) {
+					$seen[] = $this->order_lock_value( $order_id );
+				}
+				return $query;
+			}
+		);
+	}
+
+	/**
+	 * @testdox A row takes the order lock before it reads the fulfillments of the order.
+	 */
+	public function test_order_lock_is_held_when_the_order_fulfillments_are_read(): void {
+		$order = OrderHelper::create_order();
+		$seen  = array();
+		$this->watch_lock_at_fulfillments_read( $order->get_id(), $seen );
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n" );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $result['rows'][0]['status'] );
+		$this->assertNotEmpty( $seen, 'The row read the fulfillments of the order' );
+		$this->assertNotContains( null, $seen, 'Every read of the order fulfillments happens under the lock' );
+	}
+
+	/**
+	 * @testdox The order lock is taken and then released for a created, updated, skipped, failed or throwing row.
+	 */
+	public function test_order_lock_is_released_after_every_row_outcome(): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		$item  = current( $order->get_items() )->get_id();
+		$csv   = "order_number,tracking_number,shipment_provider,tracking_url,items\n";
+		$seen  = array();
+		$this->watch_lock_at_fulfillments_read( $id, $seen );
+
+		$created = $this->import_csv( "{$csv}{$id},TRK-1,ups,,{$item}:1\n" );
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $created['rows'][0]['status'] );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a created row' );
+		$this->assertNull( $this->order_lock_value( $id ), 'Released after a created row' );
+
+		$seen    = array();
+		$updated = $this->import_csv( "{$csv}{$id},TRK-1,fedex,,\n" );
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_UPDATED, $updated['rows'][0]['status'] );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during an updated row' );
+		$this->assertNull( $this->order_lock_value( $id ), 'Released after an updated row' );
+
+		$seen    = array();
+		$skipped = $this->import_csv( "{$csv}{$id},TRK-1,dhl,,\n", array( 'update_existing' => false ) );
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_SKIPPED, $skipped['rows'][0]['status'] );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a skipped row' );
+		$this->assertNull( $this->order_lock_value( $id ), 'Released after a skipped row' );
+
+		$seen   = array();
+		$failed = $this->import_csv( "{$csv}{$id},TRK-2,ups,,999999999:1\n" );
+		$this->assertSame( FulfillmentsCsvImporter::CODE_INVALID_ITEMS, $failed['rows'][0]['code'] ?? null );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a failed row' );
+		$this->assertNull( $this->order_lock_value( $id ), 'Released after a failed row' );
+
+		$throws = 1;
+		add_filter(
+			'woocommerce_fulfillment_shipping_providers',
+			function ( $providers ) use ( &$throws ) {
+				if ( $throws-- > 0 ) {
+					throw new \RuntimeException( 'Provider service down.' );
+				}
+				return $providers;
+			},
+			1
+		);
+		$seen   = array();
+		$thrown = $this->import_csv( "{$csv}{$id},TRK-3,ups,,{$item}:1\n" );
+		$this->assertSame( FulfillmentsCsvImporter::CODE_ROW_FAILED, $thrown['rows'][0]['code'] ?? null );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a row that threw' );
+		$this->assertNull( $this->order_lock_value( $id ), 'Released after a row that threw under the lock' );
+
+		add_action(
+			'woocommerce_fulfillment_after_create',
+			function () {
+				throw new \RuntimeException( 'Listener failed.' );
+			},
+			5
+		);
+		$seen     = array();
+		$listener = $this->import_csv( "{$csv}{$id},TRK-4,ups,,{$item}:1\n" );
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $listener['rows'][0]['status'] );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a row whose after-create listener threw' );
+		$this->assertNull( $this->order_lock_value( $id ), 'Released after a row whose after-create listener threw' );
+	}
+
+	/**
+	 * @testdox The fulfillments of an order are read again for every row, so one another import saved after an earlier row is matched, not created twice.
+	 * @testWith [true, "updated"]
+	 *           [false, "skipped"]
+	 *
+	 * @param bool   $update_existing Importer update_existing option.
+	 * @param string $status          Expected status of the second row.
+	 */
+	public function test_order_fulfillments_are_read_again_for_every_row( bool $update_existing, string $status ): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		$item  = current( $order->get_items() )->get_id();
+		// The second row names the order as "0<id>", so the resolve-order filter runs for it after the
+		// first row read the fulfillments of the order. The callback saves a fulfillment the way a
+		// second import of the same order would, between that earlier read and the second row.
+		add_filter(
+			'woocommerce_fulfillments_csv_importer_resolve_order',
+			function ( $resolved, $order_number ) use ( $id, $item ) {
+				if ( "0{$id}" === $order_number ) {
+					$competing = new Fulfillment();
+					$competing->set_entity_type( WC_Order::class );
+					$competing->set_entity_id( (string) $id );
+					$competing->set_status( 'fulfilled' );
+					$competing->set_tracking_number( 'TRK-B' );
+					$competing->set_shipment_provider( 'ups' );
+					$competing->set_items(
+						array(
+							array(
+								'item_id' => $item,
+								'qty'     => 1,
+							),
+						)
+					);
+					$competing->save();
+				}
+				return $resolved;
+			},
+			10,
+			2
+		);
+
+		$result = $this->import_csv(
+			"order_number,tracking_number,shipment_provider,tracking_url,items\n{$id},TRK-A,ups,,{$item}:1\n0{$id},TRK-B,fedex,,\n",
+			array( 'update_existing' => $update_existing )
+		);
+
+		$this->assertSame( array( FulfillmentsCsvImporter::STATUS_CREATED, $status ), array_column( $result['rows'], 'status' ) );
+		$with_b = array_filter(
+			$this->fulfillments_of( $order ),
+			static function ( $fulfillment ) {
+				return 'TRK-B' === $fulfillment->get_tracking_number();
+			}
+		);
+		$this->assertCount( 1, $with_b, 'The order keeps one fulfillment with the tracking number' );
+		$fulfilled = 0;
+		foreach ( $this->fulfillments_of( $order ) as $fulfillment ) {
+			$fulfilled += (int) array_sum( array_column( $fulfillment->get_items(), 'qty' ) );
+		}
+		$this->assertSame( 2, $fulfilled, 'No more is fulfilled than the two rows that landed' );
+	}
+
+	/**
+	 * @testdox A row whose order lock is taken over before the write fails as busy and writes nothing.
+	 * @testWith ["woocommerce_fulfillment_before_create"]
+	 *           ["woocommerce_fulfillment_before_update"]
+	 *
+	 * @param string $hook Filter that runs inside the lock, before the write.
+	 */
+	public function test_row_that_loses_the_order_lock_before_the_write_fails_as_busy( string $hook ): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		if ( 'woocommerce_fulfillment_before_update' === $hook ) {
+			$this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+		}
+		$other = ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000';
+		add_filter(
+			$hook,
+			function ( $fulfillment ) use ( $id, $other ) {
+				$this->set_order_lock( $id, $other );
+				return $fulfillment;
+			}
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,fedex\n" );
+
+		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null );
+		$fulfillments = $this->fulfillments_of( $order );
+		$this->assertCount( 'woocommerce_fulfillment_before_update' === $hook ? 1 : 0, $fulfillments, 'Nothing is written' );
+		if ( 'woocommerce_fulfillment_before_update' === $hook ) {
+			$this->assertSame( 'ups', $fulfillments[0]->get_shipment_provider(), 'The stored fulfillment is not updated' );
+		}
+		$this->assertSame( $other, $this->order_lock_value( $id ), 'The lock of the import that took it over is left alone' );
+	}
+
+	/**
+	 * @testdox A row whose own order lock has less than the margin left before the write fails as busy and writes nothing.
+	 */
+	public function test_row_whose_order_lock_is_close_to_its_expiry_fails_as_busy(): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		$held  = new \ReflectionProperty( FulfillmentOrderLock::class, 'held' );
+		$held->setAccessible( true );
+		$snapshot = $held->getValue();
+		// Runs before the importer's lock check at PHP_INT_MAX. The row and the tracked lock both get
+		// an expiry 5 seconds away, so the lock is still this row's but has too little time left.
+		$expire_soon = function ( $fulfillment ) use ( $id, $held ) {
+			$locks = $held->getValue();
+			foreach ( $locks as $key => $lock ) {
+				if ( 'woocommerce_fulfillment_order_lock_' . $id === $lock['name'] ) {
+					$value                  = ( time() + 5 ) . substr( $lock['value'], (int) strpos( $lock['value'], ':' ) );
+					$locks[ $key ]['value'] = $value;
+					$this->set_order_lock( $id, $value );
+				}
+			}
+			$held->setValue( null, $locks );
+			return $fulfillment;
+		};
+		add_filter( 'woocommerce_fulfillment_before_create', $expire_soon );
+
+		try {
+			$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+		} finally {
+			remove_filter( 'woocommerce_fulfillment_before_create', $expire_soon );
+			// release() removes the row but drops the tracked entry under its new value, not its old key.
+			$held->setValue( null, $snapshot );
+		}
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_FAILED, $result['rows'][0]['status'] );
+		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null );
+		$this->assertCount( 0, $this->fulfillments_of( $order ), 'Nothing is written' );
+		$this->assertNull( $this->order_lock_value( $id ), 'The row releases its lock' );
+	}
+
+	/**
+	 * @testdox A row fails and writes nothing when the order lock cannot be taken because of a database error.
+	 */
+	public function test_row_fails_when_the_order_lock_query_fails(): void {
+		$order = OrderHelper::create_order();
+		$log   = $this->record_log();
+		add_filter(
+			'query',
+			function ( $query ) {
+				return false !== strpos( $query, 'woocommerce_fulfillment_order_lock_' ) ? 'SELECT 1 FROM wc_no_such_table' : $query;
+			}
+		);
+
+		$result = $this->without_db_errors( fn() => $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n" ) );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_FAILED, $result['rows'][0]['status'] );
+		$this->assertSame( 'order_lock_failed', $result['rows'][0]['code'] ?? null );
+		$this->assertCount( 0, $this->fulfillments_of( $order ) );
+		$this->assertCount( 1, $log->errors );
+		$this->assertStringContainsString( "could not lock order {$order->get_id()}", $log->errors[0] );
+		$this->assertStringContainsString( 'wc_no_such_table', $log->errors[0], 'The database error is logged' );
+	}
+
+	/**
+	 * @testdox The customer is notified after the order lock is released.
+	 */
+	public function test_customer_is_notified_after_the_order_lock_is_released(): void {
+		$order   = OrderHelper::create_order();
+		$id      = $order->get_id();
+		$locks   = array();
+		$at_save = array();
+		add_action(
+			'woocommerce_fulfillment_after_create',
+			function () use ( &$at_save, $id ) {
+				$at_save[] = $this->order_lock_value( $id );
+			}
+		);
+		add_action(
+			'woocommerce_fulfillment_created_notification',
+			function () use ( &$locks, $id ) {
+				$locks[] = $this->order_lock_value( $id );
+			}
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n", array( 'notify_customer' => true ) );
+
+		$this->assertTrue( $result['rows'][0]['notified'] );
+		$this->assertCount( 1, $at_save );
+		$this->assertNotNull( $at_save[0], 'The lock is held while the fulfillment is saved' );
+		$this->assertSame( array( null ), $locks, 'Mail can be slow, so it is sent without holding the order' );
+	}
+
+	/**
+	 * @testdox A row fails as a lock error, not as busy, when the order lock cannot be checked before the write.
+	 */
+	public function test_row_fails_when_the_order_lock_cannot_be_checked_before_the_write(): void {
+		$order = OrderHelper::create_order();
+		// Taking a free lock needs no read, so the first read of the lock row is the check before the write.
+		$fail_lock_read = function ( $query ) {
+			$is_lock_read = 0 === strpos( $query, 'SELECT' ) && false !== strpos( $query, 'woocommerce_fulfillment_order_lock_' );
+			return $is_lock_read ? 'SELECT 1 FROM wc_no_such_table' : $query;
+		};
+		add_filter( 'query', $fail_lock_read );
+
+		$result = $this->without_db_errors( fn() => $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n" ) );
+
+		remove_filter( 'query', $fail_lock_read );
+		$this->assertSame( 'order_lock_failed', $result['rows'][0]['code'] ?? null );
+		$this->assertCount( 0, $this->fulfillments_of( $order ) );
+		$this->assertNull( $this->order_lock_value( $order->get_id() ), 'The lock is released' );
+	}
+
+	/**
+	 * @testdox The lock check before the write leaves a nested save of another fulfillment alone.
+	 */
+	public function test_lock_check_leaves_a_nested_save_of_another_fulfillment_alone(): void {
+		$order     = OrderHelper::create_order();
+		$id        = $order->get_id();
+		$unrelated = OrderHelper::create_order();
+		$runs      = 0;
+		add_action(
+			'woocommerce_fulfillment_after_create',
+			function () use ( $id, $unrelated, &$runs ) {
+				if ( $runs++ > 0 ) {
+					return;
+				}
+				// The row's own write is done; a lock change now must not block what a listener saves.
+				$this->set_order_lock( $id, ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000' );
+				FulfillmentsHelper::create_fulfillment( array( 'entity_id' => (string) $unrelated->get_id() ) );
+			},
+			5
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $result['rows'][0]['status'] );
+		$this->assertCount( 1, $this->fulfillments_of( $order ) );
+		$this->assertCount( 1, $this->fulfillments_of( $unrelated ), 'The nested save of the other fulfillment succeeds' );
+	}
+
+	/**
+	 * @testdox The lock check before the write leaves alone a save of another fulfillment that a before-save listener starts.
+	 */
+	public function test_lock_check_leaves_a_nested_save_before_the_write_alone(): void {
+		$order     = OrderHelper::create_order();
+		$id        = $order->get_id();
+		$unrelated = OrderHelper::create_order();
+		$runs      = 0;
+		add_filter(
+			'woocommerce_fulfillment_before_create',
+			function ( $fulfillment ) use ( $id, $unrelated, &$runs ) {
+				if ( 0 === $runs++ ) {
+					$this->set_order_lock( $id, ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000' );
+					FulfillmentsHelper::create_fulfillment( array( 'entity_id' => (string) $unrelated->get_id() ) );
+				}
+				return $fulfillment;
+			}
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+
+		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null, 'The row itself still finds its lock taken over' );
+		$this->assertCount( 0, $this->fulfillments_of( $order ) );
+		$this->assertCount( 1, $this->fulfillments_of( $unrelated ), 'The save the listener started is not blocked' );
+	}
+
+	/**
+	 * @testdox A second import of an order that the first import holds fails as busy, tries the lock once per order, and the order is fulfilled once.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $update_existing Importer update_existing option of both imports.
+	 */
+	public function test_second_import_of_a_locked_order_fails_as_busy( bool $update_existing ): void {
+		$order   = OrderHelper::create_order();
+		$id      = $order->get_id();
+		$options = array( 'update_existing' => $update_existing );
+		$inner   = $this->make_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n{$id},TRK-2,ups\n" );
+		$second  = null;
+		$started = false;
+		$inserts = 0;
+		add_filter(
+			'query',
+			function ( $query ) use ( $id, &$inserts ) {
+				if ( 0 === strpos( $query, 'INSERT IGNORE' ) && false !== strpos( $query, "woocommerce_fulfillment_order_lock_{$id}'" ) ) {
+					++$inserts;
+				}
+				return $query;
+			}
+		);
+		// Runs inside the first import's locked section, before its write.
+		add_filter(
+			'woocommerce_fulfillment_before_create',
+			function ( $fulfillment ) use ( $inner, $options, &$second, &$started, &$inserts ) {
+				// Set before the inner import runs, so a broken lock fails this test instead of starting imports without end.
+				if ( ! $started ) {
+					$started = true;
+					$inserts = 0;
+					$second  = ( new FulfillmentsCsvImporter( $inner, $options ) )->import_chunk( 10, self::IMPORT_MAPPING );
+				}
+				return $fulfillment;
+			}
+		);
+
+		$first = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n", $options );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $first['rows'][0]['status'] );
+		$this->assertSame( array( 'order_busy', 'order_busy' ), array_column( $second['rows'], 'code' ), 'The same tracking number and a competitor with another one both fail' );
+		$this->assertSame( 'Another import was changing this order, or saving this row took too long. Import this row again in a few minutes.', $second['rows'][0]['message'] );
+		$this->assertSame( $id, $second['rows'][1]['order_id'] );
+		$this->assertSame( 5, $inserts, 'The first busy row tries the lock five times; the next row of the order does not try again' );
+		$fulfillments = $this->fulfillments_of( $order );
+		$this->assertCount( 1, $fulfillments );
+		$this->assertSame( 4, (int) array_sum( array_column( $fulfillments[0]->get_items(), 'qty' ) ), 'No more is fulfilled than the order has' );
+	}
+
+	/**
+	 * @testdox The lock is checked even when a before-save filter returns a copy of the fulfillment.
+	 * @testWith [true, "created", 1]
+	 *           [false, "failed", 0]
+	 *
+	 * @param bool   $held   Whether the order lock is still held when the filter returns the copy.
+	 * @param string $status Expected row status.
+	 * @param int    $count  Expected fulfillments of the order.
+	 */
+	public function test_lock_is_checked_when_a_filter_returns_a_copy( bool $held, string $status, int $count ): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		add_filter(
+			'woocommerce_fulfillment_before_create',
+			function ( $fulfillment ) use ( $held, $id ) {
+				if ( ! $held ) {
+					$this->set_order_lock( $id, ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000' );
+				}
+				return clone $fulfillment;
+			}
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+
+		$this->assertSame( $status, $result['rows'][0]['status'] );
+		$this->assertSame( $held ? null : 'order_busy', $result['rows'][0]['code'] ?? null );
+		$fulfillments = $this->fulfillments_of( $order );
+		$this->assertCount( $count, $fulfillments );
+		if ( $held ) {
+			$this->assertSame( $fulfillments[0]->get_id(), $result['rows'][0]['fulfillment_id'], 'The row reports the fulfillment that was stored' );
+		}
+	}
+
+	/**
+	 * @testdox A row whose order lock is taken over during the before-fulfill filter fails as busy and writes nothing.
+	 */
+	public function test_row_that_loses_the_order_lock_in_before_fulfill_fails_as_busy(): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		add_filter(
+			'woocommerce_fulfillment_before_fulfill',
+			function ( $fulfillment ) use ( $id ) {
+				$this->set_order_lock( $id, ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000' );
+				return $fulfillment;
+			}
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+
+		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null );
+		$this->assertCount( 0, $this->fulfillments_of( $order ) );
+	}
+
+	/**
+	 * @testdox A saved row whose order lock was taken over during the write logs a warning with the order ID.
+	 */
+	public function test_saved_row_that_lost_the_order_lock_logs_a_warning(): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		$log   = $this->record_log();
+		add_action(
+			'woocommerce_fulfillment_after_create',
+			function () use ( $id ) {
+				$this->set_order_lock( $id, ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000' );
+			}
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $result['rows'][0]['status'] );
+		$this->assertCount( 1, $log->warnings );
+		$this->assertStringContainsString( "order {$id}", $log->warnings[0] );
+	}
+
+	/**
+	 * @testdox The lock check of a row that failed to save does not run for a later row.
+	 */
+	public function test_lock_check_of_a_failed_row_does_not_run_for_a_later_row(): void {
+		$first  = OrderHelper::create_order();
+		$second = OrderHelper::create_order();
+		$blocks = 1;
+		add_filter(
+			'woocommerce_fulfillment_before_create',
+			function ( $fulfillment ) use ( &$blocks ) {
+				if ( $blocks-- > 0 ) {
+					throw new FulfillmentException( 'Blocked once.' );
+				}
+				return $fulfillment;
+			}
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$first->get_id()},TRK-1,ups\n{$second->get_id()},TRK-2,ups\n" );
+
+		$this->assertSame( array( FulfillmentsCsvImporter::STATUS_FAILED, FulfillmentsCsvImporter::STATUS_CREATED ), array_column( $result['rows'], 'status' ) );
+		$this->assertCount( 1, $this->fulfillments_of( $second ) );
+	}
+
+	/**
+	 * @testdox A notification listener that saves the updated fulfillment again after the lock is released succeeds.
+	 */
+	public function test_notification_listener_can_save_the_updated_fulfillment(): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		$this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+		add_action(
+			'woocommerce_fulfillment_updated_notification',
+			function ( $order_id, $fulfillment ) {
+				unset( $order_id );
+				$fulfillment->set_tracking_url( 'https://example.com/listener' );
+				$fulfillment->save();
+			},
+			10,
+			2
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,fedex\n", array( 'notify_customer' => true ) );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_UPDATED, $result['rows'][0]['status'] );
+		$this->assertTrue( $result['rows'][0]['notified'] );
+		$this->assertSame( 'https://example.com/listener', $this->fulfillments_of( $order )[0]->get_tracking_url() );
 	}
 }

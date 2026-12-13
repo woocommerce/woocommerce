@@ -2059,8 +2059,8 @@ class StoreOutputChecks {
 
 	/**
 	 * Whether the page gives the product a valid GTIN, from WooCommerce or any other source. When it doesn't, a
-	 * failure only when WooCommerce would have printed one, the product's own valid GTIN; otherwise null, since
-	 * missing_gtin and invalid_gtin report the stored value.
+	 * failure only when WooCommerce would have printed one, the product's own valid GTIN field. A barcode kept
+	 * only in a plugin field is not printed, so this stays null; missing_gtin passes that product, as it reads the plugin field.
 	 *
 	 * @param array<int, array<string, mixed>> $products Product items.
 	 * @param \WC_Product|null                 $product  The product of the page.
@@ -2074,7 +2074,7 @@ class StoreOutputChecks {
 				return true;
 			}
 		}
-		// WooCommerce prints the product's own GTIN on its page, never a variation's.
+		// WooCommerce prints the product's own GTIN field on its page, never a variation's or a barcode plugin's.
 		$own = (string) preg_replace( '/\D/', '', (string) $product->get_global_unique_id() );
 		return ProductFields::is_valid_gtin( $own ) ? false : null;
 	}

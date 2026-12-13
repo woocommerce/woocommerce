@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Restore EC Sales List and other legacy reports that read order currency when HPOS is enabled.

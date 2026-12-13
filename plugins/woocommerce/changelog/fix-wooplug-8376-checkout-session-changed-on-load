@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Stop the Checkout block from intermittently showing a "Your cart changed during checkout" error when the page loads.

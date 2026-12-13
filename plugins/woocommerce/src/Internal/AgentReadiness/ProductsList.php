@@ -21,9 +21,9 @@ class ProductsList {
 	private const STOCK_ONLY_CHANGES = array( 'stock_quantity', 'stock_status', 'total_sales', 'date_modified' );
 
 	/**
-	 * Meta the brand and MPN checks read. A save can change only these, and get_changes() lists properties.
+	 * Meta the brand, MPN and GTIN checks read. A save can change only these, and get_changes() lists properties.
 	 */
-	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn' );
+	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn', ...ProductFields::GTIN_PLUGIN_META_KEYS );
 
 	/**
 	 * The most products tested again at the end of one request. Deleting a term thousands
@@ -82,6 +82,9 @@ class ProductsList {
 		add_action( 'woocommerce_trash_product_variation', array( $this, 'handle_variation_removed' ) );
 		add_action( 'woocommerce_before_delete_product_variation', array( $this, 'handle_before_variation_delete' ) );
 		add_action( 'woocommerce_delete_product_variation', array( $this, 'handle_variation_removed' ) );
+		add_action( 'added_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
+		add_action( 'updated_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
+		add_action( 'deleted_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
 		add_action( 'added_term_relationship', array( $this, 'handle_terms_changed' ), 10, 3 );
 		add_action( 'deleted_term_relationships', array( $this, 'handle_terms_changed' ), 10, 3 );
 		add_action( 'pre_get_posts', array( $this, 'apply_filter' ) );
@@ -123,13 +126,14 @@ class ProductsList {
 	}
 
 	/**
-	 * Whether this save changes the brand or MPN meta the checks read.
+	 * Whether this save changes the brand, MPN or GTIN meta the checks read.
 	 *
 	 * @param \WC_Product $product Product being saved.
 	 */
 	private static function readiness_meta_changed( \WC_Product $product ): bool {
 		foreach ( self::READINESS_META as $key ) {
-			if ( $product->get_meta( $key ) !== get_post_meta( $product->get_id(), $key, true ) ) {
+			// The edit context skips getter filters, so a filtered value isn't taken for a change.
+			if ( $product->get_meta( $key, true, 'edit' ) !== get_post_meta( $product->get_id(), $key, true ) ) {
 				return true;
 			}
 		}
@@ -171,7 +175,12 @@ class ProductsList {
 			ProductFailures::forget( $product_id );
 			return;
 		}
-		$result = $this->agent_readiness->check_product( $product );
+		try {
+			$result = $this->agent_readiness->check_product( $product );
+		} catch ( \RuntimeException $exception ) {
+			// The product is already saved. A failed barcode lookup must not replace the stored result or fail the save.
+			return;
+		}
 		if ( null === $result ) {
 			ProductFailures::forget( $product_id );
 			return;
@@ -282,6 +291,33 @@ class ProductsList {
 		}
 		if ( 'product' === get_post_type( (int) $object_id ) ) {
 			$this->retest_at_shutdown( (int) $object_id );
+		}
+	}
+
+	/**
+	 * Note a product to test again when a barcode plugin writes its brand, MPN or GTIN field
+	 * outside a product save, for example with update_post_meta() after the save.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $meta_id   Meta id, or ids for a delete.
+	 * @param mixed $object_id Post id.
+	 * @param mixed $meta_key  Meta key.
+	 */
+	public function handle_meta_change( $meta_id, $object_id, $meta_key ): void {
+		unset( $meta_id );
+		// delete_post_meta_by_key() passes no post id; get_post_type( 0 ) would read the global post.
+		if ( (int) $object_id <= 0 || ! in_array( $meta_key, self::READINESS_META, true ) ) {
+			return;
+		}
+		$type = get_post_type( (int) $object_id );
+		if ( 'product' === $type ) {
+			$this->retest_at_shutdown( (int) $object_id );
+		} elseif ( 'product_variation' === $type ) {
+			$parent_id = (int) wp_get_post_parent_id( (int) $object_id );
+			if ( $parent_id > 0 ) {
+				$this->retest_at_shutdown( $parent_id );
+			}
 		}
 	}
 

@@ -74,7 +74,7 @@ class Column extends Abstract_Block_Renderer {
 			$cell_styles,
 			array_filter(
 				array(
-					'background-size' => ! empty( $cell_styles['background-image'] ) && empty( $cell_styles['background-size'] ) ? 'cover' : null,
+					'background-size' => ! empty( $cell_styles['declarations']['background-image'] ) && empty( $cell_styles['declarations']['background-size'] ) ? 'cover' : null,
 				)
 			)
 		);

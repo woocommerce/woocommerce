@@ -2,6 +2,22 @@
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0](https://github.com/woocommerce/email-editor/releases/tag/3.2.0) - 2026-12-10 
+
+-   Patch - Align embed captions in emails like image captions, or as the caption itself sets, instead of always centering them. [#71944]
+-   Patch - Show blocks set to Align left or right as ordinary blocks in emails, instead of aligning their text to that side. [#72058]
+-   Patch - Show pullquotes full width in emails, without the extra side margins that squeezed them into a narrow column on phones. [#72073]
+-   Patch - Show Query Loop posts in list layout without bullets or an indent in emails, and keep their images within the email width. [#71951]
+-   Patch - Show reversed numbered lists in the right order in Gmail and Outlook. [#72057]
+-   Patch - Show video thumbnails in emails whole and sharp, including core/video posters, and keep videos that have no poster. [#71823]
+-   Minor - Add Post_Lock, which an integration can call to lock an email when the email editor opens. [#71818]
+-   Minor - Pass the email post to the preview personalizer context filter and document the preview context and hooks. [#71618]
+
+## [3.1.0](https://github.com/woocommerce/email-editor/releases/tag/3.1.0) - 2026-12-07 
+
+-   Minor - Offer background images only on Group, Columns, Column and Quote, and hide options that have no effect in emails. Other blocks can turn background images on with the `woocommerce_email_editor_theme_json` filter. [#71718]
+-   Patch - Show Group and Column background images at the size set in the editor (Contain, Tile or Cover) in emails. [#71886]
+
 ## [3.0.0](https://github.com/woocommerce/email-editor/releases/tag/3.0.0) - 2026-12-03 
 
 -   Patch - Add space between paragraphs from the Classic editor, Custom HTML blocks, and shortcodes in emails. [#71386]
@@ -21,11 +37,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 -   Patch - Stop a PHP warning when block settings without a block name reach the email editor's block settings filter. [#70907]
 -   Patch - Use the email’s own colors when a site theme color is one email clients can’t show, such as Twenty Twenty-Five’s Accent 6. [#70869]
 -   Patch - Wrap long lines in code, verse and table blocks, and give table columns an equal share of the width, so an email no longer scrolls sideways. [#70892]
+-   Patch - Outline the template blocks around the email content in purple on hover and selection in the editor. [#71534]
 -   Minor - Add a filter that lets image CDNs serve cropped files for Image blocks in emails. [#71064]
 -   Minor - Add Personalizer::personalize_rich_text_as_plain_text() to personalize a rich-text subject or preheader as plain text. [#70817]
--   Patch - Outline the template blocks around the email content in purple on hover and selection in the editor. [#71534]
--   Major [ **BREAKING CHANGE** ] - Require WordPress 7.0 or newer: Dependency_Check::are_dependencies_met() now returns false on older versions. [#71322]
 -   Minor - Stop applying element styles from the legacy `woocommerce_email_theme` post meta, and deprecate `Email_Editor::extend_email_theme_styles()` and `Email_Editor::WOOCOMMERCE_EMAIL_META_THEME_TYPE`. [#71319]
+-   Major [ **BREAKING CHANGE** ] - Require WordPress 7.0 or newer: Dependency_Check::are_dependencies_met() now returns false on older versions. [#71322]
 
 ## [2.20.1](https://github.com/woocommerce/email-editor/releases/tag/2.20.1) - 2026-11-11 
 

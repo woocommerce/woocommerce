@@ -10281,7 +10281,7 @@ parameters:
 		-
 			message: '#^Call to static method add_hook\(\) on an unknown class WP_CLI\.$#'
 			identifier: class.notFound
-			count: 10
+			count: 9
 			path: includes/class-wc-cli.php
 
 		-
@@ -14798,12 +14798,6 @@ parameters:
 			path: includes/class-wc-tax.php
 
 		-
-			message: '#^Method WC_Tax\:\:_update_tax_rate\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: includes/class-wc-tax.php
-
-		-
 			message: '#^Method WC_Tax\:\:_update_tax_rate_cities\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -15660,24 +15654,6 @@ parameters:
 			identifier: property.onlyWritten
 			count: 1
 			path: includes/cli/class-wc-cli-rest-command.php
-
-		-
-			message: '#^Call to static method add_command\(\) on an unknown class WP_CLI\.$#'
-			identifier: class.notFound
-			count: 1
-			path: includes/cli/class-wc-cli-runner.php
-
-		-
-			message: '#^Call to static method debug\(\) on an unknown class WP_CLI\.$#'
-			identifier: class.notFound
-			count: 1
-			path: includes/cli/class-wc-cli-runner.php
-
-		-
-			message: '#^Call to static method get_config\(\) on an unknown class WP_CLI\.$#'
-			identifier: class.notFound
-			count: 1
-			path: includes/cli/class-wc-cli-runner.php
 
 		-
 			message: '#^Method WC_CLI_Runner\:\:after_wp_load\(\) has no return type specified\.$#'
@@ -47516,12 +47492,6 @@ parameters:
 			path: src/Blocks/BlockTypes/NextPreviousButtons.php
 
 		-
-			message: '#^@param Automattic\\WooCommerce\\Blocks\\BlockTypes\\OrderConfirmation\\WC_Order \$order does not accept actual type of parameter\: WC_Order\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: src/Blocks/BlockTypes/OrderConfirmation/AbstractOrderConfirmationBlock.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\OrderConfirmation\\AbstractOrderConfirmationBlock\:\:get_hook_content\(\) should return string but returns string\|false\.$#'
 			identifier: return.type
 			count: 1
@@ -47530,18 +47500,6 @@ parameters:
 		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\OrderConfirmation\\AbstractOrderConfirmationBlock\:\:get_order\(\) should return WC_Order\|null but returns WC_Order\|WC_Order_Refund\|false\.$#'
 			identifier: return.type
-			count: 1
-			path: src/Blocks/BlockTypes/OrderConfirmation/AbstractOrderConfirmationBlock.php
-
-		-
-			message: '#^Parameter \#1 \$key of method WC_Order\:\:key_is_valid\(\) expects string, array\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Blocks/BlockTypes/OrderConfirmation/AbstractOrderConfirmationBlock.php
-
-		-
-			message: '#^Parameter \#1 \$object_or_string of function is_a expects object, WC_DateTime\|null given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Blocks/BlockTypes/OrderConfirmation/AbstractOrderConfirmationBlock.php
 
@@ -55318,18 +55276,6 @@ parameters:
 			path: src/Internal/Admin/Settings/PaymentsRestController.php
 
 		-
-			message: '#^Left side of && is always true\.$#'
-			identifier: booleanAnd.leftAlwaysTrue
-			count: 1
-			path: src/Internal/Admin/Settings/SettingsUISchema.php
-
-		-
-			message: '#^Right side of && is always true\.$#'
-			identifier: booleanAnd.rightAlwaysTrue
-			count: 1
-			path: src/Internal/Admin/Settings/SettingsUISchema.php
-
-		-
 			message: '#^Parameter \#1 \$json of function json_decode expects string, string\|false given\.$#'
 			identifier: argument.type
 			count: 2
@@ -57784,12 +57730,6 @@ parameters:
 			message: '#^$#'
 			identifier: class.notFound
 			count: 1
-			path: src/Internal/DataStores/StockNotifications/StockNotificationsDataStore.php
-
-		-
-			message: '#^Cannot call method getTimestamp\(\) on WC_DateTime\|null\.$#'
-			identifier: method.nonObject
-			count: 3
 			path: src/Internal/DataStores/StockNotifications/StockNotificationsDataStore.php
 
 		-
@@ -63011,18 +62951,6 @@ parameters:
 		-
 			message: '#^Call to an undefined method WC_Product\:\:has_purchasable_variations\(\)\.$#'
 			identifier: method.notFound
-			count: 1
-			path: src/Internal/StockNotifications/Frontend/ProductPageIntegration.php
-
-		-
-			message: '#^Cannot access property \$ID on WP_User\|false\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: src/Internal/StockNotifications/Frontend/ProductPageIntegration.php
-
-		-
-			message: '#^Cannot access property \$user_email on WP_User\|false\.$#'
-			identifier: property.nonObject
 			count: 1
 			path: src/Internal/StockNotifications/Frontend/ProductPageIntegration.php
 

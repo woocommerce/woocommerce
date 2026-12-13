@@ -155,7 +155,7 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Forgetting removes only the package's reference, not Woo Ads' own, which Woo Ads erases itself.
+	 * Forgetting removes only the package's reference, not Woo Ads' own.
 	 */
 	public function test_forget_removes_the_reference(): void {
 		$order = $this->order(
@@ -171,6 +171,115 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertSame( '22', $order->get_meta( '_woo_ads_order_ref' ) );
 		$this->assertFalse( Order_Reference::forget( $order ) );
 		$this->assertFalse( Order_Reference::forget( 'not an order' ) );
+	}
+
+	/**
+	 * Forgetting marks the order modified only on WooCommerce 10.4 to 11.3, so posts-to-HPOS sync deletes the reference there.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider woocommerce_versions
+	 *
+	 * @param string $version       WooCommerce version.
+	 * @param bool   $marks_modified Whether the save writes a new modified date.
+	 */
+	public function test_forget_marks_the_order_modified_only_where_sync_needs_it( string $version, bool $marks_modified ): void {
+		define( 'WC_VERSION', $version );
+		$order   = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$updates = $this->record_posts_updates();
+
+		$before = gmdate( 'Y-m-d H:i:s' );
+		Order_Reference::forget( $order );
+		$this->assertSame( array(), $updates->rows, 'The date is written only after the caller saves.' );
+		$order->save();
+
+		$this->assertFalse( $order->date_modified_set, 'A modified date on the order would make the save rewrite the whole post.' );
+		if ( $marks_modified ) {
+			$this->assertCount( 1, $updates->rows );
+			$this->assertSame( array( 'ID' => 1 ), $updates->rows[0]['where'] );
+			$this->assertSame( array( 'post_modified', 'post_modified_gmt' ), array_keys( $updates->rows[0]['data'] ) );
+			$this->assertGreaterThanOrEqual( $before, $updates->rows[0]['data']['post_modified_gmt'] );
+		} else {
+			$this->assertSame( array(), $updates->rows );
+		}
+
+		$order->save();
+		$this->assertCount( $marks_modified ? 1 : 0, $updates->rows, 'A later save of the same order writes no date.' );
+	}
+
+	/**
+	 * WooCommerce versions on each side of the range where forgetting marks the order modified.
+	 *
+	 * @return array
+	 */
+	public function woocommerce_versions(): array {
+		return array(
+			'10.3, whose sync never deletes meta'                               => array( '10.3.2', false ),
+			'10.4'                                                              => array( '10.4.0', true ),
+			'11.3'                                                              => array( '11.3.1', true ),
+			'11.4 beta, where a meta-only save marks the order modified itself' => array( '11.4.0-beta.1', false ),
+		);
+	}
+
+	/**
+	 * With HPOS authoritative, the posts copy is a placeholder, so forgetting leaves its modified date alone.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_forget_leaves_the_posts_copy_alone_when_hpos_is_authoritative(): void {
+		define( 'WC_VERSION', '11.3.1' );
+		\Automattic\WooCommerce\Utilities\OrderUtil::$hpos_enabled = true;
+		$order   = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$updates = $this->record_posts_updates();
+
+		$this->assertTrue( Order_Reference::forget( $order ) );
+		$order->save();
+
+		$this->assertSame( array(), $updates->rows );
+	}
+
+	/**
+	 * An unsaved order has no post to mark modified.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_forget_does_not_mark_an_unsaved_order_modified(): void {
+		define( 'WC_VERSION', '11.3.1' );
+		$order   = $this->order( 0, array( Order_Reference::META_KEY => '11' ) );
+		$updates = $this->record_posts_updates();
+
+		$this->assertTrue( Order_Reference::forget( $order ) );
+		$order->save();
+
+		$this->assertSame( array(), $updates->rows );
+	}
+
+	/**
+	 * Record every $wpdb->update() on the posts table.
+	 *
+	 * @return object With `rows`, each holding the update's `data` and `where`.
+	 */
+	private function record_posts_updates() {
+		$updates = (object) array( 'rows' => array() );
+		add_filter(
+			'wordbless_wpdb_update',
+			function ( $result, $table, $data, $where ) use ( $updates ) {
+				global $wpdb;
+				if ( $wpdb->posts === $table ) {
+					$updates->rows[] = array(
+						'data'  => $data,
+						'where' => $where,
+					);
+				}
+				return $result;
+			},
+			10,
+			4
+		);
+
+		return $updates;
 	}
 
 	/**
@@ -195,41 +304,45 @@ class Order_Reference_Test extends BaseTestCase {
 	 * Loading the package registers the hooks, since consumers skip init() once a store stops tracking.
 	 */
 	public function test_loading_the_package_registers_the_hooks(): void {
-		remove_all_filters( 'wp_privacy_personal_data_erasers' );
-		remove_all_actions( 'woocommerce_privacy_before_remove_order_personal_data' );
-		remove_all_filters( 'wc_subscriptions_object_data' );
+		$hooks = $this->hooks_after_loading_the_package( 'require ' . var_export( ABSPATH . WPINC . '/plugin.php', true ) . ';' );
 
-		require __DIR__ . '/../../src/actions.php';
-
-		$this->assertNotFalse( has_filter( 'wp_privacy_personal_data_erasers', array( Order_Reference::class, 'register_eraser' ) ) );
-		$this->assertNotFalse( has_action( 'woocommerce_privacy_before_remove_order_personal_data', array( Order_Reference::class, 'forget' ) ) );
-		$this->assertNotFalse( has_filter( 'wc_subscriptions_object_data', array( Order_Reference::class, 'exclude_from_copy' ) ) );
+		$this->assertContains( array( Order_Reference::class, 'register_eraser' ), $hooks['wp_privacy_personal_data_erasers'] ?? array() );
+		$this->assertContains( array( Order_Reference::class, 'forget' ), $hooks['woocommerce_privacy_before_remove_order_personal_data'] ?? array() );
+		$this->assertContains( array( Order_Reference::class, 'exclude_from_copy' ), $hooks['wc_subscriptions_object_data'] ?? array() );
 	}
 
 	/**
-	 * Loaded before WordPress's plugin API, the file queues the hooks for plugins_loaded instead of dropping them.
+	 * Loaded before WordPress's plugin API, the package queues the hooks for plugins_loaded instead of dropping them.
 	 */
 	public function test_loading_the_package_before_wordpress_queues_the_hooks(): void {
-		if ( ! function_exists( 'shell_exec' ) ) {
-			$this->markTestSkipped( 'Needs shell_exec to load the file in a fresh PHP process.' );
-		}
-		$file   = escapeshellarg( realpath( __DIR__ . '/../../src/actions.php' ) );
-		$script = escapeshellarg( 'require ' . $file . '; echo json_encode( $GLOBALS["wp_filter"] );' );
-		$output = shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . $script ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec
+		$hooks = $this->hooks_after_loading_the_package( '' );
 
-		$this->assertSame(
-			array(
-				'plugins_loaded' => array(
-					10 => array(
-						array(
-							'accepted_args' => 0,
-							'function'      => array( Order_Reference::class, 'init_hooks' ),
-						),
-					),
-				),
-			),
-			json_decode( (string) $output, true )
-		);
+		$this->assertContains( array( Order_Reference::class, 'init_hooks' ), $hooks['plugins_loaded'] ?? array() );
+	}
+
+	/**
+	 * Load the package's Composer autoloader in a fresh PHP process, so the test fails if Composer stops loading `src/actions.php`.
+	 *
+	 * @param string $prelude PHP to run first.
+	 * @return array Callbacks on each hook, by hook name.
+	 */
+	private function hooks_after_loading_the_package( string $prelude ): array {
+		if ( ! function_exists( 'shell_exec' ) ) {
+			$this->markTestSkipped( 'Needs shell_exec to load the package in a fresh PHP process.' );
+		}
+		$autoload = var_export( realpath( __DIR__ . '/../../vendor/autoload.php' ), true );
+		$script   = $prelude . ' require ' . $autoload . '; $hooks = array();'
+			. ' foreach ( $GLOBALS["wp_filter"] as $name => $hook ) {'
+			. ' foreach ( ( $hook instanceof WP_Hook ? $hook->callbacks : $hook ) as $callbacks ) {'
+			. ' foreach ( $callbacks as $callback ) { $hooks[ $name ][] = $callback["function"]; } } }'
+			. ' echo json_encode( $hooks );';
+		$output = (string) shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $script ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec
+		$hooks  = json_decode( $output, true );
+		if ( ! is_array( $hooks ) ) {
+			$this->fail( 'Loading the package printed no hook list: ' . $output );
+		}
+
+		return $hooks;
 	}
 
 	/**
@@ -263,7 +376,7 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The eraser removes the references of the shopper's orders, trashed ones included, and fully saves each.
+	 * The eraser removes the references of the shopper's orders, trashed ones included, and saves each.
 	 */
 	public function test_erase_removes_references_from_the_shoppers_orders(): void {
 		global $wc_get_orders_mock_return, $wc_get_orders_calls;
@@ -278,7 +391,7 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertTrue( $response['done'] );
 		$this->assertCount( 1, $response['messages'] );
 		$this->assertNull( Order_Reference::get( $with ) );
-		$this->assertSame( 1, $with->saves, 'A full save bumps the modified date, so HPOS sync sees the removal.' );
+		$this->assertSame( 1, $with->saves );
 		$this->assertSame( 0, $with->meta_saves );
 		$this->assertSame( 0, $without->saves );
 		$this->assertSame( array( 'shopper@example.com' ), $wc_get_orders_calls[0]['args']['customer'] );
