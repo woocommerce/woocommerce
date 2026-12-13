@@ -584,6 +584,43 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Making a completed order editable does not reprice its items, but changing item metadata does.
+	 */
+	public function test_completed_order_update_with_editable_items(): void {
+		$this->enable_cogs_feature();
+		add_filter( 'wc_order_is_editable', '__return_true' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 2 );
+		$order->add_product( $product, 3, array( 'total' => '30' ) );
+		$order->calculate_totals();
+		$meta_id = wc_add_order_item_meta( $item_id, 'finish', 'plain' );
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		// phpcs:disable WordPress.DB.SlowDBQuery -- These are order editor form fields.
+		$items = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $item_id ),
+			'meta_key'      => array( $item_id => array( $meta_id => 'finish' ) ),
+			'meta_value'    => array( $item_id => array( $meta_id => 'plain' ) ),
+			'line_total'    => array( $item_id => '15' ),
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		wc_save_order_items( $order->get_id(), $items );
+
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+		$this->assertEquals( 45, $saved->get_total() );
+
+		$items['meta_value'][ $item_id ][ $meta_id ] = 'gloss';
+		wc_save_order_items( $order->get_id(), $items );
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox wc_save_order_items() should skip reserved meta keys while still saving valid custom meta.
 	 *
 	 * @link https://github.com/woocommerce/woocommerce/issues/62328
