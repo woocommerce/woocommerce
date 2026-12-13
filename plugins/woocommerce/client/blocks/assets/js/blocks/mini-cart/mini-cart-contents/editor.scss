@@ -56,6 +56,10 @@
 			display: inline-block;
 			margin-inline-end: 0.25em;
 		}
+
+		> .block-editor-inner-blocks > .block-editor-block-list__layout {
+			display: block;
+		}
 	}
 
 	table.wc-block-cart-items {

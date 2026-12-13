@@ -85,7 +85,7 @@
 	padding: $gap-largest $gap $gap;
 }
 
-h2.wc-block-mini-cart__title {
+:where(h2).wc-block-mini-cart__title {
 	background: inherit;
 	padding-bottom: $gap * 2;
 	mask-image: linear-gradient(#000 calc(100% - #{$gap * 1.5}), transparent);
