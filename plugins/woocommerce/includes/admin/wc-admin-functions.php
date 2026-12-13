@@ -394,6 +394,7 @@ function wc_save_order_items( $order_id, $items ) {
 
 			if ( isset( $items['meta_key'][ $item_id ], $items['meta_value'][ $item_id ] ) ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
+				$stored_meta        = $preserve_cogs ? array_column( $item->get_meta_data(), null, 'id' ) : array();
 
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
 					$meta_key   = substr( wp_unslash( $meta_key ), 0, 255 );
@@ -410,8 +411,17 @@ function wc_save_order_items( $order_id, $items ) {
 							$item->delete_meta_data_by_mid( $meta_id );
 						}
 					} elseif ( strstr( $meta_id, 'new-' ) ) {
+						$preserve_cogs = false;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
+						// Extensions can base costs on metadata. Browsers submit CRLF even for unchanged textareas.
+						if ( $preserve_cogs ) {
+							$meta          = $stored_meta[ $meta_id ] ?? null;
+							$line_endings  = array( "\r\n", "\r" );
+							$preserve_cogs = $meta && $meta->key === $meta_key
+								&& is_scalar( $meta->value ) && is_scalar( $meta_value )
+								&& str_replace( $line_endings, "\n", (string) $meta->value ) === str_replace( $line_endings, "\n", (string) $meta_value );
+						}
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
 				}
@@ -425,16 +435,6 @@ function wc_save_order_items( $order_id, $items ) {
 			if ( $preserve_cogs ) {
 				$changes       = $item->get_changes();
 				$preserve_cogs = ! isset( $changes['quantity'] ) && ! isset( $changes['product_id'] ) && ! isset( $changes['variation_id'] );
-			}
-
-			// Extensions can calculate costs from item metadata. The form submits unchanged fields too.
-			if ( $preserve_cogs && isset( $items['meta_key'][ $item_id ] ) ) {
-				foreach ( $item->get_meta_data() as $meta ) {
-					if ( ! $meta->id || $meta->get_changes() ) {
-						$preserve_cogs = false;
-						break;
-					}
-				}
 			}
 
 			$item->save();
