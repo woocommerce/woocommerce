@@ -3058,7 +3058,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 
 		$throw = function () use ( &$throw ) {
 			remove_filter( 'wp_insert_post_data', $throw );
-			throw new Exception( 'Replacement insert failed.' );
+			throw new \Exception( 'Replacement insert failed.' );
 		};
 
 		$reuse_id = function ( $data ) use ( $existing_id, &$reuse_id, &$throw ) {
