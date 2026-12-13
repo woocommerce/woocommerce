@@ -5,12 +5,15 @@
  * @package WooCommerce\Tests\Admin
  */
 
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
 
 /**
  * Class WC_Admin_Functions_Test
  */
 class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
+	use CogsAwareUnitTestSuiteTrait;
 
 	/**
 	 * Load up the importer classes since they aren't loaded by default.
@@ -530,6 +533,54 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		// Verify the _reduced_stock meta was updated.
 		$order_item = new WC_Order_Item_Product( $order_item_id );
 		$this->assertEquals( 4, $order_item->get_meta( '_reduced_stock', true ), 'Reduced stock meta should be updated to new quantity' );
+	}
+
+	/**
+	 * @testdox Updating an order preserves historical costs only when the completed sale is unchanged.
+	 *
+	 * @dataProvider order_cost_update_provider
+	 *
+	 * @param string $status   Stored order status.
+	 * @param string $quantity Submitted quantity.
+	 * @param float  $expected Expected cost after saving.
+	 */
+	public function test_order_cost_on_admin_update( string $status, string $quantity, float $expected ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( $status );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => $quantity ),
+			)
+		);
+
+		$saved = new WC_Order( $order->get_id() );
+		$item  = new WC_Order_Item_Product( $item_id );
+		$this->assertSame( $expected, $saved->get_cogs_total_value() );
+		$this->assertSame( $expected, $item->get_cogs_value() );
+	}
+
+	/**
+	 * Order updates after the product cost changes from 8 to 10.
+	 *
+	 * @return array
+	 */
+	public static function order_cost_update_provider(): array {
+		return array(
+			'unchanged completed order'  => array( OrderStatus::COMPLETED, '5', 40.0 ),
+			'quantity changed'           => array( OrderStatus::COMPLETED, '3', 30.0 ),
+			'completing a pending order' => array( OrderStatus::PENDING, '5', 50.0 ),
+		);
 	}
 
 	/**
