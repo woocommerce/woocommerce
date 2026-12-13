@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show shipping and tax for the billing address when the Checkout block loads, if shipping is forced to the billing address.
