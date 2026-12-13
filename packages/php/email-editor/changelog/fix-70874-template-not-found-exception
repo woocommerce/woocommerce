@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Report the template slug when an email's block template does not exist instead of failing with a TypeError. Code that catches TypeError around a render should catch TemplateNotFoundException.
