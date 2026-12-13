@@ -538,6 +538,19 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 	}
 
 	/**
+	 * Drop the cached copies of an order, so the next read loads it from the database.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order $order Order object.
+	 * @return void
+	 */
+	public function clean_object_cache( $order ) {
+		parent::clean_object_cache( $order );
+		$this->clear_caches( $order );
+	}
+
+	/**
 	 * Clear any caches.
 	 *
 	 * @param WC_Order $order Order object.

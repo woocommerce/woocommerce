@@ -1259,6 +1259,24 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	}
 
 	/**
+	 * Drop the cached copies of a product and its parent, so the next read loads them from the database.
+	 * The post cache and the lookup table cache are separate from the caches that a save clears.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Product $product Product object.
+	 * @return void
+	 */
+	public function clean_object_cache( $product ) {
+		parent::clean_object_cache( $product );
+		$this->clear_caches( $product );
+		foreach ( array_filter( array( $product->get_id(), $product->get_parent_id( 'edit' ) ) ) as $product_id ) {
+			clean_post_cache( $product_id );
+			wp_cache_delete( 'lookup_table', 'object_' . $product_id );
+		}
+	}
+
+	/**
 	 * Clear any caches.
 	 *
 	 * @param WC_Product $product Product object.
