@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep recorded costs when saving an unchanged completed order after product costs change.
