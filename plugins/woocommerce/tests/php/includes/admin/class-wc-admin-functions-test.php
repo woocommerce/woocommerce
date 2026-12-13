@@ -596,7 +596,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$item_id = $order->add_product( $product, 2 );
 		$order->add_product( $product, 3, array( 'total' => '30' ) );
 		$order->calculate_totals();
-		$meta_id = wc_add_order_item_meta( $item_id, 'finish', 'plain' );
+		$meta_id = wc_add_order_item_meta( $item_id, 'engraving', "first\nsecond" );
 
 		$product->set_cogs_value( 10 );
 		$product->save();
@@ -604,8 +604,8 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$items = array(
 			'order_status'  => OrderInternalStatus::COMPLETED,
 			'order_item_id' => array( $item_id ),
-			'meta_key'      => array( $item_id => array( $meta_id => 'finish' ) ),
-			'meta_value'    => array( $item_id => array( $meta_id => 'plain' ) ),
+			'meta_key'      => array( $item_id => array( $meta_id => 'engraving' ) ),
+			'meta_value'    => array( $item_id => array( $meta_id => "first\r\nsecond" ) ),
 			'line_total'    => array( $item_id => '15' ),
 		);
 		// phpcs:enable WordPress.DB.SlowDBQuery
@@ -615,7 +615,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
 		$this->assertEquals( 45, $saved->get_total() );
 
-		$items['meta_value'][ $item_id ][ $meta_id ] = 'gloss';
+		$items['meta_value'][ $item_id ][ $meta_id ] = 'new engraving';
 		wc_save_order_items( $order->get_id(), $items );
 		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
