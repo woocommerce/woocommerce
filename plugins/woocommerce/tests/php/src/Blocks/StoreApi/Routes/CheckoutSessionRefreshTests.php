@@ -14,8 +14,10 @@ use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 /**
  * Tests for orders placed while another request of the same shopper saves the session.
  */
-class CheckoutSessionRefreshTests extends \WP_Test_REST_TestCase {
-	use StoreApiRestTestCaseTrait;
+class CheckoutSessionRefreshTests extends \WC_Unit_Test_Case {
+	use StoreApiRestTestCaseTrait {
+		with_direct_product_attribute_lookup_updates as public; // As WC_Unit_Test_Case declares it.
+	}
 
 	/**
 	 * Product in the cart.
@@ -43,6 +45,8 @@ class CheckoutSessionRefreshTests extends \WP_Test_REST_TestCase {
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		// These tests need a session that is stored.
+		remove_filter( 'woocommerce_session_handler', array( $this, 'set_mock_session_handler' ) );
 
 		$this->cookies_before_test = $_COOKIE;
 		add_filter( 'woocommerce_set_cookie_enabled', '__return_false' );
@@ -98,14 +102,11 @@ class CheckoutSessionRefreshTests extends \WP_Test_REST_TestCase {
 	 * Restore the globals.
 	 */
 	public function tearDown(): void {
-		wc_empty_cart();
-		remove_filter( 'woocommerce_set_cookie_enabled', '__return_false' );
-		$_COOKIE      = $this->cookies_before_test;
-		WC()->session = null;
-		WC()->initialize_session();
-		wp_set_current_user( 0 );
+		$_COOKIE                   = $this->cookies_before_test;
 		$GLOBALS['wp_rest_server'] = null;
 		parent::tearDown();
+		WC()->session = null;
+		WC()->initialize_session();
 	}
 
 	/**
@@ -279,6 +280,57 @@ class CheckoutSessionRefreshTests extends \WP_Test_REST_TestCase {
 		$this->store_from_another_request( array( $key => $value ) );
 
 		$this->assert_refused( $this->place_order() );
+	}
+
+	/**
+	 * @testdox An order is refused when another request removed the customer from the session.
+	 */
+	public function test_order_refused_when_the_customer_was_removed(): void {
+		$this->store_from_another_request( array( 'customer' => null ) );
+
+		$this->assert_refused( $this->place_order() );
+	}
+
+	/**
+	 * @testdox An order is refused when another request changed the VAT exemption of the customer.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 * @param bool $is_exempt Whether the customer is exempt in the session this request loaded.
+	 */
+	public function test_order_refused_when_the_vat_exemption_changed( bool $is_exempt ): void {
+		WC()->customer->set_is_vat_exempt( $is_exempt );
+		WC()->customer->save();
+		WC()->session->save_data();
+		$this->loaded = WC()->session->get_session_data_from_storage();
+
+		$this->store_from_another_request( array( 'customer' => array_merge( $this->loaded_value( 'customer' ), array( 'is_vat_exempt' => $is_exempt ? '' : '1' ) ) ) );
+
+		$this->assert_refused( $this->place_order() );
+	}
+
+	/**
+	 * @testdox The history of removed items another request saved is not replaced by the one this request loaded.
+	 *
+	 * @testWith [null]
+	 *           [{"saved": {"key": "saved"}}]
+	 * @param array|null $saved Removed items saved by the other request, null when it cleared them.
+	 */
+	public function test_removed_items_taken_in_are_not_written_back( ?array $saved ): void {
+		WC()->cart->set_removed_cart_contents( array( 'loaded' => array( 'key' => 'loaded' ) ) );
+		WC()->cart->set_session();
+		WC()->session->save_data();
+		$this->loaded = WC()->session->get_session_data_from_storage();
+		$this->assertArrayHasKey( 'removed_cart_contents', $this->loaded, 'Setup: the removed items should be stored.' );
+		$this->store_from_another_request( array( 'removed_cart_contents' => $saved ) );
+
+		// The total check refuses the order after the totals are calculated, so the cart is not emptied.
+		$response = $this->place_order( array( 'expected_total' => '1' ) );
+		$this->assertSame( 'woocommerce_rest_checkout_total_mismatch', $response->get_data()['code'] );
+		WC()->session->save_data();
+
+		$stored = WC()->session->get_session_data_from_storage();
+		$this->assertSame( $saved, maybe_unserialize( $stored['removed_cart_contents'] ?? null ) );
 	}
 
 	/**

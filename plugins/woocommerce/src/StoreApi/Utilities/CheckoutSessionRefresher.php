@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Automattic\WooCommerce\StoreApi\Utilities;
 
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
+use WC_Cart;
 use WC_Customer;
 use WC_Data_Store;
 use WC_Session;
@@ -26,7 +27,8 @@ final class CheckoutSessionRefresher {
 	/**
 	 * Keys that decide what is ordered, or which order is being placed. A change to one of them is never taken in.
 	 *
-	 * The cart is handled separately, because its items are saved with their calculated totals.
+	 * The cart and the customer are handled separately: cart items are saved with their calculated totals, and only some
+	 * changes of the customer can be taken in.
 	 */
 	private const ORDER_KEYS = array(
 		'applied_coupons',
@@ -45,7 +47,6 @@ final class CheckoutSessionRefresher {
 		'chosen_payment_method',
 		'coupon_discount_tax_totals',
 		'coupon_discount_totals',
-		'customer',
 		'previous_shipping_methods',
 		'removed_cart_contents',
 		'shipping_method_counts',
@@ -91,6 +92,11 @@ final class CheckoutSessionRefresher {
 			WC_Data_Store::load( 'customer-session' )->read( $customer );
 		}
 
+		if ( isset( $changes['removed_cart_contents'] ) && WC()->cart instanceof WC_Cart ) {
+			// The cart writes its own copy back to the session when totals are calculated.
+			WC()->cart->set_removed_cart_contents( (array) $session->get( 'removed_cart_contents', array() ) );
+		}
+
 		return true;
 	}
 
@@ -112,7 +118,25 @@ final class CheckoutSessionRefresher {
 			return self::get_ordered_items( $loaded ) === self::get_ordered_items( $persisted );
 		}
 
+		if ( 'customer' === $key ) {
+			// Reading a removed customer would leave the loaded one as it is, and package rates saved under another VAT
+			// exemption would be reused, so the total checked would not be the total of the order.
+			return null !== $persisted && self::is_vat_exempt( $loaded ) === self::is_vat_exempt( $persisted );
+		}
+
 		return $is_total_checked || in_array( $key, self::REFRESHABLE_KEYS, true ) || 0 === strpos( $key, 'shipping_for_package_' );
+	}
+
+	/**
+	 * Whether a customer is exempt from VAT.
+	 *
+	 * @param mixed $customer Customer as stored in the session, null when it is not stored.
+	 * @return bool
+	 */
+	private static function is_vat_exempt( $customer ): bool {
+		$customer = (array) maybe_unserialize( $customer );
+
+		return wc_string_to_bool( $customer['is_vat_exempt'] ?? false );
 	}
 
 	/**
