@@ -8,6 +8,7 @@ use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\StoreApi\Utilities\CheckoutSessionRefresher;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
@@ -190,7 +191,8 @@ class Checkout extends AbstractCartRoute {
 				$this->lock_order_or_throw( absint( $this->get_draft_order_id() ) );
 				// The session was loaded before the lock. Refuse externally persisted changes rather than overwrite a newer draft and potentially complete the wrong total.
 				// Reads are checked in get_route_response(), because the checkout page loads them while other requests may still be saving the session.
-				if ( $this->is_update_request( $request ) ) {
+				// An order takes in the changes that cannot alter it, such as the saves the checkout page sends while the shopper types.
+				if ( $this->is_update_request( $request ) && ! $this->refresh_session_for_order( $request ) ) {
 					$this->throw_if_persisted_session_changed();
 				}
 				$response = $this->get_response_by_request_method( $request );
@@ -1310,6 +1312,20 @@ class Checkout extends AbstractCartRoute {
 				409
 			);
 		}
+	}
+
+	/**
+	 * When placing an order, bring the session up to date with what other requests saved, unless it can change the order.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @return bool Whether the session is up to date. Always false for requests that do not place an order.
+	 */
+	private function refresh_session_for_order( \WP_REST_Request $request ): bool {
+		return \WP_REST_Server::CREATABLE === $request->get_method()
+			&& WC()->session
+			&& CheckoutSessionRefresher::refresh( WC()->session, '' !== (string) ( $request['expected_total'] ?? '' ) );
 	}
 
 	/**

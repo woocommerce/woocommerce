@@ -17,11 +17,11 @@ use WC_Session;
 final class SessionConcurrencyGuard {
 
 	/**
-	 * Persisted session hashes keyed by session-handler object.
+	 * Persisted session data keyed by session-handler object.
 	 *
-	 * @var \SplObjectStorage<WC_Session, string>|null
+	 * @var \SplObjectStorage<WC_Session, array>|null
 	 */
-	private static $baseline_hashes;
+	private static $baselines;
 
 	/**
 	 * Capture persisted session data loaded or saved by a handler.
@@ -30,7 +30,7 @@ final class SessionConcurrencyGuard {
 	 * @param array      $data Persisted session data that was loaded or saved.
 	 */
 	public static function capture( WC_Session $session, array $data ): void {
-		self::get_baseline_hashes()[ $session ] = self::hash( $data );
+		self::get_baselines()[ $session ] = $data;
 	}
 
 	/**
@@ -40,40 +40,75 @@ final class SessionConcurrencyGuard {
 	 * @return bool
 	 */
 	public static function has_changed( WC_Session $session ): bool {
-		$baseline_hashes = self::get_baseline_hashes();
+		$persisted_data = self::get_persisted_data( $session );
 
-		if ( ! $baseline_hashes->offsetExists( $session ) ) {
-			return false;
-		}
-
-		if ( method_exists( $session, 'get_session_data_from_storage' ) ) {
-			$persisted_data = $session->get_session_data_from_storage();
-		} elseif ( method_exists( $session, 'get_session_data' ) ) {
-			$persisted_data = $session->get_session_data();
-		} else {
-			return false;
-		}
-
-		return ! hash_equals( $baseline_hashes[ $session ], self::hash( (array) $persisted_data ) );
+		return null !== $persisted_data && ! hash_equals( self::hash( self::get_baselines()[ $session ] ), self::hash( $persisted_data ) );
 	}
 
 	/**
-	 * Get the persisted session hash registry.
+	 * Get the persisted values that changed after they were last loaded or saved by this handler.
 	 *
-	 * @return \SplObjectStorage<WC_Session, string>
+	 * @since 11.5.0
+	 *
+	 * @param WC_Session $session Session handler.
+	 * @return array<string, array{mixed, mixed}> The value last loaded or saved and the one persisted now, null when missing, by session key.
 	 */
-	private static function get_baseline_hashes(): \SplObjectStorage {
-		if ( ! self::$baseline_hashes ) {
-			/**
-			 * Persisted session hash registry.
-			 *
-			 * @var \SplObjectStorage<WC_Session, string> $baseline_hashes
-			 */
-			$baseline_hashes       = new \SplObjectStorage();
-			self::$baseline_hashes = $baseline_hashes;
+	public static function get_changes( WC_Session $session ): array {
+		$persisted_data = self::get_persisted_data( $session );
+
+		if ( null === $persisted_data ) {
+			return array();
 		}
 
-		return self::$baseline_hashes;
+		$baseline = self::get_baselines()[ $session ];
+		$changes  = array();
+
+		foreach ( array_keys( $baseline + $persisted_data ) as $key ) {
+			$values = array( $baseline[ $key ] ?? null, $persisted_data[ $key ] ?? null );
+
+			if ( $values[0] !== $values[1] ) {
+				$changes[ $key ] = $values;
+			}
+		}
+
+		return $changes;
+	}
+
+	/**
+	 * Read the persisted data of a handler whose persisted state was captured.
+	 *
+	 * @param WC_Session $session Session handler.
+	 * @return array|null Null when there is nothing to compare.
+	 */
+	private static function get_persisted_data( WC_Session $session ): ?array {
+		if ( ! self::get_baselines()->offsetExists( $session ) ) {
+			return null;
+		}
+
+		if ( method_exists( $session, 'get_session_data_from_storage' ) ) {
+			return (array) $session->get_session_data_from_storage();
+		}
+
+		return method_exists( $session, 'get_session_data' ) ? (array) $session->get_session_data() : null;
+	}
+
+	/**
+	 * Get the persisted session data registry.
+	 *
+	 * @return \SplObjectStorage<WC_Session, array>
+	 */
+	private static function get_baselines(): \SplObjectStorage {
+		if ( ! self::$baselines ) {
+			/**
+			 * Persisted session data registry.
+			 *
+			 * @var \SplObjectStorage<WC_Session, array> $baselines
+			 */
+			$baselines       = new \SplObjectStorage();
+			self::$baselines = $baselines;
+		}
+
+		return self::$baselines;
 	}
 
 	/**

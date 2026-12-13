@@ -171,6 +171,25 @@ abstract class WC_Session {
 	}
 
 	/**
+	 * Take in values another request saved, as if this request had loaded them, so saving does not write them back.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 *
+	 * @param array $values Stored values by session key, null for a key that is no longer stored.
+	 */
+	public function take_in_stored_values( array $values ): void {
+		foreach ( $values as $key => $value ) {
+			if ( null === $value ) {
+				unset( $this->_data[ $key ], $this->loaded_session_snapshot[ $key ] );
+			} else {
+				$this->_data[ $key ]                   = $value;
+				$this->loaded_session_snapshot[ $key ] = $value;
+			}
+		}
+	}
+
+	/**
 	 * Make the next save overwrite the stored session, for requests that replace the whole session.
 	 *
 	 * @since 11.4.0
