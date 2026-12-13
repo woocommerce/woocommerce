@@ -346,7 +346,11 @@ case "$(basename "$0")" in
         exit 0
       fi
       touch "$FIXTURE/retried"
-      echo "Failed to download vendor/library from dist: The file could not be downloaded (HTTP/2 \${HTTP_STATUS/once/504} )" >&2
+      if [[ "$HTTP_STATUS" == plain ]]; then
+        echo 'The "https://example.org/library.zip" file could not be downloaded (HTTP/1.1 503 Service Unavailable)' >&2
+      else
+        echo "Failed to download vendor/library from dist: The file could not be downloaded (HTTP/2 \${HTTP_STATUS/once/504} )" >&2
+      fi
       exit 100
     fi ;;
   *) exit 2 ;;
@@ -421,10 +425,12 @@ esac
 
 	// Retry only a locked download. The install and its plugins run at most once.
 	for ( const [ response, attempts, status ] of [
-		[ 'once', 2, 0 ],
 		[ '504', 3, 100 ],
+		[ 'once', 2, 0 ],
+		[ 'plain', 3, 100 ],
 		[ '403', 1, 100 ],
 	] ) {
+		fs.rmSync( path.join( directory, 'retried' ), { force: true } );
 		fs.writeFileSync( requests, '' );
 		const result = spawnSync( 'bash', [ ...install, '7.0', '11.2.0' ], {
 			cwd: directory,

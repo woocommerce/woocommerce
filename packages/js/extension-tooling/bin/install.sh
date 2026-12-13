@@ -229,7 +229,7 @@ install_woocommerce() {
 				status=$?
 			fi
 			cat "$log" >&2
-			if (( status != 100 || attempt == 3 )) || ! grep -Eq 'Failed to download .* from dist: .*HTTP/[0-9.]+ (502|503|504)\b' "$log"; then
+			if (( status != 100 || attempt == 3 )) || ! grep -Eq 'HTTP/[0-9.]+ (502|503|504)\b' "$log"; then
 				exit "$status"
 			fi
 			echo "Retrying WooCommerce $latestTag dependency downloads (attempt $(( attempt + 1 ))/3)." >&2
