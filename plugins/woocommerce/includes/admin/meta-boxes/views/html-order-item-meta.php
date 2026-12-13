@@ -57,6 +57,11 @@ $hidden_order_itemmeta = \Automattic\WooCommerce\Internal\Utilities\OrderItemMet
 					if ( is_array( $meta_value ) || ( is_object( $meta_value ) && ! method_exists( $meta_value, '__toString' ) ) ) {
 						continue;
 					}
+
+					// Browsers discard the first newline after a textarea's opening tag.
+					if ( is_string( $meta_value ) && strspn( $meta_value, "\r\n" ) ) {
+						$meta_value = "\n" . $meta_value;
+					}
 					?>
 					<tr data-meta_id="<?php echo esc_attr( $meta_id ); ?>">
 						<td>
