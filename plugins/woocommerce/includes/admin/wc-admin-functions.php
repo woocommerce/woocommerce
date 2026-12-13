@@ -336,7 +336,9 @@ function wc_save_order_items( $order_id, $items ) {
 
 	$qty_change_order_notes = array();
 	$order                  = wc_get_order( $order_id );
-	$preserve_cogs          = OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null );
+
+	$preserve_cogs = OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null )
+		&& wc_get_container()->get( CostOfGoodsSoldController::class )->feature_is_enabled();
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
@@ -404,6 +406,7 @@ function wc_save_order_items( $order_id, $items ) {
 
 					if ( '' === $meta_key && '' === $meta_value ) {
 						if ( ! strstr( $meta_id, 'new-' ) ) {
+							$preserve_cogs = false;
 							$item->delete_meta_data_by_mid( $meta_id );
 						}
 					} elseif ( strstr( $meta_id, 'new-' ) ) {
@@ -422,6 +425,16 @@ function wc_save_order_items( $order_id, $items ) {
 			if ( $preserve_cogs ) {
 				$changes       = $item->get_changes();
 				$preserve_cogs = ! isset( $changes['quantity'] ) && ! isset( $changes['product_id'] ) && ! isset( $changes['variation_id'] );
+			}
+
+			// Extensions can calculate costs from item metadata. The form submits unchanged fields too.
+			if ( $preserve_cogs && isset( $items['meta_key'][ $item_id ] ) ) {
+				foreach ( $item->get_meta_data() as $meta ) {
+					if ( ! $meta->id || $meta->get_changes() ) {
+						$preserve_cogs = false;
+						break;
+					}
+				}
 			}
 
 			$item->save();
@@ -526,14 +539,8 @@ function wc_save_order_items( $order_id, $items ) {
 
 	$order->update_taxes();
 
-	// The items meta box runs before the status change, so check both the submitted and stored status.
-	if (
-		$preserve_cogs
-		&& $order instanceof WC_Order
-		&& $order->has_status( OrderStatus::COMPLETED )
-		&& wc_get_container()->get( CostOfGoodsSoldController::class )->feature_is_enabled()
-		&& ! $order->is_editable()
-	) {
+	// The items meta box runs before the status change, so also check the stored status.
+	if ( $preserve_cogs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
 		wc_get_container()->get( CostOfGoodsSoldController::class )->calculate_totals_preserving_costs( $order );
 	} else {
 		$order->calculate_totals( false );
