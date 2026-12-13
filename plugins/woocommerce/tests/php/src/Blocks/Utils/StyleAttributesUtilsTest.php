@@ -57,4 +57,27 @@ class StyleAttributesUtilsTest extends WC_Unit_Test_Case {
 			'requested and excluded font_size' => array( array( 'font_size' ), array( 'font_size' ), '', '' ),
 		);
 	}
+
+	/**
+	 * @testdox get_global_styles populates the persistent cache and reset_global_styles_cache clears it.
+	 */
+	public function test_global_styles_cache_lifecycle(): void {
+		$object_cache_state = wp_using_ext_object_cache( true );
+		$cache_key          = sprintf( 'styles-%s-%s-%s', get_stylesheet(), wp_get_theme()->get( 'Version' ), get_current_blog_id() );
+
+		try {
+			StyleAttributesUtils::reset_global_styles_cache();
+			$this->assertFalse( wp_cache_get( $cache_key, 'woocommerce_blocks' ), 'Persistent cache should be empty before first call.' );
+
+			$styles        = StyleAttributesUtils::get_global_styles();
+			$cached_styles = wp_cache_get( $cache_key, 'woocommerce_blocks' );
+			$this->assertSame( $styles, $cached_styles, 'Persistent cache should be populated after get_global_styles call.' );
+
+			StyleAttributesUtils::reset_global_styles_cache();
+			$this->assertFalse( wp_cache_get( $cache_key, 'woocommerce_blocks' ), 'Persistent cache should be cleared after reset.' );
+		} finally {
+			wp_using_ext_object_cache( $object_cache_state );
+			StyleAttributesUtils::reset_global_styles_cache();
+		}
+	}
 }

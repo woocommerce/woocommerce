@@ -19,7 +19,7 @@ class StyleAttributesUtils {
 	];
 
 	/**
-	 * Cached global styles.
+	 * Cached global styles (request-level cache).
 	 *
 	 * @var array<string,array>
 	 */
@@ -811,11 +811,31 @@ class StyleAttributesUtils {
 		if ( ! has_action( 'switch_theme', array( self::class, 'reset_global_styles_cache' ) ) ) {
 			add_action( 'switch_theme', array( self::class, 'reset_global_styles_cache' ) );
 			add_action( 'start_previewing_theme', array( self::class, 'reset_global_styles_cache' ) );
+
+			// We want this callback to be hard to remove (prevent interference with caching workings), hence we are using closure.
+			// TBD: relocate under blocks boot after https://github.com/woocommerce/woocommerce/pull/71911 is merged.
+			$reset_styles_caches = static function ( $post_id, $post ) {
+				if ( $post instanceof \WP_Post && 'wp_global_styles' === $post->post_type ) {
+					self::reset_global_styles_cache();
+				}
+			};
+			add_action( 'clean_post_cache', $reset_styles_caches, 10, 2 );
 		}
 
-		$cache_key                                = get_stylesheet() . '-' . get_current_blog_id();
-		self::$cached_global_styles[ $cache_key ] = self::$cached_global_styles[ $cache_key ] ?? wp_get_global_styles();
-		$resolved_style                           = self::$cached_global_styles[ $cache_key ];
+		// Performance note: 2-tier caching solution — request level cache, backed by persistent object cache.
+		$cache_key = sprintf( 'styles-%s-%s-%s', get_stylesheet(), wp_get_theme()->get( 'Version' ), get_current_blog_id() );
+		if ( ! isset( self::$cached_global_styles[ $cache_key ] ) ) {
+			$customizations = array( 'wp_theme_json_data_default', 'wp_theme_json_data_theme', 'wp_theme_json_data_blocks', 'wp_theme_json_data_user' );
+			if ( wp_using_ext_object_cache() && empty( array_filter( $customizations, 'has_filter' ) ) ) {
+				$cached_styles = wp_cache_get( $cache_key, 'woocommerce_blocks' );
+				if ( false === $cached_styles ) {
+					$cached_styles = wp_get_global_styles();
+					wp_cache_set( $cache_key, $cached_styles, 'woocommerce_blocks', 15 * MINUTE_IN_SECONDS );
+				}
+			}
+			self::$cached_global_styles[ $cache_key ] = $cached_styles ?? wp_get_global_styles();
+		}
+		$resolved_style = self::$cached_global_styles[ $cache_key ];
 
 		return ArrayUtil::get_nested_value( $resolved_style, implode( '::', $path ), $resolved_style );
 	}
@@ -829,6 +849,13 @@ class StyleAttributesUtils {
 	 * @return void
 	 */
 	public static function reset_global_styles_cache(): void {
+		if ( wp_using_ext_object_cache() ) {
+			// We are supposed to use wp_cache_flush_group() here, but not all caching backends support groups flushing.
+			wp_cache_delete(
+				sprintf( 'styles-%s-%s-%s', get_stylesheet(), wp_get_theme()->get( 'Version' ), get_current_blog_id() ),
+				'woocommerce_blocks'
+			);
+		}
 		self::$cached_global_styles = array();
 	}
 }
