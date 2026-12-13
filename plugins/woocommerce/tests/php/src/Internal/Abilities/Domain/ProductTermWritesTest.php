@@ -831,7 +831,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 						'resource'      => 'product_term',
 						'namespace'     => 'test-ext',
 						'field'         => 'label',
-						'object_types'  => array( 'product_tag' ),
+						'object_types'  => array( 'include' => array( 'product_tag' ) ),
 						'output_schema' => array( 'type' => 'string' ),
 						'input_schema'  => array( 'type' => 'string' ),
 						'get_callback'  => static function ( \WP_Term $term ) {

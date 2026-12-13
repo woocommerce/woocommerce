@@ -12,6 +12,8 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
+use Automattic\WooCommerce\Internal\Email\HeldEmails;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
 defined( 'ABSPATH' ) || exit;
@@ -43,6 +45,13 @@ class OrderCreate extends ActionableAbility {
 	 * @var string
 	 */
 	private string $status = '';
+
+	/**
+	 * True while the current call holds its emails in a HeldEmails frame that is still open.
+	 *
+	 * @var bool
+	 */
+	private bool $holding_emails = false;
 
 	/**
 	 * Get the ability registration arguments.
@@ -104,6 +113,42 @@ class OrderCreate extends ActionableAbility {
 	 */
 	protected function is_extensible(): bool {
 		return false;
+	}
+
+	/**
+	 * Create the order and hold the transactional emails its save triggers until the order is saved, so a rollback
+	 * drops them. prepare_response() runs only after the save and releases them. Without a transaction nothing rolls
+	 * back, so the emails go out at once.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return mixed The ability output, or a WP_Error.
+	 */
+	public function execute_change( $input = null ) {
+		if ( ! DatabaseTransaction::is_enabled() ) {
+			return parent::execute_change( $input );
+		}
+
+		$held_emails          = wc_get_container()->get( HeldEmails::class );
+		$outer_holding_emails = $this->holding_emails;
+		$held_emails->start();
+		$this->holding_emails = true;
+		try {
+			return parent::execute_change( $input );
+		} finally {
+			$this->drop_unreleased_emails( $held_emails );
+			$this->holding_emails = $outer_holding_emails;
+		}
+	}
+
+	/**
+	 * Drop the held emails when the call ended without reaching prepare_response(), so the order was not saved.
+	 *
+	 * @param HeldEmails $held_emails Held emails.
+	 */
+	private function drop_unreleased_emails( HeldEmails $held_emails ): void {
+		if ( $this->holding_emails ) {
+			$held_emails->drop();
+		}
 	}
 
 	/**
@@ -261,6 +306,11 @@ class OrderCreate extends ActionableAbility {
 	 * @return array|\WP_Error
 	 */
 	public function prepare_response( $subject ) {
+		if ( $this->holding_emails ) {
+			$this->holding_emails = false;
+			wc_get_container()->get( HeldEmails::class )->release();
+		}
+
 		$order = self::format_saved_order_for_response( $subject, array( 'line_items', 'lines' ) );
 		if ( is_wp_error( $order ) ) {
 			return $order;

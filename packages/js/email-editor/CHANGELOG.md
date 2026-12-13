@@ -2,6 +2,15 @@
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.2](https://www.npmjs.com/package/@woocommerce/email-editor/v/3.0.2) - 2026-12-11 
+
+-   Patch - Fix the email editor crash on WordPress 7.2 when editing an image from the media library. [#72101]
+-   Patch - Keep the standard trash action for items that are not emails, such as media, while the email editor is open. [#72101]
+
+## [3.0.1](https://www.npmjs.com/package/@woocommerce/email-editor/v/3.0.1) - 2026-12-10 
+
+-   Patch - Keep an email locked while its template is edited, and send "Exit editor" to the email list. [#71818]
+
 ## [3.0.0](https://www.npmjs.com/package/@woocommerce/email-editor/v/3.0.0) - 2026-12-07 
 
 -   Patch - In the email editor on WordPress 7.2, hide the site’s Styles panel, the Preferences item and the template panel’s Create new button. [#71438]
@@ -13,8 +22,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 -   Minor - Add the `readOnlySiteIdentityBlocks` editor setting, which stops Site Title and Site Logo blocks from changing site settings. [#71323]
 -   Minor - Add filters to hide or redirect “Send a test email” and add help to its error; remove the MailPoet defaults from that error. [#71357]
 -   Minor - Make the email template easier to find, with an Edit template option in the email canvas and in the sidebar. [#71534]
--   Major [ **BREAKING CHANGE** ] - Require WordPress 7.0 or newer and remove the code that kept the editor working on WordPress 6.7 and 6.8. [#71322]
 -   Minor - Use Stack, Text, Card and Link from @wordpress/ui in the email editor’s Styles sidebar and dialogs, and the @wordpress/components Notice on the template picker’s Recent tab. [#70916]
+-   Major [ **BREAKING CHANGE** ] - Require WordPress 7.0 or newer and remove the code that kept the editor working on WordPress 6.7 and 6.8. [#71322]
 
 ## [2.6.0](https://www.npmjs.com/package/@woocommerce/email-editor/v/2.6.0) - 2026-11-11 
 

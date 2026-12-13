@@ -29,6 +29,16 @@ class Page_Name {
 	}
 
 	/**
+	 * Whether a value is a name `current()` gives, so a stored value can't carry anything else.
+	 *
+	 * @param mixed $value Value to check.
+	 * @return bool
+	 */
+	public static function is_page_name( $value ) {
+		return is_string( $value ) && 1 === preg_match( '/^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]*)$/D', $value );
+	}
+
+	/**
 	 * The name of the page the main query is showing.
 	 *
 	 * @return string

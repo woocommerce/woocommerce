@@ -1149,13 +1149,14 @@ class WC_Tax {
 	 *
 	 * @param int   $tax_rate_id Tax rate to update.
 	 * @param array $tax_rate Tax rate values.
+	 * @return int|false Rows updated, which is 0 when nothing changed, or false when the query failed.
 	 */
 	public static function _update_tax_rate( $tax_rate_id, $tax_rate ) {
 		global $wpdb;
 
 		$tax_rate_id = absint( $tax_rate_id );
 
-		$wpdb->update(
+		$result = $wpdb->update(
 			$wpdb->prefix . 'woocommerce_tax_rates',
 			self::prepare_tax_rate( $tax_rate ),
 			array(
@@ -1166,6 +1167,8 @@ class WC_Tax {
 		WC_Cache_Helper::invalidate_cache_group( 'taxes' );
 
 		do_action( 'woocommerce_tax_rate_updated', $tax_rate_id, $tax_rate );
+
+		return $result;
 	}
 
 	/**
