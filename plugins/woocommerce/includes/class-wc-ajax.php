@@ -3079,6 +3079,17 @@ class WC_AJAX {
 				$response['status'] = 'fully_refunded';
 			}
 		} catch ( Exception $e ) {
+			if ( isset( $refund ) && is_wp_error( $refund ) && 'woocommerce_refund_post_payment_error' === $refund->get_error_code() ) {
+				wp_send_json_error(
+					array_merge(
+						array(
+							'error' => $refund->get_error_message(),
+							'code'  => $refund->get_error_code(),
+						),
+						$refund->get_error_data()
+					)
+				);
+			}
 			wp_send_json_error( array( 'error' => $e->getMessage() ) );
 		}
 

@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-Keep removed analytics order references from coming back after an HPOS sync on WooCommerce 10.4 to 11.3.

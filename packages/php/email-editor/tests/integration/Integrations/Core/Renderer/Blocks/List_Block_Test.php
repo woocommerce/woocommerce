@@ -141,4 +141,61 @@ class List_Block_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertStringContainsString( 'color:#ff0000;', $rendered );
 		$this->assertStringContainsString( 'background-color:#000000', $rendered );
 	}
+
+	/**
+	 * Test reversed ordered lists get an explicit value on each top-level item,
+	 * because Gmail and Outlook ignore `<ol reversed>`.
+	 *
+	 * @dataProvider reversed_list_provider
+	 * @param string $list_html       Saved list block markup.
+	 * @param array  $expected_values Expected `value` of each top-level item, in order.
+	 */
+	public function testItNumbersReversedListItems( string $list_html, array $expected_values ): void {
+		$parsed_list          = $this->parsed_list;
+		$parsed_list['attrs'] = array(
+			'ordered'  => true,
+			'reversed' => true,
+		);
+		$rendered             = $this->list_renderer->render( $list_html, $parsed_list, $this->rendering_context );
+		$this->checkValidHTML( $rendered );
+
+		$values = array();
+		$html   = new \WP_HTML_Tag_Processor( $rendered );
+		while ( $html->next_tag( array( 'tag_name' => 'li' ) ) ) {
+			$values[] = $html->get_attribute( 'value' );
+		}
+		$this->assertSame( $expected_values, $values );
+	}
+
+	/**
+	 * Data provider for testItNumbersReversedListItems.
+	 *
+	 * @return array<string, array{0: string, 1: array<int, string|null>}>
+	 */
+	public function reversed_list_provider(): array {
+		return array(
+			'counts down from the number of items, skipping nested list items' => array(
+				'<ol reversed class="wp-block-list"><li>One</li><li>Two<ol class="wp-block-list"><li>Two A</li><li>Two B</li></ol></li><li>Three</li></ol>',
+				array( '3', '2', null, null, '1' ),
+			),
+			'counts down from start' => array(
+				'<ol reversed start="10" class="wp-block-list"><li>One</li><li>Two</li><li>Three</li></ol>',
+				array( '10', '9', '8' ),
+			),
+			'counts down from a start of 0 instead of the item count' => array(
+				'<ol reversed start="0" class="wp-block-list"><li>One</li><li>Two</li><li>Three</li></ol>',
+				array( '0', '-1', '-2' ),
+			),
+		);
+	}
+
+	/**
+	 * Test ordered lists that are not reversed keep their markup unchanged.
+	 */
+	public function testItLeavesNonReversedOrderedListItemsUnchanged(): void {
+		$parsed_list          = $this->parsed_list;
+		$parsed_list['attrs'] = array( 'ordered' => true );
+		$rendered             = $this->list_renderer->render( '<ol start="3" class="wp-block-list"><li>One</li><li>Two</li></ol>', $parsed_list, $this->rendering_context );
+		$this->assertStringContainsString( 'class="wp-block-list"><li>One</li><li>Two</li></ol>', $rendered );
+	}
 }

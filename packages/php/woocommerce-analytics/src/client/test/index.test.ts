@@ -118,6 +118,7 @@ describe( 'client entry point', () => {
 		delete window.wp_has_consent;
 		delete window.waitfor_consent_hook;
 		delete window.wp_consent_type;
+		delete window.wp_fallback_consent_type;
 		delete window._wca;
 		document.cookie = 'tk_or=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 		document.cookie = `${ RECENT_PAGES_COOKIE }=; path=/store-a/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
@@ -205,6 +206,17 @@ describe( 'client entry point', () => {
 
 	it( 'loads s.js and analytics without waiting for a delayed WP Consent API script that no consent plugin uses', async () => {
 		await loadPage( 'held', false );
+
+		expect( isTrackingScriptLoaded() ).toBe( true );
+		expect( mockInitAnalytics ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'loads s.js and analytics when a plugin set an opt-in consent type in the browser and no consent plugin decides', async () => {
+		window.wp_fallback_consent_type = '';
+		window.wp_consent_type = 'optin';
+		window.wp_has_consent = () => false;
+
+		await loadPage( 'held', false, 'wp_consent_statistics' );
 
 		expect( isTrackingScriptLoaded() ).toBe( true );
 		expect( mockInitAnalytics ).toHaveBeenCalledTimes( 1 );
