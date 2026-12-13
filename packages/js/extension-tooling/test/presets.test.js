@@ -45,7 +45,7 @@ test( 'the npm tarball includes the extension lint presets', ( context ) => {
 		fs
 			.readFileSync( path.join( root, 'configs/phpstan.neon' ), 'utf8' )
 			.trim()
-			.replace( /\r\n/g, '\n' ),
+			.replaceAll( '\r\n', '\n' ),
 		'parameters:\n    level: 8\n    parallel:\n        maximumNumberOfProcesses: 2'
 	);
 } );
