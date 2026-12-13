@@ -138,7 +138,7 @@ class StoreConditions {
 				'level'   => self::LEVEL_REQUIRED,
 				'name'    => __( 'Prices use your currency’s number of decimals', 'woocommerce' ),
 				'label'   => __( 'Number of decimals doesn’t match your currency', 'woocommerce' ),
-				'why'     => __( 'AI assistants read prices in your currency’s standard number of decimals, so they show shoppers the wrong price.', 'woocommerce' ),
+				'why'     => __( 'AI assistants read prices in your currency’s standard number of decimals, so a different setting can make them show shoppers the wrong price.', 'woocommerce' ),
 				// A currency whose minor unit is unknown always passes, with nothing to set.
 				'fix'     => null === $minor_unit ? '' : sprintf(
 					/* translators: 1: number of decimals, 2: currency code. */
