@@ -123,10 +123,10 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 		if ( isset( $extension_args['meta_query'] ) ) {
 			$args['meta_query'] = $extension_args['meta_query']; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The filters of extensions read term meta.
 		}
-		$excluded = $extension_args['post__not_in'] ?? array();
-		$include  = $args['include'] ?? $extension_args['post__in'] ?? null;
-		if ( isset( $args['include'], $extension_args['post__in'] ) ) {
-			$include = array_intersect( $include, $extension_args['post__in'] );
+		$excluded = $extension_args['exclude_ids'] ?? array();
+		$include  = $args['include'] ?? $extension_args['include_ids'] ?? null;
+		if ( isset( $args['include'], $extension_args['include_ids'] ) ) {
+			$include = array_intersect( $include, $extension_args['include_ids'] );
 		}
 		if ( null !== $include ) {
 			// WordPress ignores exclude next to include, and an empty include does not filter.

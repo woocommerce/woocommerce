@@ -364,7 +364,7 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Media images saved without a width.
+	 * Media images saved without a usable width.
 	 *
 	 * @return array<string, array{0: string}>
 	 */
@@ -374,6 +374,7 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 			'external image'              => array( 'src="https://example.com/remote-image.jpg"' ),
 			'external image with w query' => array( 'src="https://example.com/remote-image.jpg?w=150"' ),
 			'saved height only'           => array( 'src="https://example.com/remote-image.jpg" height="800"' ),
+			'zero saved width'            => array( 'src="https://example.com/remote-image.jpg" width="0" height="800"' ),
 		);
 	}
 

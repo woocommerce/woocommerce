@@ -203,6 +203,44 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should follow the REST product review read check, including the woocommerce_rest_check_permissions filter.
+	 */
+	public function test_permissions_follow_rest_review_check(): void {
+		$deny_reviews = fn( $permission, $context, $object_id, $object_type ) => 'product_review' === $object_type && 'read' === $context && 0 === $object_id ? false : $permission;
+		add_filter( 'woocommerce_rest_check_permissions', $deny_reviews, 10, 4 );
+		$this->assertFalse( $this->sut->check_permissions() );
+		remove_filter( 'woocommerce_rest_check_permissions', $deny_reviews, 10 );
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$manager->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager->ID );
+		$this->assertFalse( $this->sut->check_permissions() );
+	}
+
+	/**
+	 * @testdox Should leave out reviews the woocommerce_rest_check_permissions filter denies, and keep legacy reviews it grants.
+	 */
+	public function test_individual_review_read_denials(): void {
+		$product = \WC_Helper_Product::create_simple_product()->get_id();
+		$granted = $this->review( $product, 5 );
+		$legacy  = $this->review( $product, 4, array( 'comment_type' => 'comment' ) );
+		$denied  = $this->review( $product, 1 );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		add_filter(
+			'woocommerce_rest_check_permissions',
+			fn( $permission, $context, $object_id, $object_type ) => 'product_review' === $object_type && 'read' === $context ? $denied !== $object_id : $permission,
+			10,
+			4
+		);
+
+		$result = $this->sut->execute();
+
+		$this->assertEqualsCanonicalizing( array( $granted, $legacy ), array_column( $result['reviews'], 'id' ) );
+		$this->assertSame( 2, $result['count'] );
+		$this->assertSame( 3, $result['total'] );
+	}
+
+	/**
 	 * @testdox Should retain both ends of a large rating ranking and omit unrated products above the cap.
 	 */
 	public function test_large_ranking(): void {

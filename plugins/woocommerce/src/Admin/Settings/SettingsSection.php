@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
  * Base class for extensions that register a section under an existing WooCommerce settings page.
  *
  * @since 10.9.0
+ * @deprecated 11.5.0 Add sections with the `woocommerce_get_sections_{$page_id}` and `woocommerce_get_settings_{$page_id}` filters.
  */
 abstract class SettingsSection implements SettingsSectionInterface, SettingsSectionUIPageProviderInterface {
 

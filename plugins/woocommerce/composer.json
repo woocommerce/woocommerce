@@ -33,7 +33,10 @@
 			"type": "path",
 			"url": "../../packages/php/email-editor",
 			"options": {
-				"symlink": false
+				"symlink": false,
+				"versions": {
+					"woocommerce/email-editor": "3.2.0.1"
+				}
 			}
 		},
 		{

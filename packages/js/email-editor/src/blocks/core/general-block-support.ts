@@ -1,49 +1,20 @@
 /**
  * External dependencies
  */
-import {
-	Block as WPBlock,
-	BlockSupports as WPBlockSupports,
-	getBlockTypes,
-} from '@wordpress/blocks';
+import { getBlockTypes } from '@wordpress/blocks';
 import domReady from '@wordpress/dom-ready';
 import { select } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
-import { updateBlockSettings } from '../../config-tools/block-config';
 import { unregisterBlockStyleForEmail } from '../../config-tools/block-style';
-
-// Extend the BlockSupports type to include shadow
-// The shadow is not included in WP6.4 but it is in WP6.5
-// We can remove it once we upgrade packages to WP6.5
-type BlockSupports = WPBlockSupports & { shadow: boolean };
-type Block = WPBlock & { supports?: BlockSupports };
 
 // Block styles the email renderer supports: a list of style names, or `true` for all of them.
 const BLOCK_STYLES_TO_PRESERVE: Record< string, string[] | true > = {
 	'core/separator': [ 'default', 'wide', 'dots' ],
 	'core/social-links': true,
 };
-
-/**
- * Disables Shadow Support for all blocks
- * Currently we are not able to read these styles in renderer
- */
-function alterSupportConfiguration(): void {
-	getBlockTypes().forEach( ( blockType: Block ) => {
-		if ( blockType.supports?.shadow ) {
-			updateBlockSettings( blockType.name, ( current ) => ( {
-				...current,
-				supports: {
-					...current.supports,
-					shadow: false,
-				},
-			} ) );
-		}
-	} );
-}
 
 /**
  * Remove block styles the email renderer doesn’t support (see BLOCK_STYLES_TO_PRESERVE)
@@ -86,4 +57,4 @@ function removeBlockStylesFromAllBlocks() {
 	domReady( removeBlockStyles );
 }
 
-export { alterSupportConfiguration, removeBlockStylesFromAllBlocks };
+export { removeBlockStylesFromAllBlocks };

@@ -69,7 +69,7 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	}
 
 	/**
-	 * The Overview and AI shopping.
+	 * The Overview, AI shopping and AI shopping health.
 	 *
 	 * @return array<string, string>
 	 */
@@ -77,11 +77,12 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 		return array(
 			''                                        => __( 'Overview', 'woocommerce' ),
 			AgenticCommerceSettings::SHOPPING_SECTION => __( 'AI shopping', 'woocommerce' ),
+			AgenticCommerceSettings::HEALTH_SECTION   => __( 'AI shopping health', 'woocommerce' ),
 		);
 	}
 
 	/**
-	 * No section links: the landing page's cards and AI shopping's breadcrumb replace them.
+	 * No section links: the landing page's cards and each section's breadcrumb replace them.
 	 *
 	 * @return void
 	 */
@@ -168,13 +169,24 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	}
 
 	/**
-	 * Render the current section. Both are React roots the settings-embed script mounts: the Overview, and
+	 * Render the current section. Each is a React root the settings-embed script mounts: the Overview;
 	 * AI shopping with the switch, Product visibility, the Setup checklist, the store policy fields and the
-	 * connection URL. The data comes with the page, so the React views draw without a request.
+	 * connection URL; and AI shopping health. The Overview and AI shopping get their data with the page, so
+	 * they draw without a request; AI shopping health loads its view and polls it while a check runs.
 	 */
 	public function output(): void {
 		global $current_section;
 
+		if ( AgenticCommerceSettings::HEALTH_SECTION === $current_section ) {
+			// Nothing here saves with Save changes; the daily checks switch saves on its own, so settings.js
+			// shouldn't add its "Leave site?" prompt to it.
+			$GLOBALS['hide_save_button'] = true;
+			printf(
+				'<div id="wc-ai-shopping-health" class="wc-settings-prevent-change-event" data-parent="%s"></div>',
+				esc_attr( self::view_json( $this->parent_link() ) )
+			);
+			return;
+		}
 		if ( AgenticCommerceSettings::SHOPPING_SECTION !== $current_section ) {
 			// Cards only; nothing here saves with Save changes.
 			$GLOBALS['hide_save_button'] = true;
@@ -209,6 +221,18 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	}
 
 	/**
+	 * The breadcrumb link back to the AI tools landing page.
+	 *
+	 * @return array{href:string,text:string}
+	 */
+	private function parent_link(): array {
+		return array(
+			'href' => AgenticCommerceSettings::url(),
+			'text' => (string) $this->label,
+		);
+	}
+
+	/**
 	 * Everything AI shopping shows, as data for its React view: the switch, the coming soon notice,
 	 * Product visibility, the Setup checklist, the store policy fields with their pages, and the
 	 * connection URL.
@@ -221,53 +245,53 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 		$enabled  = UcpUtils::is_enabled();
 		$failing  = $this->store_conditions->failing_required( $checks );
 		$launched = current( array_filter( $checks, static fn( array $check ): bool => 'launched' === $check['id'] ) );
+		$is_live  = ! $launched || $launched['ok'];
 
 		return array(
-			'parent'      => array(
-				'href' => AgenticCommerceSettings::url(),
-				'text' => $this->label,
-			),
+			'parent'      => $this->parent_link(),
 			'title'       => __( 'AI shopping', 'woocommerce' ),
 			'description' => __( 'Control how AI assistants shop your store.', 'woocommerce' ),
-			// The switch saves on its own, through wc/v3/agent-readiness/ucp. It can't be turned on while a
-			// required step fails; turning it off always works.
+			// The switch saves on its own, through wc/v3/agent-readiness/ucp, and is never disabled.
 			'ucp'         => array(
-				'enabled'     => $enabled,
-				'blocked'     => ! $enabled && array() !== $failing,
-				'title'       => __( 'Allow AI assistants to shop your store', 'woocommerce' ),
-				'description' => __( 'Your products can be found by AI assistants and added to a shopper’s cart. Orders come through your checkout as usual.', 'woocommerce' ),
-				'learn_more'  => array(
+				'enabled'      => $enabled,
+				'title'        => __( 'Allow AI assistants to shop your store', 'woocommerce' ),
+				'description'  => __( 'AI assistants can search your products, see their details and prices, and build a cart for a shopper. Shoppers pay on your checkout, so orders come through as usual. AI assistants can also share your store policies with shoppers. You can turn this off at any time.', 'woocommerce' ),
+				'requirements' => self::requirements( $checks, $failing ),
+				'learn_more'   => array(
 					'href' => 'https://woocommerce.com/document/woocommerce-ai/agentic-commerce/',
 					'text' => __( 'Learn how it works', 'woocommerce' ),
 				),
 				// The snackbar after the switch saves, as in the design.
-				'turned_on'   => __( 'AI assistants can now shop your store.', 'woocommerce' ),
-				'turned_off'  => __( 'AI assistants can no longer shop your store.', 'woocommerce' ),
-				'path'        => '/wc/v3/agent-readiness/ucp',
-				// Shown when the switch didn't save, unless the reason is required steps that aren't done.
-				'error_on'    => __( 'AI shopping wasn’t turned on. Reload the page and try again.', 'woocommerce' ),
-				'error_off'   => __( 'AI shopping wasn’t turned off. Reload the page and try again.', 'woocommerce' ),
-				'unsaved'     => __( 'Save your changes to see the updated status.', 'woocommerce' ),
+				'turned_on'    => __( 'AI assistants can now shop your store.', 'woocommerce' ),
+				'turned_off'   => __( 'AI assistants can no longer shop your store.', 'woocommerce' ),
+				'path'         => '/wc/v3/agent-readiness/ucp',
+				// Shown when the switch didn't save.
+				'error_on'     => __( 'AI shopping wasn’t turned on. Reload the page and try again.', 'woocommerce' ),
+				'error_off'    => __( 'AI shopping wasn’t turned off. Reload the page and try again.', 'woocommerce' ),
+				'unsaved'      => __( 'Save your changes to see the updated status.', 'woocommerce' ),
 			),
-			// Agents can't shop a store that isn't live.
-			'coming_soon' => $launched && ! $launched['ok'] ? array(
-				'text' => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', 'woocommerce' ),
-				'link' => array(
+			// Shoppers can't see a store that isn't live. AI assistants can still use AI shopping while it is on,
+			// so the view switches to `text_on` when the switch is on.
+			'coming_soon' => ! $is_live ? array(
+				'text'    => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', 'woocommerce' ),
+				'text_on' => __( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts.', 'woocommerce' ),
+				'link'    => array(
 					'href' => $launched['fix_url'],
 					'text' => __( 'Change site visibility', 'woocommerce' ),
 				),
 			) : null,
-			'visibility'  => self::visibility( $report ),
+			'visibility'  => self::visibility( $report, $is_live ),
 			'checklist'   => self::checklist( $checks ),
 			'policies'    => array(
 				'title'       => __( 'Store policies', 'woocommerce' ),
 				'description' => __( 'AI assistants share these pages with shoppers. The pages you choose here are also used across the rest of your store.', 'woocommerce' ),
 				'fields'      => $this->policy_fields(),
 			),
+			// The address only answers while UCP is on, so with it off the page shows neither the URL nor its test link.
 			'connection'  => array(
 				'title'       => __( 'Connection URL', 'woocommerce' ),
-				'description' => __( 'A separate address, just for AI assistants to connect to your store. It was created automatically.', 'woocommerce' ),
-				'url'         => home_url( '/.well-known/ucp' ),
+				'description' => $enabled ? __( 'A separate address, just for AI assistants to connect to your store. It was created automatically.', 'woocommerce' ) : __( 'Available once AI shopping is on.', 'woocommerce' ),
+				'url'         => $enabled ? home_url( '/.well-known/ucp' ) : '',
 				'copy'        => __( 'Copy', 'woocommerce' ),
 				'copied'      => __( 'Copied', 'woocommerce' ),
 				'test'        => array(
@@ -276,6 +300,41 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				),
 			),
 		);
+	}
+
+	/**
+	 * A warning for each required step that fails, shown under the switch whether AI shopping is on or off,
+	 * with the Setup checklist's link to fix it, or AI shopping health when the step has none. Coming soon
+	 * mode has its own notice in the same card.
+	 *
+	 * @param array<int, array{id:string,ok:bool,blocks:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string}> $checks  Store conditions.
+	 * @param array<int, string>                                                                                                            $failing Failing required check ids.
+	 * @return array<int, array{id:string,text:string,link:array{href:string,text:string}}>
+	 */
+	private static function requirements( array $checks, array $failing ): array {
+		$texts    = array(
+			'https'         => __( 'Needs HTTPS', 'woocommerce' ),
+			'ucp_discovery' => __( 'Needs a working connection URL', 'woocommerce' ),
+		);
+		$warnings = array();
+		foreach ( $checks as $check ) {
+			if ( ! isset( $texts[ $check['id'] ] ) || ! in_array( $check['id'], $failing, true ) ) {
+				continue;
+			}
+			$action     = self::check_action( $check );
+			$warnings[] = array(
+				'id'   => $check['id'],
+				'text' => $texts[ $check['id'] ],
+				'link' => '' !== $action[2] ? array(
+					'href' => $action[2],
+					'text' => self::step_button( $check['id'], $action[3] )[0],
+				) : array(
+					'href' => ReadinessCheckPage::url(),
+					'text' => __( 'View AI shopping health', 'woocommerce' ),
+				),
+			);
+		}
+		return $warnings;
 	}
 
 	/**
@@ -359,12 +418,13 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 
 	/**
 	 * Product visibility: the catalog counts as they stand now, each with a link to those products, or a
-	 * line saying they show after the first check.
+	 * line saying they show after the first check. In coming soon mode, Visible keeps its count and says when it applies.
 	 *
-	 * @param array<string, mixed>|null $report Stored report, or null before the first scan.
-	 * @return array{title:string,description:string,empty:string|null,counts:array<int, array{id:string,label:string,count:string,tip:string,tip_label:string,link:array{href:string,text:string}}>}
+	 * @param array<string, mixed>|null $report  Stored report, or null before the first scan.
+	 * @param bool                      $is_live Whether the store is out of coming soon mode.
+	 * @return array{title:string,description:string,empty:string|null,counts:array<int, array{id:string,label:string,count:string,note:string,tip:string,tip_label:string,link:array{href:string,text:string}}>}
 	 */
-	private static function visibility( ?array $report ): array {
+	private static function visibility( ?array $report, bool $is_live ): array {
 		$counts = array();
 		if ( null !== $report ) {
 			// Counted now: products added, hidden or removed since the last check count, as in the lists the cards link to.
@@ -373,13 +433,14 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				// The whole catalog, like the other two; `products` stops at PRODUCT_LIMIT. Reports from before `available` have only `products`.
 				array( ProductScan::COUNT_AVAILABLE, __( 'Visible', 'woocommerce' ), (int) ( $report['available'] ?? $report['products'] ?? 0 ), '', '' ),
 				array( ProductScan::COUNT_HIDDEN, __( 'Hidden', 'woocommerce' ), (int) ( $report['hidden_from_catalog'] ?? 0 ), __( 'Products set to Hidden in Catalog visibility.', 'woocommerce' ), __( 'More information about hidden products', 'woocommerce' ) ),
-				array( ProductScan::COUNT_UNSUPPORTED, __( 'Not supported', 'woocommerce' ), (int) ( $report['unsupported_types'] ?? 0 ), __( 'AI assistants can find these products, but shoppers can\'t buy them through an assistant yet. This includes grouped, external, subscription, booking, and bundle products.', 'woocommerce' ), __( 'More information about products that aren’t supported', 'woocommerce' ) ),
+				array( ProductScan::COUNT_UNSUPPORTED, __( 'Not supported', 'woocommerce' ), (int) ( $report['unsupported_types'] ?? 0 ), __( 'AI assistants can find these products, but shoppers can’t buy them through an assistant yet. This includes grouped, external, subscription, booking, and bundle products.', 'woocommerce' ), __( 'More information about products that aren’t supported', 'woocommerce' ) ),
 			);
 			foreach ( $cards as $card ) {
 				$counts[] = array(
 					'id'        => $card[0],
 					'label'     => $card[1],
 					'count'     => number_format_i18n( $card[2] ),
+					'note'      => ProductScan::COUNT_AVAILABLE === $card[0] && ! $is_live ? __( 'Visible once your store is live', 'woocommerce' ) : '',
 					'tip'       => $card[3],
 					'tip_label' => $card[4],
 					'link'      => array(

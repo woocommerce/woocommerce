@@ -359,7 +359,7 @@ test.describe( 'Shopper → Shipping and Billing Addresses', () => {
 		await checkoutPageObject.fillShippingDetails( shippingTestData );
 		await checkoutPageObject.fillBillingDetails( billingTestData );
 		await expect(
-			page.getByText( 'Please enter a valid postcode' )
+			page.getByText( /Please enter a valid (postcode|postal code|zip)/i )
 		).toBeHidden();
 	} );
 } );
