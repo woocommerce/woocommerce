@@ -9,6 +9,8 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCheckoutRoute;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutSessionClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -455,6 +457,350 @@ class UcpCheckout extends ControllerTestCase {
 
 		$this->assertArrayHasKey( 'continue_url', $this->request( 'POST', $path . '/complete' )->get_data() );
 		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::CANCELLED ), 'The retry cancels the order the failed attempt left payable.' );
+	}
+
+	/**
+	 * @testdox A request using another idempotency key is refused while another request holds the checkout's claim.
+	 *
+	 * @dataProvider provide_claimed_requests
+	 *
+	 * @param string $method HTTP method.
+	 * @param string $suffix Path after the checkout id.
+	 */
+	public function test_checkout_changes_are_refused_while_the_checkout_is_claimed( string $method, string $suffix ): void {
+		$created = $this->create_ready_checkout();
+		$claim   = CheckoutSessionClaim::acquire( Utils::session_id_payload( $created['id'] )['user_id'] );
+
+		if ( ! $claim instanceof CheckoutSessionClaim ) {
+			$this->fail( 'The test must own the checkout claim.' );
+		}
+
+		try {
+			$response = $this->request( $method, '/checkout-sessions/' . $created['id'] . $suffix );
+
+			$this->assertSame( 409, $response->get_status() );
+			$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+			$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The refused worker must not create an order.' );
+			$this->assertSame( 200, $this->request( 'GET', '/checkout-sessions/' . $created['id'] )->get_status(), 'A read is not a change, so it needs no claim.' );
+		} finally {
+			$claim->release();
+		}
+	}
+
+	/**
+	 * Requests that change a checkout.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public function provide_claimed_requests(): array {
+		return array(
+			'complete' => array( 'POST', '/complete' ),
+			'update'   => array( 'PUT', '' ),
+			'cancel'   => array( 'POST', '/cancel' ),
+		);
+	}
+
+	/**
+	 * @testdox A request whose stale claim was taken over cannot release its new owner's claim.
+	 */
+	public function test_a_claim_taken_over_is_not_released_by_its_first_owner(): void {
+		global $wpdb;
+
+		$first = CheckoutSessionClaim::acquire( 't_stale_owner' );
+		$age   = static function () use ( $wpdb ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Ages the claim past the takeover window.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET created_at = %s WHERE idempotency_key LIKE %s", gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ), 'ucp-checkout:%' ) );
+		};
+
+		$age();
+		$this->assertTrue( $first->is_held() );
+		$this->assertFalse( CheckoutSessionClaim::acquire( 't_stale_owner' ), 'A claim its owner proved it holds is renewed, not stale.' );
+
+		$age();
+		$second = CheckoutSessionClaim::acquire( 't_stale_owner' );
+
+		$this->assertInstanceOf( CheckoutSessionClaim::class, $first );
+		$this->assertInstanceOf( CheckoutSessionClaim::class, $second, 'A stale claim can be taken over.' );
+
+		$first->release();
+
+		$this->assertFalse( $first->is_held() );
+		$this->assertFalse( CheckoutSessionClaim::acquire( 't_stale_owner' ), 'The first owner must not free the claim its new owner holds.' );
+
+		$second->release();
+	}
+
+	/**
+	 * @testdox A completion that lost its claim to another request before writing the order is refused and makes no order.
+	 */
+	public function test_complete_refuses_to_write_an_order_after_losing_its_claim(): void {
+		global $wpdb;
+
+		$created = $this->create_ready_checkout();
+
+		// Runs after the claim is taken and before the order is written, where a takeover would land.
+		$other_request_takes_over = static function ( $needs_payment ) use ( $wpdb ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Rewrites the claim's owner as a takeover would.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET request_fingerprint = %s WHERE idempotency_key LIKE %s", str_repeat( 'a', 64 ), 'ucp-checkout:%' ) );
+
+			return $needs_payment;
+		};
+		add_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's claim.
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The request that lost its claim must not create an order.' );
+	}
+
+	/**
+	 * @testdox A completion that lost its claim while writing the order leaves it a draft the payment page refuses.
+	 */
+	public function test_complete_leaves_a_draft_after_losing_its_claim_while_writing_the_order(): void {
+		global $wpdb;
+
+		$created = $this->create_ready_checkout();
+
+		// Runs once the order is written and before it is made payable.
+		$other_request_takes_over = static function () use ( $wpdb ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Rewrites the claim's owner as a takeover would.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET request_fingerprint = %s WHERE idempotency_key LIKE %s", str_repeat( 'a', 64 ), 'ucp-checkout:%' ) );
+		};
+		add_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_over );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_over );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's claim.
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertTrue( wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) )->has_status( OrderStatus::CHECKOUT_DRAFT ), 'The order must not be left payable.' );
+	}
+
+	/**
+	 * @testdox A completion that lost its claim after making its order payable cancels that order, whether or not building the response then throws.
+	 *
+	 * @testWith [false, 409]
+	 *           [true, 500]
+	 *
+	 * @param bool $throws Whether building the response then throws.
+	 * @param int  $status Expected response status.
+	 */
+	public function test_complete_cancels_its_order_after_losing_its_claim_once_payable( bool $throws, int $status ): void {
+		global $wpdb;
+
+		$created = $this->create_ready_checkout();
+
+		$throw = static function () {
+			throw new \RuntimeException( 'Refused.' );
+		};
+
+		// Runs once the order is payable and before the session that records it is saved.
+		$order_id                 = 0;
+		$other_request_takes_over = static function ( $order ) use ( $wpdb, &$order_id, $throws, $throw ): void {
+			$order_id = $order->get_id();
+
+			if ( $throws ) {
+				add_filter( 'woocommerce_order_is_paid', $throw );
+			}
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Rewrites the claim's owner as a takeover would.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET request_fingerprint = %s WHERE idempotency_key LIKE %s", str_repeat( 'a', 64 ), 'ucp-checkout:%' ) );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $other_request_takes_over );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_order_processed', $other_request_takes_over );
+			remove_filter( 'woocommerce_order_is_paid', $throw );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's claim.
+		}
+
+		$this->assertSame( $status, $response->get_status() );
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::CANCELLED ), 'An order no session records must not stay payable.' );
+	}
+
+	/**
+	 * @testdox A completion refused as it ends cancels its order, so a retry leaves one payable order, not two.
+	 */
+	public function test_complete_refused_as_it_ends_leaves_one_payable_order_after_a_retry(): void {
+		$created = $this->create_ready_checkout();
+		$path    = '/checkout-sessions/' . $created['id'] . '/complete';
+		$this->simulate_new_request();
+
+		// Fails the claim renewals made once the order is payable, the last of them as the request ends.
+		$fail_renewal  = static function ( $sql ) {
+			return 0 === strpos( $sql, 'UPDATE' ) && false !== strpos( $sql, 'wc_ucp_idempotency_keys' ) && false !== strpos( $sql, 'SET `created_at`' ) ? '' : $sql;
+		};
+		$order_id      = 0;
+		$renewals_fail = static function ( $order ) use ( &$order_id, $fail_renewal ): void {
+			$order_id = $order->get_id();
+			add_filter( 'query', $fail_renewal );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $renewals_fail );
+
+		try {
+			$response = $this->request( 'POST', $path );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_order_processed', $renewals_fail );
+			remove_filter( 'query', $fail_renewal );
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::CANCELLED ), 'An order no session records must not stay payable.' );
+
+		$this->simulate_new_request( '', false );
+		$retry = $this->request( 'POST', $path )->get_data();
+
+		$this->assertNotEmpty( $retry['continue_url'] );
+		$this->assertCount( 1, wc_get_orders( array( 'status' => OrderStatus::PENDING ) ) );
+	}
+
+	/**
+	 * @testdox A completion whose order lock another request took while it ran leaves the order a draft.
+	 */
+	public function test_complete_leaves_a_draft_after_losing_its_order_lock(): void {
+		global $wpdb;
+
+		$created = $this->create_ready_checkout();
+
+		// A refused first attempt leaves the draft the second one reuses, and so locks as it opens the checkout.
+		$refuse = static function ( $order, $errors ) {
+			$errors->add( 'refused', 'Refused by an extension.' );
+		};
+		add_action( 'woocommerce_checkout_validate_order_before_payment', $refuse, 10, 2 );
+		$this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		remove_action( 'woocommerce_checkout_validate_order_before_payment', $refuse, 10 );
+
+		$lock = OrderController::ORDER_LOCK_OPTION_PREFIX . (int) WC()->session->get( 'store_api_draft_order' );
+
+		// Runs once the order is written and before it is made payable.
+		$other_request_takes_the_lock = static function () use ( $wpdb, $lock ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Rewrites the lock's owner as a takeover of a lapsed lock would.
+			$wpdb->update( $wpdb->options, array( 'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ) ), array( 'option_name' => $lock ) );
+		};
+		add_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_the_lock );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_the_lock );
+			$wpdb->delete( $wpdb->options, array( 'option_name' => $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's lock.
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertTrue( wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) )->has_status( OrderStatus::CHECKOUT_DRAFT ), 'The order must not be left payable.' );
+	}
+
+	/**
+	 * @testdox A request that lost its claim is refused and saves nothing over what the claim's new owner saved.
+	 */
+	public function test_a_request_that_lost_its_claim_does_not_save_its_session(): void {
+		global $wpdb;
+
+		$created     = $this->create_ready_checkout();
+		$session_key = Utils::session_id_payload( $created['id'] )['user_id'];
+		$handed_off  = array(
+			'created_at' => time(),
+			'order_id'   => 999999,
+		);
+		$this->simulate_new_request();
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- Reads and writes the claim and session rows as another request would.
+		$persisted = static function () use ( $wpdb, $session_key ): array {
+			return (array) maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT session_value FROM {$wpdb->prefix}woocommerce_sessions WHERE session_key = %s", $session_key ) ) );
+		};
+
+		// Runs once the cancel has changed its session, where a takeover and the new owner's save would land.
+		$other_request_takes_over = static function ( $needs_payment ) use ( $wpdb, $session_key, $persisted, $handed_off ) {
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET request_fingerprint = %s WHERE idempotency_key LIKE %s", str_repeat( 'a', 64 ), 'ucp-checkout:%' ) );
+			$data = array_merge( $persisted(), array( AbstractCheckoutRoute::CHECKOUT_SESSION_KEY => $handed_off ) );
+			$wpdb->update( $wpdb->prefix . 'woocommerce_sessions', array( 'session_value' => maybe_serialize( $data ) ), array( 'session_key' => $session_key ) );
+
+			return $needs_payment;
+		};
+		add_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/cancel' );
+		} finally {
+			remove_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) );
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery
+
+		$this->assertSame( 409, $response->get_status(), 'A cancellation that was not saved must not be reported as made.' );
+		$this->assertSame( $handed_off, $persisted()[ AbstractCheckoutRoute::CHECKOUT_SESSION_KEY ], 'The request must not save over the new owner\'s state.' );
+		$this->assertFalse( has_action( 'shutdown', array( WC()->session, 'save_data' ) ), 'Nor may it save at shutdown.' );
+	}
+
+	/**
+	 * @testdox A request that loaded its session before another request saved it is refused and leaves that save alone.
+	 *
+	 * @dataProvider provide_stale_requests
+	 *
+	 * @param bool   $promoted Whether the cart is already a checkout when the request loads it.
+	 * @param string $suffix Path after `/checkout-sessions`, with `%s` for the id; none sends the id as `cart_id`.
+	 */
+	public function test_a_session_another_request_changed_after_it_loaded_is_refused( bool $promoted, string $suffix ): void {
+		global $wpdb;
+
+		$created     = $promoted ? $this->create_ready_checkout() : $this->request( 'POST', '/carts', array( 'line_items' => array( $this->line_item( 0, 1 ) ) ) )->get_data();
+		$session_key = Utils::session_id_payload( $created['id'] )['user_id'];
+		$handed_off  = array(
+			'created_at' => time(),
+			'order_id'   => 999999,
+		);
+		$this->simulate_new_request();
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- Reads and writes the session row as another request would.
+		$persisted = static function () use ( $wpdb, $session_key ): array {
+			return (array) maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT session_value FROM {$wpdb->prefix}woocommerce_sessions WHERE session_key = %s", $session_key ) ) );
+		};
+
+		// Fires once the request has loaded its session, where another request's save would land.
+		$other_request_saves = static function () use ( $wpdb, $session_key, $persisted, $handed_off ): void {
+			$data = array_merge( $persisted(), array( AbstractCheckoutRoute::CHECKOUT_SESSION_KEY => $handed_off ) );
+			$wpdb->update( $wpdb->prefix . 'woocommerce_sessions', array( 'session_value' => maybe_serialize( $data ) ), array( 'session_key' => $session_key ) );
+		};
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery
+		add_action( 'woocommerce_cart_loaded_from_session', $other_request_saves );
+
+		try {
+			$response = '' === $suffix
+				? $this->request( 'POST', '/checkout-sessions', array( 'cart_id' => $created['id'] ) )
+				: $this->request( 'POST', '/checkout-sessions' . sprintf( $suffix, $created['id'] ) );
+		} finally {
+			remove_action( 'woocommerce_cart_loaded_from_session', $other_request_saves );
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The refused request must not create an order.' );
+		$this->assertSame( $handed_off, $persisted()[ AbstractCheckoutRoute::CHECKOUT_SESSION_KEY ], 'The refused request must not overwrite the other request\'s hand-off.' );
+	}
+
+	/**
+	 * Requests that write to a checkout's session.
+	 *
+	 * @return array<string, array{bool, string}>
+	 */
+	public function provide_stale_requests(): array {
+		return array(
+			'complete'            => array( true, '/%s/complete' ),
+			'promotion of a cart' => array( false, '' ),
+		);
 	}
 
 	/**

@@ -1105,7 +1105,7 @@ Display the average rating of a product
 - **Name:** woocommerce/product-average-rating
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/single-product
-- **Supports:** color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize)
+- **Supports:** color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight)
 - **Attributes:** textAlign
 
 ## Add to Cart Button - woocommerce/product-button
@@ -1199,7 +1199,7 @@ Displays an on-sale badge if the product is on-sale.
 - **Name:** woocommerce/product-sale-badge
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/single-product, woocommerce/product-template, core/post-template, woocommerce/product-gallery
-- **Supports:** align, color (background, gradients, text, ~~link~~), email, interactivity (clientNavigation), spacing (margin), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** align, color (background, gradients, text, ~~link~~), email, interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** badgeContent, prefix, productId, saleText, suffix
 
 ## Product SKU - woocommerce/product-sku
@@ -1209,17 +1209,17 @@ Displays the SKU of a product.
 - **Name:** woocommerce/product-sku
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/product-meta, woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** isDescendantOfAllProducts, prefix, productId, showProductSelector, suffix
+- **Supports:** color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
+- **Attributes:** isDescendantOfAllProducts, prefix, productId, showProductSelector, showWhenUndefined, suffix
 
 ## Product Stock Indicator - woocommerce/product-stock-indicator
 
-Let shoppers know when products are out of stock or on backorder. This block is hidden when products are in stock.
+Display the stock status of a product.
 
 - **Name:** woocommerce/product-stock-indicator
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, text), interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** color (background, gradients, text), interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** isDescendantOfAllProducts
 
 ## Product Summary - woocommerce/product-summary

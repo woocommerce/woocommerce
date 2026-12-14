@@ -128,10 +128,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		mockProductsState.productVariations = {};
 		mockProductsState.findProduct.mockReturnValue( null );
 		mockGetConfig.mockReturnValue( {
-			errorMessages: {
-				variableProductMissingAttributes: 'Choose options.',
-				variableProductOutOfStock: 'Variation unavailable.',
-			},
 			variationOptionLabels: {
 				outOfStock: '%s, out of stock',
 			},
@@ -534,7 +530,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		expect( mockProductContext?.variationId ).toBe( 101 );
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'variableProductOutOfStock',
-			message: 'Variation unavailable.',
 			group: 'variable-product',
 		} );
 
@@ -545,7 +540,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		getRegisteredStore().callbacks.validateVariation();
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'variableProductMissingAttributes',
-			message: 'Choose options.',
 			group: 'variable-product',
 		} );
 	} );
