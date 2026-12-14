@@ -135,7 +135,7 @@ class CouponDelete extends ActionableAbility {
 		 *
 		 * @since 11.5.0
 		 */
-		$supports_trash = EMPTY_TRASH_DAYS > 0 && apply_filters( 'woocommerce_coupon_object_trashable', true, $coupon );
+		$supports_trash = EMPTY_TRASH_DAYS > 0 && true === apply_filters( 'woocommerce_coupon_object_trashable', true, $coupon );
 
 		if ( ! $this->force && ! $supports_trash ) {
 			return new \WP_Error(

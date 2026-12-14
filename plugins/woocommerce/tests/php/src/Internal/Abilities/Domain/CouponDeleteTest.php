@@ -108,6 +108,20 @@ class CouponDeleteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse to trash a coupon when the trash filter returns something other than true.
+	 */
+	public function test_refuses_trash_when_the_trash_filter_returns_a_non_boolean(): void {
+		$coupon = $this->create_coupon( 'filtererror' );
+		add_filter( 'woocommerce_coupon_object_trashable', static fn() => new \WP_Error( 'nope' ) );
+
+		$refused = wp_get_ability( 'woocommerce/coupon-delete' )->execute( array( 'id' => $coupon->get_id() ) );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_ability_coupon_trash_not_supported', $refused->get_error_code() );
+		$this->assertSame( 'publish', get_post_status( $coupon->get_id() ) );
+	}
+
+	/**
 	 * @testdox Should return a not-found error for an ID that is not a coupon.
 	 */
 	public function test_returns_not_found_for_an_unknown_id(): void {
