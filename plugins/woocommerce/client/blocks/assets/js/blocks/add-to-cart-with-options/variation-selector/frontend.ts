@@ -548,14 +548,9 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 				const matchedVariation =
 					result && result.id !== product.id ? result : null;
 
-				const { errorMessages } = getConfig();
-
 				if ( ! matchedVariation?.id ) {
 					actions.addError( {
 						code: 'variableProductMissingAttributes',
-						message:
-							errorMessages?.variableProductMissingAttributes ||
-							'',
 						group: 'variable-product',
 					} );
 					return;
@@ -573,7 +568,6 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 				if ( ! variationData.is_in_stock ) {
 					actions.addError( {
 						code: 'variableProductOutOfStock',
-						message: errorMessages?.variableProductOutOfStock || '',
 						group: 'variable-product',
 					} );
 				}

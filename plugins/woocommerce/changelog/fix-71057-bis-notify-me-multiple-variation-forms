@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix the back-in-stock prompt on product pages with two add-to-cart forms, so it follows the right variation.

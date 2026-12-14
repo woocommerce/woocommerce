@@ -233,33 +233,69 @@ class Assets_Manager {
 	 * @param string     $post_type The post type.
 	 */
 	private function preload_rest_api_data( $post_id, string $post_type ): void {
-		$email_post_type    = $post_type;
-		$user_theme_post_id = $this->user_theme->get_user_theme_post()->ID;
-		$post               = is_numeric( $post_id ) ? get_post( (int) $post_id ) : null;
-		$template_slug      = get_post_meta( (int) $post_id, '_wp_page_template', true );
-		$routes             = array(
-			"/wp/v2/{$email_post_type}/" . intval( $post_id ) . '?context=edit',
-			"/wp/v2/types/{$email_post_type}?context=edit",
-			'/wp/v2/global-styles/' . intval( $user_theme_post_id ) . '?context=view', // Global email styles.
-			'/wp/v2/block-patterns/patterns',
-			'/wp/v2/templates?context=view',
-			'/wp/v2/block-patterns/categories',
-			'/wp/v2/settings',
+		$is_template          = 'wp_template' === $post_type;
+		$post                 = is_numeric( $post_id ) ? get_post( (int) $post_id ) : null;
+		$has_empty_content    = $post instanceof \WP_Post && '' === $post->post_content;
+		$template_slug        = $post instanceof \WP_Post ? get_post_meta( $post->ID, '_wp_page_template', true ) : '';
+		$items_route          = rest_get_route_for_post_type_items( $post_type );
+		$edited_item_route    = $items_route . '/' . ( $is_template ? $post_id : intval( $post_id ) );
+		$active_theme         = get_stylesheet();
+		$site_styles_post_id  = \WP_Theme_JSON_Resolver::get_user_global_styles_post_id();
+		$email_styles_post_id = $this->user_theme->get_user_theme_post()->ID;
+		// The editor asks for the edit context only when the user can update the record.
+		$theme_context        = current_user_can( 'edit_theme_options' ) ? 'edit' : 'view';
+		$email_styles_context = current_user_can( 'edit_post', $email_styles_post_id ) ? 'edit' : 'view';
+
+		// Requests made by the WordPress editor packages. Core preloads the same data for the post editor in wp-admin/edit-form-blocks.php.
+		$routes = array(
+			$edited_item_route . '?context=edit',
+			"/wp/v2/types/{$post_type}?context=edit",
 			'/wp/v2/types?context=view',
 			'/wp/v2/taxonomies?context=view',
+			'/wp/v2/taxonomies?context=edit',
+			'/wp/v2/settings',
+			'/wp/v2/users/me',
+			'/wp/v2/themes?context=edit&status=active',
+			'/wp/v2/block-patterns/categories',
+			"/wp/v2/global-styles/{$site_styles_post_id}?context={$theme_context}",
+			"/wp/v2/global-styles/themes/{$active_theme}?context=view",
+			// These routes exist since WordPress 7.2. A route that does not exist is not preloaded.
+			"/wp/v2/view-config?kind=postType&name={$post_type}&_fields=form",
+			"/wp/v2/entity-actions?kind=postType&name={$post_type}",
+			"/wp/v2/entity-fields?kind=postType&name={$post_type}",
 		);
 
-		if ( is_string( $template_slug ) && '' !== $template_slug ) {
-			$routes[] = '/wp/v2/templates/lookup?slug=' . $template_slug;
+		// Requests made by the email editor JS package.
+		$routes[] = "/wp/v2/global-styles/{$email_styles_post_id}?context={$email_styles_context}";
+		$routes[] = '/wp/v2/templates?context=view';
+		// Workaround: the editor resolves the default template before the edited email is loaded. Remove both routes when the editor stops doing that.
+		$routes[] = '/wp/v2/templates/lookup?slug=email-general';
+		$routes[] = "/wp/v2/templates/{$active_theme}//email-general?context=view";
+
+		if ( ! $is_template ) {
+			$routes[] = $edited_item_route . '/autosaves?context=edit';
+			// Keep per_page=-1. The preloaded response is matched before api-fetch splits the request into pages of 100.
+			$routes[] = '/woocommerce-email-editor/v1/personalization_tags?context=view&per_page=-1&post_id=' . intval( $post_id );
 		}
 
-		// Recent emails listed by the template selection modal, which opens on emails with no content.
-		if ( $post instanceof \WP_Post && '' === $post->post_content ) {
-			$routes[] = "/wp/v2/{$email_post_type}?context=edit&per_page=30&status=publish,sent";
+		if ( is_string( $template_slug ) && '' !== $template_slug ) {
+			$routes[] = "/wp/v2/templates/{$active_theme}//{$template_slug}?context={$theme_context}";
+		}
+
+		// Patterns are loaded with the editor only for templates and for the template selection modal, which opens on emails with no content.
+		if ( $is_template || $has_empty_content ) {
+			$routes[] = '/wp/v2/block-patterns/patterns';
+		}
+
+		// Recent emails listed by the template selection modal.
+		if ( $has_empty_content ) {
+			$routes[] = "{$items_route}?context=edit&per_page=30&status=publish,sent";
 		}
 
 		/**
 		 * Filters the REST API routes preloaded for the email editor.
+		 *
+		 * The permission checks the editor sends as OPTIONS requests are preloaded separately and are not part of this list.
 		 *
 		 * @param string[]   $routes    The routes to preload.
 		 * @param string     $post_type The edited post type.
@@ -273,11 +309,31 @@ class Assets_Manager {
 			$routes = array();
 		}
 
+		$routes = array_merge(
+			$routes,
+			array(
+				array( '/wp/v2/settings', 'OPTIONS' ),
+				array( rest_get_route_for_post_type_items( 'wp_template' ), 'OPTIONS' ),
+				array( rest_get_route_for_post_type_items( 'attachment' ), 'OPTIONS' ),
+				array( rest_get_route_for_post_type_items( 'page' ), 'OPTIONS' ),
+				array( "/wp/v2/global-styles/{$site_styles_post_id}", 'OPTIONS' ),
+				array( "/wp/v2/global-styles/{$email_styles_post_id}", 'OPTIONS' ),
+			)
+		);
+
+		// REST API controllers replace the global post while they prepare a response. Core also restores it in block_editor_rest_api_preload().
+		$original_post = $GLOBALS['post'] ?? null;
+
 		$preload_data = array_reduce(
 			$routes,
 			'rest_preload_api_request',
 			array()
 		);
+
+		$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the value from before the preload.
+		if ( $original_post instanceof \WP_Post ) {
+			setup_postdata( $original_post );
+		}
 
 		// Add inline script to set up preloading middleware.
 		wp_add_inline_script(

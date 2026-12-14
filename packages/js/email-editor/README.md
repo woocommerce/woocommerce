@@ -8,7 +8,7 @@ This JavaScript package is designed to work in conjunction with its PHP counterp
 
 ## Requirements
 
--   WordPress 7.0 or newer
+-   WordPress 7.1 or newer
 
 ## Initializing the editor
 

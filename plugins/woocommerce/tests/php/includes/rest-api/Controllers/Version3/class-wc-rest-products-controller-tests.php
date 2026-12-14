@@ -258,6 +258,37 @@ class WC_REST_Products_Controller_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Products can be filtered by a non-Latin tax class given as its name.
+	 *
+	 * The filter is registered only when taxes are enabled, so the server is rebuilt here.
+	 */
+	public function test_products_can_be_filtered_by_a_non_latin_tax_class_name(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->clear_rest_server();
+		$server = $this->create_rest_server_with_routes(
+			array( array( new WC_REST_Products_Controller(), 'register_routes' ) ),
+			true
+		);
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_tax_class( $slug );
+		$product->save();
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/products' );
+		$request->set_query_params( array( 'tax_class' => 'Εσόδων' ) );
+		$response = $server->dispatch( $request );
+
+		$this->assertEquals( 200, $response->get_status(), 'The class name should be accepted as a filter.' );
+		$this->assertSame(
+			array( $product->get_id() ),
+			wp_list_pluck( $response->get_data(), 'id' ),
+			'Only the product in that tax class should be returned.'
+		);
+	}
+
+	/**
 	 * Get all expected fields.
 	 *
 	 * @param bool $with_cogs_enabled True to get the fields expected when the Cost of Goods Sold feature is enabled.
