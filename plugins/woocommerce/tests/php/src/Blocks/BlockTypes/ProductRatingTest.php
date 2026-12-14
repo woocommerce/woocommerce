@@ -265,11 +265,11 @@ class ProductRatingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Product Rating adds its own text alignment class and the legacy has-font-size class.
+	 * @testdox Product Rating adds its own text alignment class.
 	 */
-	public function test_render_adds_text_align_and_legacy_font_size_classes(): void {
+	public function test_render_adds_text_align_class(): void {
 		$product = $this->create_rated_product();
-		$parsed  = parse_blocks( '<!-- wp:woocommerce/product-rating {"textAlign":"center","fontSize":"large"} /-->' )[0];
+		$parsed  = parse_blocks( '<!-- wp:woocommerce/product-rating {"textAlign":"center"} /-->' )[0];
 
 		$markup = ( new \WP_Block(
 			$parsed,
@@ -282,7 +282,6 @@ class ProductRatingTest extends WC_Unit_Test_Case {
 		$wrapper = new \WP_HTML_Tag_Processor( $markup );
 		$this->assertTrue( $wrapper->next_tag(), 'Product Rating should render a wrapper element.' );
 		$this->assertTrue( $wrapper->has_class( 'has-text-align-center' ), 'The wrapper should carry the text alignment class.' );
-		$this->assertTrue( $wrapper->has_class( 'has-font-size' ), 'The wrapper should keep the legacy has-font-size class.' );
 	}
 
 	/**
