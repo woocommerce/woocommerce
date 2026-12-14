@@ -174,6 +174,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	 * Add the method to the zone and write it, then give the object its stored enabled state and order when neither the input
 	 * nor a field's `stage_callback` set them, so after-save callbacks get them. Without a `stage_callback`, only the settings the
 	 * input set, including those prepare_method_settings() inferred, replace what a woocommerce_shipping_zone_method_added listener saved.
+	 * When a `stage_callback` ran, the whole settings array is written, so it replaces everything that listener saved.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
 	 * @return null|\WP_Error
