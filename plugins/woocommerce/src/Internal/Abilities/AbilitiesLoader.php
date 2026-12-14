@@ -183,16 +183,8 @@ class AbilitiesLoader {
 	 * @since 11.3.0
 	 */
 	public static function register_core_resources(): void {
-		$data_id    = static fn( \WC_Data $data ): int => $data->get_id();
-		$data_type  = static fn( $data ): string => $data->get_type();
-		$clean_data = static function ( \WC_Data $data ): void {
-			$data_store = $data->get_data_store();
-			if ( $data_store instanceof \WC_Data_Store && $data_store->has_callable( 'clean_object_cache' ) ) {
-				$data_store->clean_object_cache( $data );
-				return;
-			}
-			$data->delete_meta_cache();
-		};
+		$data_id   = static fn( \WC_Data $data ): int => $data->get_id();
+		$data_type = static fn( $data ): string => $data->get_type();
 		ExtensibleAbilities::register_resource(
 			'product',
 			array(
@@ -200,7 +192,6 @@ class AbilitiesLoader {
 				'object_type_callback'  => $data_type,
 				'parent_types_callback' => static fn( \WC_Product $product ): array => $product instanceof \WC_Product_Variation ? array( ProductType::VARIATION ) : array(),
 				'query_clauses'         => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback'  => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -209,7 +200,6 @@ class AbilitiesLoader {
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => $data_type,
 				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -217,7 +207,6 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => $data_type,
-				'clean_cache_callback' => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -226,7 +215,6 @@ class AbilitiesLoader {
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => $data_type,
 				'query_clauses'        => array( 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -234,7 +222,6 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => static fn( \WC_Coupon $coupon ): string => $coupon->get_discount_type(),
-				'clean_cache_callback' => $clean_data,
 				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
 			)
 		);
@@ -244,7 +231,6 @@ class AbilitiesLoader {
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => static fn( \WC_Customer $customer ): string => $customer->get_role(),
 				'query_clauses'        => array( 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -260,10 +246,6 @@ class AbilitiesLoader {
 				'object_id_callback'   => static fn( \WP_Term $term ): int => $term->term_id,
 				'object_type_callback' => static fn( \WP_Term $term ): string => $term->taxonomy,
 				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => static function ( \WP_Term $term, int $id ): void {
-					clean_term_cache( $id, $term->taxonomy );
-					wp_cache_delete( $id, 'term_meta' );
-				},
 			)
 		);
 	}

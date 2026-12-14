@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Abilities;
 
+use Automattic\WooCommerce\Caches\HasObjectCache;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
@@ -548,7 +549,7 @@ abstract class ActionableAbility extends Ability {
 			try {
 				$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
 				if ( $id > 0 ) {
-					ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
+					$this->clean_rolled_back_object( $object );
 				}
 			} catch ( \Throwable $e ) {
 				try {
@@ -560,6 +561,19 @@ abstract class ActionableAbility extends Ability {
 					unset( $logging_error );
 				}
 			}
+		}
+	}
+
+	/**
+	 * Only objects that implement HasObjectCache are cleaned; an ability whose objects cannot implement it overrides this.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject An object the rolled back call saved or deleted.
+	 */
+	protected function clean_rolled_back_object( $subject ): void {
+		if ( $subject instanceof HasObjectCache ) {
+			$subject->clean_object_cache();
 		}
 	}
 

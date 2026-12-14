@@ -93,6 +93,20 @@ trait ProductTermWriteTrait {
 	}
 
 	/**
+	 * A `WP_Term` cannot implement HasObjectCache, so the term abilities drop the term caches themselves.
+	 *
+	 * @param object $subject An object the rolled back call saved or deleted.
+	 */
+	protected function clean_rolled_back_object( $subject ): void {
+		if ( $subject instanceof \WP_Term ) {
+			clean_term_cache( $subject->term_id, $subject->taxonomy );
+			wp_cache_delete( $subject->term_id, 'term_meta' );
+			return;
+		}
+		parent::clean_rolled_back_object( $subject );
+	}
+
+	/**
 	 * Return the saved term.
 	 *
 	 * @param \WP_Term $subject Saved term.

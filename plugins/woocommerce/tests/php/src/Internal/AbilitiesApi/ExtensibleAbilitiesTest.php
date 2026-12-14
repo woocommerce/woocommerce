@@ -4679,7 +4679,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the after-save refusal when the cache cleanup of the resource throws.
+	 * @testdox Should return the after-save refusal when the cache cleanup of the object throws.
 	 */
 	public function test_a_failed_cache_cleanup_keeps_the_sync_refusal(): void {
 		$cleanups = 0;
@@ -4694,11 +4694,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				array(
 					'object_id_callback'   => static fn( \WC_Product $product ): int => $product->get_id(),
 					'object_type_callback' => static fn(): string => 'ticket',
-					'clean_cache_callback' => $clean,
 				)
 			)
 		);
-		$this->register_after_save( 'ticket', 'test-ext', static fn() => new \WP_Error( 'test_refused', 'Refused.' ) );
+		$this->register_after_save(
+			'ticket',
+			'test-ext',
+			static function () use ( $clean ) {
+				add_action( 'clean_post_cache', $clean );
+				return new \WP_Error( 'test_refused', 'Refused.' );
+			}
+		);
 		$this->get_ability( 'woocommerce/products-query' );
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 		$ability = new class(
@@ -4721,12 +4727,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		};
 
-		$result = $ability->execute_change(
-			array(
-				'id'   => $product->get_id(),
-				'name' => 'Pencil',
-			)
-		);
+		try {
+			$result = $ability->execute_change(
+				array(
+					'id'   => $product->get_id(),
+					'name' => 'Pencil',
+				)
+			);
+		} finally {
+			remove_action( 'clean_post_cache', $clean );
+		}
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'test_refused', $result->get_error_code() );

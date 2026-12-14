@@ -10,6 +10,8 @@
  * @package     WooCommerce\Classes
  */
 
+use Automattic\WooCommerce\Caches\HasObjectCache;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -23,7 +25,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @version  10.2.0
  * @package  WooCommerce\Abstracts
  */
-abstract class WC_Data {
+abstract class WC_Data implements HasObjectCache {
 
 	/**
 	 * Clone mode constant: Duplicate mode clears meta IDs (default, for backward compatibility).
@@ -695,6 +697,20 @@ abstract class WC_Data {
 		}
 		$cache_key = self::generate_meta_cache_key( $this->get_id(), $this->cache_group );
 		wp_cache_delete( $cache_key, $this->cache_group );
+	}
+
+	/**
+	 * The data store drops the caches it fills; a store without the method leaves only the meta cache dropped.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return void
+	 */
+	public function clean_object_cache(): void {
+		$this->delete_meta_cache();
+		if ( $this->data_store instanceof WC_Data_Store ) {
+			$this->data_store->clean_object_cache( $this );
+		}
 	}
 
 	/**
