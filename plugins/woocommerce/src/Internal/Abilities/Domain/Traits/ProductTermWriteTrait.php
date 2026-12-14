@@ -53,7 +53,7 @@ trait ProductTermWriteTrait {
 	 */
 	protected function save( $subject ) {
 		$code = $subject->term_id > 0 ? 'woocommerce_ability_product_term_update_failed' : 'woocommerce_ability_product_term_create_failed';
-		$args = get_object_vars( $subject );
+		$args = get_object_vars( $subject->data );
 		if ( 0 === $subject->term_id ) {
 			$name = (string) ( $args['name'] ?? '' );
 			unset( $args['name'] );

@@ -192,6 +192,9 @@ class ExtensibleAbilities {
 	 * kept elsewhere, such as a row in a table of the extension or the meta of a term, has an
 	 * `after_save_callback`, which gets the saved object and its ID.
 	 *
+	 * When a `stage_callback` runs on an object that is not `WC_Data`, Core writes the whole object, even
+	 * if the value did not change, so hooks such as `edited_term` fire.
+	 *
 	 * @since 11.3.0
 	 *
 	 * @param array $args {
