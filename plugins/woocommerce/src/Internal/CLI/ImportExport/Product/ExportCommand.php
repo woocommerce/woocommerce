@@ -43,28 +43,32 @@ final class ExportCommand {
 	/**
 	 * Export products to a CSV file.
 	 *
+	 * Writes the same CSV format as the admin product exporter (**Products > All Products > Export**).
+	 * Published, private, draft, scheduled, and pending products are exported.
+	 *
 	 * ## OPTIONS
 	 *
 	 * [<file>]
-	 * : Path to write the CSV to, or `-` for STDOUT. Required unless `--list-columns` is used.
+	 * : Path to write the CSV to, or `-` to print it to standard output. An existing file is
+	 * overwritten, and its directory must already exist. Required unless `--list-columns` is used.
 	 *
 	 * [--columns=<list>]
 	 * : Comma-separated column keys to export. Defaults to all. Use `--list-columns` to see keys.
 	 * `downloads` and `attributes` each select the whole numbered group of columns.
 	 *
 	 * [--types=<list>]
-	 * : Comma-separated product types. Defaults to all. The available types are the registered
-	 * product types plus `variation`, as filtered by `woocommerce_exporter_product_types`.
+	 * : Comma-separated product types, such as simple, variable, variation, grouped, and external, or
+	 * a type added by an extension. Defaults to all.
 	 *
 	 * [--category=<list>]
-	 * : Comma-separated product category slugs.
+	 * : Comma-separated category slugs.
 	 *
 	 * [--ids=<list>]
-	 * : Comma-separated product IDs. Takes priority over `--types` and `--category`, which are
-	 * ignored. A variable product's variations are included.
+	 * : Comma-separated product IDs. When set, `--types` and `--category` are ignored. A variable
+	 * product's variations are included.
 	 *
 	 * [--meta]
-	 * : Include custom meta columns.
+	 * : Include custom fields as extra columns, also when `--columns` is set.
 	 *
 	 * [--batch-size=<n>]
 	 * : Products per batch.
@@ -76,21 +80,18 @@ final class ExportCommand {
 	 * : Print available column keys and labels, then exit.
 	 *
 	 * [--porcelain]
-	 * : Print only the number of exported products. Cannot be used with `-`.
+	 * : Output just the number of exported products. Use it when exporting to a file.
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     # List the available column keys.
 	 *     wp wc product export --list-columns
 	 *
-	 *     # Export every simple product to a file.
-	 *     wp wc product export products.csv --types=simple
-	 *
-	 *     # Export a specific set of products and columns, including meta.
+	 *     # Export a specific set of products and columns, including custom fields.
 	 *     wp wc product export products.csv --ids=12,34,56 --columns=id,sku,name --meta
 	 *
-	 *     # Export to STDOUT and pipe it elsewhere.
-	 *     wp wc product export - --types=simple | gzip > products.csv.gz
+	 *     # Export variable products and their variations to standard output and pipe it elsewhere.
+	 *     wp wc product export - --types=variable,variation | gzip > products.csv.gz
 	 *
 	 * @param array $args       The positional arguments.
 	 * @param array $assoc_args The associative arguments.

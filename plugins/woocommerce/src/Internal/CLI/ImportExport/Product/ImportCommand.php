@@ -68,31 +68,41 @@ final class ImportCommand {
 	/**
 	 * Import products from a CSV file.
 	 *
+	 * Reads the same CSV format as the admin product importer (**Products > All Products > Import**).
+	 *
 	 * ## OPTIONS
 	 *
 	 * <file>
-	 * : Path to a CSV file, or `-` to read from STDIN.
+	 * : Path to a local `.csv` or `.txt` file, or `-` to read the CSV from standard input.
 	 *
 	 * [--update-existing]
-	 * : Update products that already exist (matched by ID or SKU) instead of skipping them.
+	 * : Update products that already exist instead of skipping them. Rows are matched by ID or SKU,
+	 * or by GTIN when a row has neither. Rows with no match are skipped, except new variations of an
+	 * existing variable product. Include an ID, SKU, or GTIN column: rows from a file with none of
+	 * them are imported as new products.
 	 *
 	 * [--delimiter=<char>]
-	 * : The CSV field delimiter.
+	 * : CSV field delimiter, exactly one character.
 	 * ---
 	 * default: ,
 	 * ---
 	 *
 	 * [--character-encoding=<encoding>]
-	 * : The character encoding of the input file.
+	 * : Character encoding of the input file.
 	 * ---
 	 * default: UTF-8
 	 * ---
 	 *
 	 * [--mapping=<spec>]
-	 * : Column overrides: `Header=target,...`, inline JSON, or `@file.json`. Target `-` skips a column. Headers must match the CSV exactly, including case. Use JSON for headers that contain a comma.
+	 * : Map CSV columns to product fields yourself: `Header=field,...`, inline JSON, or `@file.json`.
+	 * Use `-` as the field to skip a column. Headers must match the CSV exactly, including case; use
+	 * JSON for headers that contain a comma.
 	 *
 	 * [--map-unknown=<mode>]
-	 * : What to do with CSV columns that have no known target. With `meta`, a column named after an internal product meta key, such as `_regular_price`, is still skipped so it cannot overwrite a product field; to import it, map it to its product field with `--mapping`, such as `_regular_price=regular_price`.
+	 * : What to do with CSV columns the importer does not recognize: skip them, or import them as
+	 * custom fields. With `meta`, a column named after a field WooCommerce stores itself, such as
+	 * `_regular_price`, is still skipped; to import it, map it to the product field, such as
+	 * `--mapping="_regular_price=regular_price"`.
 	 * ---
 	 * default: skip
 	 * options:
@@ -101,13 +111,16 @@ final class ImportCommand {
 	 * ---
 	 *
 	 * [--show-mapping]
-	 * : Print the resolved column mapping and a sample row, then exit without importing.
+	 * : Print how each CSV column will be mapped, with a sample row, then exit without importing.
 	 *
 	 * [--batch-size=<n>]
-	 * : Number of rows to process per batch, between 1 and 1000. Defaults to 100, or to the value of the `woocommerce_product_import_batch_size` filter when one is set. Passing this flag overrides the filter.
+	 * : Number of rows to process per batch, between 1 and 1000. Defaults to 100; a
+	 * `woocommerce_product_import_batch_size` filter changes the default.
 	 *
 	 * [--format=<format>]
-	 * : Render output in a particular format.
+	 * : Format of the mapping preview, and of the report of rows that failed, were skipped, or raised
+	 * a warning. With anything but `table`, the report is always printed and the summary goes to
+	 * standard error.
 	 * ---
 	 * default: table
 	 * options:
@@ -118,42 +131,38 @@ final class ImportCommand {
 	 * ---
 	 *
 	 * [--porcelain]
-	 * : Output only imported and updated product IDs, one per line.
+	 * : Output just the IDs of imported and updated products, including new variations, one per line.
 	 *
 	 * [--strict]
-	 * : Exit with status 1 if any row failed.
+	 * : Report the import as failed (exit code 1) if any row failed.
 	 *
 	 * [--yes]
-	 * : Skip the confirmation prompt shown when a previous, possibly interrupted import
-	 * left placeholder products behind. Required in that case when reading the CSV from STDIN,
-	 * or with `--porcelain` or a `--format` other than `table`.
+	 * : Answer yes to the prompt that asks to clean up placeholder products left by an interrupted
+	 * import. Pass it in scripts: when reading from standard input, with `--porcelain`, or with a
+	 * `--format` other than `table`.
 	 *
-	 * There is no dry-run mode: the importer cannot parse a row without persisting
-	 * some of its effects (images, terms, attributes, placeholder and parent products
-	 * are written as rows are read). Test against a staging site or a database
-	 * snapshot first.
+	 * An import writes to the store as it reads each row. Back up the database, or try the file on a
+	 * staging site first.
 	 *
-	 * Importing needs a WordPress user with the `edit_products`, `import`, and `manage_product_terms`
-	 * capabilities, and the importer silently drops categories without the last one. Pass
-	 * `--user=<admin>`. `--show-mapping` does not need one.
+	 * Run the import as a user with the `edit_products`, `import`, and `manage_product_terms`
+	 * capabilities, such as an administrator: `--user=<admin>`.
 	 *
-	 * Cleanup of placeholder products at the end of an import is site-wide, so this
-	 * command takes a lock for the duration of the run. If an admin CSV import (or another
-	 * `wp wc product import`) holds it, this command refuses to start until that import has been inactive
-	 * for 10 minutes, then takes the lock over. To skip that wait when you are sure nothing is
-	 * running, run `wp option delete wc_product_importing`. Do not run this command at the same
-	 * time as an import in **WooCommerce > Products > Import**.
+	 * Run one product import at a time. If another import is running, in the admin or from the command
+	 * line, wait for it to finish. If an import was interrupted, wait 10 minutes and run the command
+	 * again, or remove the lock right away with `wp option delete wc_product_importing` once you are
+	 * sure the import has stopped.
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     # Preview the resolved column mapping without importing.
-	 *     wp wc product import products.csv --show-mapping
+	 *     # Check how a supplier's CSV will be mapped, with three columns mapped by hand.
+	 *     wp wc product import supplier.csv --mapping="Item No=sku,Title=name,Notes=-" --show-mapping
 	 *
-	 *     # Import, overriding two columns and sending unknown columns to post meta.
-	 *     wp wc product import products.csv --mapping="Vendor SKU=sku,Notes=meta:notes" --map-unknown=meta --user=admin
+	 *     # Export, edit the file, then update the same products.
+	 *     wp wc product export products.csv
+	 *     wp wc product import products.csv --update-existing --user=admin
 	 *
-	 *     # Import from STDIN and print only the resulting product IDs.
-	 *     cat products.csv | wp wc product import - --porcelain --user=admin
+	 *     # Import from standard input and print only the resulting product IDs.
+	 *     cat products.csv | wp wc product import - --porcelain --yes --user=admin
 	 *
 	 * @param array $args       The positional arguments.
 	 * @param array $assoc_args The associative arguments.
