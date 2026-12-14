@@ -2854,6 +2854,34 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox A retry that creates an account reuses the account an earlier attempt created, without firing woocommerce_register_post again.
+	 */
+	public function test_checkout_create_account_retry_does_not_fire_register_post_again(): void {
+		WC()->session->set_customer_session_cookie( true );
+		WC()->session->save_data();
+		add_filter( 'pre_wp_mail', '__return_true' );
+		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'testaccount@test.com' );
+		$request     = $this->build_checkout_post_request();
+		$request->set_param( 'create_account', true );
+
+		$register_post = 0;
+		$count         = function () use ( &$register_post ) {
+			++$register_post;
+		};
+		add_action( 'woocommerce_register_post', $count );
+		try {
+			$response = rest_get_server()->dispatch( $request );
+		} finally {
+			remove_action( 'woocommerce_register_post', $count );
+		}
+		$data = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
+		$this->assertSame( $customer_id, $data['customer_id'], 'The retry should reuse the account from the earlier attempt.' );
+		$this->assertSame( 0, $register_post, 'woocommerce_register_post should not fire for a reused account.' );
+	}
+
+	/**
 	 * @testdox A retry with "Create an account" unticked places a guest order, instead of keeping the account an earlier attempt created.
 	 */
 	public function test_checkout_without_create_account_drops_session_account_from_order(): void {

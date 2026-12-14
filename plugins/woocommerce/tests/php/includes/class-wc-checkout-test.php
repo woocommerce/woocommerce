@@ -4475,6 +4475,41 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A retry after a failed payment reuses the new account without firing woocommerce_register_post again, so code that creates accounts elsewhere on that hook runs once.
+	 */
+	public function test_process_customer_retry_does_not_fire_register_post_again(): void {
+		wp_set_current_user( 0 );
+		WC()->session->set( 'new_account', null );
+		add_filter( 'pre_wp_mail', '__return_true' );
+		$register_post = 0;
+		$count         = function () use ( &$register_post ) {
+			++$register_post;
+		};
+		add_action( 'woocommerce_register_post', $count );
+		$data = array(
+			'createaccount' => 1,
+			'billing_email' => 'classic-retry@example.com',
+		);
+
+		try {
+			$this->sut->process_customer( $data );
+			$first_id = $this->sut->customer_id;
+			// The failed payment attempt ends logged out, as process_checkout() does.
+			wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
+
+			$this->sut->process_customer( $data );
+		} finally {
+			remove_action( 'woocommerce_register_post', $count );
+			wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
+			WC()->session->set( 'new_account', null );
+		}
+
+		$this->assertGreaterThan( 0, $first_id, 'The first attempt should create the account.' );
+		$this->assertSame( $first_id, $this->sut->customer_id, 'The retry should reuse the account.' );
+		$this->assertSame( 1, $register_post, 'woocommerce_register_post should only fire for the first attempt.' );
+	}
+
+	/**
 	 * @testdox process_checkout() lets order hooks see the new account as the current user, then runs payment logged out.
 	 */
 	public function test_process_checkout_resets_new_account_user_before_payment(): void {
