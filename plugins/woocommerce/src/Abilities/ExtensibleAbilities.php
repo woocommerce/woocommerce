@@ -7,6 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Abilities;
 
+use Automattic\WooCommerce\Abilities\Resources\ExtensibleResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\CallbackResource;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -42,9 +44,9 @@ class ExtensibleAbilities {
 	private static array $fields = array();
 
 	/**
-	 * Registered resources, keyed by resource name. The value holds the arguments from `register_resource()`.
+	 * Registered resources, keyed by resource name. Extensions get them with `get_resource()` and can change them.
 	 *
-	 * @var array<string, array<string, mixed>>
+	 * @var array<string, ExtensibleResource>
 	 */
 	private static array $resources = array();
 
@@ -114,13 +116,16 @@ class ExtensibleAbilities {
 	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`
 	 * and `coupon` there. An extension registers a resource that its own abilities format, and then calls
 	 * `add_fields_to_object()` and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
-	 * Registering the same resource again does nothing.
+	 * Registering the same resource again does nothing. Pass the class name of an `ExtensibleResource`; the
+	 * registry creates the instance, which `get_resource()` returns so extensions can change it. A slug with
+	 * `$args` still works, for resources registered before 11.5.0.
 	 *
 	 * @since 11.3.0
+	 * @since 11.5.0 Accepts the class name of an `ExtensibleResource`.
 	 *
-	 * @param string $resource_name Slug of the resource, such as `ticket`.
+	 * @param string $resource_name Class name of an `ExtensibleResource`, or the slug of the resource, such as `ticket`.
 	 * @param array  $args          {
-	 *     Arguments of the resource. The ID and type callbacks are required.
+	 *     Arguments of a resource registered by slug. The ID and type callbacks are required.
 	 *
 	 *     @type callable $object_id_callback   Receives an object of the resource and returns its ID as an integer,
 	 *                                          or zero when the object is not saved yet. Core's `product` returns
@@ -148,7 +153,22 @@ class ExtensibleAbilities {
 			wc_doing_it_wrong( __METHOD__, 'Register a resource inside the woocommerce_extensible_abilities_resources_init action, before the fields are registered.', '11.3.0' );
 			return;
 		}
-		if ( '' === $resource_name || sanitize_key( $resource_name ) !== $resource_name || ctype_digit( $resource_name ) ) {
+		if ( is_subclass_of( $resource_name, ExtensibleResource::class ) ) {
+			$class       = new \ReflectionClass( $resource_name );
+			$constructor = $class->getConstructor();
+			if ( ! $class->isInstantiable() || ( $constructor && $constructor->getNumberOfRequiredParameters() > 0 ) ) {
+				wc_doing_it_wrong( __METHOD__, sprintf( 'The resource class "%s" must be instantiable without arguments.', $resource_name ), '11.5.0' );
+				return;
+			}
+			$resource = $class->newInstance();
+			if ( ! self::is_resource_slug( $resource->get_name() ) ) {
+				wc_doing_it_wrong( __METHOD__, 'The resource name must be a slug of lowercase letters, numbers, dashes and underscores, not only numbers.', '11.5.0' );
+				return;
+			}
+			self::$resources[ $resource->get_name() ] = self::$resources[ $resource->get_name() ] ?? $resource;
+			return;
+		}
+		if ( ! self::is_resource_slug( $resource_name ) ) {
 			wc_doing_it_wrong( __METHOD__, 'The resource name must be a slug of lowercase letters, numbers, dashes and underscores, not only numbers.', '11.3.0' );
 			return;
 		}
@@ -174,7 +194,30 @@ class ExtensibleAbilities {
 			}
 		}
 
-		self::$resources[ $resource_name ] = self::$resources[ $resource_name ] ?? $args;
+		self::$resources[ $resource_name ] = self::$resources[ $resource_name ] ?? new CallbackResource( $resource_name, $args );
+	}
+
+	/**
+	 * Lowercase letters, numbers, dashes and underscores, and not only numbers, so it cannot pass for an object ID.
+	 *
+	 * @param string $resource_name Name to check.
+	 * @return bool
+	 */
+	private static function is_resource_slug( string $resource_name ): bool {
+		return '' !== $resource_name && sanitize_key( $resource_name ) === $resource_name && ! ctype_digit( $resource_name );
+	}
+
+	/**
+	 * The registered instance, so an extension can change it, for example with `add_query_clauses()`.
+	 * Null when no resource has that name yet.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $resource_name Resource, such as `product`.
+	 * @return ExtensibleResource|null
+	 */
+	public static function get_resource( string $resource_name ): ?ExtensibleResource {
+		return self::$resources[ $resource_name ] ?? null;
 	}
 
 	/**
@@ -603,7 +646,8 @@ class ExtensibleAbilities {
 	 * @return array<string, array>|\WP_Error The error of a value that fails its schema, or of a filter that refused its value or failed.
 	 */
 	public static function get_query_args( string $resource_name, array $input ) {
-		$clauses    = self::$resources[ $resource_name ]['query_clauses'] ?? null;
+		$clauses    = isset( self::$resources[ $resource_name ] ) ? self::$resources[ $resource_name ]->get_query_clauses() : null;
+		$clauses    = null === $clauses ? null : array_values( array_filter( $clauses, 'is_string' ) );
 		$query_args = array();
 		$include    = null;
 		$exclude    = array();
@@ -1136,17 +1180,14 @@ class ExtensibleAbilities {
 	}
 
 	/**
-	 * The other types an object counts as, from the `parent_types_callback` of its resource. Empty when the
-	 * resource has no such callback.
+	 * The other types an object counts as, from its resource. Only strings, since an extension's resource can return anything.
 	 *
 	 * @param mixed  $subject       The object.
 	 * @param string $resource_name Resource of the object.
 	 * @return string[]
 	 */
 	private static function get_parent_types( $subject, string $resource_name ): array {
-		$callback = self::get_registered_resource( $resource_name )['parent_types_callback'] ?? null;
-		$parents  = null === $callback ? array() : call_user_func( $callback, $subject );
-		return is_array( $parents ) ? array_filter( $parents, 'is_string' ) : array();
+		return array_filter( self::get_registered_resource( $resource_name )->get_parent_types( $subject ), 'is_string' );
 	}
 
 	/**
@@ -1173,7 +1214,7 @@ class ExtensibleAbilities {
 	}
 
 	/**
-	 * The type of an object, from the `object_type_callback` of its resource.
+	 * The type of an object, from its resource.
 	 *
 	 * @since 11.4.0
 	 *
@@ -1183,29 +1224,24 @@ class ExtensibleAbilities {
 	 * @throws \LogicException When the resource is not registered.
 	 */
 	public static function get_object_type( $subject, string $resource_name ): string {
-		return call_user_func( self::get_registered_resource( $resource_name )['object_type_callback'], $subject );
+		return self::get_registered_resource( $resource_name )->get_object_type( $subject );
 	}
 
 	/**
-	 * Drop the caches of an object with the `clean_cache_callback` of its resource. Does nothing when the
-	 * resource has no such callback.
+	 * Drop the caches of an object through its resource.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @param mixed  $subject       The object.
-	 * @param int    $id            The ID of the object.
 	 * @param string $resource_name Resource of the object.
 	 * @throws \LogicException When the resource is not registered.
 	 */
-	public static function clean_object_cache( $subject, int $id, string $resource_name ): void {
-		$callback = self::get_registered_resource( $resource_name )['clean_cache_callback'] ?? null;
-		if ( null !== $callback ) {
-			call_user_func( $callback, $subject, $id );
-		}
+	public static function clean_object_cache( $subject, string $resource_name ): void {
+		self::get_registered_resource( $resource_name )->clean_cache( $subject );
 	}
 
 	/**
-	 * The ID of an object, from the `object_id_callback` of its resource.
+	 * The ID of an object, from its resource.
 	 *
 	 * @since 11.5.0
 	 *
@@ -1215,17 +1251,17 @@ class ExtensibleAbilities {
 	 * @throws \LogicException When the resource is not registered.
 	 */
 	public static function get_object_id( $subject, string $resource_name ): int {
-		return call_user_func( self::get_registered_resource( $resource_name )['object_id_callback'], $subject );
+		return self::get_registered_resource( $resource_name )->get_object_id( $subject );
 	}
 
 	/**
-	 * The arguments of a registered resource.
+	 * Throws instead of returning null, for the paths where an unregistered resource is a bug.
 	 *
 	 * @param string $resource_name Resource.
-	 * @return array<string, mixed>
+	 * @return ExtensibleResource
 	 * @throws \LogicException When the resource is not registered.
 	 */
-	private static function get_registered_resource( string $resource_name ): array {
+	private static function get_registered_resource( string $resource_name ): ExtensibleResource {
 		if ( ! isset( self::$resources[ $resource_name ] ) ) {
 			throw new \LogicException( esc_html( sprintf( 'The "%s" resource is not registered. Call ExtensibleAbilities::register_resource() inside the woocommerce_extensible_abilities_resources_init action.', $resource_name ) ) );
 		}

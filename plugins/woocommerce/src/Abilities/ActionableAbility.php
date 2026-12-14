@@ -548,7 +548,7 @@ abstract class ActionableAbility extends Ability {
 			try {
 				$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
 				if ( $id > 0 ) {
-					ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
+					ExtensibleAbilities::clean_object_cache( $object, $resource_name );
 				}
 			} catch ( \Throwable $e ) {
 				try {

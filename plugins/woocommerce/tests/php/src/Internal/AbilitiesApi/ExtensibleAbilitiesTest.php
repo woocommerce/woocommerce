@@ -11,11 +11,13 @@ use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Abilities\AfterCompleteContext;
 use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\Resources\AbstractResource;
 use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDataStore;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\Resources\ProductResource;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
@@ -4676,6 +4678,27 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 9, $quantity, 'The item hook should read the quantity that the call saved.' );
 		$this->assertSame( 4, ( new \WC_Order_Item_Product( $line->get_id() ) )->get_quantity(), 'The rollback should drop the cached quantity that the failed call wrote.' );
+	}
+
+	/**
+	 * @testdox Should let an extension get a registered resource from the registry and change it.
+	 */
+	public function test_an_extension_can_change_a_registered_resource(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				$product = ExtensibleAbilities::get_resource( 'product' );
+				if ( $product instanceof AbstractResource ) {
+					$product->remove_query_clauses( 'tax_query' );
+				}
+			}
+		);
+
+		$this->get_ability( 'woocommerce/products-query' );
+
+		$product = ExtensibleAbilities::get_resource( 'product' );
+		$this->assertInstanceOf( ProductResource::class, $product );
+		$this->assertSame( array( 'meta_query', 'include_ids', 'exclude_ids' ), $product->get_query_clauses() );
 	}
 
 	/**

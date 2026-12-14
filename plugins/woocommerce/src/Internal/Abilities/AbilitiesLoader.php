@@ -10,7 +10,6 @@ namespace Automattic\WooCommerce\Internal\Abilities;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderAddNote;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderNotesQuery;
@@ -51,6 +50,14 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRatesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Resources\CouponResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\CustomerResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\OrderItemResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\OrderRefundResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\OrderResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\ProductResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\ProductReviewResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\ProductTermResource;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReportAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\StoreSettingsGet;
@@ -183,89 +190,19 @@ class AbilitiesLoader {
 	 * @since 11.3.0
 	 */
 	public static function register_core_resources(): void {
-		$data_id    = static fn( \WC_Data $data ): int => $data->get_id();
-		$data_type  = static fn( $data ): string => $data->get_type();
-		$clean_data = static function ( \WC_Data $data ): void {
-			$data_store = $data->get_data_store();
-			if ( $data_store instanceof \WC_Data_Store && $data_store->has_callable( 'clean_object_cache' ) ) {
-				$data_store->clean_object_cache( $data );
-				return;
-			}
-			$data->delete_meta_cache();
-		};
-		ExtensibleAbilities::register_resource(
-			'product',
-			array(
-				'object_id_callback'    => $data_id,
-				'object_type_callback'  => $data_type,
-				'parent_types_callback' => static fn( \WC_Product $product ): array => $product instanceof \WC_Product_Variation ? array( ProductType::VARIATION ) : array(),
-				'query_clauses'         => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback'  => $clean_data,
-			)
+		$resources = array(
+			ProductResource::class,
+			OrderResource::class,
+			OrderItemResource::class,
+			OrderRefundResource::class,
+			CouponResource::class,
+			CustomerResource::class,
+			ProductReviewResource::class,
+			ProductTermResource::class,
 		);
-		ExtensibleAbilities::register_resource(
-			'order',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => $data_type,
-				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => $clean_data,
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'order_item',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => $data_type,
-				'clean_cache_callback' => $clean_data,
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'order_refund',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => $data_type,
-				'query_clauses'        => array( 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => $clean_data,
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'coupon',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => static fn( \WC_Coupon $coupon ): string => $coupon->get_discount_type(),
-				'clean_cache_callback' => $clean_data,
-				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'customer',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => static fn( \WC_Customer $customer ): string => $customer->get_role(),
-				'query_clauses'        => array( 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => $clean_data,
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'product_review',
-			array(
-				'object_id_callback'   => static fn( \WP_Comment $comment ): int => (int) $comment->comment_ID,
-				'object_type_callback' => static fn( \WP_Comment $comment ): string => $comment->comment_type,
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'product_term',
-			array(
-				'object_id_callback'   => static fn( \WP_Term $term ): int => $term->term_id,
-				'object_type_callback' => static fn( \WP_Term $term ): string => $term->taxonomy,
-				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => static function ( \WP_Term $term, int $id ): void {
-					clean_term_cache( $id, $term->taxonomy );
-					wp_cache_delete( $id, 'term_meta' );
-				},
-			)
-		);
+		foreach ( $resources as $resource ) {
+			ExtensibleAbilities::register_resource( $resource );
+		}
 	}
 
 	/**
