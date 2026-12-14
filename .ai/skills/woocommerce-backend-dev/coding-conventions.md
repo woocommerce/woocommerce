@@ -8,6 +8,7 @@
 - [Null Coalescing Operator](#null-coalescing-operator)
 - [Ternary Operator](#ternary-operator)
 - [call_user_func_array() Usage](#call_user_func_array-usage)
+- [SplObjectStorage Methods](#splobjectstorage-methods)
 - [Linting](#linting)
 
 ## Code Clarity and Comments
@@ -189,6 +190,26 @@ call_user_func_array( array( $obj, 'process' ), array( $id, $status, $data ) );
 ```php
 call_user_func_array( array( $obj, 'method' ), array( 'country_code' => $code ) );
 call_user_func_array( array( $obj, 'process' ), array( 'order_id' => $id, 'status' => $status ) );
+```
+
+## SplObjectStorage Methods
+
+PHP 8.5 deprecates `SplObjectStorage::contains()`, `attach()` and `detach()`, so each call raises a deprecation notice. Use the `ArrayAccess` methods instead.
+
+**Correct:**
+
+```php
+$storage->offsetExists( $object );
+$storage->offsetSet( $object, $data );
+$storage->offsetUnset( $object );
+```
+
+**Wrong:**
+
+```php
+$storage->contains( $object );
+$storage->attach( $object, $data );
+$storage->detach( $object );
 ```
 
 ## Linting

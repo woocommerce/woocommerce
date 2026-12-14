@@ -1051,7 +1051,7 @@ class ExtensibleAbilities {
 		$entries    = array();
 		if ( null !== $primed && $primed->offsetExists( $subject ) ) {
 			$entries = $primed[ $subject ];
-			$primed->detach( $subject );
+			$primed->offsetUnset( $subject );
 		}
 		foreach ( self::$fields[ $resource_name ] as $namespace => $fields ) {
 			foreach ( $fields as $field => $args ) {
