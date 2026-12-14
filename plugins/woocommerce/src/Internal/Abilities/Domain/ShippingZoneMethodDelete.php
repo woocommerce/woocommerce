@@ -40,7 +40,7 @@ class ShippingZoneMethodDelete extends AbstractDomainAbility implements AbilityD
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Delete shipping method', 'woocommerce' ),
-			'description'         => __( 'Permanently remove a shipping method from its zone; its settings are lost. Use it only when the merchant asks to remove or delete the method, otherwise turn it off with shipping-zone-method-update and enabled false. Get the instance_id from shipping-zones-query. If it is the last enabled method of the zone, checkout offers no shipping to that region: tell the merchant and wait for agreement before calling.', 'woocommerce' ),
+			'description'         => __( 'Permanently remove a shipping method from its zone. Get the instance_id from shipping-zones-query. To keep its settings, turn it off with shipping-zone-method-update instead. Without an enabled method, checkout offers no shipping to the zone.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => array(
 				'type'                 => 'object',
