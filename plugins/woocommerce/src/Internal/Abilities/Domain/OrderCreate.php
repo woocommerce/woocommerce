@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
 use Automattic\WooCommerce\Internal\Email\HeldEmails;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
@@ -295,6 +296,8 @@ class OrderCreate extends ActionableAbility {
 				)
 			);
 			$item->set_backorder_meta();
+			// A line priced from its product is split from that price when the order's taxes are calculated.
+			wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $item, $product, $order, array() );
 			$order->add_item( $item );
 		}
 	}

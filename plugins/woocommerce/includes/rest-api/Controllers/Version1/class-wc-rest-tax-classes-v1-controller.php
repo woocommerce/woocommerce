@@ -58,14 +58,18 @@ class WC_REST_Tax_Classes_V1_Controller extends WC_REST_Controller {
 			)
 		);
 
+		// The slug of a non-Latin class name is percent-encoded, which \w cannot match. The
+		// captured segment is resolved to a stored slug before anything else sees it.
 		register_rest_route(
 			$this->namespace,
-			'/' . $this->rest_base . '/(?P<slug>\w[\w\s\-]*)',
+			'/' . $this->rest_base . '/(?P<slug>[^\/]+)',
 			array(
 				'args' => array(
 					'slug' => array(
-						'description' => __( 'Unique slug for the resource.', 'woocommerce' ),
-						'type'        => 'string',
+						'description'       => __( 'Unique slug for the resource.', 'woocommerce' ),
+						'type'              => 'string',
+						'sanitize_callback' => array( 'WC_Tax', 'sanitize_tax_class_arg' ),
+						'validate_callback' => 'rest_validate_request_arg',
 					),
 				),
 				array(
@@ -216,12 +220,24 @@ class WC_REST_Tax_Classes_V1_Controller extends WC_REST_Controller {
 			return new WP_Error( 'woocommerce_rest_trash_not_supported', __( 'Taxes do not support trashing.', 'woocommerce' ), array( 'status' => 501 ) );
 		}
 
-		$tax_class = WC_Tax::get_tax_class_by( 'slug', sanitize_title( $request['slug'] ) );
-		if ( ! $tax_class ) {
+		// Resolving again is idempotent, since the result is always 'standard' or a stored slug,
+		// and it lets a direct call reach the class the way a routed one does.
+		$slug = WC_Tax::resolve_tax_class( $request['slug'] );
+
+		if ( null === $slug ) {
 			return new WP_Error( 'woocommerce_rest_tax_class_invalid_slug', __( 'Invalid slug.', 'woocommerce' ), array( 'status' => 404 ) );
 		}
 
-		$deleted = WC_Tax::delete_tax_class_by( 'slug', sanitize_title( $request['slug'] ) );
+		// The class row removed below matches the resolved slug exactly, so it is the one the
+		// request named. The class reported back, and the rates dropped with it, come from this
+		// loose lookup instead.
+		$tax_class = WC_Tax::get_tax_class_by( 'slug', $slug );
+
+		if ( ! is_array( $tax_class ) ) {
+			return new WP_Error( 'woocommerce_rest_tax_class_invalid_slug', __( 'Invalid slug.', 'woocommerce' ), array( 'status' => 404 ) );
+		}
+
+		$deleted = WC_Tax::delete_tax_class_by( 'slug', $slug );
 
 		if ( ! $deleted ) {
 			return new WP_Error( 'woocommerce_rest_invalid_id', __( 'Invalid resource id.', 'woocommerce' ), array( 'status' => 400 ) );

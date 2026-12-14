@@ -1533,18 +1533,18 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 		$id = $this->create_released(
 			array(
-				'extension_slug' => self::EXTENSION_SLUG,
-				'plan_snapshot'  => array( 'selling_plan_id' => 3 ),
-				'items_snapshot' => array( array( 'item_name' => 'Coffee' ) ),
+				'extension_slug'   => self::EXTENSION_SLUG,
+				'plan_snapshot'    => array( 'selling_plan_id' => 3 ),
+				'plan_snapshot_id' => 3,
+				'items_snapshot'   => array( array( 'item_name' => 'Coffee' ) ),
 			)
 		)->get_id();
 
 		$this->assertSame(
-			array( 'Unknown key "plan_snapshot" ignored.', 'Unknown key "items_snapshot" ignored.' ),
+			array( 'Unknown key "plan_snapshot" ignored.', 'Unknown key "plan_snapshot_id" ignored.', 'Unknown key "items_snapshot" ignored.' ),
 			$messages
 		);
 		$this->assertNull( $this->entity( $id )->get_plan_snapshot_id() );
-		$this->assertNull( $this->entity( $id )->get_items_snapshot_id() );
 	}
 
 	public function test_a_registered_extension_status_is_accepted(): void {
@@ -2697,8 +2697,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * Sign up a contract through the contracts facade (cycle 1 billed). The monthly plan's
-	 * cadence is frozen onto the contract's plan snapshot at signup.
+	 * Sign up a contract through the contracts facade (cycle 1 billed).
 	 *
 	 * @param int $customer_id Owning customer id; 0 gives the order a new customer.
 	 * @return Contract The persisted contract with cycle 1 billed.

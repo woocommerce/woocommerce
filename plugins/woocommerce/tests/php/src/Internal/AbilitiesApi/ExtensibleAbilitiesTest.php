@@ -4616,6 +4616,69 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should drop the cache of an order item when an after-save callback refuses the change.
+	 */
+	public function test_a_after_save_callback_refusal_drops_the_cache_of_the_order_item(): void {
+		$item_id = 0;
+		$this->register_after_save(
+			'order_item',
+			'test-ext',
+			static function ( AfterSaveContext $context ) use ( &$item_id ) {
+				$saved   = $context->saved();
+				$item_id = $saved[0]->get_id();
+				new \WC_Order_Item_Product( $item_id );
+				return new \WP_Error( 'test_refused', 'Refused.' );
+			}
+		);
+		$this->register_product_with_item_ability();
+		$product = \WC_Helper_Product::create_simple_product();
+
+		$response = $this->run_ability_response(
+			'test-ext/product-with-item',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertGreaterThan( 0, $item_id );
+		$this->assertFalse( wp_cache_get( 'item-' . $item_id, 'order-items' ), 'The rollback should drop the cached row of the order item that the refused call wrote.' );
+	}
+
+	/**
+	 * @testdox Should drop the caches of the order items when order-update rolls back.
+	 */
+	public function test_a_rolled_back_order_update_drops_the_caches_of_the_order_items(): void {
+		$order    = \WC_Helper_Order::create_order();
+		$line     = current( $order->get_items() );
+		$quantity = null;
+		$this->add_test_action(
+			'woocommerce_update_order_item',
+			static function ( $item_id ) use ( &$quantity ) {
+				$quantity = ( new \WC_Order_Item_Product( $item_id ) )->get_quantity();
+				throw new \RuntimeException( 'Item hook failed.' );
+			}
+		);
+
+		$result = wp_get_ability( 'woocommerce/order-update' )->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'       => $line->get_id(),
+						'quantity' => 9,
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 9, $quantity, 'The item hook should read the quantity that the call saved.' );
+		$this->assertSame( 4, ( new \WC_Order_Item_Product( $line->get_id() ) )->get_quantity(), 'The rollback should drop the cached quantity that the failed call wrote.' );
+	}
+
+	/**
 	 * @testdox Should return the after-save refusal when the cache cleanup of the resource throws.
 	 */
 	public function test_a_failed_cache_cleanup_keeps_the_sync_refusal(): void {
@@ -5252,6 +5315,104 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'HPOS with sync, wp_delete_post() keeps it' => array( true, true, false, false ),
 			'HPOS, wp_delete_post() keeps it'           => array( true, false, false, false ),
 		);
+	}
+
+	/**
+	 * @testdox Should give the after-save callbacks a plugin-deleted order once, with its ID and items, when an items filter deletes it again.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $hpos Whether to use the custom orders table.
+	 */
+	public function test_the_after_save_callbacks_see_an_order_once_that_an_items_filter_deletes_again( bool $hpos ): void {
+		$original = OrderUtil::custom_orders_table_usage_is_enabled();
+		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
+		$this->toggle_cot_feature_and_usage( $hpos );
+		$this->disable_cot_sync();
+
+		try {
+			$bystander_id   = \WC_Helper_Order::create_order()->get_id();
+			$order_id       = \WC_Helper_Order::create_order()->get_id();
+			$other          = self::create_order_with_every_item_type();
+			$other_id       = $other->get_id();
+			$expected_items = array(
+				$order_id => self::get_item_ids( wc_get_order( $order_id ) ),
+				$other_id => self::get_item_ids( $other ),
+			);
+			$reads          = 0;
+			add_action(
+				'woocommerce_delete_order',
+				static function ( $deleted_id ) use ( $order_id, $other_id ) {
+					$other = wc_get_order( $other_id );
+					if ( $order_id === (int) $deleted_id && $other ) {
+						$other->delete( true );
+					}
+				}
+			);
+			$this->add_test_filter(
+				'woocommerce_order_get_items',
+				static function ( $items, $order ) use ( $other_id, &$reads ) {
+					if ( $order->get_id() === $other_id && wc_get_order( $other_id ) ) {
+						if ( ++$reads > 5 ) {
+							throw new \RuntimeException( 'The items filter deleted the order in a loop.' );
+						}
+						$order->delete( true );
+					}
+					return $items;
+				},
+				10,
+				2
+			);
+			$deleted      = array();
+			$items        = array();
+			$item_parents = array();
+			$this->register_after_save(
+				'order',
+				'test-ext',
+				static function ( AfterSaveContext $context ) use ( &$deleted, &$items, &$item_parents ) {
+					foreach ( $context->deleted() as $deleted_order ) {
+						$id                  = $deleted_order->get_id();
+						$deleted[]           = $id;
+						$items[ $id ]        = self::get_item_ids( $deleted_order );
+						$item_parents[ $id ] = array_values(
+							array_unique(
+								array_map(
+									static fn( \WC_Order_Item $item ): int => $item->get_order_id(),
+									$deleted_order->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) )
+								)
+							)
+						);
+					}
+				}
+			);
+			$this->reset_registries();
+			AbilitiesLoader::init_extensions();
+
+			$result = $this->run_ability(
+				'woocommerce/order-delete',
+				array(
+					'id'    => $order_id,
+					'force' => true,
+				)
+			);
+
+			$this->assertSame( 'deleted', $result['status'] );
+			$this->assertFalse( wc_get_order( $other_id ) );
+			$this->assertInstanceOf( \WC_Order::class, wc_get_order( $bystander_id ), 'An unrelated order should survive.' );
+			$this->assertSame( array( $order_id, $other_id ), $deleted );
+			$this->assertSame( $expected_items, $items );
+			$this->assertSame(
+				array(
+					$order_id => array( $order_id ),
+					$other_id => array( $other_id ),
+				),
+				$item_parents,
+				'Each copied item should still point to its order.'
+			);
+		} finally {
+			$this->toggle_cot_feature_and_usage( $original );
+			remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
+		}
 	}
 
 	/**
