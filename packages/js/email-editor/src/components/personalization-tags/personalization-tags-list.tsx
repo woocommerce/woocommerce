@@ -45,7 +45,7 @@ const PersonalizationTagsList = ( {
 		titleField: 'name',
 		descriptionField: 'valueToInsert',
 		fields: [ 'category' ],
-		layout: {},
+		layout: { density: 'compact' },
 	} );
 
 	const { updateBlockAttributes } = useDispatch( blockEditorStore );
@@ -117,6 +117,12 @@ const PersonalizationTagsList = ( {
 	};
 
 	const actions: Action< PersonalizationTag >[] = [
+		{
+			id: 'insert',
+			label: __( 'Insert', __i18n_text_domain__ ),
+			isPrimary: true,
+			callback: ( [ tag ] ) => insertTag( tag ),
+		},
 		{
 			id: 'insert-as-link',
 			label: __( 'Insert as link', __i18n_text_domain__ ),

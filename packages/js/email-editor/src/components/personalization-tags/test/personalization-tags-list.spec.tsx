@@ -203,20 +203,28 @@ describe( 'PersonalizationTagsList', () => {
 	it.each( [
 		[
 			'clicking its row',
-			( button: ReturnType< typeof getRowButton > ) =>
-				userEvent.click( button ),
+			( name: string ) => userEvent.click( getRowButton( name ) ),
 		],
 		[
 			'pressing Enter on its row',
-			async ( button: ReturnType< typeof getRowButton > ) => {
-				button.focus();
+			async ( name: string ) => {
+				getRowButton( name ).focus();
 				await userEvent.keyboard( '{Enter}' );
 			},
+		],
+		[
+			'clicking its Insert action',
+			( name: string ) =>
+				userEvent.click(
+					within( getRow( name ) ).getByRole( 'button', {
+						name: 'Insert',
+					} )
+				),
 		],
 	] )( 'inserts a tag by %s', async ( _, activate ) => {
 		const { onInsert } = renderList();
 
-		await activate( getRowButton( 'Customer Email' ) );
+		await activate( 'Customer Email' );
 
 		expect( onInsert ).toHaveBeenCalledWith(
 			'[woocommerce/customer-email]'
@@ -231,16 +239,55 @@ describe( 'PersonalizationTagsList', () => {
 		);
 	} );
 
-	it( 'offers Insert as link only for Link tags where links are allowed', async () => {
+	it.each( [
+		[
+			'a Link tag where links are allowed',
+			'Unsubscribe URL',
+			{ canInsertLink: true },
+			[ 'Insert', 'Insert as link' ],
+		],
+		[
+			'a Link tag where links are not allowed',
+			'Unsubscribe URL',
+			{ canInsertLink: false },
+			[ 'Insert' ],
+		],
+		[
+			'a tag in another category',
+			'Payment URL',
+			{ canInsertLink: true },
+			[ 'Insert' ],
+		],
+		[
+			'a URL tag in a Button block',
+			'Payment URL',
+			{ selectedBlockName: 'core/button' },
+			[ 'Insert', 'Set as URL' ],
+		],
+		[
+			'another tag in a Button block',
+			'Customer Email',
+			{ selectedBlockName: 'core/button' },
+			[ 'Insert' ],
+		],
+	] )(
+		'lists the actions that apply to %s in its menu',
+		async ( _, name, options, expected ) => {
+			renderList( options );
+
+			await openActionsMenu( name );
+
+			const items = await screen.findAllByRole( 'menuitem' );
+			expect( items.map( ( item ) => item.textContent ) ).toEqual(
+				expected
+			);
+		}
+	);
+
+	it( 'opens the link window from Insert as link', async () => {
 		const { closeCallback, openLinkModal } = renderList( {
 			canInsertLink: true,
 		} );
-
-		expect(
-			within( getRow( 'Payment URL' ) ).queryByRole( 'button', {
-				name: 'Actions',
-			} )
-		).not.toBeInTheDocument();
 
 		await openActionsMenu( 'Unsubscribe URL' );
 		await userEvent.click(
@@ -251,24 +298,10 @@ describe( 'PersonalizationTagsList', () => {
 		expect( openLinkModal ).toHaveBeenCalledWith( tags[ 2 ] );
 	} );
 
-	it( 'shows no actions menu where no extra action applies', () => {
-		renderList();
-
-		expect(
-			screen.queryByRole( 'button', { name: 'Actions' } )
-		).not.toBeInTheDocument();
-	} );
-
-	it( 'offers Set as URL only for URL tags in a Button block', async () => {
+	it( 'sets the button URL from Set as URL', async () => {
 		const { closeCallback } = renderList( {
 			selectedBlockName: 'core/button',
 		} );
-
-		expect(
-			within( getRow( 'Customer Email' ) ).queryByRole( 'button', {
-				name: 'Actions',
-			} )
-		).not.toBeInTheDocument();
 
 		await openActionsMenu( 'Payment URL' );
 		await userEvent.click(
