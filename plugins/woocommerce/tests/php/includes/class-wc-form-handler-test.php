@@ -367,6 +367,25 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox pay_action() holds the order lock for the payment lifetime, so a slow gateway call does not outlast it.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_locks_order_for_the_payment_lifetime(): void {
+		global $wpdb;
+
+		$order  = $this->create_customer_order_for_pay_action();
+		$before = microtime( true );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertTrue( $result['processed'], 'The order should reach the payment step.' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$expiry = (float) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id() ) );
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_PAYMENT_TTL, $expiry, 5, 'The lock should last the payment lifetime, not the standard one.' );
+	}
+
+	/**
 	 * @testdox pay_action() takes no order lock when the order key is wrong.
 	 *
 	 * @covers WC_Form_Handler::pay_action()

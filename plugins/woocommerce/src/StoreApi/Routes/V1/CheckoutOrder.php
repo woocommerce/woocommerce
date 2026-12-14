@@ -8,6 +8,7 @@ use Automattic\WooCommerce\StoreApi\Exceptions\InvalidStockLevelsInCartException
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderAuthorizationTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 /**
  * CheckoutOrder class.
@@ -156,8 +157,8 @@ class CheckoutOrder extends AbstractCartRoute {
 			return $this->get_unpayable_order_error();
 		}
 
-		// Another request may be paying this order: wait for it, then act on what it left.
-		$this->lock_order_or_throw( $order_id );
+		// Another request may be paying this order: wait for it, then act on what it left. The lock must outlast this request's own gateway call.
+		$this->lock_order_or_throw( $order_id, OrderController::ORDER_LOCK_PAYMENT_TTL );
 
 		$order = PaymentRecovery::get_uncached_order( $order_id );
 

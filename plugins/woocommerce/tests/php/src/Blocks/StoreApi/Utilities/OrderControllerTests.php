@@ -1018,6 +1018,75 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A lock taken without a lifetime lasts ORDER_LOCK_TTL seconds.
+	 */
+	public function test_order_lock_defaults_to_the_standard_lifetime(): void {
+		$order_id = 321;
+		$before   = microtime( true );
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0 ) );
+
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
+	}
+
+	/**
+	 * @testdox A lock taken with a lifetime lasts that long, so it cannot be taken over once ORDER_LOCK_TTL has passed.
+	 */
+	public function test_order_lock_uses_the_given_lifetime(): void {
+		$order_id = 654;
+		$before   = microtime( true );
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0, OrderController::ORDER_LOCK_PAYMENT_TTL ) );
+
+		$this->assertGreaterThan( OrderController::ORDER_LOCK_TTL, OrderController::ORDER_LOCK_PAYMENT_TTL, 'The payment lifetime must outlast the standard one.' );
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_PAYMENT_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
+	}
+
+	/**
+	 * @testdox Renewing a lock with the standard lifetime does not shorten a longer one.
+	 */
+	public function test_order_lock_renewal_does_not_shorten_a_longer_lifetime(): void {
+		$order_id = 655;
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0, OrderController::ORDER_LOCK_PAYMENT_TTL ) );
+		$first_expiry = $this->get_order_lock_expiry( $order_id );
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0 ), 'The owner should keep the lock.' );
+
+		$this->assertGreaterThan( $first_expiry, $this->get_order_lock_expiry( $order_id ), 'A renewal must never move the release time back.' );
+	}
+
+	/**
+	 * @testdox A lifetime below one second falls back to ORDER_LOCK_TTL.
+	 *
+	 * @testWith [0]
+	 *           [-5]
+	 *
+	 * @param int $ttl The lifetime passed to lock_order().
+	 */
+	public function test_order_lock_ignores_a_lifetime_below_one_second( int $ttl ): void {
+		$order_id = 656;
+		$before   = microtime( true );
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0, $ttl ) );
+
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
+	}
+
+	/**
+	 * Get the release time stored in an order's lock row.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return float The stored release time, or 0.0 when the order is not locked.
+	 */
+	private function get_order_lock_expiry( int $order_id ): float {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (float) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id ) );
+	}
+
+	/**
 	 * Get the registered order-lock shutdown callback.
 	 *
 	 * @return \Closure|null

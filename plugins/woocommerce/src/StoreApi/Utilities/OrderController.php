@@ -50,6 +50,16 @@ class OrderController {
 	const ORDER_LOCK_TTL = 60;
 
 	/**
+	 * How long (in seconds) an order lock lasts when its holder calls a payment gateway under it.
+	 *
+	 * A gateway API call can wait longer than ORDER_LOCK_TTL, and a lock that runs out while the payment is still
+	 * in flight lets a second request pay the same order.
+	 *
+	 * @since 11.5.0
+	 */
+	const ORDER_LOCK_PAYMENT_TTL = 300;
+
+	/**
 	 * How long (in seconds) lock_order() waits by default for a lock held by another request.
 	 *
 	 * @since 11.3.0
@@ -211,17 +221,24 @@ class OrderController {
 	 * for instance from every part of a batch request.
 	 *
 	 * @since 11.3.0
+	 * @since 11.5.0 Added the $ttl parameter.
 	 *
 	 * @param int $order_id Order ID. There is nothing to lock when this is 0.
 	 * @param int $timeout  How long (in seconds) to wait for a lock held by another request.
+	 * @param int $ttl      How long (in seconds) the lock lasts before another request can take it over. Renewing
+	 *                      never shortens a lock. Values below 1 mean ORDER_LOCK_TTL.
 	 * @return bool True if the lock is held by this request. False if another request holds it, or took it over
 	 *              from this request after the lock went stale.
 	 */
-	public static function lock_order( int $order_id, int $timeout = self::ORDER_LOCK_TIMEOUT ): bool {
+	public static function lock_order( int $order_id, int $timeout = self::ORDER_LOCK_TIMEOUT, int $ttl = self::ORDER_LOCK_TTL ): bool {
 		global $wpdb;
 
 		if ( $order_id <= 0 ) {
 			return true;
+		}
+
+		if ( $ttl < 1 ) {
+			$ttl = self::ORDER_LOCK_TTL;
 		}
 
 		$option_name = self::ORDER_LOCK_OPTION_PREFIX . $order_id;
@@ -229,7 +246,7 @@ class OrderController {
 		if ( isset( self::$order_locks[ $order_id ] ) ) {
 			$owned_expiry = self::$order_locks[ $order_id ];
 			$time         = microtime( true );
-			$expiry       = number_format( max( $time + self::ORDER_LOCK_TTL, (float) $owned_expiry + 0.000001 ), 6, '.', '' );
+			$expiry       = number_format( max( $time + $ttl, (float) $owned_expiry + 0.000001 ), 6, '.', '' );
 
 			// Renew only if the row still contains this request's ownership value. If an expired lease and its owner
 			// race to update the row, exactly one conditional UPDATE wins.
@@ -262,7 +279,7 @@ class OrderController {
 			while ( true ) {
 				$time   = microtime( true );
 				$now    = number_format( $time, 6, '.', '' );
-				$expiry = number_format( $time + self::ORDER_LOCK_TTL, 6, '.', '' );
+				$expiry = number_format( $time + $ttl, 6, '.', '' );
 
 				// The unique option_name key makes this INSERT a mutex: it fails when the lock row already exists.
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching

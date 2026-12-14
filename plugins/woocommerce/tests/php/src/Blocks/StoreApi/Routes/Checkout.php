@@ -3758,6 +3758,23 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Existing order payment holds the order lock for the payment lifetime, so a slow gateway call does not outlast it.
+	 */
+	public function test_checkout_order_locks_order_for_the_payment_lifetime(): void {
+		global $wpdb;
+
+		$order  = $this->create_pay_for_order_with_shipping_address();
+		$before = microtime( true );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( 200, $response->get_status(), 'The order should be paid: ' . print_r( $response->get_data(), true ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$expiry = (float) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id() ) );
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_PAYMENT_TTL, $expiry, 5, 'The lock should last the payment lifetime, not the standard one.' );
+	}
+
+	/**
 	 * @testdox Existing order payment should reject a shipping address that moves the order to a different destination.
 	 */
 	public function test_checkout_order_rejects_shipping_location_change() {
