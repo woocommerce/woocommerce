@@ -1,3 +1,4 @@
-Significance: patch
-Type: dev
-Comment: Select the WP/WC PHPUnit command for opted-in extensions. Only development tooling changes.
+Significance: minor
+Type: update
+
+Use test:php for extensions that opt in through a Composer alias and keep existing PHPUnit job names.
