@@ -304,9 +304,13 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * A single-column (non-grid) layout already stacks correctly, so the original list is left as-is.
+	 * A list (single-column) layout is rebuilt as one table row per post, spaced by the theme's block
+	 * gap, so email clients don't draw the `<ul>` bullets and indent. Each post keeps its markup in
+	 * order (the title stays above its image), an image wider than its cell (a px or percentage
+	 * width, less any padding) is narrowed to the cell's content width for Outlook while a small one keeps its size, and the featured-image figure loses
+	 * the default side margins that would indent it, while a margin the author set still wins.
 	 */
-	public function testItLeavesSingleColumnLayoutUntouched(): void {
+	public function testItRendersListLayoutAsTableRowsInOrder(): void {
 		$parsed_block = array(
 			'blockName'   => 'core/post-template',
 			'attrs'       => array( 'layout' => array( 'type' => 'default' ) ),
@@ -314,8 +318,69 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 		);
 		$content      = $this->build_list(
 			array(
-				$this->featured_image( 'https://example.com/x.png' ),
-				$this->featured_image( 'https://example.com/y.png' ),
+				'<h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 10px;"><img src="https://example.com/large.jpg" width="1024" height="683" style="max-width: 100%;"></figure>',
+				'<h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px var(--wp--preset--spacing--20);"><img src="https://example.com/nested.jpg" width="1024" height="683"></td><td width="40%"><table><tr><td style="padding-left: 12px; padding-right: 12px;"><img src="https://example.com/column.jpg" width="1024" height="683"></td></tr></table></td></tr></table>',
+			),
+			1,
+			false
+		);
+
+		// A spacing preset (24px) rather than the 16px fallback, so the test shows the theme's value is
+		// resolved and used.
+		$theme = $this->di_container->get( Theme_Controller::class )->get_theme();
+		$theme->merge(
+			new \WP_Theme_JSON(
+				array(
+					'version' => 3,
+					'styles'  => array( 'spacing' => array( 'blockGap' => 'var:preset|spacing|20' ) ),
+				)
+			)
+		);
+
+		$rendered = $this->renderer->render( $content, $parsed_block, new Rendering_Context( $theme ) );
+
+		$expected = '<!--[if mso | IE]><table border="0" cellpadding="0" cellspacing="0" role="presentation" align="left" width="100%">
+		<tbody>
+			<tr>
+				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: collapse;" width="100%">
+		<tbody>
+			<tr>
+				<td><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 0; margin-right: 0; margin-left: 10px;"><img src="https://example.com/large.jpg" width="612" height="408" style="max-width: 100%;"></figure></td></tr><tr><td style="padding-top: 24px; vertical-align: top;" valign="top"><h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px var(--wp--preset--spacing--20);"><img src="https://example.com/nested.jpg" width="252" height="168"></td><td width="40%"><table><tr><td style="padding-left: 12px; padding-right: 12px;"><img src="https://example.com/column.jpg" width="220" height="147"></td></tr></table></td></tr></table></td></tr></table></td>
+			</tr>
+		</tbody>
+	</table></div><!--[if mso | IE]></td>
+			</tr>
+		</tbody>
+	</table><![endif]-->';
+		$this->assertSame( $expected, $rendered );
+	}
+
+	/**
+	 * A list layout keeps the Post Template block's own styles on the rebuilt container (background
+	 * on the table, padding on its cell), narrows images to the padded width, and spaces posts by the
+	 * block's own gap, resolving the spacing presets in both.
+	 */
+	public function testItAppliesListBlockStylesAndGap(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(
+				'style' => array(
+					'color'   => array( 'background' => '#f0f0f0' ),
+					'spacing' => array(
+						'padding'  => array(
+							'left'  => 'var:preset|spacing|20',
+							'right' => 'var:preset|spacing|20',
+						),
+						'blockGap' => 'var:preset|spacing|30',
+					),
+				),
+			),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list(
+			array(
+				'<h2>First post</h2><img src="https://example.com/large.jpg" width="1024" height="683">',
+				'<h2>Second post</h2>',
 			),
 			1,
 			false
@@ -323,10 +388,218 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 
 		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
 
-		// No grid table is built; the original list is preserved.
-		$this->assertStringContainsString( 'wp-block-post-template', $rendered );
-		$this->assertStringContainsString( '<ul', $rendered );
-		$this->assertSame( 0, $this->count_rows( $rendered ) );
+		$expected = '<!--[if mso | IE]><table border="0" cellpadding="0" cellspacing="0" role="presentation" align="left" width="100%">
+		<tbody>
+			<tr>
+				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: separate; background-color:#f0f0f0;" width="100%">
+		<tbody>
+			<tr>
+				<td style="padding-left:var(--wp--preset--spacing--20);padding-right:var(--wp--preset--spacing--20);"><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><img src="https://example.com/large.jpg" width="564" height="376"></td></tr><tr><td style="padding-top: 30px; vertical-align: top;" valign="top"><h2>Second post</h2></td></tr></table></td>
+			</tr>
+		</tbody>
+	</table></div><!--[if mso | IE]></td>
+			</tr>
+		</tbody>
+	</table><![endif]-->';
+		$this->assertSame( $expected, $rendered );
+	}
+
+	/**
+	 * A list layout narrows an oversized image to the width left inside the Post Template block's
+	 * own padding and side borders, so the image can't widen the container in Outlook. When the
+	 * padding leaves no width, the image is left as it is rather than shrunk to nothing.
+	 *
+	 * @dataProvider provide_list_block_box_styles
+	 * @param array  $block_style    The block's `style` attribute.
+	 * @param string $expected_width Expected `width` attribute of the image.
+	 */
+	public function testItSizesListImagesInsideTheBlockBox( array $block_style, string $expected_width ): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array( 'style' => $block_style ),
+			'innerBlocks' => array(),
+		);
+		// The image sits in a table cell, as Group, Columns and Image render it inside a post.
+		$content = $this->build_list( array( '<table><tr><td><img src="https://example.com/large.jpg" width="1024" height="683"></td></tr></table>' ), 1, false );
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame( $expected_width, $html->get_attribute( 'width' ) );
+	}
+
+	/**
+	 * A resized Image block saves a fixed size in its inline style. When a list image is narrowed, that
+	 * size is narrowed with it, so CSS clients show the same size as Outlook reads from the attributes.
+	 * A height on its own is a crop the author chose (a Featured Image height), so it stays.
+	 */
+	public function testItNarrowsFixedInlineImageSizeInListLayout(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(
+				'style' => array(
+					'spacing' => array(
+						'padding' => array(
+							'left'  => '5%',
+							'right' => '5%',
+						),
+					),
+				),
+			),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list(
+			array(
+				'<img src="https://example.com/resized.jpg" width="600" height="400" style="width:600px;height:400px">'
+				. '<img src="https://example.com/cropped.jpg" width="1024" height="683" style="height:300px;object-fit:cover;">',
+			),
+			1,
+			false
+		);
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame(
+			array( '550', '367', 'width:550px;height:367px;' ),
+			array( $html->get_attribute( 'width' ), $html->get_attribute( 'height' ), $html->get_attribute( 'style' ) )
+		);
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame(
+			array( '550', '367', 'height:300px;object-fit:cover;' ),
+			array( $html->get_attribute( 'width' ), $html->get_attribute( 'height' ), $html->get_attribute( 'style' ) )
+		);
+	}
+
+	/**
+	 * A border radius set on the Post Template stays visible: the container table is `separate`, since
+	 * a collapsed table ignores `border-radius`.
+	 */
+	public function testItKeepsListBorderRadius(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(
+				'style' => array(
+					'border' => array(
+						'radius' => '24px',
+						'width'  => '3px',
+						'style'  => 'solid',
+					),
+				),
+			),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list( array( '<h2>First post</h2>' ), 1, false );
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'class_name' => 'email-block-post-template' ) ) );
+		$style = (string) $html->get_attribute( 'style' );
+		$this->assertStringContainsString( 'border-collapse: separate;', $style );
+		$this->assertStringContainsString( 'border-radius:24px;', $style );
+	}
+
+	/**
+	 * Nested in a Column or a padded Group, list images are sized to the width the block gets there
+	 * (`email_attrs.width`), not the full layout width.
+	 */
+	public function testItSizesListImagesToTheNestedBlockWidth(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(),
+			'email_attrs' => array( 'width' => '306px' ),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list( array( '<img src="https://example.com/large.jpg" width="1024" height="683">' ), 1, false );
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame( array( '306', '204' ), array( $html->get_attribute( 'width' ), $html->get_attribute( 'height' ) ) );
+	}
+
+	/**
+	 * Post Template block styles that take width from the list container.
+	 *
+	 * @return array<string, array{0: array, 1: string}>
+	 */
+	public function provide_list_block_box_styles(): array {
+		return array(
+			// The full 612px layout width.
+			'no padding or border'      => array( array(), '612' ),
+			// 612 - 2 * 3px.
+			'side borders'              => array( array( 'border' => array( 'width' => '3px' ) ), '606' ),
+			// 5% of 612px is 30.6px, rounded up per side: 612 - 2 * 31.
+			'percentage padding'        => array(
+				array(
+					'spacing' => array(
+						'padding' => array(
+							'left'  => '5%',
+							'right' => '5%',
+						),
+					),
+				),
+				'550',
+			),
+			// 50% on each side leaves no width to size against.
+			'padding filling the width' => array(
+				array(
+					'spacing' => array(
+						'padding' => array(
+							'left'  => '50%',
+							'right' => '50%',
+						),
+					),
+				),
+				'1024',
+			),
+		);
+	}
+
+	/**
+	 * A grid sizes every cell to an equal share of the row and fits each hoisted image to its cell,
+	 * padding a partial final row with an empty cell.
+	 */
+	public function testItSizesGridCellsAndImagesToTheColumnWidth(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(
+				'layout' => array(
+					'type'        => 'grid',
+					'columnCount' => 2,
+				),
+			),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list(
+			array(
+				'<h2>First post</h2>' . $this->nested_featured_image( 'https://example.com/a.jpg', 1024, 683 ),
+				'<h2>Second post</h2>',
+				'<h2>Third post</h2>',
+			),
+			2
+		);
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$expected = '<!--[if mso | IE]><table border="0" cellpadding="0" cellspacing="0" role="presentation" align="left" width="100%">
+		<tbody>
+			<tr>
+				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-grid wp-block-post-template-is-layout-grid columns-2" style="width: 100%; border-collapse: collapse;" width="100%">
+		<tbody>
+			<tr>
+				<td><table role="presentation" style="width: 100%; border-collapse: collapse; table-layout: fixed;"><tr><td style="width: 50.0000%; padding: 8px; vertical-align: top; text-align: center;" valign="top"><a href="https://example.com/sponsor"><img src="https://example.com/a.jpg" alt="Sponsor" width="290" height="193"  style="border: 0; line-height: 100%; width: 100%; max-width: 100%; height: auto; display: block;"></a><h2>First post</h2></td><td style="width: 50.0000%; padding: 8px; vertical-align: top; text-align: center;" valign="top"><h2>Second post</h2></td></tr></table><table role="presentation" style="width: 100%; border-collapse: collapse; table-layout: fixed;"><tr><td style="width: 50.0000%; padding: 8px; vertical-align: top; text-align: center;" valign="top"><h2>Third post</h2></td><td style="width: 50.0000%; padding: 8px; vertical-align: top; text-align: center;" valign="top"></td></tr></table></td>
+			</tr>
+		</tbody>
+	</table></div><!--[if mso | IE]></td>
+			</tr>
+		</tbody>
+	</table><![endif]-->';
+		$this->assertSame( $expected, $rendered );
 	}
 
 	/**

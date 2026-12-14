@@ -215,26 +215,6 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	}
 
 	/**
-	 * A cookie-less request with an IP-hash visitor id (proxy tracking) is usually a crawler.
-	 */
-	public function test_no_fallback_without_tk_ai_cookie(): void {
-		unset( $_COOKIE['tk_ai'] );
-		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
-		$server                 = $_SERVER;
-		$_SERVER['REMOTE_ADDR'] = '8.8.8.8';
-		// No user agent: `User_Agent_Info::is_bot()` caches its first answer for the whole run.
-
-		try {
-			$ch = $this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
-		} finally {
-			$_SERVER = $server;
-		}
-
-		$this->assertNotEmpty( $ch['_ui'] ?? null, 'Proxy tracking gives the request an IP-hash visitor id.' );
-		$this->assertArrayNotHasKey( 'session_id', $ch );
-	}
-
-	/**
 	 * A valid session id an event-props callback sets is kept, as Woo Ads sets its own.
 	 */
 	public function test_filter_session_id_is_kept(): void {

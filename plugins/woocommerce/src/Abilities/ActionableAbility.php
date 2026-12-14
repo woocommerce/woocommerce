@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * runs the `validate_callback` and then the `stage_callback` of each field, runs the
  * validators that ExtensibleAbilities::register_validator() adds, saves, runs the
  * `after_save_callback` of each field, and then prepares the response. A rejection before the save saves nothing. When prepare_response()
- * returns a WP_Error, the change is already saved, so the error message names
+ * returns a WP_Error or throws, the change is already saved, so the error message names
  * the saved object, and the error data gets `saved` set to true and the `id`
  * of the object.
  *
@@ -254,15 +254,7 @@ abstract class ActionableAbility extends Ability {
 		} catch ( \WC_Data_Exception $e ) {
 			$changed = new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
 		} catch ( \Throwable $e ) {
-			try {
-				wc_get_logger()->error(
-					sprintf( 'Ability "%s" failed during change: %s', $this->get_name(), $e->getMessage() ),
-					array( 'source' => 'woocommerce-abilities' )
-				);
-			} catch ( \Throwable $logging_error ) {
-				// A logging failure must not replace the fixed error response.
-				unset( $logging_error );
-			}
+			$this->log_failure( 'change', $e );
 			return self::save_failed();
 		}
 		$core_refused = is_wp_error( $changed );
@@ -340,7 +332,16 @@ abstract class ActionableAbility extends Ability {
 			}
 		}
 
-		$response = $this->prepare_response( $subject );
+		try {
+			$response = $this->prepare_response( $subject );
+		} catch ( \Throwable $e ) {
+			$this->log_failure( 'response', $e );
+			$response = new \WP_Error(
+				'woocommerce_ability_response_failed',
+				__( 'The response could not be built.', 'woocommerce' ),
+				array( 'status' => 500 )
+			);
+		}
 		if ( is_wp_error( $response ) ) {
 			return ExtensibleAbilities::saved_write_error( $response, $this->get_resource(), $id );
 		}
@@ -905,6 +906,24 @@ abstract class ActionableAbility extends Ability {
 			}
 		}
 		return $schema;
+	}
+
+	/**
+	 * Log an exception that a step of the ability threw. The client gets a fixed error instead of the
+	 * exception message, so a logger that throws is ignored.
+	 *
+	 * @param string     $step      Step that threw, such as change.
+	 * @param \Throwable $exception Exception that the step threw.
+	 */
+	private function log_failure( string $step, \Throwable $exception ): void {
+		try {
+			wc_get_logger()->error(
+				sprintf( 'Ability "%s" failed during %s: %s', $this->get_name(), $step, $exception->getMessage() ),
+				array( 'source' => 'woocommerce-abilities' )
+			);
+		} catch ( \Throwable $logging_error ) {
+			unset( $logging_error );
+		}
 	}
 
 	/**
