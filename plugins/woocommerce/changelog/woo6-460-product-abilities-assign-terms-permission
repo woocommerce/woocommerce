@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Require the "assign product terms" permission when product abilities set categories, tags, brands or a shipping class.

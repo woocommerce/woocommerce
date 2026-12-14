@@ -226,7 +226,7 @@ class ProductCreate extends ActionableAbility {
 	 * @since 10.9.0
 	 */
 	public static function can_create_product( $input = array() ): bool {
-		if ( ! wc_rest_check_post_permissions( 'product', 'create' ) ) {
+		if ( ! wc_rest_check_post_permissions( 'product', 'create' ) || ! self::can_assign_input_terms( $input ) ) {
 			return false;
 		}
 

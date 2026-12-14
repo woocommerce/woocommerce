@@ -891,6 +891,61 @@ trait ProductAbilityTrait {
 	}
 
 	/**
+	 * Whether the current user may assign every term that the input sets, as the
+	 * WordPress REST API checks it, so per-term `assign_term` restrictions apply.
+	 * An empty value clears the terms, so it needs the taxonomy's `assign_terms`.
+	 * Terms that do not exist are left to the not-found error.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return bool
+	 */
+	private static function can_assign_input_terms( $input ): bool {
+		if ( ! is_array( $input ) ) {
+			return true;
+		}
+
+		$taxonomies = self::get_product_term_taxonomies() + array( 'shipping_class' => 'product_shipping_class' );
+		foreach ( array_intersect_key( $taxonomies, $input ) as $field => $taxonomy_name ) {
+			$taxonomy = get_taxonomy( $taxonomy_name );
+			if ( ! $taxonomy instanceof \WP_Taxonomy ) {
+				continue;
+			}
+
+			$value = $input[ $field ];
+			if ( array() === $value || '' === $value ) {
+				if ( ! current_user_can( $taxonomy->cap->assign_terms ) ) {
+					return false;
+				}
+				continue;
+			}
+
+			$terms = is_string( $value )
+				? array( get_term_by( 'slug', sanitize_title( $value ), $taxonomy_name ) )
+				: array_map( static fn( $term_id ) => is_numeric( $term_id ) ? get_term( (int) $term_id, $taxonomy_name ) : null, (array) $value );
+			foreach ( $terms as $term ) {
+				if ( $term instanceof \WP_Term && ! current_user_can( 'assign_term', $term->term_id ) ) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Taxonomies of the input fields that take term IDs.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function get_product_term_taxonomies(): array {
+		return array(
+			'categories' => 'product_cat',
+			'tags'       => 'product_tag',
+			'brands'     => 'product_brand',
+		);
+	}
+
+	/**
 	 * Check an `edit` or `delete` permission on a loaded product. The check on
 	 * the input ID passes for an ID that was not a product yet, and a product
 	 * may have been created at that ID since.
@@ -1581,11 +1636,7 @@ trait ProductAbilityTrait {
 			return wc_format_decimal( $value );
 		}
 
-		$term_taxonomies = array(
-			'categories' => 'product_cat',
-			'tags'       => 'product_tag',
-			'brands'     => 'product_brand',
-		);
+		$term_taxonomies = self::get_product_term_taxonomies();
 		if ( isset( $term_taxonomies[ $field ] ) ) {
 			return self::prepare_product_term_ids( $field, $value, $term_taxonomies[ $field ] );
 		}

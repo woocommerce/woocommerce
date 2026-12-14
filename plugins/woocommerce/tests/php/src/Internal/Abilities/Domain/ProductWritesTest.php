@@ -1745,6 +1745,168 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Term fields of the product abilities, with their taxonomy and whether the value clears the terms.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: bool}>
+	 */
+	public function provide_term_fields(): array {
+		return array(
+			'categories'              => array( 'categories', 'product_cat', false ),
+			'tags'                    => array( 'tags', 'product_tag', false ),
+			'brands'                  => array( 'brands', 'product_brand', false ),
+			'shipping class'          => array( 'shipping_class', 'product_shipping_class', false ),
+			'clearing categories'     => array( 'categories', 'product_cat', true ),
+			'clearing shipping class' => array( 'shipping_class', 'product_shipping_class', true ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse to update a product's terms for a user who may edit it but not assign terms.
+	 * @dataProvider provide_term_fields
+	 *
+	 * @param string $field    Input field.
+	 * @param string $taxonomy Taxonomy of the field.
+	 * @param bool   $clear    Whether the value clears the terms.
+	 */
+	public function test_update_requires_the_assign_terms_permission_for_term_fields( string $field, string $taxonomy, bool $clear ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$term    = get_term( wp_insert_term( 'Assigned', $taxonomy )['term_id'], $taxonomy );
+		wp_set_object_terms( $product->get_id(), array( $term->term_id ), $taxonomy );
+		if ( $clear ) {
+			$value = 'shipping_class' === $field ? '' : array();
+		} else {
+			$other = get_term( wp_insert_term( 'Other', $taxonomy )['term_id'], $taxonomy );
+			$value = 'shipping_class' === $field ? $other->slug : array( $other->term_id );
+		}
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product->get_id(),
+				$field => $value,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( array( $term->term_id ), wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ), 'The product should keep its terms.' );
+	}
+
+	/**
+	 * @testdox Should let a user who may edit a product but not assign terms change its other fields.
+	 */
+	public function test_update_without_term_fields_needs_no_assign_terms_permission(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Renamed',
+			)
+		);
+
+		$this->assertSame( 'Renamed', $result['product']['name'] );
+	}
+
+	/**
+	 * @testdox Should let a user who may edit a product and assign terms update its categories.
+	 */
+	public function test_update_term_fields_with_the_assign_terms_permission(): void {
+		$product  = WC_Helper_Product::create_simple_product();
+		$category = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'assign_product_terms' ) ) );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $category ),
+			)
+		);
+
+		$this->assertSame( array( $category ), wc_get_product( $product->get_id() )->get_category_ids() );
+	}
+
+	/**
+	 * @testdox Should refuse to assign a term that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_update_honours_a_per_term_assign_restriction(): void {
+		$product    = WC_Helper_Product::create_simple_product();
+		$allowed    = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		$restricted = wp_insert_term( 'Clearance', 'product_cat' )['term_id'];
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$refused = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $allowed, $restricted ),
+			)
+		);
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $allowed ),
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'ability_invalid_permissions', $refused->get_error_code() );
+		$this->assertSame( array( $allowed ), wc_get_product( $product->get_id() )->get_category_ids(), 'Only the call without the restricted term should save.' );
+	}
+
+	/**
+	 * @testdox Should refuse to assign a shipping class that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_update_honours_a_per_term_assign_restriction_on_the_shipping_class(): void {
+		$product    = WC_Helper_Product::create_simple_product();
+		$restricted = get_term( wp_insert_term( 'Freight', 'product_shipping_class' )['term_id'], 'product_shipping_class' );
+		$allowed    = get_term( wp_insert_term( 'Bulky', 'product_shipping_class' )['term_id'], 'product_shipping_class' );
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted->term_id === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$refused = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'             => $product->get_id(),
+				'shipping_class' => $restricted->slug,
+			)
+		);
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'             => $product->get_id(),
+				'shipping_class' => $allowed->slug,
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'ability_invalid_permissions', $refused->get_error_code() );
+		$this->assertSame( $allowed->term_id, wc_get_product( $product->get_id() )->get_shipping_class_id(), 'Only the call with the allowed shipping class should save.' );
+	}
+
+	/**
+	 * @testdox Should refuse to create a product with categories for a user who may create products but not assign terms.
+	 */
+	public function test_create_requires_the_assign_terms_permission_for_term_fields(): void {
+		$category = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name'       => 'Hoodie',
+				'categories' => array( $category ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 0, get_term( $category, 'product_cat' )->count, 'No product should get the category.' );
+	}
+
+	/**
 	 * Create a user with only the given capabilities.
 	 *
 	 * @param string[] $capabilities Capabilities.

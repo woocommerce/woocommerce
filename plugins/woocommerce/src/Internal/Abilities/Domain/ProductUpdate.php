@@ -392,7 +392,7 @@ class ProductUpdate extends ActionableAbility {
 	 */
 	public static function can_update_product( $input = array() ): bool {
 		$product_id = self::get_id_from_input( $input );
-		if ( ! self::check_product_permission( $product_id, 'edit' ) ) {
+		if ( ! self::check_product_permission( $product_id, 'edit' ) || ! self::can_assign_input_terms( $input ) ) {
 			return false;
 		}
 		$product = is_string( $input['type'] ?? null ) ? wc_get_product( $product_id ) : null;
