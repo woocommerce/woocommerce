@@ -8,7 +8,7 @@ You can locate the JS package in [`packages/js/email-editor`](https://github.com
 
 ## Requirements
 
-- WordPress 7.0 or newer
+- WordPress 7.1 or newer
 - PHP 7.4 or newer
 
 Call `Dependency_Check::are_dependencies_met()` before you initialize the editor. It returns `false` on an older WordPress version.

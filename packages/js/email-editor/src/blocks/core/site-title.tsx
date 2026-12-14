@@ -3,7 +3,6 @@
  */
 import clsx from 'clsx';
 import {
-	AlignmentControl,
 	BlockControls,
 	HeadingLevelDropdown,
 	InspectorControls,
@@ -66,9 +65,6 @@ function ReadOnlySiteTitleEdit( {
 	const { level, levelOptions, textAlign, isLink, linkTarget } = attributes;
 	const title = useSelect( getSiteTitle, [] );
 	const blockEditingMode = useBlockEditingMode();
-	// From WordPress 7.1 the block has no textAlign attribute; the typography block support adds its own control.
-	const hasTextAlignAttribute =
-		!! getBlockType( 'core/site-title' )?.attributes?.textAlign;
 	const TagName = ( level === 0 ? 'p' : `h${ level }` ) as
 		'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
 	const blockProps = useBlockProps( {
@@ -89,14 +85,6 @@ function ReadOnlySiteTitleEdit( {
 							setAttributes( { level: newLevel } )
 						}
 					/>
-					{ hasTextAlignAttribute && (
-						<AlignmentControl
-							value={ textAlign }
-							onChange={ ( nextAlign?: string ) =>
-								setAttributes( { textAlign: nextAlign } )
-							}
-						/>
-					) }
 				</BlockControls>
 			) }
 			<InspectorControls>

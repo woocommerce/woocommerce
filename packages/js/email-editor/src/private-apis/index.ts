@@ -20,24 +20,13 @@ const { unlock } = __dangerousOptInToUnstableAPIsOnlyForCoreModules(
 /**
  * We use the ColorPanel and BackgroundPanel components from the block editor to render
  * the color and background panels in the style settings sidebar.
- *
- * Since WordPress 7.1 the ColorPanel no longer renders the text and background color
- * controls — text color lives in the typography panel and background color in the
- * background panel. The useHasColorPanel and useHasBackgroundPanel hooks let us detect
- * where the controls live in the running WordPress version. The fallbacks cover a WordPress
- * version whose private API surface lacks these exports and resolve to the legacy
- * behavior: text and background color handled by ColorPanel, no background screen.
+ * The ColorPanel doesn't render the text and background color controls: text color
+ * lives in the typography panel and background color in the background panel.
  */
 const {
 	ColorPanel: StylesColorPanel,
-	BackgroundPanel,
-	useHasColorPanel,
-	useHasBackgroundPanel,
+	BackgroundPanel: StylesBackgroundPanel,
 } = unlock( blockEditorPrivateApis );
-
-const StylesBackgroundPanel = BackgroundPanel ?? ( () => null );
-const useHasStylesColorPanel = useHasColorPanel ?? ( () => true );
-const useHasStylesBackgroundPanel = useHasBackgroundPanel ?? ( () => false );
 
 /**
  * The Editor is the main component for the email editor.
@@ -57,8 +46,6 @@ const { registerEntityAction, unregisterEntityAction } = unlock(
 export {
 	StylesColorPanel,
 	StylesBackgroundPanel,
-	useHasStylesColorPanel,
-	useHasStylesBackgroundPanel,
 	Editor,
 	FullscreenMode,
 	ViewMoreMenuGroup,

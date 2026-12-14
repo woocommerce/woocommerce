@@ -235,11 +235,6 @@ describe( 'Site Title block', () => {
 		expect( setAttributes ).toHaveBeenCalledWith( { isLink: false } );
 	} );
 
-	it( 'shows its own alignment control only when the block has a textAlign attribute', () => {
-		renderEdit( 'core/site-title', { level: 2 } );
-		expect( screen.getByText( 'alignment control' ) ).toBeInTheDocument();
-	} );
-
 	it( 'leaves text alignment to block supports when the block has no textAlign attribute', () => {
 		// From WordPress 7.1, Site Title aligns text through the typography block support.
 		restoreAllModifiedBlockSettings();
