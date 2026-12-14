@@ -578,7 +578,6 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Performance - Reduce Woo template parts resolution footprint during page generation. [#69629](https://github.com/woocommerce/woocommerce/pull/69629)
 * Performance - Review lazy blocks registration backward compatibility layout. [#71191](https://github.com/woocommerce/woocommerce/pull/71191)
 * Performance - Show pending order synchronization counts faster when high-performance order storage is selected. [#69360](https://github.com/woocommerce/woocommerce/pull/69360)
-* Performance - Skip payment gateways initialization when rendering mini-cart. [#70622](https://github.com/woocommerce/woocommerce/pull/70622)
 * Performance - Speed up order searches on stores using HPOS when every matching order fits on the first page of results. [#69344](https://github.com/woocommerce/woocommerce/pull/69344)
 * Performance - Speed up product filtering by counting stock statuses together. [#69320](https://github.com/woocommerce/woocommerce/pull/69320)
 * Performance - Speed up saving variable products that have no parent download files. [#70668](https://github.com/woocommerce/woocommerce/pull/70668)
