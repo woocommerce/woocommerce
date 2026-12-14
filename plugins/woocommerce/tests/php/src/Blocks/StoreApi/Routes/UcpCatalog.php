@@ -544,6 +544,9 @@ class UcpCatalog extends ControllerTestCase {
 		// The helper's last variation: size huge, colour blue, number left as "Any".
 		$variation_id = (string) end( $children );
 
+		// A term whose slug is 0 is still named by its slug in a variant id, not by its name.
+		wp_update_term( get_term_by( 'slug', '0', 'pa_number' )->term_id, 'pa_number', array( 'name' => '0%' ) );
+
 		$data = $this->post(
 			'/catalog/product',
 			array(
