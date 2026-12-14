@@ -1,7 +1,8 @@
 /**
  * External dependencies
  */
-import { RichText, useBlockProps } from '@wordpress/block-editor';
+import { useBlockProps } from '@wordpress/block-editor';
+import EditableButton from '@woocommerce/editor-components/editable-button';
 import { useStyleProps } from '@woocommerce/base-hooks';
 import clsx from 'clsx';
 import type { JSX } from 'react';
@@ -22,7 +23,7 @@ export const Edit = ( {
 	setAttributes: ( attributes: Record< string, unknown > ) => void;
 } ): JSX.Element => {
 	const blockProps = useBlockProps( {
-		className: 'wp-block-button wc-block-mini-cart__footer-cart',
+		className: 'wc-block-mini-cart__footer-cart',
 	} );
 	const buttonStyleProps = useStyleProps( attributes );
 	const isOutline =
@@ -30,18 +31,13 @@ export const Edit = ( {
 	const { cartButtonLabel } = attributes;
 
 	return (
-		<div
-			{ ...blockProps }
-			className={ clsx( blockProps.className, {
-				'is-style-outline': isOutline,
-			} ) }
-			style={ undefined }
-		>
-			<RichText
-				tagName="a"
+		<div { ...blockProps } style={ undefined }>
+			<EditableButton
+				variant={ getVariant( blockProps.className, 'outlined' ) }
 				className={ clsx(
-					'wc-block-components-button wp-block-button__link wp-element-button wc-block-mini-cart__footer-cart',
-					buttonStyleProps.className
+					'wc-block-mini-cart__footer-cart',
+					buttonStyleProps.className,
+					{ 'is-style-outline': isOutline }
 				) }
 				value={ cartButtonLabel }
 				placeholder={ defaultCartButtonLabel }
@@ -51,8 +47,6 @@ export const Edit = ( {
 					} );
 				} }
 				style={ buttonStyleProps.style }
-				multiline={ false }
-				allowedFormats={ [] }
 			/>
 		</div>
 	);
