@@ -532,6 +532,27 @@ class UcpCatalog extends ControllerTestCase {
 		$this->assertSame( 'success', $data['ucp']['status'] );
 		$this->assertSame( array(), $data['product']['selected'] );
 		$this->assertSame( 1500, $data['product']['variants'][0]['price']['amount'] );
+
+		// Number 2 belongs to the huge/blue/2 variation, now out of range: the "Any" one beside it matches but has no variant for it.
+		$selected = array();
+		foreach ( array( 'huge', 'blue', '2' ) as $index => $label ) {
+			$selected[] = array(
+				'name'  => array( 'size', 'colour', 'number' )[ $index ],
+				'label' => $label,
+			);
+		}
+
+		$data = $this->post(
+			'/catalog/product',
+			array(
+				'id'       => $id,
+				'selected' => $selected,
+				'filters'  => array( 'price' => array( 'min' => 1900 ) ),
+			)
+		)->get_data();
+
+		$this->assertSame( 'success', $data['ucp']['status'] );
+		$this->assertSame( array( 'huge', 'blue' ), wp_list_pluck( $data['product']['selected'], 'label' ) );
 	}
 
 	/**

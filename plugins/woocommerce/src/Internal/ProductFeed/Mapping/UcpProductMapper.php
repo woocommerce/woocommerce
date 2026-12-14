@@ -69,6 +69,13 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	private $truncations = array();
 
 	/**
+	 * Whether each variation asked about in this response is available, by variation id.
+	 *
+	 * @var array<int, bool>
+	 */
+	private $availability = array();
+
+	/**
 	 * Variants still available to build in the response being assembled.
 	 *
 	 * @var int
@@ -100,6 +107,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 */
 	public function begin_response( array $price_bounds = array() ): void {
 		$this->truncations    = array();
+		$this->availability   = array();
 		$this->variant_budget = self::MAX_VARIANTS_PER_RESPONSE;
 		$this->price_bounds   = $price_bounds;
 	}
@@ -323,9 +331,19 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		$matching = array();
 		$values   = array();
 
+		list( $earlier, $available ) = $this->claim_rules( $product, $attributes );
+
 		while ( ! empty( $selected ) ) {
 			$values   = null === $own ? $this->selected_values( $selected, $axes ) : array_slice( $own, 0, count( $selected ), true );
 			$matching = array_values( array_intersect( $this->match_selection( $attributes, $values ), $in_range ) );
+
+			// An "Any" variation matches a value an earlier variation takes, yet has no variant for it.
+			$matching = array_values(
+				array_filter(
+					$matching,
+					fn( $id ) => $this->variant_specs( $id, $attributes[ $id ], $axes, (array) $values, $earlier, $available )->valid()
+				)
+			);
 
 			if ( ! empty( $matching ) ) {
 				break;
@@ -663,24 +681,10 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			}
 		}
 
-		// Only an "Any" variation can lose values to an earlier one, so only a product with one pays for the cart's rules.
-		$matcher = wc_get_container()->get( VariationMatcher::class );
-		$earlier = array_filter( $attributes, static fn( $own ) => in_array( '', $own, true ) )
-			? $matcher->get_variation_attributes( $product )
-			: array();
-		$specs   = array();
-		$stream  = array();
+		list( $earlier, $available ) = $this->claim_rules( $product, $attributes );
 
-		// Availability loads the variation and runs the storefront's filters, so it is asked once, and only of a variation about to take a value.
-		$checked   = array();
-		$available = static function ( int $id ) use ( &$checked, $matcher, $product ): bool {
-			if ( ! isset( $checked[ $id ] ) ) {
-				$variation      = wc_get_product( $id );
-				$checked[ $id ] = $variation instanceof \WC_Product_Variation && $matcher->is_available( $variation, $product );
-			}
-
-			return $checked[ $id ];
-		};
+		$specs  = array();
+		$stream = array();
 
 		foreach ( $required_variant_ids as $variant_id ) {
 			list( $variation_id, $values ) = Utils::parse_variant_id( (string) $variant_id );
@@ -734,6 +738,34 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		$this->record_truncation( $item, count( $variants ), 0 === $total ? 0 : max( $total, count( $variants ) + 1 ) );
 
 		return $variants;
+	}
+
+	/**
+	 * Get what variant_specs() needs to leave out the values an earlier variation takes.
+	 *
+	 * @param \WC_Product_Variable $product The variable product.
+	 * @param array                $attributes Values by attribute key for the variation ids about to be listed.
+	 * @return array{0: array<int, array<string, string>>, 1: callable} The product's variations in matching order,
+	 *         and whether the variation with the given id is available.
+	 */
+	private function claim_rules( \WC_Product_Variable $product, array $attributes ): array {
+		// Only an "Any" variation can lose values to an earlier one, so only a product with one pays for the cart's rules.
+		$matcher = wc_get_container()->get( VariationMatcher::class );
+		$earlier = array_filter( $attributes, static fn( $own ) => in_array( '', $own, true ) )
+			? $matcher->get_variation_attributes( $product )
+			: array();
+
+		// Availability loads the variation and runs the storefront's filters, so it is asked once, and only of a variation about to take a value.
+		$available = function ( int $id ) use ( $matcher, $product ): bool {
+			if ( ! isset( $this->availability[ $id ] ) ) {
+				$variation                 = wc_get_product( $id );
+				$this->availability[ $id ] = $variation instanceof \WC_Product_Variation && $matcher->is_available( $variation, $product );
+			}
+
+			return $this->availability[ $id ];
+		};
+
+		return array( $earlier, $available );
 	}
 
 	/**
