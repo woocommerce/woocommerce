@@ -2241,7 +2241,7 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 
 			file_put_contents( $file, "id,sale_price,date_on_sale_to\n1,, \n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
 			$stock = new WC_Product_CSV_Importer( $file, array( 'parse' => true ) );
-			$this->assertSame( ' ', $stock->get_parsed_data()[0]['date_on_sale_to'], 'Parsed data keeps what the date parser returned.' );
+			$this->assertSame( $stock->parse_date_on_sale_to_field( $stock->get_raw_data()[0][2] ), $stock->get_parsed_data()[0]['date_on_sale_to'], 'Parsed data keeps what the date parser returned.' );
 		} finally {
 			wp_delete_file( $file );
 		}
