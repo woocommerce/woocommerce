@@ -33,6 +33,13 @@ trait ShippingMethodWriteTrait {
 	private array $sent_changes = array();
 
 	/**
+	 * Settings keys the input set, including those prepare_method_settings() inferred. PHP turns numeric keys into integers.
+	 *
+	 * @var array<int|string>
+	 */
+	private array $sent_setting_keys = array();
+
+	/**
 	 * Resource being changed.
 	 *
 	 * @return string
@@ -50,7 +57,8 @@ trait ShippingMethodWriteTrait {
 	 * @return null|\WP_Error
 	 */
 	private function stage_method_changes( \WC_Shipping_Method $method, array $input ): ?\WP_Error {
-		$this->sent_changes = array_keys( array_intersect_key( $input, array_flip( array( 'settings', 'enabled', 'order' ) ) ) );
+		$this->sent_changes      = array_keys( array_intersect_key( $input, array_flip( array( 'settings', 'enabled', 'order' ) ) ) );
+		$this->sent_setting_keys = array();
 
 		if ( isset( $input['settings'] ) && ! self::is_core_method( $method ) ) {
 			return self::get_unsupported_settings_error( $method->id );
@@ -61,6 +69,7 @@ trait ShippingMethodWriteTrait {
 			if ( is_wp_error( $settings ) ) {
 				return $settings;
 			}
+			$this->sent_setting_keys = array_keys( $settings );
 			// The setting validators unslash, as they expect the slashed form data of the settings screen.
 			$settings  = wp_slash( $settings );
 			$fields    = $method->get_instance_form_fields();
@@ -91,9 +100,8 @@ trait ShippingMethodWriteTrait {
 	/**
 	 * Write the whole instance settings of a method when the input sent settings or a field's `stage_callback` ran on it,
 	 * through the same filter and option as the settings screen. Write the enabled state and order through the zone method
-	 * service when the input sent them, or both when a field's `stage_callback` ran on the method. Then reload the stored settings, so after-save
-	 * callbacks see what a woocommerce_shipping_zone_method_added listener saved. update_option() also returns false when the stored value is the same,
-	 * so only a stored value that differs counts as a failed write.
+	 * service when the input sent them, or both when a field's `stage_callback` ran on the method. update_option() also returns false when the stored value is the same, so only
+	 * a stored value that differs counts as a failed write.
 	 *
 	 * @param \WC_Shipping_Method $method Method with its instance ID.
 	 * @return null|\WP_Error
@@ -112,9 +120,9 @@ trait ShippingMethodWriteTrait {
 				return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', __( 'The settings of the shipping method could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 			}
 			\WC_Cache_Helper::get_transient_version( 'shipping', true );
+			$method->init_instance_settings();
+			self::copy_settings_to_properties( $method );
 		}
-		$method->init_instance_settings();
-		self::copy_settings_to_properties( $method );
 
 		$row = array();
 		if ( $staged || in_array( 'enabled', $this->sent_changes, true ) ) {

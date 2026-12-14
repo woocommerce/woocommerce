@@ -562,6 +562,13 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 		$carrier = new class() extends \WC_Shipping_Flat_Rate {
 			/**
+			 * Typed setting property.
+			 *
+			 * @var int
+			 */
+			public int $delivery_days = 0;
+
+			/**
 			 * Give the subclass its own method ID.
 			 *
 			 * @param int $instance_id Instance ID.
@@ -697,9 +704,13 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		add_filter(
 			'woocommerce_shipping_instance_form_fields_test_carrier',
 			static function ( array $fields ): array {
-				$fields['enabled'] = array(
+				$fields['enabled']       = array(
 					'type'    => 'checkbox',
 					'default' => 'yes',
+				);
+				$fields['delivery_days'] = array(
+					'type'    => 'number',
+					'default' => '',
 				);
 				return $fields;
 			}
@@ -739,6 +750,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			if ( 'flat_rate' === $type ) {
 				update_option( "woocommerce_flat_rate_{$new_instance_id}_settings", array( 'cost' => '9' ) );
 			}
+			if ( 'free_shipping' === $type ) {
+				update_option( "woocommerce_free_shipping_{$new_instance_id}_settings", array( 'requires' => '' ) );
+			}
 		};
 		add_action( 'woocommerce_shipping_zone_method_added', $save_cost_on_add, 10, 2 );
 		$partial = $this->run_ability(
@@ -749,11 +763,21 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 				'settings'  => array( 'title' => 'Partial' ),
 			)
 		);
+		$minimum = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'free_shipping',
+				'settings'  => array( 'min_amount' => '50' ),
+			)
+		);
 		remove_action( 'woocommerce_shipping_zone_method_added', $save_cost_on_add );
 
 		$this->assertNotWPError( $partial );
 		$partial_settings = get_option( 'woocommerce_flat_rate_' . $partial['method']['instance_id'] . '_settings' );
 		$this->assertSame( array( 'Partial', '9' ), array( $partial_settings['title'] ?? null, $partial_settings['cost'] ?? null ), 'A create should keep the settings a method-added callback saved that the input did not send.' );
+		$this->assertNotWPError( $minimum );
+		$this->assertSame( 'min_amount', get_option( 'woocommerce_free_shipping_' . $minimum['method']['instance_id'] . '_settings' )['requires'] ?? null, 'A create should keep the requires setting it inferred from the minimum over what a method-added callback saved.' );
 	}
 
 	/**
