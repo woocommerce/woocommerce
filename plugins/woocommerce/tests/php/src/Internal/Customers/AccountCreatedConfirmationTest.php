@@ -168,6 +168,84 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A filter can replace the login instructions on the confirmation, the notice and the download message.
+	 */
+	public function test_filter_replaces_login_instructions(): void {
+		$order  = $this->create_new_account_order( 'filtered@example.test' );
+		$filter = function () {
+			return 'Log in with your <a href="https://example.test/sso">WordPress.com account</a>.';
+		};
+		add_filter( 'woocommerce_new_account_login_instructions', $filter );
+
+		$html     = $this->sut->render();
+		$notice   = $this->sut->get_notice();
+		$download = $this->sut->get_download_notice( $order );
+
+		remove_filter( 'woocommerce_new_account_login_instructions', $filter );
+
+		$this->assertStringContainsString( '<p class="wc-block-order-confirmation-create-account-success__detail">Log in with your <a href="https://example.test/sso">WordPress.com account</a>.</p>', $html );
+		$this->assertStringNotContainsString( 'set your password', $html );
+		$this->assertSame( 'Your account has been created. Log in with your <a href="https://example.test/sso">WordPress.com account</a>.', $notice );
+		$this->assertSame( 'You must be logged in to download files. Log in with your <a href="https://example.test/sso">WordPress.com account</a>.', $download );
+	}
+
+	/**
+	 * @testdox Returning false from the filter leaves only the first sentence of each message.
+	 */
+	public function test_filter_returning_false_hides_login_instructions(): void {
+		$order = $this->create_new_account_order( 'hidden@example.test' );
+		add_filter( 'woocommerce_new_account_login_instructions', '__return_false' );
+
+		$html     = $this->sut->render();
+		$notice   = $this->sut->get_notice();
+		$download = $this->sut->get_download_notice( $order );
+
+		remove_filter( 'woocommerce_new_account_login_instructions', '__return_false' );
+
+		$this->assertStringNotContainsString( 'create-account-success__detail', $html, 'No empty paragraph should be printed.' );
+		$this->assertSame( 'Your account has been created.', $notice );
+		$this->assertSame( 'You must be logged in to download files.', $download );
+	}
+
+	/**
+	 * @testdox A filtered value that is not a string keeps the default instructions, and filtered HTML is sanitized.
+	 */
+	public function test_filter_value_is_validated_and_sanitized(): void {
+		add_filter( 'woocommerce_new_account_login_instructions', '__return_null' );
+		$notice = $this->sut->get_notice();
+		remove_filter( 'woocommerce_new_account_login_instructions', '__return_null' );
+
+		$this->assertStringContainsString( 'Check your email for a link to set your password.', $notice );
+
+		$filter = function () {
+			return 'Safe <strong>text</strong><script>alert(1)</script>';
+		};
+		add_filter( 'woocommerce_new_account_login_instructions', $filter );
+		$notice = $this->sut->get_notice();
+		remove_filter( 'woocommerce_new_account_login_instructions', $filter );
+
+		$this->assertStringContainsString( 'Safe <strong>text</strong>', $notice );
+		$this->assertStringNotContainsString( '<script', $notice );
+	}
+
+	/**
+	 * Create an order whose account is still new, for a logged out visitor.
+	 *
+	 * @param string $email Email address of the new account.
+	 * @return \WC_Order
+	 */
+	private function create_new_account_order( string $email ): \WC_Order {
+		wp_set_current_user( 0 );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( $email );
+		$order        = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$new_accounts->link_order_to_account( $order, $customer_id );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
 	 * Capture the confirmation output for the order received page.
 	 *
 	 * @param int $order_id Order ID.
