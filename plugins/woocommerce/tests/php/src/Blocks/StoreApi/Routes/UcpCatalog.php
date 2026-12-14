@@ -613,6 +613,35 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A term named as another term's slug should be the one its variant id and its label select.
+	 */
+	public function test_a_term_named_as_another_terms_slug_is_not_taken_for_it(): void {
+		$product = \WC_Helper_Product::create_variation_product();
+		$small   = (string) $product->get_children()[0];
+
+		// Size small is now labelled "huge", the slug of a size listed before it.
+		wp_update_term( get_term_by( 'slug', 'huge', 'pa_size' )->term_id, 'pa_size', array( 'name' => 'Mega' ) );
+		wp_update_term( get_term_by( 'slug', 'small', 'pa_size' )->term_id, 'pa_size', array( 'name' => 'huge' ) );
+
+		$by_id    = $this->post( '/catalog/product', array( 'id' => $small ) )->get_data();
+		$by_label = $this->post(
+			'/catalog/product',
+			array(
+				'id'       => (string) $product->get_id(),
+				'selected' => array(
+					array(
+						'name'  => 'size',
+						'label' => 'huge',
+					),
+				),
+			)
+		)->get_data();
+
+		$this->assertStringStartsWith( $small . ':', $by_id['product']['variants'][0]['id'] );
+		$this->assertStringStartsWith( $small . ':', $by_label['product']['variants'][0]['id'] );
+	}
+
+	/**
 	 * @testdox An "Any" variation should leave out every combination an earlier variation takes, whole values and single combinations alike.
 	 */
 	public function test_any_variation_leaves_out_combinations_earlier_variations_take(): void {

@@ -300,6 +300,9 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			return $this->map_featured_selection( $product, $item, $axes, $attributes );
 		}
 
+		// A variant's own values, which are never read back from the labels shown for them.
+		$own = null;
+
 		// UCP: a variant id fully determines the selection state, so the
 		// request's `selected` is ignored rather than merged.
 		if ( '' !== $variant_id ) {
@@ -311,15 +314,18 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 				return $this->map_item( $product, $item, array(), false, array() );
 			}
 
-			$selected = $this->options( array_diff( array_merge( $attributes[ $variation_id ] ?? array(), $values ), array( '' ) ), $axes );
+			$own      = array_diff( array_merge( $attributes[ $variation_id ] ?? array(), $values ), array( '' ) );
+			$selected = $this->options( $own, $axes );
 		}
 
 		// Only matches inside the price filter stop the relaxation, as for the featured selection.
 		$in_range = $this->filter_by_price( $product, array_keys( $attributes ) );
 		$matching = array();
+		$values   = array();
 
 		while ( ! empty( $selected ) ) {
-			$matching = array_values( array_intersect( $this->match_selection( $attributes, $this->selected_values( $selected, $axes ) ), $in_range ) );
+			$values   = null === $own ? $this->selected_values( $selected, $axes ) : array_slice( $own, 0, count( $selected ), true );
+			$matching = array_values( array_intersect( $this->match_selection( $attributes, $values ), $in_range ) );
 
 			if ( ! empty( $matching ) ) {
 				break;
@@ -329,7 +335,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		}
 
 		$required           = '' !== $variant_id ? array( $variant_id ) : array();
-		$mapped             = $this->map_item( $product, $item, $required, false, empty( $matching ) ? null : $matching, (array) $this->selected_values( $selected, $axes ) );
+		$mapped             = $this->map_item( $product, $item, $required, false, empty( $matching ) ? null : $matching, empty( $selected ) ? array() : (array) $values );
 		$mapped['selected'] = $selected;
 
 		return $mapped;
@@ -384,7 +390,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 * @return array
 	 */
 	private function map_featured_selection( \WC_Product_Variable $product, array $item, array $axes, array $attributes ): array {
-		$defaults = (array) $this->selected_values( $this->default_selection( $product, $item ), $axes );
+		$defaults = $this->default_values( $product, $axes );
 		$in_range = $this->filter_by_price( $product, array_keys( $attributes ) );
 		$matching = array_values( array_intersect( $this->match_selection( $attributes, $defaults ), $in_range ) );
 
@@ -402,31 +408,29 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	}
 
 	/**
-	 * Read the product's default attributes as selected options.
+	 * Read the product's default attributes as values by attribute key, less any the attribute does not offer.
 	 *
 	 * Read from the product, not the item's `default` term flags: those are
 	 * missing for custom attributes whose name has more than one word.
 	 *
 	 * @param \WC_Product_Variable $product The variable product.
-	 * @param array                $item Its Store API item response.
-	 * @return array List of `{ name, label }`.
+	 * @param array                $axes Variation attributes, from variation_data().
+	 * @return array
 	 */
-	private function default_selection( \WC_Product_Variable $product, array $item ): array {
+	private function default_values( \WC_Product_Variable $product, array $axes ): array {
 		$attributes = $product->get_attributes();
-		$names      = $this->term_names( $item );
 		$defaults   = array();
 
 		foreach ( $product->get_default_attributes() as $key => $value ) {
 			$attribute = $attributes[ $key ] ?? null;
-			if ( '' === (string) $value || ! $attribute instanceof \WC_Product_Attribute || ! $attribute->get_variation() ) {
+			if ( ! $attribute instanceof \WC_Product_Attribute ) {
 				continue;
 			}
 
-			$name       = wc_attribute_label( $attribute->get_name(), $product );
-			$defaults[] = array(
-				'name'  => $name,
-				'label' => $names[ $name ][ (string) $value ] ?? (string) $value,
-			);
+			$key = wc_variation_attribute_name( $attribute->get_name() );
+			if ( isset( $axes[ $key ]['terms'][ (string) $value ] ) ) {
+				$defaults[ $key ] = (string) $value;
+			}
 		}
 
 		return $defaults;
@@ -831,6 +835,8 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	/**
 	 * Resolve selected options to attribute values, a label naming a term by its name or slug.
 	 *
+	 * The name is the label the catalog hands out, so it wins over another term's slug.
+	 *
 	 * @param array $selected Selected option values, each `{ name, label }`.
 	 * @param array $axes Variation attributes, from variation_data().
 	 * @return array|null Values by attribute key, or null when an option names no value the product has.
@@ -844,10 +850,18 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			}
 
 			foreach ( $axes as $key => $axis ) {
-				foreach ( 0 === strcasecmp( $axis['name'], (string) $option['name'] ) ? $axis['terms'] : array() as $slug => $name ) {
-					if ( 0 === strcasecmp( (string) $slug, (string) $option['label'] ) || 0 === strcasecmp( $name, (string) $option['label'] ) ) {
-						$values[ $key ] = (string) $slug;
-						continue 3;
+				if ( 0 !== strcasecmp( $axis['name'], (string) $option['name'] ) ) {
+					continue;
+				}
+
+				$slugs = array_map( 'strval', array_keys( $axis['terms'] ) );
+
+				foreach ( array( array_values( $axis['terms'] ), $slugs ) as $labels ) {
+					foreach ( $labels as $index => $label ) {
+						if ( 0 === strcasecmp( $label, (string) $option['label'] ) ) {
+							$values[ $key ] = $slugs[ $index ];
+							continue 4;
+						}
 					}
 				}
 			}
