@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Show blocks set to Align left or right as ordinary blocks in emails, instead of aligning their text to that side.

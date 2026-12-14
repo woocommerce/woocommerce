@@ -1,4 +1,0 @@
-Significance: minor
-Type: added
-
-Record the store page each product was found on with cart and purchase events sent to ClickHouse.

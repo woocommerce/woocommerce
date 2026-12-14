@@ -1745,182 +1745,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should list the order emails of extensions in order-send-email, send them in their statuses only, send a store email without a billing email, and refuse an unknown email naming the valid ones.
-	 */
-	public function test_order_send_email_sends_the_order_emails_of_extensions(): void {
-		$this->register_order_emails();
-		$on_hold_order = \WC_Helper_Order::create_order();
-		$on_hold_order->set_status( OrderStatus::ON_HOLD );
-		$on_hold_order->set_billing_email( 'customer@example.com' );
-		$on_hold_order->save();
-		$pending_order = \WC_Helper_Order::create_order();
-		$mails         = array();
-		$capture       = static function ( $short_circuit, $atts ) use ( &$mails ) {
-			$mails[] = $atts;
-			return true;
-		};
-		add_filter( 'pre_wp_mail', $capture, 10, 2 );
-
-		$schema  = $this->get_ability( 'woocommerce/order-send-email' )['input_schema']['properties']['email'];
-		$on_hold = $this->run_ability(
-			'woocommerce/order-send-email',
-			array(
-				'id'    => $on_hold_order->get_id(),
-				'email' => 'test-ext:on-hold',
-			)
-		);
-		$note    = $this->run_ability(
-			'woocommerce/order-send-email',
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'test-ext:note',
-			)
-		);
-		add_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
-		$new_order = $this->run_ability(
-			'woocommerce/order-send-email',
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'test-ext:new-order',
-			)
-		);
-		remove_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
-		$mismatch = $this->run_ability_response(
-			'woocommerce/order-send-email',
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'test-ext:on-hold',
-			)
-		);
-		$unknown  = wp_get_ability( 'woocommerce/order-send-email' )->execute(
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'test-ext:missing',
-			)
-		);
-		remove_filter( 'pre_wp_mail', $capture );
-
-		$this->assertSame( array( 'invoice', 'processing', 'completed', 'test-ext:on-hold', 'test-ext:note', 'test-ext:new-order' ), $schema['enum'] );
-		$this->assertStringContainsString( 'test-ext:on-hold: Tells the customer that the order is on hold. Statuses: on-hold, failed.', $schema['description'] );
-		$this->assertStringContainsString( 'test-ext:note: Sends a reminder note. Statuses: any.', $schema['description'] );
-		$this->assertSame( 'test-ext:on-hold', $on_hold['email'] );
-		$this->assertSame( 'test-ext:note', $note['email'] );
-		$this->assertSame( 'test-ext:new-order', $new_order['email'] );
-		$this->assertCount( 3, $mails );
-		$this->assertSame( 'customer@example.com', $mails[0]['to'] );
-		$this->assertStringContainsString( 'Pay the second payment.', $mails[1]['message'] );
-		$this->assertSame( get_option( 'admin_email' ), $mails[2]['to'] );
-		$this->assertSame( 'woocommerce_ability_order_email_status_mismatch', $mismatch->get_data()['code'] );
-		$this->assertStringContainsString( 'on-hold, failed', $mismatch->get_data()['message'] );
-		$this->assertSame( 'ability_invalid_input', $unknown->get_error_code() );
-		$this->assertStringContainsString( 'test-ext:on-hold', $unknown->get_error_message() );
-		$this->assertStringContainsString( 'test-ext:note', $unknown->get_error_message() );
-	}
-
-	/**
-	 * @testdox Should point to the logs, not the mail setup, when the trigger callback of an order email throws.
-	 */
-	public function test_order_send_email_reports_a_throwing_trigger_callback(): void {
-		$this->add_test_action(
-			'woocommerce_extensible_abilities_init',
-			static function () {
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'        => 'test-ext',
-						'email'            => 'broken',
-						'email_class'      => 'WC_Email_Customer_Note',
-						'description'      => 'Throws before it sends.',
-						'trigger_callback' => static function () {
-							throw new \RuntimeException( 'Broken template.' );
-						},
-					)
-				);
-			}
-		);
-
-		$result = $this->run_ability_response(
-			'woocommerce/order-send-email',
-			array(
-				'id'    => \WC_Helper_Order::create_order()->get_id(),
-				'email' => 'test-ext:broken',
-			)
-		);
-
-		$this->assertSame( 'woocommerce_ability_order_email_send_failed', $result->get_data()['code'] );
-		$this->assertStringContainsString( 'WooCommerce > Status > Logs', $result->get_data()['message'] );
-	}
-
-	/**
-	 * @testdox Should refuse an order email that is already registered, and keep the first one.
-	 */
-	public function test_an_order_email_registered_twice_is_refused(): void {
-		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_order_email' );
-		$this->register_order_emails();
-		$this->add_test_action(
-			'woocommerce_extensible_abilities_init',
-			static function () {
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'   => 'test-ext',
-						'email'       => 'on-hold',
-						'email_class' => 'WC_Email_Customer_Invoice',
-						'description' => 'Another email.',
-					)
-				);
-			}
-		);
-
-		$this->get_ability( 'woocommerce/order-send-email' );
-
-		$this->assertSame( 'WC_Email_Customer_On_Hold_Order', ExtensibleAbilities::get_order_emails()['test-ext:on-hold']['email_class'] );
-	}
-
-	/**
-	 * Register three order emails of an extension: one sent with the default trigger in two statuses,
-	 * one whose trigger takes other arguments, sent in any status, and a store email sent in any status.
-	 */
-	private function register_order_emails(): void {
-		$this->add_test_action(
-			'woocommerce_extensible_abilities_init',
-			static function () {
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'   => 'test-ext',
-						'email'       => 'on-hold',
-						'email_class' => 'WC_Email_Customer_On_Hold_Order',
-						'description' => 'Tells the customer that the order is on hold.',
-						'statuses'    => array( 'wc-on-hold', OrderStatus::FAILED ),
-					)
-				);
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'        => 'test-ext',
-						'email'            => 'note',
-						'email_class'      => 'WC_Email_Customer_Note',
-						'description'      => 'Sends a reminder note.',
-						'trigger_callback' => static function ( \WC_Email $email, \WC_Order $order ) {
-							$email->trigger(
-								array(
-									'order_id'      => $order->get_id(),
-									'customer_note' => 'Pay the second payment.',
-								)
-							);
-						},
-					)
-				);
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'   => 'test-ext',
-						'email'       => 'new-order',
-						'email_class' => 'WC_Email_New_Order',
-						'description' => 'Tells the store about the order.',
-					)
-				);
-			}
-		);
-	}
-
-	/**
 	 * @testdox Should refuse a resource name made only of digits.
 	 */
 	public function test_a_resource_name_of_only_digits_is_refused(): void {
@@ -5307,6 +5131,266 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should give the after-save callbacks each order deleted with the order once, with all its items and refunds, and leave out an order that survives.
+	 *
+	 * @dataProvider provider_plugin_deletes
+	 *
+	 * @param bool $hpos          Whether to use the custom orders table.
+	 * @param bool $sync          Whether HPOS and posts storage sync.
+	 * @param bool $with_store    Whether the plugin deletes through the order store, or with wp_delete_post().
+	 * @param bool $other_is_gone Whether the plugin's delete removes the other order.
+	 */
+	public function test_the_after_save_callbacks_see_an_order_that_a_plugin_deletes_with_the_order( bool $hpos, bool $sync, bool $with_store, bool $other_is_gone ): void {
+		$original = OrderUtil::custom_orders_table_usage_is_enabled();
+		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
+		$this->toggle_cot_feature_and_usage( $hpos );
+		$sync ? $this->enable_cot_sync() : $this->disable_cot_sync();
+
+		try {
+			$order  = self::create_order_with_every_item_type();
+			$refund = wc_create_refund(
+				array(
+					'order_id'   => $order->get_id(),
+					'amount'     => 1,
+					'line_items' => array(
+						array_key_first( $order->get_items() ) => array(
+							'qty'          => 1,
+							'refund_total' => 1,
+						),
+					),
+				)
+			);
+			$child  = self::create_order_with_every_item_type();
+			$child->set_parent_id( $order->get_id() );
+			$child->save();
+			$other        = self::create_order_with_every_item_type();
+			$other_refund = wc_create_refund(
+				array(
+					'order_id'   => $other->get_id(),
+					'amount'     => 1,
+					'line_items' => array(
+						array_key_first( $other->get_items() ) => array(
+							'qty'          => 1,
+							'refund_total' => 1,
+						),
+					),
+				)
+			);
+			$order_id     = $order->get_id();
+			$other_id     = $other->get_id();
+			$expected     = array( $order, $refund );
+			if ( $hpos ) {
+				$expected[] = $child;
+			}
+			if ( $other_is_gone ) {
+				$expected[] = $other;
+				$expected[] = $other_refund;
+			}
+			$expected_items = array();
+			foreach ( $expected as $expected_order ) {
+				$expected_items[ $expected_order->get_id() ] = self::get_item_ids( $expected_order );
+			}
+			$deleted = array();
+			$items   = array();
+			add_action(
+				'woocommerce_delete_order',
+				static function ( $deleted_id ) use ( $order_id, $other_id, $with_store ) {
+					$other = wc_get_order( $other_id );
+					if ( $order_id !== (int) $deleted_id || ! $other ) {
+						return;
+					}
+					if ( $with_store ) {
+						$other->delete( true );
+					} else {
+						wp_delete_post( $other_id, true );
+					}
+				}
+			);
+			$this->register_after_save(
+				'order',
+				'test-ext',
+				static function ( AfterSaveContext $context ) use ( &$deleted, &$items ) {
+					foreach ( $context->deleted() as $deleted_order ) {
+						$deleted[]                         = $deleted_order->get_id();
+						$items[ $deleted_order->get_id() ] = self::get_item_ids( $deleted_order );
+					}
+				}
+			);
+			$this->reset_registries();
+			AbilitiesLoader::init_extensions();
+
+			$result = $this->run_ability(
+				'woocommerce/order-delete',
+				array(
+					'id'    => $order_id,
+					'force' => true,
+				)
+			);
+
+			$this->assertSame( 'deleted', $result['status'] );
+			$this->assertSame( $other_is_gone, ! wc_get_order( $other_id ) );
+			$this->assertSame( array_keys( $expected_items ), $deleted );
+			$this->assertSame( $expected_items, $items, 'The after-save callbacks should read every item of each deleted order.' );
+		} finally {
+			$this->toggle_cot_feature_and_usage( $original );
+			remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
+		}
+	}
+
+	/**
+	 * Order storage, sync, how the plugin deletes the other order, and whether it is gone afterwards.
+	 * Under HPOS, WooCommerce blocks wp_delete_post() while the order is still in the orders table.
+	 *
+	 * @return array<string, array{0: bool, 1: bool, 2: bool, 3: bool}>
+	 */
+	public function provider_plugin_deletes(): array {
+		return array(
+			'posts, order store'                        => array( false, false, true, true ),
+			'posts, wp_delete_post()'                   => array( false, false, false, true ),
+			'HPOS, order store'                         => array( true, false, true, true ),
+			'HPOS with sync, order store'               => array( true, true, true, true ),
+			'HPOS with sync, wp_delete_post() keeps it' => array( true, true, false, false ),
+			'HPOS, wp_delete_post() keeps it'           => array( true, false, false, false ),
+		);
+	}
+
+	/**
+	 * @testdox Should remove the order-delete listeners after a forced delete, also when a plugin throws during it.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $throws Whether a delete hook throws.
+	 */
+	public function test_a_forced_order_delete_removes_its_listeners( bool $throws ): void {
+		global $wp_filter;
+
+		$order_id = \WC_Helper_Order::create_order()->get_id();
+		if ( $throws ) {
+			add_action(
+				'woocommerce_delete_order',
+				static function () {
+					throw new \RuntimeException( 'A plugin failed.' );
+				}
+			);
+		}
+		$listeners = static fn( string $hook ): array => isset( $wp_filter[ $hook ] ) ? ( $wp_filter[ $hook ]->callbacks[ PHP_INT_MIN ] ?? array() ) : array();
+		$before    = array( $listeners( 'woocommerce_before_delete_order' ), $listeners( 'before_delete_post' ) );
+
+		$thrown = null;
+		try {
+			$result = wp_get_ability( 'woocommerce/order-delete' )->execute(
+				array(
+					'id'    => $order_id,
+					'force' => true,
+				)
+			);
+		} catch ( \RuntimeException $e ) {
+			$thrown = $e;
+		}
+
+		if ( $throws ) {
+			// Newer WordPress versions turn an exception from an ability callback into an error.
+			$message = $thrown ? $thrown->getMessage() : ( is_wp_error( $result ) ? $result->get_error_message() : '' );
+			$this->assertStringContainsString( 'A plugin failed.', $message );
+		} else {
+			$this->assertNull( $thrown );
+			$this->assertSame( 'deleted', $result['status'] ?? null );
+		}
+
+		$this->assertSame( $before, array( $listeners( 'woocommerce_before_delete_order' ), $listeners( 'before_delete_post' ) ) );
+	}
+
+	/**
+	 * With the feature off nothing reads the copies, so the delete must not load items for them or listen for other deletes.
+	 */
+	public function test_a_forced_order_delete_with_the_feature_off_skips_the_copies(): void {
+		global $wp_filter;
+
+		$this->set_feature( false );
+		$order_id   = \WC_Helper_Order::create_order()->get_id();
+		$listeners  = static fn(): array => array_map(
+			static fn( string $hook ): array => isset( $wp_filter[ $hook ] ) ? ( $wp_filter[ $hook ]->callbacks[ PHP_INT_MIN ] ?? array() ) : array(),
+			array( 'woocommerce_before_delete_order', 'before_delete_post' )
+		);
+		$before     = $listeners();
+		$during     = null;
+		$item_reads = 0;
+		add_action(
+			'woocommerce_delete_order',
+			static function () use ( &$during, $listeners ) {
+				$during = $listeners();
+			}
+		);
+		add_filter(
+			'woocommerce_order_get_items',
+			static function ( $items ) use ( &$item_reads ) {
+				++$item_reads;
+				return $items;
+			}
+		);
+
+		$result = wp_get_ability( 'woocommerce/order-delete' )->execute(
+			array(
+				'id'    => $order_id,
+				'force' => true,
+			)
+		);
+
+		$this->assertSame( 'deleted', $result['status'] ?? null );
+		$this->assertSame( $before, $during );
+		$this->assertSame( 0, $item_reads );
+	}
+
+	/**
+	 * Has a line, shipping, fee, tax and coupon item, one of each group.
+	 *
+	 * @return \WC_Order
+	 */
+	private static function create_order_with_every_item_type(): \WC_Order {
+		$order = \WC_Helper_Order::create_order();
+		$fee   = new \WC_Order_Item_Fee();
+		$fee->set_props(
+			array(
+				'name'  => 'Fee',
+				'total' => 1,
+			)
+		);
+		$tax = new \WC_Order_Item_Tax();
+		$tax->set_props(
+			array(
+				'rate_id'   => 1,
+				'tax_total' => 1,
+			)
+		);
+		$coupon = new \WC_Order_Item_Coupon();
+		$coupon->set_props(
+			array(
+				'code'     => 'test-coupon',
+				'discount' => 1,
+			)
+		);
+		$order->add_item( $fee );
+		$order->add_item( $tax );
+		$order->add_item( $coupon );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Sorted, across the five core item groups.
+	 *
+	 * @param \WC_Abstract_Order $order Order.
+	 * @return int[]
+	 */
+	private static function get_item_ids( \WC_Abstract_Order $order ): array {
+		$ids = array_keys( $order->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) ) );
+		sort( $ids );
+
+		return $ids;
+	}
+
+	/**
 	 * Order storage modes.
 	 *
 	 * @return array<string, array{0: bool}>
@@ -6063,6 +6147,50 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'Pen', wc_get_product( $product->get_id() )->get_name() );
+	}
+
+	/**
+	 * @testdox Should return an error that says the change is saved when the response throws after the save.
+	 */
+	public function test_a_response_that_throws_returns_a_saved_write_error(): void {
+		$this->isolate_extensible_abilities();
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$ability = new class(
+			'test-ext/product-rename',
+			array(
+				'label'               => 'Rename product',
+				'description'         => 'Renames a product.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'object' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends TestProductRenameAbility {
+			/**
+			 * Throw while the response is built.
+			 *
+			 * @param \WC_Product $subject Saved product.
+			 * @throws \RuntimeException Always.
+			 */
+			protected function prepare_response( $subject ) {
+				unset( $subject );
+				throw new \RuntimeException( 'Type lookup failed.' );
+			}
+		};
+
+		$result = $ability->execute_change(
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_response_failed', $result->get_error_code() );
+		$this->assertStringNotContainsString( 'Type lookup failed.', $result->get_error_message() );
+		$this->assertSame( 500, $result->get_error_data()['status'] );
+		$this->assertTrue( $result->get_error_data()['saved'] );
+		$this->assertSame( $product->get_id(), $result->get_error_data()['id'] );
+		$this->assertSame( 'Pencil', wc_get_product( $product->get_id() )->get_name() );
 	}
 
 	/**
@@ -8486,7 +8614,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	private function reset_registries(): void {
 		global $wp_actions;
 
-		foreach ( array( 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'primed', 'filters', 'order_emails' ) as $property ) {
+		foreach ( array( 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'primed', 'filters' ) as $property ) {
 			$reflection = new \ReflectionProperty( ExtensibleAbilities::class, $property );
 			$reflection->setAccessible( true );
 			$reflection->setValue( null, array() );

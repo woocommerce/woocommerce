@@ -21,19 +21,11 @@ jest.mock( '@wordpress/components', () => ( {
 			{ children }
 		</button>
 	),
-	__unstableMotion: {
-		div: ( { children, className } ) => (
-			<div className={ className }>{ children }</div>
-		),
-	},
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
-	Icon: () => <span>Icon</span>,
-	arrowLeft: 'arrowLeft',
 	chevronLeft: 'chevronLeft',
 	chevronRight: 'chevronRight',
-	wordpress: 'wordpress',
 } ) );
 
 jest.mock( '../../../private-apis', () => ( {
@@ -47,33 +39,6 @@ const mockUrls = {
 	back: 'https://example.com/back',
 	listings: 'https://example.com/listings',
 	send: 'https://example.com/send',
-};
-
-// jsdom does not do layout, so we fake the slot width the way each WordPress
-// version sizes that column.
-type SizeSlot = ( slot: HTMLElement ) => number;
-
-const fixedColumn: SizeSlot = () => 64;
-
-const contentSizedColumn: SizeSlot = ( slot ) =>
-	slot.querySelector( 'button' ) ? 74 : 0;
-
-const renderInSlot = ( sizeSlot: SizeSlot ) => {
-	jest.spyOn(
-		HTMLElement.prototype,
-		'getBoundingClientRect'
-	).mockImplementation( function ( this: HTMLElement ) {
-		const width = this.classList.contains( 'editor-header__back-button' )
-			? sizeSlot( this )
-			: 0;
-		return { width } as DOMRect;
-	} );
-
-	return render(
-		<div className="editor-header__back-button">
-			<BackButtonContent />
-		</div>
-	);
 };
 
 describe( 'BackButtonContent', () => {
@@ -97,19 +62,6 @@ describe( 'BackButtonContent', () => {
 		);
 	} );
 
-	afterEach( () => {
-		jest.restoreAllMocks();
-	} );
-
-	it( 'should render the back button', () => {
-		const { container } = render( <BackButtonContent /> );
-		expect(
-			container.querySelector(
-				'.woocommerce-email-editor__view-mode-toggle'
-			)
-		).toBeInTheDocument();
-	} );
-
 	it( 'should render the button with correct label', () => {
 		const { getByRole } = render( <BackButtonContent /> );
 		expect(
@@ -126,42 +78,19 @@ describe( 'BackButtonContent', () => {
 		expect( button.onclick ).not.toBeNull();
 	} );
 
-	it( 'should render the fullscreen-style button in a fixed 64px slot (WordPress ≤ 7.0 header)', () => {
-		const { container } = renderInSlot( fixedColumn );
-		expect(
-			container.querySelector(
-				'.woocommerce-email-editor__view-mode-toggle'
-			)
-		).toBeInTheDocument();
-	} );
-
-	it( 'should render the compact button in a content-sized slot (WordPress 7.1+ header)', () => {
-		const { container, getByRole } = renderInSlot( contentSizedColumn );
-		expect(
-			container.querySelector(
-				'.woocommerce-email-editor__view-mode-toggle'
-			)
-		).not.toBeInTheDocument();
+	it( 'should render the left chevron', () => {
+		const { getByRole } = render( <BackButtonContent /> );
 		expect(
 			getByRole( 'button', { name: 'Close editor' } )
 		).toHaveAttribute( 'data-icon', 'chevronLeft' );
 	} );
 
-	it( 'should render the right chevron in a content-sized slot in RTL', () => {
+	it( 'should render the right chevron in RTL', () => {
 		( isRTL as jest.Mock ).mockReturnValueOnce( true );
-		const { getByRole } = renderInSlot( contentSizedColumn );
+		const { getByRole } = render( <BackButtonContent /> );
 		expect(
 			getByRole( 'button', { name: 'Close editor' } )
 		).toHaveAttribute( 'data-icon', 'chevronRight' );
-	} );
-
-	it( 'should fall back to the fullscreen-style button when there is no header slot', () => {
-		const { container } = render( <BackButtonContent /> );
-		expect(
-			container.querySelector(
-				'.woocommerce-email-editor__view-mode-toggle'
-			)
-		).toBeInTheDocument();
 	} );
 
 	it( 'should apply woocommerce_email_editor_close_content filter to render custom component', () => {
@@ -177,7 +106,7 @@ describe( 'BackButtonContent', () => {
 			return defaultValue;
 		} );
 
-		const { getByTestId, container } = render( <BackButtonContent /> );
+		const { getByTestId, queryByRole } = render( <BackButtonContent /> );
 
 		// Verify custom component is rendered
 		expect( getByTestId( 'custom-back-button' ) ).toBeInTheDocument();
@@ -187,9 +116,7 @@ describe( 'BackButtonContent', () => {
 
 		// Verify default component is NOT rendered
 		expect(
-			container.querySelector(
-				'.woocommerce-email-editor__view-mode-toggle'
-			)
+			queryByRole( 'button', { name: 'Close editor' } )
 		).not.toBeInTheDocument();
 	} );
 } );

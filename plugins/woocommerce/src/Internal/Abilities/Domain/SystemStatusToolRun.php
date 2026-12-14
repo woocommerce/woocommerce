@@ -26,7 +26,6 @@ class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefini
 		'clear_expired_transients',
 		'clear_template_cache',
 		'clear_system_status_theme_info_cache',
-		'recount_terms',
 		'regenerate_product_lookup_tables',
 		'repair_coupons_lookup_table',
 	);
