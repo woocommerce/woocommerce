@@ -417,6 +417,27 @@ class ProductImporterTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should assign the brands from a Brands column, creating missing brand terms.
+	 */
+	public function test_run_assigns_brands_from_a_brands_column(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$results = $this->sut->run(
+			$this->write_csv( "Type,SKU,Name,Brands\nsimple,IMPORT-RUNNER-BRANDS,Branded,\"Runner Brand, Runner Brand > Runner Sub\"\n" ),
+			array( 'mapping' => array_merge( $this->get_simple_mapping(), array( 'Brands' => 'brand_ids' ) ) )
+		);
+
+		$this->assertSame( 1, $results['imported'] );
+
+		$brands = wp_get_post_terms( wc_get_product_id_by_sku( 'IMPORT-RUNNER-BRANDS' ), 'product_brand', array( 'fields' => 'names' ) );
+		sort( $brands );
+		$this->assertSame( array( 'Runner Brand', 'Runner Sub' ), $brands );
+
+		$child = get_term_by( 'name', 'Runner Sub', 'product_brand' );
+		$this->assertSame( get_term_by( 'name', 'Runner Brand', 'product_brand' )->term_id, $child->parent );
+	}
+
+	/**
 	 * @testdox Should accept a GTIN column as the only identifying column.
 	 */
 	public function test_run_accepts_a_gtin_column_as_the_identifier(): void {

@@ -1501,12 +1501,6 @@ parameters:
 			path: includes/admin/class-wc-admin-brands.php
 
 		-
-			message: '#^Call to function is_scalar\(\) with string will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: includes/admin/class-wc-admin-brands.php
-
-		-
 			message: '#^Cannot access property \$id on WP_Screen\|null\.$#'
 			identifier: property.nonObject
 			count: 2
@@ -1633,12 +1627,6 @@ parameters:
 			path: includes/admin/class-wc-admin-brands.php
 
 		-
-			message: '#^Parameter \#1 \$input_list of function wp_parse_id_list expects array\|string, list\<int\>\|WP_Error given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/admin/class-wc-admin-brands.php
-
-		-
 			message: '#^Parameter \#1 \$str of function trim expects string, array\|string given\.$#'
 			identifier: argument.type
 			count: 1
@@ -1658,12 +1646,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#2 \$value of function get_term_by expects int\|string, array\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/admin/class-wc-admin-brands.php
-
-		-
-			message: '#^Parameter \#3 \$parent_term of function term_exists expects int\|null, int\|string\|null given\.$#'
 			identifier: argument.type
 			count: 1
 			path: includes/admin/class-wc-admin-brands.php

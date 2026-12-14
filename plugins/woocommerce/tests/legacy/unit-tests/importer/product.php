@@ -41,12 +41,9 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		require_once $bootstrap->plugin_dir . '/includes/import/class-wc-product-csv-importer.php';
 		require_once $bootstrap->plugin_dir . '/includes/admin/importers/class-wc-product-csv-importer-controller.php';
 
-		// Initialize brands classes to register import/export hooks.
+		// Register the brand taxonomy. WC_Brands_Import_Export registers the brand import hooks at bootstrap.
 		require_once $bootstrap->plugin_dir . '/includes/class-wc-brands.php';
-		require_once $bootstrap->plugin_dir . '/includes/admin/class-wc-admin-brands.php';
-
 		WC_Brands::init_taxonomy();
-		new WC_Brands_Admin();
 
 		// Callback used by WP_HTTP_TestCase to decide whether to perform HTTP requests or to provide a mocked response.
 		$this->http_responder = array( $this, 'mock_http_responses' );
