@@ -400,10 +400,10 @@ class Utils {
 	}
 
 	/**
-	 * Load the product an id from the catalog names.
+	 * Resolve a catalog id to the product it identifies.
 	 *
-	 * A variant id is held to the cart's rules: canonical, a value the attribute offers for
-	 * every "Any" attribute or for none, and no earlier variation matching them.
+	 * A variant id must meet the cart's rules: canonical form, an offered value for every
+	 * "Any" attribute or for none, and no earlier variation matching the same values.
 	 *
 	 * @param string $id Product or variant id.
 	 * @return array{product: \WC_Product, id: string}|null The product and its canonical id, or null when nothing matched.
