@@ -267,6 +267,11 @@ class AbilitiesLoader {
 				'clean_cache_callback' => static function ( \WP_Term $term, int $id ): void {
 					clean_term_cache( $id, $term->taxonomy );
 					wp_cache_delete( $id, 'term_meta' );
+					// A rolled-back delete restores the term's relationships, which code that ran during the delete may have cached without it.
+					$object_ids = get_objects_in_term( $id, $term->taxonomy );
+					if ( is_array( $object_ids ) && $object_ids ) {
+						clean_object_term_cache( $object_ids, get_taxonomy( $term->taxonomy )->object_type ?? array() );
+					}
 				},
 			)
 		);

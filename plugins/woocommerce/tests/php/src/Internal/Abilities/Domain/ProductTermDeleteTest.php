@@ -283,6 +283,37 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should restore the category of a product when an after-save callback that read it rolls the delete back.
+	 */
+	public function test_rollback_restores_cached_product_terms(): void {
+		$category = self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
+		$product  = WC_Helper_Product::create_simple_product();
+		$product->set_category_ids( array( $category ) );
+		$product->save();
+		$product_id = $product->get_id();
+		$this->enable_extensible_abilities(
+			static function () use ( $product_id ) {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product_term',
+						'namespace' => 'test-ext',
+						'callback'  => static function () use ( $product_id ) {
+							get_the_terms( $product_id, 'product_cat' );
+							return new \WP_Error( 'sync_failed', 'The after-save callback failed.' );
+						},
+					)
+				);
+			}
+		);
+
+		$result = $this->delete( 'product_cat', $category );
+
+		$this->assertWPError( $result );
+		$this->assertNotNull( term_exists( $category, 'product_cat' ) );
+		$this->assertSame( array( $category ), wp_list_pluck( get_the_terms( $product_id, 'product_cat' ), 'term_id' ) );
+	}
+
+	/**
 	 * Run the delete ability.
 	 *
 	 * @param string $taxonomy Taxonomy.
