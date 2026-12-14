@@ -133,8 +133,8 @@ final class AfterCompleteContext {
 
 	/**
 	 * The `field => value` pairs of the callback's namespace that the call sent for an object. Each value
-	 * is the sent value, cast to `input_schema` as the `set_callback` receives it, and not what the
-	 * `set_callback` stored. A sent null is kept, so `array_key_exists()` tells "clear the value" from
+	 * is the sent value, cast to `input_schema` as the field callbacks receive it, and not what the
+	 * `stage_callback` stored. A sent null is kept, so `array_key_exists()` tells "clear the value" from
 	 * "not sent". A refused value is left out. An object that got no fields, or is not in the call, gives
 	 * an empty array.
 	 *

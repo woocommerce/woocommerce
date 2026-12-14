@@ -205,7 +205,7 @@ class Embed extends Abstract_Block_Renderer {
 			return '';
 		}
 
-		return $rendered . $this->render_caption( $block_content );
+		return $rendered . $this->render_caption( $block_content, $rendering_context );
 	}
 
 	/**
@@ -249,22 +249,53 @@ class Embed extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Render the block's figcaption (if any) as a centered block appended below the embed output.
+	 * Render the block's figcaption (if any) as a block appended below the embed output.
 	 *
-	 * @param string $block_content Block content.
+	 * @param string            $block_content Block content.
+	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return string Caption HTML or empty string.
 	 */
-	private function render_caption( string $block_content ): string {
-		if ( ! preg_match( '/<figcaption[^>]*>(.*?)<\/figcaption>/is', $block_content, $matches ) ) {
+	private function render_caption( string $block_content, Rendering_Context $rendering_context ): string {
+		if ( ! preg_match( '/(<figcaption[^>]*>)(.*?)<\/figcaption>/is', $block_content, $matches ) ) {
 			return '';
 		}
 
-		$caption = trim( $matches[1] );
+		$caption = trim( $matches[2] );
 		if ( '' === $caption ) {
 			return '';
 		}
 
-		return '<div class="wp-element-caption" style="text-align: center; margin-top: 8px;">' . Html_Processing_Helper::sanitize_caption_html( $caption ) . '</div>';
+		$text_align = $this->get_caption_text_align( $matches[1], $rendering_context ) ?? $rendering_context->get_default_text_align();
+
+		return '<div class="wp-element-caption" style="text-align: ' . esc_attr( $text_align ) . '; margin-top: 8px;">' . Html_Processing_Helper::sanitize_caption_html( $caption ) . '</div>';
+	}
+
+	/**
+	 * Get the text alignment the figcaption sets itself, from its inline style or a has-text-align-* class.
+	 *
+	 * @param string            $figcaption_tag The figcaption opening tag.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return string|null Text alignment (left, center or right), or null when the caption sets none.
+	 */
+	private function get_caption_text_align( string $figcaption_tag, Rendering_Context $rendering_context ): ?string {
+		$html = new \WP_HTML_Tag_Processor( $figcaption_tag );
+		if ( ! $html->next_tag( array( 'tag_name' => 'figcaption' ) ) ) {
+			return null;
+		}
+
+		$style      = $html->get_attribute( 'style' );
+		$text_align = is_string( $style ) ? $rendering_context->sanitize_text_align( Styles_Helper::parse_styles_to_array( $style )['text-align'] ?? null ) : null;
+		if ( null !== $text_align ) {
+			return $text_align;
+		}
+
+		foreach ( array( 'left', 'center', 'right' ) as $alignment ) {
+			if ( $html->has_class( 'has-text-align-' . $alignment ) ) {
+				return $alignment;
+			}
+		}
+
+		return null;
 	}
 
 	/**

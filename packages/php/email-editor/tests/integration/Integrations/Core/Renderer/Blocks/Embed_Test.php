@@ -831,16 +831,58 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 
 		$rendered = $this->embed_renderer->render( $parsed_youtube_embed['innerHTML'], $parsed_youtube_embed, $this->rendering_context );
 
-		// The caption is wrapped in a centered div (matching content-editor.css),
-		// anchored to the caption text so the assertion cannot pass on the video
-		// renderer's own centered play-button wrapper.
-		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: center; margin-top: 8px;">My <strong>video</strong> caption</div>', $rendered );
+		// A caption without its own alignment takes the email's default text alignment, like image captions.
+		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: left; margin-top: 8px;">My <strong>video</strong> caption</div>', $rendered );
 		// The caption is appended after the embed output.
 		$thumbnail_pos = strpos( $rendered, 'img.youtube.com' );
 		$caption_pos   = strpos( $rendered, 'My <strong>video</strong> caption' );
 		$this->assertNotFalse( $thumbnail_pos, 'Expected the YouTube thumbnail in the output.' );
 		$this->assertNotFalse( $caption_pos, 'Expected the caption in the output.' );
 		$this->assertGreaterThan( $thumbnail_pos, $caption_pos );
+	}
+
+	/**
+	 * Test that an embed caption keeps the text alignment it sets itself.
+	 *
+	 * @testWith ["class=\"wp-element-caption\" style=\"text-align:center\"", "center"]
+	 *           ["class=\"wp-element-caption has-text-align-center\"", "center"]
+	 *           ["class=\"wp-element-caption has-text-align-right\"", "right"]
+	 *
+	 * @param string $figcaption_attrs Attributes on the figcaption tag.
+	 * @param string $expected_align Expected text alignment of the rendered caption.
+	 */
+	public function test_caption_keeps_its_own_text_alignment( string $figcaption_attrs, string $expected_align ): void {
+		$parsed_embed = array(
+			'blockName' => 'core/embed',
+			'attrs'     => array(
+				'url'              => 'https://example.com/some-content',
+				'providerNameSlug' => 'unsupported',
+			),
+			'innerHTML' => '<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">https://example.com/some-content</div><figcaption ' . $figcaption_attrs . '>Aligned caption</figcaption></figure>',
+		);
+
+		$rendered = $this->embed_renderer->render( $parsed_embed['innerHTML'], $parsed_embed, $this->rendering_context );
+
+		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: ' . $expected_align . '; margin-top: 8px;">Aligned caption</div>', $rendered );
+	}
+
+	/**
+	 * Test that an embed caption without its own alignment follows the RTL default, like image captions.
+	 */
+	public function test_caption_without_own_alignment_follows_rtl_default(): void {
+		$parsed_embed = array(
+			'blockName' => 'core/embed',
+			'attrs'     => array(
+				'url'              => 'https://example.com/some-content',
+				'providerNameSlug' => 'unsupported',
+			),
+			'innerHTML' => '<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">https://example.com/some-content</div><figcaption class="wp-element-caption">RTL caption</figcaption></figure>',
+		);
+		$rtl_context  = new Rendering_Context( $this->rendering_context->get_theme_json(), array( 'is_rtl' => true ) );
+
+		$rendered = $this->embed_renderer->render( $parsed_embed['innerHTML'], $parsed_embed, $rtl_context );
+
+		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: right; margin-top: 8px;">RTL caption</div>', $rendered );
 	}
 
 	/**
@@ -886,7 +928,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 
 		// The caption text is wrapped and appended, and the <img> is gone however
 		// the sanitizer disposed of it, so the trailing "</div>" completes nothing.
-		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: center; margin-top: 8px;">caption', $rendered );
+		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: left; margin-top: 8px;">caption', $rendered );
 		$this->assertStringNotContainsString( '<img', $rendered );
 	}
 

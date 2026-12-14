@@ -128,7 +128,7 @@ final class ValidationContext {
 
 	/**
 	 * The `field => value` pairs of the validator's namespace that the call sent for an object. Each value
-	 * is the sent value, cast to `input_schema` as the `set_callback` receives it. A sent null is kept, so
+	 * is the sent value, cast to `input_schema` as the field callbacks receive it. A sent null is kept, so
 	 * `array_key_exists()` tells "clear the value" from "not sent". A refused value is left out. An object
 	 * that got no fields, or is not in the call, gives an empty array. For a field the call did not send,
 	 * read the stored value with the extension's own code.
