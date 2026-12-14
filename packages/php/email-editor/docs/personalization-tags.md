@@ -182,6 +182,8 @@ An HTML-typed value is HTML in every rendering context. A callback that returns 
 The Personalizer offers an advanced extension point that intercepts every resolved tag value just before it is written into the content:
 
 ```php
+use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tag;
+
 $previous = $personalizer->set_value_interceptor(
     function ( string $value, string $source, string $rendering_context, Personalization_Tag $tag ): string {
         // Record the value externally, substitute a placeholder, etc.
