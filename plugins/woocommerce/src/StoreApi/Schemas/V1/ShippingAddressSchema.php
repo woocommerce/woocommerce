@@ -33,16 +33,12 @@ class ShippingAddressSchema extends AbstractAddressSchema {
 	 * @return array
 	 */
 	public function get_item_response( $address ) {
-		$validation_util = new ValidationUtils();
 		if ( ( $address instanceof \WC_Customer || $address instanceof \WC_Order ) ) {
 			$shipping_country = $address->get_shipping_country();
 			$shipping_state   = $address->get_shipping_state();
-
-			if ( '' !== $shipping_state && ! $validation_util->validate_state( $shipping_state, $shipping_country ) ) {
+			if ( '' !== $shipping_state && ! ( new ValidationUtils() )->validate_state( $shipping_state, $shipping_country ) ) {
 				$shipping_state = '';
 			}
-
-			$additional_address_fields = $this->additional_fields_controller->get_all_fields_from_object( $address, 'shipping' );
 
 			$address_object = array_merge(
 				[
@@ -57,7 +53,7 @@ class ShippingAddressSchema extends AbstractAddressSchema {
 					'country'    => $shipping_country,
 					'phone'      => $address->get_shipping_phone(),
 				],
-				$additional_address_fields
+				$this->additional_fields_controller->get_all_fields_from_object( $address, 'shipping' )
 			);
 
 			// Add any missing keys from additional_fields_controller to the address response.

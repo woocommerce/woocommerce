@@ -92,16 +92,12 @@ class BillingAddressSchema extends AbstractAddressSchema {
 	 * @return array
 	 */
 	public function get_item_response( $address ) {
-		$validation_util = new ValidationUtils();
 		if ( ( $address instanceof \WC_Customer || $address instanceof \WC_Order ) ) {
 			$billing_country = $address->get_billing_country();
 			$billing_state   = $address->get_billing_state();
-
-			if ( '' !== $billing_state && ! $validation_util->validate_state( $billing_state, $billing_country ) ) {
+			if ( '' !== $billing_state && ! ( new ValidationUtils() )->validate_state( $billing_state, $billing_country ) ) {
 				$billing_state = '';
 			}
-
-			$additional_address_fields = $this->additional_fields_controller->get_all_fields_from_object( $address, 'billing' );
 
 			$address_object = \array_merge(
 				[
@@ -117,7 +113,7 @@ class BillingAddressSchema extends AbstractAddressSchema {
 					'email'      => $address->get_billing_email(),
 					'phone'      => $address->get_billing_phone(),
 				],
-				$additional_address_fields
+				$this->additional_fields_controller->get_all_fields_from_object( $address, 'billing' )
 			);
 
 			// Add any missing keys from additional_fields_controller to the address response.
