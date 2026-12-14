@@ -506,6 +506,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 						'callback'  => static function ( AfterSaveContext $context ) use ( &$log ) {
 							foreach ( $context->trashed() as $review ) {
 								$log[] = 'trashed ' . $review->comment_ID;
+								$log[] = 'saved ' . count( $context->saved() );
 							}
 							return null;
 						},
@@ -576,6 +577,6 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		);
 		$this->assertSame( 'woocommerce_ability_product_review_trash_with_extensions', $mixed->get_error_code() );
 		$this->assertTrue( $trashed['changed'] );
-		$this->assertSame( array( 'deleting', 'trashed ' . $id ), $log, 'The validator sees the trash move as a delete, and the after-save callback gets the review as trashed, not saved.' );
+		$this->assertSame( array( 'deleting', 'trashed ' . $id, 'saved 0' ), $log, 'The validator sees the trash move as a delete, and the after-save callback gets the review as trashed, not saved.' );
 	}
 }
