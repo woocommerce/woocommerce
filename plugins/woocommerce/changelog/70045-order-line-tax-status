@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Recalculating an order no longer changes a line's tax because its product's tax status changed after the sale.
