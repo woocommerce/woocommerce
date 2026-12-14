@@ -69,7 +69,7 @@ class CustomerUtilTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Returns 0 for a logged in user and for another session.
+	 * @testdox Returns 0 for a logged in user and for another browser.
 	 */
 	public function test_returns_zero_outside_the_logged_out_session(): void {
 		$account_id = $this->new_account_session->create_or_reuse_account( 'session-account@example.com' );
@@ -78,10 +78,24 @@ class CustomerUtilTest extends WC_Unit_Test_Case {
 		$this->assertSame( 0, CustomerUtil::get_session_new_account_id( 'session-account@example.com' ), 'A logged in user does not get the account.' );
 
 		wp_set_current_user( 0 );
-		$stored            = WC()->session->get( 'new_account' );
-		$stored['session'] = 'another-session';
-		WC()->session->set( 'new_account', $stored );
-		$this->assertSame( 0, CustomerUtil::get_session_new_account_id( 'session-account@example.com' ), 'Another session does not get the account.' );
+		$session              = WC()->session;
+		$original_customer_id = (string) $session->get_customer_id();
+		$set_customer_id      = function ( string $customer_id ) use ( $session ) {
+			\Closure::bind(
+				function () use ( $customer_id ) {
+					$this->_customer_id = $customer_id;
+				},
+				$session,
+				get_class( $session )
+			)();
+		};
+
+		try {
+			$set_customer_id( 't_another_browser' );
+			$this->assertSame( 0, CustomerUtil::get_session_new_account_id( 'session-account@example.com' ), 'Another browser does not get the account.' );
+		} finally {
+			$set_customer_id( $original_customer_id );
+		}
 	}
 
 	/**

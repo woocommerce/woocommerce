@@ -62,7 +62,7 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 
 		$this->assertIsInt( $customer_id, 'An account should be created.' );
 		$this->assertSame( 0, get_current_user_id(), 'The shopper should stay logged out.' );
-		$this->assertSame( $customer_id, WC()->session->get( 'new_account' )['id'], 'The session should remember the new account.' );
+		$this->assertSame( $customer_id, WC()->session->get( 'new_account' ), 'The session should remember the new account.' );
 		$this->assertTrue( (bool) get_user_option( 'default_password_nag', $customer_id ), 'The account should have a generated password.' );
 	}
 
@@ -121,17 +121,85 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should ignore an account stored by another session, such as one cloned from a shared checkout link.
+	 * @testdox Should ignore an account stored by another browser's session, such as one cloned from a shared checkout link.
 	 */
-	public function test_new_account_is_tied_to_the_session_that_created_it(): void {
+	public function test_new_account_is_tied_to_the_browser_that_created_it(): void {
 		$this->sut->create_or_reuse_account( 'cloned@example.com' );
-		$stored = WC()->session->get( 'new_account' );
+		$original_customer_id = WC()->session->get_customer_id();
 
-		$stored['session'] = 'another-session';
-		WC()->session->set( 'new_account', $stored );
+		try {
+			$this->set_session_customer_id( 't_another_browser' );
 
-		$this->assertFalse( $this->sut->has_new_account(), 'Another session should not get the account.' );
-		$this->assertWPError( $this->sut->create_or_reuse_account( 'cloned@example.com' ), 'Another session should not reuse the account.' );
+			$this->assertFalse( $this->sut->has_new_account(), 'Another browser should not get the account.' );
+			$this->assertWPError( $this->sut->create_or_reuse_account( 'cloned@example.com' ), 'Another browser should not reuse the account.' );
+		} finally {
+			$this->set_session_customer_id( (string) $original_customer_id );
+		}
+	}
+
+	/**
+	 * @testdox Should reuse the account in another session of the same browser, such as the separate cart of a product-page express button.
+	 */
+	public function test_new_account_is_reused_in_another_session_of_the_same_browser(): void {
+		$customer_id = $this->sut->create_or_reuse_account( 'separate-cart@example.com' );
+
+		// A separate session of the same browser has none of the first session's data.
+		WC()->session->set( 'new_account', null );
+		$this->assertFalse( $this->sut->has_new_account(), 'The separate session starts without the account.' );
+
+		$this->assertSame( $customer_id, $this->sut->create_or_reuse_account( 'Separate-Cart@example.com' ), 'The retry should reuse the account.' );
+		$this->assertTrue( $this->sut->has_new_account(), 'The separate session should now remember the account, so a card saved later goes to it.' );
+	}
+
+	/**
+	 * @testdox Should not reuse the account from another session of the same browser once it has a new password, someone logged in, or the shopper opted out.
+	 *
+	 * @dataProvider provider_ends_browser_link
+	 *
+	 * @param string $how How the link ends.
+	 */
+	public function test_browser_link_ends( string $how ): void {
+		$customer_id = $this->sut->create_or_reuse_account( "ends-{$how}@example.com" );
+
+		if ( 'password' === $how ) {
+			wp_set_password( 'chosen-Password-123', $customer_id );
+		} elseif ( 'login' === $how ) {
+			do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		} else {
+			$this->sut->forget_new_account();
+		}
+		WC()->session->set( 'new_account', null );
+
+		$this->assertWPError( $this->sut->create_or_reuse_account( "ends-{$how}@example.com" ) );
+	}
+
+	/**
+	 * Ways the browser link ends.
+	 *
+	 * @return array<string, array<string>>
+	 */
+	public function provider_ends_browser_link(): array {
+		return array(
+			'password change' => array( 'password' ),
+			'login'           => array( 'login' ),
+			'opt out'         => array( 'forget' ),
+		);
+	}
+
+	/**
+	 * Change the session's customer ID, as another browser would have.
+	 *
+	 * @param string $customer_id Customer ID.
+	 */
+	private function set_session_customer_id( string $customer_id ): void {
+		$session = WC()->session;
+		\Closure::bind(
+			function () use ( $customer_id ) {
+				$this->_customer_id = $customer_id;
+			},
+			$session,
+			get_class( $session )
+		)();
 	}
 
 	/**
