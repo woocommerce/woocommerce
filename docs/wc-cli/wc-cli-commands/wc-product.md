@@ -167,7 +167,7 @@ Delete an existing product.
 
 ## wc product import `<file>`
 
-Import products from a CSV file. Pass `-` to read the CSV from standard input.
+Import products from a CSV file. Pass `-` to read the CSV from standard input. Run it as a user with the `edit_products`, `import`, and `manage_product_terms` capabilities, such as an administrator (`--user=<admin>`); `--show-mapping` does not need them.
 
 - `--update-existing` - Update existing products, matched by ID, SKU, or GTIN, instead of skipping them.
 - `--delimiter` - CSV field delimiter.
@@ -214,7 +214,7 @@ cat products.csv | wp wc product import - --porcelain --yes --user=admin
 
 ## wc product export `[<file>]`
 
-Export products to a CSV file. Pass `-` to print the CSV to standard output.
+Export products to a CSV file. Pass `-` to print the CSV to standard output. The file is required unless `--list-columns` is used.
 
 - `--columns` - Comma-separated column keys to export. Defaults to all.
 - `--types` - Comma-separated product types to export. Defaults to all.
@@ -226,7 +226,7 @@ Export products to a CSV file. Pass `-` to print the CSV to standard output.
     Default: 50
 
 - `--list-columns` - Print the available column keys, then exit.
-- `--porcelain` - Output just the number of exported products.
+- `--porcelain` - Output just the number of exported products. Only with a file, not `-`.
 
 ```bash
 # List the available column keys.

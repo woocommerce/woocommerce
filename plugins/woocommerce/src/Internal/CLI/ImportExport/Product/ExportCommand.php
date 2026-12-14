@@ -43,7 +43,7 @@ final class ExportCommand {
 	/**
 	 * Export products to a CSV file.
 	 *
-	 * Writes the same CSV format as the admin product exporter (Products > All Products > Export). Published, private, draft, scheduled, and pending products are exported.
+	 * Writes the same CSV format as the admin product exporter (Products > All Products > Export).
 	 *
 	 * ## OPTIONS
 	 *

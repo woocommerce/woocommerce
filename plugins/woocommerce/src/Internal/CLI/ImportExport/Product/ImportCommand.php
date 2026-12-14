@@ -109,7 +109,7 @@ final class ImportCommand {
 	 * : Number of rows to process per batch, between 1 and 1000. Defaults to 100, or to the value set with the `woocommerce_product_import_batch_size` filter.
 	 *
 	 * [--format=<format>]
-	 * : Format of the mapping preview, and of the report of rows that failed, were skipped, or raised a warning. With anything but `table`, the report is always printed and the summary goes to standard error.
+	 * : Format of the mapping preview, and of the report of rows that failed, were skipped, or raised a warning. With anything but `table`, and without `--porcelain`, the report is always printed and the summary goes to standard error.
 	 * ---
 	 * default: table
 	 * options:
