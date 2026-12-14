@@ -436,10 +436,10 @@ test.describe(
 			).toHaveCount( 0 );
 
 			// Set a URL personalization tag as the button link.
-			await paymentUrlRow.hover();
 			await paymentUrlRow
-				.getByRole( 'button', { name: 'Set as URL' } )
+				.getByRole( 'button', { name: 'Actions' } )
 				.click();
+			await page.getByRole( 'menuitem', { name: 'Set as URL' } ).click();
 			await expect(
 				page.getByRole( 'heading', { name: 'Personalization Tags' } )
 			).toBeHidden();

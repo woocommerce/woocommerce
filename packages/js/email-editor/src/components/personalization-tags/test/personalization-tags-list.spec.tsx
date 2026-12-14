@@ -78,6 +78,15 @@ const getRow = ( name: string ) =>
 		name: ( accessibleName ) => accessibleName.includes( name ),
 	} );
 
+// The row's own button: it carries the tag name as its label.
+const getRowButton = ( name: string ) =>
+	within( getRow( name ) ).getByRole( 'button', { name } );
+
+const openActionsMenu = async ( name: string ) =>
+	userEvent.click(
+		within( getRow( name ) ).getByRole( 'button', { name: 'Actions' } )
+	);
+
 describe( 'PersonalizationTagsList', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
@@ -87,12 +96,12 @@ describe( 'PersonalizationTagsList', () => {
 		renderList();
 
 		const rowNames = screen
-			.getAllByRole( 'row' )
-			.slice( 1 )
-			.map(
-				( row ) =>
-					within( row ).getAllByRole( 'button' )[ 0 ].textContent
-			);
+			.getAllByText( ( content ) =>
+				[ 'Customer Email', 'Payment URL', 'Unsubscribe URL' ].includes(
+					content
+				)
+			)
+			.map( ( name ) => name.textContent );
 		expect( rowNames ).toEqual( [
 			'Customer Email',
 			'Unsubscribe URL',
@@ -154,20 +163,6 @@ describe( 'PersonalizationTagsList', () => {
 		expect( screen.getByText( 'Order Date' ) ).toBeInTheDocument();
 	} );
 
-	it( 'does not offer the search-only token as a column', async () => {
-		renderList();
-
-		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Category' } )
-		);
-
-		expect(
-			await screen.findByRole( 'menuitem', { name: 'Hide column' } )
-		).toBeInTheDocument();
-		expect( screen.queryByText( 'Insert left' ) ).not.toBeInTheDocument();
-		expect( screen.queryByText( 'Insert right' ) ).not.toBeInTheDocument();
-	} );
-
 	it( 'narrows the list by category and records the active category', async () => {
 		renderList();
 
@@ -194,11 +189,7 @@ describe( 'PersonalizationTagsList', () => {
 		expect( recordEvent ).toHaveBeenCalledTimes( 1 );
 		expect( recordEventOnce ).not.toHaveBeenCalled();
 
-		await userEvent.click(
-			within( getRow( 'Payment URL' ) ).getByRole( 'button', {
-				name: 'Payment URL',
-			} )
-		);
+		await userEvent.click( getRowButton( 'Payment URL' ) );
 		expect( recordEvent ).toHaveBeenCalledWith(
 			'personalization_tags_modal_tag_insert_button_clicked',
 			{
@@ -210,16 +201,22 @@ describe( 'PersonalizationTagsList', () => {
 	} );
 
 	it.each( [
-		[ 'its name', 'Customer Email' ],
-		[ 'the Insert action', 'Insert' ],
-	] )( 'inserts a tag by clicking %s', async ( _, buttonName ) => {
+		[
+			'clicking its row',
+			( button: ReturnType< typeof getRowButton > ) =>
+				userEvent.click( button ),
+		],
+		[
+			'pressing Enter on its row',
+			async ( button: ReturnType< typeof getRowButton > ) => {
+				button.focus();
+				await userEvent.keyboard( '{Enter}' );
+			},
+		],
+	] )( 'inserts a tag by %s', async ( _, activate ) => {
 		const { onInsert } = renderList();
 
-		await userEvent.click(
-			within( getRow( 'Customer Email' ) ).getByRole( 'button', {
-				name: buttonName,
-			} )
-		);
+		await activate( getRowButton( 'Customer Email' ) );
 
 		expect( onInsert ).toHaveBeenCalledWith(
 			'[woocommerce/customer-email]'
@@ -241,25 +238,24 @@ describe( 'PersonalizationTagsList', () => {
 
 		expect(
 			within( getRow( 'Payment URL' ) ).queryByRole( 'button', {
-				name: 'Insert as link',
+				name: 'Actions',
 			} )
 		).not.toBeInTheDocument();
 
+		await openActionsMenu( 'Unsubscribe URL' );
 		await userEvent.click(
-			within( getRow( 'Unsubscribe URL' ) ).getByRole( 'button', {
-				name: 'Insert as link',
-			} )
+			await screen.findByRole( 'menuitem', { name: 'Insert as link' } )
 		);
 
 		expect( closeCallback ).toHaveBeenCalled();
 		expect( openLinkModal ).toHaveBeenCalledWith( tags[ 2 ] );
 	} );
 
-	it( 'hides Insert as link where links are not allowed', () => {
+	it( 'shows no actions menu where no extra action applies', () => {
 		renderList();
 
 		expect(
-			screen.queryByRole( 'button', { name: 'Insert as link' } )
+			screen.queryByRole( 'button', { name: 'Actions' } )
 		).not.toBeInTheDocument();
 	} );
 
@@ -270,27 +266,18 @@ describe( 'PersonalizationTagsList', () => {
 
 		expect(
 			within( getRow( 'Customer Email' ) ).queryByRole( 'button', {
-				name: 'Set as URL',
+				name: 'Actions',
 			} )
 		).not.toBeInTheDocument();
 
+		await openActionsMenu( 'Payment URL' );
 		await userEvent.click(
-			within( getRow( 'Payment URL' ) ).getByRole( 'button', {
-				name: 'Set as URL',
-			} )
+			await screen.findByRole( 'menuitem', { name: 'Set as URL' } )
 		);
 
 		expect( updateBlockAttributes ).toHaveBeenCalledWith( 'block-1', {
 			url: '[woocommerce/order-payment-url]',
 		} );
 		expect( closeCallback ).toHaveBeenCalled();
-	} );
-
-	it( 'hides Set as URL outside a Button block', () => {
-		renderList();
-
-		expect(
-			screen.queryByRole( 'button', { name: 'Set as URL' } )
-		).not.toBeInTheDocument();
 	} );
 } );

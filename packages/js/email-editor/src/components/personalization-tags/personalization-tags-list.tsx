@@ -16,6 +16,7 @@ import { recordEvent, recordEventOnce } from '../../events';
 import type { PersonalizationTag } from '../../store';
 
 const POPOVER_SLOT_NAME = 'woocommerce-personalization-tags-popovers';
+const NO_SELECTION: string[] = [];
 
 const getCategoryFilter = ( view: View ): string[] =>
 	view.filters?.find( ( filter ) => filter.field === 'category' )?.value ??
@@ -37,7 +38,7 @@ const PersonalizationTagsList = ( {
 	openedBy: string;
 } ) => {
 	const [ view, setView ] = useState< View >( {
-		type: 'table',
+		type: 'list',
 		search: '',
 		filters: [],
 		sort: { field: 'category', direction: 'asc' },
@@ -80,11 +81,9 @@ const PersonalizationTagsList = ( {
 				),
 			},
 			// Not displayed. Keeps a tag findable by its token when the inserted text adds attributes.
-			// `enableHiding: false` keeps it out of the column header's "Insert left/right" menus.
 			{
 				id: 'token',
 				enableGlobalSearch: true,
-				enableHiding: false,
 				filterBy: false,
 			},
 			{
@@ -119,15 +118,8 @@ const PersonalizationTagsList = ( {
 
 	const actions: Action< PersonalizationTag >[] = [
 		{
-			id: 'insert',
-			label: __( 'Insert', __i18n_text_domain__ ),
-			isPrimary: true,
-			callback: ( [ tag ] ) => insertTag( tag ),
-		},
-		{
 			id: 'insert-as-link',
 			label: __( 'Insert as link', __i18n_text_domain__ ),
-			isPrimary: true,
 			isEligible: ( tag ) =>
 				canInsertLink &&
 				tag.category === __( 'Link', __i18n_text_domain__ ),
@@ -139,7 +131,6 @@ const PersonalizationTagsList = ( {
 		{
 			id: 'set-as-url',
 			label: __( 'Set as URL', __i18n_text_domain__ ),
-			isPrimary: true,
 			// Tags don't declare what they return, so URL tags are detected by their token.
 			isEligible: ( tag ) => canSetURL && /\burl\b/.test( tag.token ),
 			callback: ( [ tag ] ) => {
@@ -179,10 +170,16 @@ const PersonalizationTagsList = ( {
 				onChangeView={ onChangeView }
 				actions={ actions }
 				paginationInfo={ paginationInfo }
-				defaultLayouts={ { table: {} } }
+				defaultLayouts={ { list: {} } }
 				getItemId={ ( tag ) => tag.token }
-				isItemClickable={ () => true }
-				onClickItem={ insertTag }
+				// A click on a list row selects it. Selecting inserts the tag, so the selection stays empty.
+				selection={ NO_SELECTION }
+				onChangeSelection={ ( [ token ] ) => {
+					const tag = tags.find( ( item ) => item.token === token );
+					if ( tag ) {
+						insertTag( tag );
+					}
+				} }
 			>
 				<div className="woocommerce-personalization-tags-modal-toolbar">
 					<DataViews.Search
