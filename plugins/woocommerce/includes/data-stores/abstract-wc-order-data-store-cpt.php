@@ -551,12 +551,15 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 		if ( OrderUtil::orders_cache_usage_is_enabled() ) {
 			wc_get_container()->get( OrderCache::class )->remove( $order->get_id() );
 		}
-		foreach ( $this->get_item_ids( $order ) as $item_id ) {
-			wp_cache_delete( 'item-' . $item_id, 'order-items' );
-			wp_cache_delete( WC_Data::generate_meta_cache_key( $item_id, 'order-items' ), 'order-items' );
-			wp_cache_delete( $item_id, 'order_item_meta' );
+		try {
+			foreach ( $this->get_item_ids( $order ) as $item_id ) {
+				wp_cache_delete( 'item-' . $item_id, 'order-items' );
+				wp_cache_delete( WC_Data::generate_meta_cache_key( $item_id, 'order-items' ), 'order-items' );
+				wp_cache_delete( $item_id, 'order_item_meta' );
+			}
+		} finally {
+			$this->clear_caches( $order );
 		}
-		$this->clear_caches( $order );
 	}
 
 	/**
