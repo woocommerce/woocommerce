@@ -2,5 +2,3 @@ Significance: patch
 Type: fix
 
 Swap the woocommerce-no-js body class as soon as the body opens instead of in the footer, so classic checkout login/coupon forms no longer flash open and shift the layout for JavaScript-enabled shoppers.
-
-
