@@ -128,13 +128,14 @@ class CouponDelete extends ActionableAbility {
 
 		/**
 		 * Filter whether a coupon supports trashing in WooCommerce domain abilities.
+		 * Runs only when the site keeps a trash, since WordPress deletes a trashed post outright otherwise.
 		 *
 		 * @param bool       $supports_trash Whether the coupon supports trashing.
 		 * @param \WC_Coupon $coupon         The coupon being considered for trashing.
 		 *
 		 * @since 11.5.0
 		 */
-		$supports_trash = apply_filters( 'woocommerce_coupon_object_trashable', EMPTY_TRASH_DAYS > 0, $coupon );
+		$supports_trash = EMPTY_TRASH_DAYS > 0 && apply_filters( 'woocommerce_coupon_object_trashable', true, $coupon );
 
 		if ( ! $this->force && ! $supports_trash ) {
 			return new \WP_Error(
