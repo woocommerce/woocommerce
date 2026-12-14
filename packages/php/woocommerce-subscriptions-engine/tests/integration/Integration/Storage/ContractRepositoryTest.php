@@ -177,8 +177,8 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		);
 
 		return array(
-			(int) $this->add_snapshot_locked( $contract_id, $plan )->get_id(),
-			(int) $this->add_snapshot_locked( $contract_id, $items )->get_id(),
+			$this->add_snapshot_locked( $contract_id, $plan )->get_id(),
+			$this->add_snapshot_locked( $contract_id, $items )->get_id(),
 		);
 	}
 

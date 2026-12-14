@@ -106,16 +106,18 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 	 * @param array<string, mixed> $args        `Contracts::add_snapshot()` args to add or replace.
 	 */
 	protected function add_snapshot_locked( int $contract_id, array $args = array() ): SnapshotView {
-		$args = array_merge(
+		$extension_slug = $this->get_extension_slug( $contract_id );
+		$args           = array_merge(
 			array(
-				'extension_slug' => $this->get_extension_slug( $contract_id ),
+				'extension_slug' => $extension_slug,
 				'type'           => SnapshotType::PLAN,
 				'schema_version' => 1,
 				'payload'        => array( 'name' => 'Monthly' ),
 			),
 			$args
 		);
-		$lock = $this->take_lock( $contract_id, 'test' );
+		$lock           = Contracts::lock( $contract_id, $extension_slug, 'test' );
+		$this->assertNotNull( $lock, 'Expected to take the lock.' );
 		try {
 			return Contracts::add_snapshot( $contract_id, $args, $lock );
 		} finally {

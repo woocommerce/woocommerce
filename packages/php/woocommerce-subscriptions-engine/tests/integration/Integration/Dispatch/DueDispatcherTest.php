@@ -653,7 +653,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 			$missing    => 'missing',
 			$unreadable => 'unreadable',
 		) as $contract_id => $how ) {
-			$snapshot_id = (int) $this->add_snapshot_locked( $contract_id )->get_id();
+			$snapshot_id = $this->add_snapshot_locked( $contract_id )->get_id();
 			$lock        = $this->take_lock( $contract_id, 'test' );
 			$linked      = Contracts::update(
 				$contract_id,

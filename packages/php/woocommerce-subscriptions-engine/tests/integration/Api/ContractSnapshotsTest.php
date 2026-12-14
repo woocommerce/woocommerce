@@ -321,13 +321,17 @@ class ContractSnapshotsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox update() refuses a snapshot that is not a plan snapshot of the contract, writes no field and releases its lock.
+	 * @testdox update() refuses a snapshot that is not a readable plan snapshot of the contract, writes no field and releases its lock.
 	 */
 	public function test_update_refuses_a_foreign_link(): void {
 		$linked = $this->add_snapshot_locked( $this->id );
 		$this->update( array( 'plan_snapshot_id' => $linked->get_id() ) );
+		// Only update() decodes the snapshot it links; add_cycle() and transition_cycle() accept an unreadable one.
+		$unreadable = $this->add_snapshot_locked( $this->id )->get_id();
+		$this->break_snapshot( $unreadable, 'unreadable' );
+		$refused = $this->create_refused_snapshots( SnapshotType::PLAN ) + array( 'an unreadable snapshot' => $unreadable );
 
-		foreach ( $this->create_refused_snapshots( SnapshotType::PLAN ) as $case => $snapshot_id ) {
+		foreach ( $refused as $case => $snapshot_id ) {
 			foreach ( array( true, false ) as $locked ) {
 				$this->assert_link_refused(
 					function () use ( $snapshot_id, $locked ): void {
