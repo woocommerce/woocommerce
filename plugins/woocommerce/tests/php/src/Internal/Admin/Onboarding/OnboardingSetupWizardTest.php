@@ -417,17 +417,10 @@ class OnboardingSetupWizardTest extends WC_Unit_Test_Case {
 		Constants::set_constant( 'WP_CLI', true );
 		$redirects = $this->observe_redirects();
 
-		try {
-			$this->sut->do_admin_redirects();
-			$transient = get_transient( '_wc_activation_redirect' );
-		} finally {
-			Constants::clear_single_constant( 'WP_CLI' );
-			remove_filter( 'wp_redirect', $redirects['callback'] );
-			delete_transient( '_wc_activation_redirect' );
-		}
+		$this->sut->do_admin_redirects();
 
-		$this->assertSame( array(), $redirects['locations']->getArrayCopy(), 'No redirect should be attempted under WP-CLI.' );
-		$this->assertNotFalse( $transient, 'The transient should be kept so the redirect happens on the next admin page load.' );
+		$this->assertSame( array(), $redirects->getArrayCopy(), 'No redirect should be attempted under WP-CLI.' );
+		$this->assertNotFalse( get_transient( '_wc_activation_redirect' ), 'The transient should be kept so the redirect happens on the next admin page load.' );
 	}
 
 	/**
@@ -439,34 +432,28 @@ class OnboardingSetupWizardTest extends WC_Unit_Test_Case {
 		$redirects = $this->observe_redirects();
 		add_filter( 'wp_redirect', '__return_false', PHP_INT_MAX );
 
-		try {
-			$this->sut->do_admin_redirects();
-		} finally {
-			remove_filter( 'wp_redirect', '__return_false', PHP_INT_MAX );
-			remove_filter( 'wp_redirect', $redirects['callback'] );
-		}
+		$this->sut->do_admin_redirects();
 
-		$this->assertSame( array( wc_admin_url() ), $redirects['locations']->getArrayCopy(), 'The redirect to WooCommerce Home should be attempted once.' );
+		$this->assertSame( array( wc_admin_url() ), $redirects->getArrayCopy(), 'The redirect to WooCommerce Home should be attempted once.' );
 		$this->assertFalse( get_transient( '_wc_activation_redirect' ), 'The transient should be cleared once the redirect was attempted.' );
 	}
 
 	/**
 	 * Record every location passed to wp_redirect() without changing it.
 	 *
-	 * @return array{callback: callable, locations: \ArrayObject<int, string>} The filter callback to remove afterwards, and the recorded locations.
+	 * @return \ArrayObject<int, string> The recorded locations.
 	 */
-	private function observe_redirects(): array {
+	private function observe_redirects(): \ArrayObject {
 		$locations = new \ArrayObject();
-		$callback  = static function ( $location ) use ( $locations ) {
-			$locations[] = $location;
-			return $location;
-		};
-		add_filter( 'wp_redirect', $callback );
-
-		return array(
-			'callback'  => $callback,
-			'locations' => $locations,
+		add_filter(
+			'wp_redirect',
+			static function ( $location ) use ( $locations ) {
+				$locations[] = $location;
+				return $location;
+			}
 		);
+
+		return $locations;
 	}
 
 	/**
