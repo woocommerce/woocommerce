@@ -239,6 +239,7 @@ phpunit_matrix() {
 					($minimums[$slug] // error("config.woo.privatePlugins \($slug) needs a minimumPattern"))
 					| if $spec == "below-minimum" then "<" + . else . end
 				else $spec end) }) | from_entries) as $pluginVersions
+			| .script as $script
 			| (.wp // "latest") as $legwp
 			| (.wc // "latest") as $legwc
 			| ($legwp == "latest" or $legwp == "previous") as $floating
@@ -251,14 +252,14 @@ phpunit_matrix() {
 				wc: (if $legwc == "minimum" then $wcmin
 					elif $legwc == "latest" and $wc != "" then $wc
 					else $legwc end),
-				script: (.script // $defaultScript),
+				script: ($script // $defaultScript),
 				provision: (.provision // "install"),
 				coverage: (.coverage // false),
 				env: (.env // {}),
 				pluginVersions: $pluginVersions,
 				floor: ($legwp == "minimum")
 			}
-			| . + { label: "PHP \(.php) / WP \(.wp) / WC \(.wc)\(if (.env | length) > 0 then " / " + (.env | to_entries | map("\(.key)=\(.value)") | join(", ")) else "" end)\($pinned | map(" / \(.key) \(.value)") | join(""))\(if .script != $defaultScript then " / " + .script else "" end)" }
+			| . + { label: "PHP \(.php) / WP \(.wp) / WC \(.wc)\(if (.env | length) > 0 then " / " + (.env | to_entries | map("\(.key)=\(.value)") | join(", ")) else "" end)\($pinned | map(" / \(.key) \(.value)") | join(""))\(if $script and $script != "test:php:unit" then " / " + $script else "" end)" }
 		]
 		| reduce .[] as $leg ([]; if any(.[]; .label == $leg.label) then . else . + [ $leg ] end)
 	' <<< "$config"
