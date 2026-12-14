@@ -159,11 +159,13 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * Lookup resolves product IDs only; a SKU is reported as a miss like any other unknown id.
+	 * Lookup resolves product IDs only; a SKU is reported as a miss like any other unknown id,
+	 * as is an id carrying more values than PHP parses without a warning.
 	 */
 	public function test_lookup_resolves_ids_and_reports_misses(): void {
 		$newest   = end( self::$product_ids );
-		$response = $this->post( '/catalog/lookup', array( 'ids' => array( (string) $newest, self::SKU ) ) );
+		$oversize = $newest . ':' . str_repeat( 'a=1&', 1001 );
+		$response = $this->post( '/catalog/lookup', array( 'ids' => array( (string) $newest, self::SKU, $oversize ) ) );
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status() );
@@ -172,6 +174,7 @@ class UcpCatalog extends ControllerTestCase {
 		$this->assertSame( (string) $newest, $data['products'][0]['id'] );
 		$this->assertSame( array( (string) $newest ), wp_list_pluck( $data['products'][0]['variants'][0]['inputs'], 'id' ) );
 
+		$this->assertCount( 2, $data['messages'] );
 		$this->assertSame( 'not_found', $data['messages'][0]['code'] );
 		$this->assertSame( '$.ids', $data['messages'][0]['path'] );
 	}

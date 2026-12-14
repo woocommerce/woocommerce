@@ -386,8 +386,14 @@ class Utils {
 	 */
 	public static function parse_variant_id( string $id ): array {
 		$parts = explode( ':', $id, 2 );
+		$query = $parts[1] ?? '';
 
-		parse_str( $parts[1] ?? '', $values );
+		// parse_str() warns past max_input_vars; no product has this many attributes.
+		if ( substr_count( $query, '&' ) >= 100 ) {
+			return array( 0, array() );
+		}
+
+		parse_str( $query, $values );
 
 		$attributes = array();
 		foreach ( $values as $key => $value ) {
