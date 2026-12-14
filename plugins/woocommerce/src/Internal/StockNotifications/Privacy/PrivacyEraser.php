@@ -248,7 +248,7 @@ class PrivacyEraser extends \WC_Abstract_Privacy {
 		$notifications = empty( $customer ) ? array() : NotificationQuery::get_notifications( array( 'customer' => $customer ) );
 
 		// Random rather than derived from the email, so it can't be traced back to the shopper.
-		$anonymous_email = 'deleted-' . strtolower( wp_generate_password( 12, false ) ) . '@site.invalid';
+		$anonymous_email = wc_rand_hash( 'deleted-', 12 ) . '@site.invalid';
 
 		foreach ( $notifications as $notification_id ) {
 			$notification = Factory::get_notification( (int) $notification_id );
