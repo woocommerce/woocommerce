@@ -10,7 +10,6 @@ namespace Automattic\WooCommerce\Internal\Abilities;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderAddNote;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
@@ -54,7 +53,6 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRatesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateUpdate;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReportAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
-use Automattic\WooCommerce\Internal\Caches\ProductCache;
 use Automattic\WooCommerce\Internal\Abilities\Domain\StoreSettingsGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsUpdate;
@@ -185,8 +183,16 @@ class AbilitiesLoader {
 	 * @since 11.3.0
 	 */
 	public static function register_core_resources(): void {
-		$data_id   = static fn( \WC_Data $data ): int => $data->get_id();
-		$data_type = static fn( $data ): string => $data->get_type();
+		$data_id    = static fn( \WC_Data $data ): int => $data->get_id();
+		$data_type  = static fn( $data ): string => $data->get_type();
+		$clean_data = static function ( \WC_Data $data ): void {
+			$data_store = $data->get_data_store();
+			if ( $data_store instanceof \WC_Data_Store && $data_store->has_callable( 'clean_object_cache' ) ) {
+				$data_store->clean_object_cache( $data );
+				return;
+			}
+			$data->delete_meta_cache();
+		};
 		ExtensibleAbilities::register_resource(
 			'product',
 			array(
@@ -194,7 +200,7 @@ class AbilitiesLoader {
 				'object_type_callback'  => $data_type,
 				'parent_types_callback' => static fn( \WC_Product $product ): array => $product instanceof \WC_Product_Variation ? array( ProductType::VARIATION ) : array(),
 				'query_clauses'         => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback'  => array( __CLASS__, 'clean_product_cache' ),
+				'clean_cache_callback'  => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -203,7 +209,7 @@ class AbilitiesLoader {
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => $data_type,
 				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => array( __CLASS__, 'clean_order_cache' ),
+				'clean_cache_callback' => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -211,9 +217,7 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => $data_type,
-				'clean_cache_callback' => static function ( \WC_Order_Item $item ): void {
-					$item->delete_meta_cache();
-				},
+				'clean_cache_callback' => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -222,7 +226,7 @@ class AbilitiesLoader {
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => $data_type,
 				'query_clauses'        => array( 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => array( __CLASS__, 'clean_order_cache' ),
+				'clean_cache_callback' => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -230,10 +234,7 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => static fn( \WC_Coupon $coupon ): string => $coupon->get_discount_type(),
-				'clean_cache_callback' => static function ( \WC_Coupon $coupon, int $id ): void {
-					$coupon->delete_meta_cache();
-					clean_post_cache( $id );
-				},
+				'clean_cache_callback' => $clean_data,
 				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
 			)
 		);
@@ -243,10 +244,7 @@ class AbilitiesLoader {
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => static fn( \WC_Customer $customer ): string => $customer->get_role(),
 				'query_clauses'        => array( 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => static function ( \WC_Customer $customer, int $id ): void {
-					$customer->delete_meta_cache();
-					clean_user_cache( $id );
-				},
+				'clean_cache_callback' => $clean_data,
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -268,45 +266,6 @@ class AbilitiesLoader {
 				},
 			)
 		);
-	}
-
-	/**
-	 * Drop the caches of an order or a refund.
-	 *
-	 * @internal
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param \WC_Abstract_Order $order The order.
-	 * @param int                $id    The ID of the order.
-	 */
-	public static function clean_order_cache( \WC_Abstract_Order $order, int $id ): void {
-		$order->delete_meta_cache();
-		wc_get_container()->get( OrderCache::class )->remove( $id );
-		clean_post_cache( $id );
-	}
-
-	/**
-	 * Drop the caches of a product and its parent. The product type cache, the product
-	 * instance cache and the price lookup cache are separate from the post cache.
-	 *
-	 * @internal
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param \WC_Product $product The product.
-	 * @param int         $id      The ID of the product.
-	 */
-	public static function clean_product_cache( \WC_Product $product, int $id ): void {
-		$product->delete_meta_cache();
-		\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
-		$product_cache = wc_get_container()->get( ProductCache::class );
-		foreach ( array_filter( array( $id, $product->get_parent_id() ) ) as $product_id ) {
-			clean_post_cache( $product_id );
-			wp_cache_delete( 'lookup_table', 'object_' . $product_id );
-			wc_delete_product_transients( $product_id );
-			$product_cache->remove( $product_id );
-		}
 	}
 
 	/**

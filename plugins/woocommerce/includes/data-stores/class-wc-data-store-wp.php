@@ -74,6 +74,19 @@ class WC_Data_Store_WP {
 	}
 
 	/**
+	 * Drop the cached copies of an object, so the next read loads it from the database.
+	 * Call it after a database rollback that undid a save of the object.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Data $data The object.
+	 * @return void
+	 */
+	public function clean_object_cache( $data ) {
+		$data->delete_meta_cache();
+	}
+
+	/**
 	 * Returns an array of meta for an object.
 	 *
 	 * @since  3.0.0
