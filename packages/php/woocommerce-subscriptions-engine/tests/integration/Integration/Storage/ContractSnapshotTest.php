@@ -142,7 +142,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 */
 	public function test_an_add_is_one_statement(): void {
 		// The first insert may also read the table's columns, which `$wpdb` then caches.
-		$this->add_snapshot( $this->id );
+		(int) $this->add_snapshot_locked( $this->id )->get_id();
 		$lock = $this->take_lock( $this->id, 'renew' );
 
 		$statements = $this->statements_during(
@@ -227,11 +227,11 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox find_snapshots() reads one contract's snapshots newest first, filtered by type and limited.
 	 */
 	public function test_find_snapshots_reads_newest_first(): void {
-		$plan_a  = $this->add_snapshot( $this->id );
-		$items   = $this->add_snapshot( $this->id, array( 'type' => SnapshotType::ITEMS ) );
-		$plan_b  = $this->add_snapshot( $this->id );
+		$plan_a  = (int) $this->add_snapshot_locked( $this->id )->get_id();
+		$items   = (int) $this->add_snapshot_locked( $this->id, array( 'type' => SnapshotType::ITEMS ) )->get_id();
+		$plan_b  = (int) $this->add_snapshot_locked( $this->id )->get_id();
 		$sibling = $this->insert_contract();
-		$other   = $this->add_snapshot( $sibling );
+		$other   = (int) $this->add_snapshot_locked( $sibling )->get_id();
 
 		$this->assertSame( array( $plan_b, $items, $plan_a ), $this->get_ids( $this->sut->find_snapshots( $this->id, null, 20 ) ) );
 		$this->assertSame( array( $plan_b, $plan_a ), $this->get_ids( $this->sut->find_snapshots( $this->id, SnapshotType::PLAN, 20 ) ) );
@@ -246,7 +246,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox find_snapshots() throws when the query fails.
 	 */
 	public function test_find_snapshots_throws_on_a_failed_read(): void {
-		$this->add_snapshot( $this->id );
+		(int) $this->add_snapshot_locked( $this->id )->get_id();
 		$this->fail_next_query( '/FROM \S*subscription_snapshots WHERE contract_id/' );
 
 		$this->expectException( RuntimeException::class );
@@ -259,10 +259,10 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox find_snapshots() leaves out an unreadable snapshot, logs nothing and returns the others.
 	 */
 	public function test_find_snapshots_leaves_out_an_unreadable_snapshot(): void {
-		$first  = $this->add_snapshot( $this->id );
-		$broken = $this->add_snapshot( $this->id );
-		$last   = $this->add_snapshot( $this->id );
-		$this->break_link( 'unreadable', $broken );
+		$first  = (int) $this->add_snapshot_locked( $this->id )->get_id();
+		$broken = (int) $this->add_snapshot_locked( $this->id )->get_id();
+		$last   = (int) $this->add_snapshot_locked( $this->id )->get_id();
+		$this->break_snapshot( $broken, 'unreadable' );
 
 		$found = array();
 		$logs  = $this->capture_engine_log(
@@ -301,7 +301,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 */
 	public function test_a_single_read_leaves_out_a_broken_snapshot( string $read ): void {
 		foreach ( $this->provide_broken_links() as $case => list( $broken ) ) {
-			$this->break_link( $broken, $this->link_plan_snapshot( $this->id ) );
+			$this->break_snapshot( $this->link_plan_snapshot( $this->id ), $broken );
 
 			$this->assertSame( array( $this->id => null ), $this->read_snapshot_ids( $read ), $case );
 		}
@@ -327,7 +327,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 		$healthy          = $this->insert_contract();
 		$healthy_snapshot = $this->link_plan_snapshot( $healthy );
 		$unlinked         = $this->insert_contract();
-		$this->break_link( $broken, $this->link_plan_snapshot( $this->id ) );
+		$this->break_snapshot( $this->link_plan_snapshot( $this->id ), $broken );
 
 		$this->assertSame(
 			array(
@@ -363,8 +363,8 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 		$fourth = $this->insert_contract();
 		$first  = $this->link_plan_snapshot( $this->id );
 		$next   = $this->link_plan_snapshot( $second );
-		$this->break_link( 'unreadable', $this->link_plan_snapshot( $third ) );
-		$this->break_link( 'missing', $this->link_plan_snapshot( $fourth ) );
+		$this->break_snapshot( $this->link_plan_snapshot( $third ), 'unreadable' );
+		$this->break_snapshot( $this->link_plan_snapshot( $fourth ), 'missing' );
 
 		$result     = array();
 		$statements = $this->statements_during(
@@ -392,7 +392,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @param string $read List read to call.
 	 */
 	public function test_a_list_without_links_reads_no_snapshots( string $read ): void {
-		$this->add_snapshot( $this->id );
+		(int) $this->add_snapshot_locked( $this->id )->get_id();
 
 		$result     = array();
 		$statements = $this->statements_during(
@@ -422,7 +422,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 */
 	public function test_linking_with_a_taken_over_lock_is_refused(): void {
 		$linked   = $this->link_plan_snapshot( $this->id );
-		$next     = $this->add_snapshot( $this->id );
+		$next     = (int) $this->add_snapshot_locked( $this->id )->get_id();
 		$contract = $this->sut->find( $this->id );
 		$this->assertInstanceOf( Contract::class, $contract );
 		$contract->set_plan_snapshot_id( $next );
@@ -446,7 +446,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox Two links cost append_cycle() one more query than none.
 	 */
 	public function test_cycle_links_are_checked_in_one_query(): void {
-		$links  = $this->links( $this->add_snapshot( $this->id ), $this->add_snapshot( $this->id, array( 'type' => SnapshotType::ITEMS ) ) );
+		$links  = $this->links( (int) $this->add_snapshot_locked( $this->id )->get_id(), (int) $this->add_snapshot_locked( $this->id, array( 'type' => SnapshotType::ITEMS ) )->get_id() );
 		$lock   = $this->take_lock( $this->id, 'renew' );
 		$counts = array();
 		foreach ( array( array(), $links ) as $cycle_links ) {
@@ -467,7 +467,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox A failed link query makes append_cycle() throw and write nothing.
 	 */
 	public function test_a_failed_link_query_writes_no_cycle(): void {
-		$cycle = $this->cycle( $this->links( $this->add_snapshot( $this->id ), null ) );
+		$cycle = $this->cycle( $this->links( (int) $this->add_snapshot_locked( $this->id )->get_id(), null ) );
 		$this->fail_next_query( '/SELECT id, type FROM \S*subscription_snapshots/' );
 
 		try {
@@ -483,8 +483,8 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox A same-status transition that writes nothing is a no-op win only while the cycle holds the items snapshot.
 	 */
 	public function test_a_same_status_transition_compares_the_items_snapshot(): void {
-		$stored = $this->add_snapshot( $this->id, array( 'type' => SnapshotType::ITEMS ) );
-		$other  = $this->add_snapshot( $this->id, array( 'type' => SnapshotType::ITEMS ) );
+		$stored = (int) $this->add_snapshot_locked( $this->id, array( 'type' => SnapshotType::ITEMS ) )->get_id();
+		$other  = (int) $this->add_snapshot_locked( $this->id, array( 'type' => SnapshotType::ITEMS ) )->get_id();
 		$cycle  = $this->cycle( $this->links( null, $stored ) );
 		$this->append_cycle_locked( $cycle );
 		$status = $cycle->get_status()->get_value();
@@ -500,7 +500,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox A failed link query after a transition that changed no row throws instead of returning false.
 	 */
 	public function test_a_failed_link_query_is_not_a_lost_transition(): void {
-		$items = $this->add_snapshot( $this->id, array( 'type' => SnapshotType::ITEMS ) );
+		$items = (int) $this->add_snapshot_locked( $this->id, array( 'type' => SnapshotType::ITEMS ) )->get_id();
 		$cycle = $this->cycle();
 		$this->append_cycle_locked( $cycle );
 		$this->fail_next_query( '/SELECT id, type FROM \S*subscription_snapshots/' );
@@ -514,8 +514,8 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox Both cycle reads return the snapshot ids of several cycles in one query.
 	 */
 	public function test_cycle_reads_run_one_query(): void {
-		$plan  = $this->add_snapshot( $this->id );
-		$items = $this->add_snapshot( $this->id, array( 'type' => SnapshotType::ITEMS ) );
+		$plan  = (int) $this->add_snapshot_locked( $this->id )->get_id();
+		$items = (int) $this->add_snapshot_locked( $this->id, array( 'type' => SnapshotType::ITEMS ) )->get_id();
 		foreach ( array( 1, 2, 3 ) as $sequence_no ) {
 			$this->append_cycle_locked( $this->cycle( array( 'sequence_no' => $sequence_no ) + $this->links( $plan, $items ) ) );
 		}
@@ -580,24 +580,6 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * Store a snapshot under a lock taken for the call and released after it.
-	 *
-	 * @param int                  $contract_id Contract id.
-	 * @param array<string, mixed> $overrides   Snapshot attributes to add or replace.
-	 * @return int The snapshot id.
-	 */
-	private function add_snapshot( int $contract_id, array $overrides = array() ): int {
-		$lock = $this->take_lock( $contract_id, 'test' );
-		try {
-			$stored = $this->sut->add_snapshot( $this->snapshot( array( 'contract_id' => $contract_id ) + $overrides ), $lock );
-		} finally {
-			$lock->release();
-		}
-
-		return (int) $stored->get_id();
-	}
-
-	/**
 	 * Take a lock on the fixture contract, let it expire and take it over with a `cancel` operation.
 	 * It is still inside its trust window, so the fence does not check it.
 	 */
@@ -617,7 +599,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @return int The snapshot id.
 	 */
 	private function link_plan_snapshot( int $contract_id ): int {
-		$snapshot_id = $this->add_snapshot( $contract_id );
+		$snapshot_id = (int) $this->add_snapshot_locked( $contract_id )->get_id();
 		$contract    = $this->sut->find_summary( $contract_id );
 		$this->assertInstanceOf( Contract::class, $contract );
 		$contract->set_plan_snapshot_id( $snapshot_id );
@@ -630,40 +612,6 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 		$this->assertTrue( $updated );
 
 		return $snapshot_id;
-	}
-
-	/**
-	 * Break a linked plan snapshot, past the engine's own writes.
-	 *
-	 * @param string $how         `missing`, `unreadable`, `another contract` or `an items snapshot`.
-	 * @param int    $snapshot_id Snapshot id.
-	 */
-	private function break_link( string $how, int $snapshot_id ): void {
-		global $wpdb;
-
-		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
-		$where = array( 'id' => $snapshot_id );
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		switch ( $how ) {
-			case 'missing':
-				$changed = $wpdb->delete( $table, $where );
-				break;
-			case 'unreadable':
-				$changed = $wpdb->update( $table, array( 'payload' => 'not json' ), $where );
-				break;
-			case 'another contract':
-				$changed = $wpdb->update( $table, array( 'contract_id' => 999999 ), $where );
-				break;
-			case 'an items snapshot':
-				$changed = $wpdb->update( $table, array( 'type' => SnapshotType::ITEMS ), $where );
-				break;
-			default:
-				$this->fail( "Unknown case {$how}." );
-		}
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-
-		$this->assertSame( 1, $changed );
 	}
 
 	/**

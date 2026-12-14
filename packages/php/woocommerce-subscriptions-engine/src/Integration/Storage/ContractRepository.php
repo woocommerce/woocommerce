@@ -399,14 +399,7 @@ final class ContractRepository {
 	private function hydrate_row( array $row ): Contract {
 		$id               = Coercion::coerce_int( $row['id'] ?? 0 );
 		$plan_snapshot_id = Coercion::coerce_nullable_int( $row['plan_snapshot_id'] ?? null );
-		$plan_snapshot    = null;
-		if ( null !== $plan_snapshot_id ) {
-			try {
-				$plan_snapshot = $this->find_snapshot( $plan_snapshot_id, $id, SnapshotType::PLAN );
-			} catch ( \UnexpectedValueException $e ) {
-				$plan_snapshot = null;
-			}
-		}
+		$plan_snapshot    = null === $plan_snapshot_id ? null : $this->find_snapshot( $plan_snapshot_id, $id, SnapshotType::PLAN );
 
 		return Contract::from_storage( $row, $plan_snapshot, $this->find_items( $id ), $this->find_addresses( $id ) );
 	}
@@ -1939,15 +1932,16 @@ final class ContractRepository {
 		// The contract match is in the UPDATE's WHERE clause: this method knows only the cycle id.
 		$this->fence_children( $lock );
 
-		$set    = array( 'status = %s' );
-		$values = array( $to_status );
+		// SET and WHERE keep their own values, so each list only has to follow its own clause.
+		$set        = array( 'status = %s' );
+		$set_values = array( $to_status );
 
 		if ( array_key_exists( 'order_id', $changes ) ) {
 			if ( null === $changes['order_id'] ) {
 				$set[] = 'order_id = NULL';
 			} else {
-				$set[]    = 'order_id = %d';
-				$values[] = Coercion::coerce_int( $changes['order_id'] );
+				$set[]        = 'order_id = %d';
+				$set_values[] = Coercion::coerce_int( $changes['order_id'] );
 			}
 		}
 
@@ -1955,14 +1949,14 @@ final class ContractRepository {
 			if ( null === $changes['reason'] ) {
 				$set[] = 'reason = NULL';
 			} else {
-				$set[]    = 'reason = %s';
-				$values[] = Coercion::coerce_string( $changes['reason'] );
+				$set[]        = 'reason = %s';
+				$set_values[] = Coercion::coerce_string( $changes['reason'] );
 			}
 		}
 
 		if ( array_key_exists( 'expected_total', $changes ) ) {
-			$set[]    = 'expected_total = %s';
-			$values[] = MoneyScale::normalize_money( $changes['expected_total'] );
+			$set[]        = 'expected_total = %s';
+			$set_values[] = MoneyScale::normalize_money( $changes['expected_total'] );
 		}
 
 		$items_snapshot_id = Coercion::coerce_nullable_int( $changes['items_snapshot_id'] ?? null );
@@ -1970,24 +1964,22 @@ final class ContractRepository {
 			if ( null === $items_snapshot_id ) {
 				$set[] = 'items_snapshot_id = NULL';
 			} else {
-				$set[]    = 'items_snapshot_id = %d';
-				$values[] = $items_snapshot_id;
+				$set[]        = 'items_snapshot_id = %d';
+				$set_values[] = $items_snapshot_id;
 			}
 		}
 
-		$set[]    = 'date_updated_gmt = %s';
-		$values[] = gmdate( 'Y-m-d H:i:s' );
+		$set[]        = 'date_updated_gmt = %s';
+		$set_values[] = gmdate( 'Y-m-d H:i:s' );
 
-		$where    = 'id = %d AND status = %s AND contract_id = %d';
-		$values[] = $cycle_id;
-		$values[] = $from_status;
-		$values[] = $lock->get_contract_id();
+		$where        = 'id = %d AND status = %s AND contract_id = %d';
+		$where_values = array( $cycle_id, $from_status, $lock->get_contract_id() );
 		if ( null !== $items_snapshot_id ) {
-			$snapshots = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
-			$where    .= " AND EXISTS ( SELECT 1 FROM {$snapshots} s WHERE s.id = %d AND s.contract_id = %d AND s.type = %s )";
-			$values[]  = $items_snapshot_id;
-			$values[]  = $lock->get_contract_id();
-			$values[]  = SnapshotType::ITEMS;
+			$snapshots      = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
+			$where         .= " AND EXISTS ( SELECT 1 FROM {$snapshots} s WHERE s.id = %d AND s.contract_id = %d AND s.type = %s )";
+			$where_values[] = $items_snapshot_id;
+			$where_values[] = $lock->get_contract_id();
+			$where_values[] = SnapshotType::ITEMS;
 		}
 
 		$cycles     = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CYCLES );
@@ -1996,7 +1988,7 @@ final class ContractRepository {
 
 		// The SET and WHERE clauses are built from fixed fragments above; every value is a placeholder.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
-		$result = $wpdb->query( $wpdb->prepare( $sql, $values ) );
+		$result = $wpdb->query( $wpdb->prepare( $sql, array_merge( $set_values, $where_values ) ) );
 
 		if ( false === $result ) {
 			throw new \RuntimeException( esc_html( sprintf( 'Failed to transition cycle %d: %s', $cycle_id, $wpdb->last_error ) ) );
@@ -2394,10 +2386,9 @@ final class ContractRepository {
 			if ( ! is_array( $row ) ) {
 				continue;
 			}
-			try {
-				$snapshots[] = Snapshot::from_storage( Coercion::coerce_string_keyed( $row ) );
-			} catch ( \UnexpectedValueException $e ) {
-				continue;
+			$snapshot = self::snapshot_from_row( $row );
+			if ( null !== $snapshot ) {
+				$snapshots[] = $snapshot;
 			}
 		}
 
@@ -2512,8 +2503,8 @@ final class ContractRepository {
 	 * @param int    $snapshot_id Snapshot id.
 	 * @param int    $contract_id Contract the snapshot must belong to.
 	 * @param string $type        Type the snapshot must have, one of {@see SnapshotType}.
-	 * @return Snapshot|null The snapshot; null when no snapshot matches all three.
-	 * @throws \RuntimeException If the read fails, or the payload cannot be decoded (an `UnexpectedValueException`).
+	 * @return Snapshot|null The snapshot; null when no snapshot matches all three or its payload cannot be decoded.
+	 * @throws \RuntimeException If the read fails.
 	 */
 	private function find_snapshot( int $snapshot_id, int $contract_id, string $type ): ?Snapshot {
 		global $wpdb;
@@ -2526,7 +2517,21 @@ final class ContractRepository {
 			throw new \RuntimeException( esc_html( sprintf( 'Failed to read snapshot %d: %s', $snapshot_id, $wpdb->last_error ) ) );
 		}
 
-		return is_array( $row ) ? Snapshot::from_storage( Coercion::coerce_string_keyed( $row ) ) : null;
+		return is_array( $row ) ? self::snapshot_from_row( $row ) : null;
+	}
+
+	/**
+	 * Build a snapshot from a stored row; null when its payload cannot be decoded. Writes only store
+	 * valid JSON, so such a row is corrupt, and every read treats it as missing so it cannot block others.
+	 *
+	 * @param array<mixed> $row Snapshot row.
+	 */
+	private static function snapshot_from_row( array $row ): ?Snapshot {
+		try {
+			return Snapshot::from_storage( Coercion::coerce_string_keyed( $row ) );
+		} catch ( \UnexpectedValueException $e ) {
+			return null;
+		}
 	}
 
 	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
@@ -2623,10 +2628,9 @@ final class ContractRepository {
 			if ( ! is_array( $row ) ) {
 				continue;
 			}
-			try {
-				$snapshots[ Coercion::coerce_int( $row['id'] ?? null ) ] = Snapshot::from_storage( Coercion::coerce_string_keyed( $row ) );
-			} catch ( \UnexpectedValueException $e ) {
-				continue;
+			$snapshot = self::snapshot_from_row( $row );
+			if ( null !== $snapshot ) {
+				$snapshots[ (int) $snapshot->get_id() ] = $snapshot;
 			}
 		}
 

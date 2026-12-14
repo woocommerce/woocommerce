@@ -319,19 +319,17 @@ final class Contracts {
 	/**
 	 * Write the given fields to an existing contract of the given extension.
 	 *
-	 * Takes the keys of {@see self::create()} except `creation_key`, and `plan_snapshot_id`.
-	 * `extension_slug` is required, as on create, but here it scopes the write to that extension
-	 * and is never written (a contract's extension never changes): a contract of another extension
-	 * reads as missing and is never written, also while another operation holds its lock. Only the present keys are
-	 * written; `items` and `addresses` replace the whole set; `null` clears a nullable field (a
-	 * money field to 0). Unknown keys raise a `_doing_it_wrong()` notice and are ignored. The
-	 * arguments are checked before the lock and the contract, so invalid arguments throw even
-	 * for a missing contract.
+	 * Takes the keys of {@see self::create()} other than `creation_key`, plus `plan_snapshot_id`. Only
+	 * the present keys are written: `items` and `addresses` replace the whole set, and `null` clears a
+	 * nullable field (a money field to 0). Unknown keys get a `_doing_it_wrong()` notice. Arguments are
+	 * checked first, so invalid ones throw even for a missing contract.
 	 *
 	 * @param int                  $contract_id Contract id.
-	 * @param array<string, mixed> $args        `extension_slug` (required, the expected owner) and the fields to
-	 *                                          write. `plan_snapshot_id` links one of the contract's plan snapshots
-	 *                                          ({@see self::add_snapshot()}), null none; the one linked before stays stored.
+	 * @param array<string, mixed> $args        `extension_slug` (required) scopes the write to that extension
+	 *                                          and is never written: another extension's contract reads as
+	 *                                          missing. `plan_snapshot_id` links one of the contract's plan
+	 *                                          snapshots ({@see self::add_snapshot()}), null none; the one
+	 *                                          linked before stays stored.
 	 * @param ContractLock|null    $lock        The caller's lock on this contract, or null for an internal one.
 	 * @return ContractView|null The row as read before the write plus the written fields; null
 	 *                           when no contract of that extension has the id (also when it is

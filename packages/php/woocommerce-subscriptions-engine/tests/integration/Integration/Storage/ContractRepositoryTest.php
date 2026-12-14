@@ -159,53 +159,27 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 * @return array{0: int, 1: int} The plan and items snapshot ids.
 	 */
 	private function seed_cycle_snapshots( int $contract_id ): array {
+		$plan  = array(
+			'type'    => SnapshotType::PLAN,
+			'payload' => array(
+				'selling_plan_id' => 7,
+				'cadence'         => 'monthly',
+			),
+		);
+		$items = array(
+			'type'    => SnapshotType::ITEMS,
+			'payload' => array(
+				array(
+					'product_id' => 200,
+					'quantity'   => 1,
+				),
+			),
+		);
+
 		return array(
-			$this->add_snapshot_locked(
-				$contract_id,
-				SnapshotType::PLAN,
-				array(
-					'selling_plan_id' => 7,
-					'cadence'         => 'monthly',
-				)
-			),
-			$this->add_snapshot_locked(
-				$contract_id,
-				SnapshotType::ITEMS,
-				array(
-					array(
-						'product_id' => 200,
-						'quantity'   => 1,
-					),
-				)
-			),
+			(int) $this->add_snapshot_locked( $contract_id, $plan )->get_id(),
+			(int) $this->add_snapshot_locked( $contract_id, $items )->get_id(),
 		);
-	}
-
-	/**
-	 * Store a snapshot under a lock taken for the call and released after it.
-	 *
-	 * @param int                      $contract_id Contract id.
-	 * @param string                   $type        Snapshot type.
-	 * @param array<int|string, mixed> $payload     Payload.
-	 * @return int The snapshot id.
-	 */
-	private function add_snapshot_locked( int $contract_id, string $type, array $payload ): int {
-		$snapshot = Snapshot::create(
-			array(
-				'contract_id'    => $contract_id,
-				'type'           => $type,
-				'schema_version' => 1,
-				'payload'        => $payload,
-			)
-		);
-		$lock     = $this->lock( $contract_id );
-		try {
-			$stored = $this->sut->add_snapshot( $snapshot, $lock );
-		} finally {
-			$lock->release();
-		}
-
-		return (int) $stored->get_id();
 	}
 
 	/**
@@ -308,7 +282,8 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 * @param array<string, mixed> $payload  Plan snapshot payload.
 	 */
 	private function seed_plan_snapshot( Contract $contract, array $payload ): void {
-		$snapshot_id = $this->add_snapshot_locked( (int) $contract->get_id(), SnapshotType::PLAN, $payload );
+		$snapshot    = $this->add_snapshot_locked( (int) $contract->get_id(), array( 'payload' => $payload ) );
+		$snapshot_id = (int) $snapshot->get_id();
 		$contract->set_plan_snapshot_id( $snapshot_id );
 		$this->update_locked( $contract, array( 'plan_snapshot_id' ) );
 	}

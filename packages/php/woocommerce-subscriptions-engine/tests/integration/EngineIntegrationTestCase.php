@@ -16,10 +16,12 @@ use Automattic\WooCommerce\SubscriptionsEngine\Api\Plans;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\CycleView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\PlanView;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\View\SnapshotView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Cycle;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractLockState;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractRepository;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SchemaInstaller;
@@ -94,6 +96,65 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 		$this->assertNotNull( $contract, 'Expected the contract to exist.' );
 
 		return (string) $contract->get_extension_slug();
+	}
+
+	/**
+	 * Store a snapshot through the facade under a lock taken for the call and released after it.
+	 * Defaults to a version 1 plan snapshot of the contract's owner.
+	 *
+	 * @param int                  $contract_id Contract id.
+	 * @param array<string, mixed> $args        `Contracts::add_snapshot()` args to add or replace.
+	 */
+	protected function add_snapshot_locked( int $contract_id, array $args = array() ): SnapshotView {
+		$args = array_merge(
+			array(
+				'extension_slug' => $this->get_extension_slug( $contract_id ),
+				'type'           => SnapshotType::PLAN,
+				'schema_version' => 1,
+				'payload'        => array( 'name' => 'Monthly' ),
+			),
+			$args
+		);
+		$lock = $this->take_lock( $contract_id, 'test' );
+		try {
+			return Contracts::add_snapshot( $contract_id, $args, $lock );
+		} finally {
+			$lock->release();
+		}
+	}
+
+	/**
+	 * Break a stored snapshot past the engine's own writes.
+	 *
+	 * @param int    $snapshot_id Snapshot id.
+	 * @param string $how         `missing`, `unreadable`, `another contract` or `an items snapshot`.
+	 */
+	protected function break_snapshot( int $snapshot_id, string $how ): void {
+		global $wpdb;
+
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
+		$where = array( 'id' => $snapshot_id );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		switch ( $how ) {
+			case 'missing':
+				$changed = $wpdb->delete( $table, $where );
+				break;
+			case 'unreadable':
+				$changed = $wpdb->update( $table, array( 'payload' => 'not json' ), $where );
+				break;
+			case 'another contract':
+				$changed = $wpdb->update( $table, array( 'contract_id' => 999999 ), $where );
+				break;
+			case 'an items snapshot':
+				$changed = $wpdb->update( $table, array( 'type' => SnapshotType::ITEMS ), $where );
+				break;
+			default:
+				$this->fail( "Unknown case {$how}." );
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		$this->assertSame( 1, $changed );
 	}
 
 	/**

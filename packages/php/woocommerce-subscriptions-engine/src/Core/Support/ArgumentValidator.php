@@ -538,24 +538,9 @@ final class ArgumentValidator {
 			throw self::get_invalid_input( ValidationErrorCode::REQUIRED, 'schema_version', 'is required' );
 		}
 
-		$version     = self::cast_digit_string( $value );
 		$requirement = sprintf( 'must be an integer from 1 to %d', self::MAX_SCHEMA_VERSION );
-		if ( ! is_int( $version ) ) {
-			throw self::get_invalid_input( ValidationErrorCode::INVALID_TYPE, 'schema_version', $requirement, array( 'type' => 'integer' ) );
-		}
-		if ( $version < 1 || $version > self::MAX_SCHEMA_VERSION ) {
-			throw self::get_invalid_input(
-				ValidationErrorCode::OUT_OF_BOUNDS,
-				'schema_version',
-				$requirement,
-				array(
-					'min' => 1,
-					'max' => self::MAX_SCHEMA_VERSION,
-				)
-			);
-		}
 
-		return $version;
+		return self::validate_int_in_range( 'schema_version', $value, 1, $requirement, self::MAX_SCHEMA_VERSION );
 	}
 
 	/**
@@ -594,7 +579,7 @@ final class ArgumentValidator {
 			return null;
 		}
 
-		return self::validate_int_at_least( $key, $value, 1, 'must be null or a positive integer' );
+		return self::validate_int_in_range( $key, $value, 1, 'must be null or a positive integer' );
 	}
 
 	/**
@@ -605,7 +590,7 @@ final class ArgumentValidator {
 	 * @throws InvalidInputException If the value is not a positive integer.
 	 */
 	public static function validate_positive_int( string $key, $value ): int {
-		return self::validate_int_at_least( $key, $value, 1, 'must be a positive integer' );
+		return self::validate_int_in_range( $key, $value, 1, 'must be a positive integer' );
 	}
 
 	/**
@@ -616,7 +601,7 @@ final class ArgumentValidator {
 	 * @throws InvalidInputException If the value is not a non-negative integer.
 	 */
 	public static function validate_non_negative_int( string $key, $value ): int {
-		return self::validate_int_at_least( $key, $value, 0, 'must be a non-negative integer' );
+		return self::validate_int_in_range( $key, $value, 0, 'must be a non-negative integer' );
 	}
 
 	/**
@@ -810,21 +795,26 @@ final class ArgumentValidator {
 	}
 
 	/**
-	 * Validate an integer (a digit string is cast) of at least `$min`.
+	 * Validate an integer (a digit string is cast) of at least `$min` and, when given, at most `$max`.
 	 *
-	 * @param string $key         Field name.
-	 * @param mixed  $value       Caller value.
-	 * @param int    $min         Lowest allowed value.
-	 * @param string $requirement What the value must be, for the message.
-	 * @throws InvalidInputException If the value is not an integer, or is below `$min`.
+	 * @param string   $key         Field name.
+	 * @param mixed    $value       Caller value.
+	 * @param int      $min         Lowest allowed value.
+	 * @param string   $requirement What the value must be, for the message.
+	 * @param int|null $max         Highest allowed value, or null for none.
+	 * @throws InvalidInputException If the value is not an integer, or is out of bounds.
 	 */
-	private static function validate_int_at_least( string $key, $value, int $min, string $requirement ): int {
+	private static function validate_int_in_range( string $key, $value, int $min, string $requirement, ?int $max = null ): int {
 		$value = self::cast_digit_string( $value );
 		if ( ! is_int( $value ) ) {
 			throw self::get_invalid_input( ValidationErrorCode::INVALID_TYPE, $key, $requirement, array( 'type' => 'integer' ) );
 		}
-		if ( $value < $min ) {
-			throw self::get_invalid_input( ValidationErrorCode::OUT_OF_BOUNDS, $key, $requirement, array( 'min' => $min ) );
+		if ( $value < $min || ( null !== $max && $value > $max ) ) {
+			$params = null === $max ? array( 'min' => $min ) : array(
+				'min' => $min,
+				'max' => $max,
+			);
+			throw self::get_invalid_input( ValidationErrorCode::OUT_OF_BOUNDS, $key, $requirement, $params );
 		}
 
 		return $value;
