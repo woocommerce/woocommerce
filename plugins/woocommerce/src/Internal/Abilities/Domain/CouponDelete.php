@@ -232,8 +232,10 @@ class CouponDelete extends ActionableAbility {
 	 * @return array
 	 */
 	protected function prepare_response( $subject ): array {
+		unset( $subject );
+
 		return array(
-			'id'     => $this->removed ? $this->removed->get_id() : $subject->get_id(),
+			'id'     => $this->removed ? $this->removed->get_id() : 0,
 			'status' => $this->force ? self::STATUS_DELETED : 'trash',
 		);
 	}
