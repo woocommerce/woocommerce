@@ -26,9 +26,14 @@ class ValidationUtils {
 	 * @return boolean Valid or not valid.
 	 */
 	public function validate_state( $state, $country ) {
-		$states = $this->get_states_for_country( $country );
+		// Performance note: guest users default address might fallback to store address (depending on the geolocation settings)- short-cut the validation if so.
+		$store_address = get_option( 'woocommerce_default_country', '' );
+		if ( '' !== $store_address && ( "$country:$state" === $store_address || ( '' === $state && $country === $store_address ) ) ) {
+			return true;
+		}
 
-		if ( count( $states ) && ! in_array( \wc_strtoupper( $state ), array_map( '\wc_strtoupper', array_keys( $states ) ), true ) ) {
+		$states = $this->get_states_for_country( $country );
+		if ( ! empty( $states ) && ! in_array( \wc_strtoupper( $state ), array_map( '\wc_strtoupper', array_keys( $states ) ), true ) ) {
 			return false;
 		}
 
@@ -46,7 +51,7 @@ class ValidationUtils {
 	public function format_state( $state, $country ) {
 		$states = $this->get_states_for_country( $country );
 
-		if ( count( $states ) ) {
+		if ( ! empty( $states ) ) {
 			$state        = \wc_strtoupper( $state );
 			$state_values = array_map( '\wc_strtoupper', array_flip( array_map( '\wc_strtoupper', $states ) ) );
 

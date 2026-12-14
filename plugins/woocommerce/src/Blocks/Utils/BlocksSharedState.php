@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Automattic\WooCommerce\Blocks\Utils;
 
+use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\Schemas\ExtendSchema;
+use Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema;
+use Automattic\WooCommerce\StoreApi\StoreApi;
 use InvalidArgumentException;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\Hydration;
@@ -108,7 +112,7 @@ class BlocksSharedState {
 
 			if ( $cart_exists ) {
 				// Performance note: cache empty cart data for guest users (15-minute caching timeframe similar to active user tracking).
-				$cached_state                   = ( ! $cart_has_contents && ! is_user_logged_in() && wp_using_ext_object_cache() ) ? self::maybe_load_empty_cart_state() : null;
+				$cached_state                   = null; //( ! $cart_has_contents && ! is_user_logged_in() && wp_using_ext_object_cache() ) ? self::maybe_load_empty_cart_state() : null;
 				self::$blocks_shared_cart_state = $cached_state ?? Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' )['body'] ?? array();
 			} else {
 				self::$blocks_shared_cart_state = array();
@@ -140,47 +144,113 @@ class BlocksSharedState {
 	 * @return array|null
 	 */
 	private static function maybe_load_empty_cart_state(): ?array {
+		// Skip dirty state: residue customer and cart data, third-party extensions session data disqualifies caching eligibility.
+		$session        = WC()->session;
+		$is_dirty_state = $session && ( ! ( $session instanceof \WC_Session_Handler ) || ! empty( $session->get_session_data() ) );
+		if ( $is_dirty_state ) {
+			return null;
+		}
+
 		// Skip if detected possible geolocation invariants: built-in and via wc_get_customer_default_location's filters.
 		$geolocation_inactive = in_array( get_option( 'woocommerce_default_customer_address' ), array( DefaultCustomerAddress::NO_DEFAULT, DefaultCustomerAddress::BASE ), true );
-		if ( $geolocation_inactive && ! has_filter( 'woocommerce_customer_default_location' ) ) {
+		$location_mutators    = array( 'woocommerce_customer_default_location', 'woocommerce_customer_default_location_array' );
+		$geolocation_inactive = $geolocation_inactive && empty( array_filter( $location_mutators, 'has_filter' ) );
+		if ( ! $geolocation_inactive ) {
+			return null;
+		}
+
+			// TBD: get_option( 'woocommerce_default_country', 'US:CA' )
 			$cache_key    = sprintf( 'woocommerce_shared_cart_empty_state_%s_%s', WC_VERSION, get_woocommerce_currency() );
 			$cached_state = wp_cache_get( $cache_key, 'woocommerce' );
 			if ( false === $cached_state ) {
-				// Capture the original structure of cart data, and skip caching if it gets modified by extensions (overkill if you ask me, but the stakes are high).
-				$original_keys = null;
-				$capture_keys  = static function ( $response ) use ( &$original_keys ) {
-					$original_keys = ( $response instanceof \WP_REST_Response && is_array( $response->get_data() ) ) ? array_keys( $response->get_data() ) : null;
-					return $response;
-				};
-				add_filter( 'woocommerce_hydration_request_after_callbacks', $capture_keys, PHP_INT_MIN );
-				try {
-					$cached_state = Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' )['body'] ?? array();
-				} finally {
-					remove_filter( 'woocommerce_hydration_request_after_callbacks', $capture_keys, PHP_INT_MIN );
-				}
+				$cached_state = Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' )['body'] ?? array();
 				// Personal data, cart errors and extensions data (can carry translatable strings, session-based values, configs and more) are not cacheable.
-				if ( isset( $cached_state['items'] ) && empty( $cached_state['errors'] ) && empty( array_filter( (array) $cached_state['extensions'] ) ) ) {
-					$cacheable = array_keys( $cached_state ) === $original_keys;
-					if ( $cacheable ) {
-						$default = wc_get_customer_default_location();
-						foreach ( array( 'billing_address', 'shipping_address' ) as $key ) {
-							$values            = array_filter( (array) ( $cached_state[ $key ] ?? array() ), static fn ( $value ) => '' !== $value );
-							$values['country'] = $values['country'] ?? $default['country'];
-							$values['state']   = $values['state'] ?? $default['state'];
-							$cacheable         = $cacheable && 2 === count( $values ) && $values['country'] === $default['country'] && $values['state'] === $default['state'];
+				if ( empty( $cached_state['errors'] ) && empty( array_filter( (array) $cached_state['extensions'] ) ) ) {
+					$cacheable = true;
+
+					/** @var CartSchema $schema */
+					/** @var ExtendSchema $extend */
+					$container        = StoreApi::container();
+					$schema           = $container->get( SchemaController::class )->get( CartSchema::IDENTIFIER );
+					$extend           = $container->get( ExtendSchema::class );
+
+					$extend->get_endpoint_data( 'cart' );
+
+					$properties       = $schema->get_properties();
+					$default_location = wc_get_customer_default_location();
+					foreach ( $cached_state as $key => $value ) {
+						if ( ! isset( $properties[ $key ] ) ) {
+							$cacheable = false;
+							break;
 						}
+
+						$definition = $properties[ $key ];
+
+
+						// billing_address, shipping_address: reset and inject $default_location
 					}
+
 					if ( $cacheable ) {
-						wp_cache_set( $cache_key, $cached_state, 'woocommerce', 15 * MINUTE_IN_SECONDS );
+						// wp_cache_set( $cache_key, $cached_state, 'woocommerce', 15 * MINUTE_IN_SECONDS );
 					}
 				}
+			} else {
+				// payment_methods, payment_requirements: repopulate
 			}
 
 			// Cache hit or hydrated-but-not-cacheable: return whatever we have.
 			return is_array( $cached_state ) ? $cached_state : null;
+	}
+
+	/**
+	 * Build a blank empty-cart snapshot from CartSchema::get_properties(), bypassing cart instantiation
+	 * and the full REST/Hydration stack entirely.
+	 *
+	 * Derives the blank state from the schema definition: booleans default to false, arrays to [],
+	 * objects to empty stdClass. Properties that need real values (totals, addresses, payment_methods,
+	 * extensions) are left for a follow-up once this approach is validated.
+	 *
+	 * NOT WIRED YET — exploratory code block.
+	 *
+	 * @return array The empty cart response shaped by the schema property types.
+	 */
+	private static function build_empty_cart_snapshot(): array {
+
+		$snapshot    = array();
+		foreach ( $cart_schema->get_properties() as $key => $definition ) {
+			$type = $definition['type'] ?? 'string';
+
+			// Normalize union types like ['string', 'null'] to the first non-null type.
+			if ( is_array( $type ) ) {
+				$type = in_array( 'null', $type, true ) ? 'null' : $type[0];
+			}
+
+			switch ( $type ) {
+				case 'boolean':
+					$snapshot[ $key ] = false;
+					break;
+				case 'integer':
+					$snapshot[ $key ] = 0;
+					break;
+				case 'number':
+					$snapshot[ $key ] = 0.0;
+					break;
+				case 'array':
+					$snapshot[ $key ] = array();
+					break;
+				case 'object':
+					$snapshot[ $key ] = (object) array();
+					break;
+				case 'null':
+					$snapshot[ $key ] = null;
+					break;
+				default: // string and anything unexpected.
+					$snapshot[ $key ] = '';
+					break;
+			}
 		}
 
-		return null;
+		return $snapshot;
 	}
 
 	/**
