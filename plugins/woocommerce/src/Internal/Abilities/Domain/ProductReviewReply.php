@@ -150,7 +150,9 @@ class ProductReviewReply extends ActionableAbility {
 	protected function save( $subject ) {
 		$columns = array_diff_key( array_diff_assoc( get_object_vars( $subject ), get_class_vars( \WP_Comment::class ) ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
 		$keep_id = static function ( $id ) use ( $subject ): void {
-			$subject->comment_ID = (string) $id;
+			if ( empty( $subject->comment_ID ) ) {
+				$subject->comment_ID = (string) $id;
+			}
 		};
 		add_action( 'wp_insert_comment', $keep_id, PHP_INT_MIN );
 		try {

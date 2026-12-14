@@ -240,11 +240,12 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertCount( $transactions ? 0 : 1, $replies );
 		$this->assertSame( $transactions ? null : $replies[0], $result->get_error_data()['id'] ?? null );
+		$this->assertSame( $transactions ? null : true, $result->get_error_data()['saved'] ?? null );
 		$this->assertSame( ! $transactions, get_comment( $inserted ) instanceof \WP_Comment, 'A rolled-back reply should not stay in the comment cache.' );
 	}
 
 	/**
-	 * @testdox Should drop a rolled-back reply from the cache when a hook throws after the insert.
+	 * @testdox Should drop a rolled-back reply from the cache when a hook inserts another comment and throws.
 	 */
 	public function test_reply_hook_throws(): void {
 		Constants::set_constant( 'WC_USE_TRANSACTIONS', true );
@@ -254,6 +255,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 			'comment_post',
 			static function ( $id ) use ( &$inserted ): void {
 				$inserted = (int) $id;
+				wp_insert_comment( array( 'comment_post_ID' => get_comment( $id )->comment_post_ID ) );
 				throw new \RuntimeException( 'Hook failed.' );
 			}
 		);
