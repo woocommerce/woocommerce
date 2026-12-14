@@ -30,13 +30,6 @@ class CouponDelete extends ActionableAbility {
 	private const STATUS_DELETED = 'deleted';
 
 	/**
-	 * Kept because a forced delete clears the object's ID.
-	 *
-	 * @var int
-	 */
-	private int $coupon_id = 0;
-
-	/**
 	 * Whether the call deletes for good instead of trashing.
 	 *
 	 * @var bool
@@ -44,25 +37,18 @@ class CouponDelete extends ActionableAbility {
 	private bool $force = false;
 
 	/**
-	 * The coupon the call will delete or trash, for the validators.
+	 * The live coupon of the call, which the validators must get as the same object.
 	 *
-	 * @var \WC_Coupon[]
+	 * @var \WC_Coupon|null
 	 */
-	private array $deleting = array();
+	private ?\WC_Coupon $coupon = null;
 
 	/**
-	 * A copy of the coupon taken before a forced delete.
+	 * A copy taken before the delete, because WC_Data::delete() clears the ID, also on a trash.
 	 *
-	 * @var \WC_Coupon[]
+	 * @var \WC_Coupon|null
 	 */
-	private array $deleted = array();
-
-	/**
-	 * A copy of the coupon the call moved to the trash.
-	 *
-	 * @var \WC_Coupon[]
-	 */
-	private array $trashed = array();
+	private ?\WC_Coupon $removed = null;
 
 	/**
 	 * Get the ability registration arguments.
@@ -122,11 +108,9 @@ class CouponDelete extends ActionableAbility {
 	 * @return \WC_Coupon|\WP_Error
 	 */
 	protected function load( array $input ) {
-		$this->coupon_id = 0;
-		$this->force     = $input['force'] ?? false;
-		$this->deleting  = array();
-		$this->deleted   = array();
-		$this->trashed   = array();
+		$this->force   = $input['force'] ?? false;
+		$this->coupon  = null;
+		$this->removed = null;
 
 		$coupon = self::get_coupon_from_input( $input );
 		if ( is_wp_error( $coupon ) ) {
@@ -169,7 +153,7 @@ class CouponDelete extends ActionableAbility {
 			);
 		}
 
-		$this->coupon_id = $coupon->get_id();
+		$this->coupon = $coupon;
 
 		return $coupon;
 	}
@@ -182,9 +166,7 @@ class CouponDelete extends ActionableAbility {
 	 * @return null
 	 */
 	protected function change( $subject, array $input ) {
-		unset( $input );
-
-		$this->deleting = array( $subject );
+		unset( $subject, $input );
 
 		return null;
 	}
@@ -196,13 +178,8 @@ class CouponDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$coupon_id = $this->coupon_id;
-
-		if ( $this->force ) {
-			$this->deleted = array( clone $subject );
-		} else {
-			$this->trashed = array( clone $subject );
-		}
+		$this->removed = clone $subject;
+		$coupon_id     = $this->removed->get_id();
 
 		$deleted = $subject->delete( $this->force );
 
@@ -227,38 +204,36 @@ class CouponDelete extends ActionableAbility {
 	 * @return \WC_Coupon[]
 	 */
 	protected function get_objects_to_delete(): array {
-		return $this->deleting;
+		return $this->coupon ? array( $this->coupon ) : array();
 	}
 
 	/**
-	 * The coupon as it was before a forced delete, which clears the ID of the live object.
+	 * The coupon as it was before a forced delete.
 	 *
 	 * @return \WC_Coupon[]
 	 */
 	protected function get_deleted_objects(): array {
-		return $this->deleted;
+		return $this->force && $this->removed ? array( $this->removed ) : array();
 	}
 
 	/**
-	 * The coupon, when the call trashed it.
+	 * The coupon as it was before the call trashed it.
 	 *
 	 * @return \WC_Coupon[]
 	 */
 	protected function get_trashed_objects(): array {
-		return $this->trashed;
+		return ! $this->force && $this->removed ? array( $this->removed ) : array();
 	}
 
 	/**
 	 * The response of a delete.
 	 *
-	 * @param \WC_Coupon $subject Deleted coupon.
+	 * @param \WC_Coupon $subject Deleted coupon, whose ID the delete cleared.
 	 * @return array
 	 */
 	protected function prepare_response( $subject ): array {
-		unset( $subject );
-
 		return array(
-			'id'     => $this->coupon_id,
+			'id'     => $this->removed ? $this->removed->get_id() : $subject->get_id(),
 			'status' => $this->force ? self::STATUS_DELETED : 'trash',
 		);
 	}
