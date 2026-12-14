@@ -118,6 +118,9 @@ trait ShippingMethodWriteTrait {
 			 * @since 9.4.0
 			 */
 			$settings = apply_filters( 'woocommerce_shipping_' . $method->id . '_instance_settings_values', $method->instance_settings, $method );
+			if ( ! is_array( $settings ) ) {
+				return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', __( 'A filter on the settings of the shipping method returned a value that is not an array, so they were not saved.', 'woocommerce' ), array( 'status' => 500 ) );
+			}
 			if ( ! update_option( $option, $settings ) && maybe_serialize( get_option( $option ) ) !== maybe_serialize( $settings ) ) {
 				return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', __( 'The settings of the shipping method could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 			}
@@ -130,7 +133,7 @@ trait ShippingMethodWriteTrait {
 
 		$row    = array();
 		$stored = \WC_Shipping_Zones::get_shipping_method( $method->get_instance_id() );
-		if ( ( $staged || in_array( 'enabled', $this->sent_changes, true ) ) && ( ! $stored || $stored->enabled !== $method->enabled ) ) {
+		if ( ( $staged || in_array( 'enabled', $this->sent_changes, true ) ) && ( ! $stored instanceof \WC_Shipping_Method || $stored->enabled !== $method->enabled ) ) {
 			$row['enabled'] = 'yes' === $method->enabled;
 		}
 		if ( $staged || in_array( 'order', $this->sent_changes, true ) ) {

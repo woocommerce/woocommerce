@@ -289,6 +289,20 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( '5', get_option( "woocommerce_flat_rate_{$created['method']['instance_id']}_settings" )['cost'] );
 		WC()->cart->calculate_totals();
 		$this->assertSame( '5', WC()->shipping()->get_packages()[0]['rates'][ 'flat_rate:' . $created['method']['instance_id'] ]->get_cost() );
+
+		$not_an_array = static fn() => 'broken';
+		add_filter( 'woocommerce_shipping_flat_rate_instance_settings_values', $not_an_array );
+		$filtered     = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $created['method']['instance_id'],
+				'settings'    => array( 'cost' => '8' ),
+			)
+		);
+		remove_filter( 'woocommerce_shipping_flat_rate_instance_settings_values', $not_an_array );
+
+		$this->assertWPError( $filtered );
+		$this->assertSame( '5', get_option( "woocommerce_flat_rate_{$created['method']['instance_id']}_settings" )['cost'] ?? null, 'A filter that returns a non-array should not replace the settings.' );
 	}
 
 	/**
