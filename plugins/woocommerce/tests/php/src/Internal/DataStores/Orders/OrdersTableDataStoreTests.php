@@ -3031,11 +3031,62 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 
 		$this->assertGreaterThan( $existing_id, $new_order->get_id() );
 		$this->assert_order_record_existence( $new_order->get_id(), false, true, 'shop_order_placehold' );
+		$this->assertNull( get_post( $existing_id ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Test query with an integer ID.
+		$this->assertSame( '0', $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE ID = %d", $existing_id ) ) );
 
 		$existing_order = wc_get_order( $existing_id );
 		$this->assertSame( 'existing@example.com', $existing_order->get_billing_email() );
 		$this->assertSame( 'existing', $existing_order->get_meta( '_marker' ) );
 		$this->assertSame( 'new@example.com', wc_get_order( $new_order->get_id() )->get_billing_email() );
+	}
+
+	/**
+	 * @testdox A failed deletion of the conflicting backup post makes the save fail and leaves no ID on the order.
+	 */
+	public function test_failed_conflicting_post_deletion_leaves_order_without_id() {
+		global $wpdb;
+
+		$this->toggle_cot_feature_and_usage( true );
+		$this->toggle_cot_authoritative( true );
+		$this->disable_cot_sync();
+
+		$existing_order = new WC_Order();
+		$existing_order->set_billing_email( 'existing@example.com' );
+		$existing_order->save();
+		$existing_id = $existing_order->get_id();
+
+		$wpdb->delete( $wpdb->posts, array( 'ID' => $existing_id ) );
+		clean_post_cache( $existing_id );
+
+		$reuse_id = function ( $data ) use ( $existing_id, &$reuse_id ) {
+			remove_filter( 'wp_insert_post_data', $reuse_id );
+			$data['ID'] = $existing_id;
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $reuse_id );
+
+		// Make the deletion of the conflicting post fail by emptying the query.
+		$fail_delete = function ( $query ) use ( $wpdb, $existing_id ) {
+			$is_conflicting_delete = 0 === strpos( $query, "DELETE FROM `{$wpdb->posts}` " ) && false !== strpos( $query, (string) $existing_id );
+			return $is_conflicting_delete ? '' : $query;
+		};
+		add_filter( 'query', $fail_delete );
+
+		$new_order = new WC_Order();
+		$new_order->set_billing_email( 'new@example.com' );
+
+		// WC_Abstract_Order::save() catches exceptions and records the last one.
+		try {
+			$new_order->save();
+		} finally {
+			remove_filter( 'query', $fail_delete );
+			remove_filter( 'wp_insert_post_data', $reuse_id );
+		}
+
+		$this->assertInstanceOf( \Exception::class, $new_order->get_last_save_error() );
+		$this->assertSame( 'Could not create order in posts table.', $new_order->get_last_save_error()->getMessage() );
+		$this->assertSame( 0, $new_order->get_id() );
 	}
 
 	/**

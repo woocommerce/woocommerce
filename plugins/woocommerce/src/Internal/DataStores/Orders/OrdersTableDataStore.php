@@ -2504,8 +2504,12 @@ FROM $order_meta_table
 		global $wpdb;
 
 		// Not wp_delete_post(), as that would also delete the existing order's notes and items.
-		$wpdb->delete( $wpdb->posts, array( 'ID' => $taken_id ), array( '%d' ) );
+		$deleted = $wpdb->delete( $wpdb->posts, array( 'ID' => $taken_id ), array( '%d' ) );
 		clean_post_cache( $taken_id );
+
+		if ( false === $deleted ) {
+			throw new \Exception( esc_html__( 'Could not create order in posts table.', 'woocommerce' ) );
+		}
 
 		$orders_table = self::get_orders_table_name();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names are hardcoded.
