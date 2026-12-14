@@ -269,7 +269,15 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 		if ( empty( $prepared_args['class'] ) ) {
 			$query = sprintf( $query, '' );
 		} else {
-			$class = 'standard' !== $prepared_args['class'] ? sanitize_title( $prepared_args['class'] ) : '';
+			// The filter above can replace this value, so it is resolved here rather than trusted.
+			// The identifier is then normalized the way rates are normalized when they are stored,
+			// so a class can be filtered by the same value that wrote it. A value the filter did
+			// not give as a scalar names no class and reads the standard rates.
+			$filtered   = $prepared_args['class'];
+			$scalar     = is_scalar( $filtered );
+			$value      = $scalar ? (string) $filtered : '';
+			$identifier = WC_Tax::resolve_tax_class( $value ) ?? $value;
+			$class      = 'standard' !== $identifier ? sanitize_title( $identifier ) : '';
 			array_unshift( $wpdb_prepare_args, $class );
 			$query = sprintf( $query, 'WHERE tax_rate_class = %s' );
 		}
@@ -383,7 +391,10 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 					$data[ $field ] = absint( $request[ $key ] );
 					break;
 				case 'tax_rate_class':
-					$data[ $field ] = 'standard' !== $request[ $key ] ? $request[ $key ] : '';
+					// The batch route calls this without the argument callbacks the single routes
+					// run, so resolve here too. Resolving an already resolved slug returns it.
+					$class          = WC_Tax::resolve_tax_class( $request[ $key ] ) ?? $request[ $key ];
+					$data[ $field ] = 'standard' !== $class ? $class : '';
 					break;
 				default:
 					$data[ $field ] = wc_clean( $request[ $key ] );
@@ -712,6 +723,10 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 					'default'     => 'standard',
 					'enum'        => array_merge( array( 'standard' ), WC_Tax::get_tax_class_slugs() ),
 					'context'     => array( 'view', 'edit' ),
+					'arg_options' => array(
+						'sanitize_callback' => array( 'WC_Tax', 'sanitize_tax_class_arg' ),
+						'validate_callback' => array( 'WC_Tax', 'validate_tax_class_arg' ),
+					),
 				),
 			),
 		);
@@ -775,9 +790,9 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 		$params['class']    = array(
 			'description'       => __( 'Sort by tax class.', 'woocommerce' ),
 			'enum'              => array_merge( array( 'standard' ), WC_Tax::get_tax_class_slugs() ),
-			'sanitize_callback' => 'sanitize_title',
+			'sanitize_callback' => array( 'WC_Tax', 'sanitize_tax_class_arg' ),
 			'type'              => 'string',
-			'validate_callback' => 'rest_validate_request_arg',
+			'validate_callback' => array( 'WC_Tax', 'validate_tax_class_arg' ),
 		);
 
 		return $params;
