@@ -8,6 +8,7 @@ import { useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { storeName } from '../../store';
+import { useHasStylesBackgroundPanel } from '../../private-apis';
 
 /**
  * Theme settings scoped to the background color control only. Background
@@ -28,4 +29,13 @@ export function useBackgroundScreenSettings() {
 		} ),
 		[ theme?.settings ]
 	);
+}
+
+/**
+ * Whether the styles sidebar has a Background screen. False when the theme
+ * settings turn off background color, for example through the
+ * `woocommerce_email_editor_theme_json` filter.
+ */
+export function useHasBackgroundScreen(): boolean {
+	return useHasStylesBackgroundPanel( useBackgroundScreenSettings() );
 }

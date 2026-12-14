@@ -16,9 +16,11 @@ import { Card, Stack } from '@wordpress/ui';
  * Internal dependencies
  */
 import { Preview } from './preview';
+import { useHasBackgroundScreen } from '../hooks';
 import { recordEvent } from '../../../events';
 
 export function ScreenRoot(): JSX.Element {
+	const hasBackgroundScreen = useHasBackgroundScreen();
 	return (
 		<Stack
 			direction="column"
@@ -67,23 +69,25 @@ export function ScreenRoot(): JSX.Element {
 						</Stack>
 					</Item>
 				</Navigator.Button>
-				<Navigator.Button
-					path="/background"
-					onClick={ () =>
-						recordEvent( 'styles_sidebar_navigation_click', {
-							path: 'background',
-						} )
-					}
-				>
-					<Item>
-						<Stack direction="row" align="center" gap="sm">
-							<Icon icon={ background } size={ 24 } />
-							<FlexItem>
-								{ __( 'Background', __i18n_text_domain__ ) }
-							</FlexItem>
-						</Stack>
-					</Item>
-				</Navigator.Button>
+				{ hasBackgroundScreen && (
+					<Navigator.Button
+						path="/background"
+						onClick={ () =>
+							recordEvent( 'styles_sidebar_navigation_click', {
+								path: 'background',
+							} )
+						}
+					>
+						<Item>
+							<Stack direction="row" align="center" gap="sm">
+								<Icon icon={ background } size={ 24 } />
+								<FlexItem>
+									{ __( 'Background', __i18n_text_domain__ ) }
+								</FlexItem>
+							</Stack>
+						</Item>
+					</Navigator.Button>
+				) }
 				<Navigator.Button
 					path="/layout"
 					onClick={ () =>
