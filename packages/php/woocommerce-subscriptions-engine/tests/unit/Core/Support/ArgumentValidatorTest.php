@@ -56,6 +56,14 @@ class ArgumentValidatorTest extends TestCase {
 			'creation key'          => array( 'validate_creation_key', array( 'renewal-paid-12' ), 'renewal-paid-12' ),
 			'creation key null'     => array( 'validate_creation_key', array( null ), null ),
 			'creation key 100'      => array( 'validate_creation_key', array( str_repeat( 'é', 100 ) ), str_repeat( 'é', 100 ) ),
+			'payload'               => array( 'validate_payload', array( array( 'text' => 'Café' ) ), array( 'text' => 'Café' ) ),
+			'payload empty'         => array( 'validate_payload', array( array() ), array() ),
+			'payload null'          => array( 'validate_payload', array( null ), null ),
+			'schema version'        => array( 'validate_schema_version', array( 65535 ), 65535 ),
+			'schema version digits' => array( 'validate_schema_version', array( '2' ), 2 ),
+			'required array empty'  => array( 'validate_required_array', array( 'payload', array() ), array() ),
+			'snapshot type plan'    => array( 'validate_snapshot_type', array( 'type', 'plan' ), 'plan' ),
+			'snapshot type items'   => array( 'validate_snapshot_type', array( 'type', 'items' ), 'items' ),
 			'nullable string'       => array( 'validate_nullable_string', array( 'title', null ), null ),
 			'nullable id as digits' => array( 'validate_nullable_id', array( 'order_id', '42' ), 42 ),
 			'nullable id null'      => array( 'validate_nullable_id', array( 'order_id', null ), null ),
@@ -136,12 +144,16 @@ class ArgumentValidatorTest extends TestCase {
 	 * @return array<string, array{0: string, 1: array<int, mixed>, 2: string, 3: string, 4: array<string, mixed>}>
 	 */
 	public function provide_invalid_values(): array {
-		$type_string  = array( 'type' => 'string' );
-		$type_integer = array( 'type' => 'integer' );
-		$type_array   = array( 'type' => 'array' );
-		$type_object  = array( 'type' => 'object' );
-		$min_one      = array( 'min' => 1 );
-		$slug_pattern = array( 'pattern' => '^[a-z0-9_-]{1,64}$' );
+		$type_string    = array( 'type' => 'string' );
+		$version_bounds = array(
+			'min' => 1,
+			'max' => 65535,
+		);
+		$type_integer   = array( 'type' => 'integer' );
+		$type_array     = array( 'type' => 'array' );
+		$type_object    = array( 'type' => 'object' );
+		$min_one        = array( 'min' => 1 );
+		$slug_pattern   = array( 'pattern' => '^[a-z0-9_-]{1,64}$' );
 
 		return array(
 			'currency'              => array( 'validate_currency', array( 'eur' ), ValidationErrorCode::INVALID_VALUE, 'currency', array() ),
@@ -169,6 +181,17 @@ class ArgumentValidatorTest extends TestCase {
 			'creation key int'      => array( 'validate_creation_key', array( 5 ), ValidationErrorCode::INVALID_TYPE, 'creation_key', $type_string ),
 			'creation key empty'    => array( 'validate_creation_key', array( '' ), ValidationErrorCode::INVALID_VALUE, 'creation_key', array() ),
 			'creation key 101'      => array( 'validate_creation_key', array( str_repeat( 'a', 101 ) ), ValidationErrorCode::INVALID_VALUE, 'creation_key', array() ),
+			'payload string'        => array( 'validate_payload', array( 'text' ), ValidationErrorCode::INVALID_TYPE, 'payload', $type_object ),
+			'payload not encodable' => array( 'validate_payload', array( array( 'text' => "\xB1\x31" ) ), ValidationErrorCode::INVALID_VALUE, 'payload', array() ),
+			'schema version null'   => array( 'validate_schema_version', array( null ), ValidationErrorCode::REQUIRED, 'schema_version', array() ),
+			'schema version text'   => array( 'validate_schema_version', array( '1.0' ), ValidationErrorCode::INVALID_TYPE, 'schema_version', $type_integer ),
+			'schema version 0'      => array( 'validate_schema_version', array( 0 ), ValidationErrorCode::OUT_OF_BOUNDS, 'schema_version', $version_bounds ),
+			'schema version 65536'  => array( 'validate_schema_version', array( 65536 ), ValidationErrorCode::OUT_OF_BOUNDS, 'schema_version', $version_bounds ),
+			'required array null'   => array( 'validate_required_array', array( 'payload', null ), ValidationErrorCode::REQUIRED, 'payload', array() ),
+			'required array text'   => array( 'validate_required_array', array( 'payload', 'text' ), ValidationErrorCode::INVALID_TYPE, 'payload', $type_object ),
+			'snapshot type unknown' => array( 'validate_snapshot_type', array( 'type', 'Plan' ), ValidationErrorCode::NOT_IN_ENUM, 'type', array( 'allowed' => array( 'plan', 'items' ) ) ),
+			'snapshot type null'    => array( 'validate_snapshot_type', array( 'type', null ), ValidationErrorCode::REQUIRED, 'type', array() ),
+			'snapshot type int'     => array( 'validate_snapshot_type', array( 'type', 5 ), ValidationErrorCode::INVALID_TYPE, 'type', $type_string ),
 			'positive int type'     => array( 'validate_positive_int', array( 'quantity', null ), ValidationErrorCode::INVALID_TYPE, 'quantity', $type_integer ),
 			'positive int zero'     => array( 'validate_positive_int', array( 'quantity', 0 ), ValidationErrorCode::OUT_OF_BOUNDS, 'quantity', $min_one ),
 			'nullable id type'      => array( 'validate_nullable_id', array( 'order_id', "5\n" ), ValidationErrorCode::INVALID_TYPE, 'order_id', $type_integer ),
@@ -268,6 +291,7 @@ class ArgumentValidatorTest extends TestCase {
 		$this->assertSame( array( 3, 4 ), $validator->get_id_list( 'ids', array( 3, '4' ) ) );
 		$this->assertSame( '1.50000000', $validator->get_money( 'tax_total', '1.5' ) );
 		$this->assertSame( 'EUR', $validator->get_currency( 'EUR' ) );
+		$this->assertSame( 'items', $validator->get_snapshot_type( 'type', 'items' ) );
 
 		$validator->throw_errors();
 	}
@@ -282,6 +306,7 @@ class ArgumentValidatorTest extends TestCase {
 		$this->assertNull( $validator->get_positive_int( 'limit', 0 ) );
 		$validator->add( new InvalidInputException( ValidationErrorCode::INVALID_VALUE, 'extension_slug', 'Not "any".' ) );
 		$this->assertNull( $validator->get_nullable_array( 'billing_policy', 'monthly' ) );
+		$this->assertNull( $validator->get_snapshot_type( 'type', 'order' ) );
 
 		$this->assert_invalid_inputs(
 			static function () use ( $validator ): void {
@@ -292,6 +317,7 @@ class ArgumentValidatorTest extends TestCase {
 				array( ValidationErrorCode::OUT_OF_BOUNDS, 'limit', array( 'min' => 1 ) ),
 				array( ValidationErrorCode::INVALID_VALUE, 'extension_slug', array() ),
 				array( ValidationErrorCode::INVALID_TYPE, 'billing_policy', array( 'type' => 'object' ) ),
+				array( ValidationErrorCode::NOT_IN_ENUM, 'type', array( 'allowed' => array( 'plan', 'items' ) ) ),
 			)
 		);
 	}

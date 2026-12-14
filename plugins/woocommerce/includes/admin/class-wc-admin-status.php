@@ -342,7 +342,7 @@ class WC_Admin_Status {
 		check_admin_referer( 'bulk-logs' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ), 403 );
 		}
 
 		WC_Log_Handler_DB::flush();
@@ -362,7 +362,7 @@ class WC_Admin_Status {
 		check_admin_referer( 'bulk-logs' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ), 403 );
 		}
 
 		$log_ids = (array) filter_input( INPUT_GET, 'log', FILTER_CALLBACK, array( 'options' => 'absint' ) );

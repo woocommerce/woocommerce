@@ -221,7 +221,7 @@ class WC_Admin_Webhooks_Table_List extends WP_List_Table {
 			check_admin_referer( 'woocommerce-settings' );
 
 			if ( ! current_user_can( 'manage_woocommerce' ) ) {
-				wp_die( esc_html__( 'You do not have permission to edit Webhooks', 'woocommerce' ) );
+				wp_die( esc_html__( 'You do not have permission to edit Webhooks', 'woocommerce' ), 403 );
 			}
 
 			if ( 'delete' === $action ) {

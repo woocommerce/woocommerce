@@ -567,7 +567,8 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $order->apply_coupon( 'fixed-cart-25' ), 'The coupon should apply to the order' );
 		$coupon_items = array_values( $order->get_items( 'coupon' ) );
-		$this->assertEquals( 8.33, $coupon_items[0]->get_discount(), 'The coupon should record no more than the line price' );
+		// £9.99 less the 20% base tax: the £1.665 tax rounds half up, so the line price is £8.32.
+		$this->assertEquals( 8.32, $coupon_items[0]->get_discount(), 'The coupon should record no more than the line price' );
 		$this->assertEquals( 10, $order->get_total(), 'Only shipping should remain to pay' );
 	}
 
