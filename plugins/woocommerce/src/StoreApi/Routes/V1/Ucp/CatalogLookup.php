@@ -130,6 +130,7 @@ class CatalogLookup extends AbstractCatalogRoute {
 		// of its variation ids, say), so group them and emit one entry per product
 		// carrying every identifier that resolved to it.
 		$groups = array();
+		$known  = array();
 
 		foreach ( $ids as $id ) {
 			$resolved = $this->resolve_product( $id );
@@ -138,7 +139,8 @@ class CatalogLookup extends AbstractCatalogRoute {
 				continue;
 			}
 
-			$product_id = (int) $resolved['product']->get_id();
+			$known[ $id ] = true;
+			$product_id   = (int) $resolved['product']->get_id();
 
 			if ( ! isset( $groups[ $product_id ] ) ) {
 				$groups[ $product_id ] = array(
@@ -155,7 +157,8 @@ class CatalogLookup extends AbstractCatalogRoute {
 
 		// One response spans several mapping calls here, so the per-response state
 		// is started explicitly rather than by the mapper.
-		$this->mapper()->begin_response( $this->price_bounds( $filters ) );
+		$price_bounds = $this->price_bounds( $filters );
+		$this->mapper()->begin_response( $price_bounds );
 
 		$products = array();
 		$found    = array();
@@ -172,17 +175,23 @@ class CatalogLookup extends AbstractCatalogRoute {
 			}
 		}
 
-		// Every identifier has an outcome: a variant carrying it, or a miss.
+		// Every identifier has an outcome: a variant carrying it, or a miss. A known product
+		// the price filter leaves nothing of says so, as product detail does.
 		foreach ( array_diff( $ids, array_keys( $found ) ) as $id ) {
+			$filtered = ! empty( $price_bounds ) && isset( $known[ $id ] );
+
 			$messages[] = array(
 				'type'         => 'info',
 				'code'         => 'not_found',
 				'content'      => sprintf(
-					/* translators: %s: product identifier. */
-					__( 'Product "%s" not found.', 'woocommerce' ),
+					$filtered
+						/* translators: %s: product identifier. */
+						? __( 'No variant of product "%s" matches the filters.', 'woocommerce' )
+						/* translators: %s: product identifier. */
+						: __( 'Product "%s" not found.', 'woocommerce' ),
 					$id
 				),
-				'path'         => '$.ids',
+				'path'         => $filtered ? '$.filters' : '$.ids',
 				'content_type' => 'plain',
 			);
 		}

@@ -496,6 +496,7 @@ class UcpCatalog extends ControllerTestCase {
 		if ( empty( $expected ) ) {
 			$this->assertSame( 'error', $detail['ucp']['status'] );
 			$this->assertSame( array(), $lookup['products'] );
+			$this->assertSame( '$.filters', $lookup['messages'][0]['path'], 'A filtered-out product is not reported as a missing id' );
 			return;
 		}
 
