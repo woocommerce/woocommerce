@@ -31,9 +31,6 @@
 			"fontSize": true
 		}
 	},
-	"selectors": {
-		"root": ".wp-block-woocommerce-product-rating"
-	},
 	"ancestor": [
 		"woocommerce/all-products",
 		"woocommerce/single-product",
