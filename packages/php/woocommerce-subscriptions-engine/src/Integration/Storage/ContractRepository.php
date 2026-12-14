@@ -2333,7 +2333,8 @@ final class ContractRepository {
 
 		$table   = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
 		$columns = $snapshot->to_storage();
-		// Snapshot::create() refused a payload that cannot be encoded, so this encode succeeds.
+		// Snapshot::create() refused a payload that cannot be encoded, and wp_json_encode() repairs
+		// what changes since (invalid UTF-8, objects), so this encode succeeds.
 		$columns['payload']          = wp_json_encode( $columns['payload'] );
 		$columns['date_created_gmt'] = current_time( 'mysql', true );
 

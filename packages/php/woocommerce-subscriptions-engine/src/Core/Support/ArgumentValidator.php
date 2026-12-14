@@ -44,6 +44,12 @@ final class ArgumentValidator {
 	private const MAX_SCHEMA_VERSION = 65535;
 
 	/**
+	 * Deepest payload nesting accepted: json_decode() with its default depth of 512 reads back
+	 * 511 levels of arrays, while json_encode() would write 512.
+	 */
+	private const MAX_PAYLOAD_DEPTH = 511;
+
+	/**
 	 * Errors recorded by the collecting form, in recording order.
 	 *
 	 * @var list<InvalidInputException>
@@ -502,8 +508,9 @@ final class ArgumentValidator {
 	 */
 	public static function validate_payload( $value ): ?array {
 		$payload = self::validate_nullable_array( 'payload', $value );
-		// Core is WordPress-free, so PHP's encoder checks it, not wp_json_encode().
-		if ( null !== $payload && false === json_encode( $payload ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
+		// Core is WordPress-free, so PHP's encoder checks it, not wp_json_encode(). The depth limit
+		// keeps to what json_decode()'s default depth reads back.
+		if ( null !== $payload && false === json_encode( $payload, 0, self::MAX_PAYLOAD_DEPTH ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
 			throw self::get_invalid_input( ValidationErrorCode::INVALID_VALUE, 'payload', 'cannot be encoded as JSON' );
 		}
 

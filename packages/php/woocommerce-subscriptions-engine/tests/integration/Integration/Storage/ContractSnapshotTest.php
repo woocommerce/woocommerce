@@ -142,7 +142,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 */
 	public function test_an_add_is_one_statement(): void {
 		// The first insert may also read the table's columns, which `$wpdb` then caches.
-		(int) $this->add_snapshot_locked( $this->id )->get_id();
+		$this->add_snapshot_locked( $this->id );
 		$lock = $this->take_lock( $this->id, 'renew' );
 
 		$statements = $this->statements_during(
@@ -246,7 +246,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox find_snapshots() throws when the query fails.
 	 */
 	public function test_find_snapshots_throws_on_a_failed_read(): void {
-		(int) $this->add_snapshot_locked( $this->id )->get_id();
+		$this->add_snapshot_locked( $this->id );
 		$this->fail_next_query( '/FROM \S*subscription_snapshots WHERE contract_id/' );
 
 		$this->expectException( RuntimeException::class );
@@ -392,7 +392,7 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @param string $read List read to call.
 	 */
 	public function test_a_list_without_links_reads_no_snapshots( string $read ): void {
-		(int) $this->add_snapshot_locked( $this->id )->get_id();
+		$this->add_snapshot_locked( $this->id );
 
 		$result     = array();
 		$statements = $this->statements_during(
@@ -446,8 +446,10 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	 * @testdox Two links cost append_cycle() one more query than none.
 	 */
 	public function test_cycle_links_are_checked_in_one_query(): void {
-		$links  = $this->links( (int) $this->add_snapshot_locked( $this->id )->get_id(), (int) $this->add_snapshot_locked( $this->id, array( 'type' => SnapshotType::ITEMS ) )->get_id() );
-		$lock   = $this->take_lock( $this->id, 'renew' );
+		$links = $this->links( (int) $this->add_snapshot_locked( $this->id )->get_id(), (int) $this->add_snapshot_locked( $this->id, array( 'type' => SnapshotType::ITEMS ) )->get_id() );
+		$lock  = $this->take_lock( $this->id, 'renew' );
+		// The first insert may also read the table's columns, which `$wpdb` then caches.
+		$this->sut->append_cycle( $this->cycle( array() ), $lock );
 		$counts = array();
 		foreach ( array( array(), $links ) as $cycle_links ) {
 			$cycle      = $this->cycle( $cycle_links );

@@ -132,6 +132,38 @@ class SnapshotTest extends TestCase {
 	}
 
 	/**
+	 * @testdox A digit string schema version with a leading zero is kept as its integer.
+	 */
+	public function test_a_leading_zero_schema_version_is_kept_as_its_integer(): void {
+		$snapshot = $this->snapshot( array( 'schema_version' => '01' ) );
+
+		$this->assertSame( 1, $snapshot->get_schema_version() );
+		$this->assertSame( 1, $snapshot->to_storage()['schema_version'] );
+	}
+
+	/**
+	 * @testdox A payload nested as deep as json_decode() reads is accepted and round-trips; one level deeper is refused.
+	 */
+	public function test_the_payload_depth_is_what_storage_reads_back(): void {
+		$payload = array();
+		for ( $level = 1; $level < 511; $level++ ) {
+			$payload = array( $payload );
+		}
+
+		$stored            = $this->snapshot( array( 'payload' => $payload ) )->to_storage();
+		$stored['payload'] = json_encode( $payload ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
+		$this->assertSame( $payload, Snapshot::from_storage( $stored )->get_payload() );
+
+		$this->assert_invalid_input(
+			function () use ( $payload ): void {
+				$this->snapshot( array( 'payload' => array( $payload ) ) );
+			},
+			ValidationErrorCode::INVALID_VALUE,
+			'payload'
+		);
+	}
+
+	/**
 	 * @testdox The payload leaves to_storage() as an array and is decoded from JSON on hydration.
 	 * @dataProvider provide_payloads
 	 *

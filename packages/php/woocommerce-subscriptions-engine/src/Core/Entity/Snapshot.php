@@ -117,6 +117,9 @@ final class Snapshot {
 			throw InvalidInputException::from_errors( array_values( $errors ) );
 		}
 
+		// Keep the validated integer: a digit string such as '01' would otherwise coerce to 0.
+		$args['schema_version'] = ArgumentValidator::validate_schema_version( $args['schema_version'] );
+
 		return new self( $args );
 	}
 
