@@ -1180,7 +1180,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				);
 			}
 		);
-		$order  = \WC_Helper_Order::create_order();
+		$order  = wc_create_order();
 		$credit = new TestCreditOrderItem();
 		$credit->set_name( 'Gift card GC-1' );
 		$order->add_item( $credit );
