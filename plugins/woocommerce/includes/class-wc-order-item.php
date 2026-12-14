@@ -349,12 +349,12 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		$decoded_item_name = ! $include_all && $product && $product->is_type( ProductType::VARIATION ) ? wp_specialchars_decode( $order_item_name, ENT_QUOTES ) : null;
 
 		// Only the variation's attributes can be part of its name. Other meta, such as product add-on
-		// fields, is always shown, even when its value also appears in the name. The keys are stored
-		// without any "attribute_" (see WC_Order_Item_Product::set_variation()), so match them that way.
+		// fields, is always shown, even when its value also appears in the name. Build each key the way
+		// WC_Order_Item_Product::set_variation() stores it, so it can be matched against the meta keys.
 		$variation_attribute_keys = array();
 		if ( null !== $decoded_item_name ) {
 			foreach ( array_keys( (array) $product->get_attributes() ) as $attribute_name ) {
-				$variation_attribute_keys[] = str_replace( 'attribute_', '', rawurldecode( (string) $attribute_name ) );
+				$variation_attribute_keys[] = rawurldecode( str_replace( 'attribute_', '', 'attribute_' . $attribute_name ) );
 			}
 		}
 
@@ -379,7 +379,9 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			}
 
 			// Skip variation attributes with values already in the product details area of the product name.
-			if ( null !== $decoded_item_name && in_array( $attribute_key, $variation_attribute_keys, true ) && wc_is_attribute_in_product_name( wp_specialchars_decode( $display_value, ENT_QUOTES ), $decoded_item_name, $product ) ) {
+			// Keys saved with an "attribute_" prefix still on them are matched without it.
+			$is_variation_attribute = in_array( $meta->key, $variation_attribute_keys, true ) || in_array( $attribute_key, $variation_attribute_keys, true );
+			if ( null !== $decoded_item_name && $is_variation_attribute && wc_is_attribute_in_product_name( wp_specialchars_decode( $display_value, ENT_QUOTES ), $decoded_item_name, $product ) ) {
 				continue;
 			}
 

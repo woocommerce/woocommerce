@@ -291,12 +291,12 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 			$order_item_name = $data['name'];
 
 			// Only the variation's attributes can be part of its name. Other meta, such as product add-on
-			// fields, is always kept, even when its value also appears in the name. The keys are stored
-			// without any "attribute_" (see WC_Order_Item_Product::set_variation()), so match them that way.
+			// fields, is always kept, even when its value also appears in the name. Build each key the way
+			// WC_Order_Item_Product::set_variation() stores it, so it can be matched against the meta keys.
 			$variation_attribute_keys = array();
 			if ( $product && $product->is_type( ProductType::VARIATION ) ) {
 				foreach ( array_keys( (array) $product->get_attributes() ) as $attribute_name ) {
-					$variation_attribute_keys[] = str_replace( 'attribute_', '', rawurldecode( (string) $attribute_name ) );
+					$variation_attribute_keys[] = rawurldecode( str_replace( 'attribute_', '', 'attribute_' . $attribute_name ) );
 				}
 			}
 
@@ -304,10 +304,12 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 				$data['meta_data'],
 				function ( $meta ) use ( $product, $order_item_name, $variation_attribute_keys ) {
 					$display_value = wp_kses_post( rawurldecode( (string) $meta->value ) );
-					$attribute_key = str_replace( 'attribute_', '', rawurldecode( (string) $meta->key ) );
+					$meta_key      = rawurldecode( (string) $meta->key );
 
 					// Skip variation attributes with values already in the product details area of the product name.
-					if ( in_array( $attribute_key, $variation_attribute_keys, true ) && wc_is_attribute_in_product_name( $display_value, $order_item_name, $product ) ) {
+					// Keys saved with an "attribute_" prefix still on them are matched without it.
+					$is_variation_attribute = in_array( $meta_key, $variation_attribute_keys, true ) || in_array( str_replace( 'attribute_', '', $meta_key ), $variation_attribute_keys, true );
+					if ( $is_variation_attribute && wc_is_attribute_in_product_name( $display_value, $order_item_name, $product ) ) {
 						return false;
 					}
 

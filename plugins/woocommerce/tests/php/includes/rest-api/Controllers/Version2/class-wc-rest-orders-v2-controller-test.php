@@ -244,13 +244,29 @@ class WC_REST_Order_V2_Controller_Test extends WC_REST_Unit_Test_case {
 	}
 
 	/**
+	 * Attribute names that contain "attribute_".
+	 *
+	 * @return array[]
+	 */
+	public function data_provider_attribute_names_containing_attribute() {
+		return array(
+			'"attribute_" inside the name'           => array( 'my_attribute_colour' ),
+			'"attribute_" formed once it is removed' => array( 'attrattribute_ibute_colour' ),
+		);
+	}
+
+	/**
 	 * Test that `order_item_display_meta` still leaves out a variation attribute whose name contains
 	 * "attribute_" when its value is in the item name.
+	 *
+	 * @dataProvider data_provider_attribute_names_containing_attribute
+	 *
+	 * @param string $attribute_name The attribute name.
 	 */
-	public function test_order_item_display_meta_leaves_out_attribute_whose_name_contains_attribute() {
+	public function test_order_item_display_meta_leaves_out_attribute_whose_name_contains_attribute( $attribute_name ) {
 		$product   = new WC_Product_Variable();
 		$attribute = new WC_Product_Attribute();
-		$attribute->set_name( 'my_attribute_colour' );
+		$attribute->set_name( $attribute_name );
 		$attribute->set_options( array( 'Black', 'White' ) );
 		$attribute->set_variation( true );
 		$product->set_name( 'Attr Tee' );
@@ -259,7 +275,7 @@ class WC_REST_Order_V2_Controller_Test extends WC_REST_Unit_Test_case {
 
 		$variation = new WC_Product_Variation();
 		$variation->set_parent_id( $product->get_id() );
-		$variation->set_attributes( array( 'my_attribute_colour' => 'Black' ) );
+		$variation->set_attributes( array( $attribute_name => 'Black' ) );
 		$variation->set_regular_price( '10' );
 		$variation->save();
 

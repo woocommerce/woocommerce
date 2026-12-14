@@ -350,12 +350,28 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox get_formatted_meta_data still hides a variation attribute whose name contains "attribute_" when its value is in the item name.
+	 * Attribute names that contain "attribute_", with the key set_variation() stores for each.
+	 *
+	 * @return array[]
 	 */
-	public function test_get_formatted_meta_data_hides_attribute_whose_name_contains_attribute(): void {
+	public function data_provider_attribute_names_containing_attribute(): array {
+		return array(
+			'"attribute_" inside the name'           => array( 'my_attribute_colour', 'my_colour' ),
+			'"attribute_" formed once it is removed' => array( 'attrattribute_ibute_colour', 'attribute_colour' ),
+		);
+	}
+
+	/**
+	 * @testdox get_formatted_meta_data still hides a variation attribute whose name contains "attribute_" when its value is in the item name.
+	 * @dataProvider data_provider_attribute_names_containing_attribute
+	 *
+	 * @param string $attribute_name The attribute name.
+	 * @param string $stored_key     The item meta key set_variation() stores.
+	 */
+	public function test_get_formatted_meta_data_hides_attribute_whose_name_contains_attribute( string $attribute_name, string $stored_key ): void {
 		$product   = new WC_Product_Variable();
 		$attribute = new WC_Product_Attribute();
-		$attribute->set_name( 'my_attribute_colour' );
+		$attribute->set_name( $attribute_name );
 		$attribute->set_options( array( 'Black', 'White' ) );
 		$attribute->set_variation( true );
 		$product->set_name( 'Attr Tee' );
@@ -364,7 +380,7 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 
 		$variation = new WC_Product_Variation();
 		$variation->set_parent_id( $product->get_id() );
-		$variation->set_attributes( array( 'my_attribute_colour' => 'Black' ) );
+		$variation->set_attributes( array( $attribute_name => 'Black' ) );
 		$variation->set_regular_price( '10' );
 		$variation->save();
 
@@ -374,7 +390,7 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 
 			$this->assertSame( 'Attr Tee - Black', $item->get_name() );
 			$this->assertSame(
-				array( 'my_colour' ),
+				array( $stored_key ),
 				array_values( wp_list_pluck( $item->get_meta_data(), 'key' ) ),
 				'set_variation() stores the key without any "attribute_".'
 			);
