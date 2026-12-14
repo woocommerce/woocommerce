@@ -18,6 +18,7 @@ This guide uses these terms:
 - **Content moves to make space.** Content that appears grows from nothing, and the content below moves down. Content that goes collapses, and the content below moves up. Nothing jumps.
 - **One change, one movement.** When one action changes many things, the content below moves one time, in one direction.
 - **Motion follows the selection.** When the shopper picks another option in a row of options, such as Ship or Pickup, the selection slides to the new option. Content that the choice swaps moves the same way: the old content leaves in that direction, and the new content follows from the other side.
+- **Moving elements keep their scale.** An element that slides between two positions keeps its border width and corner radius. To change its size, such as a stretch along its path, change its width, height, or edges, not `scale`. A stretch changes only the length along the path, not the other side.
 - **Exits are shorter than entrances.** Movement in takes 300ms. Movement out takes 200ms.
 - **Interrupted motion turns around.** When the direction changes during motion, the motion continues from its current position. For example, a panel can close while it opens.
 - **Nothing blocks.** Clicks and typing work while motion runs.
@@ -119,7 +120,7 @@ Find the change in this table, and use the helpers above.
 | A toast or snackbar appears and goes | It rises in and drops out. |
 | Content appears or goes and moves the content below, such as a panel, notice, field error, or section | It grows and collapses in the real layout. It stays mounted while it goes. |
 | A form or its fields go | The real form unmounts at once, so its fields stop counting. An inert copy collapses in its place. |
-| The selection moves to another option, such as Ship or Pickup | A copy of the selected style slides to the new option, and stretches a little on the way. |
+| The selection moves to another option, such as Ship or Pickup | A copy of the selected style slides to the new option. It stretches a little along its path, and its height does not change. |
 | A choice swaps a group of sections, such as Ship or Pickup | The old sections fade out and move 24px the way that the selection moved. Then the new sections fade in and slide in from the other side. The sections after them hold their place until the old sections have gone, then move one time. With reduced motion, the layout changes at once, and the new sections fade in. |
 | An element becomes a different view of itself, such as an address card that becomes its form | The two views crossfade while the height changes. |
 | A table row goes | An inert copy fades in place. Then the rows below slide up, and the space at the bottom of the table closes. |
