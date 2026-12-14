@@ -291,8 +291,14 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 			$order_item_name = $data['name'];
 
 			// Only the variation's attributes can be part of its name. Other meta, such as product add-on
-			// fields, is always kept, even when its value also appears in the name.
-			$variation_attribute_keys = $product && $product->is_type( ProductType::VARIATION ) ? array_map( 'rawurldecode', array_keys( (array) $product->get_attributes() ) ) : array();
+			// fields, is always kept, even when its value also appears in the name. The keys are stored
+			// without any "attribute_" (see WC_Order_Item_Product::set_variation()), so match them that way.
+			$variation_attribute_keys = array();
+			if ( $product && $product->is_type( ProductType::VARIATION ) ) {
+				foreach ( array_keys( (array) $product->get_attributes() ) as $attribute_name ) {
+					$variation_attribute_keys[] = str_replace( 'attribute_', '', rawurldecode( (string) $attribute_name ) );
+				}
+			}
 
 			$data['meta_data'] = array_filter(
 				$data['meta_data'],

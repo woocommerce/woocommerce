@@ -350,6 +350,42 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_formatted_meta_data still hides a variation attribute whose name contains "attribute_" when its value is in the item name.
+	 */
+	public function test_get_formatted_meta_data_hides_attribute_whose_name_contains_attribute(): void {
+		$product   = new WC_Product_Variable();
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'my_attribute_colour' );
+		$attribute->set_options( array( 'Black', 'White' ) );
+		$attribute->set_variation( true );
+		$product->set_name( 'Attr Tee' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( 'my_attribute_colour' => 'Black' ) );
+		$variation->set_regular_price( '10' );
+		$variation->save();
+
+		try {
+			$item_id = $this->order->add_product( wc_get_product( $variation->get_id() ), 1 );
+			$item    = $this->order->get_item( $item_id );
+
+			$this->assertSame( 'Attr Tee - Black', $item->get_name() );
+			$this->assertSame(
+				array( 'my_colour' ),
+				array_values( wp_list_pluck( $item->get_meta_data(), 'key' ) ),
+				'set_variation() stores the key without any "attribute_".'
+			);
+			$this->assertSame( array(), $item->get_formatted_meta_data(), 'The colour is already in the item name.' );
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
 	 * @testdox 'doing it wrong' is thrown, if the Cost of Goods Sold feature is disabled.
 	 */
 	public function test_get_refund_html_with_cogs_disabled() {

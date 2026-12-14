@@ -349,8 +349,14 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		$decoded_item_name = ! $include_all && $product && $product->is_type( ProductType::VARIATION ) ? wp_specialchars_decode( $order_item_name, ENT_QUOTES ) : null;
 
 		// Only the variation's attributes can be part of its name. Other meta, such as product add-on
-		// fields, is always shown, even when its value also appears in the name.
-		$variation_attribute_keys = null !== $decoded_item_name ? array_map( 'rawurldecode', array_keys( (array) $product->get_attributes() ) ) : array();
+		// fields, is always shown, even when its value also appears in the name. The keys are stored
+		// without any "attribute_" (see WC_Order_Item_Product::set_variation()), so match them that way.
+		$variation_attribute_keys = array();
+		if ( null !== $decoded_item_name ) {
+			foreach ( array_keys( (array) $product->get_attributes() ) as $attribute_name ) {
+				$variation_attribute_keys[] = str_replace( 'attribute_', '', rawurldecode( (string) $attribute_name ) );
+			}
+		}
 
 		foreach ( $meta_data as $meta ) {
 			if ( empty( $meta->id ) || '' === $meta->value || ! is_scalar( $meta->value ) || ( $hideprefix_length && substr( $meta->key, 0, $hideprefix_length ) === $hideprefix ) ) {

@@ -244,6 +244,48 @@ class WC_REST_Order_V2_Controller_Test extends WC_REST_Unit_Test_case {
 	}
 
 	/**
+	 * Test that `order_item_display_meta` still leaves out a variation attribute whose name contains
+	 * "attribute_" when its value is in the item name.
+	 */
+	public function test_order_item_display_meta_leaves_out_attribute_whose_name_contains_attribute() {
+		$product   = new WC_Product_Variable();
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'my_attribute_colour' );
+		$attribute->set_options( array( 'Black', 'White' ) );
+		$attribute->set_variation( true );
+		$product->set_name( 'Attr Tee' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( 'my_attribute_colour' => 'Black' ) );
+		$variation->set_regular_price( '10' );
+		$variation->save();
+
+		try {
+			$order = new WC_Order();
+			$order->add_product( wc_get_product( $variation->get_id() ), 1 );
+			$order->save();
+
+			$request = new WP_REST_Request( 'GET', '/wc/v2/orders/' . $order->get_id() );
+			$request->set_param( 'order_item_display_meta', 'true' );
+			$response = $this->server->dispatch( $request );
+
+			$this->assertEquals( 200, $response->get_status() );
+
+			$response_data = $response->get_data();
+			$line_item     = current( $response_data['line_items'] );
+
+			$this->assertSame( 'Attr Tee - Black', $line_item['name'] );
+			$this->assertSame( array(), $line_item['meta_data'], 'The colour is already in the item name.' );
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
 	 * Test that the `include_meta` param filters the `meta_data` prop correctly.
 	 */
 	public function test_collection_param_include_meta() {
