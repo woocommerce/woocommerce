@@ -148,25 +148,33 @@ class ProductReviewReply extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$columns  = array_diff_key( array_diff_assoc( get_object_vars( $subject ), get_class_vars( \WP_Comment::class ) ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
-		$reply_id = wp_new_comment(
-			wp_slash(
-				array_merge(
-					array(
-						'comment_post_ID'      => (int) $subject->comment_post_ID,
-						'comment_parent'       => (int) $subject->comment_parent,
-						'comment_type'         => 'comment',
-						'comment_content'      => $subject->comment_content,
-						'comment_author'       => $subject->comment_author,
-						'comment_author_email' => $subject->comment_author_email,
-						'comment_author_url'   => $subject->comment_author_url,
-						'user_id'              => (int) $subject->user_id,
-					),
-					$columns
-				)
-			),
-			true
-		);
+		$columns = array_diff_key( array_diff_assoc( get_object_vars( $subject ), get_class_vars( \WP_Comment::class ) ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
+		$keep_id = static function ( $id ) use ( $subject ): void {
+			$subject->comment_ID = (string) $id;
+		};
+		add_action( 'wp_insert_comment', $keep_id, PHP_INT_MIN );
+		try {
+			$reply_id = wp_new_comment(
+				wp_slash(
+					array_merge(
+						array(
+							'comment_post_ID'      => (int) $subject->comment_post_ID,
+							'comment_parent'       => (int) $subject->comment_parent,
+							'comment_type'         => 'comment',
+							'comment_content'      => $subject->comment_content,
+							'comment_author'       => $subject->comment_author,
+							'comment_author_email' => $subject->comment_author_email,
+							'comment_author_url'   => $subject->comment_author_url,
+							'user_id'              => (int) $subject->user_id,
+						),
+						$columns
+					)
+				),
+				true
+			);
+		} finally {
+			remove_action( 'wp_insert_comment', $keep_id, PHP_INT_MIN );
+		}
 
 		if ( is_wp_error( $reply_id ) || ! $reply_id ) {
 			$data = is_wp_error( $reply_id ) ? $reply_id->get_error_data() : null;

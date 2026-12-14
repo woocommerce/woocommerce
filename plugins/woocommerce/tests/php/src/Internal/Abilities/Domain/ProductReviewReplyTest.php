@@ -244,6 +244,36 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should drop a rolled-back reply from the cache when a hook throws after the insert.
+	 */
+	public function test_reply_hook_throws(): void {
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', true );
+		$review   = $this->review();
+		$inserted = 0;
+		add_action(
+			'comment_post',
+			static function ( $id ) use ( &$inserted ): void {
+				$inserted = (int) $id;
+				throw new \RuntimeException( 'Hook failed.' );
+			}
+		);
+
+		try {
+			$this->sut->execute(
+				array(
+					'id'      => $review,
+					'content' => 'Thanks!',
+				)
+			);
+		} catch ( \RuntimeException $e ) {
+			unset( $e );
+		}
+
+		$this->assertGreaterThan( 0, $inserted );
+		$this->assertNull( get_comment( $inserted ), 'A rolled-back reply should not stay in the comment cache.' );
+	}
+
+	/**
 	 * @testdox Should save a staged extension field with the reply, write another after the save and return it, and save no reply when the field refuses or its write fails.
 	 */
 	public function test_writes_extension_fields(): void {
