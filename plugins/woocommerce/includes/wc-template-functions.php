@@ -5011,4 +5011,3 @@ function wc_get_quantity_input_args( $args, $product = null ) {
 
 	return $args;
 }
-	
