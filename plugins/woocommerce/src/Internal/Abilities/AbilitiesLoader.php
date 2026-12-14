@@ -257,6 +257,8 @@ class AbilitiesLoader {
 				'clean_cache_callback' => static function ( \WP_Comment $comment, int $id ) use ( $clean_data ): void {
 					clean_comment_cache( $id );
 					wp_cache_delete( $id, 'comment_meta' );
+					wp_cache_delete( 'comments-' . (int) $comment->comment_post_ID, 'counts' );
+					\WC_Comments::delete_products_reviews_pending_moderation_counter();
 					// A status change recounts the product's rating and saves the product.
 					$product = wc_get_product( (int) $comment->comment_post_ID );
 					if ( $product instanceof \WC_Product ) {
@@ -264,8 +266,6 @@ class AbilitiesLoader {
 					} else {
 						clean_post_cache( (int) $comment->comment_post_ID );
 					}
-					wp_cache_delete( 'comments-' . (int) $comment->comment_post_ID, 'counts' );
-					\WC_Comments::delete_products_reviews_pending_moderation_counter();
 				},
 			)
 		);
