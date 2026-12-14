@@ -200,7 +200,7 @@ class ProductCollectionData extends ControllerTestCase {
 		$methods  = array_map( 'trim', explode( ',', $response->get_headers()['Allow'] ) );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( array( 'GET', 'HEAD', 'QUERY', 'OPTIONS' ), $methods );
+		$this->assertEqualsCanonicalizing( array( 'GET', 'HEAD', 'QUERY', 'OPTIONS' ), $methods );
 		$this->assertSame( 'application/json', $response->get_headers()['Accept-Query'] );
 	}
 

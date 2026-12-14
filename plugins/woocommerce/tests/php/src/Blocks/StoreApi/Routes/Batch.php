@@ -382,6 +382,42 @@ class Batch extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox QUERY requests cannot run through the Store API batch endpoint.
+	 */
+	public function test_query_request_is_not_allowed_in_batch(): void {
+		add_filter(
+			'__experimental_woocommerce_store_api_batch_request_methods',
+			static function ( $methods ) {
+				$methods[] = 'QUERY';
+				return $methods;
+			}
+		);
+		$this->initialize_store_api_server();
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/batch' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'validation' => 'require-all-validate',
+				'requests'   => array(
+					array(
+						'method' => 'QUERY',
+						'path'   => '/wc/store/v1/products/collection-data',
+					),
+				),
+			)
+		);
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 207, $response->get_status() );
+		$sub_response = $response->get_data()['responses'][0];
+
+		$this->assertSame( 400, $sub_response['status'] );
+		$this->assertSame( 'rest_batch_not_allowed', $sub_response['body']['code'] );
+	}
+
+	/**
 	 * @testdox Should reject batch when one sub-request has a valid path and another has an invalid path.
 	 */
 	public function test_batch_rejects_if_any_path_is_invalid(): void {

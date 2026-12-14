@@ -87,11 +87,18 @@ class ProductCollectionData extends AbstractRoute {
 	public function get_args() {
 		return [
 			[
-				'methods'             => \WP_REST_Server::READABLE . ',HEAD,' . self::QUERY_METHOD . ',OPTIONS',
+				'methods'             => \WP_REST_Server::READABLE . ',HEAD,OPTIONS',
 				'callback'            => [ $this, 'get_response' ],
 				'permission_callback' => '__return_true',
 				'args'                => $this->get_collection_params(),
 				'allow_batch'         => [ 'v1' => true ],
+			],
+			[
+				'methods'             => self::QUERY_METHOD,
+				'callback'            => [ $this, 'get_response' ],
+				'permission_callback' => '__return_true',
+				'args'                => $this->get_collection_params(),
+				'allow_batch'         => [ 'v1' => false ],
 			],
 			'schema' => [ $this->schema, 'get_public_item_schema' ],
 		];
