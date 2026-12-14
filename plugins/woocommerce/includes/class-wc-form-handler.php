@@ -840,8 +840,8 @@ class WC_Form_Handler {
 					return;
 				}
 
-				// Another request may be paying this order: wait for it, then act on what it left. The lock must outlast this request's own gateway call.
-				if ( ! OrderController::lock_order( $order_id, OrderController::ORDER_LOCK_TIMEOUT, OrderController::ORDER_LOCK_PAYMENT_TTL ) ) {
+				// Another request may be paying this order: wait for it, then act on what it left.
+				if ( ! OrderController::lock_order_for_payment( $order_id ) ) {
 					wc_add_notice( OrderController::get_order_lock_error_message(), 'error' );
 					return;
 				}

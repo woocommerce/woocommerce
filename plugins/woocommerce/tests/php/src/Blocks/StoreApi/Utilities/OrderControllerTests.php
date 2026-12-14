@@ -1030,25 +1030,38 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A lock taken with a lifetime lasts that long, so it cannot be taken over once ORDER_LOCK_TTL has passed.
+	 * @testdox A payment lock lasts ORDER_LOCK_PAYMENT_TTL seconds, so it cannot be taken over once ORDER_LOCK_TTL has passed.
 	 */
-	public function test_order_lock_uses_the_given_lifetime(): void {
+	public function test_order_lock_for_payment_lasts_the_payment_lifetime(): void {
 		$order_id = 654;
 		$before   = microtime( true );
 
-		$this->assertTrue( OrderController::lock_order( $order_id, 0, OrderController::ORDER_LOCK_PAYMENT_TTL ) );
+		$this->assertTrue( OrderController::lock_order_for_payment( $order_id, 0 ) );
 
 		$this->assertGreaterThan( OrderController::ORDER_LOCK_TTL, OrderController::ORDER_LOCK_PAYMENT_TTL, 'The payment lifetime must outlast the standard one.' );
 		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_PAYMENT_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
 	}
 
 	/**
-	 * @testdox Renewing a lock with the standard lifetime does not shorten a longer one.
+	 * @testdox A payment lock extends a lock the request already holds.
 	 */
-	public function test_order_lock_renewal_does_not_shorten_a_longer_lifetime(): void {
+	public function test_order_lock_for_payment_extends_a_lock_the_request_holds(): void {
+		$order_id = 657;
+		$before   = microtime( true );
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0 ) );
+		$this->assertTrue( OrderController::lock_order_for_payment( $order_id, 0 ), 'The owner should keep the lock.' );
+
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_PAYMENT_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
+	}
+
+	/**
+	 * @testdox Renewing a payment lock with lock_order() does not shorten it.
+	 */
+	public function test_order_lock_renewal_does_not_shorten_a_payment_lock(): void {
 		$order_id = 655;
 
-		$this->assertTrue( OrderController::lock_order( $order_id, 0, OrderController::ORDER_LOCK_PAYMENT_TTL ) );
+		$this->assertTrue( OrderController::lock_order_for_payment( $order_id, 0 ) );
 		$first_expiry = $this->get_order_lock_expiry( $order_id );
 
 		$this->assertTrue( OrderController::lock_order( $order_id, 0 ), 'The owner should keep the lock.' );
@@ -1057,20 +1070,24 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A lifetime below one second falls back to ORDER_LOCK_TTL.
-	 *
-	 * @testWith [0]
-	 *           [-5]
-	 *
-	 * @param int $ttl The lifetime passed to lock_order().
+	 * @testdox A payment lock is refused while another request holds the order.
 	 */
-	public function test_order_lock_ignores_a_lifetime_below_one_second( int $ttl ): void {
-		$order_id = 656;
-		$before   = microtime( true );
+	public function test_order_lock_for_payment_rejects_another_owner(): void {
+		global $wpdb;
 
-		$this->assertTrue( OrderController::lock_order( $order_id, 0, $ttl ) );
+		$order_id = 658;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
+				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'autoload'     => 'no',
+			),
+			array( '%s', '%s', '%s' )
+		);
 
-		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
+		$this->assertFalse( OrderController::lock_order_for_payment( $order_id, 0 ), 'The active lock should prevent acquisition.' );
 	}
 
 	/**

@@ -66,11 +66,13 @@ trait CheckoutTrait {
 	 * @see OrderController::lock_order()
 	 *
 	 * @throws RouteException If another request is using the order. Returns HTTP 409 with the cart so the client can refresh.
-	 * @param int $order_id Order ID.
-	 * @param int $ttl      How long (in seconds) the lock lasts. Pass ORDER_LOCK_PAYMENT_TTL when a gateway is called under it.
+	 * @param int  $order_id    Order ID.
+	 * @param bool $for_payment Whether this request calls a payment gateway under the lock, which needs the longer payment lock.
 	 */
-	private function lock_order_or_throw( int $order_id, int $ttl = OrderController::ORDER_LOCK_TTL ): void {
-		if ( ! OrderController::lock_order( $order_id, OrderController::ORDER_LOCK_TIMEOUT, $ttl ) ) {
+	private function lock_order_or_throw( int $order_id, bool $for_payment = false ): void {
+		$locked = $for_payment ? OrderController::lock_order_for_payment( $order_id ) : OrderController::lock_order( $order_id );
+
+		if ( ! $locked ) {
 			throw new RouteException(
 				'woocommerce_rest_checkout_order_locked',
 				esc_html( OrderController::get_order_lock_error_message() ),

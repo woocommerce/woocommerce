@@ -221,24 +221,45 @@ class OrderController {
 	 * for instance from every part of a batch request.
 	 *
 	 * @since 11.3.0
-	 * @since 11.5.0 Added the $ttl parameter.
 	 *
 	 * @param int $order_id Order ID. There is nothing to lock when this is 0.
 	 * @param int $timeout  How long (in seconds) to wait for a lock held by another request.
-	 * @param int $ttl      How long (in seconds) the lock lasts before another request can take it over. Renewing
-	 *                      never shortens a lock. Values below 1 mean ORDER_LOCK_TTL.
 	 * @return bool True if the lock is held by this request. False if another request holds it, or took it over
 	 *              from this request after the lock went stale.
 	 */
-	public static function lock_order( int $order_id, int $timeout = self::ORDER_LOCK_TIMEOUT, int $ttl = self::ORDER_LOCK_TTL ): bool {
+	public static function lock_order( int $order_id, int $timeout = self::ORDER_LOCK_TIMEOUT ): bool {
+		return self::acquire_order_lock( $order_id, $timeout, self::ORDER_LOCK_TTL );
+	}
+
+	/**
+	 * Lock an order as lock_order() does, for a request that calls a payment gateway under the lock.
+	 *
+	 * The lock lasts ORDER_LOCK_PAYMENT_TTL seconds, so a slow gateway call does not outlast it.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $order_id Order ID. There is nothing to lock when this is 0.
+	 * @param int $timeout  How long (in seconds) to wait for a lock held by another request.
+	 * @return bool True if the lock is held by this request. False if another request holds it, or took it over
+	 *              from this request after the lock went stale.
+	 */
+	public static function lock_order_for_payment( int $order_id, int $timeout = self::ORDER_LOCK_TIMEOUT ): bool {
+		return self::acquire_order_lock( $order_id, $timeout, self::ORDER_LOCK_PAYMENT_TTL );
+	}
+
+	/**
+	 * Take or renew the lock on an order. Renewing never shortens a lock.
+	 *
+	 * @param int $order_id Order ID.
+	 * @param int $timeout  How long (in seconds) to wait for a lock held by another request.
+	 * @param int $ttl      How long (in seconds) the lock lasts before another request can take it over.
+	 * @return bool True if the lock is held by this request.
+	 */
+	private static function acquire_order_lock( int $order_id, int $timeout, int $ttl ): bool {
 		global $wpdb;
 
 		if ( $order_id <= 0 ) {
 			return true;
-		}
-
-		if ( $ttl < 1 ) {
-			$ttl = self::ORDER_LOCK_TTL;
 		}
 
 		$option_name = self::ORDER_LOCK_OPTION_PREFIX . $order_id;
