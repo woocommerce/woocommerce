@@ -442,13 +442,64 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 		}
 
 		// Gallery image URLs need converting to IDs before inserting.
+		$gallery_by_position = null;
 		if ( isset( $data['raw_gallery_image_ids'] ) ) {
-			$gallery_image_ids = array();
+			$gallery_image_ids   = array();
+			$gallery_by_position = array();
 
-			foreach ( $data['raw_gallery_image_ids'] as $image_id ) {
-				$gallery_image_ids[] = $this->get_attachment_id_from_url( $image_id, $product->get_id() );
+			foreach ( $data['raw_gallery_image_ids'] as $position => $image_id ) {
+				$attachment_id                          = $this->get_attachment_id_from_url( $image_id, $product->get_id() );
+				$gallery_image_ids[]                    = $attachment_id;
+				$gallery_by_position[ (int) $position ] = $attachment_id;
 			}
 			$product->set_gallery_image_ids( $gallery_image_ids );
+		}
+
+		if ( isset( $data['image_alt_text'] ) && '' !== $data['image_alt_text'] ) {
+			// Alt texts are matched by position: the featured image first, then the gallery.
+			$image_ids = array( $product->get_image_id( 'edit' ) );
+
+			// Resolved IDs keep their place in the Images cell, even after empty, duplicate or unresolved values.
+			$gallery_ids = $gallery_by_position ?? array_values( $product->get_gallery_image_ids( 'edit' ) );
+
+			foreach ( $gallery_ids as $position => $image_id ) {
+				$image_ids[ $position + 1 ] = $image_id;
+			}
+
+			$this->set_image_alt_text( $image_ids, (string) $data['image_alt_text'] );
+		}
+	}
+
+	/**
+	 * Set the alt text of a row's images.
+	 *
+	 * Alt text belongs to the attachment, which products can share, so only an update import replaces existing text.
+	 *
+	 * @param array  $image_ids Attachment IDs keyed by their position in the row.
+	 * @param string $value     Alt text cell, using the same separator as the Images cell.
+	 */
+	private function set_image_alt_text( array $image_ids, string $value ): void {
+		$value = $this->unescape_data( $value );
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- see WC_Product_CSV_Importer::parse_images_field().
+		$alt_texts = $this->explode_values( $value, apply_filters( 'woocommerce_product_import_image_separator', ',' ) );
+
+		// With no gallery there is nothing to separate, so commas are part of the text.
+		if ( 1 === count( $image_ids ) && count( $alt_texts ) > 1 ) {
+			$alt_texts = array( str_replace( '\\,', ',', $value ) );
+		}
+
+		foreach ( $image_ids as $position => $image_id ) {
+			$alt_text = $alt_texts[ $position ] ?? '';
+
+			if ( ! $image_id || '' === $alt_text ) {
+				continue;
+			}
+
+			if ( empty( $this->params['update_existing'] ) && '' !== (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true ) ) {
+				continue;
+			}
+
+			update_post_meta( $image_id, '_wp_attachment_image_alt', wp_slash( $alt_text ) );
 		}
 	}
 

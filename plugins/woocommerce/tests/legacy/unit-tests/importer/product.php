@@ -323,6 +323,27 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Alt text is matched to images by position and a new import keeps text an image already has.
+	 */
+	public function test_image_alt_text_is_set_by_position_without_replacing_existing_text() {
+		$featured_url = 'http://example.com/featured.jpg';
+		$gallery_url  = 'http://example.com/gallery.jpg';
+		$featured_id  = $this->create_sourced_attachment( $featured_url );
+		$gallery_id   = $this->create_sourced_attachment( $gallery_url );
+		update_post_meta( $featured_id, '_wp_attachment_image_alt', 'Existing text' );
+
+		$product  = WC_Helper_Product::create_simple_product();
+		$importer = $this->get_importer();
+		$expanded = $this->invoke_protected( $importer, 'expand_data', array( array( 'images' => array( $featured_url, $gallery_url ) ) ) );
+
+		$expanded['image_alt_text'] = 'New text, Side view';
+		$this->invoke_protected( $importer, 'set_image_data', array( &$product, $expanded ) );
+
+		$this->assertSame( 'Existing text', get_post_meta( $featured_id, '_wp_attachment_image_alt', true ), 'Existing alt text should be kept.' );
+		$this->assertSame( 'Side view', get_post_meta( $gallery_id, '_wp_attachment_image_alt', true ), 'The gallery image should get the second value.' );
+	}
+
+	/**
 	 * Create an attachment whose source URL is recorded, so the importer can resolve it by URL.
 	 *
 	 * @param string $url Source URL of the image.
@@ -588,8 +609,6 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 				'status'                => ProductStatus::PUBLISH,
 				'raw_image_id'          => 'http://demo.woothemes.com/woocommerce/wp-content/uploads/sites/56/2013/06/T_1_front.jpg',
 				'raw_gallery_image_ids' => array( 'http://demo.woothemes.com/woocommerce/wp-content/uploads/sites/56/2013/06/T_1_back.jpg' ),
-				'virtual'               => '',
-				'downloadable'          => '',
 				'manage_stock'          => true,
 				'virtual'               => false,
 				'downloadable'          => false,
