@@ -438,13 +438,15 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			$line['key']             = (string) $item->get_id();
 			$line['prices']['price'] = (int) round( $subtotal / max( 1, (int) $item->get_quantity() ) );
 
-			// The id the catalog hands out, built from the "Any" values the order line keeps as meta.
+			// The id the line was bought under. An order written before it was kept gets one built
+			// from the "Any" values the line keeps as meta.
 			if ( $item->get_variation_id() ) {
 				$chosen = array();
 				foreach ( $item->get_meta_data() as $meta ) {
 					$chosen[ 'attribute_' . $meta->key ] = $meta->value;
 				}
-				$line['catalog_id'] = Utils::variant_id( $item->get_variation_id(), $chosen );
+				$kept               = (string) $item->get_meta( Utils::ITEM_ID_META_KEY );
+				$line['catalog_id'] = '' !== $kept ? $kept : Utils::variant_id( $item->get_variation_id(), $chosen );
 			}
 
 			// An order line's name already holds the attributes the mapper appends from `variation`.

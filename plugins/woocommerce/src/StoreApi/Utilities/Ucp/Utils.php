@@ -22,6 +22,11 @@ class Utils {
 	const FEATURE_ID = 'ucp';
 
 	/**
+	 * Order line meta holding the catalog id the line was bought under, which later catalog edits must not change.
+	 */
+	const ITEM_ID_META_KEY = '_ucp_item_id';
+
+	/**
 	 * Capability served by `POST /catalog/search`.
 	 */
 	const CAPABILITY_CATALOG_SEARCH = 'dev.ucp.shopping.catalog.search';

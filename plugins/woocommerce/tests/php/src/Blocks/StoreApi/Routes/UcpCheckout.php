@@ -894,7 +894,7 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox A paid checkout keeps the variant id naming the value chosen for an "Any" variation.
+	 * @testdox A paid checkout keeps the variant id naming the value chosen for an "Any" variation, whatever happens to the variation afterwards.
 	 */
 	public function test_completed_checkout_keeps_the_variant_id_of_an_any_variation(): void {
 		$children   = \WC_Helper_Product::create_variation_product()->get_children();
@@ -909,6 +909,11 @@ class UcpCheckout extends ControllerTestCase {
 		$this->request( 'POST', $path . '/complete' );
 
 		wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) )->payment_complete();
+
+		// The variation stops leaving its number as "Any".
+		$variation = wc_get_product( end( $children ) );
+		$variation->set_attributes( array_merge( $variation->get_attributes(), array( 'pa_number' => '0' ) ) );
+		$variation->save();
 		$this->simulate_new_request( $created['id'] );
 
 		$this->assertSame( $variant_id, $this->request( 'GET', $path )->get_data()['line_items'][0]['item']['id'] );
