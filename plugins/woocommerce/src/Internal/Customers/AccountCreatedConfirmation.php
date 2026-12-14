@@ -114,9 +114,10 @@ class AccountCreatedConfirmation {
 	 * @return string
 	 */
 	public function render(): string {
-		$html = '<p class="wc-block-order-confirmation-create-account-success__title">' . esc_html__( 'Your account has been created.', 'woocommerce' ) . '</p>';
-		foreach ( $this->get_details() as $detail ) {
-			$html .= '<p class="wc-block-order-confirmation-create-account-success__detail">' . $detail . '</p>';
+		$html         = '<p class="wc-block-order-confirmation-create-account-success__title">' . esc_html__( 'Your account has been created.', 'woocommerce' ) . '</p>';
+		$instructions = $this->get_login_instructions();
+		if ( '' !== $instructions ) {
+			$html .= '<p class="wc-block-order-confirmation-create-account-success__detail">' . $instructions . '</p>';
 		}
 
 		return '<div class="wc-block-order-confirmation-create-account-success" id="create-account" role="status">' . $html . '</div>';
@@ -128,7 +129,7 @@ class AccountCreatedConfirmation {
 	 * @return string
 	 */
 	public function get_notice(): string {
-		return implode( ' ', array_merge( array( esc_html__( 'Your account has been created.', 'woocommerce' ) ), $this->get_details() ) );
+		return $this->with_login_instructions( esc_html__( 'Your account has been created.', 'woocommerce' ) );
 	}
 
 	/**
@@ -144,33 +145,57 @@ class AccountCreatedConfirmation {
 			return '';
 		}
 
-		return implode( ' ', array_merge( array( esc_html__( 'You must be logged in to download files.', 'woocommerce' ) ), $this->get_details() ) );
+		return $this->with_login_instructions( esc_html__( 'You must be logged in to download files.', 'woocommerce' ) );
 	}
 
 	/**
-	 * Get the lines that tell the shopper how to set the password.
+	 * Add the login instructions after a message, when there are any.
 	 *
-	 * @return string[]
+	 * @param string $message Escaped message.
+	 * @return string
 	 */
-	private function get_details(): array {
+	private function with_login_instructions( string $message ): string {
+		$instructions = $this->get_login_instructions();
+
+		return '' === $instructions ? $message : $message . ' ' . $instructions;
+	}
+
+	/**
+	 * Get the text that tells the shopper how to log in to the new account.
+	 *
+	 * @return string HTML, or an empty string when a filter hides the instructions.
+	 */
+	private function get_login_instructions(): string {
 		if ( $this->new_account_email->is_email_enabled() ) {
-			$details = array(
-				esc_html__( 'Check your email for a link to set your password.', 'woocommerce' ),
-				$this->get_new_link_prompt(),
-			);
+			$instructions = esc_html__( 'Check your email for a link to set your password.', 'woocommerce' ) . ' ' . $this->get_new_link_prompt();
 		} else {
 			// The store does not send the New account email, so the shopper has to ask for a link.
-			$details = array(
-				sprintf(
-					/* translators: 1: opening link tag to the lost password page, 2: closing link tag */
-					esc_html__( 'To log in, %1$sget a link to set your password%2$s.', 'woocommerce' ),
-					'<a href="' . esc_url( wc_lostpassword_url() ) . '">',
-					'</a>'
-				),
+			$instructions = sprintf(
+				/* translators: 1: opening link tag to the lost password page, 2: closing link tag */
+				esc_html__( 'To log in, %1$sget a link to set your password%2$s.', 'woocommerce' ),
+				'<a href="' . esc_url( wc_lostpassword_url() ) . '">',
+				'</a>'
 			);
 		}
 
-		return $details;
+		/**
+		 * Filters the text that tells a shopper how to log in to the account they just created.
+		 *
+		 * It follows "Your account has been created." on the order received and My Account pages, and "You must be
+		 * logged in to download files." when a download needs a login. Return false to show no instructions, for example
+		 * when the store logs customers in another way.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string $instructions Instructions, as HTML.
+		 */
+		$filtered = apply_filters( 'woocommerce_new_account_login_instructions', $instructions );
+
+		if ( false === $filtered ) {
+			return '';
+		}
+
+		return is_string( $filtered ) ? wp_kses_post( $filtered ) : $instructions;
 	}
 
 	/**
