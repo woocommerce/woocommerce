@@ -266,6 +266,11 @@ class WC_Unit_Tests_Bootstrap {
 		update_option( 'woocommerce_onboarding_opt_in', 'yes' );
 
 		require_once $this->plugin_dir . '/woocommerce.php';
+
+		// Hook-driven transactional emails are off in tests. Their listeners are built lazily, in whichever test fires
+		// the first email, so only that test would send any. A test opts in with enable_transactional_emails().
+		remove_action( 'init', array( 'WC_Emails', 'init_transactional_emails' ) );
+
 		FeaturePlugin::instance()->init();
 
 		// The test case wraps each test in a transaction that it rolls back. Own
@@ -356,7 +361,6 @@ class WC_Unit_Tests_Bootstrap {
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-order.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-shipping-zones.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-payment-token.php';
-		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-settings.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-reports.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-admin-notes.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-test-action-queue.php';
@@ -371,6 +375,7 @@ class WC_Unit_Tests_Bootstrap {
 		require_once dirname( $this->tests_dir ) . '/php/helpers/CorePayPalGatewayTrait.php';
 		require_once dirname( $this->tests_dir ) . '/php/helpers/ImageAttachmentTrait.php';
 		require_once dirname( $this->tests_dir ) . '/php/helpers/InterleavedStatusOrdersTrait.php';
+		require_once dirname( $this->tests_dir ) . '/php/helpers/JetpackConnectionManagerTrait.php';
 	}
 
 	/**

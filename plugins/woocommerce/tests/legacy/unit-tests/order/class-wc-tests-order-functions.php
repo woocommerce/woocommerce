@@ -176,15 +176,11 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 	 */
 	public function test_wc_ship_to_billing_address_only() {
 
-		$default = get_option( 'woocommerce_ship_to_destination' );
-
 		update_option( 'woocommerce_ship_to_destination', 'shipping' );
 		$this->assertFalse( wc_ship_to_billing_address_only() );
 
 		update_option( 'woocommerce_ship_to_destination', 'billing_only' );
 		$this->assertTrue( wc_ship_to_billing_address_only() );
-
-		update_option( 'woocommerce_ship_to_destination', $default );
 	}
 
 	/**
@@ -1635,7 +1631,6 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 		);
 
 		WC_Tax::_delete_tax_rate( $rate_id );
-		update_option( 'woocommerce_calc_taxes', 'no' );
 	}
 
 	/**
@@ -1984,6 +1979,37 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Posts-storage extensions can replace the full ID list and choose the fields to search.
+	 */
+	public function test_posts_order_search_filters() {
+		$first  = self::factory()->post->create( array( 'post_type' => 'shop_order' ) );
+		$second = self::factory()->post->create( array( 'post_type' => 'shop_order' ) );
+		foreach ( array( $first, $second ) as $id ) {
+			add_post_meta( $id, '_invoice_number', 'Invoice-123' );
+		}
+
+		$fields  = static function () {
+			return array( '_invoice_number' );
+		};
+		$results = function ( $ids, $term, $search_fields ) use ( $first, $second ) {
+			$this->assertEqualsCanonicalizing( array( $first, $second ), $ids );
+			$this->assertSame( 'Invoice-123', $term );
+			$this->assertSame( array( '_invoice_number' ), $search_fields );
+			return array( $second );
+		};
+
+		add_filter( 'woocommerce_shop_order_search_fields', $fields );
+		add_filter( 'woocommerce_shop_order_search_results', $results, 10, 3 );
+		try {
+			$store = new WC_Order_Data_Store_CPT();
+			$this->assertSame( array( $second ), $store->search_orders( 'Invoice-123' ) );
+		} finally {
+			remove_filter( 'woocommerce_shop_order_search_results', $results );
+			remove_filter( 'woocommerce_shop_order_search_fields', $fields );
+		}
+	}
+
+	/**
 	 * Checks if hold coupons are released when increasing usage count.
 	 *
 	 * @throws Exception When unable to create an order.
@@ -2111,13 +2137,6 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 		$this->assertEquals( 0, $coupon_data_store->get_tentative_usage_count( $coupon->get_id() ) );
 		$this->assertEquals( 1, $coupon_data_store->get_usage_by_email( $coupon, 'a@b.com' ) );
 		$this->assertEquals( 0, $coupon_data_store->get_tentative_usages_for_user( $coupon->get_id(), array( 'a@b.com' ) ) );
-
-		remove_filter(
-			'woocommerce_coupon_hold_minutes',
-			function () {
-				return 0;
-			}
-		);
 	}
 
 	/**

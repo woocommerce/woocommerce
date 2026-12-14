@@ -59,7 +59,6 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		try {
-			remove_all_filters( 'wc_get_template' );
 			delete_transient( 'wc_system_status_theme_info' );
 			ActionSchedulerUtil::reset_cache();
 			$this->reset_legacy_proxy_mocks();
@@ -106,6 +105,17 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 			$override_files,
 			'Template overridden via wc_get_template filter should appear in overrides'
 		);
+	}
+
+	/**
+	 * @testdox Should report the latest theme version as the string '0' when WordPress.org can't tell it.
+	 */
+	public function test_get_theme_info_reports_an_unknown_latest_theme_version_as_the_string_zero(): void {
+		add_filter( 'themes_api', fn() => new WP_Error( 'themes_api_failed', 'An unexpected error occurred.' ) );
+
+		$theme_info = $this->sut->get_theme_info();
+
+		$this->assertSame( '0', $theme_info['version_latest'], 'An unknown latest version keeps the "0" sentinel, as a string as the schema says' );
 	}
 
 	/**
@@ -285,6 +295,37 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 		}
 
 		return false;
+	}
+
+	/**
+	 * @testdox Should run each remote check once when it fails, even with transients stored in a persistent object cache.
+	 */
+	public function test_failed_remote_checks_are_not_repeated_on_every_call(): void {
+		$requested_hosts      = array();
+		$this->http_responder = function ( $request, $url ) use ( &$requested_hosts ) {
+			$requested_hosts[] = wp_parse_url( $url, PHP_URL_HOST );
+			return new WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out' );
+		};
+
+		// A persistent object cache keeps transients there, where a stored false reads back as a miss.
+		$was_using_ext_object_cache = wp_using_ext_object_cache( true );
+		delete_transient( 'woocommerce_test_remote_post' );
+		delete_transient( 'woocommerce_test_remote_get' );
+
+		try {
+			$this->sut->get_environment_info_per_fields( array( 'environment' ) );
+			$environment = $this->sut->get_environment_info_per_fields( array( 'environment' ) );
+		} finally {
+			delete_transient( 'woocommerce_test_remote_post' );
+			delete_transient( 'woocommerce_test_remote_get' );
+			wp_using_ext_object_cache( $was_using_ext_object_cache );
+		}
+
+		$this->assertSame( array( 'ipnpb.paypal.com', 'woocommerce.com' ), $requested_hosts, 'Each check should run once, then be remembered.' );
+		$this->assertFalse( $environment['remote_post_successful'] );
+		$this->assertSame( 'cURL error 28: Operation timed out', $environment['remote_post_response'], 'The report should say why the check failed.' );
+		$this->assertFalse( $environment['remote_get_successful'] );
+		$this->assertSame( 'cURL error 28: Operation timed out', $environment['remote_get_response'] );
 	}
 
 	/**

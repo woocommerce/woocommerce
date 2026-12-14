@@ -38,9 +38,9 @@ class Dependency_Check_Test extends \Email_Editor_Integration_Test_Case {
 	/**
 	 * Test the editor's dependencies are met from the minimum WordPress version on.
 	 *
-	 * @testWith ["6.6.2", false]
-	 *           ["6.7", true]
+	 * @testWith ["7.0.4", false]
 	 *           ["7.1", true]
+	 *           ["7.2", true]
 	 *
 	 * @param string $wp_version WordPress version.
 	 * @param bool   $expected   Whether the dependencies are met.

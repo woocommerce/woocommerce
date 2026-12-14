@@ -42,7 +42,7 @@ class WC_Analytics_Tracking_Proxy_Test extends BaseTestCase {
 		parent::set_up();
 		remove_all_filters( 'woocommerce_analytics_experimental_proxy_tracking_enabled' );
 		delete_option( Woocommerce_Analytics::PROXY_TRACKING_EVER_ENABLED_OPTION );
-		delete_option( Woocommerce_Analytics::PROXY_SPEED_MODULE_AUTHORIZED_OPTION );
+		delete_option( Woocommerce_Analytics::PROXY_TRACKING_ENABLED_OPTION );
 		$GLOBALS['wp_rest_server'] = null;
 		$this->server_snapshot     = $_SERVER;
 		$this->reset_pixel_batch_queue();
@@ -57,7 +57,7 @@ class WC_Analytics_Tracking_Proxy_Test extends BaseTestCase {
 	public function tear_down(): void {
 		remove_all_filters( 'woocommerce_analytics_experimental_proxy_tracking_enabled' );
 		delete_option( Woocommerce_Analytics::PROXY_TRACKING_EVER_ENABLED_OPTION );
-		delete_option( Woocommerce_Analytics::PROXY_SPEED_MODULE_AUTHORIZED_OPTION );
+		delete_option( Woocommerce_Analytics::PROXY_TRACKING_ENABLED_OPTION );
 		$GLOBALS['wp_rest_server'] = null;
 		$_SERVER                   = $this->server_snapshot;
 		unset( $_COOKIE['tk_ai'] );
@@ -313,6 +313,45 @@ class WC_Analytics_Tracking_Proxy_Test extends BaseTestCase {
 		$props = $this->get_queued_pixel_props();
 		$this->assertSame( 'real-store-id', $props['store_id'] ?? null, 'The memoized reserved list must still strip on a later event in the batch.' );
 		$this->assertSame( '2', $props['pi'] ?? null );
+	}
+
+	/**
+	 * Without a `tk_ai` cookie the proxy falls back to the IP hash, and the event says so
+	 * even when the client claims otherwise.
+	 */
+	public function test_client_event_carries_the_servers_visitor_id_source(): void {
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.7';
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+		Woocommerce_Analytics::sync_proxy_tracking_state();
+
+		WC_Analytics_Tracking::record_client_event(
+			'add_to_cart',
+			array(
+				'visitor_id_source' => 'tk_ai',
+				'cart_trigger'      => 'form',
+			)
+		);
+		$props = $this->get_queued_pixel_props();
+
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{16}$/', $props['_ui'] ?? '' );
+		$this->assertSame( 'ip_hash', $props['visitor_id_source'] ?? null );
+		$this->assertArrayNotHasKey( 'cart_trigger', $props, 'Only server-fired cart events set `cart_trigger`.' );
+	}
+
+	/**
+	 * A `tk_ai` cookie wins over the IP hash, as it does for `_ui`.
+	 */
+	public function test_client_event_from_a_cookie_visitor_carries_tk_ai(): void {
+		$_COOKIE['tk_ai']       = 'test-visitor-id-1234567890ab';
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.7';
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+		Woocommerce_Analytics::sync_proxy_tracking_state();
+
+		WC_Analytics_Tracking::record_client_event( 'add_to_cart', array( 'visitor_id_source' => 'ip_hash' ) );
+		$props = $this->get_queued_pixel_props();
+
+		$this->assertSame( 'test-visitor-id-1234567890ab', $props['_ui'] ?? null );
+		$this->assertSame( 'tk_ai', $props['visitor_id_source'] ?? null );
 	}
 
 	/**

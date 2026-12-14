@@ -447,7 +447,7 @@ class WC_Tests_REST_System_Status_V2 extends WC_REST_Unit_Test_Case {
 			);
 		}
 
-		if ( 'www.paypal.com' === $host && '/cgi-bin/webscr' === $path && 'POST' === $method ) {
+		if ( 'ipnpb.paypal.com' === $host && '/cgi-bin/webscr' === $path && 'POST' === $method ) {
 			return array(
 				'headers'  => array(
 					'cache-for'    => '',

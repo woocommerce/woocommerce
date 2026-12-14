@@ -149,33 +149,25 @@ class FulfillmentsDataStoreTest extends \WC_Unit_Test_Case {
 	 * Tests that setters normalize datetime inputs to UTC regardless of the site timezone.
 	 */
 	public function test_setters_normalize_to_utc_under_non_utc_site_timezone() {
-		$original_timezone = get_option( 'timezone_string' );
-		$original_offset   = get_option( 'gmt_offset' );
-
 		update_option( 'timezone_string', 'America/Los_Angeles' );
 		update_option( 'gmt_offset', '' );
 
-		try {
-			$fulfillment = new Fulfillment();
+		$fulfillment = new Fulfillment();
 
-			// A bare MySQL string is interpreted as site-local (LA, UTC-8 in January).
-			$fulfillment->set_date_fulfilled( '2025-01-15 10:30:00' );
-			$this->assertSame( '2025-01-15 18:30:00', $fulfillment->get_date_fulfilled() );
+		// A bare MySQL string is interpreted as site-local (LA, UTC-8 in January).
+		$fulfillment->set_date_fulfilled( '2025-01-15 10:30:00' );
+		$this->assertSame( '2025-01-15 18:30:00', $fulfillment->get_date_fulfilled() );
 
-			// An ISO string with explicit Z is respected as UTC.
-			$fulfillment->set_date_fulfilled( '2025-01-15T10:30:00Z' );
-			$this->assertSame( '2025-01-15 10:30:00', $fulfillment->get_date_fulfilled() );
+		// An ISO string with explicit Z is respected as UTC.
+		$fulfillment->set_date_fulfilled( '2025-01-15T10:30:00Z' );
+		$this->assertSame( '2025-01-15 10:30:00', $fulfillment->get_date_fulfilled() );
 
-			// The same normalization applies to date_updated and date_deleted setters.
-			$fulfillment->set_date_updated( '2025-01-15 10:30:00' );
-			$this->assertSame( '2025-01-15 18:30:00', $fulfillment->get_date_updated() );
+		// The same normalization applies to date_updated and date_deleted setters.
+		$fulfillment->set_date_updated( '2025-01-15 10:30:00' );
+		$this->assertSame( '2025-01-15 18:30:00', $fulfillment->get_date_updated() );
 
-			$fulfillment->set_date_deleted( '2025-01-15T10:30:00+00:00' );
-			$this->assertSame( '2025-01-15 10:30:00', $fulfillment->get_date_deleted() );
-		} finally {
-			update_option( 'timezone_string', $original_timezone );
-			update_option( 'gmt_offset', $original_offset );
-		}//end try
+		$fulfillment->set_date_deleted( '2025-01-15T10:30:00+00:00' );
+		$this->assertSame( '2025-01-15 10:30:00', $fulfillment->get_date_deleted() );
 	}
 
 	/**
@@ -202,50 +194,42 @@ class FulfillmentsDataStoreTest extends \WC_Unit_Test_Case {
 	 * timezone is not UTC, and that the value survives a DB round-trip unchanged.
 	 */
 	public function test_data_store_persists_dates_in_utc_under_non_utc_site_timezone() {
-		$original_timezone = get_option( 'timezone_string' );
-		$original_offset   = get_option( 'gmt_offset' );
-
 		update_option( 'timezone_string', 'America/Los_Angeles' );
 		update_option( 'gmt_offset', '' );
 
-		try {
-			$fulfillment = new Fulfillment();
-			$fulfillment->set_entity_type( 'order-fulfillment' );
-			$fulfillment->set_entity_id( '789' );
-			$fulfillment->set_status( 'fulfilled' );
-			$fulfillment->set_items(
+		$fulfillment = new Fulfillment();
+		$fulfillment->set_entity_type( 'order-fulfillment' );
+		$fulfillment->set_entity_id( '789' );
+		$fulfillment->set_status( 'fulfilled' );
+		$fulfillment->set_items(
+			array(
 				array(
-					array(
-						'item_id' => 1,
-						'qty'     => 1,
-					),
-				)
-			);
+					'item_id' => 1,
+					'qty'     => 1,
+				),
+			)
+		);
 
-			$before_utc = gmdate( 'Y-m-d H:i:s' );
-			$this->data_store->create( $fulfillment );
-			$after_utc = gmdate( 'Y-m-d H:i:s' );
+		$before_utc = gmdate( 'Y-m-d H:i:s' );
+		$this->data_store->create( $fulfillment );
+		$after_utc = gmdate( 'Y-m-d H:i:s' );
 
-			// Persisted date_updated should be a UTC value within the create window.
-			$stored_date_updated = $fulfillment->get_date_updated();
-			$this->assertNotNull( $stored_date_updated );
-			$this->assertGreaterThanOrEqual( $before_utc, $stored_date_updated );
-			$this->assertLessThanOrEqual( $after_utc, $stored_date_updated );
+		// Persisted date_updated should be a UTC value within the create window.
+		$stored_date_updated = $fulfillment->get_date_updated();
+		$this->assertNotNull( $stored_date_updated );
+		$this->assertGreaterThanOrEqual( $before_utc, $stored_date_updated );
+		$this->assertLessThanOrEqual( $after_utc, $stored_date_updated );
 
-			// Same for date_fulfilled (set automatically on create when is_fulfilled=true).
-			$stored_date_fulfilled = $fulfillment->get_date_fulfilled();
-			$this->assertNotNull( $stored_date_fulfilled );
-			$this->assertGreaterThanOrEqual( $before_utc, $stored_date_fulfilled );
-			$this->assertLessThanOrEqual( $after_utc, $stored_date_fulfilled );
+		// Same for date_fulfilled (set automatically on create when is_fulfilled=true).
+		$stored_date_fulfilled = $fulfillment->get_date_fulfilled();
+		$this->assertNotNull( $stored_date_fulfilled );
+		$this->assertGreaterThanOrEqual( $before_utc, $stored_date_fulfilled );
+		$this->assertLessThanOrEqual( $after_utc, $stored_date_fulfilled );
 
-			// Values must survive a DB round-trip unchanged (no re-normalization on read).
-			$read_fulfillment = new Fulfillment( $fulfillment->get_id() );
-			$this->assertSame( $stored_date_updated, $read_fulfillment->get_date_updated() );
-			$this->assertSame( $stored_date_fulfilled, $read_fulfillment->get_date_fulfilled() );
-		} finally {
-			update_option( 'timezone_string', $original_timezone );
-			update_option( 'gmt_offset', $original_offset );
-		}//end try
+		// Values must survive a DB round-trip unchanged (no re-normalization on read).
+		$read_fulfillment = new Fulfillment( $fulfillment->get_id() );
+		$this->assertSame( $stored_date_updated, $read_fulfillment->get_date_updated() );
+		$this->assertSame( $stored_date_fulfilled, $read_fulfillment->get_date_fulfilled() );
 	}
 
 	/**
@@ -678,6 +662,76 @@ class FulfillmentsDataStoreTest extends \WC_Unit_Test_Case {
 			),
 			$fulfillments[1]->get_items(),
 		);
+	}
+
+	/**
+	 * @testdox Reading fulfillments throws when a database query fails.
+	 * @testWith ["wc_order_fulfillments"]
+	 *           ["wc_order_fulfillment_meta"]
+	 *
+	 * @param string $table The table whose SELECT query should fail.
+	 */
+	public function test_read_fulfillments_throws_when_a_query_fails( string $table ): void {
+		global $wpdb;
+		$this->prepare_db_for_test();
+
+		$break_query = function ( $query ) use ( $table ) {
+			if ( 0 === strpos( $query, 'SELECT' ) ) {
+				return preg_replace( "/{$table}\b/", "{$table}_missing", $query );
+			}
+			return $query;
+		};
+		add_filter( 'query', $break_query );
+		$suppress = $wpdb->suppress_errors( true );
+
+		try {
+			$this->expectException( \RuntimeException::class );
+			$this->expectExceptionMessage( 'Failed to read fulfillment data.' );
+
+			$this->data_store->read_fulfillments( 'order-fulfillment', '123' );
+		} finally {
+			remove_filter( 'query', $break_query );
+			$wpdb->suppress_errors( $suppress );
+		}
+	}
+
+	/**
+	 * @testdox Reading a saved fulfillment reports a failed query instead of a missing fulfillment.
+	 */
+	public function test_read_throws_when_the_query_fails(): void {
+		global $wpdb;
+		$fulfillment = new Fulfillment();
+		$fulfillment->set_entity_type( 'order-fulfillment' );
+		$fulfillment->set_entity_id( '123' );
+		$fulfillment->set_status( 'unfulfilled' );
+		$fulfillment->set_items(
+			array(
+				array(
+					'item_id' => 1,
+					'qty'     => 2,
+				),
+			)
+		);
+		$this->data_store->create( $fulfillment );
+
+		$break_query = function ( $query ) {
+			if ( 0 === strpos( $query, 'SELECT' ) ) {
+				return preg_replace( '/wc_order_fulfillments\b/', 'wc_order_fulfillments_missing', $query );
+			}
+			return $query;
+		};
+		add_filter( 'query', $break_query );
+		$suppress = $wpdb->suppress_errors( true );
+
+		try {
+			$this->expectException( \RuntimeException::class );
+			$this->expectExceptionMessage( 'Failed to read fulfillment data.' );
+
+			new Fulfillment( $fulfillment->get_id() );
+		} finally {
+			remove_filter( 'query', $break_query );
+			$wpdb->suppress_errors( $suppress );
+		}
 	}
 
 	/**

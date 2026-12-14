@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Fix fatal errors from unqualified WP_Error in the wc-analytics attribute terms and notice endpoints.

@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
@@ -21,7 +22,7 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
  * laid out with CSS grid/flex. Email clients (Outlook especially) don't support those, so the grid
  * collapses to a single stacked column. This renderer re-flows the already-rendered `<li>` items
  * into an email-safe, table-based column layout — mirroring how the Gallery renderer arranges
- * images (see {@see Gallery::build_gallery_table()}).
+ * images (see {@see Gallery::build_gallery_row_table()}).
  *
  * The list items arrive already rendered (post-template is a dynamic block, so `$block_content`
  * holds the final `<ul><li>…</li></ul>`), so this renderer never re-runs the query. Each item's
@@ -32,6 +33,10 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
  * in Gmail (the width has no resolvable basis). Hoisting the image into the grid cell gives it a
  * definite basis so it fills its column and scales down on mobile. An item with no image falls back
  * to its original markup untouched (text content stacks correctly on its own).
+ *
+ * A single-column (list) layout is rebuilt as one table row per post, so email clients don't draw
+ * the `<ul>` bullets and indent. Its items keep their markup in order; see
+ * {@see self::prepare_list_item()} for the few fixes applied to them.
  */
 class Post_Template extends Abstract_Block_Renderer {
 	/**
@@ -83,15 +88,14 @@ class Post_Template extends Abstract_Block_Renderer {
 
 		$columns = $this->get_column_count( $parsed_block, $dom, $list_element );
 
-		// Single-column (list/flow/constrained) layouts already stack correctly in email; only the
-		// multi-column grid/flex layouts need to be rebuilt as a table.
-		if ( $columns < 2 ) {
-			return $block_content;
-		}
+		// The width available to the block (inside a Column or a padded Group when nested, otherwise the
+		// layout width minus the email's root padding) is what each cell's images are sized to, so an
+		// image CDN / Outlook get a concrete pixel width rather than the intrinsic file width.
+		$layout_width = (int) Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] ?? $rendering_context->get_layout_width_without_padding() );
 
-		// The layout width (minus the email's root padding) is what each cell's images are sized to,
-		// so an image CDN / Outlook get a concrete pixel width rather than the intrinsic file width.
-		$layout_width = (int) Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
+		if ( $columns < 2 ) {
+			return $this->build_list_table( $items, $dom, $list_element, $parsed_block, $rendering_context, $layout_width );
+		}
 
 		return $this->build_grid_table( $items, $columns, $dom, $list_element, $layout_width );
 	}
@@ -182,7 +186,7 @@ class Post_Template extends Abstract_Block_Renderer {
 	/**
 	 * Build the grid as one `<table>` per row wrapped in a container table.
 	 *
-	 * Follows the tiled-gallery pattern ({@see Gallery::build_gallery_table()}): items are chunked
+	 * Follows the tiled-gallery pattern ({@see Gallery::build_gallery_row_table()}): items are chunked
 	 * into rows of `$columns` and each row is its own fixed-layout table, so every cell keeps a
 	 * consistent width regardless of how many items the final (possibly partial) row holds.
 	 *
@@ -201,17 +205,318 @@ class Post_Template extends Abstract_Block_Renderer {
 		for ( $i = 0; $i < $item_count; $i += $columns ) {
 			$rows[] = $this->build_grid_row( array_slice( $items, $i, $columns ), $columns, $cell_width );
 		}
-		$grid_content = implode( '', $rows );
 
+		return $this->render_container_table( implode( '', $rows ), $dom, $list_element );
+	}
+
+	/**
+	 * Read the space between posts as a single length: the block's own gap when the author set one,
+	 * otherwise the theme's, with a spacing preset resolved to its length. Falls back to 16px when the
+	 * gap isn't a usable length.
+	 *
+	 * @param array             $parsed_block Parsed block.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @param array             $variables_map Theme CSS variables, from {@see Preset_Variable_Resolver::get_variables_map()}.
+	 * @return string
+	 */
+	private function get_block_gap( array $parsed_block, Rendering_Context $rendering_context, array $variables_map ): string {
+		$block_gap = $parsed_block['attrs']['style']['spacing']['blockGap'] ?? null;
+		if ( is_array( $block_gap ) ) {
+			$block_gap = $block_gap['top'] ?? null;
+		}
+		if ( ! is_string( $block_gap ) || '' === $block_gap ) {
+			$theme_styles = $rendering_context->get_theme_styles();
+			$block_gap    = $theme_styles['spacing']['blockGap'] ?? '';
+		}
+
+		$block_gap = Html_Processing_Helper::sanitize_dimension_value( is_string( $block_gap ) ? $this->resolve_preset( $block_gap, $variables_map ) : '' );
+		return '' !== $block_gap ? $block_gap : '16px';
+	}
+
+	/**
+	 * Resolve a spacing preset to its length, which email clients can read. Block attributes store a
+	 * preset as `var:preset|spacing|40` (resolved as the preprocessors do), while the theme and
+	 * compiled block styles hold `var(--wp--preset--spacing--40)`. Any other value is returned as is.
+	 *
+	 * @param string $value CSS value.
+	 * @param array  $variables_map Theme CSS variables, from {@see Preset_Variable_Resolver::get_variables_map()}.
+	 * @return string
+	 */
+	private function resolve_preset( string $value, array $variables_map ): string {
+		$value = trim( $value );
+		if ( 0 === strpos( $value, 'var(--' ) && ')' === substr( $value, -1 ) ) {
+			return $variables_map[ trim( substr( $value, 4, -1 ) ) ] ?? $value;
+		}
+		return Preset_Variable_Resolver::resolve( $value, $variables_map );
+	}
+
+	/**
+	 * Build a single-column (list) layout as a table with one row per post, inside the container table.
+	 *
+	 * Each post keeps its rendered markup in order, separated by the block gap like the flow layout's
+	 * spacing between list items. The block's own styles move from the `<ul>` to the container, split
+	 * the way the Group renderer splits them: border, background and color on the table, padding and
+	 * typography on its cell.
+	 *
+	 * @param array<int, string>  $items Inner HTML of each list item.
+	 * @param Dom_Document_Helper $dom Parsed block content.
+	 * @param \DOMElement         $list_element The post-template list element (for wrapper classes).
+	 * @param array               $parsed_block Parsed block.
+	 * @param Rendering_Context   $rendering_context Rendering context.
+	 * @param int                 $layout_width Available layout width in px.
+	 * @return string List table HTML.
+	 */
+	private function build_list_table( array $items, Dom_Document_Helper $dom, \DOMElement $list_element, array $parsed_block, Rendering_Context $rendering_context, int $layout_width ): string {
+		$block_attributes = $parsed_block['attrs'] ?? array();
+		$table_styles     = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background', 'background-color', 'color' ) );
+		$cell_styles      = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'padding', 'typography' ) );
+		$variables_map    = Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+		$block_gap        = $this->get_block_gap( $parsed_block, $rendering_context, $variables_map );
+		$content_width    = $layout_width - $this->get_side_padding( $cell_styles['css'], $variables_map, $layout_width ) - $this->get_side_border_width( $block_attributes );
+
+		$rows = '';
+		foreach ( $items as $index => $item ) {
+			$cell_attrs = array(
+				'style'  => 0 === $index ? 'vertical-align: top;' : sprintf( 'padding-top: %s; vertical-align: top;', $block_gap ),
+				'valign' => 'top',
+			);
+			$rows      .= '<tr>' . Table_Wrapper_Helper::render_table_cell( $this->prepare_list_item( $item, $content_width, $variables_map ), $cell_attrs ) . '</tr>';
+		}
+
+		return $this->render_container_table(
+			'<table role="presentation" style="width: 100%; border-collapse: collapse;">' . $rows . '</table>',
+			$dom,
+			$list_element,
+			$table_styles['css'],
+			$cell_styles['css']
+		);
+	}
+
+	/**
+	 * Fix the parts of a list item that only the web stylesheet kept in shape.
+	 *
+	 * Images wider than their cell are narrowed to it, because Outlook sizes images by their `width`
+	 * attribute (WordPress emits the file's intrinsic width, e.g. `1024`) and ignores `max-width`.
+	 * Featured-image figures lose their default side margins, as core's block CSS does on the web.
+	 *
+	 * @param string $item_html Inner HTML of a single list item.
+	 * @param int    $max_width Widest an image may be, in px.
+	 * @param array  $variables_map Theme CSS variables, for padding set with a spacing preset.
+	 * @return string
+	 */
+	private function prepare_list_item( string $item_html, int $max_width, array $variables_map ): string {
+		$html = new \WP_HTML_Tag_Processor( $item_html );
+		// Content width of each open `<td>`, innermost last, so an image inside a padded group or a
+		// column is held to that cell rather than the full layout width.
+		$cell_widths = array( $max_width );
+		while ( $html->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag = $html->get_tag();
+			if ( 'TD' === $tag ) {
+				if ( $html->is_tag_closer() ) {
+					if ( count( $cell_widths ) > 1 ) {
+						array_pop( $cell_widths );
+					}
+				} else {
+					$cell_widths[] = $this->get_cell_content_width( $html, (int) end( $cell_widths ), $variables_map );
+				}
+				continue;
+			}
+
+			if ( $html->is_tag_closer() ) {
+				continue;
+			}
+
+			if ( 'FIGURE' === $tag && $html->has_class( 'wp-block-post-featured-image' ) ) {
+				// Prepended so a margin the author set on the block still wins.
+				$style = $html->get_attribute( 'style' );
+				$html->set_attribute( 'style', 'margin-left: 0; margin-right: 0;' . ( is_string( $style ) ? ' ' . $style : '' ) );
+				continue;
+			}
+
+			$cell_width = (int) end( $cell_widths );
+			if ( 'IMG' !== $tag || $cell_width < 1 ) {
+				continue;
+			}
+
+			$raw_width = $html->get_attribute( 'width' );
+			if ( is_string( $raw_width ) && is_numeric( $raw_width ) && (int) $raw_width > $cell_width ) {
+				$this->set_image_width( $html, $cell_width );
+			}
+		}
+
+		return $html->get_updated_html();
+	}
+
+	/**
+	 * Read the content width of the `<td>` the processor is on: its `width` attribute (px, or a
+	 * percentage of the enclosing cell, as Columns emit for author-set widths) minus its side padding,
+	 * capped at the enclosing cell's width. A cell without such a width starts from the enclosing width.
+	 * A width below 1 means the space is unknown (or used up by padding), so images in it aren't sized.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html Processor positioned on a `<td>` opener.
+	 * @param int                    $parent_width Content width of the enclosing cell, in px.
+	 * @param array                  $variables_map Theme CSS variables, for padding set with a spacing preset.
+	 * @return int
+	 */
+	private function get_cell_content_width( \WP_HTML_Tag_Processor $html, int $parent_width, array $variables_map ): int {
+		$raw_width = $html->get_attribute( 'width' );
+		$width     = $parent_width;
+		if ( is_string( $raw_width ) && '%' === substr( trim( $raw_width ), -1 ) ) {
+			$width = (int) floor( $parent_width * Styles_Helper::parse_value( trim( $raw_width ) ) / 100 );
+		} elseif ( is_string( $raw_width ) && Styles_Helper::parse_value( $raw_width ) > 0 ) {
+			$width = (int) Styles_Helper::parse_value( $raw_width );
+		}
+
+		$style = $html->get_attribute( 'style' );
+		$width = $width - ( is_string( $style ) ? $this->get_side_padding( $style, $variables_map, $parent_width ) : 0 );
+
+		return min( $parent_width, $width );
+	}
+
+	/**
+	 * Sum the left and right padding, in px, declared in an inline style. Declarations apply in order,
+	 * so a longhand after the `padding` shorthand overrides its side. Spacing presets are resolved, a
+	 * percentage is taken of the containing width as CSS padding is, and other lengths go through
+	 * {@see Styles_Helper::convert_to_px()}; a side it can't convert counts as 0.
+	 *
+	 * @param string $style Inline style attribute value.
+	 * @param array  $variables_map Theme CSS variables, from {@see Preset_Variable_Resolver::get_variables_map()}.
+	 * @param int    $containing_width Width a percentage padding resolves against, in px.
+	 * @return int
+	 */
+	private function get_side_padding( string $style, array $variables_map, int $containing_width ): int {
+		$padding = array(
+			'left'  => '0',
+			'right' => '0',
+		);
+		foreach ( Styles_Helper::parse_styles_to_array( $style ) as $property => $value ) {
+			$property = strtolower( $property );
+			if ( 'padding' === $property ) {
+				// One to four values: the second is the right side (or both sides), the fourth the left.
+				$values           = array_values( array_filter( explode( ' ', $value ), static fn( string $part ): bool => '' !== $part ) );
+				$padding['right'] = $values[1] ?? $values[0] ?? '0';
+				$padding['left']  = $values[3] ?? $padding['right'];
+			} elseif ( 'padding-left' === $property || 'padding-right' === $property ) {
+				$padding[ substr( $property, 8 ) ] = $value;
+			}
+		}
+
+		$total = 0;
+		foreach ( $padding as $value ) {
+			$value = $this->resolve_preset( $value, $variables_map );
+			if ( '%' === substr( $value, -1 ) ) {
+				$total += (int) ceil( $containing_width * Styles_Helper::parse_value( $value ) / 100 );
+				continue;
+			}
+			$total += (int) ceil( Styles_Helper::parse_value( (string) Styles_Helper::convert_to_px( $value, false ) ) );
+		}
+		return $total;
+	}
+
+	/**
+	 * Sum the left and right border widths, in px, the block applies to the list container: each
+	 * side's own width, else the shared one. Read from the block attributes, as the Media & Text
+	 * renderer reads them.
+	 *
+	 * @param array $block_attributes Block attributes.
+	 * @return int
+	 */
+	private function get_side_border_width( array $block_attributes ): int {
+		$border = $block_attributes['style']['border'] ?? array();
+		if ( ! is_array( $border ) ) {
+			return 0;
+		}
+
+		$total = 0;
+		foreach ( array( 'left', 'right' ) as $side ) {
+			$side_border = is_array( $border[ $side ] ?? null ) ? $border[ $side ] : array();
+			$width       = $side_border['width'] ?? $border['width'] ?? '0px';
+			if ( is_string( $width ) || is_numeric( $width ) ) {
+				$total += (int) ceil( Styles_Helper::parse_value( (string) Styles_Helper::convert_to_px( (string) $width, false ) ) );
+			}
+		}
+		return $total;
+	}
+
+	/**
+	 * Set the `<img>` the processor is on to the given width, scaling its stored height to keep the
+	 * aspect ratio in clients that read the attributes (Outlook). Without a usable stored width and
+	 * height there's no ratio to scale by, so the height is dropped and left to `height: auto`.
+	 * A fixed px size in the inline style (a resized Image block saves one) is narrowed to match.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html Processor positioned on an `<img>`.
+	 * @param int                    $width Target width in px.
+	 */
+	private function set_image_width( \WP_HTML_Tag_Processor $html, int $width ): void {
+		$raw_width  = $html->get_attribute( 'width' );
+		$raw_height = $html->get_attribute( 'height' );
+		$this->scale_style_size( $html, $width );
+		if ( is_string( $raw_width ) && is_numeric( $raw_width ) && (float) $raw_width > 0 && is_string( $raw_height ) && is_numeric( $raw_height ) && (float) $raw_height > 0 ) {
+			Html_Processing_Helper::scale_height_attribute( $html, (float) $width );
+		} else {
+			$html->remove_attribute( 'height' );
+		}
+
+		$html->set_attribute( 'width', (string) $width );
+	}
+
+	/**
+	 * Narrow a px `width` in the inline style of the `<img>` the processor is on to the target width,
+	 * and scale a px `height` beside it by the same factor, so CSS clients agree with the attributes.
+	 * A px height without a px width is a crop the author set (e.g. a Featured Image height with
+	 * `object-fit`), so it's left alone, as are other styles.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html Processor positioned on an `<img>`.
+	 * @param int                    $width Target width in px.
+	 */
+	private function scale_style_size( \WP_HTML_Tag_Processor $html, int $width ): void {
+		$style = $html->get_attribute( 'style' );
+		if ( ! is_string( $style ) || '' === $style ) {
+			return;
+		}
+
+		$styles      = Styles_Helper::parse_styles_to_array( $style );
+		$is_px       = static fn( $value ): bool => is_string( $value ) && 'px' === substr( trim( $value ), -2 );
+		$style_width = $is_px( $styles['width'] ?? null ) ? Styles_Helper::parse_value( $styles['width'] ) : 0.0;
+		if ( $style_width <= $width ) {
+			return;
+		}
+
+		$styles['width'] = $width . 'px';
+		if ( $is_px( $styles['height'] ?? null ) ) {
+			$styles['height'] = max( 1, (int) round( Styles_Helper::parse_value( $styles['height'] ) * $width / $style_width ) ) . 'px';
+		}
+
+		$updated = '';
+		foreach ( $styles as $property => $value ) {
+			$updated .= $property . ':' . $value . ';';
+		}
+		$html->set_attribute( 'style', $updated );
+	}
+
+	/**
+	 * Wrap the rebuilt rows in the container table, carrying over the list's classes.
+	 *
+	 * @param string              $content Row tables HTML.
+	 * @param Dom_Document_Helper $dom Parsed block content.
+	 * @param \DOMElement         $list_element The post-template list element.
+	 * @param string              $table_style Extra CSS for the container table.
+	 * @param string              $cell_style CSS for the container table's cell.
+	 * @return string
+	 */
+	private function render_container_table( string $content, Dom_Document_Helper $dom, \DOMElement $list_element, string $table_style = '', string $cell_style = '' ): string {
 		$original_class = $dom->get_attribute_value( $list_element, 'class' );
 
-		$table_attrs = array(
+		// `separate` when the block has its own styles, as the Group renderer does: a collapsed table
+		// ignores `border-radius`.
+		$border_collapse = '' !== $table_style ? 'separate' : 'collapse';
+		$table_attrs     = array(
 			'class' => trim( 'email-block-post-template ' . Html_Processing_Helper::clean_css_classes( $original_class ) ),
-			'style' => 'width: 100%; border-collapse: collapse;',
+			'style' => trim( 'width: 100%; border-collapse: ' . $border_collapse . '; ' . $table_style ),
 			'width' => '100%',
 		);
 
-		return Table_Wrapper_Helper::render_table_wrapper( $grid_content, $table_attrs );
+		return Table_Wrapper_Helper::render_table_wrapper( $content, $table_attrs, '' !== $cell_style ? array( 'style' => $cell_style ) : array() );
 	}
 
 	/**
@@ -484,21 +789,7 @@ class Post_Template extends Abstract_Block_Renderer {
 			return '';
 		}
 
-		// Scale the stored height to the cell width so the image keeps its aspect ratio in clients
-		// that read the attributes (Outlook). A missing/oversized/non-numeric dimension just leaves
-		// the height to `height: auto` in the style.
-		$raw_width  = $html->get_attribute( 'width' );
-		$raw_height = $html->get_attribute( 'height' );
-		$width      = is_string( $raw_width ) && is_numeric( $raw_width ) ? (int) $raw_width : 0;
-		$height     = is_string( $raw_height ) && is_numeric( $raw_height ) ? (int) $raw_height : 0;
-		if ( $width > 0 && $height > 0 ) {
-			$scaled_height = max( 1, (int) round( $height * ( $cell_width / $width ) ) );
-			$html->set_attribute( 'height', esc_attr( (string) $scaled_height ) );
-		} else {
-			$html->remove_attribute( 'height' );
-		}
-
-		$html->set_attribute( 'width', esc_attr( (string) $cell_width ) );
+		$this->set_image_width( $html, $cell_width );
 
 		// Drop the web-only class (harmless in email, and the core/image renderer strips it too) and
 		// replace the web styling with the responsive email style.

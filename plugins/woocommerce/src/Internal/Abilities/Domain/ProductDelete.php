@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  * Registers the WooCommerce product delete ability.
  *
  * The delete runs on the write pipeline of ActionableAbility, so the
- * validators of the product resource can refuse it, the syncs see the deleted
+ * validators of the product resource can refuse it, the after-save callbacks see the deleted
  * objects, and a failure rolls everything back. A deleted variable product
  * deletes its variations, and a deleted variation syncs its parent.
  */
@@ -105,7 +105,7 @@ class ProductDelete extends ActionableAbility {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -150,6 +150,11 @@ class ProductDelete extends ActionableAbility {
 			return $product;
 		}
 
+		$error = self::recheck_product_permission( $product, 'delete' );
+		if ( $error ) {
+			return $error;
+		}
+
 		/**
 		 * Filter whether a product supports trashing in WooCommerce domain abilities.
 		 *
@@ -165,6 +170,15 @@ class ProductDelete extends ActionableAbility {
 				'woocommerce_trash_not_supported',
 				__( 'Trash is disabled on this site. Pass force: true to permanently delete.', 'woocommerce' ),
 				array( 'status' => 501 )
+			);
+		}
+
+		if ( ! $this->force && ProductStatus::TRASH === $product->get_status( 'edit' ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_product_already_trashed',
+				/* translators: %d: product ID. */
+				sprintf( __( 'Product %d is already in the trash. Pass force: true to delete it permanently.', 'woocommerce' ), $product->get_id() ),
+				array( 'status' => 409 )
 			);
 		}
 
@@ -305,9 +319,7 @@ class ProductDelete extends ActionableAbility {
 	 * @return bool
 	 */
 	public static function can_delete_product( $input = array() ): bool {
-		$product_id = self::get_product_permission_id( self::get_id_from_input( $input ) );
-
-		return $product_id > 0 && wc_rest_check_post_permissions( 'product', 'delete', $product_id );
+		return self::check_product_permission( self::get_id_from_input( $input ), 'delete' );
 	}
 
 	/**

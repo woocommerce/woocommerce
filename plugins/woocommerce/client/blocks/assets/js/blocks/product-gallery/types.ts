@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import type { WooCommerceConfig } from '@woocommerce/stores/woocommerce/cart';
+import type { WooCommerceConfig } from '@woocommerce/stores/woocommerce';
 
 export interface ProductGalleryBlockAttributes {
 	hoverZoom: boolean;
@@ -56,6 +56,7 @@ export type LegacyJQueryFormHandlers = {
 export interface ProductGalleryContext {
 	selectedImageId: number;
 	isDialogOpen: boolean;
+	fullScreenOnClick: boolean;
 	videoLocation?: 'dialog' | 'gallery';
 	productId: string;
 	imageData: number[];
