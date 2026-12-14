@@ -66,8 +66,8 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 
 		$this->assertNotWPError( $term );
 
-		$term_id                = (int) $term['term_id'];
-		$this->taxonomy_counts  = array( $term_id => 1 );
+		$term_id               = (int) $term['term_id'];
+		$this->taxonomy_counts = array( $term_id => 1 );
 
 		// Simulate a plugin filtering out all terms from get_terms(), while term
 		// counts (from a direct SQL query) remain non-empty. See #72170.
