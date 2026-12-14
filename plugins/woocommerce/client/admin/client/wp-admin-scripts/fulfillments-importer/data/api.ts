@@ -10,6 +10,9 @@ import type { ColumnMapping, PrepareResponse, RunChunkResponse } from './types';
 
 const DEFAULT_BASE = '/wc/v3/fulfillments/import';
 
+// Tells the server that the request comes from the import wizard, for its Tracks events.
+const WIZARD_HEADERS = { 'X-WC-Fulfillments-UI': 'true' };
+
 /**
  * Use the REST base localized by PHP when present so the route stays in sync
  * with FulfillmentsCsvImporterController. Falls back to the default if the
@@ -51,6 +54,7 @@ export async function prepare( args: PrepareArgs ): Promise< PrepareResponse > {
 	return apiFetch< PrepareResponse >( {
 		path: `${ getBase() }/prepare`,
 		method: 'POST',
+		headers: WIZARD_HEADERS,
 		body,
 		signal: args.signal,
 	} );
@@ -71,6 +75,7 @@ export async function runChunk( args: RunArgs ): Promise< RunChunkResponse > {
 	return apiFetch< RunChunkResponse >( {
 		path: `${ getBase() }/run`,
 		method: 'POST',
+		headers: WIZARD_HEADERS,
 		data: {
 			token: args.token,
 			offset: args.offset,
