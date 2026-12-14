@@ -43,8 +43,8 @@ final class SplObjectStorageMethodRule implements Rule {
 	/**
 	 * Report the call when it is a deprecated method of an SplObjectStorage.
 	 *
-	 * @param MethodCall $node  Method call node.
-	 * @param Scope      $scope Scope of the call.
+	 * @param Node  $node  Method call node.
+	 * @param Scope $scope Scope of the call.
 	 * @return array
 	 */
 	public function processNode( Node $node, Scope $scope ): array {
