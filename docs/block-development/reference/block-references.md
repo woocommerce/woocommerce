@@ -1214,12 +1214,12 @@ Displays the SKU of a product.
 
 ## Product Stock Indicator - woocommerce/product-stock-indicator
 
-Let shoppers know when products are out of stock or on backorder. This block is hidden when products are in stock.
+Display the stock status of a product.
 
 - **Name:** woocommerce/product-stock-indicator
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, text), interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** color (background, gradients, text), interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** isDescendantOfAllProducts
 
 ## Product Summary - woocommerce/product-summary
