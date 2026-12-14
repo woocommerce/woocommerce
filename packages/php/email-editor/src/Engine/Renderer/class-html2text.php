@@ -119,13 +119,19 @@ class Html2Text {
 	 *
 	 * This is decided on the rendered text, so whitespace the text already has,
 	 * elements that render nothing and link labels that are trimmed are all
-	 * accounted for.
+	 * accounted for. Closing punctuation stays attached to the label, as in
+	 * "Hello [world]!": sentence punctuation (ASCII and CJK full-width), closing
+	 * brackets (\p{Pe}) and final quotes (\p{Pf}).
 	 *
 	 * @param string $text The rendered text.
 	 * @return string The text without markers.
 	 */
 	private static function resolve_image_pads( string $text ): string {
-		$result = preg_replace( '/' . preg_quote( self::IMAGE_PAD, '/' ) . '+(?=\S)/u', ' ', $text );
+		$result = preg_replace(
+			'/' . preg_quote( self::IMAGE_PAD, '/' ) . '+(?=\S)(?![.,;:!?…。、，．！？；：\p{Pe}\p{Pf}])/u',
+			' ',
+			$text
+		);
 		$text   = null !== $result ? $result : $text;
 		return str_replace( self::IMAGE_PAD, '', $text );
 	}

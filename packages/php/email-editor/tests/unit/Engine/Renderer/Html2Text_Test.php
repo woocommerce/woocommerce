@@ -169,6 +169,38 @@ class Html2Text_Test extends \Email_Editor_Unit_Test {
 				'<p><img src="logo.png" alt="Logo"><script> hidden</script>Welcome</p>',
 				'[Logo] Welcome',
 			),
+			'image_alt_before_exclamation'              => array(
+				'<p>Hello <img src="world.png" alt="world">!</p>',
+				'Hello [world]!',
+			),
+			'image_alt_before_period'                   => array(
+				'<p>See <img src="logo.png" alt="Logo">.</p>',
+				'See [Logo].',
+			),
+			'image_alt_before_comma'                    => array(
+				'<p><img src="logo.png" alt="Logo">, then text</p>',
+				'[Logo], then text',
+			),
+			'image_alt_before_closing_paren'            => array(
+				'<p>(see <img src="logo.png" alt="Logo">)</p>',
+				'(see [Logo])',
+			),
+			'image_alt_before_closing_quote'            => array(
+				'<p>“<img src="logo.png" alt="Logo">”</p>',
+				'“[Logo]”',
+			),
+			'image_alt_before_cjk_full_stop'            => array(
+				'<p><img src="logo.png" alt="ロゴ">。</p>',
+				'[ロゴ]。',
+			),
+			'image_title_before_question_mark'          => array(
+				'<p>Seen <img src="logo.png" alt="Alt" title="Title">?</p>',
+				'Seen [Title]?',
+			),
+			'image_alt_before_opening_paren'            => array(
+				'<p><img src="logo.png" alt="Logo">(beta)</p>',
+				'[Logo] (beta)',
+			),
 			'consecutive_image_alts'                    => array(
 				'<p><img src="a.png" alt="A"><img src="b.png" alt="B"> Welcome</p>',
 				'[A] [B] Welcome',
