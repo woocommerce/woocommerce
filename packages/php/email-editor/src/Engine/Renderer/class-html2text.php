@@ -121,14 +121,15 @@ class Html2Text {
 	 * elements that render nothing and link labels that are trimmed are all
 	 * accounted for. Closing punctuation stays attached to the label, as in
 	 * "Hello [world]!": sentence punctuation (ASCII and CJK full-width), closing
-	 * brackets (\p{Pe}) and final quotes (\p{Pf}).
+	 * brackets (\p{Pe}), final quotes (\p{Pf}) and ASCII quotes, which close a
+	 * quote or start a possessive far more often than they open one here.
 	 *
 	 * @param string $text The rendered text.
 	 * @return string The text without markers.
 	 */
 	private static function resolve_image_pads( string $text ): string {
 		$result = preg_replace(
-			'/' . preg_quote( self::IMAGE_PAD, '/' ) . '+(?=\S)(?![.,;:!?…。、，．！？；：\p{Pe}\p{Pf}])/u',
+			'/' . preg_quote( self::IMAGE_PAD, '/' ) . '+(?=\S)(?![.,;:!?"\'…。、，．！？；：\p{Pe}\p{Pf}])/u',
 			' ',
 			$text
 		);

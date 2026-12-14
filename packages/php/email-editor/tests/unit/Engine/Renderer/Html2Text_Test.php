@@ -189,6 +189,18 @@ class Html2Text_Test extends \Email_Editor_Unit_Test {
 				'<p>“<img src="logo.png" alt="Logo">”</p>',
 				'“[Logo]”',
 			),
+			'image_alt_before_ascii_closing_quote'      => array(
+				'<p>&quot;<img src="logo.png" alt="Logo">&quot;</p>',
+				'"[Logo]"',
+			),
+			'image_title_before_ascii_single_quote'     => array(
+				'<p>\'<img src="logo.png" alt="Alt" title="Title">\'</p>',
+				"'[Title]'",
+			),
+			'image_alt_before_possessive'               => array(
+				'<p><img src="logo.png" alt="Acme">\'s news</p>',
+				"[Acme]'s news",
+			),
 			'image_alt_before_cjk_full_stop'            => array(
 				'<p><img src="logo.png" alt="ロゴ">。</p>',
 				'[ロゴ]。',
