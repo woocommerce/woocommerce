@@ -1,9 +1,10 @@
 <?php
 
-function spl_object_storage_methods( SplObjectStorage $storage, object $key ): void {
+function spl_object_storage_methods( SplObjectStorage $storage, ?SplObjectStorage $maybe, object $key ): void {
 	$storage->contains( $key );
 	$storage->attach( $key );
 	$storage->DETACH( $key );
+	$maybe?->detach( $key );
 
 	$storage->offsetExists( $key );
 	$storage->offsetSet( $key, null );

@@ -38,7 +38,8 @@ final class SplObjectStorageMethodRuleTest extends RuleTestCase {
 				array( 'SplObjectStorage::contains() is deprecated in PHP 8.5. Call offsetExists() instead.', 4 ),
 				array( 'SplObjectStorage::attach() is deprecated in PHP 8.5. Call offsetSet() instead.', 5 ),
 				array( 'SplObjectStorage::detach() is deprecated in PHP 8.5. Call offsetUnset() instead.', 6 ),
-				array( 'SplObjectStorage::attach() is deprecated in PHP 8.5. Call offsetSet() instead.', 13 ),
+				array( 'SplObjectStorage::detach() is deprecated in PHP 8.5. Call offsetUnset() instead.', 7 ),
+				array( 'SplObjectStorage::attach() is deprecated in PHP 8.5. Call offsetSet() instead.', 14 ),
 			)
 		);
 	}
