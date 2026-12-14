@@ -8,7 +8,7 @@ You can locate the JS package in [`packages/js/email-editor`](https://github.com
 
 ## Requirements
 
-- WordPress 7.0 or newer
+- WordPress 7.1 or newer
 - PHP 7.4 or newer
 
 Call `Dependency_Check::are_dependencies_met()` before you initialize the editor. It returns `false` on an older WordPress version.
@@ -118,7 +118,7 @@ We may add, update and delete any of them.
 | `woocommerce_email_editor_allowed_iframe_style_handles`            | `Array` $allowed_iframe_style_handles                            | `Array` $allowed_iframe_style_handles                        | Filter the list of allowed stylesheet handles in the editor iframe.                                                                                                    |
 | `woocommerce_email_editor_script_localization_data`                | `Array` $localization_data                                       | `Array` $localization_data                                   | Use to modify inlined JavaScript variables used by Email Editor client.                                                                                                |
 | `woocommerce_email_editor_styles_unsupported_props`                | `Array` $unsupported_props                                       | `Array` $unsupported_props                                   | Filter the list of unsupported style properties (as nested key paths) that will be removed before block styles are converted to CSS.                                   |
-| `woocommerce_email_editor_preload_rest_api_routes`                 | `Array` $routes, `string` $post_type, `int\|string` $post_id     | `Array` $routes                                              | REST API routes preloaded for the email editor. A preloaded route is only used when it matches the request made by the editor.                                         |
+| `woocommerce_email_editor_preload_rest_api_routes`                 | `Array` $routes, `string` $post_type, `int\|string` $post_id     | `Array` $routes                                              | REST API routes preloaded for the email editor. A preloaded route is only used when it matches the request made by the editor. The permission checks the editor sends as OPTIONS requests are preloaded separately and are not in the list. |
 
 ## Logging
 

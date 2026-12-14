@@ -298,6 +298,37 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should run each remote check once when it fails, even with transients stored in a persistent object cache.
+	 */
+	public function test_failed_remote_checks_are_not_repeated_on_every_call(): void {
+		$requested_hosts      = array();
+		$this->http_responder = function ( $request, $url ) use ( &$requested_hosts ) {
+			$requested_hosts[] = wp_parse_url( $url, PHP_URL_HOST );
+			return new WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out' );
+		};
+
+		// A persistent object cache keeps transients there, where a stored false reads back as a miss.
+		$was_using_ext_object_cache = wp_using_ext_object_cache( true );
+		delete_transient( 'woocommerce_test_remote_post' );
+		delete_transient( 'woocommerce_test_remote_get' );
+
+		try {
+			$this->sut->get_environment_info_per_fields( array( 'environment' ) );
+			$environment = $this->sut->get_environment_info_per_fields( array( 'environment' ) );
+		} finally {
+			delete_transient( 'woocommerce_test_remote_post' );
+			delete_transient( 'woocommerce_test_remote_get' );
+			wp_using_ext_object_cache( $was_using_ext_object_cache );
+		}
+
+		$this->assertSame( array( 'ipnpb.paypal.com', 'woocommerce.com' ), $requested_hosts, 'Each check should run once, then be remembered.' );
+		$this->assertFalse( $environment['remote_post_successful'] );
+		$this->assertSame( 'cURL error 28: Operation timed out', $environment['remote_post_response'], 'The report should say why the check failed.' );
+		$this->assertFalse( $environment['remote_get_successful'] );
+		$this->assertSame( 'cURL error 28: Operation timed out', $environment['remote_get_response'] );
+	}
+
+	/**
 	 * @testdox Should report the bundled Action Scheduler copy as loaded from WooCommerce and not risky.
 	 */
 	public function test_get_environment_info_reports_the_bundled_action_scheduler_copy(): void {

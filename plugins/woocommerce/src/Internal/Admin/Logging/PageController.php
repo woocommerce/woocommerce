@@ -607,7 +607,7 @@ class PageController {
 			check_admin_referer( 'bulk-log-files' );
 
 			if ( ! current_user_can( 'manage_woocommerce' ) ) {
-				wp_die( esc_html__( 'You do not have permission to manage log files.', 'woocommerce' ) );
+				wp_die( esc_html__( 'You do not have permission to manage log files.', 'woocommerce' ), 403 );
 			}
 
 			$sendback = remove_query_arg( array( 'deleted' ), wp_get_referer() );
