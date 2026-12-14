@@ -348,6 +348,10 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		// in display values (e.g. "&" to "&amp;") while the item name stores them raw.
 		$decoded_item_name = ! $include_all && $product && $product->is_type( ProductType::VARIATION ) ? wp_specialchars_decode( $order_item_name, ENT_QUOTES ) : null;
 
+		// Only the variation's attributes can be part of its name. Other meta, such as product add-on
+		// fields, is always shown, even when its value also appears in the name.
+		$variation_attribute_keys = null !== $decoded_item_name ? array_map( 'rawurldecode', array_keys( (array) $product->get_attributes() ) ) : array();
+
 		foreach ( $meta_data as $meta ) {
 			if ( empty( $meta->id ) || '' === $meta->value || ! is_scalar( $meta->value ) || ( $hideprefix_length && substr( $meta->key, 0, $hideprefix_length ) === $hideprefix ) ) {
 				continue;
@@ -368,8 +372,8 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 				}
 			}
 
-			// Skip items with values already in the product details area of the product name.
-			if ( null !== $decoded_item_name && wc_is_attribute_in_product_name( wp_specialchars_decode( $display_value, ENT_QUOTES ), $decoded_item_name, $product ) ) {
+			// Skip variation attributes with values already in the product details area of the product name.
+			if ( null !== $decoded_item_name && in_array( $attribute_key, $variation_attribute_keys, true ) && wc_is_attribute_in_product_name( wp_specialchars_decode( $display_value, ENT_QUOTES ), $decoded_item_name, $product ) ) {
 				continue;
 			}
 

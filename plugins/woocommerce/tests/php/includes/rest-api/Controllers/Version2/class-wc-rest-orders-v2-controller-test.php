@@ -203,6 +203,47 @@ class WC_REST_Order_V2_Controller_Test extends WC_REST_Unit_Test_case {
 	}
 
 	/**
+	 * Test that `order_item_display_meta` keeps other item meta, such as an add-on field, whose value also
+	 * appears in the variation name.
+	 */
+	public function test_order_item_display_meta_keeps_non_attribute_meta_matching_the_variation_name() {
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Gift Tee',
+			array( 'pa_colour' => 'black' ),
+			array( 'colour' => array( 'black', 'white' ) )
+		);
+
+		try {
+			$order   = new WC_Order();
+			$item_id = $order->add_product( $variation, 1 );
+			$order->save();
+
+			$item = $order->get_item( $item_id );
+			$item->add_meta_data( 'Gift wrap', 'Black' );
+			$item->save();
+
+			$request = new WP_REST_Request( 'GET', '/wc/v2/orders/' . $order->get_id() );
+			$request->set_param( 'order_item_display_meta', 'true' );
+			$response = $this->server->dispatch( $request );
+
+			$this->assertEquals( 200, $response->get_status() );
+
+			$response_data = $response->get_data();
+			$line_item     = current( $response_data['line_items'] );
+
+			$this->assertSame( 'Gift Tee - black', $line_item['name'] );
+			$this->assertSame(
+				array( 'Gift wrap' ),
+				array_values( wp_list_pluck( $line_item['meta_data'], 'key' ) ),
+				'The colour is already in the item name, but the gift wrap field is not an attribute and must be kept.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
 	 * Test that the `include_meta` param filters the `meta_data` prop correctly.
 	 */
 	public function test_collection_param_include_meta() {

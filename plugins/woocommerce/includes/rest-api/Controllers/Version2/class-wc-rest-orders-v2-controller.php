@@ -288,14 +288,20 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 		// Filter out product variations.
 		if ( isset( $product ) && 'true' === $this->request['order_item_display_meta'] ) {
-			$order_item_name   = $data['name'];
+			$order_item_name = $data['name'];
+
+			// Only the variation's attributes can be part of its name. Other meta, such as product add-on
+			// fields, is always kept, even when its value also appears in the name.
+			$variation_attribute_keys = $product && $product->is_type( ProductType::VARIATION ) ? array_map( 'rawurldecode', array_keys( (array) $product->get_attributes() ) ) : array();
+
 			$data['meta_data'] = array_filter(
 				$data['meta_data'],
-				function ( $meta ) use ( $product, $order_item_name ) {
+				function ( $meta ) use ( $product, $order_item_name, $variation_attribute_keys ) {
 					$display_value = wp_kses_post( rawurldecode( (string) $meta->value ) );
+					$attribute_key = str_replace( 'attribute_', '', rawurldecode( (string) $meta->key ) );
 
-					// Skip items with values already in the product details area of the product name.
-					if ( $product && $product->is_type( ProductType::VARIATION ) && wc_is_attribute_in_product_name( $display_value, $order_item_name, $product ) ) {
+					// Skip variation attributes with values already in the product details area of the product name.
+					if ( in_array( $attribute_key, $variation_attribute_keys, true ) && wc_is_attribute_in_product_name( $display_value, $order_item_name, $product ) ) {
 						return false;
 					}
 

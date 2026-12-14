@@ -322,6 +322,34 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_formatted_meta_data shows other item meta, such as an add-on field, whose value also appears in the variation name.
+	 */
+	public function test_get_formatted_meta_data_shows_non_attribute_meta_that_matches_the_variation_name(): void {
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Gift Tee',
+			array( 'pa_colour' => 'black' ),
+			array( 'colour' => array( 'black', 'white' ) )
+		);
+
+		try {
+			$item_id = $this->order->add_product( $variation, 1 );
+			$item    = $this->order->get_item( $item_id );
+			$item->add_meta_data( 'Gift wrap', 'Black' );
+			$item->save();
+
+			$this->assertSame( 'Gift Tee - black', $item->get_name() );
+			$this->assertSame(
+				array( 'Gift wrap' ),
+				array_values( wp_list_pluck( $item->get_formatted_meta_data(), 'key' ) ),
+				'The colour is already in the item name, but the gift wrap field is not an attribute and must be shown.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
 	 * @testdox 'doing it wrong' is thrown, if the Cost of Goods Sold feature is disabled.
 	 */
 	public function test_get_refund_html_with_cogs_disabled() {
