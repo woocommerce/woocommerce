@@ -37,6 +37,13 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	private ?array $staged_option_filter = null;
 
 	/**
+	 * Settings keys the input sent. PHP turns numeric keys into integers.
+	 *
+	 * @var array<int|string>
+	 */
+	private array $sent_setting_keys = array();
+
+	/**
 	 * Get the ability registration arguments.
 	 *
 	 * @return array
@@ -167,12 +174,14 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function change( $subject, array $input ) {
+		$this->sent_setting_keys = array_keys( $input['settings'] ?? array() );
 		return $this->stage_method_changes( $subject, $input );
 	}
 
 	/**
 	 * Add the method to the zone and write it, then give the object its stored enabled state and order when neither the input
-	 * nor a field's `stage_callback` set them, so after-save callbacks get them.
+	 * nor a field's `stage_callback` set them, so after-save callbacks get them. Without a `stage_callback`, only the settings the
+	 * input sent replace what a woocommerce_shipping_zone_method_added listener saved.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
 	 * @return null|\WP_Error
@@ -194,6 +203,10 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		}
 		if ( ! $staged && ! in_array( 'order', $this->sent_changes, true ) ) {
 			$subject->method_order = $stored->method_order;
+		}
+		$hooked = get_option( $subject->get_instance_option_key() );
+		if ( ! $staged && is_array( $hooked ) ) {
+			$subject->instance_settings = array_merge( $subject->instance_settings, $hooked, array_intersect_key( $subject->instance_settings, array_flip( $this->sent_setting_keys ) ) );
 		}
 		$error = $this->write_method( $subject );
 		if ( is_wp_error( $error ) ) {

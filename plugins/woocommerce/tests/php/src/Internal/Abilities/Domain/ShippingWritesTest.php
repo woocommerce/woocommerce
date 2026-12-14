@@ -553,7 +553,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 						'namespace' => 'test-ext',
 						'callback'  => static function ( AfterSaveContext $context ) use ( &$after_saved ): void {
 							foreach ( $context->saved() as $method ) {
-								$after_saved[] = array( $method->get_instance_id(), $method->enabled, (int) $method->method_order );
+								$after_saved[] = array( $method->get_instance_id(), $method->enabled, (int) $method->method_order, $method->get_title() );
 							}
 						},
 					)
@@ -608,7 +608,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $create );
 		$this->assertSame( array( 'no', 5 ), array_slice( $validated[0], 0, 2 ), 'The validator should see the new enabled state and order.' );
 		$this->assertSame( array( 'no', '3', 'Express' ), array( $validated[1][0], $validated[1][2], $validated[1][3] ), 'The validator should read the new enabled state and settings of a new method through its getters.' );
-		$this->assertSame( array( $create['method']['instance_id'], 'no', $create['method']['order'] ), $after_saved[1], 'The after-save callback should see the saved new method.' );
+		$this->assertSame( array( $create['method']['instance_id'], 'no', $create['method']['order'], 'Express' ), $after_saved[1], 'The after-save callback should see the saved new method.' );
 		$this->assertSame( '7', $update['method']['extensions']['test-ext']['fee'] );
 		$this->assertEqualsCanonicalizing( array( $instance_id, $flat_rate, $create['method']['instance_id'] ), $primed );
 		$this->assertTrue( $entries[ $instance_id ], 'The query should pass the primed entry to the field.' );
@@ -686,8 +686,10 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 				'extensions'  => array( 'test-ext' => array( 'parked_at' => 43 ) ),
 			)
 		);
-		$created_row   = \WC_Shipping_Zones::get_shipping_method( $parked_create['method']['instance_id'] );
-		$updated_row   = \WC_Shipping_Zones::get_shipping_method( $fresh );
+		$this->assertNotWPError( $parked_create );
+		$this->assertNotWPError( $parked_update );
+		$created_row = \WC_Shipping_Zones::get_shipping_method( $parked_create['method']['instance_id'] );
+		$updated_row = \WC_Shipping_Zones::get_shipping_method( $fresh );
 
 		$this->assertSame( array( 'no', 42 ), array( $created_row->enabled, (int) $created_row->method_order ), 'The enabled state and order a stage callback sets should be saved on create.' );
 		$this->assertSame( array( 'no', 43 ), array( $updated_row->enabled, (int) $updated_row->method_order ), 'The enabled state and order a stage callback sets should be saved on update.' );
@@ -717,7 +719,8 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			)
 		);
 		remove_action( 'woocommerce_shipping_zone_method_added', $save_on_add );
-		$staged_off = $this->run_ability(
+		$hooked_title = end( $after_saved )[3] ?? null;
+		$staged_off   = $this->run_ability(
 			'woocommerce/shipping-zone-method-create',
 			array(
 				'zone_id'    => 0,
@@ -728,8 +731,29 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 'no', \WC_Shipping_Zones::get_shipping_method( $explicit_off['method']['instance_id'] )->enabled, 'An instance setting named enabled should not override the enabled state the input sent.' );
 		$this->assertSame( 'Hooked', get_option( 'woocommerce_test_carrier_' . $explicit_off['method']['instance_id'] . '_settings' )['title'] ?? null, 'A create that sends no settings should keep the settings a method-added callback saved.' );
+		$this->assertSame( 'Hooked', $hooked_title, 'The after-save callback should see the settings a method-added callback saved.' );
 		$this->assertSame( 'no', \WC_Shipping_Zones::get_shipping_method( $staged_off['method']['instance_id'] )->enabled, 'An instance setting named enabled should not override the enabled state a stage callback set.' );
 		$this->assertFalse( has_filter( 'woocommerce_shipping_free_shipping_option' ), 'The create should remove the filter it adds.' );
+
+		$save_cost_on_add = static function ( $new_instance_id, $type ): void {
+			if ( 'flat_rate' === $type ) {
+				update_option( "woocommerce_flat_rate_{$new_instance_id}_settings", array( 'cost' => '9' ) );
+			}
+		};
+		add_action( 'woocommerce_shipping_zone_method_added', $save_cost_on_add, 10, 2 );
+		$partial = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'flat_rate',
+				'settings'  => array( 'title' => 'Partial' ),
+			)
+		);
+		remove_action( 'woocommerce_shipping_zone_method_added', $save_cost_on_add );
+
+		$this->assertNotWPError( $partial );
+		$partial_settings = get_option( 'woocommerce_flat_rate_' . $partial['method']['instance_id'] . '_settings' );
+		$this->assertSame( array( 'Partial', '9' ), array( $partial_settings['title'] ?? null, $partial_settings['cost'] ?? null ), 'A create should keep the settings a method-added callback saved that the input did not send.' );
 	}
 
 	/**

@@ -91,8 +91,9 @@ trait ShippingMethodWriteTrait {
 	/**
 	 * Write the whole instance settings of a method when the input sent settings or a field's `stage_callback` ran on it,
 	 * through the same filter and option as the settings screen. Write the enabled state and order through the zone method
-	 * service when the input sent them, or both when a field's `stage_callback` ran on the method. update_option() also returns false when the stored value is the same, so only
-	 * a stored value that differs counts as a failed write.
+	 * service when the input sent them, or both when a field's `stage_callback` ran on the method. Then reload the stored settings, so after-save
+	 * callbacks see what a woocommerce_shipping_zone_method_added listener saved. update_option() also returns false when the stored value is the same,
+	 * so only a stored value that differs counts as a failed write.
 	 *
 	 * @param \WC_Shipping_Method $method Method with its instance ID.
 	 * @return null|\WP_Error
@@ -111,9 +112,9 @@ trait ShippingMethodWriteTrait {
 				return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', __( 'The settings of the shipping method could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 			}
 			\WC_Cache_Helper::get_transient_version( 'shipping', true );
-			$method->init_instance_settings();
-			self::copy_settings_to_properties( $method );
 		}
+		$method->init_instance_settings();
+		self::copy_settings_to_properties( $method );
 
 		$row = array();
 		if ( $staged || in_array( 'enabled', $this->sent_changes, true ) ) {
