@@ -21,6 +21,8 @@ class MiniCartCheckoutButtonBlock extends AbstractInnerBlock {
 	 * @return string Rendered block type output.
 	 */
 	protected function render( $attributes, $content, $block ) {
+		wp_enqueue_style( 'wp-block-button' );
+
 		$default_checkout_text = __( 'Checkout', 'woocommerce' );
 		$checkout_text         = $attributes['checkoutButtonLabel'] ? $attributes['checkoutButtonLabel'] : $default_checkout_text;
 		$checkout_page_id      = wc_get_page_id( 'checkout' );
@@ -28,7 +30,7 @@ class MiniCartCheckoutButtonBlock extends AbstractInnerBlock {
 		$wrapper_attributes    = get_block_wrapper_attributes(
 			array(
 				'href'                        => esc_url( $checkout_page_url ),
-				'class'                       => 'wc-block-components-button wp-element-button wc-block-mini-cart__footer-checkout',
+				'class'                       => 'wc-block-components-button wp-element-button wp-block-button__link wc-block-mini-cart__footer-checkout',
 				'data-wp-bind--aria-disabled' => 'woocommerce/mini-cart::state.isCartUpdating',
 				'data-wp-on--click'           => 'woocommerce/mini-cart::actions.preventCheckoutWhileUpdating',
 			)
@@ -36,11 +38,13 @@ class MiniCartCheckoutButtonBlock extends AbstractInnerBlock {
 
 		ob_start();
 		?>
-		<a <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
-			<div class="wc-block-components-button__text">
-				<?php echo esc_html( $checkout_text ); ?>
-			</div>
-		</a>
+		<div class="wp-block-button<?php echo isset( $attributes['className'] ) && strpos( $attributes['className'], 'is-style-outline' ) !== false ? ' is-style-outline' : ''; ?>" style="display: contents">
+			<a <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
+				<div class="wc-block-components-button__text">
+					<?php echo esc_html( $checkout_text ); ?>
+				</div>
+			</a>
+		</div>
 		<?php
 		return (string) ob_get_clean();
 	}
