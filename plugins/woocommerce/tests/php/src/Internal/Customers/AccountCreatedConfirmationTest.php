@@ -168,6 +168,43 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox With the New account email filtered off, creating an account sends no email, and a filter can replace the login instructions.
+	 */
+	public function test_new_account_email_filtered_off_sends_nothing_and_instructions_can_be_replaced(): void {
+		$sent       = array();
+		$count_mail = function ( $result, $atts ) use ( &$sent ) {
+			$sent[] = $atts['to'];
+			return true;
+		};
+		add_filter( 'pre_wp_mail', $count_mail, 10, 2 );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+
+		try {
+			WC()->mailer()->customer_new_account( $new_accounts->create_account( 'email-on@example.test' ), array(), true );
+			$this->assertSame( array( 'email-on@example.test' ), $sent, 'With the email on, the new account should get the email.' );
+
+			$sent = array();
+			add_filter( 'woocommerce_email_enabled_customer_new_account', '__return_false' );
+			WC()->mailer()->customer_new_account( $new_accounts->create_account( 'email-off@example.test' ), array(), true );
+			$default = $this->sut->get_notice();
+
+			$replace = function () {
+				return 'Log in with your WordPress.com account.';
+			};
+			add_filter( 'woocommerce_new_account_login_instructions', $replace );
+			$replaced = $this->sut->get_notice();
+		} finally {
+			remove_filter( 'pre_wp_mail', $count_mail, 10 );
+			remove_filter( 'woocommerce_email_enabled_customer_new_account', '__return_false' );
+			remove_filter( 'woocommerce_new_account_login_instructions', $replace ?? '__return_null' );
+		}
+
+		$this->assertSame( array(), $sent, 'With the email filtered off, no email should be sent.' );
+		$this->assertStringContainsString( 'get a link to set your password', $default, 'The default message should not send the shopper to their inbox.' );
+		$this->assertSame( 'Your account has been created. Log in with your WordPress.com account.', $replaced );
+	}
+
+	/**
 	 * @testdox A filter can replace the login instructions on the confirmation, the notice and the download message.
 	 */
 	public function test_filter_replaces_login_instructions(): void {
