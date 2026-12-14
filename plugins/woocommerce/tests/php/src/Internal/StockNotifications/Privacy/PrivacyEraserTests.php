@@ -191,7 +191,7 @@ class PrivacyEraserTests extends \WC_Unit_Test_Case {
 		$notification = new Notification();
 		$notification->set_user_email( 'jon@doe.com' );
 		$notification->set_product_id( 1 );
-		$notification->set_status( 'pending' );
+		$notification->set_status( NotificationStatus::PENDING );
 		$notification_id = $notification->save();
 
 		$table          = $wpdb->prefix . 'wc_stock_notifications';
