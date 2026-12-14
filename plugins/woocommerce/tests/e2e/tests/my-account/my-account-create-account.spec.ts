@@ -90,7 +90,7 @@ test.describe( 'Shopper My Account Create Account', () => {
 		).toBeVisible();
 		await expect(
 			page.getByText(
-				`Check ${ customerEmailAddress } for a link to set your password.`
+				'Check your email for a link to set your password.'
 			)
 		).toBeVisible();
 		await expect(

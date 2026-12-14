@@ -57,13 +57,13 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The confirmation names the inbox and links to the page for requesting a new link.
+	 * @testdox The confirmation sends the shopper to their inbox and links to the page for requesting a new link.
 	 */
-	public function test_render_names_inbox_and_links_to_new_link_page(): void {
-		$html = $this->sut->render( 'shopper@example.test' );
+	public function test_render_points_to_inbox_and_links_to_new_link_page(): void {
+		$html = $this->sut->render();
 
 		$this->assertStringContainsString( 'Your account has been created.', $html );
-		$this->assertStringContainsString( 'Check <strong>shopper@example.test</strong> for a link to set your password.', $html );
+		$this->assertStringContainsString( 'Check your email for a link to set your password.', $html );
 		$this->assertStringContainsString( '<a href="' . esc_url( wc_lostpassword_url() ) . '">Get a new link</a>', $html );
 	}
 
@@ -73,17 +73,10 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	public function test_render_without_new_account_email_links_to_lost_password(): void {
 		$this->email->enabled = 'no';
 
-		$html = $this->sut->render( 'shopper@example.test' );
+		$html = $this->sut->render();
 
 		$this->assertStringNotContainsString( 'Check', $html, 'No email is sent, so the shopper should not wait for one.' );
 		$this->assertStringContainsString( '<a href="' . esc_url( wc_lostpassword_url() ) . '">get a link to set your password</a>', $html );
-	}
-
-	/**
-	 * @testdox The email address is escaped.
-	 */
-	public function test_render_escapes_email(): void {
-		$this->assertStringNotContainsString( '<script>', $this->sut->render( '<script>@example.test' ) );
 	}
 
 	/**
@@ -99,7 +92,9 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 		$new_order->save();
 		$guest_order = wc_create_order();
 
-		$this->assertStringContainsString( '<strong>order-received-new@example.test</strong>', $this->capture_order_received( $new_order->get_id() ) );
+		$html = $this->capture_order_received( $new_order->get_id() );
+		$this->assertStringContainsString( 'Check your email for a link to set your password.', $html );
+		$this->assertStringNotContainsString( 'order-received-new@example.test', $html, 'The message should not show the email address.' );
 		$this->assertSame( '', $this->capture_order_received( $guest_order->get_id() ), 'A guest order has no new account.' );
 
 		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
@@ -120,7 +115,7 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 		$html = (string) ob_get_clean();
 
 		$this->assertStringContainsString( 'wc-block-order-confirmation-create-account', $html, 'The box should use the order confirmation styles.' );
-		$this->assertStringContainsString( '<strong>new@example.test</strong>', $html );
+		$this->assertStringContainsString( 'Check your email for a link to set your password.', $html );
 	}
 
 	/**
@@ -141,10 +136,10 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	 * @testdox The notice matches the confirmation, including when the New account email is off.
 	 */
 	public function test_get_notice_follows_new_account_email_setting(): void {
-		$this->assertStringContainsString( 'Your account has been created. Check <strong>shopper@example.test</strong>', $this->sut->get_notice( 'shopper@example.test' ) );
+		$this->assertStringContainsString( 'Your account has been created. Check your email for a link to set your password.', $this->sut->get_notice() );
 
 		$this->email->enabled = 'no';
-		$notice               = $this->sut->get_notice( 'shopper@example.test' );
+		$notice               = $this->sut->get_notice();
 
 		$this->assertStringNotContainsString( 'Check', $notice, 'No email is sent, so the shopper should not wait for one.' );
 		$this->assertStringContainsString( 'get a link to set your password', $notice );
@@ -163,13 +158,13 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 		$new_link = '<a href="' . esc_url( wc_lostpassword_url() ) . '">';
 
 		$this->assertSame(
-			'To download your files, set your password first. We emailed you a link when you created your account. Didn’t receive it? ' . $new_link . 'Get a new link</a>',
+			'You must be logged in to download files. Check your email for a link to set your password. Didn’t receive it? ' . $new_link . 'Get a new link</a>',
 			$this->sut->get_download_notice( $new_order )
 		);
 		$this->assertSame( '', $this->sut->get_download_notice( wc_create_order() ), 'A guest order has no new account.' );
 
 		$this->email->enabled = 'no';
-		$this->assertSame( 'To download your files, ' . $new_link . 'get a link to set your password</a>.', $this->sut->get_download_notice( $new_order ), 'No email is sent, so the shopper should not wait for one.' );
+		$this->assertSame( 'You must be logged in to download files. To log in, ' . $new_link . 'get a link to set your password</a>.', $this->sut->get_download_notice( $new_order ), 'No email is sent, so the shopper should not wait for one.' );
 	}
 
 	/**

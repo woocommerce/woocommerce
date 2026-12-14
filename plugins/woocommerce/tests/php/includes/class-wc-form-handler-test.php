@@ -173,7 +173,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		ob_start();
 		wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation::class )->output_after_registration();
 		$confirmation = (string) ob_get_clean();
-		$this->assertStringContainsString( 'Check <strong>register-new@example.test</strong> for a link to set your password.', $confirmation, 'The customer should be told which inbox to check.' );
+		$this->assertStringContainsString( 'Check your email for a link to set your password.', $confirmation, 'The customer should be told to check their inbox.' );
 		$this->assertEmpty( wc_get_notices( 'success' ), 'The confirmation replaces the success notice.' );
 	}
 

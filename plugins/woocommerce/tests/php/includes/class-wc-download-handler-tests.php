@@ -1059,7 +1059,7 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 
 		$notices = wc_get_notices( 'notice' );
 		wc_clear_notices();
-		$this->assertStringStartsWith( 'To download your files, set your password first.', $notices[0]['notice'] ?? '' );
+		$this->assertStringStartsWith( 'You must be logged in to download files. Check your email for a link to set your password.', $notices[0]['notice'] ?? '' );
 	}
 
 	/**
