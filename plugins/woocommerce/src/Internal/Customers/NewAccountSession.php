@@ -14,7 +14,7 @@ namespace Automattic\WooCommerce\Internal\Customers;
 class NewAccountSession {
 
 	/**
-	 * Session key that stores the new account, the ID of the session that created it, and a link to the account.
+	 * Session key that stores the ID of the new account this session created or reused.
 	 */
 	private const SESSION_KEY = 'new_account';
 
@@ -66,6 +66,9 @@ class NewAccountSession {
 		$account_id = $this->get_new_account_id_for_email( $email );
 
 		if ( $account_id ) {
+			// The account may come from another session of this browser, so remember it in this one too.
+			$this->store_new_account( $account_id );
+
 			return $account_id;
 		}
 
@@ -128,6 +131,7 @@ class NewAccountSession {
 		$session = WC()->session;
 
 		if ( $session instanceof \WC_Session ) {
+			$this->new_accounts->unlink_account_from_browser( $this->get_new_account_id() );
 			$session->set( self::SESSION_KEY, null );
 		}
 	}
@@ -172,40 +176,42 @@ class NewAccountSession {
 	 * @return int Account ID, or 0 when there is no account to reuse.
 	 */
 	public function get_new_account_id_for_email( string $email ): int {
-		$account_id = $this->get_new_account_id();
-		$user       = $account_id ? get_user_by( 'id', $account_id ) : false;
+		$user = '' === $email ? false : get_user_by( 'email', $email );
 
-		return $user instanceof \WP_User && 0 === strcasecmp( $user->user_email, $email ) ? $account_id : 0;
+		return $user instanceof \WP_User && $this->is_browser_account( $user->ID ) ? $user->ID : 0;
 	}
 
 	/**
 	 * Get this session's account while it is still new.
 	 *
-	 * A logged in user never gets it: a guest session moves to whoever logs in on the same browser. A session cloned
-	 * from a shared checkout link gets a new session ID, so it does not get it either.
-	 *
 	 * @return int Account ID, or 0 when there is none.
 	 */
 	private function get_new_account_id(): int {
-		$session = WC()->session;
+		$session    = WC()->session;
+		$account_id = $session instanceof \WC_Session ? $session->get( self::SESSION_KEY ) : 0;
 
-		if ( is_user_logged_in() || ! $session instanceof \WC_Session ) {
-			return 0;
-		}
-
-		$stored = $session->get( self::SESSION_KEY );
-
-		if ( ! is_array( $stored ) || ( $stored['session'] ?? '' ) !== (string) $session->get_customer_id() ) {
-			return 0;
-		}
-
-		$account_id = absint( $stored['id'] ?? 0 );
-
-		return $account_id && $this->new_accounts->is_new( $account_id, (string) ( $stored['link'] ?? '' ) ) ? $account_id : 0;
+		return is_int( $account_id ) && $this->is_browser_account( $account_id ) ? $account_id : 0;
 	}
 
 	/**
-	 * Store the new account in the session.
+	 * Whether the account is still new and this browser created it, for a logged out visitor.
+	 *
+	 * A logged in user never gets it: a guest session moves to whoever logs in on the same browser. Another browser,
+	 * such as one that opened a shared checkout link, has another session customer ID, so it does not get it either.
+	 *
+	 * @param int $account_id Account ID.
+	 * @return bool
+	 */
+	private function is_browser_account( int $account_id ): bool {
+		$session = WC()->session;
+
+		return ! is_user_logged_in()
+			&& $session instanceof \WC_Session
+			&& $this->new_accounts->is_browser_account( $account_id, (string) $session->get_customer_id() );
+	}
+
+	/**
+	 * Link the new account to this browser, and remember it in this session.
 	 *
 	 * @param int $account_id Account ID.
 	 */
@@ -213,14 +219,8 @@ class NewAccountSession {
 		$session = WC()->session;
 
 		if ( $session instanceof \WC_Session ) {
-			$session->set(
-				self::SESSION_KEY,
-				array(
-					'id'      => $account_id,
-					'session' => (string) $session->get_customer_id(),
-					'link'    => $this->new_accounts->get_account_link( $account_id ),
-				)
-			);
+			$this->new_accounts->link_account_to_browser( $account_id, (string) $session->get_customer_id() );
+			$session->set( self::SESSION_KEY, $account_id );
 		}
 	}
 }

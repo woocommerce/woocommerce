@@ -25,6 +25,11 @@ class NewAccounts {
 	private const ORDER_LINK_META_KEY = '_wc_new_account_link';
 
 	/**
+	 * User meta that links a new account to the browser that created it, so another session of that browser can reuse it.
+	 */
+	private const BROWSER_LINK_META_KEY = '_wc_new_account_browser';
+
+	/**
 	 * Register hooks.
 	 */
 	public function __construct() {
@@ -67,6 +72,57 @@ class NewAccounts {
 
 			$order->update_meta_data( self::ORDER_LINK_META_KEY, $this->get_account_link( $account_id, $order->get_order_key() ) );
 		}
+	}
+
+	/**
+	 * Link the new account to the browser that created it.
+	 *
+	 * Some plugins check out in a separate session of the same browser, for example express payment buttons on product
+	 * pages. The link lets a retry from another of those sessions reuse the account.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int    $account_id Account ID.
+	 * @param string $browser_id The session's customer ID, which comes from the browser's session cookie.
+	 */
+	public function link_account_to_browser( int $account_id, string $browser_id ): void {
+		$link = $this->get_browser_link( $account_id, $browser_id );
+
+		if ( '' !== $link ) {
+			update_user_meta( $account_id, self::BROWSER_LINK_META_KEY, $link );
+		}
+	}
+
+	/**
+	 * Remove the link between the new account and the browser that created it.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $account_id Account ID.
+	 */
+	public function unlink_account_from_browser( int $account_id ): void {
+		if ( $account_id > 0 ) {
+			delete_user_meta( $account_id, self::BROWSER_LINK_META_KEY );
+		}
+	}
+
+	/**
+	 * Whether the account is still new and was created by this browser, with the password it had then.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int    $account_id Account ID.
+	 * @param string $browser_id The session's customer ID, which comes from the browser's session cookie.
+	 * @return bool
+	 */
+	public function is_browser_account( int $account_id, string $browser_id ): bool {
+		$stored = (string) get_user_meta( $account_id, self::BROWSER_LINK_META_KEY, true );
+		$link   = $this->get_browser_link( $account_id, $browser_id );
+
+		return '' !== $stored
+			&& '' !== $link
+			&& hash_equals( $link, $stored )
+			&& (bool) get_user_meta( $account_id, self::NEW_ACCOUNT_META_KEY, true );
 	}
 
 	/**
@@ -166,6 +222,21 @@ class NewAccounts {
 	private function end_new_state( int $user_id ): void {
 		if ( $user_id && get_user_meta( $user_id, self::NEW_ACCOUNT_META_KEY, true ) ) {
 			delete_user_meta( $user_id, self::NEW_ACCOUNT_META_KEY );
+			$this->unlink_account_from_browser( $user_id );
 		}
+	}
+
+	/**
+	 * Get the browser link: a keyed hash of the site, the browser's customer ID and the account link, so it ends when the
+	 * password changes. The site ID keeps the link to one site, because subsites of a network can share a session cookie.
+	 *
+	 * @param int    $account_id Account ID.
+	 * @param string $browser_id The session's customer ID.
+	 * @return string Link, or an empty string when the account does not exist or there is no customer ID.
+	 */
+	private function get_browser_link( int $account_id, string $browser_id ): string {
+		$account_link = '' === $browser_id ? '' : $this->get_account_link( $account_id );
+
+		return '' === $account_link ? '' : wp_hash( get_current_blog_id() . '|' . $browser_id . '|' . $account_link );
 	}
 }
