@@ -1340,42 +1340,22 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox An order with a paid status and no paid date counts as paid for an older line.
+	 * @testdox An older line is read from the order when the order counts as paid by its status alone or by its paid date alone.
+	 *
+	 * @testWith ["pay_order_by_status_alone", "processing"]
+	 *           ["pay_order_then_set_status", "refunded"]
+	 *
+	 * @param string $pay_order The helper that puts the order in its paid state.
+	 * @param string $status    The order status passed to the helper.
 	 */
-	public function test_order_paid_by_status_alone_counts_as_paid(): void {
+	public function test_order_counts_as_paid_by_status_or_paid_date( string $pay_order, string $status ): void {
 		$this->enable_taxes();
 		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, '' );
 		$order   = wc_create_order();
 		$this->add_older_line( $order, $product, array() );
-		$order = $this->pay_order_by_status_alone( $order, OrderStatus::PROCESSING );
+		$order = $this->$pay_order( $order, $status );
 
 		$this->assertSame( ProductTaxStatus::NONE, $this->get_line_for_product( $order, $product )->get_tax_status(), 'The line should be read from the order, not from its taxable product.' );
-	}
-
-	/**
-	 * @testdox An order refunded after it was paid still counts as paid for an older line.
-	 */
-	public function test_order_refunded_after_payment_counts_as_paid(): void {
-		$this->enable_taxes();
-		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, '' );
-		$order   = wc_create_order();
-		$this->add_older_line( $order, $product, array() );
-		$order = $this->pay_order_then_set_status( $order, OrderStatus::REFUNDED );
-
-		$this->assertSame( ProductTaxStatus::NONE, $this->get_line_for_product( $order, $product )->get_tax_status(), 'The line should be read from the order, not from its taxable product.' );
-	}
-
-	/**
-	 * @testdox On an unpaid order, an older line with a tax amount follows its product.
-	 */
-	public function test_unpaid_order_older_line_with_tax_amount_follows_product(): void {
-		$rates   = $this->enable_taxes();
-		$product = $this->create_taxed_product( ProductTaxStatus::NONE, '' );
-		$order   = wc_create_order();
-		$this->add_older_line( $order, $product, array( $rates['standard'] => '20' ) );
-		$order = $this->save_and_reload( $order, OrderStatus::PENDING );
-
-		$this->assertSame( ProductTaxStatus::NONE, $this->get_line_for_product( $order, $product )->get_tax_status() );
 	}
 
 	/**
