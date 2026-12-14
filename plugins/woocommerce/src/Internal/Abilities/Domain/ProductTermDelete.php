@@ -56,7 +56,7 @@ class ProductTermDelete extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Delete product term', 'woocommerce' ),
-			'description'         => __( 'Permanently delete a product category, tag, brand or global attribute term. Before calling, name the term and its product count to the merchant. Products lose the term, and products left without a category get the default one; child terms move up to the deleted term\'s parent. Returns the deleted term. product-term-create can add it back, but not its product assignments. The default category cannot be deleted.', 'woocommerce' ),
+			'description'         => __( 'Permanently delete a product category, tag, brand or global attribute term. Products left without a category get the default one. Returns the deleted term; product-term-create can add it back, but not its product assignments.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_entity_output_schema( 'term', self::get_written_term_output_schema() ),
