@@ -175,7 +175,7 @@ abstract class ActionableAbility extends Ability {
 	 * @return bool
 	 */
 	protected function has_staged_fields( $subject ): bool {
-		return null !== $this->staged && $this->staged->contains( $subject );
+		return null !== $this->staged && $this->staged->offsetExists( $subject );
 	}
 
 	/**
@@ -787,7 +787,7 @@ abstract class ActionableAbility extends Ability {
 				$fields             = self::get_sent_fields( $sent, $namespace );
 				$fields[ $subject ] = $fields[ $subject ] + array( $field => $value );
 				if ( isset( $args['stage_callback'] ) && null !== $this->staged ) {
-					$this->staged->attach( $subject );
+					$this->staged->offsetSet( $subject, null );
 				}
 			}
 		}
