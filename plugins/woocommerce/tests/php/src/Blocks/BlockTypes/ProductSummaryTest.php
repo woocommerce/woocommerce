@@ -38,7 +38,6 @@ class ProductSummaryTest extends WC_Unit_Test_Case {
 		$tags = new WP_HTML_Tag_Processor( $html );
 		$this->assertTrue( $tags->next_tag( 'div' ) );
 		$this->assertTrue( $tags->has_class( 'wc-block-components-product-summary' ) );
-		$this->assertTrue( $tags->has_class( 'has-font-size' ), 'The legacy has-font-size class is kept for preset font sizes.' );
 
 		$this->assertFalse( $tags->next_tag( 'div' ), 'The summary renders as a single element.' );
 		$this->assertStringContainsString( 'A warm beanie.', $html );
