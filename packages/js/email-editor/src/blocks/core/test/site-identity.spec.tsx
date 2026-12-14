@@ -53,7 +53,6 @@ jest.mock( '@wordpress/block-editor', () => ( {
 	InspectorControls: ( { children }: { children: React.ReactNode } ) => (
 		<>{ children }</>
 	),
-	AlignmentControl: () => <div>alignment control</div>,
 	HeadingLevelDropdown: () => null,
 } ) );
 
@@ -149,7 +148,6 @@ describe( 'Site Title block', () => {
 			attributes: {
 				level: { type: 'number', default: 1 },
 				levelOptions: { type: 'array' },
-				textAlign: { type: 'string' },
 				isLink: { type: 'boolean', default: true },
 				linkTarget: { type: 'string', default: '_self' },
 				style: { type: 'object' },
@@ -164,7 +162,6 @@ describe( 'Site Title block', () => {
 			attributes: {
 				content: { type: 'string' },
 				level: { type: 'number', default: 2 },
-				textAlign: { type: 'string' },
 				style: { type: 'object' },
 			},
 			edit: () => null,
@@ -235,38 +232,13 @@ describe( 'Site Title block', () => {
 		expect( setAttributes ).toHaveBeenCalledWith( { isLink: false } );
 	} );
 
-	it( 'leaves text alignment to block supports when the block has no textAlign attribute', () => {
-		// From WordPress 7.1, Site Title aligns text through the typography block support.
-		restoreAllModifiedBlockSettings();
-		unregisterBlockType( 'core/site-title' );
-		registerBlockType( 'core/site-title', {
-			apiVersion: 3,
-			title: 'Site Title',
-			category: 'theme',
-			attributes: {
-				level: { type: 'number', default: 1 },
-				isLink: { type: 'boolean', default: true },
-				linkTarget: { type: 'string', default: '_self' },
-			},
-			edit: OriginalEdit,
-			save: () => null,
-		} );
-		enhanceSiteTitleBlock();
-
-		renderEdit( 'core/site-title', { level: 2 } );
-		expect(
-			screen.getByRole( 'heading', { name: 'Ticket & Store' } )
-		).toBeInTheDocument();
-		expect(
-			screen.queryByText( 'alignment control' )
-		).not.toBeInTheDocument();
-	} );
-
 	it( 'transforms to a heading with the site title linked to home', () => {
 		const block = createBlock( 'core/site-title', {
 			level: 3,
-			textAlign: 'center',
-			style: { spacing: { padding: { top: '10px' } } },
+			style: {
+				spacing: { padding: { top: '10px' } },
+				typography: { textAlign: 'center' },
+			},
 		} );
 		expect( possibleTransformNames( block ) ).toContain( 'core/heading' );
 
@@ -275,8 +247,10 @@ describe( 'Site Title block', () => {
 		expect( heading.attributes ).toEqual( {
 			content: '<a href="http://example.com">Ticket &amp; Store</a>',
 			level: 3,
-			textAlign: 'center',
-			style: { spacing: { padding: { top: '10px' } } },
+			style: {
+				spacing: { padding: { top: '10px' } },
+				typography: { textAlign: 'center' },
+			},
 		} );
 	} );
 
