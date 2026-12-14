@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Return the CPF/CNPJ collected at checkout in REST API order responses, check it when it is sent in an order request, and include it in personal data export and erasure.
