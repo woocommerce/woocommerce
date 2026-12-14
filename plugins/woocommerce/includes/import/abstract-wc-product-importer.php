@@ -311,6 +311,9 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 */
 	protected function process_item( $data ) {
 		try {
+			$sale_dates_to_clear = $data['_wc_csv_sale_dates_to_clear'] ?? array();
+			unset( $data['_wc_csv_sale_dates_to_clear'] );
+
 			do_action( 'woocommerce_product_import_before_process_item', $data );
 			$data = apply_filters( 'woocommerce_product_import_process_item_data', $data );
 
@@ -397,21 +400,18 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 				unset( $data['cogs_value'] );
 			}
 
-			// A sale that already ended keeps its sale price. Clearing the expired end date would put that price back on sale.
-			if ( $updating && isset( $data['date_on_sale_to'] ) && '' === $data['date_on_sale_to'] ) {
-				$sale_ends  = $object->get_date_on_sale_to( 'edit' );
-				$old_price  = $object->get_sale_price( 'edit' );
-				$sale_from  = isset( $data['date_on_sale_from'] ) && '' !== $data['date_on_sale_from'] ? wc_string_to_datetime( $data['date_on_sale_from'] ) : null;
-				$same_price = ! isset( $data['sale_price'] ) || wc_format_decimal( $data['sale_price'], false, true ) === wc_format_decimal( $old_price, false, true );
-				if ( $sale_ends && $sale_ends->getTimestamp() <= time() && ( ! $sale_from || $sale_from->getTimestamp() <= time() ) && $same_price ) {
-					$data['sale_price'] = '';
-				}
-			}
-
 			$result = $object->set_props( array_intersect_key( $data, array_flip( $object->get_data_keys() ) ) );
 
 			if ( is_wp_error( $result ) ) {
 				throw new Exception( $result->get_error_message() );
+			}
+
+			// Clear before the pre-insert filter, so dates the filter sets are kept.
+			foreach ( array( 'date_on_sale_from', 'date_on_sale_to' ) as $key ) {
+				$value = $data[ $key ] ?? null;
+				if ( is_array( $sale_dates_to_clear ) && in_array( $key, $sale_dates_to_clear, true ) && array_key_exists( $key, $data ) && ( null === $value || ( is_string( $value ) && 1 === preg_match( '/^[\s\p{Z}]*$/u', $value ) ) ) ) {
+					$object->{"set_$key"}( '' );
+				}
 			}
 
 			if ( ProductType::VARIATION === $object->get_type() ) {

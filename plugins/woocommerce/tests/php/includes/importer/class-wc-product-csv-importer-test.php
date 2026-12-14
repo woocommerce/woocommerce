@@ -2143,14 +2143,198 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox An empty "date on sale to" value is returned as an empty string, so it clears the date, and an invalid one as null.
+	 * @testdox Empty / invalid "date on sale to" values are returned as null.
 	 */
 	public function test_parse_date_on_sale_to_field_empty_and_invalid() {
 		$csv_file = __DIR__ . '/sample.csv';
 		$importer = new WC_Product_CSV_Importer( $csv_file );
 
-		$this->assertSame( '', $importer->parse_date_on_sale_to_field( '' ) );
+		$this->assertNull( $importer->parse_date_on_sale_to_field( '' ) );
 		$this->assertNull( $importer->parse_date_on_sale_to_field( 'not-a-date' ) );
+	}
+
+	/**
+	 * @testdox Blank sale date cells clear the sale dates, so a scheduled sale price applies now.
+	 * @testWith ["", "", "", true, true, "10"]
+	 *           [null, "", "", true, true, "5"]
+	 *           ["5.00", "", "", true, true, "5.00"]
+	 *           ["0", "", "", true, true, "0"]
+	 *           ["", "not-a-date", " ", false, true, "10"]
+	 *           ["5", "\u3000", "\u00a0\f", true, true, "5"]
+	 *           ["", "", "", false, true, "10", true]
+	 *
+	 * @param string|null $sale_price   Sale price cell, or null to omit the column.
+	 * @param string      $start_cell   Sale start cell.
+	 * @param string      $end_cell     Sale end cell.
+	 * @param bool        $clears_start Whether the existing start date is cleared.
+	 * @param bool        $clears_end   Whether the existing end date is cleared.
+	 * @param string      $price        Expected active price.
+	 * @param bool        $custom_start Whether a custom formatter supplies the start date.
+	 */
+	public function test_import_clears_blank_sale_dates( ?string $sale_price, string $start_cell, string $end_cell, bool $clears_start, bool $clears_end, string $price, bool $custom_start = false ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '10' );
+		$product->set_sale_price( '5' );
+		$product->set_date_on_sale_from( '2099-01-01' );
+		$product->set_date_on_sale_to( '2099-02-01' );
+		$product->save();
+
+		$mapping = array(
+			'ID'                     => 'id',
+			'Date sale price starts' => 'date_on_sale_from',
+			'Date sale price ends'   => 'date_on_sale_to',
+		);
+		$row     = array( $product->get_id(), $start_cell, $end_cell );
+		if ( null !== $sale_price ) {
+			$mapping['Sale price'] = 'sale_price';
+			$row[]                 = $sale_price;
+		}
+		$csv = implode( ',', array_keys( $mapping ) ) . "\n\n" . implode( ',', $row ) . "\n";
+
+		$formatter = static function ( $callbacks, $importer ) {
+			$column               = array_search( 'date_on_sale_from', $importer->get_mapped_keys(), true );
+			$callbacks[ $column ] = static function () {
+				return '2099-01-01';
+			};
+			return $callbacks;
+		};
+		if ( $custom_start ) {
+			add_filter( 'woocommerce_product_importer_formatting_callbacks', $formatter, 10, 2 );
+		}
+		try {
+			for ( $attempt = 0; $attempt < 2; ++$attempt ) {
+				$result  = $this->import_csv_rows( $csv, $mapping );
+				$updated = wc_get_product( $product->get_id() );
+
+				$this->assertCount( 1, $result['updated'] );
+				$this->assertEquals( $clears_start ? null : $product->get_date_on_sale_from( 'edit' ), $updated->get_date_on_sale_from( 'edit' ) );
+				$this->assertEquals( $clears_end ? null : $product->get_date_on_sale_to( 'edit' ), $updated->get_date_on_sale_to( 'edit' ) );
+				$this->assertSame( $sale_price ?? '5', $updated->get_sale_price( 'edit' ) );
+				$this->assertSame( $price, $updated->get_price( 'edit' ) );
+			}
+		} finally {
+			if ( $custom_start ) {
+				remove_filter( 'woocommerce_product_importer_formatting_callbacks', $formatter );
+			}
+		}
+	}
+
+	/**
+	 * @testdox Blank sale dates still reach overridden date parsers.
+	 */
+	public function test_import_blank_sale_date_uses_subclass_formatter(): void {
+		$file = get_temp_dir() . 'sale-date-import-' . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, "id,sale_price,date_on_sale_from\n1,,\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+		try {
+			$importer = new class( $file, array( 'parse' => true ) ) extends WC_Product_CSV_Importer {
+				/**
+				 * Supply a default start date for an empty cell.
+				 *
+				 * @param string $value CSV field value.
+				 * @return string|null
+				 */
+				public function parse_datetime_field( $value ) {
+					return '' === $value ? '2099-03-01' : parent::parse_datetime_field( $value );
+				}
+			};
+			$this->assertSame( '2099-03-01', $importer->get_parsed_data()[0]['date_on_sale_from'] );
+
+			file_put_contents( $file, "id,sale_price,date_on_sale_to\n1,, \n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+			$stock = new WC_Product_CSV_Importer( $file, array( 'parse' => true ) );
+			$this->assertSame( ' ', $stock->get_parsed_data()[0]['date_on_sale_to'], 'Parsed data keeps what the date parser returned.' );
+		} finally {
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
+	 * @testdox Blank sale date cells also clear the dates through an importer subclass.
+	 */
+	public function test_import_clears_blank_sale_dates_in_subclass(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '10' );
+		$product->set_sale_price( '5' );
+		$product->set_date_on_sale_from( '2099-01-01' );
+		$product->set_date_on_sale_to( '2099-02-01' );
+		$product->save();
+
+		$file = get_temp_dir() . 'sale-date-import-' . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, "ID,Date sale price starts,Date sale price ends\n" . $product->get_id() . ",,\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+		try {
+			$importer = new class( $file, array(
+				'parse'           => true,
+				'update_existing' => true,
+				'mapping'         => array(
+					'ID'                     => 'id',
+					'Date sale price starts' => 'date_on_sale_from',
+					'Date sale price ends'   => 'date_on_sale_to',
+				),
+			) ) extends WC_Product_CSV_Importer {};
+			$importer->import();
+		} finally {
+			wp_delete_file( $file );
+		}
+
+		$updated = wc_get_product( $product->get_id() );
+		$this->assertNull( $updated->get_date_on_sale_from( 'edit' ) );
+		$this->assertNull( $updated->get_date_on_sale_to( 'edit' ) );
+		$this->assertSame( '5', $updated->get_price( 'edit' ) );
+	}
+
+	/**
+	 * @testdox Blank sale date cells do not clear dates that an import filter supplies, or dates on a replacement product.
+	 * @testWith ["woocommerce_product_importer_parsed_data"]
+	 *           ["woocommerce_product_import_process_item_data"]
+	 *           ["woocommerce_product_import_pre_insert_product_object"]
+	 *           ["woocommerce_product_import_pre_insert_product_object", false, true]
+	 *           ["woocommerce_product_import_pre_insert_product_object", true]
+	 *
+	 * @param string $hook            Import filter to exercise.
+	 * @param bool   $replace_product Whether the filter returns a freshly loaded product.
+	 * @param bool   $save_in_filter  Whether the filter saves the product itself.
+	 */
+	public function test_import_keeps_sale_dates_supplied_by_filters( string $hook, bool $replace_product = false, bool $save_in_filter = false ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '10' );
+		$product->set_sale_price( '5' );
+		$product->set_date_on_sale_from( '2099-01-01' );
+		$product->set_date_on_sale_to( '2099-02-01' );
+		$product->save();
+
+		$filter = static function ( $data ) use ( $replace_product, $save_in_filter ) {
+			if ( $data instanceof WC_Product ) {
+				if ( $replace_product ) {
+					return wc_get_product( $data->get_id() );
+				}
+				$data->set_date_on_sale_from( '2099-03-01' );
+				$data->set_date_on_sale_to( '2099-04-01' );
+				if ( $save_in_filter ) {
+					$data->save();
+				}
+				return $data;
+			}
+			$data['date_on_sale_from'] = '2099-03-01';
+			$data['date_on_sale_to']   = '2099-04-01';
+			return $data;
+		};
+		add_filter( $hook, $filter );
+		try {
+			$this->import_csv_rows(
+				"ID,Sale price,Date sale price starts,Date sale price ends\n" . $product->get_id() . ",,,\n",
+				array(
+					'ID'                     => 'id',
+					'Sale price'             => 'sale_price',
+					'Date sale price starts' => 'date_on_sale_from',
+					'Date sale price ends'   => 'date_on_sale_to',
+				)
+			);
+		} finally {
+			remove_filter( $hook, $filter );
+		}
+
+		$updated = wc_get_product( $product->get_id() );
+		$this->assertSame( $replace_product ? '2099-01-01' : '2099-03-01', $updated->get_date_on_sale_from( 'edit' )->date( 'Y-m-d' ) );
+		$this->assertSame( $replace_product ? '2099-02-01' : '2099-04-01', $updated->get_date_on_sale_to( 'edit' )->date( 'Y-m-d' ) );
 	}
 
 	/**
@@ -3460,133 +3644,5 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 'Cable 1\\2 inch', $post->post_title, 'The name should keep its backslash.' );
 		$this->assertSame( 'Path C:\\temp\\nliteral', $post->post_content, 'The description should keep its backslash and the literal \\n text.' );
 		$this->assertSame( "Line one\nLine two", $post->post_excerpt, 'An escaped newline should become a line break.' );
-	}
-
-	/**
-	 * @testdox Empty sale date cells clear the sale schedule, while invalid dates leave it unchanged.
-	 */
-	public function test_import_clears_sale_dates_from_empty_cells(): void {
-		$product = WC_Helper_Product::create_simple_product();
-		$product->set_sale_price( 5 );
-		$product->set_date_on_sale_from( '2099-01-01' );
-		$product->set_date_on_sale_to( '2099-02-01' );
-		$product->save();
-
-		$original_start = $product->get_date_on_sale_from( 'edit' )->getTimestamp();
-
-		$this->import_sale_dates_row( $product->get_id() . ',not-a-date,' );
-		$product = wc_get_product( $product->get_id() );
-		$this->assertSame( $original_start, $product->get_date_on_sale_from( 'edit' )->getTimestamp(), 'An invalid date should leave the start date unchanged.' );
-		$this->assertNull( $product->get_date_on_sale_to( 'edit' ), 'An empty cell should clear the end date.' );
-
-		$this->import_sale_dates_row( $product->get_id() . ', ,' );
-		$this->assertNull( wc_get_product( $product->get_id() )->get_date_on_sale_from( 'edit' ), 'A blank cell should clear the start date.' );
-	}
-
-	/**
-	 * @testdox Clearing the end date of a sale that already ended also clears the leftover sale price.
-	 * @testWith ["2020-02-01", ""]
-	 *           ["2099-02-01", "5"]
-	 *
-	 * @param string $sale_ends           Stored sale end date.
-	 * @param string $expected_sale_price Sale price after the import.
-	 */
-	public function test_import_clearing_sale_end_date_clears_expired_sale_price( string $sale_ends, string $expected_sale_price ): void {
-		$product = WC_Helper_Product::create_simple_product();
-		$product->set_regular_price( 10 );
-		$product->set_sale_price( 5 );
-		$product->set_date_on_sale_from( '2020-01-01' );
-		$product->set_date_on_sale_to( $sale_ends );
-		$product->save();
-
-		$this->import_sale_dates_row( $product->get_id() . ',,' );
-
-		$product = wc_get_product( $product->get_id() );
-		$this->assertNull( $product->get_date_on_sale_to( 'edit' ), 'The empty cell should clear the end date.' );
-		$this->assertSame( $expected_sale_price, $product->get_sale_price( 'edit' ), 'Only an expired sale price should be cleared.' );
-	}
-
-	/**
-	 * @testdox parse_datetime_field returns an empty string for empty values and null for invalid ones.
-	 */
-	public function test_parse_datetime_field_empty_and_invalid_values(): void {
-		$importer = new WC_Product_CSV_Importer( __DIR__ . '/sample.csv', array( 'parse' => false ) );
-
-		$this->assertSame( '', $importer->parse_datetime_field( '' ) );
-		$this->assertSame( '', $importer->parse_datetime_field( '  ' ) );
-		$this->assertSame( '', $importer->parse_datetime_field( " \xc2\xa0 " ), 'A cell with only non-breaking spaces is blank.' );
-		$this->assertNull( $importer->parse_datetime_field( 'not-a-date' ) );
-		$this->assertSame( '2099-01-26', $importer->parse_datetime_field( '2099-01-26' ) );
-	}
-
-	/**
-	 * @testdox Clearing an expired sale end date compares normalized prices and preserves a newly scheduled sale.
-	 * @testWith [".", "5.00", "", ""]
-	 *           [",", "5,00", "", ""]
-	 *           [".", "6.00", "", "6.00"]
-	 *           [".", "5.00", "2099-01-01", "5.00"]
-	 *
-	 * @param string $separator      Store decimal separator.
-	 * @param string $sale_price     Imported sale price.
-	 * @param string $sale_starts    Imported sale start date.
-	 * @param string $expected_price Expected sale price after import.
-	 */
-	public function test_import_expired_sale_checks_price_and_new_schedule( string $separator, string $sale_price, string $sale_starts, string $expected_price ): void {
-		$product = WC_Helper_Product::create_simple_product();
-		$product->set_regular_price( 10 );
-		$product->set_sale_price( 5 );
-		$product->set_date_on_sale_from( '2020-01-01' );
-		$product->set_date_on_sale_to( '2020-02-01' );
-		$product->save();
-
-		$original_separator = get_option( 'woocommerce_price_decimal_sep' );
-		update_option( 'woocommerce_price_decimal_sep', $separator );
-		try {
-			$this->import_sale_dates_row( $product->get_id() . ',' . $sale_starts . ',', $sale_price );
-		} finally {
-			update_option( 'woocommerce_price_decimal_sep', $original_separator );
-		}
-
-		$product = wc_get_product( $product->get_id() );
-		$this->assertSame( $expected_price, $product->get_sale_price( 'edit' ) );
-		$this->assertNull( $product->get_date_on_sale_to( 'edit' ) );
-		if ( '' !== $sale_starts ) {
-			$this->assertSame( wc_string_to_datetime( $sale_starts )->getTimestamp(), $product->get_date_on_sale_from( 'edit' )->getTimestamp() );
-			$this->assertFalse( $product->is_on_sale() );
-		}
-	}
-
-	/**
-	 * Imports one row that updates a product's sale dates.
-	 *
-	 * @param string      $csv_row    CSV row after the header.
-	 * @param string|null $sale_price Optional sale price column.
-	 */
-	private function import_sale_dates_row( string $csv_row, ?string $sale_price = null ): void {
-		$csv_file = trailingslashit( get_temp_dir() ) . 'import-sale-dates.csv';
-		$header   = 'ID,Date sale price starts,Date sale price ends';
-		$mapping  = array(
-			'ID'                     => 'id',
-			'Date sale price starts' => 'date_on_sale_from',
-			'Date sale price ends'   => 'date_on_sale_to',
-		);
-		if ( null !== $sale_price ) {
-			$header               .= ',Sale price';
-			$csv_row              .= ',"' . str_replace( '"', '""', $sale_price ) . '"';
-			$mapping['Sale price'] = 'sale_price';
-		}
-		file_put_contents( $csv_file, $header . "\n" . $csv_row . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Test fixture written to the temp dir.
-
-		$importer = new WC_Product_CSV_Importer(
-			$csv_file,
-			array(
-				'parse'           => true,
-				'update_existing' => true,
-				'mapping'         => $mapping,
-			)
-		);
-		$importer->import();
-
-		wp_delete_file( $csv_file );
 	}
 }

@@ -66,6 +66,13 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	protected $parsing_raw_data_index = 0;
 
 	/**
+	 * Sale dates whose mapped cells are empty, keyed by parsed row index.
+	 *
+	 * @var array<int, string[]>
+	 */
+	private $pending_sale_date_clears = array();
+
+	/**
 	 * Is the Cost of Goods Sold feature enabled?
 	 *
 	 * @var bool
@@ -967,19 +974,12 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	/**
 	 * Parse dates from a CSV.
 	 * Dates can be Unix timestamps or in any format supported by strtotime().
-	 * An empty value returns an empty string, so the import clears the date.
 	 *
 	 * @param string $value Field value.
 	 *
 	 * @return string|null
 	 */
 	public function parse_datetime_field( $value ) {
-		// An empty cell clears the date. set_props() skips null values, so return an empty string instead.
-		// Spreadsheets often leave a non-breaking space in a cell that looks empty.
-		if ( '' === trim( str_replace( "\xc2\xa0", ' ', (string) $value ) ) ) {
-			return '';
-		}
-
 		try {
 			// If value is a Unix timestamp, convert it to a datetime string.
 			if ( is_numeric( $value ) ) {
@@ -1011,14 +1011,13 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	 *
 	 * @param string $value Field value.
 	 *
-	 * @return string|null Null for an invalid date, an empty string for an empty value.
+	 * @return string|null
 	 */
 	public function parse_date_on_sale_to_field( $value ) {
 		$parsed = $this->parse_datetime_field( $value );
 
-		// Null for an invalid date, or an empty string that clears the date.
-		if ( null === $parsed || '' === $parsed ) {
-			return $parsed;
+		if ( null === $parsed ) {
+			return null;
 		}
 
 		// date_parse() reports hour=0 for "Monday, January 26, 2099", so strip the weekday before probing.
@@ -1497,6 +1496,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	protected function set_parsed_data() {
 		$parse_functions = $this->get_formatting_callback();
 		$mapped_keys     = $this->get_mapped_keys();
+		$sale_columns    = array_flip( array_intersect( $mapped_keys, array( 'date_on_sale_from', 'date_on_sale_to' ) ) );
 
 		// Parse the data.
 		foreach ( $this->raw_data as $row_index => $row ) {
@@ -1537,6 +1537,14 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 					unset( $relationships[ $field ] );
 				} else {
 					$relationships[ $field ] = $pending;
+				}
+			}
+
+			// Row filters can supply the dates, so defer clearing them. A parser that turns a blank cell into a date keeps it.
+			foreach ( $sale_columns as $key => $column ) {
+				$parsed = $data[ $key ] ?? null;
+				if ( isset( $row[ $column ] ) && 1 === preg_match( '/^[\s\p{Z}]*$/u', self::convert_to_utf8( $row[ $column ] ) ) && ( null === $parsed || ( is_string( $parsed ) && 1 === preg_match( '/^[\s\p{Z}]*$/u', $parsed ) ) ) ) {
+					$this->pending_sale_date_clears[ count( $this->parsed_data ) ][] = $key;
 				}
 			}
 
@@ -1866,6 +1874,10 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 					);
 					continue;
 				}
+			}
+
+			if ( isset( $this->pending_sale_date_clears[ $parsed_data_key ] ) ) {
+				$parsed_data['_wc_csv_sale_dates_to_clear'] = $this->pending_sale_date_clears[ $parsed_data_key ];
 			}
 
 			$result = is_wp_error( $relationships ) ? $relationships : $this->process_item( $parsed_data );
