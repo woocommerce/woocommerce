@@ -9,6 +9,7 @@
 			"type": "string"
 		}
 	},
+	"usesContext": [ "postId" ],
 	"keywords": [ "WooCommerce" ],
 	"ancestor": [ "woocommerce/single-product" ],
 	"supports": {
