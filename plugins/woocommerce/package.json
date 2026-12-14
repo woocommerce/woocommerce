@@ -170,6 +170,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -208,6 +210,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -246,6 +250,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -848,6 +854,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
