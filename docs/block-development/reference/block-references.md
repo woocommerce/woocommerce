@@ -1209,7 +1209,7 @@ Displays the SKU of a product.
 - **Name:** woocommerce/product-sku
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/product-meta, woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
 - **Attributes:** isDescendantOfAllProducts, prefix, productId, showProductSelector, showWhenUndefined, suffix
 
 ## Product Stock Indicator - woocommerce/product-stock-indicator
