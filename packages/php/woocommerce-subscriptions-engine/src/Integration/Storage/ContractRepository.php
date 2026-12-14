@@ -2323,7 +2323,7 @@ final class ContractRepository {
 	 * @return Snapshot The stored snapshot with its id and creation time.
 	 * @throws \InvalidArgumentException If the lock is for another contract.
 	 * @throws ContractLockedException If `$lock` was lost.
-	 * @throws \RuntimeException If the insert fails.
+	 * @throws \RuntimeException If the payload cannot be encoded or the insert fails.
 	 */
 	public function add_snapshot( Snapshot $snapshot, ContractLock $lock ): Snapshot {
 		global $wpdb;
@@ -2333,9 +2333,12 @@ final class ContractRepository {
 
 		$table   = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
 		$columns = $snapshot->to_storage();
-		// Snapshot::create() refused a payload that cannot be encoded, and wp_json_encode() repairs
-		// what changes since (invalid UTF-8, objects), so this encode succeeds.
-		$columns['payload']          = wp_json_encode( $columns['payload'] );
+		$payload = wp_json_encode( $columns['payload'] );
+		// Snapshot::create() checked the payload, but a JsonSerializable value can encode differently now.
+		if ( false === $payload ) {
+			throw new \RuntimeException( esc_html( sprintf( 'Failed to add a snapshot to contract %d: the payload cannot be encoded as JSON.', $contract_id ) ) );
+		}
+		$columns['payload']          = $payload;
 		$columns['date_created_gmt'] = current_time( 'mysql', true );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery

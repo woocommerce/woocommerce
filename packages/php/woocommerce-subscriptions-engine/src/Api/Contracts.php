@@ -1026,7 +1026,7 @@ final class Contracts {
 	 *                                  invalid value reported (ill-typed arguments first).
 	 * @throws InvalidArgumentException If the lock is for another contract or another extension.
 	 * @throws ContractLockedException  If `$lock` was lost.
-	 * @throws \RuntimeException        If the insert fails.
+	 * @throws \RuntimeException        If the payload cannot be encoded or the insert fails.
 	 */
 	public static function add_snapshot( int $contract_id, array $args, ContractLock $lock ): SnapshotView {
 		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::SNAPSHOT_KEYS );

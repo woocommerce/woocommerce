@@ -156,6 +156,56 @@ class ContractSnapshotTest extends EngineIntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A payload that no longer encodes when it is written throws and writes nothing.
+	 */
+	public function test_a_payload_that_no_longer_encodes_writes_nothing(): void {
+		// Encodes on the first call (the check in Snapshot::create()), then fails, and so does
+		// wp_json_encode()'s fallback, which encodes the public properties instead.
+		$payload  = new class() implements \JsonSerializable {
+			/**
+			 * A value JSON cannot encode.
+			 *
+			 * @var float
+			 */
+			public $unencodable = INF;
+
+			/**
+			 * Encode calls so far.
+			 *
+			 * @var int
+			 */
+			private $calls = 0;
+
+			/**
+			 * Valid on the first encode only.
+			 *
+			 * @return float
+			 */
+			#[\ReturnTypeWillChange]
+			public function jsonSerialize() {
+				++$this->calls;
+
+				return 1 === $this->calls ? 1.0 : INF;
+			}
+		};
+		$snapshot = $this->snapshot( array( 'payload' => array( 'value' => $payload ) ) );
+		$lock     = $this->take_lock( $this->id, 'renew' );
+
+		$thrown = null;
+		try {
+			$this->sut->add_snapshot( $snapshot, $lock );
+		} catch ( RuntimeException $e ) {
+			$thrown = $e;
+		} finally {
+			$lock->release();
+		}
+
+		$this->assertInstanceOf( RuntimeException::class, $thrown );
+		$this->assertStringContainsString( 'cannot be encoded as JSON', $thrown->getMessage() );
+		$this->assertSame( array(), $this->sut->find_snapshots( $this->id, null, 20 ) );
+	}
+
+	/**
 	 * @testdox A released lock is refused and nothing is written.
 	 */
 	public function test_a_released_lock_is_refused(): void {
