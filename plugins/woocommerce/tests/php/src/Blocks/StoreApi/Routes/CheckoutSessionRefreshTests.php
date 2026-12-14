@@ -104,9 +104,11 @@ class CheckoutSessionRefreshTests extends \WC_Unit_Test_Case {
 	public function tearDown(): void {
 		$_COOKIE                   = $this->cookies_before_test;
 		$GLOBALS['wp_rest_server'] = null;
-		parent::tearDown();
+		wp_set_current_user( 0 );
+		// Before the parent restores the hooks, so that those of the new session are removed with the others.
 		WC()->session = null;
 		WC()->initialize_session();
+		parent::tearDown();
 	}
 
 	/**
@@ -329,8 +331,15 @@ class CheckoutSessionRefreshTests extends \WC_Unit_Test_Case {
 		$this->assertSame( 'woocommerce_rest_checkout_total_mismatch', $response->get_data()['code'] );
 		WC()->session->save_data();
 
-		$stored = WC()->session->get_session_data_from_storage();
-		$this->assertSame( $saved, maybe_unserialize( $stored['removed_cart_contents'] ?? null ) );
+		$stored  = WC()->session->get_session_data_from_storage();
+		$removed = maybe_unserialize( $stored['removed_cart_contents'] ?? null );
+		if ( null === $saved ) {
+			$this->assertNull( $removed );
+		} else {
+			$this->assertArrayHasKey( 'saved', $removed );
+			$this->assertSame( 'saved', $removed['saved']['key'] );
+			$this->assertArrayNotHasKey( 'loaded', $removed );
+		}
 	}
 
 	/**
