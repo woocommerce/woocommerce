@@ -164,12 +164,14 @@ class NewAccountSession {
 	}
 
 	/**
-	 * Get this session's new account when it has the given email address.
+	 * Get this session's new account when it has the given email address. Checkout reuses this account on a retry.
+	 *
+	 * @since 11.5.0
 	 *
 	 * @param string $email Customer email address.
 	 * @return int Account ID, or 0 when there is no account to reuse.
 	 */
-	private function get_new_account_id_for_email( string $email ): int {
+	public function get_new_account_id_for_email( string $email ): int {
 		$account_id = $this->get_new_account_id();
 		$user       = $account_id ? get_user_by( 'id', $account_id ) : false;
 
