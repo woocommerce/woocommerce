@@ -151,15 +151,24 @@ test.describe(
 				.first();
 			await qtyInput.fill( '2.5' );
 
+			let saveRequestSent = false;
+			page.on( 'request', ( request ) => {
+				if (
+					request
+						.postData()
+						?.includes( 'action=woocommerce_save_order_items' )
+				) {
+					saveRequestSent = true;
+				}
+			} );
+
 			await page
 				.locator( '#woocommerce-order-items button.save-action' )
 				.click();
 
-			// The input reports its constraint violation instead of saving.
-			const message = await qtyInput.evaluate(
-				( input: HTMLInputElement ) => input.validationMessage
-			);
-			expect( message ).not.toBe( '' );
+			// The input is reported instead of sending the save request.
+			await expect( qtyInput ).toBeFocused();
+			expect( saveRequestSent ).toBe( false );
 
 			// Neither the quantity nor the line total was persisted.
 			await page.reload();
