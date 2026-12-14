@@ -171,7 +171,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Add the method to the zone and write it with its settings, then give the object its stored enabled state and order when neither the input
+	 * Add the method to the zone and write it, then give the object its stored enabled state and order when neither the input
 	 * nor a field's `stage_callback` set them, so after-save callbacks get them.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
@@ -195,7 +195,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		if ( ! $staged && ! in_array( 'order', $this->sent_changes, true ) ) {
 			$subject->method_order = $stored->method_order;
 		}
-		$error = $this->write_method( $subject, true );
+		$error = $this->write_method( $subject );
 		if ( is_wp_error( $error ) ) {
 			$this->zone->delete_shipping_method( $instance_id );
 			return $error;

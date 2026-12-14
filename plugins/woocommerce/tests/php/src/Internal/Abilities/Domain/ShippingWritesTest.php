@@ -702,6 +702,12 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 				return $fields;
 			}
 		);
+		$save_on_add = static function ( $new_instance_id, $type ): void {
+			if ( 'test_carrier' === $type ) {
+				update_option( "woocommerce_test_carrier_{$new_instance_id}_settings", array( 'title' => 'Hooked' ) );
+			}
+		};
+		add_action( 'woocommerce_shipping_zone_method_added', $save_on_add, 10, 2 );
 		$explicit_off = $this->run_ability(
 			'woocommerce/shipping-zone-method-create',
 			array(
@@ -710,7 +716,8 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 				'enabled'   => false,
 			)
 		);
-		$staged_off   = $this->run_ability(
+		remove_action( 'woocommerce_shipping_zone_method_added', $save_on_add );
+		$staged_off = $this->run_ability(
 			'woocommerce/shipping-zone-method-create',
 			array(
 				'zone_id'    => 0,
@@ -720,6 +727,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertSame( 'no', \WC_Shipping_Zones::get_shipping_method( $explicit_off['method']['instance_id'] )->enabled, 'An instance setting named enabled should not override the enabled state the input sent.' );
+		$this->assertSame( 'Hooked', get_option( 'woocommerce_test_carrier_' . $explicit_off['method']['instance_id'] . '_settings' )['title'] ?? null, 'A create that sends no settings should keep the settings a method-added callback saved.' );
 		$this->assertSame( 'no', \WC_Shipping_Zones::get_shipping_method( $staged_off['method']['instance_id'] )->enabled, 'An instance setting named enabled should not override the enabled state a stage callback set.' );
 		$this->assertFalse( has_filter( 'woocommerce_shipping_free_shipping_option' ), 'The create should remove the filter it adds.' );
 	}
