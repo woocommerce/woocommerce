@@ -10,7 +10,7 @@ See also [wc product import](/docs/wc-cli/wc-cli-commands/wc-product-import/) an
 
 ## wc product export `[<file>]`
 
-Export products to a CSV file, or pass `-` to print the CSV to standard output. An existing file is overwritten, and its directory must already exist. `<file>` is required unless `--list-columns` is used.
+Export products to a CSV file, or pass `-` to print the CSV to standard output. An existing file is overwritten. The destination directory must already exist. `<file>` is required unless `--list-columns` is used.
 
 Published, private, draft, scheduled, and pending products are exported.
 
@@ -18,13 +18,13 @@ Published, private, draft, scheduled, and pending products are exported.
 - `--types=<list>` - Comma-separated product types, such as simple, variable, variation, grouped, and external, or a type added by an extension. Defaults to all.
 - `--category=<list>` - Comma-separated category slugs.
 - `--ids=<list>` - Comma-separated product IDs. When set, `--types` and `--category` are ignored. A variable product's variations are included.
-- `--meta` - Include custom fields as extra columns, also when `--columns` is set.
+- `--meta` - Include custom fields (product meta) as extra columns, even when `--columns` is set.
 - `--batch-size=<n>` - Products per batch.
 
-    Default: `50`
+    Default: 50
 
 - `--list-columns` - Print available column keys and labels, then exit.
-- `--porcelain` - Output just the number of exported products. Use it when exporting to a file.
+- `--porcelain` - Output just the number of exported products. Use it only when exporting to a file, not with `-`.
 
 ### Examples
 

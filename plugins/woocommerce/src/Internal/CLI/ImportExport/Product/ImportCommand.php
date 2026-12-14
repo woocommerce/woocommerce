@@ -68,7 +68,7 @@ final class ImportCommand {
 	/**
 	 * Import products from a CSV file.
 	 *
-	 * Reads the same CSV format as the admin product importer (**Products > All Products > Import**).
+	 * Reads the same CSV format as the admin product importer (Products > All Products > Import).
 	 *
 	 * ## OPTIONS
 	 *
@@ -76,13 +76,10 @@ final class ImportCommand {
 	 * : Path to a local `.csv` or `.txt` file, or `-` to read the CSV from standard input.
 	 *
 	 * [--update-existing]
-	 * : Update products that already exist instead of skipping them. Rows are matched by ID or SKU,
-	 * or by GTIN when a row has neither. Rows with no match are skipped, except new variations of an
-	 * existing variable product. Include an ID, SKU, or GTIN column: rows from a file with none of
-	 * them are imported as new products.
+	 * : Update products that already exist instead of skipping them. Rows are matched by ID or SKU, or by GTIN when a row has neither. Rows with no match are skipped, except new variations of an existing variable product; to add new products, run the import again without this flag. Include an ID, SKU, or GTIN column: rows from a file with none of them are imported as new products.
 	 *
 	 * [--delimiter=<char>]
-	 * : CSV field delimiter, exactly one character.
+	 * : CSV field delimiter, exactly one character. Pass a tab as `--delimiter=$'\t'`.
 	 * ---
 	 * default: ,
 	 * ---
@@ -94,15 +91,10 @@ final class ImportCommand {
 	 * ---
 	 *
 	 * [--mapping=<spec>]
-	 * : Map CSV columns to product fields yourself: `Header=field,...`, inline JSON, or `@file.json`.
-	 * Use `-` as the field to skip a column. Headers must match the CSV exactly, including case; use
-	 * JSON for headers that contain a comma.
+	 * : Set the product field for specific CSV columns: `Header=field,...`, inline JSON, or `@file.json`. Other columns are still mapped automatically. Use `-` as the field to skip a column, and `--show-mapping` to see the field keys. Headers must match the CSV exactly, including case; use JSON for headers that contain a comma.
 	 *
 	 * [--map-unknown=<mode>]
-	 * : What to do with CSV columns the importer does not recognize: skip them, or import them as
-	 * custom fields. With `meta`, a column named after a field WooCommerce stores itself, such as
-	 * `_regular_price`, is still skipped; to import it, map it to the product field, such as
-	 * `--mapping="_regular_price=regular_price"`.
+	 * : What to do with CSV columns the importer does not recognize: `skip` ignores them, `meta` imports them as custom fields (product meta). With `meta`, a column whose header is the meta key of a built-in product field, such as `_regular_price`, is still skipped; to import it, map it to the product field, such as `--mapping="_regular_price=regular_price"`.
 	 * ---
 	 * default: skip
 	 * options:
@@ -114,13 +106,10 @@ final class ImportCommand {
 	 * : Print how each CSV column will be mapped, with a sample row, then exit without importing.
 	 *
 	 * [--batch-size=<n>]
-	 * : Number of rows to process per batch, between 1 and 1000. Defaults to 100; a
-	 * `woocommerce_product_import_batch_size` filter changes the default.
+	 * : Number of rows to process per batch, between 1 and 1000. Defaults to 100, or to the value set with the `woocommerce_product_import_batch_size` filter.
 	 *
 	 * [--format=<format>]
-	 * : Format of the mapping preview, and of the report of rows that failed, were skipped, or raised
-	 * a warning. With anything but `table`, the report is always printed and the summary goes to
-	 * standard error.
+	 * : Format of the mapping preview, and of the report of rows that failed, were skipped, or raised a warning. With anything but `table`, the report is always printed and the summary goes to standard error.
 	 * ---
 	 * default: table
 	 * options:
@@ -137,20 +126,13 @@ final class ImportCommand {
 	 * : Report the import as failed (exit code 1) if any row failed.
 	 *
 	 * [--yes]
-	 * : Answer yes to the prompt that asks to clean up placeholder products left by an interrupted
-	 * import. Pass it in scripts: when reading from standard input, with `--porcelain`, or with a
-	 * `--format` other than `table`.
+	 * : Answer yes to the prompt that asks to clean up placeholder products left by an interrupted import. Always pass it when reading from standard input, with `--porcelain`, or with a `--format` other than `table`: the command cannot prompt in those cases and stops instead.
 	 *
-	 * An import writes to the store as it reads each row. Back up the database, or try the file on a
-	 * staging site first.
+	 * An import writes to the store as it reads each row. Back up the database, or try the file on a staging site first.
 	 *
-	 * Run the import as a user with the `edit_products`, `import`, and `manage_product_terms`
-	 * capabilities, such as an administrator: `--user=<admin>`.
+	 * Run the import as a user with the `edit_products`, `import`, and `manage_product_terms` capabilities, such as an administrator: `--user=<admin>`.
 	 *
-	 * Run one product import at a time. If another import is running, in the admin or from the command
-	 * line, wait for it to finish. If an import was interrupted, wait 10 minutes and run the command
-	 * again, or remove the lock right away with `wp option delete wc_product_importing` once you are
-	 * sure the import has stopped.
+	 * Run one product import at a time. If another import is running, in the admin or from the command line, wait for it to finish. If an import was interrupted, wait up to 10 minutes and run the command again, or remove the lock right away with `wp option delete wc_product_importing` once you are sure the import has stopped.
 	 *
 	 * ## EXAMPLES
 	 *
