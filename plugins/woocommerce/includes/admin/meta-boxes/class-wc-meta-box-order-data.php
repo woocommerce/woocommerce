@@ -9,6 +9,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Orders\CustomerNameFormatter;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -526,8 +527,10 @@ class WC_Meta_Box_Order_Data {
 							if ( $order->get_user_id() !== 0 && is_wp_error( $user ) ) {
 								echo '<p>' . esc_html( $details_not_available_message ) . '</p>';
 							} else {
-								if ( $order->get_formatted_billing_address() ) {
-									echo '<p>' . wp_kses( $order->get_formatted_billing_address(), array( 'br' => array() ) ) . '</p>';
+								$billing_address = wc_get_container()->get( CustomerNameFormatter::class )->with_admin_name_format( array( $order, 'get_formatted_billing_address' ) );
+
+								if ( $billing_address ) {
+									echo '<p>' . wp_kses( $billing_address, array( 'br' => array() ) ) . '</p>';
 								} else {
 									echo '<p class="none_set">' . esc_html__( 'No billing address set.', 'woocommerce' ) . '</p>';
 								}
@@ -679,7 +682,7 @@ class WC_Meta_Box_Order_Data {
 								 * @since 11.1.0
 								 */
 								$hide_core_shipping_details = apply_filters( 'woocommerce_hide_order_admin_shipping_details', $hide_core_shipping_details, $order );
-								$shipping_address           = $hide_core_shipping_details ? '' : $order->get_formatted_shipping_address();
+								$shipping_address           = $hide_core_shipping_details ? '' : wc_get_container()->get( CustomerNameFormatter::class )->with_admin_name_format( array( $order, 'get_formatted_shipping_address' ) );
 
 								if ( $shipping_address ) {
 									echo '<p>' . wp_kses( $shipping_address, array( 'br' => array() ) ) . '</p>';

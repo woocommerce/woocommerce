@@ -1140,7 +1140,7 @@ class ListTable extends WP_List_Table {
 		$buyer = '';
 
 		if ( $order->get_billing_first_name() || $order->get_billing_last_name() ) {
-			$buyer = trim( $order->get_formatted_billing_full_name() );
+			$buyer = wc_get_container()->get( CustomerNameFormatter::class )->get_full_name( $order->get_billing_first_name(), $order->get_billing_last_name(), $order->get_billing_country() );
 		} elseif ( $order->get_billing_company() ) {
 			$buyer = trim( $order->get_billing_company() );
 		} elseif ( $order->get_customer_id() ) {
@@ -1284,7 +1284,7 @@ class ListTable extends WP_List_Table {
 	 * @return void
 	 */
 	public function render_billing_address_column( WC_Order $order ): void {
-		$address = $order->get_formatted_billing_address();
+		$address = wc_get_container()->get( CustomerNameFormatter::class )->with_admin_name_format( array( $order, 'get_formatted_billing_address' ) );
 
 		if ( $address ) {
 			echo esc_html( preg_replace( '#<br\s*/?>#i', ', ', $address ) );
@@ -1306,7 +1306,7 @@ class ListTable extends WP_List_Table {
 	 * @return void
 	 */
 	public function render_shipping_address_column( WC_Order $order ): void {
-		$address = $order->get_formatted_shipping_address();
+		$address = wc_get_container()->get( CustomerNameFormatter::class )->with_admin_name_format( array( $order, 'get_formatted_shipping_address' ) );
 
 		if ( $address ) {
 			echo '<a target="_blank" href="' . esc_url( $order->get_shipping_address_map_url() ) . '">' . esc_html( preg_replace( '#<br\s*/?>#i', ', ', $address ) ) . '</a>';

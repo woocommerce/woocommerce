@@ -561,4 +561,39 @@ class ListTableTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 'date ID', $this->get_order_query_args()['orderby'] );
 	}
+
+	/**
+	 * @testdox The buyer name follows the billing country's name order, not the translated full name format.
+	 * @testWith ["US", "Rachel Green"]
+	 *           ["JP", "Green Rachel"]
+	 * @param string $country  Billing country.
+	 * @param string $expected Expected buyer name.
+	 */
+	public function test_render_order_number_column_buyer_name_uses_billing_country_name_order( string $country, string $expected ): void {
+		$translate = function ( $translation, $text, $context ) {
+			return '%1$s %2$s' === $text && 'full name' === $context ? '%2$s%1$s' : $translation;
+		};
+		$buyer     = null;
+		$get_buyer = function ( $name ) use ( &$buyer ) {
+			$buyer = $name;
+			return $name;
+		};
+		add_filter( 'gettext_with_context_woocommerce', $translate, 10, 3 );
+		add_filter( 'woocommerce_admin_order_buyer_name', $get_buyer );
+
+		$order = new \WC_Order();
+		$order->set_billing_first_name( 'Rachel' );
+		$order->set_billing_last_name( 'Green' );
+		$order->set_billing_country( $country );
+		$order->set_status( 'trash' );
+
+		ob_start();
+		$this->sut->render_order_number_column( $order );
+		ob_end_clean();
+
+		remove_filter( 'gettext_with_context_woocommerce', $translate, 10 );
+		remove_filter( 'woocommerce_admin_order_buyer_name', $get_buyer );
+
+		$this->assertSame( $expected, $buyer );
+	}
 }
