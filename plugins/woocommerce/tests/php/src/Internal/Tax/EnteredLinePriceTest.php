@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Tax;
 
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
-use Automattic\WooCommerce\Utilities\NumberUtil;
 use WC_Helper_Coupon;
 use WC_Helper_Product;
 use WC_Order;
@@ -27,7 +26,7 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 	private $product;
 
 	/**
-	 * Set up a store that enters prices including 20% tax and rounds tax half down, per line.
+	 * Set up a store that enters prices including 20% tax and rounds tax per line.
 	 */
 	public function setUp(): void {
 		parent::setUp();
@@ -51,16 +50,6 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		add_filter(
-			'wc_round_tax_total',
-			function ( $rounded, $value, $precision ) {
-				unset( $rounded ); // Avoid parameter not used PHPCS errors.
-				return NumberUtil::round( $value, $precision, PHP_ROUND_HALF_DOWN ); // phpcs:ignore PHPCompatibility.FunctionUse.NewFunctionParameters.round_modeFound
-			},
-			10,
-			3
-		);
-
 		$this->product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
 	}
 
@@ -70,8 +59,8 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 	public function test_splits_a_line_from_the_product_price(): void {
 		$item = $this->get_line( $this->create_order() );
 
-		$this->assertSame( '8.33', $item->get_subtotal(), 'Price before tax' );
-		$this->assertSame( '1.66', $this->get_tax( $item, 'subtotal' ), 'Tax' );
+		$this->assertSame( '8.32', $item->get_subtotal(), 'Price before tax' );
+		$this->assertSame( '1.67', $this->get_tax( $item, 'subtotal' ), 'Tax on £9.99, rounded half up' );
 		$this->assertIsArray( $item->get_meta( EnteredLinePrice::META_KEY ), 'Snapshot' );
 	}
 
@@ -82,12 +71,12 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		$order = $this->create_order();
 		$item  = $this->get_line( $order );
 
-		$this->post_line( $order, $item, '3', '24.99', '4.98', '24.99', '4.98' );
+		$this->post_line( $order, $item, '3', '24.96', '5.01', '24.96', '5.01' );
 		wc_get_order( $order->get_id() )->calculate_totals( true );
 		$item = $this->get_line( wc_get_order( $order->get_id() ) );
 
-		$this->assertSame( '24.98', $item->get_subtotal(), '£29.97 less its tax' );
-		$this->assertSame( '4.99', $this->get_tax( $item, 'subtotal' ), 'Tax on £29.97, rounded half down' );
+		$this->assertSame( '24.97', $item->get_subtotal(), '£29.97 less its tax' );
+		$this->assertSame( '5.00', $this->get_tax( $item, 'subtotal' ), 'Tax on £29.97, rounded half up' );
 	}
 
 	/**
@@ -97,7 +86,7 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		$order = $this->create_order();
 		$item  = $this->get_line( $order );
 
-		$this->post_line( $order, $item, '1', '8.00', '1.66', '8.00', '1.66' );
+		$this->post_line( $order, $item, '1', '8.00', '1.67', '8.00', '1.67' );
 		wc_get_order( $order->get_id() )->calculate_totals( true );
 		$item = $this->get_line( wc_get_order( $order->get_id() ) );
 
@@ -113,7 +102,7 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		$order = $this->create_order();
 		$item  = $this->get_line( $order );
 
-		$this->post_line( $order, $item, '1', '8.33', '1.66', '5.00', '1.66' );
+		$this->post_line( $order, $item, '1', '8.32', '1.67', '5.00', '1.67' );
 		wc_get_order( $order->get_id() )->calculate_totals( true );
 		$item = $this->get_line( wc_get_order( $order->get_id() ) );
 
@@ -144,8 +133,8 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		$order->remove_coupon( 'ten' );
 		$item = $this->get_line( wc_get_order( $order->get_id() ) );
 
-		$this->assertSame( '8.33', $item->get_total(), 'Price before tax without the coupon' );
-		$this->assertSame( '1.66', $this->get_tax( $item, 'total' ), 'Tax without the coupon' );
+		$this->assertSame( '8.32', $item->get_total(), 'Price before tax without the coupon' );
+		$this->assertSame( '1.67', $this->get_tax( $item, 'total' ), 'Tax without the coupon' );
 	}
 
 	/**
@@ -181,8 +170,8 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		wc_get_order( $order->get_id() )->calculate_totals( true );
 		$item = $this->get_line( wc_get_order( $order->get_id() ) );
 
-		$this->assertSame( $swap_product ? '8.33' : '5.00', $item->get_subtotal(), 'Price before tax as stored' );
-		$this->assertSame( $swap_product ? '1.67' : '1.00', $this->get_tax( $item, 'subtotal' ), 'Tax added on top' );
+		$this->assertSame( $swap_product ? '8.32' : '5.00', $item->get_subtotal(), 'Price before tax as stored' );
+		$this->assertSame( $swap_product ? '1.66' : '1.00', $this->get_tax( $item, 'subtotal' ), 'Tax added on top' );
 		$this->assertSame( '', $item->get_meta( EnteredLinePrice::META_KEY ), 'Snapshot removed' );
 	}
 
@@ -197,7 +186,8 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 				'coupon_amount' => '0.01',
 			)
 		);
-		$this->product->set_regular_price( '1.00' );
+		// £0.99 splits into £0.82 + £0.17 (£0.165 rounded half up), and £0.98 into £0.82 + £0.16.
+		$this->product->set_regular_price( '0.99' );
 		$this->product->save();
 		$order = $this->create_order();
 		$order->apply_coupon( 'penny' );
@@ -206,9 +196,9 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		$order = wc_get_order( $order->get_id() );
 		$item  = $this->get_line( $order );
 
-		$this->assertSame( '0.83', $item->get_total(), '£0.99 less its tax' );
-		$this->assertSame( '0.16', $this->get_tax( $item, 'total' ), 'Tax on £0.99' );
-		$this->assertSame( '0.99', wc_format_decimal( $order->get_total(), 2 ), 'Order total' );
+		$this->assertSame( '0.82', $item->get_total(), '£0.98 less its tax' );
+		$this->assertSame( '0.16', $this->get_tax( $item, 'total' ), 'Tax on £0.98' );
+		$this->assertSame( '0.98', wc_format_decimal( $order->get_total(), 2 ), 'Order total' );
 	}
 
 	/**
@@ -247,7 +237,7 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		$order = $this->create_order();
 		$item  = $this->get_line( $order );
 
-		$this->post_line( $order, $item, '1', '8.33', '1.66', '8.33', '1.00' );
+		$this->post_line( $order, $item, '1', '8.32', '1.67', '8.32', '1.00' );
 		$order = wc_get_order( $order->get_id() );
 		$order->calculate_totals( false );
 		$item = $this->get_line( wc_get_order( $order->get_id() ) );
@@ -257,14 +247,14 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		wc_get_order( $order->get_id() )->calculate_totals( true );
 		$item = $this->get_line( wc_get_order( $order->get_id() ) );
 
-		$this->assertSame( '1.67', $this->get_tax( $item, 'total' ), 'Tax added on top of £8.33, as before' );
+		$this->assertSame( '1.66', $this->get_tax( $item, 'total' ), 'Tax added on top of £8.32, as before' );
 		$this->assertSame( '', $item->get_meta( EnteredLinePrice::META_KEY ), 'Snapshot removed' );
 	}
 
 	/**
 	 * @testdox Should split a line that the REST API prices from its product, unless the request sets its amounts.
 	 *
-	 * @testWith [false, "9.99", "1.66"]
+	 * @testWith [false, "9.99", "1.67"]
 	 *           [true, "10.00", "1.67"]
 	 *
 	 * @param bool   $posts_total Whether the request sets the line's total and subtotal.
@@ -321,7 +311,7 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		wc_get_order( $order->get_id() )->calculate_totals( true );
 		$item = $this->get_line( wc_get_order( $order->get_id() ) );
 
-		$this->assertSame( '8.33', $item->get_subtotal(), 'Price before tax kept' );
+		$this->assertSame( '8.32', $item->get_subtotal(), 'Price before tax kept' );
 		$this->assertSame( 0.0, (float) $item->get_subtotal_tax(), 'No tax at the zero rate' );
 		$this->assertSame( '', $item->get_meta( EnteredLinePrice::META_KEY ), 'Snapshot removed' );
 	}

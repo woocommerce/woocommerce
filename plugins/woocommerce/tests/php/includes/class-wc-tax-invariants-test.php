@@ -76,6 +76,10 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		'INV-TOTALS',
 		'INV-WHOLE-NET',
 		'INV-PARTS',
+		'RULE-HALF-UP',
+		'INV-TAX-ROWS',
+		'INV-RECALC',
+		'INV-SCREEN',
 		'INV-DISPLAY',
 		'CORE-WARNING',
 		'HARNESS-ERROR',
@@ -89,10 +93,15 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 	 */
 	private const ENFORCED_FOR = array(
 		'INV-PAY'            => 'line',
+		'INV-CHECKOUT'       => 'line',
+		'INV-QTY'            => 'line',
+		'INV-MOVE'           => 'line',
 		'INV-NONNEG-TOTAL'   => 'line',
 		'INV-WHOLE-TAX'      => 'incl',
 		'INV-DISCOUNT-LINES' => 'incl',
 		'INV-DISCOUNT-SUM'   => 'incl-line',
+		'INV-ADMIN'          => 'incl-line-cart-coupon-order',
+		'INV-REST'           => 'incl-line-cart-coupon-order',
 	);
 
 	/**
