@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Add an "Image alt text" column to the product CSV importer so you can set image alt text during a bulk import.
