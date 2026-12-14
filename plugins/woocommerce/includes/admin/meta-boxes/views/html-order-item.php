@@ -20,6 +20,8 @@ $row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empt
 $wc_price_arg = array( 'currency' => $order->get_currency() );
 $is_visible   = $product && $product->is_visible();
 
+$round_at_subtotal = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' );
+
 // Mirrors the checks in wc_restock_refunded_items(), so the refund panel only offers restocking that will happen.
 $can_restock = $product && $product->managing_stock() && $item->get_meta( '_reduced_stock', true );
 
@@ -156,7 +158,8 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 				echo '<span class="wc-order-item-discount">' . sprintf( esc_html__( '%s discount', 'woocommerce' ), wc_price( wc_format_decimal( $item->get_subtotal() - $item->get_total(), '' ), $wc_price_arg ) ) . '</span>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			}
 
-			$refunded = -1 * $order->get_total_refunded_for_item( $item_id );
+			$refunded   = -1 * $order->get_total_refunded_for_item( $item_id );
+			$line_total = $item->get_total();
 
 			if ( $refunded ) {
 				echo '<small class="refunded">' . wc_price( $refunded, $wc_price_arg ) . '</small>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -171,12 +174,12 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 				</div>
 				<div class="input">
 					<label><?php esc_attr_e( 'Total', 'woocommerce' ); ?></label>
-					<input type="text" name="line_total[<?php echo absint( $item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" value="<?php echo esc_attr( wc_format_localized_price( $item->get_total() ) ); ?>" class="line_total wc_input_price" data-tip="<?php esc_attr_e( 'After pre-tax discounts.', 'woocommerce' ); ?>" data-total="<?php echo esc_attr( wc_format_localized_price( $item->get_total() ) ); ?>" />
+					<input type="text" name="line_total[<?php echo absint( $item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" value="<?php echo esc_attr( wc_format_localized_price( $item->get_total() ) ); ?>" class="line_total wc_input_price" data-tip="<?php esc_attr_e( 'After pre-tax discounts.', 'woocommerce' ); ?>" data-total="<?php echo esc_attr( wc_format_localized_price( $line_total ) ); ?>" />
 				</div>
 			</div>
 		</div>
 		<div class="refund" style="display: none;">
-			<input type="text" name="refund_line_total[<?php echo absint( $item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_total wc_input_price" />
+			<input type="text" name="refund_line_total[<?php echo absint( $item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_total wc_input_price" data-total="<?php echo esc_attr( wc_format_localized_price( $round_at_subtotal ? $line_total : wc_format_decimal( $line_total, wc_get_price_decimals() ) ) ); ?>" data-refunded="<?php echo esc_attr( wc_format_localized_price( (string) -$refunded ) ); ?>" />
 		</div>
 	</td>
 
@@ -188,13 +191,14 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 			$tax_item_id       = $tax_item->get_rate_id();
 			$tax_item_total    = isset( $tax_data['total'][ $tax_item_id ] ) ? $tax_data['total'][ $tax_item_id ] : '';
 			$tax_item_subtotal = isset( $tax_data['subtotal'][ $tax_item_id ] ) ? $tax_data['subtotal'][ $tax_item_id ] : '';
+			$rounded_tax_total = '' !== $tax_item_total ? wc_round_tax_total( $tax_item_total ) : 0;
 
 			?>
 			<td class="line_tax" width="1%">
 				<div class="view">
 					<?php
 					if ( '' !== $tax_item_total ) {
-						echo wc_price( wc_round_tax_total( $tax_item_total ), $wc_price_arg ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+						echo wc_price( $rounded_tax_total, $wc_price_arg ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 					} else {
 						echo '&ndash;';
 					}
@@ -219,7 +223,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 					</div>
 				</div>
 				<div class="refund" style="display: none;">
-					<input type="text" name="refund_line_tax[<?php echo absint( $item_id ); ?>][<?php echo esc_attr( $tax_item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_tax wc_input_price" data-tax_id="<?php echo esc_attr( $tax_item_id ); ?>" />
+					<input type="text" name="refund_line_tax[<?php echo absint( $item_id ); ?>][<?php echo esc_attr( $tax_item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_tax wc_input_price" data-tax_id="<?php echo esc_attr( $tax_item_id ); ?>" data-total="<?php echo esc_attr( wc_format_localized_price( (string) ( $round_at_subtotal ? (float) $tax_item_total : $rounded_tax_total ) ) ); ?>" data-refunded="<?php echo esc_attr( wc_format_localized_price( (string) -$refunded ) ); ?>" />
 				</div>
 			</td>
 			<?php
