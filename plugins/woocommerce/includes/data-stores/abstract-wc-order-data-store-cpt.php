@@ -538,7 +538,8 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 	}
 
 	/**
-	 * Drop the cached copies of an order, so the next read loads it from the database.
+	 * Drop the cached copies of an order and its items, so the next read loads them from the database.
+	 * The caches that need no hook go first, because clear_caches() fires hooks that can throw.
 	 *
 	 * @since 11.5.0
 	 *
@@ -547,6 +548,14 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 	 */
 	public function clean_object_cache( $order ) {
 		parent::clean_object_cache( $order );
+		if ( OrderUtil::orders_cache_usage_is_enabled() ) {
+			wc_get_container()->get( OrderCache::class )->remove( $order->get_id() );
+		}
+		foreach ( $this->get_item_ids( $order ) as $item_id ) {
+			wp_cache_delete( 'item-' . $item_id, 'order-items' );
+			wp_cache_delete( WC_Data::generate_meta_cache_key( $item_id, 'order-items' ), 'order-items' );
+			wp_cache_delete( $item_id, 'order_item_meta' );
+		}
 		$this->clear_caches( $order );
 	}
 

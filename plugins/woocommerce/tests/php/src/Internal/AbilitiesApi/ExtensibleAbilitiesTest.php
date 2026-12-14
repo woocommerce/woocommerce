@@ -4647,6 +4647,36 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should drop the caches of the order items when order-update rolls back.
+	 */
+	public function test_a_rolled_back_order_update_drops_the_caches_of_the_order_items(): void {
+		$order = \WC_Helper_Order::create_order();
+		$line  = current( $order->get_items() );
+		$this->add_test_action(
+			'woocommerce_update_order_item',
+			static function ( $item_id ) {
+				( new \WC_Order_Item_Product( $item_id ) )->get_quantity();
+				throw new \RuntimeException( 'Item hook failed.' );
+			}
+		);
+
+		$result = wp_get_ability( 'woocommerce/order-update' )->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'       => $line->get_id(),
+						'quantity' => 9,
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 4, ( new \WC_Order_Item_Product( $line->get_id() ) )->get_quantity(), 'The rollback should drop the cached quantity that the failed call wrote.' );
+	}
+
+	/**
 	 * @testdox Should return the after-save refusal when the cache cleanup of the resource throws.
 	 */
 	public function test_a_failed_cache_cleanup_keeps_the_sync_refusal(): void {
