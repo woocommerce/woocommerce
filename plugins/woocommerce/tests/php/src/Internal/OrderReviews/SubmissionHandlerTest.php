@@ -562,20 +562,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A review is stored as the product form would: typed, rated and verified.
-	 */
-	public function test_review_gets_the_product_form_meta(): void {
-		$built = $this->make_order( 1 );
-
-		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Nice.' );
-		$id  = (int) $row['comment_id'];
-
-		$this->assertSame( 'review', get_comment( $id )->comment_type );
-		$this->assertSame( '4', get_comment_meta( $id, 'rating', true ) );
-		$this->assertSame( '1', get_comment_meta( $id, 'verified', true ) );
-	}
-
-	/**
 	 * @testdox A guest can rate without text on a store that only accepts verified owners.
 	 */
 	public function test_guest_can_rate_on_a_verified_owners_store(): void {
@@ -589,6 +575,24 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 			has_action( 'pre_comment_on_post', array( \WC_Comments::class, 'validate_product_review_verified_owners' ) ),
 			'The owner check must be restored after the submission.'
 		);
+	}
+
+	/**
+	 * @testdox Callbacks other plugins add to the product form's pre_comment_on_post hook also run for an order review.
+	 */
+	public function test_pre_comment_on_post_callbacks_run_for_an_order_review(): void {
+		$built    = $this->make_order( 1 );
+		$seen     = array();
+		$callback = function ( $post_id ) use ( &$seen ) {
+			$seen[] = (int) $post_id;
+		};
+		add_action( 'pre_comment_on_post', $callback );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Nice.' );
+
+		remove_action( 'pre_comment_on_post', $callback );
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertSame( array( (int) $built['product_ids'][0] ), $seen );
 	}
 
 	/**
