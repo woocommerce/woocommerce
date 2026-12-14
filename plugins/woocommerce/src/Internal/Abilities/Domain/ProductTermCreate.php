@@ -73,7 +73,7 @@ class ProductTermCreate extends ActionableAbility {
 	 * @return \WP_Term|\WP_Error
 	 */
 	protected function load( array $input ) {
-		$this->term_args = array();
+		$this->changed_by_input = false;
 		if ( ! self::is_writable_product_taxonomy( $input['taxonomy'] ) ) {
 			return self::get_unknown_taxonomy_error( $input['taxonomy'] );
 		}
