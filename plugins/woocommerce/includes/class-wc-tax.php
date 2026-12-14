@@ -19,13 +19,6 @@ defined( 'ABSPATH' ) || exit;
 class WC_Tax {
 
 	/**
-	 * The segment pattern the tax class routes matched before they took any slug.
-	 *
-	 * Values it matches still resolve; punctuation and markup outside it no longer do.
-	 */
-	private const LEGACY_SEGMENT_PATTERN = '/^\w[\w\s\-]*$/';
-
-	/**
 	 * Precision.
 	 *
 	 * @var int
@@ -896,9 +889,10 @@ class WC_Tax {
 				return 'standard';
 			}
 
+			// The slug_shaped pattern is what the tax class routes matched before they took any slug.
 			$owner        = $owners[ $candidate ] ?? null;
 			$slug         = sanitize_title( $candidate );
-			$slug_shaped  = 1 === preg_match( self::LEGACY_SEGMENT_PATTERN, $candidate );
+			$slug_shaped  = 1 === preg_match( '/^\w[\w\s\-]*$/', $candidate );
 			$case_variant = strtolower( $candidate ) === $slug;
 			$as_sent      = $candidate === $value;
 

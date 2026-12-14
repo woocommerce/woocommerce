@@ -650,20 +650,26 @@ class WC_REST_Taxes_Controller_Tests extends WC_REST_Unit_Test_Case {
 						'name'    => 'VAT',
 						'class'   => $map[ $form ],
 					),
+					array(
+						'country' => 'CY',
+						'rate'    => '19',
+						'name'    => 'VAT',
+						'class'   => $map[ $form ],
+					),
 				),
 			)
 		);
 
 		$this->assertEquals( 200, $response->get_status(), 'The batch request should succeed.' );
 
-		$created = $response->get_data()['create'][0];
-
-		$this->assertArrayNotHasKey( 'error', $created, 'The item should be created rather than refused.' );
-		$this->assertSame(
-			$slug,
-			WC_Tax::_get_tax_rate( $created['id'] )['tax_rate_class'],
-			'Batch should file the rate under the named class, as a single request does.'
-		);
+		foreach ( $response->get_data()['create'] as $created ) {
+			$this->assertArrayNotHasKey( 'error', $created, 'The item should be created rather than refused.' );
+			$this->assertSame(
+				$slug,
+				WC_Tax::_get_tax_rate( $created['id'] )['tax_rate_class'],
+				'Batch should file every rate under the named class, as a single request does.'
+			);
+		}
 	}
 
 	/**
