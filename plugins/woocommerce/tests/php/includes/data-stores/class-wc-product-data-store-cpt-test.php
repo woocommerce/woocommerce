@@ -1323,6 +1323,55 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving a product keeps the modified date stored by a save of the same product from a hook that runs during the save.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $create Whether the outer save creates the product.
+	 */
+	public function test_product_save_keeps_date_modified_stored_by_nested_save( bool $create ): void {
+		$nested_date = strtotime( '2021-01-01 00:00:00 UTC' );
+		$anchor_id   = WC_Helper_Product::create_simple_product()->get_id();
+		$product     = $create ? new WC_Product_Simple() : new WC_Product_Simple( $anchor_id );
+		$hook_date   = null;
+		$is_nested   = false;
+		add_action(
+			'woocommerce_product_object_updated_props',
+			function ( $updated_product ) use ( $product, $nested_date, &$is_nested ) {
+				if ( $is_nested || $updated_product !== $product ) {
+					return;
+				}
+				$is_nested = true;
+				$updated_product->set_date_modified( $nested_date );
+				$updated_product->save();
+				$is_nested = false;
+			}
+		);
+		$record_hook_date = function ( $product_id, $saved_product ) use ( $product, &$hook_date ) {
+			if ( $saved_product === $product ) {
+				$hook_date = $saved_product->get_date_modified( 'edit' )->getTimestamp();
+			}
+		};
+		add_action( 'woocommerce_new_product', $record_hook_date, 10, 2 );
+		add_action( 'woocommerce_update_product', $record_hook_date, 10, 2 );
+
+		// Inside save_post the nested save writes its date directly, so it differs from the outer save's date.
+		$save_in_save_post = function ( $post_id ) use ( $product, $anchor_id ) {
+			if ( $anchor_id === $post_id ) {
+				$product->set_regular_price( '12' );
+				$product->save();
+			}
+		};
+		add_action( 'save_post', $save_in_save_post );
+		do_action( 'save_post', $anchor_id, get_post( $anchor_id ), true );
+		remove_action( 'save_post', $save_in_save_post );
+
+		$this->assertSame( $nested_date, wc_string_to_timestamp( get_post_field( 'post_modified_gmt', $product->get_id() ) ), 'The nested save should store its own date' );
+		$this->assertSame( $nested_date, $product->get_date_modified( 'edit' )->getTimestamp(), 'The saved object should keep the date the nested save stored' );
+		$this->assertSame( $nested_date, $hook_date, 'The last lifecycle hook should see the date the nested save stored' );
+	}
+
+	/**
 	 * @testdox Saving an existing product puts the stored modified date on the object, also when the post is written directly.
 	 */
 	public function test_product_update_syncs_date_modified_on_direct_post_writes(): void {

@@ -271,6 +271,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				$product->set_slug( $post_object->post_name );
 				$post_modified_gmt = $post_object->post_modified_gmt;
 			}
+			$date_modified_before_hooks = $product->get_date_modified( 'edit' );
 
 			$this->update_post_meta( $product, true );
 			$this->update_terms( $product, true );
@@ -281,8 +282,9 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			$this->clear_caches( $product );
 
 			$product->save_meta_data();
-			// Set after the steps above, so their hooks see the same changes as before the date was synced.
-			if ( null !== $post_modified_gmt ) {
+			// Set after the steps above, so their hooks see the same changes as before the date was synced. Skip it when one
+			// of those hooks changed the date, for example by saving the product again: that save stored its own date.
+			if ( null !== $post_modified_gmt && $product->get_date_modified( 'edit' ) === $date_modified_before_hooks ) {
 				$product->set_date_modified( $this->string_to_timestamp( $post_modified_gmt ) );
 			}
 			$product->apply_changes();
@@ -427,6 +429,8 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			}
 		}
 
+		$date_modified_before_hooks = $product->get_date_modified( 'edit' );
+
 		$this->update_post_meta( $product );
 		$this->update_terms( $product );
 		$this->update_visibility( $product );
@@ -439,8 +443,9 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			->get( DownloadPermissionsAdjuster::class )
 			->maybe_schedule_adjust_download_permissions( $product );
 
-		// Set after the steps above, so their hooks see the same changes as before the date was synced.
-		if ( null !== $post_modified_gmt ) {
+		// Set after the steps above, so their hooks see the same changes as before the date was synced. Skip it when one
+		// of those hooks changed the date, for example by saving the product again: that save stored its own date.
+		if ( null !== $post_modified_gmt && $product->get_date_modified( 'edit' ) === $date_modified_before_hooks ) {
 			$product->set_date_modified( $this->string_to_timestamp( $post_modified_gmt ) );
 		}
 		$product->apply_changes();
