@@ -174,7 +174,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 
 == Changelog ==
 
-= 11.4.0-rc.1 2026-XX-XX =
+= 11.4.0-rc.1 2026-12-14 =
 
 **WooCommerce**
 
@@ -425,6 +425,8 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Fix - Show how far an AI shopping health check has got while it runs. [#71880](https://github.com/woocommerce/woocommerce/pull/71880)
 * Fix - Stop crawlers looping through endless unique classic cart URLs; product list add to cart links now point to the product page. [#71816](https://github.com/woocommerce/woocommerce/pull/71816)
 * Fix - Stop the Checkout block from intermittently showing a "Your cart changed during checkout" error when the page loads. [#71860](https://github.com/woocommerce/woocommerce/pull/71860)
+* Fix - Prevent concurrent AI checkout requests from creating inconsistent orders. [#72193](https://github.com/woocommerce/woocommerce/pull/72193)
+* Fix - Strengthen iAPI checks. [#72186](https://github.com/woocommerce/woocommerce/pull/72186)
 * Add - Activate, disable, or pause multiple webhooks at once from the Webhooks settings page. [#70352](https://github.com/woocommerce/woocommerce/pull/70352)
 * Add - Add a "Copy Billing address" or "Copy Shipping address" link in My Account > Addresses to fill an empty address in one click. [#69848](https://github.com/woocommerce/woocommerce/pull/69848)
 * Add - Add a "Filter by visibility" dropdown to Products > All Products, so you can find hidden products. [#70684](https://github.com/woocommerce/woocommerce/pull/70684)
@@ -525,6 +527,9 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Update - Update the bundled react-router-dom library from version 6 to 7 to fix reported security issues. [#70431](https://github.com/woocommerce/woocommerce/pull/70431)
 * Update - WooCommerce abilities over MCP now need MCP Adapter 0.7.2 or later. Stores on an older version see a notice to update it. [#70836](https://github.com/woocommerce/woocommerce/pull/70836)
 * Update - Turn AI shopping on for new stores, let merchants turn it on before every required step is done, and say what is missing next to the switch. [#71892](https://github.com/woocommerce/woocommerce/pull/71892)
+* Update - AI shopping health shows open setup steps as one row with Continue setup, instead of repeating the setup checklist. [#72104](https://github.com/woocommerce/woocommerce/pull/72104)
+* Update - Move AI shopping health from the WooCommerce menu into Settings > AI tools, where View all checks opens it. [#72104](https://github.com/woocommerce/woocommerce/pull/72104)
+* Update - Update version requirements to WordPress 7.1. [#72023](https://github.com/woocommerce/woocommerce/pull/72023)
 * Dev - Add e2e tests covering the PayPal Standard checkout flow (payment method availability, order button label, and redirect to PayPal). [#66804](https://github.com/woocommerce/woocommerce/pull/66804)
 * Dev - Expand internal ActionSchedulerUtil into a broader compatibility layer through which to use potentially risky Action Scheduler functions. [#69846](https://github.com/woocommerce/woocommerce/pull/69846)
 * Dev - Load the `woocommerce` Interactivity API store from the `@woocommerce/stores/woocommerce` script module, which replaces `@woocommerce/stores/woocommerce/cart`. [#69800](https://github.com/woocommerce/woocommerce/pull/69800)
@@ -550,6 +555,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Tweak - Unify Product Title and Product Summary variations across product blocks and templates. [#69785](https://github.com/woocommerce/woocommerce/pull/69785)
 * Tweak - Update AI shopping health wording from the content review, such as Not checked yet and Change site visibility. [#71313](https://github.com/woocommerce/woocommerce/pull/71313)
 * Tweak - Settings > AI tools: say how to use the WordPress connector once the store is connected to WordPress.com. [#71878](https://github.com/woocommerce/woocommerce/pull/71878)
+* Tweak - Use curly apostrophes in the AI shopping summary and the Not supported product count tooltip. [#72104](https://github.com/woocommerce/woocommerce/pull/72104)
 * Performance - Autoload frequently used HPOS and catalog display options. [#70409](https://github.com/woocommerce/woocommerce/pull/70409)
 * Performance - Fixed N+1 query pattern in StoreAPI (ProductSchema::get_item_response method). [#70228](https://github.com/woocommerce/woocommerce/pull/70228)
 * Performance - Fixed N+1 query pattern when blocks rendering featured images on product page. [#70237](https://github.com/woocommerce/woocommerce/pull/70237)
