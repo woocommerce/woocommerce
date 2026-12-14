@@ -31,6 +31,23 @@ use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SchemaInstall
  */
 abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 
+	/** Compare JSON objects without depending on MySQL's key order. Preserve list order and scalar types. */
+	protected function assert_same_policy( array $expected, array $actual, string $message = '' ): void {
+		$this->assertSame( self::sort_object_keys( $expected ), self::sort_object_keys( $actual ), $message );
+	}
+
+	private static function sort_object_keys( array $value ): array {
+		if ( ! array_is_list( $value ) ) {
+			ksort( $value, SORT_STRING );
+		}
+		foreach ( $value as $key => $entry ) {
+			if ( is_array( $entry ) ) {
+				$value[ $key ] = self::sort_object_keys( $entry );
+			}
+		}
+		return $value;
+	}
+
 	/**
 	 * Owner slug of the plans {@see self::make_plan()} creates by default.
 	 */

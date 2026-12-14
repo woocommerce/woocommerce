@@ -24,6 +24,7 @@ defined( 'ABSPATH' ) || exit;
  */
 final class PlanRepository {
 
+
 	/**
 	 * SQL condition on the `p` alias: the plan's owner is exactly the bound slug. The column's
 	 * binary collation makes the match case-sensitive, as the engine's PHP comparisons of the owner are.

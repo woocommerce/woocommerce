@@ -196,6 +196,11 @@ final class PlansController extends WP_REST_Controller {
 					'permission_callback' => array( $this, 'permissions_check' ),
 				),
 				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'delete_item' ),
+					'permission_callback' => array( $this, 'permissions_check' ),
+				),
+				array(
 					'methods'             => 'PATCH',
 					'callback'            => array( $this, 'update_item' ),
 					'permission_callback' => array( $this, 'permissions_check' ),
@@ -355,6 +360,20 @@ final class PlansController extends WP_REST_Controller {
 		}
 
 		return rest_ensure_response( $this->prepare_item_for_response( $plan, $request ) );
+	}
+
+	public function delete_item( $request ) {
+		$owner = $this->get_single_extension_slug( $request );
+		if ( $owner instanceof WP_Error ) {
+			return $owner;
+		}
+		try {
+			return Plans::delete( (int) $request['id'], $owner )
+				? rest_ensure_response( array( 'deleted' => true ) )
+				: $this->not_found_error();
+		} catch ( RuntimeException $error ) {
+			return $this->write_failed_error( $error, 'woocommerce_subscriptions_engine_plan_delete_failed' );
+		}
 	}
 
 	/**

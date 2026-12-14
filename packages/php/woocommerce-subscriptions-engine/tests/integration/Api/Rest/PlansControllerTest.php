@@ -122,11 +122,11 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 		$patched_data = $this->response_data( $patched );
 		$this->assertSame( 'Monthly plus', $patched_data['name'] );
 		$this->assertSame( array( 'policies' => array( array( 'type' => 'bogo' ) ) ), $patched_data['pricing_policy'], 'A present policy replaces the stored payload; nothing is merged.' );
-		$this->assertSame( $billing, $patched_data['billing_policy'], 'An omitted policy keeps its stored payload.' );
+		$this->assert_same_policy( $billing, $patched_data['billing_policy'], 'An omitted policy keeps its stored payload.' );
 
 		$fetched = $this->response_data( $this->request( 'GET', self::BASE . '/' . $id, array(), array( 'extension_slug' => self::EXTENSION_SLUG ) ) );
 		$this->assertSame( array( 'policies' => array( array( 'type' => 'bogo' ) ) ), $fetched['pricing_policy'] );
-		$this->assertSame( $billing, $fetched['billing_policy'] );
+		$this->assert_same_policy( $billing, $fetched['billing_policy'] );
 
 		$list = $this->request(
 			'GET',
@@ -169,8 +169,8 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 		$id = $this->int_value( $this->response_data( $created ), 'id' );
 
 		$fetched = $this->response_data( $this->request( 'GET', self::BASE . '/' . $id, array(), array( 'extension_slug' => self::EXTENSION_SLUG ) ) );
-		$this->assertSame( $billing, $fetched['billing_policy'] );
-		$this->assertSame( $delivery, $fetched['delivery_policy'] );
+		$this->assert_same_policy( $billing, $fetched['billing_policy'] );
+		$this->assert_same_policy( $delivery, $fetched['delivery_policy'] );
 	}
 
 	public function test_create_without_billing_policy_stores_null(): void {
@@ -1743,13 +1743,20 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 		$this->assertSame( PlanStatus::ACTIVE, $this->response_data( $restored )['status'] );
 	}
 
-	public function test_delete_route_is_not_exposed(): void {
+	public function test_delete_requires_the_owning_extension_and_removes_the_plan(): void {
 		wp_set_current_user( $this->admin_id );
 		$id = $this->create_plan( 'Delete guard' );
+		$route = self::BASE . '/' . $id;
 
-		$response = rest_do_request( new WP_REST_Request( 'DELETE', self::BASE . '/' . $id ) );
+		$this->assertSame( 400, $this->request( 'DELETE', $route )->get_status() );
+		$this->assertSame( 404, $this->request( 'DELETE', $route, array( 'extension_slug' => 'another-owner' ) )->get_status() );
+		$this->assertNotNull( Plans::get( $id ) );
 
-		$this->assertContains( $response->get_status(), array( 404, 405 ), 'DELETE must not remove plans.' );
+		$response = $this->request( 'DELETE', $route, array( 'extension_slug' => self::EXTENSION_SLUG ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'deleted' => true ), $response->get_data() );
+		$this->assertNull( Plans::get( $id ) );
+		$this->assertSame( 404, $this->request( 'DELETE', $route, array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_status() );
 	}
 
 	/**

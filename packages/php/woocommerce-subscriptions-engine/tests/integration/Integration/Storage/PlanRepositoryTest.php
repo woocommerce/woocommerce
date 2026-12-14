@@ -100,9 +100,9 @@ class PlanRepositoryTest extends EngineIntegrationTestCase {
 		$this->assertSame( 'Monthly', $fetched->get_name() );
 		$this->assertSame( 'lite', $fetched->get_extension_slug() );
 		$this->assertSame( PlanStatus::ARCHIVED, $fetched->get_status() );
-		$this->assertSame( $billing, $fetched->get_billing_policy() );
-		$this->assertSame( $pricing, $fetched->get_pricing_policy() );
-		$this->assertSame( $delivery, $fetched->get_delivery_policy() );
+		$this->assert_same_policy( $billing, $fetched->get_billing_policy() );
+		$this->assert_same_policy( $pricing, $fetched->get_pricing_policy() );
+		$this->assert_same_policy( $delivery, $fetched->get_delivery_policy() );
 		$this->assertNotNull( $fetched->get_date_created_gmt() );
 		$this->assertNotNull( $fetched->get_date_updated_gmt() );
 	}

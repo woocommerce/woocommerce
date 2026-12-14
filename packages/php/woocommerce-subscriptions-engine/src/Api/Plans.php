@@ -43,6 +43,11 @@ defined( 'ABSPATH' ) || exit;
  * @phpstan-type PlanFields array{name?: string, status?: string, billing_policy?: array<int|string, mixed>|null, pricing_policy?: array<int|string, mixed>|null, delivery_policy?: array<int|string, mixed>|null}
  */
 final class Plans {
+	/** Remove a catalogue entry. Existing contract and order snapshots survive. */
+	public static function delete( int $plan_id, string $owner ): bool {
+		return ( new PlanRepository() )->delete( $plan_id, $owner );
+	}
+
 
 	/**
 	 * Keys accepted by {@see self::create()} and {@see self::update()}, as a key map. The

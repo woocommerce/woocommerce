@@ -155,6 +155,8 @@ final class Contracts {
 		'reason'            => true,
 		'items_snapshot_id' => true,
 		'expected_total'    => true,
+		'starts_at_gmt'     => true,
+		'ends_at_gmt'       => true,
 	);
 
 	/**
@@ -513,7 +515,8 @@ final class Contracts {
 	 *                                       same statement when present: `order_id` (?int), `reason`
 	 *                                       (?string) and `items_snapshot_id` (?int, an items snapshot
 	 *                                       of the contract), which null clears, and `expected_total`
-	 *                                       (money, null is 0).
+	 *                                       (money, null is 0). A new period can be recorded by supplying
+	 *                                       both starts_at_gmt and ends_at_gmt together.
 	 * @param ContractLock         $lock     The caller's lock on the cycle's contract, from {@see self::lock()},
 	 *                                       {@see self::create()} or the due handler's context.
 	 * @return bool True when this call made the transition, or for a same-status call when the
@@ -544,6 +547,16 @@ final class Contracts {
 		}
 		if ( array_key_exists( 'expected_total', $filtered_args ) ) {
 			$changes['expected_total'] = $validator->get_money( 'expected_total', $filtered_args['expected_total'] );
+		}
+
+		if ( array_key_exists( 'starts_at_gmt', $filtered_args ) || array_key_exists( 'ends_at_gmt', $filtered_args ) ) {
+			$start = $validator->get_nullable_date( 'starts_at_gmt', $filtered_args['starts_at_gmt'] ?? null );
+			$end   = $validator->get_nullable_date( 'ends_at_gmt', $filtered_args['ends_at_gmt'] ?? null );
+			if ( null === $start || null === $end || $end <= $start ) {
+				$validator->add( new InvalidInputException( ValidationErrorCode::INVALID_VALUE, 'ends_at_gmt', 'Provide a cycle start and a later cycle end.' ) );
+			}
+			$changes['starts_at_gmt'] = $start;
+			$changes['ends_at_gmt']   = $end;
 		}
 
 		try {
@@ -649,6 +662,11 @@ final class Contracts {
 	 */
 	public static function get_meta( int $contract_id, string $key = '', bool $single = false ) {
 		return ( new ContractRepository() )->get_meta( $contract_id, $key, $single );
+	}
+
+	/** Read the oldest value of a single key for each contract ID, in one read. */
+	public static function get_meta_for_contracts( array $ids, string $key ): array {
+		return ( new ContractRepository() )->get_meta_for_contracts( $ids, $key );
 	}
 
 	/**
@@ -973,6 +991,20 @@ final class Contracts {
 	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/** Amend the payload of a selected entry, or remove that entry with a null payload. */
+	public static function amend_history_entry( int $contract_id, string $extension_slug, int $entry, string $expected_type, ?array $payload, ContractLock $lock ): bool {
+		ContractRepository::assert_lock_for( $lock, $contract_id );
+		ContractRepository::assert_lock_owner( $lock, $extension_slug );
+		return ( new ContractRepository() )->amend_history_entry( $contract_id, $entry, $expected_type, $payload, $lock );
+	}
+
+	/** Discard this owner's contract and child rows; orders are independent WooCommerce records. */
+	public static function delete( int $contract_id, string $extension_slug, ContractLock $lock ): bool {
+		ContractRepository::assert_lock_for( $lock, $contract_id );
+		ContractRepository::assert_lock_owner( $lock, $extension_slug );
+		return ( new ContractRepository() )->delete_locked( $contract_id, $lock );
+	}
+
 	/**
 	 * Delete every history entry of a contract of the given extension, under the caller's lock. The
 	 * engine deletes no entry on its own; the owner decides when (for example a privacy erasure). An
@@ -1089,6 +1121,12 @@ final class Contracts {
 		);
 	}
 	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	/** Read the immutable items snapshot identified on a cycle of this contract. */
+	public static function get_items_snapshot( int $contract_id, int $snapshot_id ): ?SnapshotView {
+		$snapshot = ( new ContractRepository() )->find_snapshot( $snapshot_id, $contract_id, SnapshotType::ITEMS );
+		return null === $snapshot ? null : SnapshotView::from_snapshot( $snapshot );
+	}
 
 	/**
 	 * Check the positional scope arguments of a write: the expected owner and, for a meta write,

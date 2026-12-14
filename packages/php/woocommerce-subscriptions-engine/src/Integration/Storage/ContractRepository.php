@@ -1425,6 +1425,42 @@ final class ContractRepository {
 		return $this->contracts_from_rows( is_array( $rows ) ? $rows : array() );
 	}
 
+	/** Change a single, explicitly typed history record under its contract lock. */
+	public function amend_history_entry( int $id, int $entry, string $type, ?array $payload, ContractLock $lock ): bool {
+		global $wpdb;
+		$this->fence_child_write( $lock, $id );
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACT_HISTORY );
+		$parents = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
+		$held = self::C_HOLDS_LOCK;
+		$join = "{$table} h JOIN {$parents} c ON c.id = h.contract_id";
+		$where = "WHERE c.id = %d AND h.id = %d AND h.type = %s AND {$held}";
+		$args = array( $id, $entry, $type, $lock->get_state()->get_token() );
+		$sql = "DELETE h FROM {$join} {$where}";
+		if ( null !== $payload ) {
+			$json = wp_json_encode( $payload );
+			if ( false === $json ) { throw new \InvalidArgumentException( 'Invalid entry payload.' ); }
+			$sql = "UPDATE {$join} SET h.payload = %s {$where}";
+			array_unshift( $args, $json );
+		}
+		return false !== $wpdb->query( $wpdb->prepare( $sql, $args ) );
+	}
+
+	/** Delete only while this contract remains locked, retaining the parent row on a child-write failure. */
+	public function delete_locked( int $id, ContractLock $lock ): bool {
+		global $wpdb;
+		$this->fence_child_write( $lock, $id );
+		$parents = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
+		$held = self::C_HOLDS_LOCK;
+		foreach ( array( SchemaInstaller::TABLE_CYCLES, SchemaInstaller::TABLE_SNAPSHOTS, SchemaInstaller::TABLE_CONTRACT_ITEMS, SchemaInstaller::TABLE_CONTRACT_ADDRESSES, SchemaInstaller::TABLE_CONTRACT_META, SchemaInstaller::TABLE_CONTRACT_HISTORY ) as $child ) {
+			$table = SchemaInstaller::get_table_name( $child );
+			$result = $wpdb->query( $wpdb->prepare( "DELETE x FROM {$table} x JOIN {$parents} c ON c.id = x.contract_id WHERE c.id = %d AND {$held}", $id, $lock->get_state()->get_token() ) );
+			if ( false === $result ) { throw new \RuntimeException( 'Could not remove subscription records.' ); }
+		}
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE c FROM {$parents} c WHERE c.id = %d AND {$held}", $id, $lock->get_state()->get_token() ) );
+		if ( 1 !== $deleted ) { throw new \RuntimeException( 'The contract lock expired before removal completed.' ); }
+		return true;
+	}
+
 	/**
 	 * Delete a contract and its child, cycle, snapshot and history rows. Takes no lock: it is the
 	 * engine-internal discard of a contract its creator still holds locked.
@@ -1782,6 +1818,23 @@ final class ContractRepository {
 		return $values;
 	}
 
+	/** Missing keys are omitted. Values follow the single-key get_meta() ordering. */
+	public function get_meta_for_contracts( array $ids, string $key ): array {
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ), static function( $id ) { return $id > 0; } ) ) );
+		if ( ! $ids || '' === $key ) { return array(); }
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACT_META );
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT contract_id,meta_value FROM {$table} WHERE meta_key = %s AND contract_id IN ({$placeholders}) ORDER BY id ASC", array_merge( array( $key ), $ids ) ), ARRAY_A );
+		if ( '' !== $wpdb->last_error ) { throw new \RuntimeException( 'Failed to read contract meta: ' . esc_html( $wpdb->last_error ) ); }
+		$values = array();
+		foreach ( $rows as $row ) {
+			$id = (int) $row['contract_id'];
+			if ( ! array_key_exists( $id, $values ) ) { $values[ $id ] = maybe_unserialize( $row['meta_value'] ); }
+		}
+		return $values;
+	}
+
 	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
 	/**
 	 * Append a cycle to its chain `(contract_id, kind)` under `$lock`. An unassigned `sequence_no`
@@ -1959,6 +2012,13 @@ final class ContractRepository {
 			$set_values[] = MoneyScale::normalize_money( $changes['expected_total'] );
 		}
 
+		if ( isset( $changes['starts_at_gmt'], $changes['ends_at_gmt'] ) ) {
+			$set[]        = 'starts_at_gmt = %s';
+			$set_values[] = $changes['starts_at_gmt'];
+			$set[]        = 'ends_at_gmt = %s';
+			$set_values[] = $changes['ends_at_gmt'];
+		}
+
 		$items_snapshot_id = Coercion::coerce_nullable_int( $changes['items_snapshot_id'] ?? null );
 		if ( array_key_exists( 'items_snapshot_id', $changes ) ) {
 			if ( null === $items_snapshot_id ) {
@@ -2024,7 +2084,7 @@ final class ContractRepository {
 		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CYCLES );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT contract_id, status, order_id, reason, items_snapshot_id, expected_total FROM {$table} WHERE id = %d", $cycle_id ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT contract_id, status, order_id, reason, items_snapshot_id, expected_total, starts_at_gmt, ends_at_gmt FROM {$table} WHERE id = %d", $cycle_id ), ARRAY_A );
 		if ( '' !== $wpdb->last_error ) {
 			throw new \RuntimeException( esc_html( sprintf( 'Failed to read cycle %d: %s', $cycle_id, $wpdb->last_error ) ) );
 		}
@@ -2070,6 +2130,12 @@ final class ContractRepository {
 		if ( array_key_exists( 'reason', $changes ) ) {
 			$intended = null === $changes['reason'] ? null : Coercion::coerce_string( $changes['reason'] );
 			if ( Coercion::coerce_nullable_string( $row['reason'] ?? null ) !== $intended ) {
+				return false;
+			}
+		}
+
+		foreach ( array( 'starts_at_gmt', 'ends_at_gmt' ) as $field ) {
+			if ( isset( $changes[ $field ] ) && $changes[ $field ] !== ( $row[ $field ] ?? null ) ) {
 				return false;
 			}
 		}
@@ -2510,7 +2576,7 @@ final class ContractRepository {
 	 * @return Snapshot|null The snapshot; null when no snapshot matches all three or its payload cannot be decoded.
 	 * @throws \RuntimeException If the read fails.
 	 */
-	private function find_snapshot( int $snapshot_id, int $contract_id, string $type ): ?Snapshot {
+	public function find_snapshot( int $snapshot_id, int $contract_id, string $type ): ?Snapshot {
 		global $wpdb;
 
 		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
