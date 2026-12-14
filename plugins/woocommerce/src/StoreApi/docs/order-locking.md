@@ -1,9 +1,6 @@
----
-sidebar_label: Order locking
-sidebar_position: 2
----
-
 # Checkout order locking
+
+> This document is for WooCommerce core contributors. The locking implementation is internal and is not a supported extension API.
 
 This document describes the internal order locking system used by various checkout flows in Woo.
 
