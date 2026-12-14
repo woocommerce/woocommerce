@@ -534,6 +534,11 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( '0', get_comment( $id )->comment_approved, 'The refused calls changed no status, also in the cache.' );
 		$this->assertSame( $pending, \WC_Comments::get_products_reviews_pending_moderation_counter(), 'The rollback keeps the count of reviews pending moderation.' );
 		$this->assertSame( get_comment_count( $this->product_id )['awaiting_moderation'], wp_count_comments( $this->product_id )->moderated, 'The rollback drops the comment counts that the field write cached.' );
+		$this->assertSame( 'write_failed', $call( 'approved', 'fail' )->get_error_code() );
+		$call( 'approved', 'kept' );
+		global $wpdb;
+		$this->assertSame( '1', $wpdb->get_var( $wpdb->prepare( "SELECT rating_count FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $this->product_id ) ), 'A retry after the rollback writes the product rating again.' );
+		$call( 'hold', 'kept' );
 		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
 
 		$edits     = did_action( 'edit_comment' );
