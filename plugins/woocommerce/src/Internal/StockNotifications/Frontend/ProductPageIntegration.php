@@ -94,7 +94,7 @@ class ProductPageIntegration {
 
 		// Each classic add-to-cart form gets its own form. Inside the simple product hook, that hook renders it
 		// after the template, whether or not the template printed an add-to-cart form.
-		if ( 'woocommerce_simple_add_to_cart' !== current_action() && doing_action( 'woocommerce_simple_add_to_cart' ) ) {
+		if ( 'woocommerce_after_add_to_cart_form' === current_action() && doing_action( 'woocommerce_simple_add_to_cart' ) ) {
 			return;
 		}
 
