@@ -10,7 +10,7 @@ use Automattic\WooCommerce\Utilities\NumberUtil;
 /**
  * Splits shipping tax across the tax classes of the items shipped, in proportion to their value.
  *
- * @since 11.4.0
+ * @since 11.5.0
  */
 class ShippingTaxSplit {
 
@@ -39,7 +39,7 @@ class ShippingTaxSplit {
 	/**
 	 * Whether shipping tax is split by cart item value: the split is ticked and the shipping tax class is based on the cart items.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @return bool
 	 */
@@ -50,7 +50,7 @@ class ShippingTaxSplit {
 	/**
 	 * Get the value per tax class of the items in a shipping package.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param array|false $package Package the rate is for, or false to use the cart.
 	 * @return array<string, float>|null Value per tax class, or null when the split is off or the items have no value.
@@ -85,7 +85,7 @@ class ShippingTaxSplit {
 	/**
 	 * Get the value per tax class of the items in an order.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param \WC_Abstract_Order $order Order.
 	 * @return array<string, float>|null Value per tax class, or null when the split is off or the items have no value.
@@ -119,7 +119,7 @@ class ShippingTaxSplit {
 	 *
 	 * A rate taxed again in one class after the split, such as in 'woocommerce_package_rates', has no split of its own, like the order line made from it.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param \WC_Shipping_Rate $rate        Shipping rate.
 	 * @param string[]          $tax_classes Tax classes of the taxable items in the cart the rate is for.
@@ -142,7 +142,7 @@ class ShippingTaxSplit {
 	 * 'woocommerce_package_rates', so the line keeps its saved costs, scaled to its cost if that changed, only while its tax is nearer to what they
 	 * charge than to one class. Otherwise they are dropped and the line is taxed in one class, as the cart taxed it.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param \WC_Order_Item_Shipping $item  Shipping line made from the chosen rate.
 	 * @param \WC_Abstract_Order      $order Order being created.
@@ -174,7 +174,7 @@ class ShippingTaxSplit {
 	 * The Store API makes a checkout draft's line items again when the cart changes, and keeps its shipping lines while their rates are unchanged.
 	 * Those lines still hold what the cart charged, so they take the new values rather than being split again by the order's items.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param \WC_Abstract_Order $order Order whose line items were made from the cart.
 	 * @return void
@@ -195,7 +195,7 @@ class ShippingTaxSplit {
 	 * While the order's items are as they were when the line was split, a line uses the costs it saved, as the cart did.
 	 * Otherwise it is split by the order's items, as the cart splits a rate with no costs of its own.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param \WC_Order_Item_Shipping $item  Shipping line.
 	 * @param \WC_Abstract_Order      $order Order the line is on.
@@ -222,7 +222,7 @@ class ShippingTaxSplit {
 	 * costs of its own, such as a rate rebuilt by an extension, is taxed in one class as before the split. Both match the cart.
 	 * Otherwise the line is split by the order's items, and the costs and item values used are saved on the line.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param \WC_Order_Item_Shipping $item  Shipping line.
 	 * @param \WC_Abstract_Order      $order Order the line is on.
@@ -260,7 +260,7 @@ class ShippingTaxSplit {
 	 *
 	 * An order line's cost is split unrounded: with shipping entered with tax its net parts have more decimals, and rounding them first can put the tax 0.01 off the cart.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param float                $cost   Cost to split.
 	 * @param array<string, float> $values Positive value per tax class.
@@ -306,7 +306,7 @@ class ShippingTaxSplit {
 	 * Scaling keeps the parts in step with a total edited after the split, and gives a refund line its negative share.
 	 * A refund line falls back to the costs saved on the line it refunds. Reads saved data only, so it works with the split off.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param \WC_Order_Item_Shipping $item Shipping line or refunded shipping line.
 	 * @return array<string, float>|null Cost per tax class, or null when the line was taxed in one class.
