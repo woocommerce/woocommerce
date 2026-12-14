@@ -187,9 +187,11 @@ class AbilitiesLoader {
 		$data_type  = static fn( $data ): string => $data->get_type();
 		$clean_data = static function ( \WC_Data $data ): void {
 			$data_store = $data->get_data_store();
-			if ( $data_store instanceof \WC_Data_Store ) {
-				$data_store->clean_object_cache( $data ); // @phpstan-ignore method.notFound (WC_Data_Store forwards the call to the store of the object)
+			if ( $data_store instanceof \WC_Data_Store && $data_store->has_callable( 'clean_object_cache' ) ) {
+				$data_store->clean_object_cache( $data );
+				return;
 			}
+			$data->delete_meta_cache();
 		};
 		ExtensibleAbilities::register_resource(
 			'product',

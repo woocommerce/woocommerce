@@ -4616,6 +4616,37 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should drop the cache of an order item when an after-save callback refuses the change.
+	 */
+	public function test_a_after_save_callback_refusal_drops_the_cache_of_the_order_item(): void {
+		$item_id = 0;
+		$this->register_after_save(
+			'order_item',
+			'test-ext',
+			static function ( AfterSaveContext $context ) use ( &$item_id ) {
+				$saved   = $context->saved();
+				$item_id = $saved[0]->get_id();
+				new \WC_Order_Item_Product( $item_id );
+				return new \WP_Error( 'test_refused', 'Refused.' );
+			}
+		);
+		$this->register_product_with_item_ability();
+		$product = \WC_Helper_Product::create_simple_product();
+
+		$response = $this->run_ability_response(
+			'test-ext/product-with-item',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertGreaterThan( 0, $item_id );
+		$this->assertFalse( wp_cache_get( 'item-' . $item_id, 'order-items' ), 'The rollback should drop the cached row of the order item that the refused call wrote.' );
+	}
+
+	/**
 	 * @testdox Should return the after-save refusal when the cache cleanup of the resource throws.
 	 */
 	public function test_a_failed_cache_cleanup_keeps_the_sync_refusal(): void {
