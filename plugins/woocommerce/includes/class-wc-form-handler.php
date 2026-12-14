@@ -1785,7 +1785,7 @@ class WC_Form_Handler {
 					$confirmation->show_after_registration( $customer_email );
 				} else {
 					// The confirmation box only shows on the registration page, so a notice carries the message to the next one.
-					wc_add_notice( $confirmation->get_notice( $customer_email ) );
+					wc_add_notice( $confirmation->get_notice() );
 				}
 
 				// The customer is not logged in and may have no session yet, so start one to keep the message for the next page.

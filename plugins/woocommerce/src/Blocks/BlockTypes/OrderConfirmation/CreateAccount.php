@@ -237,10 +237,7 @@ class CreateAccount extends AbstractOrderConfirmationBlock {
 	 * @return string
 	 */
 	protected function render_confirmation() {
-		$order    = $this->get_order();
-		$customer = $order ? get_userdata( $order->get_customer_id() ) : false;
-
-		return wc_get_container()->get( AccountCreatedConfirmation::class )->render( $customer ? $customer->user_email : '' );
+		return wc_get_container()->get( AccountCreatedConfirmation::class )->render();
 	}
 
 	/**

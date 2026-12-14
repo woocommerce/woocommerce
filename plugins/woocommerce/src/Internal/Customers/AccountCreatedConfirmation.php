@@ -80,8 +80,7 @@ class AccountCreatedConfirmation {
 		$order = wc_get_order( absint( $order_id ) );
 
 		if ( $order instanceof \WC_Order && $this->new_accounts->is_new_account_order( $order ) ) {
-			$customer = get_userdata( $order->get_customer_id() );
-			$this->output( $customer ? $customer->user_email : '' );
+			$this->output();
 		}
 	}
 
@@ -106,18 +105,17 @@ class AccountCreatedConfirmation {
 			return;
 		}
 
-		$this->output( $email );
+		$this->output();
 	}
 
 	/**
 	 * Get the confirmation markup.
 	 *
-	 * @param string $email Email address of the new account.
 	 * @return string
 	 */
-	public function render( string $email ): string {
+	public function render(): string {
 		$html = '<p class="wc-block-order-confirmation-create-account-success__title">' . esc_html__( 'Your account has been created.', 'woocommerce' ) . '</p>';
-		foreach ( $this->get_details( $email ) as $detail ) {
+		foreach ( $this->get_details() as $detail ) {
 			$html .= '<p class="wc-block-order-confirmation-create-account-success__detail">' . $detail . '</p>';
 		}
 
@@ -127,11 +125,10 @@ class AccountCreatedConfirmation {
 	/**
 	 * Get the confirmation as one line, for a notice on a page that cannot show the confirmation box.
 	 *
-	 * @param string $email Email address of the new account.
 	 * @return string
 	 */
-	public function get_notice( string $email ): string {
-		return implode( ' ', array_merge( array( esc_html__( 'Your account has been created.', 'woocommerce' ) ), $this->get_details( $email ) ) );
+	public function get_notice(): string {
+		return implode( ' ', array_merge( array( esc_html__( 'Your account has been created.', 'woocommerce' ) ), $this->get_details() ) );
 	}
 
 	/**
@@ -147,39 +144,18 @@ class AccountCreatedConfirmation {
 			return '';
 		}
 
-		if ( ! $this->new_account_email->is_email_enabled() ) {
-			return sprintf(
-				/* translators: 1: opening link tag to the lost password page, 2: closing link tag */
-				esc_html__( 'To download your files, %1$sget a link to set your password%2$s.', 'woocommerce' ),
-				'<a href="' . esc_url( wc_lostpassword_url() ) . '">',
-				'</a>'
-			);
-		}
-
-		return implode(
-			' ',
-			array(
-				esc_html__( 'To download your files, set your password first.', 'woocommerce' ),
-				esc_html__( 'We emailed you a link when you created your account.', 'woocommerce' ),
-				$this->get_new_link_prompt(),
-			)
-		);
+		return implode( ' ', array_merge( array( esc_html__( 'You must be logged in to download files.', 'woocommerce' ) ), $this->get_details() ) );
 	}
 
 	/**
 	 * Get the lines that tell the shopper how to set the password.
 	 *
-	 * @param string $email Email address of the new account.
 	 * @return string[]
 	 */
-	private function get_details( string $email ): array {
+	private function get_details(): array {
 		if ( $this->new_account_email->is_email_enabled() ) {
 			$details = array(
-				sprintf(
-					/* translators: %s: customer email address */
-					esc_html__( 'Check %s for a link to set your password.', 'woocommerce' ),
-					'<strong>' . esc_html( $email ) . '</strong>'
-				),
+				esc_html__( 'Check your email for a link to set your password.', 'woocommerce' ),
 				$this->get_new_link_prompt(),
 			);
 		} else {
@@ -212,12 +188,10 @@ class AccountCreatedConfirmation {
 
 	/**
 	 * Output the confirmation box.
-	 *
-	 * @param string $email Email address of the new account.
 	 */
-	private function output( string $email ): void {
+	private function output(): void {
 		wp_enqueue_style( self::STYLE_HANDLE );
 
-		echo '<div class="wc-block-order-confirmation-create-account wc-account-created-confirmation">' . $this->render( $email ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render() escapes its output.
+		echo '<div class="wc-block-order-confirmation-create-account wc-account-created-confirmation">' . $this->render() . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render() escapes its output.
 	}
 }
