@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\Utils\ProductAvailabilityUtils;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Enums\StockDisplayFormat;
 use WC_Product;
 
 /**
@@ -67,6 +68,20 @@ class ProductStockIndicator extends AbstractBlock {
 	}
 
 	/**
+	 * Whether the product is low on stock, using the same rule as the Store API's low_stock_remaining.
+	 *
+	 * @param WC_Product $product Product to check.
+	 * @return bool
+	 */
+	private function is_low_stock( WC_Product $product ): bool {
+		$stock_quantity = $product->get_stock_quantity();
+
+		return StockDisplayFormat::NEVER !== get_option( 'woocommerce_stock_format' )
+			&& null !== $stock_quantity
+			&& $stock_quantity <= wc_get_low_stock_amount( $product );
+	}
+
+	/**
 	 * Renders the stock indicator block.
 	 *
 	 * This method handles both direct product context and global product context,
@@ -104,6 +119,12 @@ class ProductStockIndicator extends AbstractBlock {
 		$is_interactive                            = ! $is_descendant_of_product_collection && ! $is_descendant_of_grouped_product_selector && $product_to_render->is_type( ProductType::VARIABLE );
 
 		if ( empty( $availability['availability'] ) && ! $is_interactive ) {
+			return '';
+		}
+
+		$hide_when_in_stock = ! empty( $attributes['hideWhenInStock'] );
+
+		if ( $hide_when_in_stock && ! $is_interactive && 'in-stock' === $availability['class'] && ! $this->is_low_stock( $product_to_render ) ) {
 			return '';
 		}
 
