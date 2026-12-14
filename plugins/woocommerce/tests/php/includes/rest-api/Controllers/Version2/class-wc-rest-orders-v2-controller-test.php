@@ -264,24 +264,11 @@ class WC_REST_Order_V2_Controller_Test extends WC_REST_Unit_Test_case {
 	 * @param string $attribute_name The attribute name.
 	 */
 	public function test_order_item_display_meta_leaves_out_attribute_whose_name_contains_attribute( $attribute_name ) {
-		$product   = new WC_Product_Variable();
-		$attribute = new WC_Product_Attribute();
-		$attribute->set_name( $attribute_name );
-		$attribute->set_options( array( 'Black', 'White' ) );
-		$attribute->set_variation( true );
-		$product->set_name( 'Attr Tee' );
-		$product->set_attributes( array( $attribute ) );
-		$product->save();
-
-		$variation = new WC_Product_Variation();
-		$variation->set_parent_id( $product->get_id() );
-		$variation->set_attributes( array( $attribute_name => 'Black' ) );
-		$variation->set_regular_price( '10' );
-		$variation->save();
+		list( $product, $variation ) = $this->create_variation_with_local_attribute( 'Attr Tee', $attribute_name );
 
 		try {
 			$order = new WC_Order();
-			$order->add_product( wc_get_product( $variation->get_id() ), 1 );
+			$order->add_product( $variation, 1 );
 			$order->save();
 
 			$request = new WP_REST_Request( 'GET', '/wc/v2/orders/' . $order->get_id() );
@@ -299,6 +286,71 @@ class WC_REST_Order_V2_Controller_Test extends WC_REST_Unit_Test_case {
 			$variation->delete( true );
 			$product->delete( true );
 		}
+	}
+
+	/**
+	 * Test that `order_item_display_meta` only removes a leading "attribute_" when matching keys: an attribute
+	 * saved with that prefix is left out, but a separate field whose key contains "attribute_" is kept.
+	 */
+	public function test_order_item_display_meta_matches_only_a_leading_attribute_prefix() {
+		list( $product, $variation ) = $this->create_variation_with_local_attribute( 'Prefix Tee', 'my_colour' );
+
+		try {
+			$order   = new WC_Order();
+			$item_id = $order->add_product( $variation, 1 );
+			$order->save();
+
+			$item = $order->get_item( $item_id );
+			$item->add_meta_data( 'attribute_my_colour', 'Black' );
+			$item->add_meta_data( 'my_attribute_colour', 'Black' );
+			$item->save();
+
+			$request = new WP_REST_Request( 'GET', '/wc/v2/orders/' . $order->get_id() );
+			$request->set_param( 'order_item_display_meta', 'true' );
+			$response = $this->server->dispatch( $request );
+
+			$this->assertEquals( 200, $response->get_status() );
+
+			$response_data = $response->get_data();
+			$line_item     = current( $response_data['line_items'] );
+
+			$this->assertSame( 'Prefix Tee - Black', $line_item['name'] );
+			$this->assertSame(
+				array( 'my_attribute_colour' ),
+				array_values( wp_list_pluck( $line_item['meta_data'], 'key' ) ),
+				'Only the separate field is kept. The colour is in the item name, with or without the "attribute_" prefix.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * Creates a variable product with one custom (local) attribute, and its "Black" variation.
+	 *
+	 * @param string $product_name   The product name.
+	 * @param string $attribute_name The attribute name.
+	 * @return array The product and the variation.
+	 */
+	private function create_variation_with_local_attribute( $product_name, $attribute_name ) {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( $attribute_name );
+		$attribute->set_options( array( 'Black', 'White' ) );
+		$attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_name( $product_name );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( sanitize_title( $attribute_name ) => 'Black' ) );
+		$variation->set_regular_price( '10' );
+		$variation->save();
+
+		return array( $product, wc_get_product( $variation->get_id() ) );
 	}
 
 	/**
