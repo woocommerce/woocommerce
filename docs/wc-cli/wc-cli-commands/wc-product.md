@@ -5,6 +5,8 @@ sidebar_label: wc product
 
 Manage WooCommerce product resources.
 
+To import or export products in bulk as CSV, use [wc product import](/docs/wc-cli/wc-cli-commands/wc-product-import/) and [wc product export](/docs/wc-cli/wc-cli-commands/wc-product-export/).
+
 ## wc product list
 
 List all products.
