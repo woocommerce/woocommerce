@@ -13,6 +13,8 @@ pnpm exec woo-extension-config '.zip.root'
 
 Use `--github-output` to write the normalized JSON to `GITHUB_OUTPUT` under `json`. Use `--phpunit-matrix` to get the selected PHPUnit legs for the current extension. Set `SUITE=integration` for integration legs (the default is `unit`), or `SCHEDULED=true` to include scheduled legs. `REQUESTED_WP`, `REQUESTED_WC` and `REQUESTED_PHP` set version overrides, and `PREVIOUS_WP` supplies the version for `previous` WordPress legs.
 
+Use `test:php` for the WordPress and WooCommerce suite and `test:php:isolated` for tooling. To opt in to running `test:php` in the matrix, set `"test:php:unit": "@test:php"` in Composer's `scripts`. This keeps older readers working. Without that alias the reader defaults to `test:php:unit`, so extensions that still use `test:php` for multiple suites keep running only their unit suite. An explicit leg `script` always takes precedence.
+
 To run the reader before installing dependencies, get `bin/woo-config.sh` and `bin/woo-config.schema.json` from the same reviewed commit of this package. Keep the files in the same directory and run `bash /path/to/woo-config.sh` from the extension root.
 
 ## Packaging and test commands
