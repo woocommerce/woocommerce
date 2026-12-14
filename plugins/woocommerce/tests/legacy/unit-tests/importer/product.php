@@ -959,7 +959,7 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Test that an escaped comma in a brand name does not split it into two brands.
+	 * Test that an escaped comma stays in the brand name while a plain comma still separates brands.
 	 *
 	 * @since 11.5.0
 	 */
@@ -968,7 +968,7 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 
 		$csv_file = get_temp_dir() . 'wc-brands-escaped-comma.csv';
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writes a test fixture.
-		file_put_contents( $csv_file, "Brands\n\"Acme\\, Inc\"\n" );
+		file_put_contents( $csv_file, "Brands\n\"Acme\\, Inc, Other\"\n" );
 
 		$importer    = new WC_Product_CSV_Importer(
 			$csv_file,
@@ -980,8 +980,11 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		$parsed_data = $importer->get_parsed_data();
 		wp_delete_file( $csv_file );
 
-		$this->assertCount( 1, $parsed_data[0]['brand_ids'] );
-		$this->assertSame( 'Acme, Inc', get_term( $parsed_data[0]['brand_ids'][0], 'product_brand' )->name );
+		$brand_names = array_map(
+			fn( $brand_id ) => get_term( $brand_id, 'product_brand' )->name,
+			$parsed_data[0]['brand_ids']
+		);
+		$this->assertSame( array( 'Acme, Inc', 'Other' ), $brand_names );
 	}
 
 	/**
