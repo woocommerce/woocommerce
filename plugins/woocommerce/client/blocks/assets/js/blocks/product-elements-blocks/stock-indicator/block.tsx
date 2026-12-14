@@ -100,9 +100,11 @@ export const Block = ( props: Props ): JSX.Element | null => {
 	);
 };
 
-const StockIndicatorBlock: React.FC< Props > = ( props ) => {
+const StockIndicatorBlock: React.FC< Props & { postId?: number } > = (
+	props
+) => {
 	const { product } = useProductDataContext();
-	if ( product.id === 0 ) {
+	if ( product.id === 0 && ! props.postId ) {
 		return <Block { ...props } />;
 	}
 	return withProductDataContext( Block )( props );
