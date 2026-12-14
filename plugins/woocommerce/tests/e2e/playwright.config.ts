@@ -128,6 +128,9 @@ const serialRunSpecs = [
 	'**/tests/onboarding/**/*.spec.ts',
 	// Toggles the global `woocommerce_downloads_grant_access_after_payment` setting.
 	'**/tests/order/order-edit.spec.ts',
+	// Turns on the global fulfillments feature, which changes the orders list,
+	// the order screen and the customer order details that other specs read.
+	'**/tests/order/order-fulfillments-import.spec.ts',
 	// Submits and deletes product reviews via the Review Order form while it runs;
 	// that concurrent churn on the shared reviews list makes `product-reviews`'
 	// trash/undo/re-trash flow intermittently fail (proven by bisect: moving it

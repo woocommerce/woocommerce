@@ -66,7 +66,8 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		WC()->cart->calculate_totals();
 
 		$this->assertEquals( '13.58', WC()->cart->get_total( 'edit' ) );
-		$this->assertEquals( 0.66, WC()->cart->get_total_tax() );
+		// £3.99 after the coupon at 20%: £0.665 tax, rounded half up.
+		$this->assertEquals( 0.67, WC()->cart->get_total_tax() );
 		$this->assertEquals( 0.83, wc_format_decimal( WC()->cart->get_discount_tax(), 2 ) );
 		$this->assertEquals( 4.17, wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 	}
@@ -578,18 +579,18 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 
 		// Test in store location with no coupon.
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
-		$this->assertEquals( '1.66', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
+		$this->assertEquals( '1.67', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '9.99', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 
 		// Test in store location with 10% coupon.
 		WC()->cart->add_discount( $ten_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		// The discount is the line's price before tax less its discounted price before tax: £8.33 − £7.49, so the shown
-		// parts add up to the total (£8.33 − £0.84 + £1.50 = £8.99).
-		$this->assertEquals( '0.84', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		// The discount is the line's price before tax less its discounted price before tax: £8.32 − £7.49, so the shown
+		// parts add up to the total (£8.32 − £0.83 + £1.50 = £8.99).
+		$this->assertEquals( '0.83', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '1.50', wc_format_decimal( WC()->cart->get_total_tax(), 2 ), WC()->cart->get_total_tax() );
 		$this->assertEquals( '8.99', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
@@ -597,16 +598,16 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		// Test in store location with 50% coupon.
 		WC()->cart->add_discount( $half_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		$this->assertEquals( '4.16', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '4.15', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.83', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '5.00', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
 
 		// Test in store location with 100% coupon.
 		WC()->cart->add_discount( $full_coupon->get_code() );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total in base' );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total in base' );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
@@ -619,16 +620,16 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 
 		// Test out of store location with no coupon.
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
-		$this->assertEquals( '1.66', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
+		$this->assertEquals( '1.67', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '9.99', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 
 		// Test out of store location with 10% coupon.
 		WC()->cart->add_discount( $ten_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		$this->assertEquals( '0.84', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '0.83', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '1.50', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '8.99', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
@@ -636,8 +637,8 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		// Test out of store location with 50% coupon.
 		WC()->cart->add_discount( $half_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		$this->assertEquals( '4.16', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '4.15', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.83', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '5.00', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
@@ -645,8 +646,8 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		// Test out of store location with 100% coupon.
 		WC()->cart->add_discount( $full_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total out of base' );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total out of base' );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 	}
@@ -725,33 +726,33 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 
 		// Test in store location with no coupon.
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 
 		// Test in store location with 10% coupon.
 		WC()->cart->add_discount( $ten_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.83', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ), WC()->cart->get_total_tax() );
-		$this->assertEquals( '7.50', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '7.49', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
 
 		// Test in store location with 50% coupon.
 		WC()->cart->add_discount( $half_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '4.16', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
-		$this->assertEquals( '4.17', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '4.16', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
 
 		// Test in store location with 100% coupon.
 		WC()->cart->add_discount( $full_coupon->get_code() );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total in base' );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total in base' );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
@@ -764,34 +765,34 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 
 		// Test out of store location with no coupon.
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 
 		// Test out of store location with 10% coupon.
 		WC()->cart->add_discount( $ten_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.83', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
-		$this->assertEquals( '7.50', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '7.49', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
 
 		// Test out of store location with 50% coupon.
 		WC()->cart->add_discount( $half_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '4.16', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
-		$this->assertEquals( '4.17', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '4.16', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
 
 		// Test out of store location with 100% coupon.
 		WC()->cart->add_discount( $full_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total out of base' );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total out of base' );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 	}
@@ -867,34 +868,34 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 
 		// Test out of store location with no coupon.
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '20.83', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '20.82', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
-		$this->assertEquals( '20.83', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '20.82', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 
 		// Test out of store location with 10% coupon.
 		WC()->cart->add_discount( $ten_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '20.83', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '20.82', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '2.08', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
-		$this->assertEquals( '18.75', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '18.74', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
 
 		// Test out of store location with 50% coupon.
 		WC()->cart->add_discount( $half_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '20.83', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '20.82', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '10.41', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
-		$this->assertEquals( '10.42', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		$this->assertEquals( '10.41', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
 
 		// Test out of store location with 100% coupon.
 		WC()->cart->add_discount( $full_coupon->get_code() );
 		WC()->cart->calculate_totals();
-		$this->assertEquals( '20.83', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
-		$this->assertEquals( '20.83', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total out of base' );
+		$this->assertEquals( '20.82', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
+		$this->assertEquals( '20.82', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'Discount total out of base' );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total_tax(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 	}

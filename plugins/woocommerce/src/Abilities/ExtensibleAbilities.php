@@ -826,7 +826,7 @@ class ExtensibleAbilities {
 	 *                               and then every save of the call is undone. A thrown exception refuses it too. The error gets the namespace in its data, and the 400
 	 *                               status when it has no status, as a validator's error does. It must not
 	 *                               send email or make HTTP requests, because an undo does not reach outside
-	 *                               the database.
+	 *                               the database. An undo does not drop the caches that the callback fills.
 	 * }
 	 */
 	public static function register_after_save( array $args ): void {
