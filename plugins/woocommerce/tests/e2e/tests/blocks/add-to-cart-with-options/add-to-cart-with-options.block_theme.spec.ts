@@ -1056,6 +1056,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 				.getByRole( 'radio', { name: 'Yes', exact: true } );
 			await logoYesOption.click();
 
+			// The value is already 4, so wait for the new variation's limits
+			// to render before typing, or the re-render overwrites the input.
+			await expect( quantityInput ).toHaveAttribute( 'min', '1' );
 			await expect( quantityInput ).toHaveValue( '4' );
 
 			await quantityInput.fill( '10' );
