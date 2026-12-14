@@ -100,8 +100,10 @@ trait ShippingMethodWriteTrait {
 	/**
 	 * Write the whole instance settings of a method when the input sent settings or a field's `stage_callback` ran on it,
 	 * through the same filter and option as the settings screen. Write the enabled state and order through the zone method
-	 * service when the input sent them, or both when a field's `stage_callback` ran on the method. update_option() also returns false when the stored value is the same, so only
-	 * a stored value that differs counts as a failed write.
+	 * service when the input sent them, or both when a field's `stage_callback` ran on the method. Like the settings screen and REST v3, the enabled state is
+	 * written, and woocommerce_shipping_zone_method_status_toggled fires, only when it differs from the stored row. Without a settings write, the stored
+	 * settings are reloaded, so after-save callbacks do not see a fallback that a get_option() call left in memory. update_option() also returns false
+	 * when the stored value is the same, so only a stored value that differs counts as a failed write.
 	 *
 	 * @param \WC_Shipping_Method $method Method with its instance ID.
 	 * @return null|\WP_Error
@@ -122,10 +124,13 @@ trait ShippingMethodWriteTrait {
 			\WC_Cache_Helper::get_transient_version( 'shipping', true );
 			$method->init_instance_settings();
 			self::copy_settings_to_properties( $method );
+		} else {
+			$method->init_instance_settings();
 		}
 
-		$row = array();
-		if ( $staged || in_array( 'enabled', $this->sent_changes, true ) ) {
+		$row    = array();
+		$stored = \WC_Shipping_Zones::get_shipping_method( $method->get_instance_id() );
+		if ( ( $staged || in_array( 'enabled', $this->sent_changes, true ) ) && ( ! $stored || $stored->enabled !== $method->enabled ) ) {
 			$row['enabled'] = 'yes' === $method->enabled;
 		}
 		if ( $staged || in_array( 'order', $this->sent_changes, true ) ) {

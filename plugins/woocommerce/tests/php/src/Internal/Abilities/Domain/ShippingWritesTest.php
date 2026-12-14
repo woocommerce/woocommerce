@@ -553,7 +553,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 						'namespace' => 'test-ext',
 						'callback'  => static function ( AfterSaveContext $context ) use ( &$after_saved ): void {
 							foreach ( $context->saved() as $method ) {
-								$after_saved[] = array( $method->get_instance_id(), $method->enabled, (int) $method->method_order, $method->get_title() );
+								$after_saved[] = array( $method->get_instance_id(), $method->enabled, (int) $method->method_order, $method->get_title(), $method->get_option( 'requires' ) );
 							}
 						},
 					)
@@ -615,7 +615,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $create );
 		$this->assertSame( array( 'no', 5 ), array_slice( $validated[0], 0, 2 ), 'The validator should see the new enabled state and order.' );
 		$this->assertSame( array( 'no', '3', 'Express' ), array( $validated[1][0], $validated[1][2], $validated[1][3] ), 'The validator should read the new enabled state and settings of a new method through its getters.' );
-		$this->assertSame( array( $create['method']['instance_id'], 'no', $create['method']['order'], 'Express' ), $after_saved[1], 'The after-save callback should see the saved new method.' );
+		$this->assertSame( array( $create['method']['instance_id'], 'no', $create['method']['order'], 'Express' ), array_slice( $after_saved[1], 0, 4 ), 'The after-save callback should see the saved new method.' );
 		$this->assertSame( '7', $update['method']['extensions']['test-ext']['fee'] );
 		$this->assertEqualsCanonicalizing( array( $instance_id, $flat_rate, $create['method']['instance_id'] ), $primed );
 		$this->assertTrue( $entries[ $instance_id ], 'The query should pass the primed entry to the field.' );
@@ -636,6 +636,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 				),
 			)
 		);
+		$toggles        = did_action( 'woocommerce_shipping_zone_method_status_toggled' );
 		$mode_update    = $this->run_ability(
 			'woocommerce/shipping-zone-method-update',
 			array(
@@ -643,12 +644,20 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 				'extensions'  => array( 'test-ext' => array( 'mode' => 'live' ) ),
 			)
 		);
+		$toggles_after  = did_action( 'woocommerce_shipping_zone_method_status_toggled' );
 		$free_shipping  = $this->run_ability(
 			'woocommerce/shipping-zone-method-create',
 			array(
 				'zone_id'   => 0,
 				'method_id' => 'free_shipping',
 				'settings'  => array( 'title' => 'Free' ),
+			)
+		);
+		$free_off       = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $free_shipping['method']['instance_id'],
+				'enabled'     => false,
 			)
 		);
 
@@ -662,6 +671,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'live', $mode_update['method']['extensions']['test-ext']['mode'] );
 		$this->assertSame( 'none', $validated[4][4], 'A new method should answer get_option() with the empty value the caller passes.' );
 		$this->assertSame( '', get_option( 'woocommerce_free_shipping_' . $free_shipping['method']['instance_id'] . '_settings' )['requires'] ?? null, 'The empty value of a read should not be saved.' );
+		$this->assertSame( $toggles, $toggles_after, 'An update that does not change the enabled state should not report a toggle.' );
+		$this->assertNotWPError( $free_off );
+		$this->assertSame( '', end( $after_saved )[4], 'After-save callbacks should not see the empty value a validator read on an update that writes only the row.' );
 
 		$fresh = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'test_carrier' );
 		update_option( "woocommerce_test_carrier_{$fresh}_settings", array( 'title' => 'Fresh' ) );
