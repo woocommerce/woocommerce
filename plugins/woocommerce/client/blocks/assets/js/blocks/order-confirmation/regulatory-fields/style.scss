@@ -1,0 +1,56 @@
+.wp-block-woocommerce-order-confirmation-regulatory-fields {
+	margin-block-start: $gap-large * 2;
+}
+
+// The same box as the Additional Fields block, which may not be in the template.
+.wc-block-order-confirmation-regulatory-fields
+	.wc-block-components-additional-fields-list {
+	border: 1px solid $universal-border-light;
+	border-radius: $universal-border-radius;
+	padding: 0;
+	display: grid;
+	grid-template-columns: 1fr max-content;
+
+	dt,
+	dd {
+		border-bottom: 1px solid $universal-border-light;
+		box-sizing: border-box;
+		margin: 0;
+		padding: $gap;
+
+		&:last-of-type {
+			border-bottom: 0;
+		}
+	}
+
+	dt {
+		font-style: normal;
+		font-weight: bold;
+
+		&::after {
+			display: none;
+		}
+	}
+
+	dd {
+		text-align: end;
+	}
+}
+
+@media screen and (max-width: 768px) {
+	.wc-block-order-confirmation-regulatory-fields
+		.wc-block-components-additional-fields-list {
+		display: block;
+
+		dt {
+			border-bottom: 0;
+			padding-bottom: 0;
+		}
+
+		dd {
+			border-bottom: 1px solid $universal-border-light;
+			padding-top: 0;
+			text-align: start;
+		}
+	}
+}

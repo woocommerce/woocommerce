@@ -611,6 +611,7 @@ final class BlockTypesController {
 			'OrderConfirmation\AdditionalFieldsWrapper',
 			'OrderConfirmation\AdditionalFields',
 			'OrderConfirmation\CreateAccount',
+			'OrderConfirmation\RegulatoryFields',
 			'ProductDetails',
 			'ProductDescription',
 			'ProductSpecifications',

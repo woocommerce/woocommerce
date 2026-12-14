@@ -30,6 +30,7 @@ export const POST_EDITOR_BLOCK_TYPES_TO_UNREGISTER = [
 	'woocommerce/order-confirmation-additional-information',
 	'woocommerce/order-confirmation-additional-fields-wrapper',
 	'woocommerce/order-confirmation-additional-fields',
+	'woocommerce/order-confirmation-regulatory-fields',
 ];
 
 /**
