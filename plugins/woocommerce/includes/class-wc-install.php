@@ -1443,7 +1443,7 @@ class WC_Install {
 	/**
 	 * Split shipping tax by cart item value for new stores. The shipping tax class keeps its default.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @return void
 	 */
