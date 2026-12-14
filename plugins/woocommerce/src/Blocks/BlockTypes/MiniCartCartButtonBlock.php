@@ -44,11 +44,12 @@ class MiniCartCartButtonBlock extends AbstractInnerBlock {
 				'class' => $classes,
 			)
 		);
+		$is_outline         = in_array( 'is-style-outline', (array) preg_split( '/\s+/', $classes . ' ' . ( $attributes['className'] ?? '' ) ), true );
 
 		ob_start();
 
 		?>
-		<div class="wp-block-button<?php echo strpos( $classes . ' ' . ( $attributes['className'] ?? '' ), 'is-style-outline' ) !== false ? ' is-style-outline' : ''; ?>" style="display: contents">
+		<div class="wp-block-button<?php echo $is_outline ? ' is-style-outline' : ''; ?>" style="display: contents">
 			<a <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
 				<div class="wc-block-components-button__text">
 					<?php echo esc_html( $cart_text ); ?>
