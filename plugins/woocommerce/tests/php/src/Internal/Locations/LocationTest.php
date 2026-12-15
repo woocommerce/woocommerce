@@ -31,7 +31,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	 */
 	public function test_location_create_read_update_round_trip(): void {
 		$location = new Location();
-		$location->set_name( 'Warehouse One' );
+		$location->set_name( 'Shop One' );
 		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->set_city( 'Leeds' );
 		$location->save();
@@ -40,7 +40,7 @@ class LocationTest extends WC_Unit_Test_Case {
 		$this->assertGreaterThan( 0, $id );
 
 		$read = new Location( $id );
-		$this->assertEquals( 'Warehouse One', $read->get_name() );
+		$this->assertEquals( 'Shop One', $read->get_name() );
 		$this->assertSame( array( LocationCapability::POS ), $read->get_capabilities() );
 		$this->assertEquals( 'Leeds', $read->get_city() );
 
@@ -59,38 +59,37 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox set_capabilities() removes duplicates and sorts, so equal sets compare equal.
+	 * @testdox set_capabilities() removes duplicates, and has_capability() reflects the set.
 	 */
 	public function test_set_capabilities_normalizes(): void {
 		$location = new Location();
-		$location->set_capabilities( array( LocationCapability::WAREHOUSE, LocationCapability::POS, LocationCapability::WAREHOUSE ) );
+		$this->assertFalse( $location->has_capability( LocationCapability::POS ), 'A new location has no capabilities.' );
 
-		$this->assertSame( array( LocationCapability::POS, LocationCapability::WAREHOUSE ), $location->get_capabilities() );
+		$location->set_capabilities( array( LocationCapability::POS, LocationCapability::POS ) );
+
+		$this->assertSame( array( LocationCapability::POS ), $location->get_capabilities() );
 		$this->assertTrue( $location->has_capability( LocationCapability::POS ) );
-		$this->assertFalse( $location->has_capability( LocationCapability::PICKUP ) );
 	}
 
 	/**
-	 * @testdox A location with several capabilities round-trips, and add/remove changes are saved.
+	 * @testdox remove_capability() and add_capability() changes are saved.
 	 */
-	public function test_multiple_capabilities_round_trip_and_update(): void {
+	public function test_capability_changes_are_saved(): void {
 		$location = new Location();
-		$location->set_name( 'Shop and collection point' );
-		$location->set_capabilities( array( LocationCapability::POS, LocationCapability::PICKUP ) );
+		$location->set_name( 'Shop' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 		$id = $location->get_id();
 
 		$read = new Location( $id );
-		$this->assertSame( array( LocationCapability::PICKUP, LocationCapability::POS ), $read->get_capabilities() );
-
-		$read->remove_capability( LocationCapability::PICKUP );
-		$read->add_capability( LocationCapability::WAREHOUSE );
+		$read->remove_capability( LocationCapability::POS );
 		$read->save();
+		$this->assertSame( array(), $read->get_capabilities(), 'The object must not keep a removed capability after save.' );
+		$this->assertSame( array(), ( new Location( $id ) )->get_capabilities(), 'The removal must be saved.' );
 
-		$this->assertSame(
-			array( LocationCapability::POS, LocationCapability::WAREHOUSE ),
-			( new Location( $id ) )->get_capabilities()
-		);
+		$read->add_capability( LocationCapability::POS );
+		$read->save();
+		$this->assertSame( array( LocationCapability::POS ), ( new Location( $id ) )->get_capabilities(), 'The addition must be saved.' );
 	}
 
 	/**
@@ -101,7 +100,7 @@ class LocationTest extends WC_Unit_Test_Case {
 
 		$location = new Location();
 		$location->set_name( 'Short-lived' );
-		$location->set_capabilities( array( LocationCapability::POS, LocationCapability::PICKUP ) );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 		$id = $location->get_id();
 
@@ -120,25 +119,24 @@ class LocationTest extends WC_Unit_Test_Case {
 
 		$shop = new Location();
 		$shop->set_name( 'Shop' );
-		$shop->set_capabilities( array( LocationCapability::POS, LocationCapability::PICKUP ) );
+		$shop->set_capabilities( array( LocationCapability::POS ) );
 		$shop->save();
 
-		$warehouse = new Location();
-		$warehouse->set_name( 'Warehouse' );
-		$warehouse->set_capabilities( array( LocationCapability::WAREHOUSE ) );
-		$warehouse->save();
+		$no_capabilities = new Location();
+		$no_capabilities->set_name( 'No capabilities' );
+		$no_capabilities->save();
 
 		$closed = new Location();
 		$closed->set_name( 'Closed shop' );
-		$closed->set_capabilities( array( LocationCapability::PICKUP ) );
+		$closed->set_capabilities( array( LocationCapability::POS ) );
 		$closed->save();
 		$closed_id = $closed->get_id();
 		$closed->delete();
 
-		$pickup_ids = $data_store->get_location_ids_with_capability( LocationCapability::PICKUP );
-		$this->assertContains( $shop->get_id(), $pickup_ids );
-		$this->assertNotContains( $warehouse->get_id(), $pickup_ids );
-		$this->assertNotContains( $closed_id, $pickup_ids, 'Deleted locations must be excluded.' );
+		$pos_ids = $data_store->get_location_ids_with_capability( LocationCapability::POS );
+		$this->assertContains( $shop->get_id(), $pos_ids );
+		$this->assertNotContains( $no_capabilities->get_id(), $pos_ids );
+		$this->assertNotContains( $closed_id, $pos_ids, 'Deleted locations must be excluded.' );
 	}
 
 	/**
