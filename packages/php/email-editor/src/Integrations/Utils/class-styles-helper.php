@@ -448,6 +448,23 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Resolve a percentage length, such as padding, against the width of its containing block, as CSS does.
+	 *
+	 * @internal Only for this package's own width calculations; not a public API, so it can change without a deprecation.
+	 *
+	 * @param string $value CSS length.
+	 * @param float  $containing_width Width of the containing block in pixels.
+	 * @return float|null The length in pixels, or null when the value isn't a percentage.
+	 */
+	public static function resolve_percentage_to_px( string $value, float $containing_width ): ?float {
+		$value = trim( $value );
+		if ( '%' !== substr( $value, -1 ) ) {
+			return null;
+		}
+		return $containing_width * self::parse_value( $value ) / 100;
+	}
+
+	/**
 	 * Remove the CSS unit from a string.
 	 *
 	 * @param string $input The string to remove the unit from.
@@ -535,8 +552,9 @@ class Styles_Helper {
 				$variables_map = $variables_map ?? Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
 				$value         = Preset_Variable_Resolver::resolve( $value, $variables_map );
 			}
-			if ( '%' === substr( trim( $value ), -1 ) ) {
-				$total += $email_width * self::parse_value( $value ) / 100;
+			$percentage_px = self::resolve_percentage_to_px( $value, $email_width );
+			if ( null !== $percentage_px ) {
+				$total += $percentage_px;
 				continue;
 			}
 			$px     = self::convert_to_px( $value, false );

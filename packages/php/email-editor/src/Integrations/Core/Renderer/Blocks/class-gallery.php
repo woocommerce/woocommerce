@@ -31,8 +31,11 @@ class Gallery extends Abstract_Block_Renderer {
 		// The number of columns and the available layout width determine how wide each cropped image
 		// is displayed. We pass that per-image width to the crop so an image CDN can serve an
 		// appropriately sized (and cropped) file.
-		$columns      = $this->get_columns_from_attributes( $parsed_block['attrs'] ?? array() );
-		$layout_width = (int) Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
+		$columns = $this->get_columns_from_attributes( $parsed_block['attrs'] ?? array() );
+
+		// Nested in a Column or a padded Group, the gallery gets less than the layout width (`email_attrs.width`).
+		$email_width  = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] ?? $rendering_context->get_layout_width_without_padding() );
+		$layout_width = (int) floor( $email_width - Styles_Helper::get_horizontal_box_width( $parsed_block['attrs'] ?? array(), $email_width, $rendering_context ) );
 
 		// Extract images directly from the block content (more efficient than re-rendering).
 		$gallery_rows = $this->extract_gallery_rows( $parsed_block, $columns, $layout_width );
