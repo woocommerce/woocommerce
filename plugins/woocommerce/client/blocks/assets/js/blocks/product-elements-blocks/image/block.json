@@ -23,12 +23,10 @@
 			"color": true,
 			"width": true,
 			"style": true,
-			"radius": true,
-			"__experimentalSkipSerialization": true
+			"radius": true
 		},
 		"typography": {
-			"fontSize": true,
-			"__experimentalSkipSerialization": true
+			"fontSize": true
 		},
 		"spacing": {
 			"margin": true,
@@ -39,6 +37,7 @@
 			"aspectRatio": true,
 			"__experimentalSkipSerialization": true
 		},
+		"shadow": true,
 		"email": true
 	},
 	"selectors": {
