@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Internal\RestApi\ShippingZoneMethod\ShippingZoneMethodService;
+use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -113,7 +113,7 @@ trait ShippingMethodWriteTrait {
 		if ( $staged || in_array( 'settings', $this->sent_changes, true ) ) {
 			$option = $method->get_instance_option_key();
 			/**
-			 * This filter is documented in src/Internal/RestApi/ShippingZoneMethod/ShippingZoneMethodService.php
+			 * This filter is documented in src/Internal/Shipping/ShippingZoneMethodService.php
 			 *
 			 * @since 9.4.0
 			 */

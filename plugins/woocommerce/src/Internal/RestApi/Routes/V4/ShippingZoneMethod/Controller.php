@@ -12,7 +12,7 @@ namespace Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod;
 defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\AbstractController;
-use Automattic\WooCommerce\Internal\RestApi\ShippingZoneMethod\ShippingZoneMethodService;
+use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 use WC_Shipping_Zones;
 use WC_Shipping_Zone;
 use WP_Http;

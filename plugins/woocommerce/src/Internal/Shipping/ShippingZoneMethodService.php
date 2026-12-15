@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace Automattic\WooCommerce\Internal\RestApi\ShippingZoneMethod;
+namespace Automattic\WooCommerce\Internal\Shipping;
 
 use WP_Error;
 use WC_Cache_Helper;

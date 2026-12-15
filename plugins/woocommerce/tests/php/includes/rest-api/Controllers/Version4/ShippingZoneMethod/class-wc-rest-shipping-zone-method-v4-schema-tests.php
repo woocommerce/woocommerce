@@ -4,7 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\RestApi\Routes\V4\ShippingZoneMethod;
 
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingMethodSchema;
-use Automattic\WooCommerce\Internal\RestApi\ShippingZoneMethod\ShippingZoneMethodService;
+use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 use WC_Shipping_Zone;
 use WC_Unit_Test_Case;
 use WP_REST_Request;

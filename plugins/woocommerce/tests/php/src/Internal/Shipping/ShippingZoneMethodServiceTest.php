@@ -1,9 +1,9 @@
 <?php
 declare( strict_types=1 );
 
-namespace Automattic\WooCommerce\Tests\Internal\RestApi\ShippingZoneMethod;
+namespace Automattic\WooCommerce\Tests\Internal\Shipping;
 
-use Automattic\WooCommerce\Internal\RestApi\ShippingZoneMethod\ShippingZoneMethodService;
+use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 use WC_Shipping_Method;
 use WC_Shipping_Zone;
 use WC_Shipping_Zones;
