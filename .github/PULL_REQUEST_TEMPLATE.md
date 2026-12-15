@@ -91,7 +91,7 @@ Using the [WooCommerce Testing Instructions Guide](https://developer.woocommerce
 -   [ ] Tweak - A minor adjustment to the codebase
 -   [ ] Performance - Address performance issues
 -   [ ] Enhancement - Improvement to existing functionality
--   [ ] Security - Fixes a reported security vulnerability
+-   [ ] Security - Fixes a reported security vulnerability (WooCommerce plugin only)
 
 #### Message <!-- Add a changelog message here -->
 
