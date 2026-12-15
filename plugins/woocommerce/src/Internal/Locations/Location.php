@@ -71,6 +71,19 @@ class Location extends \WC_Data {
 	}
 
 	/**
+	 * Merge changes into data and clear them. The capabilities list is replaced as a whole:
+	 * WC_Data's array_replace_recursive() merges lists by index, so removing a capability
+	 * would otherwise leave it in the in-memory data (the same fix as Note::apply_changes()).
+	 */
+	public function apply_changes(): void {
+		$changes = $this->changes;
+		parent::apply_changes();
+		if ( array_key_exists( 'capabilities', $changes ) ) {
+			$this->data['capabilities'] = $changes['capabilities'];
+		}
+	}
+
+	/**
 	 * Get name.
 	 *
 	 * @param string $context View or edit context.
