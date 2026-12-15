@@ -58,59 +58,30 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Each row: the ability, and the method that arranges its call.
+	 * One row for each registered WooCommerce ability that is not read-only, except the exceptions.
 	 *
-	 * @return array<string, array{0: string, 1: string}>
+	 * @return array<string, array{0: string}>
 	 */
 	public function provider_write_abilities(): array {
-		$rows = array(
-			'woocommerce/coupon-create'               => 'arrange_coupon_create',
-			'woocommerce/coupon-update'               => 'arrange_coupon_update',
-			'woocommerce/customer-update'             => 'arrange_customer_update',
-			'woocommerce/order-add-note'              => 'arrange_order_add_note',
-			'woocommerce/order-create'                => 'arrange_order_create',
-			'woocommerce/order-refund-create'         => 'arrange_order_refund_create',
-			'woocommerce/order-update'                => 'arrange_order_update',
-			'woocommerce/order-update-status'         => 'arrange_order_update_status',
-			'woocommerce/payment-gateway-update'      => 'arrange_payment_gateway_update',
-			'woocommerce/product-attribute-create'    => 'arrange_product_attribute_create',
-			'woocommerce/product-create'              => 'arrange_product_create',
-			'woocommerce/product-review-reply'        => 'arrange_product_review_reply',
-			'woocommerce/product-review-update'       => 'arrange_product_review_update',
-			'woocommerce/product-term-create'         => 'arrange_product_term_create',
-			'woocommerce/product-term-update'         => 'arrange_product_term_update',
-			'woocommerce/product-update'              => 'arrange_product_update',
-			'woocommerce/settings-update'             => 'arrange_settings_update',
-			'woocommerce/shipping-zone-create'        => 'arrange_shipping_zone_create',
-			'woocommerce/shipping-zone-method-create' => 'arrange_shipping_zone_method_create',
-			'woocommerce/shipping-zone-method-update' => 'arrange_shipping_zone_method_update',
-			'woocommerce/tax-rate-create'             => 'arrange_tax_rate_create',
-			'woocommerce/tax-rate-update'             => 'arrange_tax_rate_update',
-		);
-
-		$provided = array();
-		foreach ( $rows as $ability_name => $arrange ) {
-			$provided[ $ability_name ] = array( $ability_name, $arrange );
+		$rows = array();
+		foreach ( wp_get_abilities() as $ability ) {
+			$name = $ability->get_name();
+			if ( 0 === strpos( $name, 'woocommerce/' ) && true !== ( $ability->get_meta()['annotations']['readonly'] ?? null ) && ! isset( self::EXCEPTIONS[ $name ] ) ) {
+				$rows[ $name ] = array( $name );
+			}
 		}
-		return $provided;
+		return $rows;
 	}
 
 	/**
-	 * @testdox Should have a row or an exception for every WooCommerce ability that is not read-only.
+	 * @testdox Should list only registered write abilities as exceptions.
 	 */
-	public function test_every_write_ability_has_a_row_or_an_exception(): void {
-		$write_abilities = array();
-		foreach ( wp_get_abilities() as $ability ) {
-			if ( 0 === strpos( $ability->get_name(), 'woocommerce/' ) && true !== ( $ability->get_meta()['annotations']['readonly'] ?? null ) ) {
-				$write_abilities[] = $ability->get_name();
-			}
+	public function test_exceptions_are_registered_write_abilities(): void {
+		foreach ( array_keys( self::EXCEPTIONS ) as $name ) {
+			$ability = wp_get_ability( $name );
+			$this->assertNotNull( $ability, "{$name} is not registered. Remove it from EXCEPTIONS." );
+			$this->assertNotTrue( $ability->get_meta()['annotations']['readonly'] ?? null, "{$name} is read-only. Remove it from EXCEPTIONS." );
 		}
-		$this->assertNotEmpty( $write_abilities );
-
-		$covered = array_merge( array_keys( $this->provider_write_abilities() ), array_keys( self::EXCEPTIONS ) );
-
-		$this->assertSame( array(), array_values( array_diff( $write_abilities, $covered ) ), 'Add a row to provider_write_abilities(), or an exception with its reason.' );
-		$this->assertSame( array(), array_values( array_diff( $covered, $write_abilities ) ), 'A row or an exception names an ability that is not a registered write ability.' );
 	}
 
 	/**
@@ -118,9 +89,13 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	 * @dataProvider provider_write_abilities
 	 *
 	 * @param string $ability_name Ability to run.
-	 * @param string $arrange      Method that arranges the call.
 	 */
-	public function test_write_ability_answers_from_storage( string $ability_name, string $arrange ): void {
+	public function test_write_ability_answers_from_storage( string $ability_name ): void {
+		$arrange = 'arrange_' . str_replace( '-', '_', substr( $ability_name, strlen( 'woocommerce/' ) ) );
+		$this->assertTrue(
+			method_exists( $this, $arrange ),
+			"{$ability_name} is a write ability with no {$arrange}() in this test. Build the response from the object read back from storage after the save, then add {$arrange}(): it returns the input, a write to storage during the save, and the response path that must show it. If the ability returns no object data, add it to EXCEPTIONS with the reason instead."
+		);
 		$case    = $this->$arrange();
 		$ability = wp_get_ability( $ability_name );
 
