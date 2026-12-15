@@ -123,27 +123,31 @@ class SettingsController {
 				),
 
 				array(
-					'title'   => __( 'Enable notifications', 'woocommerce' ),
-					'desc'    => __( 'Enable back in stock notifications', 'woocommerce' ),
-					'id'      => StockNotifications::ENABLE_OPTION_NAME,
-					'default' => 'no',
-					'type'    => 'checkbox',
+					'title'             => __( 'Enable notifications', 'woocommerce' ),
+					'desc'              => __( 'Enable back in stock notifications', 'woocommerce' ),
+					'id'                => StockNotifications::ENABLE_OPTION_NAME,
+					'default'           => 'no',
+					'type'              => 'checkbox',
+					// Left unsaved on install so the new-install defaults and the 11.5.0 update can tell an unset option from a chosen one.
+					'skip_initial_save' => true,
 				),
 
 				array(
-					'title'   => __( 'Allow sign-ups', 'woocommerce' ),
-					'desc'    => __( 'Let customers sign up to be notified when products in your store are restocked.', 'woocommerce' ),
-					'id'      => 'woocommerce_customer_stock_notifications_allow_signups',
-					'default' => 'no',
-					'type'    => 'checkbox',
+					'title'             => __( 'Allow sign-ups', 'woocommerce' ),
+					'desc'              => __( 'Let customers sign up to be notified when products in your store are restocked.', 'woocommerce' ),
+					'id'                => 'woocommerce_customer_stock_notifications_allow_signups',
+					'default'           => 'no',
+					'type'              => 'checkbox',
+					'skip_initial_save' => true,
 				),
 
 				array(
-					'title'   => __( 'Require double opt-in to sign up', 'woocommerce' ),
-					'desc'    => __( 'To complete the sign-up process, customers must follow a verification link sent to their email after submitting the sign-up form.', 'woocommerce' ),
-					'id'      => 'woocommerce_customer_stock_notifications_require_double_opt_in',
-					'default' => 'no',
-					'type'    => 'checkbox',
+					'title'             => __( 'Require double opt-in to sign up', 'woocommerce' ),
+					'desc'              => __( 'To complete the sign-up process, customers must follow a verification link sent to their email after submitting the sign-up form.', 'woocommerce' ),
+					'id'                => 'woocommerce_customer_stock_notifications_require_double_opt_in',
+					'default'           => 'yes',
+					'type'              => 'checkbox',
+					'skip_initial_save' => true,
 				),
 
 				array(
@@ -255,9 +259,9 @@ class SettingsController {
 		if ( 'yes' === get_option( 'woocommerce_hide_out_of_stock_items' ) && Config::allows_signups() ) {
 			wp_admin_notice(
 				sprintf(
-					/* translators: %s settings page link */
-					__( 'WooCommerce is currently <a href="%s">configured</a> to hide out-of-stock products from your catalog. Customers will not be able sign up for back-in-stock notifications while this option is enabled.', 'woocommerce' ),
-					esc_url( admin_url( 'admin.php?page=wc-settings&tab=products&section=inventory' ) )
+					/* translators: %s: "Out of stock visibility" setting name. */
+					__( 'Customers can\'t sign up for back in stock notifications while "%s" hides out of stock products from your catalog.', 'woocommerce' ),
+					__( 'Out of stock visibility', 'woocommerce' )
 				),
 				array(
 					'id'          => 'message',

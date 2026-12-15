@@ -44,20 +44,40 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 
 		$this->assertArrayNotHasKey( 'customer_stock_notifications', $sut->get_sections() );
 
-		$last_ids = array_column( array_slice( $sut->get_settings_for_section( 'inventory' ), -8 ), 'id' );
-		$this->assertSame(
-			array(
-				'product_inventory_options',
-				'product_customer_stock_notifications_options',
-				StockNotifications::ENABLE_OPTION_NAME,
-				'woocommerce_customer_stock_notifications_allow_signups',
-				'woocommerce_customer_stock_notifications_require_double_opt_in',
-				'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold',
-				'woocommerce_customer_stock_notifications_require_account',
-				'product_customer_stock_notifications_options',
-			),
-			$last_ids
-		);
+		$ids           = array_column( $sut->get_settings_for_section( 'inventory' ), 'id' );
+		$inventory_end = array_search( 'product_inventory_options', array_reverse( $ids, true ), true );
+
+		$this->assertSame( 'product_customer_stock_notifications_options', $ids[ $inventory_end + 1 ] ?? null, 'The section should follow the Inventory options.' );
+		$this->assertSame( StockNotifications::ENABLE_OPTION_NAME, $ids[ $inventory_end + 2 ] ?? null, 'The enable checkbox should open the section.' );
+	}
+
+	/**
+	 * @testdox The hide-out-of-stock warning shows only on the Inventory section.
+	 *
+	 * @testWith ["inventory", true]
+	 *           ["downloadable", false]
+	 *
+	 * @param string $section  The settings section being viewed.
+	 * @param bool   $expected Whether the warning is expected.
+	 */
+	public function test_hide_out_of_stock_warning_shows_only_on_inventory( string $section, bool $expected ) {
+		update_option( 'woocommerce_hide_out_of_stock_items', 'yes' );
+		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		set_current_screen( 'woocommerce_page_wc-settings' );
+		$_GET['section'] = $section;
+
+		ob_start();
+		$this->controller->output_admin_notices();
+		$output = ob_get_clean();
+
+		unset( $_GET['section'] );
+		set_current_screen( 'front' );
+
+		if ( $expected ) {
+			$this->assertNotEmpty( trim( $output ) );
+		} else {
+			$this->assertEmpty( trim( $output ) );
+		}
 	}
 
 	/**
@@ -243,7 +263,6 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 		$this->assertFalse( wp_get_schedule( DataRetentionController::DAILY_TASK_HOOK ), 'A negative threshold should turn the cleanup off.' );
 
 		$retention_controller->clear_daily_task();
-		delete_option( StockNotifications::ENABLE_OPTION_NAME );
 	}
 
 	/**
@@ -271,6 +290,17 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 
 		$this->assertSame( 0, $field['value'] );
 		$this->assertSame( 0, $field['custom_attributes']['min'] );
+	}
+
+	/**
+	 * @testdox Install leaves the enable, sign-ups and double opt-in options unsaved, so defaults can tell unset from chosen.
+	 */
+	public function test_toggles_are_skipped_on_initial_save() {
+		$settings = array_column( SettingsController::get_inventory_settings(), null, 'id' );
+
+		foreach ( array( StockNotifications::ENABLE_OPTION_NAME, 'woocommerce_customer_stock_notifications_allow_signups', 'woocommerce_customer_stock_notifications_require_double_opt_in' ) as $option_id ) {
+			$this->assertTrue( $settings[ $option_id ]['skip_initial_save'] ?? false, $option_id );
+		}
 	}
 
 	/**

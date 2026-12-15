@@ -389,6 +389,7 @@ class WC_Install {
 		),
 		'11.5.0'   => array(
 			'wc_update_1150_remove_ptk_patterns',
+			'wc_update_1150_set_stock_notification_defaults',
 		),
 	);
 
@@ -1371,17 +1372,19 @@ class WC_Install {
 	}
 
 	/**
-	 * Enable back in stock notifications for new shops, with sign-ups, double opt-in and login required.
+	 * Enable back in stock notifications for new shops, with sign-ups and double opt-in.
+	 *
+	 * Login is not required, since account creation is off by default and guests would have no way to sign up.
+	 * Values a host already set are kept.
 	 *
 	 * @since 10.2.0
 	 *
 	 * @return void
 	 */
 	public static function enable_customer_stock_notifications_signups() {
-		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
-		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'yes' );
-		update_option( 'woocommerce_customer_stock_notifications_require_account', 'yes' );
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+		add_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		add_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'yes' );
+		add_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
 	}
 
 	/**
