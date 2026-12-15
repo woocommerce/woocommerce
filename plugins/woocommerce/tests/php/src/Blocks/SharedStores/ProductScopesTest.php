@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\SharedStores;
 
+use Automattic\WooCommerce\Blocks\SharedStores\ProductScopeResolver;
 use Automattic\WooCommerce\Blocks\SharedStores\ProductScopes;
 use WC_Unit_Test_Case;
 
@@ -20,11 +21,12 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Clear the counts the tests leave behind.
+	 * Clear the counts and the Interactivity API state the tests leave behind.
 	 */
 	public function tearDown(): void {
 		try {
 			$this->start_new_request();
+			$this->reset_interactivity_state();
 		} finally {
 			parent::tearDown();
 		}
@@ -93,6 +95,48 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Every name is a string other than the store's default name, starting with its wc: prefix, including for input outside the contract.
+	 */
+	public function test_names_start_with_the_store_prefix(): void {
+		$names = array_merge(
+			array_values( $this->name_page( array( 27 ), array( 27 ) ) ),
+			array(
+				ProductScopes::get_scope_name( '' ),
+				ProductScopes::get_scope_name( '', array(), '' ),
+				ProductScopes::get_scope_name( 'product', array( 1.5, true, null, array( 1 ) ), 'wc:' ),
+				ProductScopes::get_scope_name( 'product', array(), 'my-plugin:form' ),
+			)
+		);
+
+		foreach ( $names as $name ) {
+			$this->assertNotSame( 'wc:', $name, 'A name should never be the name of a scope that declares none.' );
+			$this->assertStringStartsWith( 'wc:', $name );
+		}
+	}
+
+	/**
+	 * @testdox A name declared as scopeName renders unchanged as state.productScope.scopeName.
+	 */
+	public function test_declared_name_is_the_scope_the_server_resolves(): void {
+		$this->reset_interactivity_state();
+		ProductScopeResolver::register();
+		$names = array(
+			ProductScopes::get_scope_name( 'single-product', array( 27 ) ),
+			ProductScopes::get_scope_name( 'single-product', array( 27 ) ),
+			ProductScopes::get_scope_name( 'form', array( 'a b/c', '' ), ProductScopes::get_scope_name( 'product', array( 31 ), 'my-plugin:form' ) ),
+		);
+
+		$html = '<div data-wp-interactive="woocommerce">';
+		foreach ( $names as $name ) {
+			$html .= '<p data-wp-context="' . esc_attr( (string) wp_json_encode( array( 'scopeName' => $name ) ) ) . '"><i data-wp-text="state.productScope.scopeName"></i></p>';
+		}
+		$html = wp_interactivity_process_directives( $html . '</div>' );
+
+		preg_match_all( '#<i [^>]*>([^<]*)</i>#', $html, $matches );
+		$this->assertSame( $names, $matches[1], 'The server should resolve each scope to the name it declares.' );
+	}
+
+	/**
 	 * Name the scopes of a page as WooCommerce's blocks would: two identical Single Product blocks for
 	 * one product, the second holding a collection; two copies of one collection; a legacy Products item;
 	 * and two grouped products that share a child.
@@ -139,5 +183,20 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 		$property = new \ReflectionProperty( ProductScopes::class, 'counts' );
 		$property->setAccessible( true );
 		$property->setValue( null, array() );
+	}
+
+	/**
+	 * Clear the global WP_Interactivity_API state, which WordPress core offers no way to reset.
+	 */
+	private function reset_interactivity_state(): void {
+		$api        = wp_interactivity();
+		$reflection = new \ReflectionClass( $api );
+		foreach ( array( 'state_data', 'config_data', 'derived_state_closures' ) as $name ) {
+			if ( $reflection->hasProperty( $name ) ) {
+				$property = $reflection->getProperty( $name );
+				$property->setAccessible( true );
+				$property->setValue( $api, array() );
+			}
+		}
 	}
 }
