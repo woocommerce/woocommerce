@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show background images on Paragraph, Heading, List and Button blocks in emails.
+Show background images on Paragraph, Heading, List and Button blocks in emails, and center images set to “Contain”.
