@@ -3,11 +3,13 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\EmailEditor\PersonalizationTags;
 
+use Automattic\WooCommerce\Admin\Features\Fulfillments\Fulfillment;
 use Automattic\WooCommerce\EmailEditor\Engine\Logger\Email_Editor_Logger;
 use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tags_Registry;
 use Automattic\WooCommerce\EmailEditor\Engine\Personalizer;
 use Automattic\WooCommerce\Internal\EmailEditor\PersonalizationTags\StoreTagsProvider;
 use Automattic\WooCommerce\Internal\EmailEditor\WCTransactionalEmails\WCTransactionalEmailPostsGenerator;
+use WC_Helper_Order;
 use WC_Unit_Test_Case;
 
 /**
@@ -126,6 +128,53 @@ class StoreTagsProviderTest extends WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( $expected, $html );
 		$this->assertStringNotContainsString( $unexpected, $html );
+	}
+
+	/**
+	 * @testdox The block fulfillment created email heading matches the number of fulfilled items.
+	 *
+	 * @testWith [1, "Your item is on the way!"]
+	 *           [2, "Your items are on the way!"]
+	 *
+	 * @param int    $quantity Quantity fulfilled per order item.
+	 * @param string $expected Heading the email should show.
+	 */
+	public function test_block_fulfillment_created_heading_follows_the_items( int $quantity, string $expected ): void {
+		$email = $this->create_fulfillment_email( $quantity );
+
+		$personalizer = new Personalizer( $this->registry );
+		$personalizer->set_context( array( 'wc_email' => $email ) );
+		$html = $personalizer->personalize_content( WCTransactionalEmailPostsGenerator::render_block_template_html( $email ) );
+
+		$this->assertStringContainsString( $expected, $html );
+	}
+
+	/**
+	 * Build a triggered fulfillment created email whose fulfillment covers the order at the given quantity.
+	 *
+	 * @param int $quantity Quantity fulfilled per order item.
+	 * @return \WC_Email_Customer_Fulfillment_Created
+	 */
+	private function create_fulfillment_email( int $quantity ): \WC_Email_Customer_Fulfillment_Created {
+		require_once WC_ABSPATH . 'includes/emails/class-wc-email-customer-fulfillment-created.php';
+
+		$order = WC_Helper_Order::create_order();
+		$items = array();
+		foreach ( array_keys( $order->get_items() ) as $item_id ) {
+			$items[] = array(
+				'item_id' => $item_id,
+				'qty'     => $quantity,
+			);
+		}
+
+		$fulfillment = new Fulfillment();
+		$fulfillment->set_items( $items );
+
+		// The fulfillment is private on the email, so triggering is the only way to attach it.
+		$email = new \WC_Email_Customer_Fulfillment_Created();
+		$email->trigger( $order->get_id(), $fulfillment, $order );
+
+		return $email;
 	}
 
 	/**
