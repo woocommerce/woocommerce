@@ -35,6 +35,13 @@ class CustomerUpdate extends ActionableAbility {
 	private array $updated_fields = array();
 
 	/**
+	 * Values of the fields this ability writes, as loaded before the change.
+	 *
+	 * @var array<string, string>
+	 */
+	private array $loaded_values = array();
+
+	/**
 	 * Analytics customer ID from the input.
 	 *
 	 * @var int
@@ -190,6 +197,7 @@ class CustomerUpdate extends ActionableAbility {
 		if ( 0 === $customer->get_id() ) {
 			return self::not_found( $input['id'] );
 		}
+		$this->loaded_values = self::get_written_values( $customer );
 		return $customer;
 	}
 
@@ -247,19 +255,56 @@ class CustomerUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability output for the saved customer.
+	 * The ability output for the saved customer. The changed fields come from the stored customer, so a field
+	 * that a hook or a callback changed during the save is listed as it was stored.
 	 *
 	 * @param \WC_Customer $subject Saved customer.
-	 * @return array
+	 * @return array|\WP_Error A WP_Error when the customer cannot be read back.
 	 */
 	protected function prepare_response( $subject ) {
+		$stored = new \WC_Customer( $subject->get_id() );
+		if ( 0 === $stored->get_id() ) {
+			return new \WP_Error( 'woocommerce_ability_customer_not_read_back', __( 'The customer was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
+
+		$updated = array();
+		foreach ( self::get_written_values( $stored ) as $field => $value ) {
+			if ( ( $this->loaded_values[ $field ] ?? '' ) !== $value ) {
+				$updated[] = $field;
+			}
+		}
+		foreach ( $this->updated_fields as $field ) {
+			if ( 0 === strpos( $field, 'extensions.' ) ) {
+				$updated[] = $field;
+			}
+		}
+
 		return array(
 			'customer' => array(
 				'id'             => $this->customer_id,
-				'user_id'        => $subject->get_id(),
-				'updated_fields' => $this->updated_fields,
+				'user_id'        => $stored->get_id(),
+				'updated_fields' => $updated,
 			),
 		);
+	}
+
+	/**
+	 * Values of the fields this ability writes, as `first_name` or `billing.city`.
+	 *
+	 * @param \WC_Customer $customer Customer.
+	 * @return array<string, string>
+	 */
+	private static function get_written_values( \WC_Customer $customer ): array {
+		$values = array(
+			'first_name' => $customer->get_first_name( 'edit' ),
+			'last_name'  => $customer->get_last_name( 'edit' ),
+		);
+		foreach ( array( 'billing', 'shipping' ) as $address_type ) {
+			foreach ( $customer->{"get_{$address_type}"}( 'edit' ) as $field => $value ) {
+				$values[ "{$address_type}.{$field}" ] = (string) $value;
+			}
+		}
+		return $values;
 	}
 
 	/**

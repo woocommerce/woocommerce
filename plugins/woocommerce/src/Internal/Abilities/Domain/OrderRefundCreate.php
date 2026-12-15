@@ -352,7 +352,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 				);
 			}
 
-			$formatted = self::format_refund_for_response( $result );
+			$formatted = self::format_saved_refund_for_response( $result );
 			if ( is_wp_error( $formatted ) ) {
 				return ExtensibleAbilities::saved_write_error( $formatted, 'order_refund', $result->get_id(), array( 'refunded_payment' => $paid ) );
 			}

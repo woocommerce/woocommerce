@@ -1979,15 +1979,18 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Format a product after a save, retaining the saved object if reloading fails.
+	 * Format a product as it is stored after a save, so the response shows what hooks and after-save callbacks wrote.
 	 *
 	 * @param \WC_Product $product Saved product object.
-	 * @return array|\WP_Error
+	 * @return array|\WP_Error A WP_Error when the product cannot be read back.
 	 */
 	protected static function format_saved_product_for_response( \WC_Product $product ) {
 		$stored = wc_get_product( $product->get_id() );
+		if ( ! $stored instanceof \WC_Product ) {
+			return new \WP_Error( 'woocommerce_ability_product_not_read_back', __( 'The product was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
-		return self::format_product_for_response( $stored instanceof \WC_Product ? $stored : $product );
+		return self::format_product_for_response( $stored );
 	}
 
 	/**
