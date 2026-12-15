@@ -40,10 +40,11 @@ The implementation uses the options table so the lock works with both HPOS and `
 
 `lock_order( $order_id, $timeout )` behaves as follows:
 
-1. An `INSERT` attempts to create the lock row.
-2. If the row already exists, it attempts a conditional `UPDATE` that succeeds only when the stored expiry is in the past.
-3. If neither write succeeds, it sleeps for 50 milliseconds and retries until the timeout expires.
-4. On success, the request records the order ID and ownership value in memory.
+1. If the order ID is zero or negative, it returns `true` immediately without creating a row or recording ownership.
+2. An `INSERT` attempts to create the lock row.
+3. If the row already exists, it attempts a conditional `UPDATE` that succeeds only when the stored expiry is in the past.
+4. If neither write succeeds, it sleeps for 50 milliseconds and retries until the timeout expires.
+5. On successful acquisition for a positive order ID, the request records the order ID and ownership value in memory.
 
 The defaults are:
 
@@ -119,12 +120,13 @@ if ( OrderController::lock_order( $order_id, 0 ) ) {
 
 Follow these rules when adding a caller:
 
-1. Acquire the lock before the first order read whose result must remain valid.
-2. Use the same per-order lock across all competing writers; a second lock namespace does not serialize with this one.
-3. Treat `false` as loss of exclusive access and stop the protected operation.
-4. Re-enter the lock before relying on it after potentially long-running work.
-5. Do not manually delete the option row. Shutdown cleanup and stale takeover are ownership-aware.
-6. Keep the protected section as short as practical, especially when using the default blocking timeout.
-7. Use the shared shopper-facing error message unless the calling API needs a more specific response envelope.
+1. Validate that the order ID is positive before relying on the lock. A non-positive ID returns `true` without acquiring one.
+2. Acquire the lock before the first order read whose result must remain valid.
+3. Use the same per-order lock across all competing writers; a second lock namespace does not serialize with this one.
+4. Treat `false` as loss of exclusive access and stop the protected operation.
+5. Re-enter the lock before relying on it after potentially long-running work.
+6. Do not manually delete the option row. Shutdown cleanup and stale takeover are ownership-aware.
+7. Keep the protected section as short as practical, especially when using the default blocking timeout.
+8. Use the shared shopper-facing error message unless the calling API needs a more specific response envelope.
 
 Store API checkout reports failure as HTTP `409` with error code `woocommerce_rest_checkout_order_locked`. Classic checkout throws an exception with the same shopper-facing message.
