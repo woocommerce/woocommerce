@@ -2,6 +2,7 @@
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\Utils\ProductGalleryUtils;
+use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 
 /**
  * ProductImage class.
@@ -378,7 +379,20 @@ class ProductImage extends AbstractBlock {
 			)
 		);
 
-		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $classes ) );
+		// Core block supports print border, font size, margin and shadow. Keep printing any
+		// other style saved content has, as before this block used core supports.
+		$legacy_styles = StyleAttributesUtils::get_classes_and_styles_by_attributes(
+			$attributes,
+			array(),
+			array( 'border_color', 'border_radius', 'border_style', 'border_width', 'extra_classes', 'font_size', 'margin', 'padding', 'shadow' )
+		);
+
+		$wrapper_attributes = get_block_wrapper_attributes(
+			array(
+				'class' => $classes . ' ' . $legacy_styles['classes'],
+				'style' => $legacy_styles['styles'],
+			)
+		);
 
 		if ( $product ) {
 			$inner_content = $this->render_anchor(

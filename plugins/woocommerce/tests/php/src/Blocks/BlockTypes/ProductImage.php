@@ -296,6 +296,25 @@ class ProductImage extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Should keep saved styles that core block supports don't print, and print supported ones once.
+	 */
+	public function test_product_image_render_keeps_saved_styles_without_block_support() {
+		$data = $this->create_product_with_image();
+
+		$markup = $this->render_product_image_block(
+			$data['product'],
+			'{"style":{"color":{"background":"#ffeeaa"},"typography":{"lineHeight":"1.7"},"border":{"width":"4px"}}}'
+		);
+
+		preg_match( '/<div[^>]*class="[^"]*wp-block-woocommerce-product-image[^"]*"[^>]*>/', $markup, $wrapper );
+		$this->assertNotEmpty( $wrapper, 'The wrapper should render.' );
+		$this->assertStringContainsString( 'has-background', $wrapper[0] );
+		$this->assertStringContainsString( 'background-color: #ffeeaa', $wrapper[0] );
+		$this->assertStringContainsString( 'line-height: 1.7', $wrapper[0] );
+		$this->assertSame( 1, substr_count( $wrapper[0], 'border-width' ), 'Border width should print once.' );
+	}
+
+	/**
 	 * Test that the ProductImage block renders correctly with sale badge.
 	 */
 	public function test_product_image_render_with_sale_badge() {
