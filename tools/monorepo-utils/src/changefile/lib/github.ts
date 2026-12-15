@@ -96,9 +96,12 @@ export const getChangelogSignificance = ( body: string ) => {
  * @return {void|string} changelog type.
  */
 export const getChangelogType = ( body: string ) => {
+	// Only read the Type section, so checked items elsewhere in the description are not counted as types.
+	const typeSection =
+		/#### Type(.*?)(?:#### Message|$)/s.exec( body )?.[ 1 ] ?? body;
 	const regex =
 		/\[(?:x|X)\] (Fix|Add|Update|Dev|Tweak|Performance|Enhancement|Security) -/gm;
-	const matches = body.match( regex );
+	const matches = typeSection.match( regex );
 
 	if ( matches === null ) {
 		Logger.error( 'No changelog type found' );
@@ -114,7 +117,7 @@ export const getChangelogType = ( body: string ) => {
 		return;
 	}
 
-	const type = regex.exec( body );
+	const type = regex.exec( typeSection );
 	return type[ 1 ].toLowerCase();
 };
 
