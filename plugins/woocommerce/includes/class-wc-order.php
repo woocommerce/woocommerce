@@ -374,11 +374,12 @@ class WC_Order extends WC_Abstract_Order {
 	}
 
 	/**
-	 * Whether the last save() stored these changes. A save that failed can still have stored them, for example before
-	 * saving the items failed, or through a save of this order from one of its hooks. A failed save with no changes to
-	 * store, such as a status the order already had, counts as not stored. Posts storage fires save_post and
-	 * woocommerce_order_object_updated_props while it writes the order, so a listener that throws there leaves the order
-	 * partly written, and its changes count as not stored.
+	 * Whether the last save() stored these changes. The data store clears the pending changes when it writes the order, so
+	 * a change that is no longer pending was stored, even when a listener adjusted its value. A failed save can still have
+	 * stored it, for example before saving the items failed, or through a save of this order from one of its hooks. A
+	 * failed save with no changes to store, such as a status the order already had, counts as not stored. Posts storage
+	 * fires save_post and woocommerce_order_object_updated_props while it writes the order, so a listener that throws
+	 * there leaves the order partly written, and its changes count as not stored.
 	 *
 	 * @param array $changes Changes the caller made, as get_changes_to_store() returned them before the save.
 	 * @return bool
@@ -388,7 +389,7 @@ class WC_Order extends WC_Abstract_Order {
 			return true;
 		}
 		foreach ( $changes as $key => $value ) {
-			if ( ! $this->is_stored_value( $key, $value ) ) {
+			if ( array_key_exists( $key, $this->changes ) && ! $this->is_stored_value( $key, $this->changes[ $key ] ) ) {
 				return false;
 			}
 		}

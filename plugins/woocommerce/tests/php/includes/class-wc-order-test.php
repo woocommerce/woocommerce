@@ -319,7 +319,7 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should report the status $method stored when the save fails afterwards in $hook, even when a before-save listener adjusted another pending change or set the paid date again.
+	 * @testdox Should report the status $method stored when the save fails afterwards in $hook, even when a before-save listener adjusted another pending change or moved the paid date, and keep it stored on a later save.
 	 *
 	 * @testWith ["woocommerce_before_order_item_object_save", "payment_complete"]
 	 *           ["woocommerce_hpos_post_record_backfilled", "payment_complete"]
@@ -335,7 +335,9 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 		$this->enable_cot_sync();
 		$order = wc_create_order();
 		$order->add_item( new WC_Order_Item_Fee() );
-		// A pending change the call did not make, which a before-save listener adjusts, and a paid date it sets again.
+		// A status still pending when the call starts, which undoing a stored payment would write back on the next save.
+		$order->set_status( OrderStatus::ON_HOLD );
+		// A pending change the call did not make, which a before-save listener adjusts, and a paid date it moves.
 		$order->set_billing_phone( '555 0100' );
 		add_action(
 			'woocommerce_before_order_object_save',
@@ -343,7 +345,7 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 				if ( $saving === $order ) {
 					$order->set_billing_phone( '5550100' );
 					if ( $order->get_date_paid() ) {
-						$order->set_date_paid( $order->get_date_paid()->getTimestamp() );
+						$order->set_date_paid( $order->get_date_paid()->getTimestamp() + 60 );
 					}
 				}
 			}
@@ -361,6 +363,10 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 		$this->assertTrue( $result, 'The stored status should be reported' );
 		$this->assertSame( 1, did_action( 'woocommerce_order_status_completed' ) - $completed, 'The status hooks should fire' );
 		$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $order->get_id() )->get_status(), 'The status should be stored' );
+
+		$order->save();
+
+		$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $order->get_id() )->get_status(), 'A later save should keep the stored status' );
 	}
 
 	/**
