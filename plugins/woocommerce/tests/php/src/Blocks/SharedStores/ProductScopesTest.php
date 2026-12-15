@@ -146,33 +146,22 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A form name gets one name wherever on the page it is asked for, whatever else is named, and another form name gets another.
+	 * @testdox A form name gets the same name outside any block, in a Single Product block and in a tile inside it, and another form name gets another.
 	 */
 	public function test_name_depends_only_on_the_form_name(): void {
 		$product = WC_Helper_Product::create_simple_product();
 		$tile    = WC_Helper_Product::create_simple_product();
 		$this->go_to( get_permalink( self::factory()->post->create( array( 'post_type' => 'page' ) ) ) );
-		$names = array();
-		add_filter(
-			'render_block_context',
-			static function ( $context, $parsed_block ) use ( &$names ) {
-				if ( in_array( $parsed_block['blockName'], array( 'woocommerce/single-product', 'core/post-title' ), true ) ) {
-					$names[] = array( $parsed_block['blockName'], ProductScopes::get_scope_name( 'form' ), ProductScopes::get_scope_name( 'other-form' ) );
-				}
-				return $context;
-			},
-			10,
-			2
+		$outside = array( ProductScopes::get_scope_name( 'form' ), ProductScopes::get_scope_name( 'other-form' ) );
+		$names   = $this->name_scopes_while_rendering(
+			static function () use ( $product, $tile ) {
+				do_blocks( self::get_single_product_with_collection( $product->get_id(), $tile->get_id() ) );
+			}
 		);
-		$outside = ProductScopes::get_scope_name( 'form' );
 
-		do_blocks( $this->get_single_product_with_collection( $product->get_id(), $tile->get_id() ) );
-
-		$this->assertSame( array( 'woocommerce/single-product', 'core/post-title' ), array_column( $names, 0 ), 'The form should be named inside a Single Product block and inside a tile within it.' );
-		$this->assertSame( array( $outside, $outside ), array_column( $names, 1 ), 'A form name should give the name it gets outside any block, inside a Single Product block and inside a tile.' );
-		$this->assertSame( $outside, ProductScopes::get_scope_name( 'form' ), 'Naming other forms first should leave the name unchanged.' );
-		$this->assertNotSame( $outside, $names[0][2], 'Another form name should give another name.' );
-		$this->assertSame( $names[0][2], $names[1][2] );
+		$this->assertSame( array( 'woocommerce/single-product', 'core/post-title' ), array_keys( $names ), 'The forms should be named inside a Single Product block and inside a tile within it.' );
+		$this->assertSame( array_fill_keys( array_keys( $names ), $outside ), $names, 'Each form name should give the name it gets outside any block.' );
+		$this->assertNotSame( $outside[0], $outside[1], 'Another form name should give another name.' );
 	}
 
 	/**
@@ -234,42 +223,69 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Pages whose blocks name scopes render through the REST API, with and without context=edit.
+	 * @testdox A page whose blocks name scopes renders through the REST API, with and without context=edit, and every block gets the form's name.
 	 */
 	public function test_rest_api_renders_pages_that_name_scopes(): void {
-		$product = WC_Helper_Product::create_simple_product();
-		$tile    = WC_Helper_Product::create_simple_product();
-		$block   = $this->get_single_product_with_collection( $product->get_id(), $tile->get_id() );
-		$page_id = self::factory()->post->create(
+		$product  = WC_Helper_Product::create_simple_product();
+		$tile     = WC_Helper_Product::create_simple_product();
+		$page_id  = self::factory()->post->create(
 			array(
 				'post_type'    => 'page',
-				'post_content' => $block . $block,
+				'post_content' => self::get_single_product_with_collection( $product->get_id(), $tile->get_id() ),
 			)
 		);
-		$names   = array();
-		add_filter(
-			'render_block_context',
-			static function ( $context, $parsed_block ) use ( &$names ) {
-				if ( in_array( $parsed_block['blockName'], array( 'woocommerce/single-product', 'core/post-title' ), true ) ) {
-					$names[] = ProductScopes::get_scope_name( 'form' );
-				}
-				return $context;
-			},
-			10,
-			2
-		);
+		$expected = array( ProductScopes::get_scope_name( 'form' ), ProductScopes::get_scope_name( 'other-form' ) );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 
 		foreach ( array( 'view', 'edit' ) as $context ) {
-			$names   = array();
 			$request = new \WP_REST_Request( 'GET', '/wp/v2/pages/' . $page_id );
 			$request->set_param( 'context', $context );
+			$status = null;
 
-			$response = rest_do_request( $request );
+			$names = $this->name_scopes_while_rendering(
+				static function () use ( $request, &$status ) {
+					$status = rest_do_request( $request )->get_status();
+				}
+			);
 
-			$this->assertSame( 200, $response->get_status(), "The page should render in the $context context." );
-			$this->assertGreaterThanOrEqual( 4, count( $names ), "Both Single Product blocks and both tiles should be named in the $context context." );
+			$this->assertSame( 200, $status, "The page should render in the $context context." );
+			$this->assertSame(
+				array(
+					'woocommerce/single-product' => $expected,
+					'core/post-title'            => $expected,
+				),
+				$names,
+				"The Single Product block and its tile should get the form's names in the $context context."
+			);
 		}
+	}
+
+	/**
+	 * Name the forms `form` and `other-form` in every Single Product block and collection tile that renders.
+	 *
+	 * @param callable $render Renders the blocks.
+	 * @return array<string, array> By the block that asked: the two names, or every call's two names when they differ between calls.
+	 */
+	private function name_scopes_while_rendering( callable $render ): array {
+		$names    = array();
+		$callback = static function ( $context, $parsed_block ) use ( &$names ) {
+			if ( in_array( $parsed_block['blockName'], array( 'woocommerce/single-product', 'core/post-title' ), true ) ) {
+				$names[ $parsed_block['blockName'] ][] = array( ProductScopes::get_scope_name( 'form' ), ProductScopes::get_scope_name( 'other-form' ) );
+			}
+			return $context;
+		};
+		add_filter( 'render_block_context', $callback, 10, 2 );
+
+		try {
+			$render();
+		} finally {
+			remove_filter( 'render_block_context', $callback, 10 );
+		}
+
+		return array_map(
+			fn( array $calls ) => 1 === count( array_unique( $calls, SORT_REGULAR ) ) ? $calls[0] : $calls,
+			$names
+		);
 	}
 
 	/**
@@ -308,7 +324,7 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	 * @param int $tile_id    The collection's product.
 	 * @return string Block markup.
 	 */
-	private function get_single_product_with_collection( int $product_id, int $tile_id ): string {
+	private static function get_single_product_with_collection( int $product_id, int $tile_id ): string {
 		return sprintf(
 			'<!-- wp:woocommerce/single-product {"productId":%1$d} --><div><!-- wp:woocommerce/product-collection %2$s --><div><!-- wp:woocommerce/product-template --><!-- wp:post-title /--><!-- /wp:woocommerce/product-template --></div><!-- /wp:woocommerce/product-collection --></div><!-- /wp:woocommerce/single-product -->',
 			$product_id,
