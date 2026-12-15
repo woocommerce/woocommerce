@@ -106,18 +106,6 @@ const Edit = ( {
 
 	const { product, isResolving } = useProduct( context.postId );
 
-	// Core supports style the wrapper, so leave font size, border color and other styles off the inner box.
-	const {
-		fontSize,
-		borderColor,
-		style: blockStyle,
-		...imageAttributes
-	} = attributes;
-	const imageStyle = {
-		dimensions: blockStyle?.dimensions,
-		spacing: { padding: blockStyle?.spacing?.padding },
-	};
-
 	return (
 		<div { ...blockProps }>
 			{ /* Don't show controls in product gallery as we rely on
@@ -178,9 +166,21 @@ const Edit = ( {
 				</InspectorControls>
 			) }
 			<Block
-				{ ...{ ...imageAttributes, ...context } }
-				style={ imageStyle }
+				productId={ attributes.productId }
+				imageId={ context.imageId }
+				imageSizing={ attributes.imageSizing }
+				aspectRatio={ attributes.aspectRatio }
+				width={ width }
+				height={ height }
+				scale={ scale }
+				showProductLink={ showProductLink }
+				saleBadgeAlign={ attributes.saleBadgeAlign }
 				showSaleBadge={ showSaleBadge }
+				// Core supports style the wrapper. The inner box only needs the aspect ratio and the inner blocks padding.
+				style={ {
+					dimensions: attributes.style?.dimensions,
+					spacing: { padding: attributes.style?.spacing?.padding },
+				} }
 				isAdmin={ true }
 				product={ product }
 				isResolving={ isResolving }

@@ -39,9 +39,6 @@ export interface BlockAttributes {
 	scale: 'cover' | 'contain' | 'fill';
 	// Aspect ratio of the image.
 	aspectRatio: string;
-	// Font size and border color presets from block supports.
-	fontSize?: string;
-	borderColor?: string;
 	// Block style from block supports (not React CSSProperties).
 	style?: AspectRatioStyle & {
 		spacing?: Pick<
