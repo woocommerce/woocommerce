@@ -56,6 +56,7 @@ use Automattic\WooCommerce\Internal\Caches\OrdersVersionStringInvalidator;
 use Automattic\WooCommerce\Internal\Caches\TaxRateVersionStringInvalidator;
 use Automattic\WooCommerce\Internal\CustomerEmailVerification\CustomerEmailVerification;
 use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
+use Automattic\WooCommerce\Internal\Customers\NewAccountEmailChange;
 use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
 use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyStore;
@@ -436,6 +437,7 @@ final class WooCommerce {
 		$container->get( NewAccounts::class );
 		$container->get( NewAccountSession::class );
 		$container->get( AccountCreatedConfirmation::class );
+		$container->get( NewAccountEmailChange::class );
 		$container->get( OrderLogsCleanupHelper::class );
 		$container->get( ChequeSettings::class );
 		$container->get( SettingsScreen::class );

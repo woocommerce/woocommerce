@@ -188,14 +188,25 @@ class NewAccountSession {
 	 * @return bool
 	 */
 	public function can_log_in_after_setting_password( \WP_User $user ): bool {
-		$fetch_site = isset( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ) : '';
-
-		return 'same-origin' === $fetch_site
-			&& array( 'customer' ) === array_values( $user->roles )
-			&& ! is_super_admin( $user->ID )
+		return $this->is_same_origin_request()
+			&& $this->new_accounts->is_shopper_account( $user )
 			&& ( ! is_multisite() || count( get_blogs_of_user( $user->ID ) ) <= 1 )
 			&& (bool) get_user_option( 'default_password_nag', $user->ID )
 			&& $this->is_browser_account( $user->ID );
+	}
+
+	/**
+	 * Whether the browser says the request came from a page on this site. A form posted from another site fails, and so
+	 * does a browser that does not send the Sec-Fetch-Site header.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool
+	 */
+	public function is_same_origin_request(): bool {
+		$fetch_site = isset( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ) : '';
+
+		return 'same-origin' === $fetch_site;
 	}
 
 	/**
@@ -285,9 +296,11 @@ class NewAccountSession {
 	/**
 	 * Get this session's account while it is still new.
 	 *
+	 * @since 11.5.0
+	 *
 	 * @return int Account ID, or 0 when there is none.
 	 */
-	private function get_new_account_id(): int {
+	public function get_new_account_id(): int {
 		$session    = WC()->session;
 		$account_id = $session instanceof \WC_Session ? $session->get( self::SESSION_KEY ) : 0;
 
@@ -300,10 +313,12 @@ class NewAccountSession {
 	 * A logged in user never gets it: a guest session moves to whoever logs in on the same browser. Another browser,
 	 * such as one that opened a shared checkout link, has another session customer ID, so it does not get it either.
 	 *
+	 * @since 11.5.0
+	 *
 	 * @param int $account_id Account ID.
 	 * @return bool
 	 */
-	private function is_browser_account( int $account_id ): bool {
+	public function is_browser_account( int $account_id ): bool {
 		$session = WC()->session;
 
 		return ! is_user_logged_in()
