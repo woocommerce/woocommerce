@@ -303,6 +303,32 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Adds the background size and position WordPress uses for a background image.
+	 *
+	 * The size defaults to cover, and an image set to contain without a position is centered.
+	 *
+	 * @param array $block_styles WP_Style_Engine styles array with 'declarations'.
+	 * @return array The styles with the defaults added, unchanged when there is no background image.
+	 */
+	public static function add_background_image_defaults( array $block_styles ): array {
+		$declarations = $block_styles['declarations'] ?? array();
+		if ( empty( $declarations['background-image'] ) ) {
+			return $block_styles;
+		}
+
+		$size = $declarations['background-size'] ?? 'cover';
+		return self::extend_block_styles(
+			$block_styles,
+			array_filter(
+				array(
+					'background-size'     => $size,
+					'background-position' => 'contain' === $size && empty( $declarations['background-position'] ) ? '50% 50%' : null,
+				)
+			)
+		);
+	}
+
+	/**
 	 * Get block styles.
 	 *
 	 * @param array             $block_attributes   Block attributes.

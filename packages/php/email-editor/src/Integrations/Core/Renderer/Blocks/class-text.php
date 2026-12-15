@@ -61,15 +61,13 @@ class Text extends Abstract_Block_Renderer {
 			$block_content = $html->get_updated_html();
 		}
 
-		$block_styles      = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'spacing', 'border', 'background', 'background-color', 'color', 'typography' ) );
+		$block_styles      = Styles_Helper::add_background_image_defaults(
+			Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'spacing', 'border', 'background', 'background-color', 'color', 'typography' ) )
+		);
 		$additional_styles = array(
 			'min-width'  => '100%', // prevent Gmail App from shrinking the table on mobile devices.
 			'word-break' => 'break-word', // prevent long unbreakable words (e.g. URLs) from expanding the table and breaking the email layout.
 		);
-
-		if ( ! empty( $block_styles['declarations']['background-image'] ) && empty( $block_styles['declarations']['background-size'] ) ) {
-			$additional_styles['background-size'] = 'cover';
-		}
 
 		// Add fallback text color when no custom text color or preset text color is set.
 		if ( empty( $block_styles['declarations']['color'] ) ) {

@@ -380,13 +380,13 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test it renders the background image once, on the table cell, with the size the user picked or cover.
+	 * Test it renders the background image once, on the table cell, sized and placed as in the editor.
 	 *
 	 * @dataProvider background_size_provider
 	 * @param string|null $size     Background size saved in the block, or null for none.
-	 * @param string      $expected Expected background size on the table cell.
+	 * @param string[]    $expected Expected background declarations on the table cell.
 	 */
-	public function testItRendersBackgroundImageOnTableCell( ?string $size, string $expected ): void {
+	public function testItRendersBackgroundImageOnTableCell( ?string $size, array $expected ): void {
 		$background = array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) );
 		if ( null !== $size ) {
 			$background['backgroundSize'] = $size;
@@ -403,18 +403,21 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'td' ) ) );
 		$cell_style = (string) $html->get_attribute( 'style' );
 		$this->assertStringContainsString( "background-image:url('https://example.com/image.jpg');", $cell_style );
-		$this->assertStringContainsString( "background-size:{$expected};", $cell_style );
+		foreach ( $expected as $declaration ) {
+			$this->assertStringContainsString( $declaration, $cell_style );
+		}
 	}
 
 	/**
 	 * Background sizes saved in the block and the size the table cell gets.
 	 *
-	 * @return array<string, array{0: string|null, 1: string}>
+	 * @return array<string, array{0: string|null, 1: string[]}>
 	 */
 	public static function background_size_provider(): array {
 		return array(
-			'no size'      => array( null, 'cover' ),
-			'contain size' => array( 'contain', 'contain' ),
+			'no size'      => array( null, array( 'background-size:cover;' ) ),
+			'contain size' => array( 'contain', array( 'background-size:contain;', 'background-position:50% 50%;' ) ),
+			'tile size'    => array( 'auto', array( 'background-size:auto;' ) ),
 		);
 	}
 }

@@ -31,13 +31,10 @@ class Button extends Abstract_Block_Renderer {
 		$block_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background', 'background-color', 'color', 'typography', 'spacing' ) );
 
 		return Styles_Helper::extend_block_styles(
-			$block_styles,
-			array_filter(
-				array(
-					'word-break'      => 'break-word',
-					'display'         => 'block',
-					'background-size' => ! empty( $block_styles['declarations']['background-image'] ) && empty( $block_styles['declarations']['background-size'] ) ? 'cover' : null,
-				)
+			Styles_Helper::add_background_image_defaults( $block_styles ),
+			array(
+				'word-break' => 'break-word',
+				'display'    => 'block',
 			)
 		);
 	}
