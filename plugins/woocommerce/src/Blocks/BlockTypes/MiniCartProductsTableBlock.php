@@ -219,7 +219,16 @@ class MiniCartProductsTableBlock extends AbstractInnerBlock {
 							<td class="wc-block-cart-item__total">
 								<div class="wc-block-cart-item__total-price-and-sale-badge-wrapper">
 									<span class="price wc-block-components-product-price">
-										<span data-wp-text="state.lineItemTotal" class="wc-block-formatted-money-amount wc-block-components-formatted-money-amount wc-block-components-product-price__value notranslate" translate="no">
+										<span data-wp-bind--hidden="state.hasLineRoundingNote">
+											<span data-wp-text="state.lineItemTotal" class="wc-block-formatted-money-amount wc-block-components-formatted-money-amount wc-block-components-product-price__value notranslate" translate="no"></span>
+										</span>
+										<span class="wc-rounded-total-info" hidden data-wp-bind--hidden="!state.hasLineRoundingNote">
+											<button type="button" class="wc-rounded-total-info__button" data-wp-bind--popovertarget="state.lineRoundingTooltipId" data-wp-bind--aria-describedby="state.lineRoundingTooltipId" popovertargetaction="show" aria-expanded="false">
+												<svg class="wc-rounded-total-info__icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3"/><path d="M8 7.2v4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.9" fill="currentColor"/></svg>
+												<span class="wc-rounded-total-info__amount"><span data-wp-text="state.lineItemTotal" class="wc-block-formatted-money-amount wc-block-components-formatted-money-amount wc-block-components-product-price__value notranslate" translate="no"></span></span>
+												<span class="screen-reader-text"><?php esc_html_e( 'Rounding details', 'woocommerce' ); ?></span>
+											</button>
+											<span class="wc-rounded-total-info__tooltip" popover="auto" role="tooltip" data-wp-bind--id="state.lineRoundingTooltipId" data-wp-text="state.lineRoundingNote"></span>
 										</span>
 									</span>
 									<div
