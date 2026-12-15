@@ -119,7 +119,9 @@
 						// FormToggle version already draws as on.
 						@media not ( forced-colors: active ) {
 							.components-form-toggle.is-checked.is-disabled {
-								// The colour core gives a checked toggle, so this one matches the others.
+								// The colour core gives a checked toggle from WordPress 7.2, so this one
+								// matches the others there. Older core uses the admin colour scheme instead,
+								// so with a non-default scheme on WordPress 7.0/7.1 this one stays blue.
 								$required-accent: var(--wpds-color-background-interactive-brand-strong);
 
 								// Older WordPress versions fade the whole disabled toggle instead,
