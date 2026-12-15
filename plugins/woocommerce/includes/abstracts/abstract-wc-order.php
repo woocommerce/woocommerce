@@ -316,8 +316,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return $this->get_id();
 		}
 
-		$persisted             = false;
-		$this->last_save_error = null;
+		$persisted = false;
+		$error     = null;
 
 		try {
 			/**
@@ -349,7 +349,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		} catch ( Exception $e ) {
 			// A callback on the after-save action throwing doesn't mean the order wasn't saved.
 			if ( ! $persisted ) {
-				$this->last_save_error = $e;
+				$error = $e;
 			}
 
 			$message_id = $this->get_id() ? $this->get_id() : __( '(no ID)', 'woocommerce' );
@@ -365,8 +365,21 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			);
 		}
 
+		$this->finish_save( null === $error );
+
+		// The result is set last, so a save of this order from one of the hooks above cannot replace it.
+		$this->last_save_error = $error;
+
 		return $this->get_id();
 	}
+
+	/**
+	 * Run what a save does once the order is written, before save() sets its result.
+	 *
+	 * @param bool $saved Whether the save finished without an error.
+	 * @return void
+	 */
+	protected function finish_save( bool $saved ): void {}
 
 	/**
 	 * Get the exception that stopped the last save(). save() logs that exception and does not throw it.
@@ -2845,7 +2858,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$tax->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
 			$saved_rate_ids[] = $tax_rate_id;
-			$tax->save();
 		}
 
 		$new_rate_ids = wp_parse_id_list( array_diff( array_keys( $cart_taxes + $shipping_taxes ), $saved_rate_ids ) );
