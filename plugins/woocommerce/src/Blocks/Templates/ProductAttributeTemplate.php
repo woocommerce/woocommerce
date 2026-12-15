@@ -28,13 +28,6 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 	public string $fallback_template = ProductCatalogTemplate::SLUG;
 
 	/**
-	 * Guards the catalog lookup that re-enters the templates query.
-	 *
-	 * @var bool
-	 */
-	private bool $resolving_fallback = false;
-
-	/**
 	 * Initialization method.
 	 *
 	 * @return void
@@ -117,7 +110,7 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 	 * @return \WP_Block_Template|null
 	 */
 	public function handle_get_block_file_template( $template, $id, $template_type ) {
-		if ( $this->resolving_fallback || 'wp_template' !== $template_type || ! is_string( $id ) || ! $template instanceof \WP_Block_Template ) {
+		if ( 'wp_template' !== $template_type || ! is_string( $id ) || ! $template instanceof \WP_Block_Template ) {
 			return $template;
 		}
 
@@ -148,7 +141,7 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 	 */
 	public function handle_get_block_templates( $templates, $query, $template_type ) {
 		unset( $query );
-		if ( $this->resolving_fallback || 'wp_template' !== $template_type || ! is_array( $templates ) ) {
+		if ( 'wp_template' !== $template_type || ! is_array( $templates ) ) {
 			return $templates;
 		}
 
@@ -221,15 +214,10 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 	 * @return \WP_Block_Template|null
 	 */
 	private function get_catalog_template(): ?\WP_Block_Template {
-		$this->resolving_fallback = true;
-		try {
-			$templates = get_block_templates(
-				array( 'slug__in' => array( $this->fallback_template ) ),
-				'wp_template'
-			);
-		} finally {
-			$this->resolving_fallback = false;
-		}
+		$templates = get_block_templates(
+			array( 'slug__in' => array( $this->fallback_template ) ),
+			'wp_template'
+		);
 
 		foreach ( $templates as $template ) {
 			if ( $template instanceof \WP_Block_Template && $this->fallback_template === $template->slug ) {
