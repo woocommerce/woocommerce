@@ -51,7 +51,6 @@ class Location extends \WC_Data {
 		'country'       => '',
 		'date_created'  => null,
 		'date_modified' => null,
-		'date_deleted'  => null,
 	);
 
 	/**
@@ -169,16 +168,6 @@ class Location extends \WC_Data {
 	}
 
 	/**
-	 * Get deleted date.
-	 *
-	 * @param string $context View or edit context.
-	 * @return \WC_DateTime|null
-	 */
-	public function get_date_deleted( string $context = 'view' ) {
-		return $this->get_prop( 'date_deleted', $context );
-	}
-
-	/**
 	 * Set name.
 	 *
 	 * @param string $name Name.
@@ -277,15 +266,6 @@ class Location extends \WC_Data {
 	 */
 	public function set_date_modified( $date ): void {
 		$this->set_date( 'date_modified', $date );
-	}
-
-	/**
-	 * Set deleted date.
-	 *
-	 * @param string|integer|null $date UTC timestamp or date string; site timezone assumed if none given.
-	 */
-	public function set_date_deleted( $date ): void {
-		$this->set_date( 'date_deleted', $date );
 	}
 
 	/**

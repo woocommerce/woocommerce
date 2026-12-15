@@ -58,20 +58,29 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox delete() soft-deletes: the row keeps its data and sets date_deleted.
+	 * @testdox delete() removes the row permanently and fires woocommerce_delete_location.
 	 */
-	public function test_delete_is_soft(): void {
+	public function test_delete_removes_row_and_fires_action(): void {
 		$location = new Location();
 		$location->set_name( 'To Delete' );
 		$location->set_type( 'pos' );
 		$location->save();
 		$id = $location->get_id();
 
+		$deleted_ids = array();
+		$listener    = function ( $deleted_id ) use ( &$deleted_ids ) {
+			$deleted_ids[] = $deleted_id;
+		};
+		add_action( LocationDataStore::DELETED_ACTION, $listener );
 		$location->delete();
+		remove_action( LocationDataStore::DELETED_ACTION, $listener );
 
-		$reloaded = new Location( $id );
-		$this->assertEquals( 'To Delete', $reloaded->get_name(), 'Row must still exist after soft delete.' );
-		$this->assertNotEmpty( $reloaded->get_date_deleted(), 'date_deleted must be set.' );
+		$this->assertSame( array( $id ), $deleted_ids, 'The action must fire once with the deleted id.' );
+		$this->assertSame( 0, $location->get_id(), 'The object must have no id after delete.' );
+		$this->assertFalse( ( new LocationDataStore() )->location_exists( $id ), 'The row must be gone.' );
+
+		$this->expectException( \Exception::class );
+		new Location( $id );
 	}
 
 	/**
@@ -86,13 +95,12 @@ class LocationTest extends WC_Unit_Test_Case {
 		$read = new Location( $location->get_id() );
 		$this->assertInstanceOf( \WC_DateTime::class, $read->get_date_created() );
 		$this->assertInstanceOf( \WC_DateTime::class, $read->get_date_modified() );
-		$this->assertNull( $read->get_date_deleted() );
 	}
 
 	/**
-	 * @testdox get_location_ids() returns active ids and excludes soft-deleted ones.
+	 * @testdox get_location_ids() returns existing ids and excludes deleted ones.
 	 */
-	public function test_get_location_ids_excludes_soft_deleted(): void {
+	public function test_get_location_ids_excludes_deleted(): void {
 		$data_store = new LocationDataStore();
 
 		$kept = new Location();
@@ -104,10 +112,11 @@ class LocationTest extends WC_Unit_Test_Case {
 		$removed->set_name( 'Removed' );
 		$removed->set_type( 'pos' );
 		$removed->save();
+		$removed_id = $removed->get_id();
 		$removed->delete();
 
 		$ids = $data_store->get_location_ids();
 		$this->assertContains( $kept->get_id(), $ids );
-		$this->assertNotContains( $removed->get_id(), $ids );
+		$this->assertNotContains( $removed_id, $ids );
 	}
 }

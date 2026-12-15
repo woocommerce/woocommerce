@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\MultiLocationInventory;
 
+use Automattic\WooCommerce\Internal\Locations\LocationDataStore;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -71,6 +72,23 @@ class ProductInventoryController extends \Automattic\WooCommerce\Internal\Abstra
 	}
 
 	/**
+	 * Delete every stock row for a location that was deleted. Runs even when the feature is off,
+	 * so a dormant ledger does not keep rows for a location that no longer exists.
+	 *
+	 * @param mixed $location_id Id of the deleted location.
+	 */
+	public function delete_stock_for_location( $location_id ): void {
+		global $wpdb;
+
+		$location_id = absint( $location_id );
+		if ( 0 === $location_id || ! $this->tables_exist() ) {
+			return;
+		}
+
+		$wpdb->delete( $this->get_table_name(), array( 'location_id' => $location_id ), array( '%d' ) );
+	}
+
+	/**
 	 * The option name latching that the table has been created.
 	 */
 	protected function get_tables_created_option(): string {
@@ -91,5 +109,6 @@ class ProductInventoryController extends \Automattic\WooCommerce\Internal\Abstra
 	 */
 	protected function register_hooks(): void {
 		add_filter( 'woocommerce_location_feature_consumers', array( $this, 'register_as_location_consumer' ) );
+		add_action( LocationDataStore::DELETED_ACTION, array( $this, 'delete_stock_for_location' ) );
 	}
 }

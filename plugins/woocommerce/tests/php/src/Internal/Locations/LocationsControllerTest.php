@@ -51,7 +51,7 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 		$this->assertStringNotContainsString( '`is_default`', $create_sql, 'is_default column must not exist.' );
 		$this->assertStringContainsString( 'KEY `type`', $create_sql, 'There must be a key on type.' );
-		$this->assertStringContainsString( '`date_deleted_gmt`', $create_sql, 'Soft-delete column must exist.' );
+		$this->assertStringNotContainsString( '`date_deleted_gmt`', $create_sql, 'Locations are deleted permanently, so there is no soft-delete column.' );
 		$this->assertStringContainsString( '`date_modified_gmt`', $create_sql, 'Modified column must exist.' );
 	}
 
@@ -70,7 +70,7 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox get_default_location_id() returns 0 and self-heals when the mapped location is soft-deleted.
+	 * @testdox get_default_location_id() returns 0 when the mapped location was deleted.
 	 */
 	public function test_get_default_location_id_self_heals_dangling_entry(): void {
 		$location = new Location();
@@ -81,7 +81,7 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 		$this->sut->set_default_location( 'pos', $location->get_id() );
 		$location->delete();
 
-		$this->assertSame( 0, $this->sut->get_default_location_id( 'pos' ), 'A soft-deleted default must not be discoverable.' );
+		$this->assertSame( 0, $this->sut->get_default_location_id( 'pos' ), 'A deleted default must not be returned.' );
 	}
 
 	/**

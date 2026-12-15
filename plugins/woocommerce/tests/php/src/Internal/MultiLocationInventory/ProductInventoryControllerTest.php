@@ -4,7 +4,10 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\MultiLocationInventory;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\Locations\Location;
+use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController;
+use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryService;
 use WC_Unit_Test_Case;
 
 /**
@@ -17,7 +20,38 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 	 */
 	public static function setUpBeforeClass(): void {
 		parent::setUpBeforeClass();
+		$locations_controller = wc_get_container()->get( LocationsController::class );
+		// Registers the 'location' data store filter.
+		$locations_controller->register();
+		// DDL must run outside the per-test transaction.
+		$locations_controller->create_tables();
 		wc_get_container()->get( ProductInventoryController::class )->create_tables();
+	}
+
+	/**
+	 * @testdox Deleting a location deletes its stock rows and keeps other locations' rows.
+	 */
+	public function test_deleting_location_deletes_its_stock_rows(): void {
+		$service = wc_get_container()->get( ProductInventoryService::class );
+
+		$deleted = new Location();
+		$deleted->set_name( 'Closing shop' );
+		$deleted->set_type( 'pos' );
+		$deleted->save();
+		$deleted_id = $deleted->get_id();
+
+		$kept = new Location();
+		$kept->set_name( 'Staying shop' );
+		$kept->set_type( 'pos' );
+		$kept->save();
+
+		$service->set_stock( 42, 0, $deleted_id, 5.0 );
+		$service->set_stock( 42, 0, $kept->get_id(), 7.0 );
+
+		$deleted->delete();
+
+		$this->assertEquals( 0.0, $service->get_stock( 42, 0, $deleted_id ), 'Stock for the deleted location must be removed.' );
+		$this->assertEquals( 7.0, $service->get_stock( 42, 0, $kept->get_id() ), 'Stock for other locations must stay.' );
 	}
 
 	/**

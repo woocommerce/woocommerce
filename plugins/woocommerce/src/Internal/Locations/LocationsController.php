@@ -52,7 +52,6 @@ class LocationsController extends \Automattic\WooCommerce\Internal\AbstractFeatu
 	country char(2) NOT NULL DEFAULT '',
 	date_created_gmt datetime NOT NULL,
 	date_modified_gmt datetime NOT NULL,
-	date_deleted_gmt datetime NULL DEFAULT NULL,
 	PRIMARY KEY  (id),
 	KEY type (type)
 ) $collate;";
@@ -101,15 +100,15 @@ class LocationsController extends \Automattic\WooCommerce\Internal\AbstractFeatu
 	}
 
 	/**
-	 * Get the id of the active default location for a type, or 0. Reads the
-	 * woocommerce_default_locations option map and self-heals a dangling entry.
+	 * Get the id of the default location for a type, or 0. Reads the
+	 * woocommerce_default_locations option map, and returns 0 when the mapped location was deleted.
 	 *
 	 * @param string $type Location type.
 	 */
 	public function get_default_location_id( string $type ): int {
 		$map = (array) get_option( self::DEFAULT_LOCATIONS_OPTION, array() );
 		$id  = isset( $map[ $type ] ) ? (int) $map[ $type ] : 0;
-		if ( $id > 0 && ( new LocationDataStore() )->is_active_location( $id ) ) {
+		if ( $id > 0 && ( new LocationDataStore() )->location_exists( $id ) ) {
 			return $id;
 		}
 		return 0;
