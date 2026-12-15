@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix 404 errors and broken pagination on pages under a Shop page with a non-Latin slug.
