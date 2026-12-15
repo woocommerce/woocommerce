@@ -563,6 +563,8 @@ POST /cart/remove-coupon/
 | :-------- | :----- | :------: | :------------------------------------------------ |
 | `code`    | string |   Yes    | The coupon code you wish to remove from the cart. |
 
+A coupon the store applies automatically can't be removed. The request returns a `403` error with the code `woocommerce_rest_cart_coupon_not_removable`.
+
 ```sh
 curl --header "Nonce: 12345" --request POST https://example-store.com/wp-json/wc/store/v1/cart/remove-coupon?code=20off
 ```

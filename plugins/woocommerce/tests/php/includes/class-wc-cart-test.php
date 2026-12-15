@@ -3059,9 +3059,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox remove_coupon() should refuse to remove a coupon flagged for auto-apply while it is still applied.
+	 * @testdox remove_coupon() removes an auto-apply coupon for code that calls it directly, such as a cloned renewal cart.
 	 */
-	public function test_remove_coupon_refuses_auto_apply_coupon() {
+	public function test_remove_coupon_removes_auto_apply_coupon_from_cloned_cart() {
 		update_option( 'woocommerce_calc_taxes', 'no' );
 		WC()->cart->empty_cart();
 
@@ -3076,16 +3076,148 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		);
 
 		WC()->cart->add_to_cart( $product->get_id(), 1 );
-		WC()->cart->apply_coupon( $coupon->get_code() );
+		WC()->cart->calculate_totals();
+		$this->assertTrue( WC()->cart->has_discount( 'auto-apply-coupon' ), 'precondition: the coupon is auto-applied' );
 
-		$removed = WC()->cart->remove_coupon( $coupon->get_code() );
+		// WooCommerce Subscriptions clones the cart for each recurring cart and strips one-off coupons from the clone.
+		$recurring_cart = clone WC()->cart;
 
-		$this->assertFalse( $removed, 'direct removal of an auto-apply coupon should be refused' );
-		$this->assertTrue( WC()->cart->has_discount( $coupon->get_code() ), 'coupon should remain applied' );
+		$this->assertTrue( $recurring_cart->remove_coupon( 'auto-apply-coupon' ), 'remove_coupon() reports the removal' );
+		$recurring_cart->calculate_totals();
+
+		$this->assertFalse( $recurring_cart->has_discount( 'auto-apply-coupon' ), 'the recurring cart keeps no discount' );
+		$this->assertEqualsWithDelta( 0.0, (float) $recurring_cart->get_discount_total(), 0.001, 'the recurring cart is not discounted' );
+		$this->assertTrue( WC()->cart->has_discount( 'auto-apply-coupon' ), 'the main cart keeps its coupon' );
 
 		WC()->cart->empty_cart();
 		$product->delete( true );
 		$coupon->delete( true );
+	}
+
+	/**
+	 * @testdox A coupon that stops being auto-apply while it is on the cart stays as an ordinary, removable coupon.
+	 */
+	public function test_coupon_switched_off_auto_apply_stays_as_removable_coupon() {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		WC()->cart->empty_cart();
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$coupon  = WC_Helper_Coupon::create_coupon(
+			'auto-switched-off',
+			array(
+				'discount_type' => 'fixed_cart',
+				'coupon_amount' => '5',
+				'auto_apply'    => 'yes',
+			)
+		);
+
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		WC()->cart->calculate_totals();
+		$this->assertTrue( WC()->cart->is_auto_applied_coupon( 'auto-switched-off' ), 'precondition: the coupon is auto-applied' );
+
+		$coupon->set_auto_apply( false );
+		$coupon->save();
+		WC()->cart->calculate_totals();
+
+		$this->assertTrue( WC()->cart->has_discount( 'auto-switched-off' ), 'the coupon stays on the cart' );
+		$this->assertFalse( WC()->cart->is_auto_applied_coupon( 'auto-switched-off' ), 'the customer can now remove it' );
+
+		WC()->cart->empty_cart();
+		$product->delete( true );
+		$coupon->delete( true );
+	}
+
+	/**
+	 * @testdox An auto-apply coupon a guest has used up is taken off at checkout and stays off for that billing email.
+	 */
+	public function test_guest_used_up_auto_apply_coupon_stays_off_for_that_email() {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		wp_set_current_user( 0 );
+		WC()->cart->empty_cart();
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$coupon  = WC_Helper_Coupon::create_coupon(
+			'auto-once-per-guest',
+			array(
+				'discount_type'        => 'fixed_cart',
+				'coupon_amount'        => '5',
+				'auto_apply'           => 'yes',
+				'usage_limit_per_user' => '1',
+			)
+		);
+		add_post_meta( $coupon->get_id(), '_used_by', 'repeat-guest@example.com' );
+
+		$customer       = WC()->cart->get_customer();
+		$original_email = $customer->get_billing_email();
+
+		try {
+			// The classic checkout copies the posted email onto the customer before validating.
+			$customer->set_billing_email( 'repeat-guest@example.com' );
+			WC()->cart->add_to_cart( $product->get_id(), 1 );
+			WC()->cart->calculate_totals();
+			$this->assertTrue( WC()->cart->has_discount( 'auto-once-per-guest' ), 'precondition: is_valid() lets the guest have it' );
+
+			wc_clear_notices();
+			WC()->cart->check_customer_coupons( array( 'billing_email' => 'repeat-guest@example.com' ) );
+
+			$this->assertStringContainsString( 'Usage limit for coupon', implode( ' ', wp_list_pluck( wc_get_notices( 'error' ), 'notice' ) ), 'the guest is told why' );
+			$this->assertFalse( WC()->cart->has_discount( 'auto-once-per-guest' ), 'the coupon is taken off' );
+
+			// Without remembering the rejection, the next recalculation re-applies it and every Place Order click fails.
+			WC()->cart->calculate_totals();
+			$this->assertFalse( WC()->cart->has_discount( 'auto-once-per-guest' ), 'the coupon stays off for the same email' );
+
+			$customer->set_billing_email( 'new-guest@example.com' );
+			WC()->cart->calculate_totals();
+			$this->assertTrue( WC()->cart->has_discount( 'auto-once-per-guest' ), 'a different email gets it again' );
+		} finally {
+			$customer->set_billing_email( $original_email );
+			WC()->session->set( 'rejected_auto_apply_coupons', null );
+			wc_clear_notices();
+			WC()->cart->empty_cart();
+			$product->delete( true );
+			$coupon->delete( true );
+		}
+	}
+
+	/**
+	 * @testdox Removing all coupons leaves auto-apply coupons to be applied again on the next recalculation.
+	 */
+	public function test_remove_coupons_lets_auto_apply_coupons_come_back() {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		WC()->cart->empty_cart();
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$auto    = WC_Helper_Coupon::create_coupon(
+			'auto-after-clear',
+			array(
+				'discount_type' => 'fixed_cart',
+				'coupon_amount' => '5',
+				'auto_apply'    => 'yes',
+			)
+		);
+		$manual  = WC_Helper_Coupon::create_coupon(
+			'manual-after-clear',
+			array(
+				'discount_type' => 'fixed_cart',
+				'coupon_amount' => '3',
+			)
+		);
+
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		WC()->cart->apply_coupon( 'manual-after-clear' );
+		WC()->cart->calculate_totals();
+
+		WC()->cart->remove_coupons();
+		$this->assertSame( array(), WC()->cart->get_applied_coupons(), 'remove_coupons() clears every coupon' );
+
+		WC()->cart->calculate_totals();
+		$this->assertSame( array( 'auto-after-clear' ), array_values( WC()->cart->get_applied_coupons() ), 'only the auto-apply coupon comes back' );
+
+		WC()->cart->empty_cart();
+		$product->delete( true );
+		$auto->delete( true );
+		$manual->delete( true );
 	}
 
 	/**
@@ -3256,7 +3388,7 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox is_auto_applied_coupon() reports only coupons the store applied and that are on the cart.
 	 */
-	public function test_is_auto_applied_coupon_distinguishes_refusal_from_absence() {
+	public function test_is_auto_applied_coupon_reports_only_applied_auto_apply_coupons() {
 		update_option( 'woocommerce_calc_taxes', 'no' );
 		WC()->cart->empty_cart();
 
@@ -3283,12 +3415,11 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		WC()->cart->calculate_totals();
 
 		$this->assertTrue( WC()->cart->has_discount( 'manual-reported' ), 'precondition: the ordinary coupon is applied' );
-		$this->assertTrue( WC()->cart->is_auto_applied_coupon( 'auto-reported' ), 'an applied auto-apply coupon is refused' );
-		$this->assertFalse( WC()->cart->is_auto_applied_coupon( 'manual-reported' ), 'an applied ordinary coupon is not refused' );
+		$this->assertTrue( WC()->cart->is_auto_applied_coupon( 'auto-reported' ), 'an applied auto-apply coupon is reported' );
+		$this->assertFalse( WC()->cart->is_auto_applied_coupon( 'manual-reported' ), 'an applied ordinary coupon is not reported' );
 
-		// Not on the cart, so there is nothing to refuse: callers can tell this apart from a refusal.
 		WC()->cart->empty_cart();
-		$this->assertFalse( WC()->cart->is_auto_applied_coupon( 'auto-reported' ), 'a coupon that is not applied is not refused' );
+		$this->assertFalse( WC()->cart->is_auto_applied_coupon( 'auto-reported' ), 'a coupon that is not applied is not reported' );
 
 		$product->delete( true );
 		$auto->delete( true );
@@ -3382,8 +3513,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 
 		WC()->cart->check_cart_coupons();
 
-		// Without the fix the guard refuses this removal, so the coupon is reported as removed
-		// while it stays on the cart.
 		$this->assertFalse( WC()->cart->has_discount( 'auto-goes-invalid' ), 'the invalid coupon should have been removed' );
 
 		WC()->cart->empty_cart();
@@ -3424,8 +3553,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		try {
 			WC()->cart->check_customer_coupons( array( 'billing_email' => 'someone-else@example.com' ) );
 
-			// Without the fix the guard refuses this removal, so the customer is told the coupon
-			// was removed while it is still discounting their order.
 			$this->assertFalse( WC()->cart->has_discount( 'auto-email-restricted' ), 'the coupon should have been removed' );
 		} finally {
 			// The customer object outlives the test, and an address left on it decides whether

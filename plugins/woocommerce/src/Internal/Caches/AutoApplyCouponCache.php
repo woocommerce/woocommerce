@@ -21,7 +21,7 @@ namespace Automattic\WooCommerce\Internal\Caches;
  *   importer, a migration or WP-CLI. Without them a newly flagged coupon would not apply until
  *   the transient expired, with nothing in the admin to explain why.
  *
- * @since 11.3.0
+ * @since 11.5.0
  */
 class AutoApplyCouponCache {
 
@@ -44,7 +44,7 @@ class AutoApplyCouponCache {
 	 *
 	 * @return void
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @internal
 	 */
@@ -62,7 +62,7 @@ class AutoApplyCouponCache {
 	 *
 	 * @return void
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 */
 	public function invalidate(): void {
 		delete_transient( self::TRANSIENT_KEY );
@@ -79,7 +79,7 @@ class AutoApplyCouponCache {
 	 * @param \WP_Post $post       The post being transitioned.
 	 * @return void
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @internal
 	 */
@@ -100,7 +100,7 @@ class AutoApplyCouponCache {
 	 * @param \WP_Post|null $post    The post that was deleted.
 	 * @return void
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @internal
 	 */
@@ -120,7 +120,7 @@ class AutoApplyCouponCache {
 	 * @param string    $meta_key The meta key that changed.
 	 * @return void
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @internal
 	 */

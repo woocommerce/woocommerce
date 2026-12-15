@@ -85,8 +85,12 @@ class WC_Cart extends WC_Legacy_Cart {
 	protected $has_calculated_shipping = false;
 
 	/**
-	 * Reentrancy guard for auto_apply_coupons(), and shared with remove_coupon() so it can tell
-	 * a user-initiated removal apart from the internal removal of a now-invalid auto-apply coupon.
+	 * Session key for the auto-apply coupons checkout rejected for the customer's billing email.
+	 */
+	private const REJECTED_AUTO_APPLY_COUPONS_SESSION_KEY = 'rejected_auto_apply_coupons';
+
+	/**
+	 * True while auto-apply is running or suspended, so it does not run again in the middle of a coupon change.
 	 *
 	 * @var bool
 	 */
@@ -156,11 +160,8 @@ class WC_Cart extends WC_Legacy_Cart {
 		add_action( 'woocommerce_check_cart_items', array( $this, 'check_cart_coupons' ), 1 );
 		add_action( 'woocommerce_after_checkout_validation', array( $this, 'check_customer_coupons' ), 1, 2 );
 
-		// Auto-apply coupons whenever cart totals are recalculated, which covers add/remove/restore
-		// as well as cart-page and Cart/Checkout block quantity updates. A reentrancy guard in
-		// auto_apply_coupons() prevents this from looping, since applying/removing a coupon
-		// triggers another totals recalculation.
-		add_action( 'woocommerce_after_calculate_totals', array( $this, 'auto_apply_coupons' ), 20, 0 );
+		// Recalculating totals covers every cart change, including Cart and Checkout block updates.
+		add_action( 'woocommerce_after_calculate_totals', array( $this, 'auto_apply_coupons' ), 20, 1 );
 	}
 
 	/**
@@ -837,7 +838,7 @@ class WC_Cart extends WC_Legacy_Cart {
 
 			if ( ! $coupon->is_valid() ) {
 				$coupon->add_coupon_message( WC_Coupon::E_WC_COUPON_INVALID_REMOVED );
-				$this->remove_coupon_for_validation( $code );
+				$this->remove_coupon( $code );
 			}
 		}
 	}
@@ -2069,8 +2070,7 @@ class WC_Cart extends WC_Legacy_Cart {
 
 				if ( is_array( $restrictions ) && 0 < count( $restrictions ) && ! DiscountsUtil::is_coupon_emails_allowed( $check_emails, $restrictions ) ) {
 					$coupon->add_coupon_message( WC_Coupon::E_WC_COUPON_NOT_YOURS_REMOVED );
-
-					$this->remove_coupon_for_validation( $code );
+					$this->remove_coupon_rejected_at_checkout( $code );
 				}
 
 				$coupon_usage_limit = $coupon->get_usage_limit_per_user();
@@ -2103,6 +2103,11 @@ class WC_Cart extends WC_Legacy_Cart {
 							$coupon->add_coupon_message( WC_Coupon::E_WC_COUPON_USAGE_LIMIT_COUPON_STUCK_GUEST );
 						} else {
 							$coupon->add_coupon_message( WC_Coupon::E_WC_COUPON_USAGE_LIMIT_REACHED );
+						}
+
+						// The customer has no way to remove an auto-apply coupon, so take it off for them.
+						if ( $coupon->get_auto_apply() ) {
+							$this->remove_coupon_rejected_at_checkout( $code );
 						}
 					}
 				}
@@ -2211,9 +2216,7 @@ class WC_Cart extends WC_Legacy_Cart {
 					foreach ( $this->applied_coupons as $applied_coupon ) {
 						$keep_key = array_search( $applied_coupon, $coupons_to_keep, true );
 						if ( false === $keep_key ) {
-							// Bypasses the manual-removal guard: an auto-apply coupon yields to
-							// the individual-use coupon being applied, rather than blocking it.
-							$this->remove_coupon_unconditionally( $applied_coupon );
+							$this->remove_coupon( $applied_coupon );
 						} else {
 							unset( $coupons_to_keep[ $keep_key ] );
 						}
@@ -2239,7 +2242,11 @@ class WC_Cart extends WC_Legacy_Cart {
 					 * as long as the customer's coupon stays on the cart.
 					 */
 					if ( ! $this->is_auto_applying_coupons && $coupon->get_auto_apply() ) {
-						$this->remove_auto_applied_coupon( $code );
+						$this->with_auto_apply_suspended(
+							function () use ( $code ) {
+								$this->remove_coupon( $code );
+							}
+						);
 						continue;
 					}
 
@@ -2344,80 +2351,23 @@ class WC_Cart extends WC_Legacy_Cart {
 	/**
 	 * Remove coupons from the cart of a defined type. Type 1 is before tax, type 2 is after tax.
 	 *
-	 * Auto-apply coupons are kept, for the same reason remove_coupon() will not remove them
-	 * directly: they would just be re-added on the next totals recalculation.
-	 *
 	 * @param null $deprecated No longer used.
 	 * @return void
 	 */
 	public function remove_coupons( $deprecated = null ) {
-		$kept_coupons = array();
-
-		if ( ! $this->is_auto_applying_coupons ) {
-			foreach ( $this->get_applied_coupons() as $code ) {
-				$coupon = new WC_Coupon( $code );
-				if ( $coupon->get_auto_apply() ) {
-					$kept_coupons[] = $code;
-				}
-			}
-		}
-
 		$this->set_coupon_discount_totals( array() );
 		$this->set_coupon_discount_tax_totals( array() );
-		$this->set_applied_coupons( $kept_coupons );
+		$this->set_applied_coupons( array() );
 		$this->session->set_session();
 	}
 
 	/**
 	 * Remove a single coupon by code.
 	 *
-	 * A coupon flagged for auto-apply cannot be removed by a direct/manual request (e.g. the
-	 * cart's remove link, or a Store API request) while it is applied, since auto_apply_coupons()
-	 * would just re-add it on the next totals recalculation. It is still removed internally when
-	 * it becomes invalid, and when it has to yield to a coupon the customer applies themselves.
-	 *
 	 * @param  string $coupon_code Code of the coupon to remove.
-	 * @return bool True when the coupon was removed, false when the request was refused.
+	 * @return bool
 	 */
 	public function remove_coupon( $coupon_code ) {
-		$coupon_code = wc_format_coupon_code( $coupon_code );
-
-		if ( $this->is_auto_apply_removal_refused( $coupon_code ) ) {
-			return false;
-		}
-
-		return $this->remove_coupon_unconditionally( $coupon_code );
-	}
-
-	/**
-	 * Check whether removing the given coupon has to be refused because the store applied it.
-	 *
-	 * Only an applied coupon can be refused: a request to remove one that is not on the cart is
-	 * left to remove_coupon()'s usual no-op handling, so callers can tell the two apart.
-	 *
-	 * @since 11.3.0
-	 * @param  string $coupon_code Code of the coupon, already formatted.
-	 * @return bool
-	 */
-	protected function is_auto_apply_removal_refused( string $coupon_code ): bool {
-		if ( $this->is_auto_applying_coupons || ! $this->has_discount( $coupon_code ) ) {
-			return false;
-		}
-
-		return ( new WC_Coupon( $coupon_code ) )->get_auto_apply();
-	}
-
-	/**
-	 * Remove a single coupon by code, without the auto-apply removal guard.
-	 *
-	 * For internal removals that are not a manual request: auto_apply_coupons() dropping a coupon
-	 * that is no longer valid, and an auto-apply coupon yielding to one the customer applied.
-	 *
-	 * @since 11.3.0
-	 * @param  string $coupon_code Code of the coupon to remove.
-	 * @return bool
-	 */
-	protected function remove_coupon_unconditionally( $coupon_code ) {
 		$coupon_code = wc_format_coupon_code( $coupon_code );
 
 		// Find the coupon in applied coupons using case-insensitive comparison.
@@ -2436,35 +2386,72 @@ class WC_Cart extends WC_Legacy_Cart {
 	}
 
 	/**
-	 * Remove a coupon the cart has decided the customer cannot keep.
+	 * Remove a coupon that checkout rejected for this customer, such as an email restriction or a per-customer usage limit.
 	 *
-	 * Validation dropping a coupon is not a removal the customer asked for, so it goes around
-	 * the auto-apply guard. Without this the customer is told the coupon was removed while it
-	 * stays applied and keeps discounting the order. Auto-apply is held off for the removal so
-	 * nothing re-applies the coupon before the surrounding check finishes.
+	 * Auto-apply only sees is_valid(), which passes these coupons. An auto-apply coupon removed here is therefore kept off
+	 * the cart for as long as the customer's billing email stays the same, or it would be re-applied and fail checkout again.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 * @param  string $coupon_code Code of the coupon to remove.
 	 * @return void
 	 */
-	private function remove_coupon_for_validation( $coupon_code ): void {
+	public function remove_coupon_rejected_at_checkout( $coupon_code ): void {
+		$coupon_code = wc_format_coupon_code( (string) $coupon_code );
+
+		if ( WC()->session && ( new WC_Coupon( $coupon_code ) )->get_auto_apply() ) {
+			$email    = $this->get_auto_apply_customer_email();
+			$rejected = WC()->session->get( self::REJECTED_AUTO_APPLY_COUPONS_SESSION_KEY );
+
+			if ( ! is_array( $rejected ) || ! isset( $rejected['email'], $rejected['codes'] ) || $email !== $rejected['email'] ) {
+				$rejected = array(
+					'email' => $email,
+					'codes' => array(),
+				);
+			}
+
+			$rejected['codes'] = array_values( array_unique( array_merge( (array) $rejected['codes'], array( $coupon_code ) ) ) );
+			WC()->session->set( self::REJECTED_AUTO_APPLY_COUPONS_SESSION_KEY, $rejected );
+		}
+
 		$this->with_auto_apply_suspended(
 			function () use ( $coupon_code ) {
-				$this->remove_coupon_unconditionally( $coupon_code );
+				$this->remove_coupon( $coupon_code );
 			}
 		);
 	}
 
 	/**
+	 * Get the auto-apply coupons checkout rejected for the current customer.
+	 *
+	 * @return string[]
+	 */
+	private function get_auto_apply_coupons_rejected_at_checkout(): array {
+		$rejected = WC()->session ? WC()->session->get( self::REJECTED_AUTO_APPLY_COUPONS_SESSION_KEY ) : null;
+
+		if ( ! is_array( $rejected ) || ! isset( $rejected['email'], $rejected['codes'] ) || $this->get_auto_apply_customer_email() !== $rejected['email'] ) {
+			return array();
+		}
+
+		return array_map( 'strval', (array) $rejected['codes'] );
+	}
+
+	/**
+	 * Get the billing email that checkout rejections of auto-apply coupons are tied to.
+	 *
+	 * @return string
+	 */
+	private function get_auto_apply_customer_email(): string {
+		$customer = WC()->customer;
+
+		return $customer instanceof WC_Customer ? strtolower( sanitize_email( $customer->get_billing_email() ) ) : '';
+	}
+
+	/**
 	 * Run a cart mutation with auto-apply held off until it finishes.
 	 *
-	 * Applying and removing coupons fires hooks that recalculate totals, and auto_apply_coupons()
-	 * runs on every recalculation. A mutation made up of several steps is therefore seen by
-	 * auto-apply while it is half done -- a coupon removed to make room for another looks like a
-	 * cart with no coupon on it, and gets re-applied before the replacement lands. Holding the
-	 * guard up keeps auto-apply out until the cart reaches the state the caller intended.
+	 * Applying and removing coupons recalculates totals, which runs auto_apply_coupons(). A mutation in several steps would
+	 * otherwise be seen half done: a coupon removed to make room for another looks like an empty cart and gets re-applied.
 	 *
-	 * @since 11.3.0
 	 * @param  callable $callback The mutation to run.
 	 * @return mixed The callback's return value.
 	 */
@@ -2480,61 +2467,32 @@ class WC_Cart extends WC_Legacy_Cart {
 	}
 
 	/**
-	 * Remove a coupon the store applied automatically, so it can yield to the customer's own.
+	 * Check whether a coupon on the cart is one the store applies automatically.
 	 *
-	 * Auto-apply coupons carry no remove control, so one that blocks a coupon the customer is
-	 * applying would otherwise leave them with no way forward. Removing it is not a manual
-	 * request, so it bypasses the guard in remove_coupon() -- but only ever for a coupon that is
-	 * both applied and flagged for auto-apply.
+	 * Shopper-facing removal requests use this to refuse the removal, since auto-apply would put the coupon straight back.
 	 *
-	 * @since 11.3.0
-	 * @param  string $coupon_code Code of the coupon to remove.
-	 * @return bool True when the coupon was removed.
-	 */
-	public function remove_auto_applied_coupon( $coupon_code ): bool {
-		$coupon_code = wc_format_coupon_code( $coupon_code );
-
-		if ( ! $this->has_discount( $coupon_code ) || ! ( new WC_Coupon( $coupon_code ) )->get_auto_apply() ) {
-			return false;
-		}
-
-		return $this->with_auto_apply_suspended(
-			function () use ( $coupon_code ) {
-				return $this->remove_coupon_unconditionally( $coupon_code );
-			}
-		);
-	}
-
-	/**
-	 * Check whether a coupon applied to the cart was applied automatically by the store.
-	 *
-	 * Lets callers explain a refused removal, rather than reporting it as a generic failure.
-	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 * @param  string $coupon_code Code of the coupon to check.
 	 * @return bool
 	 */
 	public function is_auto_applied_coupon( $coupon_code ): bool {
-		return $this->is_auto_apply_removal_refused( wc_format_coupon_code( $coupon_code ) );
+		$coupon_code = wc_format_coupon_code( (string) $coupon_code );
+
+		return $this->has_discount( $coupon_code ) && ( new WC_Coupon( $coupon_code ) )->get_auto_apply();
 	}
 
 	/**
-	 * Auto-apply eligible coupons to the cart.
+	 * Apply eligible auto-apply coupons to the cart, and remove the ones that are no longer eligible. Runs without notices.
 	 *
-	 * Checks for coupons marked with auto-apply flag and automatically applies
-	 * or removes them based on their validity. Runs silently without notices.
+	 * Hooked to 'woocommerce_after_calculate_totals'. Applying or removing a coupon recalculates totals again, so auto-apply
+	 * is suspended while it runs to keep that from recursing.
 	 *
-	 * Hooked to 'woocommerce_after_calculate_totals', so applying or removing a coupon here
-	 * triggers another totals recalculation and therefore another call to this method. The
-	 * $is_auto_applying_coupons guard makes each outer call a no-op re-entrant pass instead of
-	 * an unbounded recursive chain across every auto-apply coupon; it is also checked by
-	 * remove_coupon() to distinguish this internal removal from a direct/manual one.
-	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
+	 * @param WC_Cart|null $cart The cart whose totals were calculated. Other carts, such as subscription renewal carts, are left alone.
 	 * @return void
 	 */
-	public function auto_apply_coupons(): void {
-		if ( $this->is_auto_applying_coupons || $this->is_empty() || ! wc_coupons_enabled() ) {
+	public function auto_apply_coupons( $cart = null ): void {
+		if ( ( null !== $cart && $cart !== $this ) || $this->is_auto_applying_coupons || $this->is_empty() || ! wc_coupons_enabled() ) {
 			return;
 		}
 
@@ -2543,47 +2501,36 @@ class WC_Cart extends WC_Legacy_Cart {
 			return;
 		}
 
-		$this->is_auto_applying_coupons = true;
-
-		// Silence coupon notices for this operation only.
 		add_filter( 'woocommerce_coupon_message', '__return_empty_string', PHP_INT_MAX );
 		add_filter( 'woocommerce_coupon_error', '__return_empty_string', PHP_INT_MAX );
 
 		try {
-			// Get all auto-apply coupon codes.
-			$auto_apply_codes = $this->get_auto_apply_coupon_codes();
+			$this->with_auto_apply_suspended(
+				function () {
+					$rejected_codes = $this->get_auto_apply_coupons_rejected_at_checkout();
 
-			foreach ( $auto_apply_codes as $code ) {
-				$coupon = new WC_Coupon( $code );
+					foreach ( $this->get_auto_apply_coupon_codes() as $code ) {
+						$coupon = new WC_Coupon( $code );
 
-				// Skip if coupon doesn't exist or isn't marked for auto-apply.
-				if ( ! $coupon->get_id() || ! $coupon->get_auto_apply() ) {
-					continue;
+						if ( ! $coupon->get_id() || ! $coupon->get_auto_apply() ) {
+							continue;
+						}
+
+						$is_applied  = $this->has_discount( $code );
+						$is_eligible = ! in_array( $code, $rejected_codes, true ) && $coupon->is_valid();
+
+						if ( $is_applied && ! $is_eligible ) {
+							$this->remove_coupon( $code );
+						} elseif ( ! $is_applied && $is_eligible ) {
+							$this->apply_coupon( $code );
+						}
+					}
 				}
-
-				$is_valid = $coupon->is_valid();
-
-				// Remove if applied but no longer valid.
-				if ( $this->has_discount( $code ) && ! $is_valid ) {
-					$this->remove_coupon( $code );
-				}
-
-				// Apply if not applied but now valid.
-				if ( ! $this->has_discount( $code ) && $is_valid ) {
-					$this->apply_coupon( $code );
-				}
-			}
+			);
 		} finally {
-			/*
-			 * apply_coupon()/remove_coupon() fire hooks that third parties extend, so a callback
-			 * throwing must not leave the notice-silencing filters attached or the reentrancy
-			 * guard raised for the rest of the request: that would swallow coupon errors the
-			 * customer should see, and bypass remove_coupon()'s auto-apply protection.
-			 */
+			// Hooked callbacks can throw; the notice filters must not stay attached for the rest of the request.
 			remove_filter( 'woocommerce_coupon_message', '__return_empty_string', PHP_INT_MAX );
 			remove_filter( 'woocommerce_coupon_error', '__return_empty_string', PHP_INT_MAX );
-
-			$this->is_auto_applying_coupons = false;
 		}
 	}
 
@@ -2593,7 +2540,7 @@ class WC_Cart extends WC_Legacy_Cart {
 	 * Retrieves all published coupon codes that have the auto-apply flag enabled.
 	 * Results are cached for performance.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 * @return array Array of auto-apply coupon codes.
 	 */
 	protected function get_auto_apply_coupon_codes() {

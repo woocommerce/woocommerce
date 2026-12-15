@@ -553,7 +553,7 @@ class WC_Tests_API_Coupons extends WC_REST_Unit_Test_Case {
 
 	/**
 	 * Test that the auto_apply flag can be written and read back over the REST API.
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 */
 	public function test_coupon_auto_apply_round_trip() {
 		wp_set_current_user( $this->user );

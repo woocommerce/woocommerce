@@ -41,7 +41,7 @@ class CartAutoApplyCoupon extends ControllerTestCase {
 	}
 
 	/**
-	 * Clear the cart and the auto-apply lookup between tests.
+	 * Empty the cart between tests.
 	 */
 	protected function tearDown(): void {
 		wc_empty_cart();
