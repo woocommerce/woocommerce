@@ -129,6 +129,7 @@ final class DatabaseTransaction {
 			if ( ! self::$lost || ! self::is_autocommit_on() ) {
 				throw $e;
 			}
+			self::log_replaced_exception( $e );
 			$lost = true;
 		} finally {
 			if ( $outermost ) {
@@ -152,6 +153,23 @@ final class DatabaseTransaction {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Log an exception that run() replaces with its lost-write WP_Error, so its message is not lost. run() promises
+	 * that WP_Error, so a logger that throws is ignored.
+	 *
+	 * @param \Throwable $exception Exception that the callback threw.
+	 */
+	private static function log_replaced_exception( \Throwable $exception ): void {
+		try {
+			wc_get_logger()->error(
+				sprintf( 'A transaction lost its write after the connection dropped, and its callback threw: %s', $exception->getMessage() ),
+				array( 'source' => 'woocommerce-transactions' )
+			);
+		} catch ( \Throwable $logging_error ) {
+			unset( $logging_error );
+		}
 	}
 
 	/**

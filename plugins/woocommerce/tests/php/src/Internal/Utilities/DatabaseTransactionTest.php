@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Utilities;
 
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
+use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use WC_Unit_Test_Case;
 
 /**
@@ -14,6 +15,7 @@ use WC_Unit_Test_Case;
  * owns no transaction without ending the test transaction. The autocommit check and SET autocommit use $autocommit instead.
  */
 class DatabaseTransactionTest extends WC_Unit_Test_Case {
+	use LoggerSpyTrait;
 
 	/**
 	 * Transaction statements, in order.
@@ -396,7 +398,7 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox run() should return a WP_Error when the connection drops and wpdb reconnects during the transaction, whether the callback returns, refuses or throws.
+	 * @testdox run() should return a WP_Error when the connection drops and wpdb reconnects during the transaction, whether the callback returns, refuses or throws, and log what it threw.
 	 * @testWith ["return"]
 	 *           ["refuse"]
 	 *           ["throw"]
@@ -418,6 +420,9 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
+		if ( 'throw' === $outcome ) {
+			$this->assertLogged( 'error', 'Disk full.' );
+		}
 	}
 
 	/**
