@@ -75,9 +75,6 @@ class List_Block extends Abstract_Block_Renderer {
 			''
 		);
 
-		// \WP_HTML_Tag_Processor escapes the content, so we have to replace it back
-		$block_content = str_replace( '&#039;', "'", $block_content );
-
 		return sprintf(
 			'<div style="%1$s">%2$s</div>',
 			esc_attr( $wrapper_style ),
