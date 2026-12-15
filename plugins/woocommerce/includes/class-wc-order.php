@@ -387,7 +387,12 @@ class WC_Order extends WC_Abstract_Order {
 		if ( null === $this->get_last_save_error() ) {
 			return true;
 		}
-		return ! empty( $changes ) && array_replace_recursive( $this->data, $changes ) === $this->data;
+		foreach ( $changes as $key => $value ) {
+			if ( ! $this->is_stored_value( $key, $value ) ) {
+				return false;
+			}
+		}
+		return ! empty( $changes );
 	}
 
 	/**
@@ -401,11 +406,27 @@ class WC_Order extends WC_Abstract_Order {
 	private function get_changes_to_store( array $props ): array {
 		$changes = array();
 		foreach ( array_intersect_key( $this->changes, array_flip( $props ) ) as $key => $value ) {
-			if ( ( $this->data[ $key ] ?? null ) !== $value ) {
+			if ( ! $this->is_stored_value( $key, $value ) ) {
 				$changes[ $key ] = $value;
 			}
 		}
 		return $changes;
+	}
+
+	/**
+	 * Whether the stored data holds this value for the prop. Dates compare by time, since an equal date can be another
+	 * object.
+	 *
+	 * @param string $key   Prop name.
+	 * @param mixed  $value Value to look for.
+	 * @return bool
+	 */
+	private function is_stored_value( string $key, $value ): bool {
+		$stored = $this->data[ $key ] ?? null;
+		if ( $stored instanceof WC_DateTime && $value instanceof WC_DateTime ) {
+			return $stored->getTimestamp() === $value->getTimestamp();
+		}
+		return $stored === $value;
 	}
 
 	/**
