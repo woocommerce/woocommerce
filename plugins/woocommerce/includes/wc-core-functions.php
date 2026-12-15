@@ -1061,10 +1061,15 @@ function wc_fix_rewrite_rules( $rules ) {
 	}
 
 	$shop_page_id = wc_get_page_id( 'shop' );
-	$product_base = trim( rawurldecode( $permalinks['product_base'] ), '/' );
 	$parent_ids   = array();
 
-	// The product base is site-wide, while multilingual extensions can filter the Shop page for the current request.
+	// Product, category and tag rules can all match the URL of a Shop child page when their base starts with the Shop path.
+	$permalink_bases = array();
+	foreach ( array( 'product_base', 'category_base', 'tag_base' ) as $base_key ) {
+		$permalink_bases[] = trim( rawurldecode( $permalinks[ $base_key ] ), '/' );
+	}
+
+	// The permalink bases are site-wide, while multilingual extensions can filter the Shop page for the current request.
 	// Read the stored ID directly too: get_option() can already return a translated Shop page.
 	$stored_shop_page_id = absint( $wpdb->get_var( "SELECT option_value FROM {$wpdb->options} WHERE option_name = 'woocommerce_shop_page_id'" ) );
 	$shop_page_ids       = array_unique( array( absint( get_option( 'woocommerce_shop_page_id' ) ), $shop_page_id, $stored_shop_page_id ) );
@@ -1072,7 +1077,10 @@ function wc_fix_rewrite_rules( $rules ) {
 		$shop_page = $candidate_shop_page_id > 0 ? get_post( $candidate_shop_page_id ) : null;
 		$shop_base = $shop_page instanceof WP_Post && 'page' === $shop_page->post_type ? trim( rawurldecode( (string) get_page_uri( $candidate_shop_page_id ) ), '/' ) : '';
 
-		if ( '' !== $shop_base && ( $shop_base === $product_base || 0 === strpos( $product_base, $shop_base . '/' ) ) ) {
+		// The trailing slashes keep a base such as `shopper` from matching `shop`.
+		$bases_under_shop = array_filter( $permalink_bases, static fn( $base ) => 0 === strpos( $base . '/', $shop_base . '/' ) );
+
+		if ( '' !== $shop_base && $bases_under_shop ) {
 			$parent_ids[] = $candidate_shop_page_id;
 		}
 	}
@@ -1087,7 +1095,7 @@ function wc_fix_rewrite_rules( $rules ) {
 	$page_rewrite_rules = array();
 	$subpages           = array();
 
-	// Start from the filtered Shop page and every root matching the persisted product base, one level per query.
+	// Start from the filtered Shop page and every root matching a persisted permalink base, one level per query.
 	$parent_ids = array_filter( array_unique( array_merge( array( $shop_page_id ), $parent_ids ) ), static fn( $page_id ) => $page_id > 0 );
 	while ( $parent_ids ) {
 		$parent_format = implode( ', ', array_fill( 0, count( $parent_ids ), '%d' ) );
@@ -2192,8 +2200,8 @@ function wc_list_pluck( $list, $callback_or_field, $index_key = null ) {
  * This is more inline with WP core behavior which does not localize slugs.
  *
  * The `use_verbose_page_rules` key is kept for backward compatibility only. WooCommerce no longer
- * writes or reads it - wc_fix_rewrite_rules() derives Shop subpage rules from the current product
- * base and Shop page path instead - so its stored value is whatever the last save left behind.
+ * writes or reads it - wc_fix_rewrite_rules() derives Shop subpage rules from the current permalink
+ * bases and Shop page path instead - so its stored value is whatever the last save left behind.
  *
  * @since  3.0.0
  * @return array

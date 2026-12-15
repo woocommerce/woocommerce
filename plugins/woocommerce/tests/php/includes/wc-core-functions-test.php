@@ -284,6 +284,43 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Shop subpage rules should be added when the product category or tag base uses the Shop path.
+	 *
+	 * @testWith ["category_base", "shop", true]
+	 *           ["category_base", "/shop/", true]
+	 *           ["category_base", "shop/category", true]
+	 *           ["category_base", "shopper", false]
+	 *           ["category_base", "catalog/shop", false]
+	 *           ["tag_base", "shop", true]
+	 *           ["tag_base", "shop/tag", true]
+	 *           ["tag_base", "shopper", false]
+	 *
+	 * @param string $base_key Permalink setting to change.
+	 * @param string $base     Permalink base.
+	 * @param bool   $expected Whether the Shop child rule should be added.
+	 */
+	public function test_wc_fix_rewrite_rules_adds_shop_subpage_rules_for_taxonomy_bases( string $base_key, string $base, bool $expected ): void {
+		$this->create_shop_page_tree();
+		update_option(
+			'woocommerce_permalinks',
+			array(
+				'product_base' => 'product',
+				$base_key      => $base,
+			)
+		);
+
+		$original_rules = array( 'fallback/?$' => 'index.php?fallback=1' );
+		$rules          = wc_fix_rewrite_rules( $original_rules );
+
+		if ( $expected ) {
+			$this->assertSame( 'shop/sale/?$', array_key_first( $rules ), 'The Shop child rule should take priority over taxonomy rules.' );
+			$this->assertSame( 'index.php?pagename=shop/sale', $rules['shop/sale/?$'] );
+		} else {
+			$this->assertSame( $original_rules, $rules, 'Unrelated taxonomy paths should not add Shop child rules.' );
+		}
+	}
+
+	/**
 	 * @testdox Shop subpage rules should match a non-Latin Shop path in either encoded or decoded form.
 	 *
 	 * @testWith ["encoded"]
