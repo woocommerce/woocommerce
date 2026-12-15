@@ -1680,8 +1680,13 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	 * @testdox A row whose order fulfillments cannot be read fails without caching the failure.
 	 */
 	public function test_unreadable_fulfillments_fail_the_row(): void {
-		$order = OrderHelper::create_order();
-		$reads = 0;
+		global $wpdb;
+
+		$order  = OrderHelper::create_order();
+		$reads  = 0;
+		$logger = new \WC_Logger( array( new \WC_Log_Handler_DB() ) );
+		add_filter( 'woocommerce_logging_class', fn() => $logger );
+
 		add_filter(
 			'query',
 			function ( $query ) use ( &$reads ) {
@@ -1697,6 +1702,14 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( array( FulfillmentsCsvImporter::CODE_STORE_READ_FAILED, FulfillmentsCsvImporter::CODE_STORE_READ_FAILED ), array_column( $result['rows'], 'code' ) );
 		$this->assertSame( 2, $reads, 'Every row reads the fulfillments of its order' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the entries just written by the database log handler.
+		$messages = $wpdb->get_col( $wpdb->prepare( "SELECT message FROM {$wpdb->prefix}woocommerce_log WHERE source = %s", 'fulfillments-importer' ) );
+		$this->assertCount( 2, $messages, 'Each failed read writes an importer log entry' );
+		foreach ( $messages as $message ) {
+			$this->assertStringStartsWith( 'Fulfillments import could not read the fulfillments of order ' . $order->get_id() . ': ', $message );
+			$this->assertStringContainsString( $wpdb->prefix . 'wc_order_fulfillments_missing', $message, 'The importer log includes the database error' );
+		}
 	}
 
 	/**

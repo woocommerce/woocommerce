@@ -634,7 +634,7 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 
 	/**
 	 * Throw if the last read query failed, as $wpdb returns an empty result in that case.
-	 * The database error is only logged, because the exception message can reach REST responses.
+	 * Keep the exception message generic for REST responses and chain the database error for logging.
 	 *
 	 * @return void
 	 *
@@ -643,16 +643,22 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 	private function throw_on_read_error(): void {
 		global $wpdb;
 
-		if ( '' === $wpdb->last_error ) {
+		// A database log handler can clear the error by running another query.
+		$db_error = $wpdb->last_error;
+		if ( '' === $db_error ) {
 			return;
 		}
 
 		wc_get_logger()->error(
-			sprintf( 'Failed to read fulfillment data: %s', $wpdb->last_error ),
+			sprintf( 'Failed to read fulfillment data: %s', $db_error ),
 			array( 'source' => 'fulfillments' )
 		);
 
-		throw new \RuntimeException( esc_html__( 'Failed to read fulfillment data.', 'woocommerce' ) );
+		throw new \RuntimeException(
+			esc_html__( 'Failed to read fulfillment data.', 'woocommerce' ),
+			0,
+			new \Exception( $db_error ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Only the outer message is used in REST responses.
+		);
 	}
 
 	/**
