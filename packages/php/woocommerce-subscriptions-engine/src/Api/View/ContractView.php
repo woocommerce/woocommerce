@@ -28,7 +28,7 @@ final class ContractView {
 	/**
 	 * Contract row values keyed by field name.
 	 *
-	 * @var array{id: int, status: string, extension_slug: ?string, customer_id: ?int, currency: ?string, selling_plan_id: ?int, origin_order_id: ?int, payment_method: ?string, payment_method_title: ?string, payment_token_id: ?int, start_gmt: ?string, next_payment_gmt: ?string, last_payment_gmt: ?string, last_attempt_gmt: ?string, trial_end_gmt: ?string, end_gmt: ?string, billing_total: string, discount_total: string, shipping_total: string, tax_total: string, schedule_source: string}
+	 * @var array{id: int, status: string, extension_slug: ?string, customer_id: ?int, currency: ?string, selling_plan_id: ?int, origin_order_id: ?int, payment_method: ?string, payment_method_title: ?string, payment_token_id: ?int, start_gmt: ?string, next_payment_gmt: ?string, next_event_gmt: ?string, last_payment_gmt: ?string, last_attempt_gmt: ?string, trial_end_gmt: ?string, end_gmt: ?string, billing_total: string, discount_total: string, shipping_total: string, tax_total: string, schedule_source: string}
 	 */
 	private $fields;
 
@@ -91,6 +91,7 @@ final class ContractView {
 			'payment_token_id'     => $instrument->get_token_id(),
 			'start_gmt'            => $contract->get_start_gmt(),
 			'next_payment_gmt'     => $contract->get_next_payment_gmt(),
+			'next_event_gmt'       => $contract->get_next_event_gmt(),
 			'last_payment_gmt'     => $contract->get_last_payment_gmt(),
 			'last_attempt_gmt'     => $contract->get_last_attempt_gmt(),
 			'trial_end_gmt'        => $contract->get_trial_end_gmt(),
@@ -236,6 +237,13 @@ final class ContractView {
 	 */
 	public function get_next_payment_gmt(): ?string {
 		return $this->fields['next_payment_gmt'];
+	}
+
+	/**
+	 * Next owner-defined event (GMT), or null.
+	 */
+	public function get_next_event_gmt(): ?string {
+		return $this->fields['next_event_gmt'];
 	}
 
 	/**

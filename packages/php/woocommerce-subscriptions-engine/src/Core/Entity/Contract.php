@@ -149,6 +149,13 @@ final class Contract {
 	private $next_payment_gmt;
 
 	/**
+	 * Next owner-defined event, independent of the payment schedule.
+	 *
+	 * @var string|null
+	 */
+	private $next_event_gmt;
+
+	/**
 	 * Id of the linked plan snapshot, or null.
 	 *
 	 * @var int|null
@@ -276,6 +283,7 @@ final class Contract {
 		$this->payment_token_id     = Coercion::coerce_nullable_int( $data['payment_token_id'] ?? null );
 		$this->start_gmt            = Coercion::coerce_nullable_string( $data['start_gmt'] ?? null );
 		$this->next_payment_gmt     = Coercion::coerce_nullable_string( $data['next_payment_gmt'] ?? null );
+		$this->next_event_gmt       = Coercion::coerce_nullable_string( $data['next_event_gmt'] ?? null );
 		$this->plan_snapshot_id     = Coercion::coerce_nullable_int( $data['plan_snapshot_id'] ?? null );
 		$this->billing_total        = MoneyScale::normalize_money( $data['billing_total'] ?? '0' );
 		$this->discount_total       = MoneyScale::normalize_money( $data['discount_total'] ?? '0' );
@@ -523,6 +531,22 @@ final class Contract {
 	 */
 	public function set_next_payment_gmt( ?string $next_payment_gmt ): void {
 		$this->next_payment_gmt = $next_payment_gmt;
+	}
+
+	/**
+	 * The next owner-defined event, or null.
+	 */
+	public function get_next_event_gmt(): ?string {
+		return $this->next_event_gmt;
+	}
+
+	/**
+	 * Set the next owner-defined event.
+	 *
+	 * @param string|null $next_event_gmt GMT string or null.
+	 */
+	public function set_next_event_gmt( ?string $next_event_gmt ): void {
+		$this->next_event_gmt = $next_event_gmt;
 	}
 
 	/**
@@ -799,6 +823,7 @@ final class Contract {
 			'payment_token_id'     => $this->payment_token_id,
 			'start_gmt'            => $this->start_gmt,
 			'next_payment_gmt'     => $this->next_payment_gmt,
+			'next_event_gmt'       => $this->next_event_gmt,
 			'plan_snapshot_id'     => $this->plan_snapshot_id,
 			'billing_total'        => $this->billing_total,
 			'discount_total'       => $this->discount_total,

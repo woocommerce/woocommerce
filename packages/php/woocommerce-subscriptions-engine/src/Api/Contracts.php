@@ -51,7 +51,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Final and static-only: a stateless entry point, not an extension seam.
  *
- * @phpstan-type ContractFields array{customer_id?: int|null, currency?: string|null, selling_plan_id?: int|null, plan_snapshot_id?: int|null, origin_order_id?: int|null, status?: string, payment_method?: string|null, payment_method_title?: string|null, payment_token_id?: int|null, start_gmt?: string|null, next_payment_gmt?: string|null, last_payment_gmt?: string|null, last_attempt_gmt?: string|null, trial_end_gmt?: string|null, end_gmt?: string|null, schedule_source?: string, billing_total?: string, discount_total?: string, shipping_total?: string, tax_total?: string, items?: array<int, array<string, mixed>>, addresses?: array<string, array<string, mixed>>}
+ * @phpstan-type ContractFields array{customer_id?: int|null, currency?: string|null, selling_plan_id?: int|null, plan_snapshot_id?: int|null, origin_order_id?: int|null, status?: string, payment_method?: string|null, payment_method_title?: string|null, payment_token_id?: int|null, start_gmt?: string|null, next_payment_gmt?: string|null, next_event_gmt?: string|null, last_payment_gmt?: string|null, last_attempt_gmt?: string|null, trial_end_gmt?: string|null, end_gmt?: string|null, schedule_source?: string, billing_total?: string, discount_total?: string, shipping_total?: string, tax_total?: string, items?: array<int, array<string, mixed>>, addresses?: array<string, array<string, mixed>>}
  */
 final class Contracts {
 
@@ -74,6 +74,7 @@ final class Contracts {
 		'payment_token_id'     => true,
 		'start_gmt'            => true,
 		'next_payment_gmt'     => true,
+		'next_event_gmt'       => true,
 		'last_payment_gmt'     => true,
 		'last_attempt_gmt'     => true,
 		'trial_end_gmt'        => true,
@@ -700,6 +701,8 @@ final class Contracts {
 	 * @param array<string, mixed> $args {
 	 *     Optional. Query args.
 	 *
+	 *     @type string $extension_slug Restrict the result to one owner.
+	 *     @type int    $after_id Only IDs above this cursor, for ascending scans.
 	 *     @type int    $limit   Maximum contracts to return. Default 20.
 	 *     @type int    $offset  Contracts to skip (for paging). Default 0.
 	 *     @type string $status  Filter to one status ({@see \Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus}); ignored when empty or invalid.
@@ -728,10 +731,10 @@ final class Contracts {
 
 	/**
 	 * The number of contracts matching a list filter - the total behind a list view's
-	 * pagination. Honours the SAME status + search args as {@see self::list()} and ignores
+	 * pagination. Applies the same filters as {@see self::list()} and ignores
 	 * paging / sort.
 	 *
-	 * @param array<string, mixed> $args Query args (only `status` and `search` are read).
+	 * @param array<string, mixed> $args Owner, cursor, status and search filters.
 	 * @return int The matching contract count.
 	 * @throws \RuntimeException If the read fails.
 	 */
@@ -1197,6 +1200,9 @@ final class Contracts {
 		if ( array_key_exists( 'next_payment_gmt', $args ) ) {
 			$fields['next_payment_gmt'] = $validator->get_nullable_date( 'next_payment_gmt', $args['next_payment_gmt'] );
 		}
+		if ( array_key_exists( 'next_event_gmt', $args ) ) {
+			$fields['next_event_gmt'] = $validator->get_nullable_date( 'next_event_gmt', $args['next_event_gmt'] );
+		}
 		if ( array_key_exists( 'last_payment_gmt', $args ) ) {
 			$fields['last_payment_gmt'] = $validator->get_nullable_date( 'last_payment_gmt', $args['last_payment_gmt'] );
 		}
@@ -1301,6 +1307,9 @@ final class Contracts {
 		}
 		if ( array_key_exists( 'next_payment_gmt', $changes ) ) {
 			$contract->set_next_payment_gmt( $changes['next_payment_gmt'] );
+		}
+		if ( array_key_exists( 'next_event_gmt', $changes ) ) {
+			$contract->set_next_event_gmt( $changes['next_event_gmt'] );
 		}
 		if ( array_key_exists( 'last_payment_gmt', $changes ) ) {
 			$contract->set_last_payment_gmt( $changes['last_payment_gmt'] );

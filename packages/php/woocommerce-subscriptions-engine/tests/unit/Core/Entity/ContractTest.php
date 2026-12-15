@@ -570,6 +570,7 @@ class ContractTest extends TestCase {
 				'payment_token_id',
 				'start_gmt',
 				'next_payment_gmt',
+				'next_event_gmt',
 				'plan_snapshot_id',
 				'billing_total',
 				'discount_total',

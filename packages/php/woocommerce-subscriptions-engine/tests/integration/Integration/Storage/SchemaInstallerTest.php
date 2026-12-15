@@ -183,6 +183,7 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 			'payment_token_id',
 			'start_gmt',
 			'next_payment_gmt',
+			'next_event_gmt',
 			'plan_snapshot_id',
 			'billing_total',
 			'discount_total',
@@ -283,6 +284,7 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 		// the owner-first column order is load-bearing for the index, so assert it exactly.
 		// The retired due_contract index is not asserted absent: dbDelta never drops an index,
 		// so it lingers on any reused database until the tables are recreated.
+		$this->assertSame( array( 'extension_slug', 'next_event_gmt' ), $this->index_columns( $table, 'event_owner' ) );
 		$this->assertContains( 'due_owner', $this->index_names( $table ) );
 		$this->assertSame(
 			array( 'extension_slug', 'next_payment_gmt' ),
@@ -291,10 +293,10 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The schema version is 2.12.0 (snapshots written by the owning extension).
+	 * @testdox The schema version is 2.13.0 (independent event clock).
 	 */
-	public function test_schema_version_is_2_12_0(): void {
-		$this->assertSame( '2.12.0', SchemaInstaller::get_version() );
+	public function test_schema_version_is_2_13_0(): void {
+		$this->assertSame( '2.13.0', SchemaInstaller::get_version() );
 	}
 
 	/**

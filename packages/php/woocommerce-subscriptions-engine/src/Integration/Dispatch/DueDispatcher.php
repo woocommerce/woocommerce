@@ -2,12 +2,9 @@
 /**
  * DueDispatcher - notifies owners when their contracts are due.
  *
- * One recurring Action Scheduler job scans for contracts whose `next_payment_gmt` has
- * passed and whose owner registered a `contract_due_handler` ({@see ConsumerRegistry}),
- * locks each one, and calls the owner's handler with the lock. Only contracts whose schedule the engine
- * keeps (`schedule_source` `subscriptions_engine`) are dispatched; a gateway or extension
- * that keeps its own schedule triggers its own renewals. The engine decides nothing about
- * what a due contract means: renewing, skipping or clearing the due moment is the owner's call.
+ * Two recurring actions share the same dispatcher and contract lock. Payment
+ * dispatch respects the payment schedule source. The independent event clock is
+ * always controlled by the registered owner, including for gateway-led billing.
  * A handler is expected to move or clear the due moment; one that does not is notified
  * again by a later or overlapping tick, behind contracts locked less recently.
  *
@@ -38,6 +35,19 @@ final class DueDispatcher {
 	 */
 	public const HOOK = 'woocommerce_subscriptions_engine_dispatch_due_contracts';
 
+	/** Independent owner-event scan. */
+	public const EVENT_HOOK = 'woocommerce_subscriptions_engine_dispatch_due_events';
+
+	/** Operation visible while an event callback holds the shared contract lock. */
+	public const EVENT_LOCK_OPERATION = 'engine_event_dispatch';
+
+	/**
+	 * Whether this instance handles owner events instead of payments.
+	 *
+	 * @var bool
+	 */
+	private $events;
+
 	/**
 	 * Action Scheduler group shared with the rest of the engine's actions.
 	 */
@@ -54,9 +64,12 @@ final class DueDispatcher {
 	private const INTERVAL_SECONDS = 600;
 
 	/**
-	 * Contracts notified per tick; a backlog drains over successive ticks.
+	 * Maximum contracts per scheduled batch and default for explicit calls.
 	 */
 	private const BATCH_SIZE = 50;
+
+	/** Stop taking new locks after this many seconds. */
+	private const TICK_SECONDS = 15;
 
 	/**
 	 * Logger source tag.
@@ -83,8 +96,11 @@ final class DueDispatcher {
 
 	/**
 	 * Build a dispatcher.
+	 *
+	 * @param bool $events Dispatch the independent event clock.
 	 */
-	public function __construct() {
+	public function __construct( bool $events = false ) {
+		$this->events    = $events;
 		$this->contracts = new ContractRepository();
 	}
 
@@ -94,7 +110,9 @@ final class DueDispatcher {
 	 * {@see self::ensure_scheduled()}.
 	 */
 	public function register_hooks(): void {
-		add_action( self::HOOK, array( $this, 'handle_tick' ) );
+		$hook = $this->events ? self::EVENT_HOOK : self::HOOK;
+		add_action( $hook, array( $this, 'handle_tick' ) );
+		add_action( $hook . '_continue', array( $this, 'continue_tick' ) );
 	}
 
 	/**
@@ -111,26 +129,39 @@ final class DueDispatcher {
 			return;
 		}
 
-		if ( array() === ConsumerRegistry::get_slugs_with_contract_due_handler() ) {
-			if ( false !== get_option( self::SCHEDULE_CHECK_OPTION, false ) ) {
-				as_unschedule_all_actions( self::HOOK, array(), self::GROUP );
-				delete_option( self::SCHEDULE_CHECK_OPTION );
+		self::ensure_queue( self::HOOK, self::SCHEDULE_CHECK_OPTION, ConsumerRegistry::get_slugs_with_contract_due_handler() );
+		self::ensure_queue( self::EVENT_HOOK, self::SCHEDULE_CHECK_OPTION . '_events', ConsumerRegistry::get_slugs_with_contract_event_handler() );
+	}
+
+	/**
+	 * Keep each queue's action and cached schedule check independent.
+	 *
+	 * @param string             $hook Action Scheduler hook.
+	 * @param string             $option Cache key for this hook.
+	 * @param array<int, string> $owners Registered owners for this queue.
+	 */
+	private static function ensure_queue( string $hook, string $option, array $owners ): void {
+		if ( array() === $owners ) {
+			if ( false !== get_option( $option, false ) ) {
+				as_unschedule_all_actions( $hook, array(), self::GROUP );
+				as_unschedule_all_actions( $hook . '_continue' );
+				delete_option( $option );
 			}
 			return;
 		}
 
-		$next_check = get_option( self::SCHEDULE_CHECK_OPTION, 0 );
+		$next_check = get_option( $option, 0 );
 		if ( is_numeric( $next_check ) && time() < (int) $next_check ) {
 			return;
 		}
 
-		if ( ! self::is_scheduled() ) {
+		if ( false === as_next_scheduled_action( $hook, array(), self::GROUP ) ) {
 			// `$unique = true` is a best-effort dedup; the per-contract lock keeps a duplicate
 			// recurring action from notifying a contract while another run holds it.
-			as_schedule_recurring_action( time() + self::INTERVAL_SECONDS, self::INTERVAL_SECONDS, self::HOOK, array(), self::GROUP, true );
+			as_schedule_recurring_action( time() + self::INTERVAL_SECONDS, self::INTERVAL_SECONDS, $hook, array(), self::GROUP, true );
 		}
 
-		update_option( self::SCHEDULE_CHECK_OPTION, time() + self::SCHEDULE_RECHECK_SECONDS, true );
+		update_option( $option, time() + self::SCHEDULE_RECHECK_SECONDS, true );
 	}
 
 	/**
@@ -143,18 +174,44 @@ final class DueDispatcher {
 	}
 
 	/**
-	 * Whether the recurring scan action is currently scheduled (queries the Action Scheduler store).
-	 */
-	private static function is_scheduled(): bool {
-		return false !== as_next_scheduled_action( self::HOOK, array(), self::GROUP );
-	}
-
-	/**
 	 * The Action Scheduler entry point, fired once per tick. Argument-less so a stray
 	 * `do_action( self::HOOK, ... )` cannot reach the typed parameters of {@see self::run_batch()}.
 	 */
 	public function handle_tick(): void {
-		$this->run_batch();
+		$this->scheduled_batch();
+	}
+
+	/**
+	 * Resume the same scan. The original cutoff excludes contracts already
+	 * visited even if the handler intentionally left their date unchanged.
+	 *
+	 * @param int $timestamp UTC start of the recurring tick.
+	 */
+	public function continue_tick( int $timestamp ): void {
+		$this->scheduled_batch( $timestamp );
+	}
+
+	/**
+	 * Each batch can queue one continuation, independent of the recurring job.
+	 * Expire stale work when the next recurring tick can take over.
+	 *
+	 * @param int|null $timestamp The original scan time, null on the first batch.
+	 */
+	private function scheduled_batch( ?int $timestamp = null ): void {
+		try {
+			$now = $this->contracts->get_dispatch_time();
+		} catch ( Throwable $error ) {
+			wc_get_logger()->error( $error->getMessage(), array( 'source' => self::LOG_SOURCE ) );
+			return;
+		}
+		if ( null !== $timestamp ) {
+			$age = $now->getTimestamp() - $timestamp;
+			if ( $age < 0 || $age >= self::INTERVAL_SECONDS ) {
+				return;
+			}
+			$now = $now->setTimestamp( $timestamp );
+		}
+		$this->dispatch( $now, self::BATCH_SIZE, microtime( true ) + self::TICK_SECONDS, null !== $timestamp );
 	}
 
 	/**
@@ -170,28 +227,47 @@ final class DueDispatcher {
 	 *             failed locks or reads, and throwing handlers are not counted.
 	 */
 	public function run_batch( ?DateTimeImmutable $now = null, int $limit = self::BATCH_SIZE ): int {
+		return $this->dispatch( $now ?? new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ), $limit, null );
+	}
+
+	/**
+	 * Notify the owner of each due row while this run has time left.
+	 *
+	 * @param DateTimeImmutable $now Fixed cutoff in UTC.
+	 * @param int               $limit Maximum candidates.
+	 * @param float|null        $deadline Wall time at which to stop taking locks.
+	 * @param bool              $continuation Whether to exclude locks released since the scan began.
+	 */
+	private function dispatch( DateTimeImmutable $now, int $limit, ?float $deadline, bool $continuation = false ): int {
 		if ( $limit < 1 ) {
 			return 0;
 		}
 
-		$owners = ConsumerRegistry::get_slugs_with_contract_due_handler();
+		$column = $this->events ? 'next_event_gmt' : 'next_payment_gmt';
+		$owners = $this->events ? ConsumerRegistry::get_slugs_with_contract_event_handler() : ConsumerRegistry::get_slugs_with_contract_due_handler();
 		if ( array() === $owners ) {
 			wc_get_logger()->info(
 				'DueDispatcher::run_batch(): no consumer registered a contract due handler - nothing to dispatch.',
-				array( 'source' => self::LOG_SOURCE )
+				array(
+					'source' => self::LOG_SOURCE,
+					'queue'  => $column,
+				)
 			);
 			return 0;
 		}
 
-		$utc      = new DateTimeZone( 'UTC' );
-		$scan_now = $now ?? new DateTimeImmutable( 'now', $utc );
+		$utc       = new DateTimeZone( 'UTC' );
+		$operation = $this->events ? self::EVENT_LOCK_OPERATION : self::LOCK_OPERATION;
 		try {
-			$due_rows = $this->contracts->find_due( $scan_now, $limit, $owners );
+			$due_rows = $this->contracts->find_due( $now, null === $deadline ? $limit : $limit + 1, $owners, $this->events, $continuation );
 		} catch ( Throwable $e ) {
 			// A failed scan reads like "nothing due" for this tick; the next tick scans again.
 			wc_get_logger()->error(
 				sprintf( 'DueDispatcher::run_batch(): due-index scan failed - due dispatch may stall until this is fixed. %s', $e->getMessage() ),
-				array( 'source' => self::LOG_SOURCE )
+				array(
+					'source' => self::LOG_SOURCE,
+					'queue'  => $column,
+				)
 			);
 			return 0;
 		}
@@ -200,11 +276,21 @@ final class DueDispatcher {
 		$skipped  = 0;
 		$failed   = 0;
 
-		foreach ( $due_rows as $row ) {
+		foreach ( $due_rows as $index => $row ) {
+			if ( null !== $deadline && ( $index >= $limit || microtime( true ) >= $deadline ) ) {
+				// Never chain scans that made no progress, e.g. when every lock failed.
+				if ( $notified > 0 ) {
+					$hook = $this->events ? self::EVENT_HOOK : self::HOOK;
+					// Include the first unprocessed ID in the unique action key. Otherwise
+					// Action Scheduler can deduplicate the next page against the running one.
+					as_enqueue_async_action( $hook . '_continue', array( $now->getTimestamp(), $row['id'] ), self::GROUP, true );
+				}
+				break;
+			}
 			$contract_id = $row['id'];
 
 			try {
-				$lock = $this->contracts->acquire_lock( $contract_id, $row['extension_slug'], self::LOCK_OPERATION, array( 'next_payment_gmt' => $row['next_payment_gmt'] ) );
+				$lock = $this->contracts->acquire_lock( $contract_id, $row['extension_slug'], $operation, array( $column => $row[ $column ] ) );
 				if ( null === $lock ) {
 					++$skipped;
 					continue;
@@ -224,7 +310,7 @@ final class DueDispatcher {
 				continue;
 			}
 
-			$handler = ConsumerRegistry::get_contract_due_handler( $row['extension_slug'] );
+			$handler = $this->events ? ConsumerRegistry::get_contract_event_handler( $row['extension_slug'] ) : ConsumerRegistry::get_contract_due_handler( $row['extension_slug'] );
 			if ( null === $contract || null === $handler ) {
 				$this->release( $lock );
 				++$skipped;
@@ -235,7 +321,7 @@ final class DueDispatcher {
 				$handler(
 					ContractView::from_contract( $contract, true ),
 					array(
-						'due_at' => new DateTimeImmutable( $row['next_payment_gmt'], $utc ),
+						'due_at' => new DateTimeImmutable( $row[ $column ], $utc ),
 						'lock'   => $lock,
 					)
 				);
@@ -252,8 +338,11 @@ final class DueDispatcher {
 
 		if ( array() !== $due_rows ) {
 			wc_get_logger()->debug(
-				sprintf( 'DueDispatcher::run_batch(): %d due contract(s) - %d notified, %d skipped, %d failed.', count( $due_rows ), $notified, $skipped, $failed ),
-				array( 'source' => self::LOG_SOURCE )
+				sprintf( 'DueDispatcher::run_batch(): %d due contract(s) - %d notified, %d skipped, %d failed.', $notified + $skipped + $failed, $notified, $skipped, $failed ),
+				array(
+					'source' => self::LOG_SOURCE,
+					'queue'  => $column,
+				)
 			);
 		}
 
@@ -274,6 +363,7 @@ final class DueDispatcher {
 				sprintf( 'DueDispatcher::run_batch(): failed to release the due lock on contract %d; it expires on its own. %s', $lock->get_contract_id(), $e->getMessage() ),
 				array(
 					'source'      => self::LOG_SOURCE,
+					'queue'       => $this->events ? 'next_event_gmt' : 'next_payment_gmt',
 					'contract_id' => $lock->get_contract_id(),
 					'stage'       => 'release',
 				)
@@ -293,6 +383,7 @@ final class DueDispatcher {
 			sprintf( 'DueDispatcher::run_batch(): contract %d %s: %s', $contract_id, $what, $e->getMessage() ),
 			array(
 				'source'      => self::LOG_SOURCE,
+				'queue'       => $this->events ? 'next_event_gmt' : 'next_payment_gmt',
 				'contract_id' => $contract_id,
 			)
 		);

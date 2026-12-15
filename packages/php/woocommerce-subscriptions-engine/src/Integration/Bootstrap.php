@@ -14,6 +14,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\SubscriptionsEngine\Integration;
 
+use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractEvents;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\Rest\ContractsController;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Dispatch\DueDispatcher;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Ownership\ContractCapabilities;
@@ -46,9 +47,12 @@ final class Bootstrap {
 		self::$initialized = true;
 
 		ContractCapabilities::register_hooks();
+		add_action( ContractEvents::REFRESH_HOOK, array( ContractEvents::class, 'process_refresh' ), 10, 3 );
 		PlansController::register_hooks();
 		ContractsController::register_hooks();
 		( new DueDispatcher() )->register_hooks();
+		( new DueDispatcher( true ) )->register_hooks();
+		add_action( DueDispatcher::EVENT_HOOK, array( ContractEvents::class, 'resume' ), 20 );
 
 		// Deferred boot work, each on the moment it needs: the schema install reads options
 		// and runs dbDelta, so it waits for `init`; the recurring-scan check waits for

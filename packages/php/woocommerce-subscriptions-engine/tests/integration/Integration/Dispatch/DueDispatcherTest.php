@@ -14,6 +14,7 @@ use DateTimeZone;
 use EngineIntegrationTestCase;
 use InvalidArgumentException;
 use RuntimeException;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractEvents;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractLock;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractLockedException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\Contracts;
@@ -56,6 +57,8 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 
 	public function tear_down(): void {
 		as_unschedule_all_actions( DueDispatcher::HOOK, array(), DueDispatcher::GROUP );
+		as_unschedule_all_actions( DueDispatcher::EVENT_HOOK, array(), DueDispatcher::GROUP );
+		as_unschedule_all_actions( DueDispatcher::EVENT_HOOK . '_continue' );
 		ConsumerRegistry::reset();
 		parent::tear_down();
 	}
@@ -829,6 +832,232 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 		do_action( DueDispatcher::HOOK ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 
 		$this->assertCount( 1, $this->calls );
+	}
+
+	/**
+	 * @testdox Both clocks use one lock, and clearing an event leaves the payment due.
+	 */
+	public function test_independent_clocks_share_the_contract_lock(): void {
+		$events = new DueDispatcher( true );
+		$nested = null;
+		ConsumerRegistry::register(
+			self::OWNER,
+			array(
+				'contract_due_handler'   => function () {
+					$this->calls[] = 'payment';
+				},
+				'contract_event_handler' => function ( ContractView $contract, array $context ) use ( &$nested ) {
+					$this->calls[] = $context['due_at']->format( 'Y-m-d H:i:s' );
+					$nested = $this->sut->run_batch( $this->now() );
+					Contracts::update(
+						$contract->get_id(),
+						array(
+							'extension_slug' => self::OWNER,
+							'next_event_gmt' => null,
+						),
+						$context['lock']
+					);
+				},
+			)
+		);
+		$id = $this->create_due_contract( '2026-02-15 00:00:00', array( 'next_event_gmt' => '2026-02-12 00:00:00' ) );
+		$this->assertSame( 1, $events->run_batch( $this->now() ) );
+		$this->assertSame( 0, $nested );
+		$this->assertNull( Contracts::get( $id )->get_next_event_gmt() );
+		$this->assertSame( 0, $events->run_batch( $this->now() ) );
+		$this->assertSame( 1, $this->sut->run_batch( $this->now() ) );
+		$this->assertSame( array( '2026-02-12 00:00:00', 'payment' ), $this->calls );
+	}
+
+	/** Recalculate only the requesting owner, including the second page. */
+	public function test_refresh_pages_are_scoped_and_leave_payments_alone(): void {
+		$seen = array();
+		ConsumerRegistry::register(
+			self::OWNER,
+			array(
+				'contract_event_handler' => function () {
+					$this->fail( 'Recalculation dispatched a due event.' );
+				},
+				'contract_event_date'    => static function ( ContractView $contract ) use ( &$seen ) {
+					$seen[] = $contract->get_id();
+					return '2026-02-10 00:00:00';
+				},
+			)
+		);
+		$other = $this->create_due_contract( '2026-02-15 00:00:00', array( 'extension_slug' => 'other' ) );
+		$ids   = array();
+		for ( $i = 0; $i < 51; ++$i ) {
+			$ids[] = $this->create_due_contract();
+		}
+		ContractEvents::request_refresh( self::OWNER );
+		ContractEvents::resume();
+		$this->run_refresh_page();
+		$this->assertCount( 50, $seen );
+		$this->run_refresh_page();
+		$this->assertSame( $ids, $seen );
+		$this->assertNull( Contracts::get( $other )->get_next_event_gmt() );
+		$last = Contracts::get( end( $ids ) );
+		$this->assertSame( '2026-02-10 00:00:00', $last->get_next_event_gmt() );
+		$this->assertSame( '2026-02-15 00:00:00', $last->get_next_payment_gmt() );
+	}
+
+	/** A superseded page does nothing. A busy row resumes without a per-contract action. */
+	public function test_refresh_resumes_the_current_revision_after_a_lock_conflict(): void {
+		ConsumerRegistry::register(
+			self::OWNER,
+			array(
+				'contract_event_handler' => '__return_null',
+				'contract_event_date'    => static function () {
+					return '2026-02-10 00:00:00';
+				},
+			)
+		);
+		$first  = $this->create_due_contract();
+		$second = $this->create_due_contract();
+		ContractEvents::request_refresh( self::OWNER );
+		ContractEvents::resume();
+		ContractEvents::request_refresh( self::OWNER );
+		$this->run_refresh_page();
+		$this->assertNull( Contracts::get( $first )->get_next_event_gmt() );
+		$lock = Contracts::lock( $second, self::OWNER, 'edit' );
+		try {
+			ContractEvents::resume();
+			$this->run_refresh_page();
+			$this->assertSame( '2026-02-10 00:00:00', Contracts::get( $first )->get_next_event_gmt() );
+			$this->assertNull( Contracts::get( $second )->get_next_event_gmt() );
+			$this->assertFalse( as_has_scheduled_action( ContractEvents::REFRESH_HOOK ) );
+		} finally {
+			$lock->release();
+		}
+		ContractEvents::resume();
+		$this->run_refresh_page();
+		$this->assertSame( '2026-02-10 00:00:00', Contracts::get( $second )->get_next_event_gmt() );
+	}
+
+	private function run_refresh_page(): void {
+		$actions = as_get_scheduled_actions(
+			array(
+				'hook'   => ContractEvents::REFRESH_HOOK,
+				'status' => 'pending',
+			),
+			'ids'
+		);
+		$this->assertCount( 1, $actions );
+		\ActionScheduler::runner()->process_action( reset( $actions ) );
+	}
+
+	/**
+	 * @testdox Event-only consumers work independently of a gateway's payment schedule.
+	 */
+	public function test_event_only_owner_and_gateway_scheduling(): void {
+		ConsumerRegistry::register( self::OWNER, array( 'contract_event_handler' => static function () {} ) );
+		$this->assertNotFalse( as_next_scheduled_action( DueDispatcher::EVENT_HOOK, array(), DueDispatcher::GROUP ) );
+		$this->assertFalse( as_next_scheduled_action( DueDispatcher::HOOK, array(), DueDispatcher::GROUP ) );
+		$this->create_due_contract(
+			'2026-02-15 00:00:00',
+			array(
+				'schedule_source' => 'gateway',
+				'next_event_gmt'  => '2026-02-14 00:00:00',
+			)
+		);
+		$this->create_due_contract( '2026-02-15 00:00:00', array( 'next_event_gmt' => '2026-03-01 00:00:00' ) );
+		$this->create_due_contract(
+			'2026-02-15 00:00:00',
+			array(
+				'extension_slug' => 'other',
+				'next_event_gmt' => '2026-02-14 00:00:00',
+			)
+		);
+		$this->assertSame( 1, ( new DueDispatcher( true ) )->run_batch( $this->now() ) );
+		$this->assertSame( 0, $this->sut->run_batch( $this->now() ) );
+		ConsumerRegistry::unregister( self::OWNER );
+		$this->assertFalse( as_next_scheduled_action( DueDispatcher::EVENT_HOOK, array(), DueDispatcher::GROUP ) );
+	}
+
+	/**
+	 * @testdox A full batch drains into the next without retrying idle handlers until the next tick.
+	 */
+	public function test_event_backlog_retries_only_on_the_next_tick(): void {
+		ConsumerRegistry::register(
+			self::OWNER,
+			array(
+				'contract_event_handler' => function ( ContractView $contract ) {
+					$this->calls[] = $contract->get_id();
+				},
+			)
+		);
+		for ( $i = 0; $i < 101; ++$i ) {
+			$this->create_due_contract( '2026-02-15 00:00:00', array( 'next_event_gmt' => '2025-01-01 00:00:00' ) );
+		}
+		// Simulate a backlog last unlocked before the current second.
+		global $wpdb;
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
+		$wpdb->update( $table, array( 'locked_until_gmt' => '2025-01-01 00:00:00' ), array( 'extension_slug' => self::OWNER ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$events = new DueDispatcher( true );
+		$events->handle_tick();
+		$this->assertCount( 50, $this->calls );
+		$query = array(
+			'hook'   => DueDispatcher::EVENT_HOOK . '_continue',
+			'group'  => DueDispatcher::GROUP,
+			'status' => 'pending',
+		);
+		$jobs  = as_get_scheduled_actions( $query );
+		$this->assertCount( 1, $jobs );
+		$events->continue_tick( reset( $jobs )->get_args()[0] );
+		$this->assertCount( 100, $this->calls );
+		$next = array_diff_key( as_get_scheduled_actions( $query ), $jobs );
+		$this->assertCount( 1, $next );
+		$events->continue_tick( reset( $next )->get_args()[0] );
+		$this->assertCount( 101, $this->calls );
+		$this->assertCount( 101, array_unique( $this->calls ) );
+		$events->handle_tick();
+		$this->assertCount( 151, $this->calls );
+		ConsumerRegistry::unregister( self::OWNER );
+		$this->assertEmpty( as_get_scheduled_actions( $query ) );
+	}
+
+	/**
+	 * @testdox An event moved after the scan cannot be dispatched on its stale date.
+	 */
+	public function test_event_lock_rechecks_the_event_date(): void {
+		$dates  = array( 'next_event_gmt' => '2026-02-01 00:00:00' );
+		$first  = $this->create_due_contract( '2026-02-15 00:00:00', $dates );
+		$second = $this->create_due_contract( '2026-02-15 00:00:00', $dates );
+		ConsumerRegistry::register(
+			self::OWNER,
+			array(
+				'contract_event_handler' => function ( ContractView $contract ) use ( $second ) {
+					$this->calls[] = $contract->get_id();
+					Contracts::update(
+						$second,
+						array(
+							'extension_slug' => self::OWNER,
+							'next_event_gmt' => '2026-03-01 00:00:00',
+						)
+					);
+				},
+			)
+		);
+		$this->assertSame( 1, ( new DueDispatcher( true ) )->run_batch( $this->now() ) );
+		$this->assertSame( array( $first ), $this->calls );
+	}
+
+	/**
+	 * @testdox A schedule rebuild can resume by ID without including other owners.
+	 */
+	public function test_owner_cursor_selects_only_subsequent_owned_contracts(): void {
+		$start = $this->create_due_contract();
+		$this->create_due_contract( '2026-02-15 00:00:00', array( 'extension_slug' => 'other' ) );
+		$last = $this->create_due_contract();
+		$rows = Contracts::list(
+			array(
+				'extension_slug' => self::OWNER,
+				'after_id'       => $start,
+				'order'          => 'ASC',
+			)
+		);
+		$this->assertCount( 1, $rows );
+		$this->assertSame( $last, $rows[0]->get_id() );
 	}
 
 	/**

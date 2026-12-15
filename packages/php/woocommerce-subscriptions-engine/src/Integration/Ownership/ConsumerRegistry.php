@@ -3,9 +3,9 @@
  * ConsumerRegistry - the set of extensions consuming engine functionality.
  *
  * A consumer extension registers its slug here on load, identifying itself as an
- * owner of the primitives it drives, with an optional configuration. The due
- * dispatcher only notifies owners that registered a `contract_due_handler`, so the
- * engine stays inert when bundled but unused.
+ * owner of the primitives it drives, with an optional configuration. Payment and event
+ * dispatch are independently opt-in. Each queue runs only while an owner
+ * has registered a handler for it.
  *
  * Static (not instance state) because registration is a load-time, by-class-name
  * call - every consumer reaches the registry by class name.
@@ -32,13 +32,15 @@ final class ConsumerRegistry {
 	 * Configuration keys a consumer may register.
 	 */
 	private const CONFIG_KEYS = array(
-		'contract_due_handler' => true,
+		'contract_due_handler'   => true,
+		'contract_event_handler' => true,
+		'contract_event_date'    => true,
 	);
 
 	/**
 	 * Registered consumers keyed by slug, each with its validated configuration.
 	 *
-	 * @var array<string, array{contract_due_handler?: callable}>
+	 * @var array<string, array{contract_due_handler?: callable, contract_event_handler?: callable, contract_event_date?: callable}>
 	 */
 	private static $consumers = array();
 
@@ -61,7 +63,12 @@ final class ConsumerRegistry {
 	 *                                     it until it expires when the handler throws. A handler
 	 *                                     that leaves the contract due (same due moment) is notified
 	 *                                     again by a later or overlapping scan; moving or clearing
-	 *                                     the due moment stops that.
+	 *                                     the due moment stops that. `contract_event_handler` receives the
+	 *                                     same context for `next_event_gmt` with operation
+	 *                                     `engine_event_dispatch`, independently of payment ownership.
+	 *                                     Optional `contract_event_date` receives a ContractView
+	 *                                     and returns a UTC date string or null without side effects
+	 *                                     for ContractEvents::refresh() and recalculation requests.
 	 */
 	public static function register( string $slug, array $config = array() ): void {
 		if ( ! ArgumentValidator::is_slug( $slug ) ) {
@@ -77,18 +84,17 @@ final class ConsumerRegistry {
 		$filtered_config = ArgumentFilter::filter_known_keys( __METHOD__, $config, self::CONFIG_KEYS );
 		$registration    = array();
 
-		if ( array_key_exists( 'contract_due_handler', $filtered_config ) ) {
-			$handler = $filtered_config['contract_due_handler'];
+		foreach ( $filtered_config as $key => $handler ) {
 			if ( is_callable( $handler ) ) {
-				$registration['contract_due_handler'] = $handler;
+				$registration[ $key ] = $handler;
 			} else {
-				self::reject( sprintf( 'The "contract_due_handler" of consumer "%s" must be callable; it is ignored.', $slug ) );
+				self::reject( sprintf( 'The "%1$s" of consumer "%2$s" must be callable; it is ignored.', $key, $slug ) );
 			}
 		}
 
 		self::$consumers[ $slug ] = $registration;
 
-		if ( isset( $registration['contract_due_handler'] ) && did_action( 'wp_loaded' ) ) {
+		if ( $registration && did_action( 'wp_loaded' ) ) {
 			DueDispatcher::ensure_scheduled();
 		}
 	}
@@ -101,7 +107,7 @@ final class ConsumerRegistry {
 	 * @param string $slug The consumer extension's registered slug.
 	 */
 	public static function unregister( string $slug ): void {
-		$had_handler = isset( self::$consumers[ $slug ]['contract_due_handler'] );
+		$had_handler = ! empty( self::$consumers[ $slug ] );
 		unset( self::$consumers[ $slug ] );
 
 		if ( $had_handler ) {
@@ -119,14 +125,51 @@ final class ConsumerRegistry {
 	}
 
 	/**
+	 * An owner's event handler, independently registered from payments.
+	 *
+	 * @param string $slug The owner slug.
+	 */
+	public static function get_contract_event_handler( string $slug ): ?callable {
+		return self::$consumers[ $slug ]['contract_event_handler'] ?? null;
+	}
+
+	/**
+	 * Return the owner's optional event date calculator.
+	 *
+	 * @param string $slug Registered extension.
+	 */
+	public static function get_contract_event_date( string $slug ): ?callable {
+		return self::$consumers[ $slug ]['contract_event_date'] ?? null;
+	}
+
+	/**
 	 * The slugs of the consumers that registered a contract due handler (order not significant).
 	 *
 	 * @return array<int, string>
 	 */
 	public static function get_slugs_with_contract_due_handler(): array {
+		return self::owners_for( 'contract_due_handler' );
+	}
+
+	/**
+	 * Owners with an event handler.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function get_slugs_with_contract_event_handler(): array {
+		return self::owners_for( 'contract_event_handler' );
+	}
+
+	/**
+	 * Select owners independently for each queue.
+	 *
+	 * @param string $key Handler configuration key.
+	 * @return array<int, string>
+	 */
+	private static function owners_for( string $key ): array {
 		$slugs = array();
 		foreach ( self::$consumers as $slug => $registration ) {
-			if ( isset( $registration['contract_due_handler'] ) ) {
+			if ( isset( $registration[ $key ] ) ) {
 				$slugs[] = (string) $slug;
 			}
 		}

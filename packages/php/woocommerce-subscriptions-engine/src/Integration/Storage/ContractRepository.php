@@ -102,6 +102,7 @@ final class ContractRepository {
 	 */
 	private const LOCK_CONDITION_COLUMNS = array(
 		'next_payment_gmt' => 'next_payment_gmt',
+		'next_event_gmt'   => 'next_event_gmt',
 		'status'           => 'status',
 	);
 
@@ -446,6 +447,8 @@ final class ContractRepository {
 	 * @param array<string, mixed> $args {
 	 *     Optional. Query args.
 	 *
+	 *     @type string $extension_slug Restrict the result to one owner.
+	 *     @type int    $after_id Only IDs above this cursor, for ascending scans.
 	 *     @type int    $limit   Maximum contracts to return. Default 20.
 	 *     @type int    $offset  Rows to skip (for paging). Default 0.
 	 *     @type string $status  Filter to one status ({@see ContractStatus}); ignored when empty or invalid.
@@ -516,12 +519,21 @@ final class ContractRepository {
 	 *   customer naturally returns no rows (the subquery is empty) rather than everything, with no
 	 *   cap on how many customers can match.
 	 *
-	 * @param array<string, mixed> $args Query args (only `status` and `search` are read).
+	 * @param array<string, mixed> $args Owner, cursor, status and search filters.
 	 * @return array{0: string, 1: array<int, int|string>} The WHERE SQL and its params in order.
 	 */
 	private function build_list_criteria( array $args ): array {
 		$clauses = array();
 		$params  = array();
+
+		if ( isset( $args['extension_slug'] ) ) {
+			$clauses[] = 'extension_slug = %s';
+			$params[]  = is_string( $args['extension_slug'] ) ? $args['extension_slug'] : '';
+		}
+		if ( isset( $args['after_id'] ) && is_int( $args['after_id'] ) ) {
+			$clauses[] = 'id > %d';
+			$params[]  = $args['after_id'];
+		}
 
 		$status = isset( $args['status'] ) && is_string( $args['status'] ) ? $args['status'] : '';
 		if ( '' !== $status && ContractStatus::is_registered( $status ) ) {
@@ -648,7 +660,7 @@ final class ContractRepository {
 	 * {@see self::build_list_criteria()}), and ignores paging / sort, so the count always
 	 * describes the full set the page is a window onto.
 	 *
-	 * @param array<string, mixed> $args Query args (only `status` and `search` are read).
+	 * @param array<string, mixed> $args Owner, cursor, status and search filters.
 	 * @return int The matching contract count.
 	 * @throws \RuntimeException If the read fails: a failed read must not look like a zero count.
 	 */
@@ -772,18 +784,34 @@ final class ContractRepository {
 	}
 
 	/**
-	 * The due dispatcher's scan: contracts of `$owners` with an engine-kept schedule whose
-	 * `next_payment_gmt` is at or before `$now` and that carry no live lock. Status is not read:
+	 * Use the same clock as lock releases to delimit a multi-batch scan.
+	 *
+	 * @throws \RuntimeException If the database clock cannot be read.
+	 */
+	public function get_dispatch_time(): DateTimeImmutable {
+		global $wpdb;
+		$now = $wpdb->get_var( 'SELECT UTC_TIMESTAMP()' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( ! is_string( $now ) ) {
+			throw new \RuntimeException( 'Could not read the dispatch time.' );
+		}
+		return new DateTimeImmutable( $now, new DateTimeZone( 'UTC' ) );
+	}
+
+	/**
+	 * The due dispatcher's scan: contracts of `$owners` whose selected clock
+	 * (payment or event) is at or before `$now` and that carry no live lock. Status is not read:
 	 * whether a due contract acts is its owner's decision. Least recently locked first, so a
 	 * contract left due by its handler cannot starve the others.
 	 *
 	 * @param DateTimeImmutable  $now    The cutoff moment; contracts due at or before it.
 	 * @param int                $limit  Maximum rows to return (the batch size).
 	 * @param array<int, string> $owners Owner slugs whose contracts may be selected.
-	 * @return array<int, array{id: int, extension_slug: string, next_payment_gmt: string}> Due rows, least recently locked first, then oldest-due.
+	 * @param bool               $events Select owner events even when a gateway keeps the payment schedule.
+	 * @param bool               $continuation Skip locks released since this scan began.
+	 * @return array<int, array{id: int, extension_slug: string, next_payment_gmt?: string, next_event_gmt?: string}> Due rows, least recently locked first, then oldest-due.
 	 * @throws \RuntimeException If the scan fails: a failed scan must not look like "nothing due".
 	 */
-	public function find_due( DateTimeImmutable $now, int $limit, array $owners ): array {
+	public function find_due( DateTimeImmutable $now, int $limit, array $owners, bool $events = false, bool $continuation = false ): array {
 		if ( $limit < 1 ) {
 			return array();
 		}
@@ -800,22 +828,32 @@ final class ContractRepository {
 		$owner_placeholders = implode( ', ', array_fill( 0, count( $owners ), '%s' ) );
 		$no_live_lock       = self::NO_LIVE_LOCK;
 
-		$args = array_merge( $owners, array( $cutoff, Contract::SCHEDULE_SOURCE_ENGINE, $limit ) );
+		$column = $events ? 'next_event_gmt' : 'next_payment_gmt';
+		$source = $events ? '' : 'AND schedule_source = %s';
+		$args   = array_merge( $owners, array( $cutoff ) );
+		if ( ! $events ) {
+			$args[] = Contract::SCHEDULE_SOURCE_ENGINE;
+		}
+		if ( $continuation ) {
+			$source .= ' AND ( locked_until_gmt IS NULL OR locked_until_gmt < %s )';
+			$args[]  = $cutoff;
+		}
+		$args[] = $limit;
 
-		// Table names cannot be bound, so they are interpolated; every value is a placeholder.
+		// Table names cannot be bound, so they are interpolated. Every value is a placeholder.
 		// The owner placeholder list is generated, one `%s` per owner in `$args`.
-		// Driven by the `due_owner` index; schedule source and lock are residual filters, and lock
+		// Driven by the `due_owner` or `event_owner` index; schedule source and lock are residual filters, and lock
 		// liveness is read on the database clock, not `$now`. Every contract is stamped by its
 		// creation lock's release; the sort filesorts the owners' due backlog and `LIMIT` bounds it.
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, extension_slug, next_payment_gmt
+				"SELECT id, extension_slug, {$column}
 				FROM {$contracts}
-				WHERE extension_slug IN ( {$owner_placeholders} ) AND next_payment_gmt IS NOT NULL AND next_payment_gmt <= %s
-				  AND schedule_source = %s
+				WHERE extension_slug IN ( {$owner_placeholders} ) AND {$column} IS NOT NULL AND {$column} <= %s
+				  {$source}
 				  AND {$no_live_lock}
-				ORDER BY locked_until_gmt ASC, next_payment_gmt ASC, id ASC
+				ORDER BY locked_until_gmt ASC, {$column} ASC, id ASC
 				LIMIT %d",
 				$args
 			),
@@ -833,9 +871,9 @@ final class ContractRepository {
 				continue;
 			}
 			$result[] = array(
-				'id'               => Coercion::coerce_int( $row['id'] ?? 0 ),
-				'extension_slug'   => Coercion::coerce_string( $row['extension_slug'] ?? '' ),
-				'next_payment_gmt' => Coercion::coerce_string( $row['next_payment_gmt'] ?? '' ),
+				'id'             => Coercion::coerce_int( $row['id'] ?? 0 ),
+				'extension_slug' => Coercion::coerce_string( $row['extension_slug'] ?? '' ),
+				$column          => Coercion::coerce_string( $row[ $column ] ?? '' ),
 			);
 		}
 

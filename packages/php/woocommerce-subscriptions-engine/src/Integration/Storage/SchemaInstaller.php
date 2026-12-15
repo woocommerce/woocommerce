@@ -75,12 +75,14 @@ final class SchemaInstaller {
 	 *          does, key it with `contract_type (contract_id, type)`, and have no `parent` index.
 	 *          Pre-freeze, recreate the tables.
 	 *
+	 * 2.13.0 - independent event clock and owner index. dbDelta adds both in place.
+	 *
 	 * Pre-freeze, tables are recreated rather than migrated. dbDelta adds columns but
 	 * does not change an existing column's nullability or drop unused ones, so a dev box
 	 * on an earlier schema must drop and recreate the tables (and clear VERSION_OPTION)
 	 * to pick up such changes - in-place ALTERs and backfills arrive with the freeze.
 	 */
-	private const VERSION = '2.12.0';
+	private const VERSION = '2.13.0';
 
 	/**
 	 * Option key tracking the installed schema version.
@@ -275,7 +277,7 @@ final class SchemaInstaller {
 
 		// The contract row is the live source of truth: the totals and stamps are live
 		// values, not caches of cycles. The `due_owner (extension_slug, next_payment_gmt)` index
-		// keys the batch dispatcher's scan (owner equality, then a range on the due date);
+		// and corresponding `event_owner` index support the two scans by owner and date.
 		// `due` is retained for next-bill-cache lookups keyed the other way. `origin_order_id`
 		// is NULLABLE (a manual/admin contract has no origin order); `customer_id`, `currency`,
 		// `selling_plan_id` and `start_gmt` are NULLABLE until the extension supplies them. There is no generic
@@ -304,6 +306,7 @@ final class SchemaInstaller {
   payment_token_id BIGINT UNSIGNED NULL,
   start_gmt DATETIME NULL,
   next_payment_gmt DATETIME NULL,
+  next_event_gmt DATETIME NULL,
   lock_token CHAR(32) NULL,
   locked_until_gmt DATETIME NULL,
   lock_operation VARCHAR(64) NULL,
@@ -325,6 +328,7 @@ final class SchemaInstaller {
   KEY customer_status (customer_id, status),
   KEY due (next_payment_gmt, status),
   KEY due_owner (extension_slug, next_payment_gmt),
+  KEY event_owner (extension_slug, next_event_gmt),
   KEY origin_order (origin_order_id),
   UNIQUE KEY creation (extension_slug, creation_key)
 ) {$collate};";
