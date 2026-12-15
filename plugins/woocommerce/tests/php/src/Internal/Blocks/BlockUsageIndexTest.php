@@ -606,6 +606,57 @@ class BlockUsageIndexTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Site-wide block names should come from widgets and runtime use, not from posts.
+	 */
+	public function test_global_block_names(): void {
+		self::factory()->post->create( array( 'post_content' => '<!-- wp:woocommerce/product-price /-->' ) );
+		update_option(
+			'widget_block',
+			array(
+				2              => array( 'content' => '<!-- wp:woocommerce/mini-cart /-->' ),
+				'_multiwidget' => 1,
+			)
+		);
+		$this->sut->build();
+		$this->sut->record_runtime_use( array( 'woocommerce/cart' ) );
+
+		$this->assertSame( array( 'woocommerce/cart', 'woocommerce/mini-cart' ), $this->sut->get_global_block_names() );
+	}
+
+	/**
+	 * @testdox A post's block names should be read from its content, excerpt and synced patterns, or null if unsure.
+	 */
+	public function test_get_block_names_for_post(): void {
+		$synced  = self::factory()->post->create(
+			array(
+				'post_type'    => 'wp_block',
+				'post_content' => '<!-- wp:woocommerce/mini-cart /-->',
+			)
+		);
+		$product = self::factory()->post->create(
+			array(
+				'post_type'    => 'product',
+				'post_content' => '<!-- wp:block {"ref":' . $synced . '} /-->',
+				'post_excerpt' => '<!-- wp:woocommerce/product-price /-->',
+			)
+		);
+		$pattern = self::factory()->post->create( array( 'post_content' => '<!-- wp:pattern {"slug":"my-theme/hero"} /-->' ) );
+		$draft   = self::factory()->post->create(
+			array(
+				'post_status'  => 'draft',
+				'post_content' => '<!-- wp:woocommerce/cart /-->',
+			)
+		);
+
+		$names = $this->sut->get_block_names_for_post( $product );
+		sort( $names );
+		$this->assertSame( array( 'woocommerce/mini-cart', 'woocommerce/product-price' ), $names );
+		$this->assertNull( $this->sut->get_block_names_for_post( $pattern ), 'A pattern reference should not be narrowed down.' );
+		$this->assertNull( $this->sut->get_block_names_for_post( $draft ) );
+		$this->assertNull( $this->sut->get_block_names_for_post( 999999 ) );
+	}
+
+	/**
 	 * @testdox An index from an older format should be treated as missing.
 	 */
 	public function test_older_index_format_is_rebuilt(): void {

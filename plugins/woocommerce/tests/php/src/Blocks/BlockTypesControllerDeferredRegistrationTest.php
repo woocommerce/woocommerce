@@ -437,6 +437,182 @@ class BlockTypesControllerDeferredRegistrationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Build the index from the current content, record the class map, and pretend a GET request for a URL.
+	 *
+	 * @param string $url   Full URL being requested.
+	 * @param array  $query Query string arguments.
+	 */
+	private function request_url( string $url, array $query = array() ): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		Package::container()->get( BlockUsageIndex::class )->build();
+		$this->record_block_class_map();
+		$parts                     = wp_parse_url( $url );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_SERVER['HTTP_HOST']      = $parts['host'] . ( isset( $parts['port'] ) ? ':' . $parts['port'] : '' );
+		$_SERVER['REQUEST_URI']    = ( $parts['path'] ?? '/' ) . ( empty( $query ) ? '' : '?' . http_build_query( $query ) );
+		$_GET                      = $query;
+	}
+
+	/**
+	 * Create a published page with the given content.
+	 *
+	 * @param string $content Page content.
+	 * @return int Page ID.
+	 */
+	private function create_page( string $content ): int {
+		return self::factory()->post->create(
+			array(
+				'post_type'    => 'page',
+				'post_status'  => 'publish',
+				'post_content' => $content,
+			)
+		);
+	}
+
+	/**
+	 * Put back the request globals the per-page tests change.
+	 */
+	private function reset_request(): void {
+		unset( $_SERVER['REQUEST_METHOD'], $_SERVER['HTTP_HOST'], $_SERVER['REQUEST_URI'] );
+		$_GET = array();
+	}
+
+	/**
+	 * @testdox A request for one page should register only that page's blocks, not those of other pages.
+	 */
+	public function test_per_page_registers_only_the_blocks_of_the_requested_page(): void {
+		$page = $this->create_page( '<!-- wp:woocommerce/product-price /-->' );
+		$this->create_page( '<!-- wp:woocommerce/mini-cart /-->' );
+		$this->set_permalink_structure( '/%postname%/' );
+		$this->request_url( get_permalink( $page ) );
+
+		try {
+			$this->init_with_registration_deferred();
+		} finally {
+			$this->reset_request();
+		}
+
+		$this->assertTrue( $this->is_registered( self::SAMPLE_BLOCK ) );
+		$this->assertFalse( $this->is_registered( self::OTHER_BLOCK ) );
+	}
+
+	/**
+	 * @testdox Site-wide sources such as block widgets should be registered on every page.
+	 */
+	public function test_per_page_includes_widget_blocks(): void {
+		$page = $this->create_page( '<!-- wp:paragraph --><p>Hi</p><!-- /wp:paragraph -->' );
+		$this->create_page( '<!-- wp:woocommerce/product-price /-->' );
+		update_option(
+			'widget_block',
+			array(
+				2              => array( 'content' => '<!-- wp:woocommerce/mini-cart /-->' ),
+				'_multiwidget' => 1,
+			)
+		);
+		$this->set_permalink_structure( '/%postname%/' );
+		$this->request_url( get_permalink( $page ) );
+
+		try {
+			$this->init_with_registration_deferred();
+		} finally {
+			$this->reset_request();
+		}
+
+		$this->assertTrue( $this->is_registered( self::OTHER_BLOCK ) );
+		$this->assertFalse( $this->is_registered( self::SAMPLE_BLOCK ) );
+	}
+
+	/**
+	 * @testdox A synced pattern included in the page should bring its blocks.
+	 */
+	public function test_per_page_follows_synced_patterns(): void {
+		$synced = self::factory()->post->create(
+			array(
+				'post_type'    => 'wp_block',
+				'post_status'  => 'publish',
+				'post_content' => '<!-- wp:woocommerce/product-price /-->',
+			)
+		);
+		$page   = $this->create_page( '<!-- wp:block {"ref":' . $synced . '} /-->' );
+		$this->create_page( '<!-- wp:woocommerce/mini-cart /-->' );
+		$this->set_permalink_structure( '/%postname%/' );
+		$this->request_url( get_permalink( $page ) );
+
+		try {
+			$this->init_with_registration_deferred();
+		} finally {
+			$this->reset_request();
+		}
+
+		$this->assertTrue( $this->is_registered( self::SAMPLE_BLOCK ) );
+		$this->assertFalse( $this->is_registered( self::OTHER_BLOCK ) );
+	}
+
+	/**
+	 * Requests that should not be narrowed down to one page.
+	 *
+	 * @return array<string, array{string, array}>
+	 */
+	public function site_wide_request_provider(): array {
+		return array(
+			'query string'      => array( 'page', array( 'add-to-cart' => '1' ) ),
+			'pattern reference' => array( 'pattern', array() ),
+			'unknown url'       => array( 'unknown', array() ),
+			'filter turned off' => array( 'filter', array() ),
+		);
+	}
+
+	/**
+	 * @testdox Requests that can't be tied to one page for sure should register every block saved content uses.
+	 * @dataProvider site_wide_request_provider
+	 *
+	 * @param string $kind  What makes the request site-wide.
+	 * @param array  $query Query string arguments.
+	 */
+	public function test_requests_that_fall_back_to_site_wide_blocks( string $kind, array $query ): void {
+		$content = 'pattern' === $kind
+			? '<!-- wp:woocommerce/product-price /--><!-- wp:pattern {"slug":"my-theme/hero"} /-->'
+			: '<!-- wp:woocommerce/product-price /-->';
+		$page    = $this->create_page( $content );
+		$this->create_page( '<!-- wp:woocommerce/mini-cart /-->' );
+		$this->set_permalink_structure( '/%postname%/' );
+		$this->request_url( 'unknown' === $kind ? home_url( '/no-such-page-here/' ) : get_permalink( $page ), $query );
+		if ( 'filter' === $kind ) {
+			add_filter( 'woocommerce_block_registration_per_page', '__return_false' );
+		}
+
+		try {
+			$this->init_with_registration_deferred();
+		} finally {
+			$this->reset_request();
+			remove_filter( 'woocommerce_block_registration_per_page', '__return_false' );
+		}
+
+		$this->assertTrue( $this->is_registered( self::SAMPLE_BLOCK ) );
+		$this->assertTrue( $this->is_registered( self::OTHER_BLOCK ), 'Every block saved content uses should be registered.' );
+	}
+
+	/**
+	 * @testdox The static front page should be tied to its page.
+	 */
+	public function test_static_front_page_is_narrowed_down(): void {
+		$page = $this->create_page( '<!-- wp:woocommerce/product-price /-->' );
+		$this->create_page( '<!-- wp:woocommerce/mini-cart /-->' );
+		update_option( 'show_on_front', 'page' );
+		update_option( 'page_on_front', $page );
+		$this->request_url( home_url( '/' ) );
+
+		try {
+			$this->init_with_registration_deferred();
+		} finally {
+			$this->reset_request();
+		}
+
+		$this->assertTrue( $this->is_registered( self::SAMPLE_BLOCK ) );
+		$this->assertFalse( $this->is_registered( self::OTHER_BLOCK ) );
+	}
+
+	/**
 	 * @testdox Admin requests should register block types even when no saved content uses them.
 	 */
 	public function test_admin_requests_do_not_defer(): void {

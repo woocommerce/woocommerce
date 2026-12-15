@@ -23,6 +23,7 @@
 - [woocommerce_adjust_non_base_location_prices](#woocommerce_adjust_non_base_location_prices)
 - [woocommerce_apply_individual_use_coupon](#woocommerce_apply_individual_use_coupon)
 - [woocommerce_apply_with_individual_use_coupon](#woocommerce_apply_with_individual_use_coupon)
+- [woocommerce_block_registration_per_page](#woocommerce_block_registration_per_page)
 - [woocommerce_blocks_hook_compatibility_additional_data](#woocommerce_blocks_hook_compatibility_additional_data)
 - [woocommerce_blocks_pre_get_routes_from_namespace](#woocommerce_blocks_pre_get_routes_from_namespace)
 - [woocommerce_blocks_product_filters_selected_items](#woocommerce_blocks_product_filters_selected_items)
@@ -557,6 +558,31 @@ apply_filters( 'woocommerce_apply_with_individual_use_coupon', bool $apply_with_
 ### Source
 
 - [StoreApi/Utilities/CartController.php](../../../../../../src/StoreApi/Utilities/CartController.php)
+
+---
+
+## woocommerce_block_registration_per_page
+
+
+Filters whether WooCommerce narrows block type registration down to the blocks of the post being viewed.
+
+```php
+apply_filters( 'woocommerce_block_registration_per_page', bool $per_page )
+```
+
+### Description
+
+When false, every block type that saved content anywhere on the site uses is registered instead.
+
+### Parameters
+
+| Argument | Type | Description |
+| -------- | ---- | ----------- |
+| $per_page | bool | Whether registration is narrowed down per post. |
+
+### Source
+
+- [Blocks/BlockTypesController.php](../../../../../../src/Blocks/BlockTypesController.php)
 
 ---
 

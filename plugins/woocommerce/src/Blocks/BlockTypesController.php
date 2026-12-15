@@ -206,9 +206,10 @@ final class BlockTypesController {
 			return;
 		}
 
-		$used_block_names = $this->should_defer_registration()
-			? Package::container()->get( BlockUsageIndex::class )->get_used_block_names()
-			: array( BlockUsageIndex::ALL_BLOCKS );
+		$used_block_names = array( BlockUsageIndex::ALL_BLOCKS );
+		if ( $this->should_defer_registration() ) {
+			$used_block_names = $this->get_block_names_for_request() ?? Package::container()->get( BlockUsageIndex::class )->get_used_block_names();
+		}
 
 		if ( in_array( BlockUsageIndex::ALL_BLOCKS, $used_block_names, true ) ) {
 			$this->register_blocks();
@@ -226,6 +227,60 @@ final class BlockTypesController {
 		if ( ! empty( $used_block_names ) ) {
 			$this->register_blocks_by_name( $used_block_names );
 		}
+	}
+
+	/**
+	 * The WooCommerce block names this request needs, when it is for one post, page or product that can be told
+	 * from the URL already at init: that post's blocks plus site-wide ones (widgets, blocks rendered from code).
+	 * Null for anything else (archives, the shop and blog pages, search, previews, query strings, unknown URLs), which
+	 * then uses every block name saved content uses.
+	 *
+	 * @return string[]|null
+	 */
+	private function get_block_names_for_request(): ?array {
+		/**
+		 * Filters whether WooCommerce narrows block type registration down to the blocks of the post being viewed.
+		 *
+		 * When false, every block type that saved content anywhere on the site uses is registered instead.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param bool $per_page Whether registration is narrowed down per post.
+		 */
+		if ( ! apply_filters( 'woocommerce_block_registration_per_page', true ) ) {
+			return null;
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- Only read to decide which block types to register.
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( (string) $_SERVER['REQUEST_METHOD'] ) : '';
+		$uri    = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		$host   = isset( $_SERVER['HTTP_HOST'] ) ? (string) wp_unslash( $_SERVER['HTTP_HOST'] ) : '';
+		$query  = array_diff( array_keys( $_GET ), array( 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'fbclid', 'msclkid' ) );
+		// phpcs:enable
+		if ( 'GET' !== $method || '' === $uri || '' === $host || ! empty( $query ) ) {
+			return null;
+		}
+
+		$path      = (string) wp_parse_url( $uri, PHP_URL_PATH );
+		$home_path = trailingslashit( (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		if ( trailingslashit( $path ) === $home_path ) {
+			$post_id = 'page' === get_option( 'show_on_front' ) ? (int) get_option( 'page_on_front' ) : 0;
+		} else {
+			$post_id = url_to_postid( set_url_scheme( 'http://' . $host . $path ) );
+		}
+
+		if ( $post_id <= 0 || (int) get_option( 'page_for_posts' ) === $post_id || ( function_exists( 'wc_get_page_id' ) && wc_get_page_id( 'shop' ) === $post_id ) ) {
+			return null;
+		}
+
+		$index        = Package::container()->get( BlockUsageIndex::class );
+		$post_names   = $index->get_block_names_for_post( $post_id );
+		$global_names = $index->get_global_block_names();
+		if ( null === $post_names || null === $global_names ) {
+			return null;
+		}
+
+		return array_values( array_unique( array_merge( $post_names, $global_names ) ) );
 	}
 
 	/**

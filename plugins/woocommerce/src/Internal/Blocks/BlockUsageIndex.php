@@ -216,6 +216,59 @@ class BlockUsageIndex {
 	}
 
 	/**
+	 * The WooCommerce block names that site-wide sources use (block widgets, and blocks the safety net saw rendered
+	 * from code), or null when the index is not ready or doesn't record them yet.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return string[]|null
+	 */
+	public function get_global_block_names(): ?array {
+		$index = $this->get_index();
+		if ( null === $index || BlockUsageIndexStatus::COMPLETE !== $index['status'] || ! is_array( $index['global'] ?? null ) ) {
+			return null;
+		}
+
+		return $index['global'];
+	}
+
+	/**
+	 * The WooCommerce block names one published post uses, read from its content and excerpt and from the synced
+	 * patterns it includes. Null when that can't be told for sure: the post isn't published, or it (or a synced
+	 * pattern in it) references a pattern, since patterns may not be registered yet when this runs.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $post_id Post ID.
+	 * @param int $depth   How many synced patterns deep this post is.
+	 * @return string[]|null
+	 */
+	public function get_block_names_for_post( int $post_id, int $depth = 0 ): ?array {
+		$post = get_post( $post_id );
+		if ( ! $post instanceof \WP_Post || ( 0 === $depth && 'publish' !== $post->post_status ) || $depth > self::MAX_PATTERN_DEPTH ) {
+			return null;
+		}
+
+		$markup = (string) $post->post_content . (string) $post->post_excerpt;
+		if ( 1 === preg_match( '/<!--\s+wp:pattern\s/', $markup ) ) {
+			return null;
+		}
+
+		$names = $this->get_block_names_in_post( (string) $post->post_content, (string) $post->post_excerpt );
+		if ( preg_match_all( '/<!--\s+wp:block\s+\{[^>]*"ref"\s*:\s*(\d+)/', $markup, $matches ) ) {
+			foreach ( array_unique( array_map( 'intval', $matches[1] ) ) as $ref ) {
+				$ref_names = $this->get_block_names_for_post( $ref, $depth + 1 );
+				if ( null === $ref_names ) {
+					return null;
+				}
+				$names = array_merge( $names, $ref_names );
+			}
+		}
+
+		return array_values( array_unique( $names ) );
+	}
+
+	/**
 	 * The WooCommerce block names in block markup, including blocks inside registered patterns it references and
 	 * blocks that the blocks found render themselves. An unregistered WooCommerce pattern yields ALL_BLOCKS.
 	 *
@@ -701,9 +754,13 @@ class BlockUsageIndex {
 	 */
 	private function save_index( string $status, array $sources, array $times ): void {
 		$blocks = array();
-		foreach ( $sources as $names ) {
+		$global = array();
+		foreach ( $sources as $key => $names ) {
 			foreach ( (array) $names as $name ) {
 				$blocks[ $name ] = true;
+				if ( 0 !== strpos( (string) $key, 'post:' ) ) {
+					$global[ $name ] = true;
+				}
 			}
 		}
 
@@ -715,6 +772,7 @@ class BlockUsageIndex {
 				'wc_version'           => Constants::get_constant( 'WC_VERSION' ),
 				'status'               => $status,
 				'blocks'               => self::normalize_names( array_keys( $blocks ) ),
+				'global'               => self::normalize_names( array_keys( $global ) ),
 				'attempts'             => $counter( 'attempts' ),
 				'built_at'             => $counter( 'built_at' ),
 				'rebuild_requested_at' => $counter( 'rebuild_requested_at' ),
