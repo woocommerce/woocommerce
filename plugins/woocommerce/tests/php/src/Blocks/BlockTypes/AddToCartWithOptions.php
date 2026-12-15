@@ -5,6 +5,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Enums\ProductStockStatus;
+use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Tests\Blocks\Utils\WC_Product_Custom;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\BlockTypeRegistryTrait;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
@@ -15,13 +16,13 @@ use Automattic\WooCommerce\Internal\Features\FeaturesController;
 /**
  * Tests for the AddToCartWithOptions block type
  */
-class AddToCartWithOptions extends \WP_UnitTestCase {
+class AddToCartWithOptions extends \WC_Unit_Test_Case {
 	use BlockTypeRegistryTrait;
 
 	/**
 	 * Initiate the mock object.
 	 */
-	protected function setUp(): void {
+	public function setUp(): void {
 		parent::setUp();
 
 		// The blocks are not registered on `init`, because `init` runs with a classic theme.
@@ -110,8 +111,6 @@ class AddToCartWithOptions extends \WP_UnitTestCase {
 
 		// Third-party product types use their own template.
 		$this->assertStringContainsString( 'Custom Product Type Add to Cart Form', $markup, 'The Custom Product Type Add to Cart + Options contains the custom product type add to cart form.' );
-
-		remove_action( 'woocommerce_custom_add_to_cart', array( $this, 'print_custom_product_type_add_to_cart_markup' ) );
 	}
 
 	/**
@@ -168,9 +167,6 @@ class AddToCartWithOptions extends \WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'Hook into add to cart action', $markup, 'The Add to Cart + Options correctly renders the contents from the wrapper hook if the product is out of stock.' );
 		$this->assertStringNotContainsString( 'Hook into add to cart button action', $markup, 'The Add to Cart + Options doesn\'t render the contents from the inner hooks if the product is out of stock.' );
-
-		remove_action( 'woocommerce_simple_add_to_cart', array( $this, 'hook_into_add_to_cart_action' ) );
-		remove_action( 'woocommerce_before_add_to_cart_button', array( $this, 'hook_into_add_to_cart_button_action' ) );
 	}
 
 	/**
@@ -242,6 +238,7 @@ class AddToCartWithOptions extends \WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'action="https://example.com"', $markup, 'The form has an action that redirects to the page defined by the woocommerce_add_to_cart_form_action filter.' );
 		$this->assertStringNotContainsString( 'data-wp-on--submit', $markup, 'The form doesn\'t have an on submit event when redirect after add is enabled.' );
+		$this->assertStringNotContainsString( 'woocommerce/store-notices', $markup, 'The HTML form has no store notices context or notices list.' );
 
 		// Test when cart redirect is disabled.
 		update_option( 'woocommerce_cart_redirect_after_add', 'no' );
@@ -268,10 +265,67 @@ class AddToCartWithOptions extends \WP_UnitTestCase {
 
 		$this->assertStringNotContainsString( 'action="https://example.com"', $markup, 'The form doesn\'t have an action that redirects to the page defined by the woocommerce_add_to_cart_form_action filter when an extension hooks into the form but not adding a form element.' );
 		$this->assertStringContainsString( 'data-wp-on--submit', $markup, 'The form has an on submit event when an extension hooks into the form but not adding a form element.' );
+	}
 
-		remove_action( 'woocommerce_before_add_to_cart_button', array( $this, 'hook_into_add_to_cart_button_action_text' ) );
+	/**
+	 * @testdox The interactive form holds the store notices context and its notices list, with no element enclosing it for a $product_type product.
+	 *
+	 * @dataProvider provider_interactive_product_types
+	 *
+	 * @param string $product_type Product type under test.
+	 */
+	public function test_interactive_form_holds_store_notices_context( string $product_type ): void {
+		global $product;
 
-		remove_filter( 'woocommerce_add_to_cart_form_action', array( $this, 'hook_into_woocommerce_add_to_cart_form_action_filter' ) );
+		$previous_product = $product;
+		$product          = ProductType::GROUPED === $product_type
+			? \WC_Helper_Product::create_grouped_product()
+			: \WC_Helper_Product::create_simple_product();
+
+		try {
+			$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product->get_id() . '} --><div class="wp-block-woocommerce-single-product woocommerce"><!-- wp:woocommerce/add-to-cart-with-options /--></div><!-- /wp:woocommerce/single-product -->' );
+		} finally {
+			$product = $previous_product;
+		}
+
+		$dom                  = new \DOMDocument();
+		$previous_libxml_mode = libxml_use_internal_errors( true );
+		$dom->loadHTML( '<?xml encoding="utf-8"?>' . $markup );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous_libxml_mode );
+		$xpath = new \DOMXPath( $dom );
+
+		$form = $xpath->query( '//form[contains(concat(" ", @class, " "), " wc-block-add-to-cart-with-options ")]' )->item( 0 );
+		$this->assertInstanceOf( \DOMElement::class, $form, 'The block renders its form.' );
+
+		$this->assertSame( 0, $xpath->query( 'ancestor::*[@data-wp-interactive="woocommerce/store-notices"]', $form )->length, 'No element encloses the form to provide the store notices context.' );
+
+		$this->assertTrue( $form->hasAttribute( 'data-wp-context' ), 'The form keeps its own context.' );
+		$this->assertSame( 'woocommerce/store-notices::{"notices":[]}', $form->getAttribute( 'data-wp-context---notices' ), 'The form carries an empty store notices context.' );
+
+		$notices_list = $xpath->query( '*', $form )->item( 0 );
+		$this->assertInstanceOf( \DOMElement::class, $notices_list, 'The form has child elements.' );
+		$this->assertSame( 'woocommerce/store-notices', $notices_list->getAttribute( 'data-wp-interactive' ), 'The notices list is the first child of the form.' );
+		$this->assertStringContainsString( 'wc-block-components-notices', $notices_list->getAttribute( 'class' ), 'The notices list uses the store notices styles.' );
+		foreach ( $notices_list->attributes as $attribute ) {
+			$this->assertStringStartsNotWith( 'data-wp-context', $attribute->name, 'The notices list reads the form\'s store notices context instead of declaring its own.' );
+		}
+
+		$dismiss_button = $xpath->query( './/button[@data-wp-on--click="actions.removeNotice"]', $notices_list )->item( 0 );
+		$this->assertInstanceOf( \DOMElement::class, $dismiss_button, 'Each notice has a dismiss button.' );
+		$this->assertSame( 'button', $dismiss_button->getAttribute( 'type' ), 'The dismiss button does not submit the form.' );
+	}
+
+	/**
+	 * Data provider for the product types rendered with the interactive form.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function provider_interactive_product_types(): array {
+		return array(
+			'simple product'  => array( ProductType::SIMPLE ),
+			'grouped product' => array( ProductType::GROUPED ),
+		);
 	}
 
 	/**
@@ -606,18 +660,14 @@ class AddToCartWithOptions extends \WP_UnitTestCase {
 
 		add_filter( 'woocommerce_quantity_input_args', $filter, 10, 2 );
 
-		try {
-			$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product_id . '} --><!-- wp:woocommerce/add-to-cart-with-options /--><!-- /wp:woocommerce/single-product -->' );
+		$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product_id . '} --><!-- wp:woocommerce/add-to-cart-with-options /--><!-- /wp:woocommerce/single-product -->' );
 
-			// Quantity selector block should not render at all.
-			$this->assertStringContainsString( 'wc-block-add-to-cart-with-options__quantity-selector--hidden', $markup, 'The Quantity Selector block is hidden when min equals max.' );
+		// Quantity selector block should not render at all.
+		$this->assertStringContainsString( 'wc-block-add-to-cart-with-options__quantity-selector--hidden', $markup, 'The Quantity Selector block is hidden when min equals max.' );
 
-			// Plus and minus stepper buttons should not be present.
-			$this->assertStringNotContainsString( 'wc-block-components-quantity-selector__button--plus', $markup, 'The plus stepper is not rendered when min equals max.' );
-			$this->assertStringNotContainsString( 'wc-block-components-quantity-selector__button--minus', $markup, 'The minus stepper is not rendered when min equals max.' );
-		} finally {
-			remove_filter( 'woocommerce_quantity_input_args', $filter, 10 );
-		}
+		// Plus and minus stepper buttons should not be present.
+		$this->assertStringNotContainsString( 'wc-block-components-quantity-selector__button--plus', $markup, 'The plus stepper is not rendered when min equals max.' );
+		$this->assertStringNotContainsString( 'wc-block-components-quantity-selector__button--minus', $markup, 'The minus stepper is not rendered when min equals max.' );
 	}
 
 	/**
@@ -730,7 +780,6 @@ class AddToCartWithOptions extends \WP_UnitTestCase {
 			$markup = do_blocks( $block );
 			$this->assertStringNotContainsString( $marker, $markup, 'The Add to Wishlist Button is not injected when the wishlist feature is disabled.' );
 		} finally {
-			$registry->unregister( 'woocommerce/add-to-wishlist-button' );
 			$features->change_feature_enable( 'product_wishlist', $original );
 		}
 	}

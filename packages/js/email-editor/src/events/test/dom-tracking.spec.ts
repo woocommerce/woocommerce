@@ -7,9 +7,9 @@ import { select } from '@wordpress/data';
  * Internal dependencies
  */
 import { initDomTracking } from '../dom-tracking';
-import { recordEvent } from '..';
+import { recordEvent } from '../event-pipeline';
 
-jest.mock( '..', () => ( {
+jest.mock( '../event-pipeline', () => ( {
 	recordEvent: jest.fn(),
 	isEventTrackingEnabled: () => true,
 } ) );
@@ -25,14 +25,7 @@ function setActiveSidebar( sidebar: string | null ) {
 	} );
 }
 
-// Sidebar tabs as rendered by WordPress 7.0 and 7.1 (components Tabs) and 7.2 (Base UI Tabs).
-const SIDEBAR_TABS_WP70 = `
-	<div class="components-panel__header interface-complementary-area-header editor-sidebar__panel-tabs">
-		<div role="tablist">
-			<button type="button" role="button" data-tab-id="edit-post/document">Email</button>
-			<button type="button" role="button" data-tab-id="edit-post/block">Block</button>
-		</div>
-	</div>`;
+// Sidebar tabs as rendered by WordPress 7.1 (components Tabs) and 7.2 (Base UI Tabs).
 const SIDEBAR_TABS_WP71 = `
 	<div class="components-panel__header interface-complementary-area-header editor-sidebar__panel-tabs">
 		<div role="tablist">
@@ -85,7 +78,6 @@ describe( 'initDomTracking', () => {
 	} );
 
 	describe.each( [
-		[ 'WordPress 7.0', SIDEBAR_TABS_WP70 ],
 		[ 'WordPress 7.1', SIDEBAR_TABS_WP71 ],
 		[ 'WordPress 7.2', SIDEBAR_TABS_WP72 ],
 	] )( 'sidebar tabs (%s)', ( _version, markup ) => {

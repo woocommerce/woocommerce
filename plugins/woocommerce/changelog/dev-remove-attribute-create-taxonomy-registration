@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Run product attribute taxonomy filters on create and update, including during early init callbacks.

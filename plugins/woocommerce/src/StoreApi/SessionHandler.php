@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\StoreApi;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Session\SessionDataWriter;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use WC_Session;
 defined( 'ABSPATH' ) || exit;
 
@@ -54,16 +55,18 @@ final class SessionHandler extends WC_Session {
 	 */
 	public function init() {
 		$this->init_session_from_token();
+		SessionConcurrencyGuard::capture( $this, $this->_data );
 		add_action( 'shutdown', array( $this, 'save_data' ), 20 );
 	}
 
 	/**
 	 * Process the token header to load the correct session.
 	 *
-	 * Verifies the signature here rather than trusting the caller that selected this handler.
+	 * Checks the token here rather than trusting the caller that selected this handler: the signature, and that a
+	 * registered customer's token is only used while that customer is logged in.
 	 */
 	protected function init_session_from_token() {
-		if ( ! CartTokenUtils::validate_cart_token( $this->token ) ) {
+		if ( ! CartTokenUtils::validate_cart_token_for_current_user( $this->token ) ) {
 			$this->_customer_id       = $this->generate_customer_id();
 			$this->session_expiration = CartTokenUtils::get_cart_token_expiration();
 			$this->_data              = array();
@@ -172,6 +175,7 @@ final class SessionHandler extends WC_Session {
 		$this->_dirty       = false;
 		$this->_customer_id = null;
 		$this->replace_session_on_save();
+		SessionConcurrencyGuard::capture( $this, array() );
 	}
 
 	/**
@@ -205,6 +209,7 @@ final class SessionHandler extends WC_Session {
 			}
 
 			$this->set_loaded_session_snapshot( $this->_data );
+			SessionConcurrencyGuard::capture( $this, $this->_data );
 			$this->_dirty = false;
 		}
 	}

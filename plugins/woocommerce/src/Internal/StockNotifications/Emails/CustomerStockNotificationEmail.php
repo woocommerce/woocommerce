@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Internal\StockNotifications\Emails;
 
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\Factory;
+use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoint;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\UtmHelper;
 use WC_Email;
 
@@ -33,6 +34,8 @@ class CustomerStockNotificationEmail extends WC_Email {
 
 		// Call parent constructor.
 		parent::__construct();
+
+		$this->template_block_content = 'emails/block/general-block-content-for-stock-notification-emails.php';
 	}
 
 	/**
@@ -111,6 +114,32 @@ class CustomerStockNotificationEmail extends WC_Email {
 	}
 
 	/**
+	 * Get block editor email template content.
+	 *
+	 * @return string
+	 */
+	public function get_block_editor_email_template_content() {
+		$notification = $this->object;
+		if ( ! $notification instanceof Notification ) {
+			return '';
+		}
+
+		return wc_get_template_html(
+			$this->template_block_content,
+			array_merge(
+				$this->get_additional_template_args(),
+				array(
+					'notification'  => $notification,
+					'product'       => $notification->get_product(),
+					'intro_content' => $this->get_intro_content(),
+					'plain_text'    => false,
+					'email'         => $this,
+				),
+			),
+		);
+	}
+
+	/**
 	 * Get content plain.
 	 *
 	 * @return string
@@ -170,23 +199,21 @@ class CustomerStockNotificationEmail extends WC_Email {
 			$product
 		);
 
-		$unsubscribe_key = $notification->get_unsubscribe_key( true );
-		$user            = $notification instanceof Notification && $notification->get_user_id() ? get_user_by( 'id', $notification->get_user_id() ) : false;
-		$is_guest        = ! is_a( $user, 'WP_User' );
+		$user         = $notification instanceof Notification && $notification->get_user_id() ? get_user_by( 'id', $notification->get_user_id() ) : false;
+		$is_guest     = ! is_a( $user, 'WP_User' );
+		$account_link = '';
+		// Guests can only manage sign-ups after creating an account, so skip the link when registration is off.
+		$can_reach_account = ! $is_guest || 'yes' === get_option( 'woocommerce_enable_myaccount_registration' );
+		if ( $can_reach_account && '' !== MyAccountEndpoint::get_endpoint_slug() ) {
+			$account_link = UtmHelper::add_email_utm_params( MyAccountEndpoint::get_endpoint_url() );
+		}
 
 		return array(
 			'button_text'      => $button_text,
 			'button_link'      => $button_link,
-			'unsubscribe_link' => UtmHelper::add_email_utm_params(
-				add_query_arg(
-					array(
-						'email_link_action'     => EmailActionController::ACTION_UNSUBSCRIBE,
-						'email_link_action_key' => $unsubscribe_key,
-						'notification_id'       => $notification->get_id(),
-					),
-					home_url( '/' )
-				)
-			),
+			'account_link'     => $account_link,
+			// Unsubscribe is no longer used in the template, since the sign-up is sent with this email, but we're keeping it for backwards compatibility with custom templates, which now link to account management.
+			'unsubscribe_link' => $account_link,
 			'is_guest'         => $is_guest,
 		);
 	}

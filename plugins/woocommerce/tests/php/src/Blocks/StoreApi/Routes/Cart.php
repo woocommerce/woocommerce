@@ -257,32 +257,28 @@ class Cart extends ControllerTestCase {
 		};
 		add_filter( 'woocommerce_store_api_cart_item_parent_item_key', $parent_item_key_filter, 10, 3 );
 
-		try {
-			$cart_response = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) );
-			$this->assertSame( 200, $cart_response->get_status() );
-			$cart_items = array_column( $cart_response->get_data()['items'], null, 'key' );
-			$this->assertSame( $this->keys[0], $cart_items[ $this->keys[1] ]['parent_item_key'] );
-			$this->assertNull( $cart_items[ $this->keys[0] ]['parent_item_key'] );
+		$cart_response = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) );
+		$this->assertSame( 200, $cart_response->get_status() );
+		$cart_items = array_column( $cart_response->get_data()['items'], null, 'key' );
+		$this->assertSame( $this->keys[0], $cart_items[ $this->keys[1] ]['parent_item_key'] );
+		$this->assertNull( $cart_items[ $this->keys[0] ]['parent_item_key'] );
 
-			$remove_request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/remove-item' );
-			$remove_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
-			$remove_request->set_body_params( array( 'key' => $this->keys[0] ) );
-			$remove_response = rest_get_server()->dispatch( $remove_request );
+		$remove_request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/remove-item' );
+		$remove_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$remove_request->set_body_params( array( 'key' => $this->keys[0] ) );
+		$remove_response = rest_get_server()->dispatch( $remove_request );
 
-			$this->assertSame( 200, $remove_response->get_status() );
-			$remaining_items = array_column( $remove_response->get_data()['items'], null, 'key' );
-			$this->assertArrayNotHasKey( $this->keys[0], $remaining_items );
-			$this->assertArrayHasKey( $this->keys[1], $remaining_items );
-			$this->assertNull( $remaining_items[ $this->keys[1] ]['parent_item_key'] );
-			$this->assertSame( 1, $remaining_items[ $this->keys[1] ]['quantity'] );
+		$this->assertSame( 200, $remove_response->get_status() );
+		$remaining_items = array_column( $remove_response->get_data()['items'], null, 'key' );
+		$this->assertArrayNotHasKey( $this->keys[0], $remaining_items );
+		$this->assertArrayHasKey( $this->keys[1], $remaining_items );
+		$this->assertNull( $remaining_items[ $this->keys[1] ]['parent_item_key'] );
+		$this->assertSame( 1, $remaining_items[ $this->keys[1] ]['quantity'] );
 
-			$this->assertSame( $this->keys[0], wc()->cart->add_to_cart( $this->products[0]->get_id(), 2 ) );
-			$restored_response = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) );
-			$restored_items    = array_column( $restored_response->get_data()['items'], null, 'key' );
-			$this->assertSame( $this->keys[0], $restored_items[ $this->keys[1] ]['parent_item_key'] );
-		} finally {
-			remove_filter( 'woocommerce_store_api_cart_item_parent_item_key', $parent_item_key_filter, 10 );
-		}
+		$this->assertSame( $this->keys[0], wc()->cart->add_to_cart( $this->products[0]->get_id(), 2 ) );
+		$restored_response = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) );
+		$restored_items    = array_column( $restored_response->get_data()['items'], null, 'key' );
+		$this->assertSame( $this->keys[0], $restored_items[ $this->keys[1] ]['parent_item_key'] );
 	}
 
 	/**
@@ -312,6 +308,30 @@ class Cart extends ControllerTestCase {
 				),
 			)
 		);
+	}
+
+	/**
+	 * @testdox Cart updates do not synchronize an existing draft order.
+	 */
+	public function test_update_item_does_not_synchronize_draft_order(): void {
+		$draft_order_id = wc()->session->get( 'store_api_draft_order' );
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/update-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'key'      => $this->keys[0],
+				'quantity' => 10,
+			)
+		);
+
+		$response    = rest_get_server()->dispatch( $request );
+		$draft_order = wc_get_order( $draft_order_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 11, $response->get_data()['items_count'] );
+		$this->assertInstanceOf( \WC_Order::class, $draft_order );
+		$this->assertCount( 0, $draft_order->get_items(), 'Cart routes should leave draft orders unchanged.' );
 	}
 
 	/**
@@ -355,14 +375,6 @@ class Cart extends ControllerTestCase {
 						),
 					),
 				),
-			)
-		);
-
-		remove_action(
-			'woocommerce_store_api_cart_update_customer_from_request',
-			array(
-				$action_callback,
-				'do_customer_callback',
 			)
 		);
 	}
@@ -772,6 +784,121 @@ class Cart extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A registered customer Cart-Token neither selects the Store API session handler nor waives the nonce unless that customer is logged in.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $log_in_other_user Whether another customer is logged in when the token is used.
+	 */
+	public function test_customer_cart_token_only_applies_to_that_customer( bool $log_in_other_user ): void {
+		$customer_id = (string) $this->factory->user->create( array( 'role' => 'customer' ) );
+		$token       = CartTokenUtils::get_cart_token( $customer_id );
+
+		wp_set_current_user( $log_in_other_user ? $this->factory->user->create( array( 'role' => 'customer' ) ) : 0 );
+
+		$old_server = $_SERVER;
+
+		try {
+			$_SERVER['REQUEST_URI']     = '/' . rest_get_url_prefix() . '/wc/store/v1/cart/add-item';
+			$_SERVER['HTTP_CART_TOKEN'] = $token;
+
+			$authentication = new Authentication();
+			$this->assertSame( 'WC_Session_Handler', $authentication->maybe_use_store_api_session_handler( 'WC_Session_Handler' ), 'The token should not select the Store API session handler' );
+
+			$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/add-item' );
+			$request->set_body_params(
+				array(
+					'id'       => $this->products[2]->get_id(),
+					'quantity' => 1,
+				)
+			);
+			$response = rest_get_server()->dispatch( $request );
+
+			$this->assertSame( 401, $response->get_status(), 'The token should not waive the nonce check' );
+			$this->assertSame( 'woocommerce_rest_missing_nonce', $response->get_data()['code'] ?? null, 'The request should fail the nonce check' );
+		} finally {
+			$_SERVER = $old_server;
+		}
+	}
+
+	/**
+	 * @testdox A registered customer Cart-Token loads that customer's cart and session data without a nonce, even if a guest cart was loaded before they were authenticated.
+	 */
+	public function test_customer_cart_token_replaces_a_cart_loaded_before_authentication(): void {
+		global $wpdb;
+
+		$customer_id = (string) $this->factory->user->create( array( 'role' => 'customer' ) );
+
+		$draft_order = new \WC_Order();
+		$draft_order->set_customer_id( (int) $customer_id );
+		$draft_order->set_status( 'checkout-draft' );
+		$draft_order->save();
+		$product  = $this->products[0];
+		$item_key = WC()->cart->generate_cart_id( $product->get_id() );
+		$wpdb->insert(
+			$wpdb->prefix . 'woocommerce_sessions',
+			array(
+				'session_key'    => $customer_id,
+				'session_value'  => maybe_serialize(
+					array(
+						'cart'                  => maybe_serialize(
+							array(
+								$item_key => array(
+									'key'          => $item_key,
+									'product_id'   => $product->get_id(),
+									'variation_id' => 0,
+									'variation'    => array(),
+									'quantity'     => 1,
+									'data_hash'    => wc_get_cart_item_data_hash( $product ),
+								),
+							)
+						),
+						'store_api_draft_order' => $draft_order->get_id(),
+					)
+				),
+				'session_expiry' => time() + DAY_IN_SECONDS,
+			)
+		);
+
+		// The harness already loaded a guest cart, as an extension calling wc_load_cart() on init would before an
+		// application password sets the current user. A guest calling the Store API headlessly has an empty one.
+		$this->assertNotSame( $customer_id, (string) WC()->session->get_customer_id(), 'The preloaded cart should belong to a guest' );
+		wc_empty_cart();
+
+		$old_server   = $_SERVER;
+		$old_session  = WC()->session;
+		$old_customer = WC()->customer;
+		$old_cart     = WC()->cart;
+		wp_set_current_user( (int) $customer_id );
+
+		try {
+			$_SERVER['REQUEST_URI']     = '/' . rest_get_url_prefix() . '/wc/store/v1/cart/add-item';
+			$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( $customer_id );
+
+			$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/add-item' );
+			$request->set_body_params(
+				array(
+					'id'       => $this->products[2]->get_id(),
+					'quantity' => 1,
+				)
+			);
+			$response = rest_get_server()->dispatch( $request );
+
+			$this->assertSame( 201, $response->get_status(), 'The token should waive the nonce check' );
+			$this->assertInstanceOf( SessionHandler::class, WC()->session, 'The cart should load through the token session handler' );
+			$this->assertSame( $customer_id, (string) WC()->session->get_customer_id(), 'The cart should be the session the token names' );
+			$this->assertCount( 2, $response->get_data()['items'], 'The new item should join the customer cart' );
+			$this->assertSame( $draft_order->get_id(), WC()->session->get( 'store_api_draft_order' ), 'The discarded guest cart should not write into the customer session' );
+		} finally {
+			$_SERVER = $old_server;
+			\WC_Cart_Session::set_updates_enabled_for_cart( $old_cart, true );
+			WC()->session  = $old_session;
+			WC()->customer = $old_customer;
+			WC()->cart     = $old_cart;
+		}
+	}
+
+	/**
 	 * Nested Cart-Token should be ignored in a batch request.
 	 */
 	public function test_batch_sub_request_cart_token_does_not_waive_nonce() {
@@ -1123,6 +1250,73 @@ class Cart extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Add item errors do not name a variable product, or its attributes, when the shopper cannot view it.
+	 * @testWith ["draft"]
+	 *           ["pending"]
+	 *           ["private"]
+	 *           ["future"]
+	 * @param string $status Status of the variable product.
+	 */
+	public function test_add_item_errors_do_not_name_products_the_shopper_cannot_view( string $status ) {
+		wp_set_current_user( 0 );
+		wc_empty_cart();
+
+		$fixtures = new FixtureData();
+
+		$variable_product = $fixtures->get_variable_product(
+			array(
+				'name'          => 'Unreleased Product',
+				'status'        => $status,
+				'date_created'  => 'future' === $status ? time() + DAY_IN_SECONDS : time(),
+				'stock_status'  => ProductStockStatus::IN_STOCK,
+				'regular_price' => 10,
+			),
+			array(
+				array(
+					'attribute_id'       => 0,
+					'attribute_taxonomy' => 'Secret Finish',
+					'term_ids'           => array( 'Matte', 'Gloss' ),
+				),
+			)
+		);
+
+		// The variation itself stays published and accepts any value.
+		$variation = $fixtures->get_variation_product( $variable_product->get_id(), array( 'secret-finish' => '' ) );
+
+		$requests = array(
+			'no variation'      => array( $variable_product->get_id(), array() ),
+			'missing attribute' => array( $variation->get_id(), array() ),
+			'invalid attribute' => array( $variation->get_id(), array( 'Secret Finish' => 'Nope' ) ),
+			'valid attribute'   => array( $variation->get_id(), array( 'Secret Finish' => 'Gloss' ) ),
+		);
+
+		foreach ( $requests as $label => list( $id, $attributes ) ) {
+			$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/add-item' );
+			$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+			$request->set_body_params(
+				array(
+					'id'        => $id,
+					'quantity'  => 1,
+					'variation' => array_map(
+						fn( $attribute, $value ) => array(
+							'attribute' => $attribute,
+							'value'     => $value,
+						),
+						array_keys( $attributes ),
+						$attributes
+					),
+				)
+			);
+
+			$response = rest_get_server()->dispatch( $request );
+
+			$this->assertSame( 400, $response->get_status(), $label );
+			$this->assertSame( 'woocommerce_rest_product_not_purchasable', $response->get_data()['code'], $label );
+			$this->assertSame( 'This item is not available for purchase.', $response->get_data()['message'], $label );
+		}
+	}
+
+	/**
 	 * Test adding item to cart with quantity 0 shows an error.
 	 */
 	public function test_add_item_with_zero_quantity_shows_error() {
@@ -1300,8 +1494,6 @@ class Cart extends ControllerTestCase {
 		$this->assertNotEmpty( $captured_args, 'The add action should have been fired' );
 		$this->assertSame( $this->products[0]->get_id(), $captured_args['product_id'] );
 		$this->assertEquals( 2, $captured_args['quantity'] );
-
-		remove_action( 'internal_woocommerce_cart_item_added_from_user_request', $callback );
 	}
 
 	/**
@@ -1333,8 +1525,6 @@ class Cart extends ControllerTestCase {
 		$this->assertNotEmpty( $captured_args, 'The add action should have been fired' );
 		$this->assertSame( $this->products[0]->get_id(), $captured_args['product_id'] );
 		$this->assertEquals( 1, $captured_args['quantity'] );
-
-		remove_action( 'internal_woocommerce_cart_item_added_from_user_request', $callback );
 	}
 
 	/**
@@ -1365,8 +1555,6 @@ class Cart extends ControllerTestCase {
 		$this->assertEquals( 5, $captured_args['quantity'] );
 		$this->assertEquals( 2, $captured_args['old_quantity'] );
 		$this->assertInstanceOf( \WC_Cart::class, $captured_args['cart'] );
-
-		remove_action( 'internal_woocommerce_cart_item_updated_from_user_request', $callback );
 	}
 
 	/**
@@ -1394,8 +1582,6 @@ class Cart extends ControllerTestCase {
 		$this->assertNotEmpty( $captured_args, 'The remove action should have been fired' );
 		$this->assertSame( $this->keys[0], $captured_args['cart_item_key'] );
 		$this->assertInstanceOf( \WC_Cart::class, $captured_args['cart'] );
-
-		remove_action( 'internal_woocommerce_cart_item_removed_from_user_request', $callback );
 	}
 
 	/**
@@ -1421,8 +1607,6 @@ class Cart extends ControllerTestCase {
 		$this->assertAPIResponse( $request, 200 );
 
 		$this->assertFalse( $action_fired, 'The update action should not fire when quantity is unchanged' );
-
-		remove_action( 'internal_woocommerce_cart_item_updated_from_user_request', $callback );
 	}
 
 	/**
@@ -1470,8 +1654,6 @@ class Cart extends ControllerTestCase {
 		$this->assertNotEmpty( $captured_args, 'The add action should have been fired' );
 		$this->assertSame( $variation->get_id(), $captured_args['product_id'], 'The product_id should be the variation ID, not the parent product ID' );
 		$this->assertEquals( 1, $captured_args['quantity'] );
-
-		remove_action( 'internal_woocommerce_cart_item_added_from_user_request', $callback );
 	}
 
 	/**
@@ -1496,8 +1678,6 @@ class Cart extends ControllerTestCase {
 		$this->assertAPIResponse( $request, 200 );
 
 		$this->assertFalse( $action_fired, 'The update action should not fire when quantity is not set' );
-
-		remove_action( 'internal_woocommerce_cart_item_updated_from_user_request', $callback );
 	}
 
 	/**
@@ -1612,8 +1792,6 @@ class Cart extends ControllerTestCase {
 		$this->assertNotEmpty( $captured_args, 'The update action should have been fired' );
 		$this->assertSame( 3, $captured_args['quantity'], 'The new quantity should be a numeric value' );
 		$this->assertSame( 2, $captured_args['old_quantity'], 'The old quantity should be normalized to a numeric value' );
-
-		remove_action( 'internal_woocommerce_cart_item_updated_from_user_request', $callback );
 	}
 
 	/**
@@ -1651,9 +1829,6 @@ class Cart extends ControllerTestCase {
 
 		$this->assertNotEmpty( $captured_args, 'The add action should have been fired' );
 		$this->assertSame( 2, $captured_args['quantity'], 'The quantity should be normalized to a numeric value' );
-
-		remove_action( 'internal_woocommerce_cart_item_added_from_user_request', $callback );
-		remove_filter( 'woocommerce_store_api_add_to_cart_data', $add_to_cart_data_callback );
 	}
 
 	/**
@@ -1727,5 +1902,36 @@ class Cart extends ControllerTestCase {
 		}
 
 		$this->assertSame( 500, $response->get_status(), 'A cart session failure should return a Store API error response.' );
+	}
+
+	/**
+	 * @testdox A cart change does not save or forget the draft order.
+	 */
+	public function test_cart_change_does_not_save_or_forget_draft_order(): void {
+		$draft_order_id = (int) wc()->session->get( 'store_api_draft_order' );
+		$this->assertGreaterThan( 0, $draft_order_id );
+
+		$save_attempted = false;
+		$fail           = function ( $order ) use ( $draft_order_id, &$save_attempted ) {
+			if ( $order->get_id() === $draft_order_id ) {
+				$save_attempted = true;
+				throw new \Exception( 'Cart routes must not save draft orders.' );
+			}
+		};
+		add_action( 'woocommerce_before_order_object_save', $fail );
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/remove-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( array( 'key' => $this->keys[0] ) );
+
+		try {
+			$response = rest_get_server()->dispatch( $request );
+		} finally {
+			remove_action( 'woocommerce_before_order_object_save', $fail );
+		}
+
+		$this->assertSame( 200, $response->get_status(), 'The cart change itself should succeed.' );
+		$this->assertFalse( $save_attempted, 'Cart routes should not save draft orders.' );
+		$this->assertSame( $draft_order_id, (int) wc()->session->get( 'store_api_draft_order' ), 'Checkout should validate the draft order when it is next used.' );
 	}
 }

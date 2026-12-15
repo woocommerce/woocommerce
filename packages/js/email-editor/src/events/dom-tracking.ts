@@ -7,7 +7,7 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { recordEvent, isEventTrackingEnabled } from '.';
+import { recordEvent, isEventTrackingEnabled } from './event-pipeline';
 
 let EVENTS_TO_TRACK = [];
 
@@ -70,12 +70,8 @@ export function initDomTracking() {
 		// Header preview dropdown preview in new tab selected
 		{
 			track: 'header_preview_dropdown_preview_in_new_tab_selected',
-			// WP 7.1 dropped the `.editor-preview-dropdown__button-external`
-			// class; the entry is now a menu item anchor whose window target is
-			// `wp-preview-<postId>`. Match both so the event keeps firing across
-			// supported WordPress versions.
-			selector:
-				'.editor-preview-dropdown__button-external, a[role="menuitem"][target^="wp-preview-"]',
+			// The entry is a menu item anchor whose window target is `wp-preview-<postId>`.
+			selector: 'a[role="menuitem"][target^="wp-preview-"]',
 		},
 		// Header toggle block tools
 		{
@@ -141,9 +137,7 @@ export function initDomTracking() {
 					recordEvent( 'sidebar_tab_selected', { tab } );
 				}
 			},
-			// WordPress 7.0 renders the tabs with role="button", but with `data-tab-id`.
-			selector:
-				'.editor-sidebar__panel-tabs [data-tab-id], .editor-sidebar__panel-tabs [role="tab"]',
+			selector: '.editor-sidebar__panel-tabs [role="tab"]',
 		},
 		// Header inserter sidebar toggle clicked
 		{

@@ -12,10 +12,12 @@ declare( strict_types = 1 );
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Email\DeferredEmailQueue;
+use Automattic\WooCommerce\Internal\Email\HeldEmails;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Fulfillment;
+use Automattic\WooCommerce\Admin\ReportCSVEmail;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -156,11 +158,17 @@ class WC_Emails {
 	 * @return void
 	 */
 	public static function queue_transactional_email( ...$args ) {
-		if ( self::$deferred_queue instanceof DeferredEmailQueue && self::$deferred_queue->push( current_filter(), $args ) ) {
-			return;
-		}
+		$filter = current_filter();
+		$queue  = static function () use ( $filter, $args ): void {
+			if ( self::$deferred_queue instanceof DeferredEmailQueue && self::$deferred_queue->push( $filter, $args ) ) {
+				return;
+			}
+			self::send_notification( $filter, $args );
+		};
 
-		self::send_transactional_email( ...$args );
+		if ( ! wc_get_container()->get( HeldEmails::class )->hold( $queue ) ) {
+			$queue();
+		}
 	}
 
 	/**
@@ -189,7 +197,7 @@ class WC_Emails {
 			WC()->shipping();
 
 			// phpcs:disable WooCommerce.Commenting.CommentHooks.MissingSinceComment
-			/** This action is documented in includes/class-wc-emails.php in the send_transactional_email method. */
+			/** This action is documented in includes/class-wc-emails.php in the send_notification method. */
 			do_action_ref_array( $filter . '_notification', $args );
 		}
 	}
@@ -203,8 +211,26 @@ class WC_Emails {
 	 * @return void
 	 */
 	public static function send_transactional_email( $args = array() ) {
+		$filter = current_filter();
+		$args   = func_get_args();
+		$send   = static function () use ( $filter, $args ): void {
+			self::send_notification( $filter, $args );
+		};
+
+		if ( ! wc_get_container()->get( HeldEmails::class )->hold( $send ) ) {
+			$send();
+		}
+	}
+
+	/**
+	 * Init the mailer instance and call the notifications of an email hook.
+	 *
+	 * @param string $filter Email hook that fired, which may have ended by the time a held email goes out.
+	 * @param array  $args   Args from the email hook.
+	 * @return void
+	 */
+	private static function send_notification( string $filter, array $args ): void {
 		try {
-			$args = func_get_args();
 			self::instance(); // Init self so emails exist.
 
 			/**
@@ -217,9 +243,9 @@ class WC_Emails {
 			 *
 			 * @param array $args Args from the parent hook, which may differ depending on the hook.
 			 */
-			do_action_ref_array( current_filter() . '_notification', $args );
+			do_action_ref_array( $filter . '_notification', $args );
 		} catch ( Exception $e ) {
-			$error  = 'Transactional email triggered fatal error for callback ' . current_filter();
+			$error  = 'Transactional email triggered fatal error for callback ' . $filter;
 			$logger = wc_get_logger();
 			$logger->critical(
 				$error . PHP_EOL,
@@ -328,6 +354,8 @@ class WC_Emails {
 		// Enable custom partially refunded order email for the block email editor.
 		if ( FeaturesUtil::feature_is_enabled( 'block_email_editor' ) ) {
 			$this->emails['WC_Email_Customer_Partially_Refunded_Order'] = include __DIR__ . '/emails/class-wc-email-customer-partially-refunded-order.php';
+			// The Analytics report export email is sent by ReportExporter; it is listed here only so it can be edited in the block email editor.
+			$this->emails['WC_Email_Admin_Report_Export_Download'] = new ReportCSVEmail();
 		}
 
 		/**
@@ -967,7 +995,8 @@ class WC_Emails {
 		$result = preg_replace( '/<br\/?>/i', ', ', $result );
 		remove_filter(
 			'woocommerce_formatted_address_force_country_display',
-			array( $this, 'get_store_address_force_country_display' )
+			array( $this, 'get_store_address_force_country_display' ),
+			5
 		);
 		return $result;
 	}

@@ -155,7 +155,6 @@ abstract class AbstractCartRoute extends AbstractRoute {
 			}
 		}
 
-		// For successful update requests, recalculate cart totals and sync draft orders with the current cart.
 		if ( $this->is_update_request( $request ) && ! is_wp_error( $response ) ) {
 			$this->cart_updated( $request );
 		}
@@ -212,6 +211,7 @@ abstract class AbstractCartRoute extends AbstractRoute {
 						return SessionHandler::class;
 					}
 				);
+				$this->discard_session_not_named_by_cart_token();
 			}
 			$this->cart_controller->load_cart();
 		} catch ( \Throwable $error ) {
@@ -223,6 +223,47 @@ abstract class AbstractCartRoute extends AbstractRoute {
 		}
 
 		$this->cart_controller->normalize_cart();
+	}
+
+	/**
+	 * Drop a session loaded earlier in the request unless it is the token handler for the session the cart token names.
+	 *
+	 * An extension that calls wc_load_cart() on init loads the cart before REST authentication runs. A customer's token
+	 * sent with an application password isn't accepted yet at that point, so a cookie or guest session is loaded instead.
+	 */
+	private function discard_session_not_named_by_cart_token(): void {
+		$session           = WC()->session;
+		$token_customer_id = (string) CartTokenUtils::get_cart_token_payload( CartTokenUtils::get_request_cart_token() )['user_id'];
+
+		if ( ! $session instanceof \WC_Session ) {
+			return;
+		}
+
+		if ( ! $session instanceof SessionHandler || (string) $session->get_customer_id() !== $token_customer_id ) {
+			$this->discard_preloaded_cart_session();
+		}
+	}
+
+	/**
+	 * Reset to the cart state a REST request starts from, before anything called wc_load_cart().
+	 *
+	 * Clearing the session, cart, customer and the one-time load marker lets load_cart()
+	 * rebuild through the token handler, whatever ran earlier in the request. The dropped
+	 * cart stays hooked, so its session writes are turned off first: an empty cart would
+	 * otherwise clear data such as the draft order from the session that replaces it.
+	 *
+	 * @since 11.5.0
+	 */
+	protected function discard_preloaded_cart_session(): void {
+		if ( WC()->cart instanceof \WC_Cart ) {
+			\WC_Cart_Session::set_updates_enabled_for_cart( WC()->cart, false );
+		}
+
+		WC()->session  = null; // @phpstan-ignore assign.propertyType (Defaults to null; reset so load_cart() rebuilds it.)
+		WC()->customer = null; // @phpstan-ignore assign.propertyType (Same.)
+		WC()->cart     = null; // @phpstan-ignore assign.propertyType (Same.)
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Clears the per-process marker so load_cart() reloads.
+		unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
 	}
 
 	/**
@@ -245,7 +286,7 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	}
 
 	/**
-	 * Checks if the request has a valid cart token.
+	 * Checks if the request has a valid cart token the current user can use.
 	 *
 	 * Reads the outer HTTP header, not `$request` one, to avoid conflicting cart tokens on a batch request.
 	 *
@@ -254,7 +295,7 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	 */
 	protected function has_cart_token( \WP_REST_Request $request ) {
 		if ( is_null( $this->has_cart_token ) ) {
-			$this->has_cart_token = CartTokenUtils::validate_cart_token( CartTokenUtils::get_request_cart_token() );
+			$this->has_cart_token = CartTokenUtils::validate_cart_token_for_current_user( CartTokenUtils::get_request_cart_token() );
 		}
 		return $this->has_cart_token;
 	}
@@ -271,42 +312,14 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	}
 
 	/**
-	 * Triggered after an update to cart data. Re-calculates totals and updates draft orders (if they already exist) to
-	 * keep all data in sync.
+	 * Triggered after a successful update to cart data.
+	 *
+	 * Cart routes no longer synchronize draft orders. The method remains so route subclasses can react to updates.
+	 * Checkout synchronizes the authoritative cart state immediately before placing an order.
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 */
-	protected function cart_updated( \WP_REST_Request $request ) {
-		$draft_order = $this->get_draft_order();
-
-		if ( $draft_order ) {
-			// This does not trigger a recalculation of the cart--endpoints should have already done so before returning
-			// the cart response.
-			$this->order_controller->update_order_from_cart( $draft_order, false );
-
-			wc_do_deprecated_action(
-				'woocommerce_blocks_cart_update_order_from_request',
-				array(
-					$draft_order,
-					$request,
-				),
-				'7.2.0',
-				'woocommerce_store_api_cart_update_order_from_request',
-				'This action was deprecated in WooCommerce Blocks version 7.2.0. Please use woocommerce_store_api_cart_update_order_from_request instead.'
-			);
-
-			/**
-			 * Fires when the order is synced with cart data from a cart route.
-			 *
-			 * @since 7.2.0
-			 *
-			 * @param \WC_Order $draft_order Order object.
-			 * @param \WC_Customer $customer Customer object.
-			 * @param \WP_REST_Request $request Full details about the request.
-			 */
-			do_action( 'woocommerce_store_api_cart_update_order_from_request', $draft_order, $request );
-		}
-	}
+	protected function cart_updated( \WP_REST_Request $request ) {}
 
 	/**
 	 * For non-GET endpoints, require and validate a nonce to prevent CSRF attacks.

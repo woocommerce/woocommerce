@@ -4,8 +4,12 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Admin;
 
 use Automattic\WooCommerce\Internal\Admin\SiteHealth;
+use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Download_Directories;
+use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 use WC_Admin_Notices;
+use WC_Helper_Product;
 use WC_Unit_Test_Case;
 use WP_Error;
 use WP_REST_Request;
@@ -22,6 +26,20 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	private SiteHealth $sut;
 
 	/**
+	 * Temporary uploads directory created by the current test, if any.
+	 *
+	 * @var string|null
+	 */
+	private ?string $temporary_uploads_directory = null;
+
+	/**
+	 * Uploaded file paths requested through serve_uploads_directly().
+	 *
+	 * @var string[]
+	 */
+	private array $requested_upload_paths = array();
+
+	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
@@ -35,6 +53,11 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
+		if ( $this->temporary_uploads_directory ) {
+			FilesystemUtil::get_wp_filesystem_direct()->rmdir( $this->temporary_uploads_directory, true );
+			$this->temporary_uploads_directory = null;
+		}
+
 		delete_option( 'wc_downloads_approved_directories_mode' );
 		delete_option( 'woocommerce_file_download_method' );
 		WC_Admin_Notices::remove_notice( 'download_directories_sync_complete', true );
@@ -93,6 +116,160 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Order metadata table size check runs during scheduled Site Health checks.
+	 */
+	public function test_order_meta_table_size_check_runs_during_cron(): void {
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes' );
+
+		$tests = $this->sut->handle_site_status_tests( array() );
+
+		$this->assertFalse( $tests['direct']['woocommerce_order_meta_table_size']['skip_cron'], 'The order metadata table size check should run during scheduled Site Health checks.' );
+		$this->assertTrue( $tests['direct']['woocommerce_template_overrides']['skip_cron'], 'Existing direct checks should remain excluded from scheduled Site Health checks.' );
+	}
+
+	/**
+	 * @testdox Order metadata table size check uses both the absolute and per-order limits.
+	 * @testWith [0, 1000000, "recommended"]
+	 *           [5000, 1000000, "recommended"]
+	 *           [5000, 4000000, "recommended"]
+	 *           [1, 999999, "good"]
+	 *           [5001, 1000000, "good"]
+	 *           [0, 0, "good"]
+	 *
+	 * @param int    $order_rows     Estimated rows in the orders table.
+	 * @param int    $meta_rows      Estimated rows in the order metadata table.
+	 * @param string $expected_status Expected Site Health status.
+	 */
+	public function test_order_meta_table_size_check_thresholds( int $order_rows, int $meta_rows, string $expected_status ): void {
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes' );
+		$this->use_hpos_table_statistics( $order_rows, $meta_rows );
+
+		$result = $this->sut->run_test( 'woocommerce_order_meta_table_size' );
+
+		$this->assertSame( $expected_status, $result['status'], 'The estimated table row counts should determine the Site Health status.' );
+	}
+
+	/**
+	 * @testdox Order metadata table size check explains an unusually large table without recommending deletion.
+	 */
+	public function test_order_meta_table_size_check_explains_unusual_size(): void {
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes' );
+		$this->use_hpos_table_statistics( 44, 49800000 );
+
+		$result = $this->sut->run_test( 'woocommerce_order_meta_table_size' );
+
+		$this->assertSame( 'WooCommerce order metadata table is unusually large', $result['label'], 'The result should describe the table size without claiming duplicate metadata.' );
+		$this->assertSame( 'Performance', $result['badge']['label'], 'The result should use the performance badge.' );
+		$this->assertSame( '<p>The row counts are 49,800,000 for the order metadata table and 44 for the orders table. These are estimates and may be out of date. Excess order metadata can slow down checkout and order management. Ask your hosting provider or support team to investigate before deleting data.</p>', $result['description'], 'The result should explain the risk and recommend investigation rather than deletion.' );
+		$this->assertSame( '', $result['actions'], 'The result should not link to an unsafe generic cleanup action.' );
+	}
+
+	/**
+	 * @testdox Order metadata table size check is omitted when HPOS is disabled.
+	 */
+	public function test_order_meta_table_size_check_is_omitted_without_hpos(): void {
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'no' );
+		$statistics_queries = 0;
+		$query_filter       = static function ( $query ) use ( &$statistics_queries ) {
+			if ( false !== strpos( $query, 'SHOW TABLE STATUS' ) ) {
+				++$statistics_queries;
+			}
+
+			return $query;
+		};
+		add_filter( 'query', $query_filter );
+
+		try {
+			$tests  = $this->sut->handle_site_status_tests( array() );
+			$result = $this->sut->run_test( 'woocommerce_order_meta_table_size' );
+		} finally {
+			remove_filter( 'query', $query_filter );
+		}
+
+		$this->assertArrayNotHasKey( 'woocommerce_order_meta_table_size', $tests['direct'], 'The HPOS-specific check should be omitted when HPOS is disabled.' );
+		$this->assertSame( array(), $result, 'Running the HPOS-specific check should return no result when HPOS is disabled.' );
+		$this->assertSame( 0, $statistics_queries, 'The HPOS table statistics query should not run when HPOS is disabled.' );
+	}
+
+	/**
+	 * @testdox Order metadata table size check is inconclusive when either table's statistics are unavailable.
+	 * @testWith [null, null]
+	 *           [null, 1000000]
+	 *           [1000, null]
+	 *
+	 * @param int|null $order_rows Estimated rows in the orders table.
+	 * @param int|null $meta_rows  Estimated rows in the order metadata table.
+	 */
+	public function test_order_meta_table_size_check_is_inconclusive_without_statistics( ?int $order_rows, ?int $meta_rows ): void {
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes' );
+		$this->use_hpos_table_statistics( $order_rows, $meta_rows );
+
+		$result = $this->sut->run_test( 'woocommerce_order_meta_table_size' );
+
+		$this->assertSame( 'recommended', $result['status'], 'Unavailable table statistics should be reported as inconclusive.' );
+		$this->assertSame( 'WooCommerce could not check the order metadata table size', $result['label'], 'The result should not claim that unavailable statistics were verified.' );
+		$this->assertSame( '<p>The database did not return row estimates for the order tables, so WooCommerce could not check the order metadata table size.</p>', $result['description'], 'The result should explain why the table size could not be checked.' );
+	}
+
+	/**
+	 * @testdox Order metadata table size check is inconclusive when the database returns no status row.
+	 */
+	public function test_order_meta_table_size_check_is_inconclusive_without_status_row(): void {
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes' );
+		add_filter(
+			'query',
+			static fn( $query ) => false === strpos( $query, 'SHOW TABLE STATUS' ) ? $query : 'SELECT 1 AS `Rows` FROM DUAL WHERE 1 = 0'
+		);
+
+		$result = $this->sut->run_test( 'woocommerce_order_meta_table_size' );
+
+		$this->assertSame( 'recommended', $result['status'], 'A missing status row should be reported as inconclusive.' );
+		$this->assertSame( 'WooCommerce could not check the order metadata table size', $result['label'], 'The result should not claim that a missing status row was verified.' );
+	}
+
+	/**
+	 * @testdox Order metadata table size check ignores other tables matched by the LIKE wildcard.
+	 */
+	public function test_order_meta_table_size_check_ignores_wildcard_matches(): void {
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes' );
+		$orders_table = OrdersTableDataStore::get_orders_table_name();
+		$meta_table   = OrdersTableDataStore::get_meta_table_name();
+		$decoy_table  = str_replace( 'wc_orders_meta', 'wc1orders_meta', $meta_table );
+		add_filter(
+			'query',
+			static function ( $query ) use ( $orders_table, $meta_table, $decoy_table ) {
+				if ( false === strpos( $query, 'SHOW TABLE STATUS' ) ) {
+					return $query;
+				}
+
+				if ( false === strpos( $query, 'wc_orders_meta' ) ) {
+					return "SELECT '{$orders_table}' AS `Name`, 10 AS `Rows`";
+				}
+
+				return "SELECT '{$decoy_table}' AS `Name`, 50000000 AS `Rows` UNION ALL SELECT '{$meta_table}' AS `Name`, 10 AS `Rows`";
+			}
+		);
+
+		$result = $this->sut->run_test( 'woocommerce_order_meta_table_size' );
+
+		$this->assertSame( 'good', $result['status'], 'Only the row for the exact metadata table should be used.' );
+	}
+
+	/**
+	 * @testdox Order metadata table size check can read real table statistics.
+	 */
+	public function test_order_meta_table_size_check_can_read_table_statistics(): void {
+		global $wpdb;
+
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes' );
+
+		$result = $this->sut->run_test( 'woocommerce_order_meta_table_size' );
+
+		$this->assertSame( '', $wpdb->last_error, 'The table statistics query should be valid for the test database.' );
+		$this->assertSame( 'good', $result['status'], 'Real row estimates should be returned and stay under the limits; missing estimates would be reported as inconclusive.' );
+	}
+
+	/**
 	 * @testdox Upload directory protection check is inconclusive when the HTTP request fails.
 	 */
 	public function test_uploads_directory_protection_is_inconclusive_for_http_request_error(): void {
@@ -107,18 +284,14 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
-		try {
-			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-			$this->assertSame( 'recommended', $result['status'], 'Request failures should not be reported as a confirmed security failure.' );
-			$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'Request failures should report that the result could not be verified.' );
+		$this->assertSame( 'recommended', $result['status'], 'Request failures should not be reported as a confirmed security failure.' );
+		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'Request failures should report that the result could not be verified.' );
 
-			$this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		$this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-			$this->assertSame( 2, $request_count, 'Each run should check again instead of reusing an earlier result.' );
-		} finally {
-			remove_filter( 'pre_http_request', $filter_callback, 10 );
-		}
+		$this->assertSame( 2, $request_count, 'Each run should check again instead of reusing an earlier result.' );
 	}
 
 	/**
@@ -142,14 +315,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
-		try {
-			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-			$this->assertSame( 'recommended', $result['status'], 'Missing response codes should not be reported as a confirmed security failure.' );
-			$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'Missing response codes should report that the result could not be verified.' );
-		} finally {
-			remove_filter( 'pre_http_request', $filter_callback, 10 );
-		}
+		$this->assertSame( 'recommended', $result['status'], 'Missing response codes should not be reported as a confirmed security failure.' );
+		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'Missing response codes should report that the result could not be verified.' );
 	}
 
 	/**
@@ -175,52 +344,89 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
-		try {
-			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-			$this->assertSame( 'critical', $result['status'], 'Browsable uploads directories should remain critical.' );
-			$this->assertSame( 'WooCommerce uploads directory is browsable from the web', $result['label'], 'Browsable uploads directories should keep the confirmed security failure label.' );
-		} finally {
-			remove_filter( 'pre_http_request', $filter_callback, 10 );
-		}
+		$this->assertSame( 'critical', $result['status'], 'Browsable uploads directories should remain critical.' );
+		$this->assertSame( 'WooCommerce uploads directory is browsable from the web', $result['label'], 'Browsable uploads directories should keep the confirmed security failure label.' );
 	}
 
 	/**
-	 * @testdox Upload directory protection check is critical when the web server serves uploaded files directly.
+	 * @testdox Upload directory protection check is critical when the web server serves uploaded files directly and the store has downloadable products.
 	 */
 	public function test_uploads_directory_protection_is_critical_when_files_are_served_directly(): void {
-		$uploads         = wp_get_upload_dir();
-		$requested_paths = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, &$requested_paths ) {
-			unset( $_preempt, $_parsed_args );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_downloadable( true );
+		$product->save();
 
-			$path              = str_replace( $uploads['baseurl'], $uploads['basedir'], $url );
-			$requested_paths[] = $path;
+		$directory = $this->use_temporary_uploads_directory();
+		$this->serve_uploads_directly();
 
-			return array(
-				'headers'  => array(),
-				'body'     => file_get_contents( $path ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-				'response' => array(
-					'code'    => 200,
-					'message' => 'OK',
-				),
-				'cookies'  => array(),
-				'filename' => null,
-			);
-		};
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+		$this->assertSame( 'critical', $result['status'], 'Directly downloadable files should be a confirmed security failure.' );
+		$this->assertSame( 'Files in the WooCommerce uploads directory can be accessed directly from the web', $result['label'], 'Directly downloadable files should report that files are exposed.' );
+		$this->assertStringStartsWith( $directory . '/woocommerce_uploads/', $this->requested_upload_paths[0], 'The check should request a file in the WooCommerce uploads directory.' );
+		$this->assertFileDoesNotExist( $this->requested_upload_paths[0], 'The temporary file should be deleted after the request.' );
+	}
+
+	/**
+	 * @testdox Upload directory protection check is only critical without downloadable products when the directory holds a file WooCommerce did not add itself.
+	 * @testWith [["index.html", ".htaccess", "reports/index.html", "reports/.htaccess", "abc123-GeoLite2-Country.mmdb"], "recommended", "WooCommerce uploads directory is not protected"]
+	 *           [["index.html", "reports/wc-customers-report-export-17700000001234.csv"], "critical", "Files in the WooCommerce uploads directory can be accessed directly from the web"]
+	 *           [["index.html", "reports/abc123-GeoLite2-Country.mmdb"], "critical", "Files in the WooCommerce uploads directory can be accessed directly from the web"]
+	 *
+	 * @param string[] $files           Files to put in the WooCommerce uploads directory.
+	 * @param string   $expected_status Expected Site Health status.
+	 * @param string   $expected_label  Expected Site Health label.
+	 */
+	public function test_uploads_directory_protection_severity_without_downloadable_products( array $files, string $expected_status, string $expected_label ): void {
+		$directory = $this->use_temporary_uploads_directory();
+
+		foreach ( $files as $file ) {
+			wp_mkdir_p( dirname( "{$directory}/woocommerce_uploads/{$file}" ) );
+			file_put_contents( "{$directory}/woocommerce_uploads/{$file}", 'contents' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
+
+		$this->serve_uploads_directly();
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( $expected_status, $result['status'], 'Severity should depend on whether anything in the directory is at risk.' );
+		$this->assertSame( $expected_label, $result['label'], 'The label should match the severity.' );
+	}
+
+	/**
+	 * @testdox Upload directory protection check explains on Apache that the .htaccess file is probably ignored.
+	 */
+	public function test_uploads_directory_protection_explains_ignored_htaccess_on_apache(): void {
+		global $is_apache;
+
+		$was_apache = $is_apache;
+		$is_apache  = true; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->serve_uploads_directly();
 
 		try {
 			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
-
-			$this->assertSame( 'critical', $result['status'], 'Directly downloadable files should be a confirmed security failure.' );
-			$this->assertSame( 'Downloadable product files can be accessed directly from the web', $result['label'], 'Directly downloadable files should report that files are exposed.' );
-			$this->assertStringStartsWith( $uploads['basedir'] . '/woocommerce_uploads/', $requested_paths[0], 'The check should request a file in the WooCommerce uploads directory.' );
-			$this->assertFileDoesNotExist( $requested_paths[0], 'The temporary file should be deleted after the request.' );
 		} finally {
-			remove_filter( 'pre_http_request', $filter_callback, 10 );
+			$is_apache = $was_apache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		}
+
+		$this->assertStringContainsString( 'AllowOverride', $result['description'], 'Apache servers that serve the files should be pointed at their .htaccess setting.' );
+		$this->assertStringContainsString( 'using_apache_server_to_protect_your_uploads_directory', $result['actions'], 'Apache servers should get a link to the Apache configuration guide.' );
+	}
+
+	/**
+	 * @testdox Upload directory protection check asks to check again when it can't tell whether the store has downloadable products.
+	 */
+	public function test_uploads_directory_protection_asks_to_check_again_while_product_data_is_updated(): void {
+		update_option( 'woocommerce_product_lookup_table_is_generating', true );
+		$this->use_temporary_uploads_directory();
+		$this->serve_uploads_directly();
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( 'recommended', $result['status'], 'An empty directory should not be critical while product data is being updated.' );
+		$this->assertStringContainsString( 'Check again once the update finishes', $result['description'], 'The description should say why the result may change.' );
 	}
 
 	/**
@@ -252,14 +458,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
-		try {
-			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-			$this->assertSame( 'good', $result['status'], 'Files that are not served should be reported as protected.' );
-			$this->assertStringContainsString( 'Downloadable product files cannot be accessed directly from the web.', $result['description'], 'The protected description should refer to file access.' );
-		} finally {
-			remove_filter( 'pre_http_request', $filter_callback, 10 );
-		}
+		$this->assertSame( 'good', $result['status'], 'Files that are not served should be reported as protected.' );
+		$this->assertStringContainsString( 'Files in the WooCommerce uploads directory cannot be accessed directly from the web.', $result['description'], 'The protected description should refer to file access.' );
 	}
 
 	/**
@@ -287,15 +489,11 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
-		try {
-			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-			$this->assertSame( 'recommended', $result['status'], 'A site that blocks every upload should not be reported as protected.' );
-			foreach ( $requested_urls as $url ) {
-				$this->assertFileDoesNotExist( str_replace( $uploads['baseurl'], $uploads['basedir'], $url ), 'Each temporary file should be deleted after its request.' );
-			}
-		} finally {
-			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		$this->assertSame( 'recommended', $result['status'], 'A site that blocks every upload should not be reported as protected.' );
+		foreach ( $requested_urls as $url ) {
+			$this->assertFileDoesNotExist( str_replace( $uploads['baseurl'], $uploads['basedir'], $url ), 'Each temporary file should be deleted after its request.' );
 		}
 	}
 
@@ -365,15 +563,84 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		add_filter( 'pre_http_request', $http_callback );
 		add_filter( 'upload_dir', $upload_dir_callback );
 
-		try {
-			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-			$this->assertSame( 'recommended', $result['status'], 'A file that cannot be written should not be reported as a confirmed security failure.' );
-			$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A file that cannot be written should report that the result could not be verified.' );
-			$this->assertSame( 0, $request_count, 'No request should be made without a temporary file.' );
-		} finally {
-			remove_filter( 'pre_http_request', $http_callback );
-			remove_filter( 'upload_dir', $upload_dir_callback );
-		}
+		$this->assertSame( 'recommended', $result['status'], 'A file that cannot be written should not be reported as a confirmed security failure.' );
+		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A file that cannot be written should report that the result could not be verified.' );
+		$this->assertSame( 0, $request_count, 'No request should be made without a temporary file.' );
+	}
+
+	/**
+	 * Make loopback requests to uploaded files return their contents, as a server that doesn't block them would.
+	 *
+	 * Requested file paths are recorded in $requested_upload_paths.
+	 */
+	private function serve_uploads_directly(): void {
+		$uploads         = wp_get_upload_dir();
+		$filter_callback = function ( $_preempt, $_parsed_args, $url ) use ( $uploads ) {
+			unset( $_preempt, $_parsed_args );
+
+			$path                           = str_replace( $uploads['baseurl'], $uploads['basedir'], $url );
+			$this->requested_upload_paths[] = $path;
+
+			return array(
+				'headers'  => array(),
+				'body'     => file_get_contents( $path ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+	}
+
+	/**
+	 * Point the uploads directory at a new, empty temporary directory for the rest of the test.
+	 *
+	 * @return string The temporary uploads base directory.
+	 */
+	private function use_temporary_uploads_directory(): string {
+		$directory = get_temp_dir() . 'wc-site-health-test-' . wp_generate_password( 8, false );
+		wp_mkdir_p( $directory . '/woocommerce_uploads' );
+		$this->temporary_uploads_directory = $directory;
+
+		add_filter(
+			'upload_dir',
+			static function ( $uploads ) use ( $directory ) {
+				$uploads['basedir'] = $directory;
+				$uploads['baseurl'] = 'http://example.org/temporary-uploads';
+
+				return $uploads;
+			}
+		);
+
+		return $directory;
+	}
+
+	/**
+	 * Replace HPOS table statistics with predictable estimates.
+	 *
+	 * @param int|null $order_rows Estimated rows in the orders table.
+	 * @param int|null $meta_rows  Estimated rows in the order metadata table.
+	 */
+	private function use_hpos_table_statistics( ?int $order_rows, ?int $meta_rows ): void {
+		$order_rows_sql = null === $order_rows ? 'NULL' : (string) $order_rows;
+		$meta_rows_sql  = null === $meta_rows ? 'NULL' : (string) $meta_rows;
+		$query_filter   = static function ( $query ) use ( $order_rows_sql, $meta_rows_sql ) {
+			if ( false === strpos( $query, 'SHOW TABLE STATUS' ) ) {
+				return $query;
+			}
+
+			$is_meta_query = false !== strpos( $query, 'wc_orders_meta' );
+			$table         = $is_meta_query ? OrdersTableDataStore::get_meta_table_name() : OrdersTableDataStore::get_orders_table_name();
+
+			return "SELECT '{$table}' AS `Name`, " . ( $is_meta_query ? $meta_rows_sql : $order_rows_sql ) . ' AS `Rows`';
+		};
+
+		add_filter( 'query', $query_filter );
 	}
 }

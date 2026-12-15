@@ -10,6 +10,7 @@
 
 use Automattic\WooCommerce\Enums\WeightUnit;
 use Automattic\WooCommerce\Internal\Settings\OptionSanitizer;
+use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 use Automattic\WooCommerce\Utilities\I18nUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
@@ -631,8 +632,13 @@ function wc_price( $price, $args = array() ) {
 	 */
 	$price = apply_filters( 'raw_woocommerce_price', $negative ? $price * -1 : $price, $original_price );
 
+	// Round like the cart totals first, so float noise can't show 1.1749999… as 1.17 (number_format() does since PHP 8.4).
+	$rounded_price = NumberUtil::round_amount( $price, (int) $args['decimals'] );
+
 	/**
 	 * Filter formatted price.
+	 *
+	 * @since 2.1.0
 	 *
 	 * @param float        $formatted_price    Formatted price.
 	 * @param float        $price              Unformatted price.
@@ -641,7 +647,7 @@ function wc_price( $price, $args = array() ) {
 	 * @param string       $thousand_separator Thousand separator.
 	 * @param float|string $original_price     Original price as float, or empty string. Since 5.0.0.
 	 */
-	$price = apply_filters( 'formatted_woocommerce_price', number_format( $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'] ), $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'], $original_price );
+	$price = apply_filters( 'formatted_woocommerce_price', number_format( $rounded_price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'] ), $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'], $original_price );
 
 	if ( apply_filters( 'woocommerce_price_trim_zeros', false ) && $args['decimals'] > 0 ) {
 		$price = wc_trim_zeros( $price );
@@ -1245,12 +1251,13 @@ function wc_format_option_hold_stock_minutes( $value, $option, $raw_value ) {
 	$value = ! empty( $raw_value ) ? absint( $raw_value ) : ''; // Allow > 0 or set to ''.
 
 	$value_changed         = (string) get_option( 'woocommerce_hold_stock_minutes', '60' ) !== (string) $value;
-	$next_scheduled_action = function_exists( 'as_next_scheduled_action' )
+	$use_action_scheduler  = ActionSchedulerUtil::is_ready();
+	$next_scheduled_action = $use_action_scheduler
 		? as_next_scheduled_action( 'woocommerce_cancel_unpaid_orders', array(), 'woocommerce' )
 		: wp_next_scheduled( 'woocommerce_cancel_unpaid_orders' );
 
 	// Clear existing scheduled events.
-	if ( $value_changed && function_exists( 'as_unschedule_all_actions' ) ) {
+	if ( $value_changed && $use_action_scheduler ) {
 		as_unschedule_all_actions( 'woocommerce_cancel_unpaid_orders' );
 	} elseif ( $value_changed ) {
 		wp_clear_scheduled_hook( 'woocommerce_cancel_unpaid_orders' );
@@ -1266,8 +1273,8 @@ function wc_format_option_hold_stock_minutes( $value, $option, $raw_value ) {
 		 */
 		$cancel_unpaid_interval = apply_filters( 'woocommerce_cancel_unpaid_orders_interval_minutes', absint( $value ) );
 
-		if ( function_exists( 'as_schedule_single_action' ) ) {
-			as_schedule_single_action( time() + ( absint( $cancel_unpaid_interval ) * 60 ), 'woocommerce_cancel_unpaid_orders', array(), 'woocommerce', true );
+		if ( $use_action_scheduler ) {
+			ActionSchedulerUtil::schedule_single( time() + ( absint( $cancel_unpaid_interval ) * 60 ), 'woocommerce_cancel_unpaid_orders', array(), 'woocommerce', true );
 		} else {
 			wp_schedule_single_event( time() + ( absint( $cancel_unpaid_interval ) * 60 ), 'woocommerce_cancel_unpaid_orders' );
 		}

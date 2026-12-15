@@ -1,8 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
 	createBlock,
 	getCategories,
@@ -31,12 +30,14 @@ import ProductCollectionContent from '../edit/product-collection-content';
 import DefaultQueryOrderByControl from '../edit/inspector-controls/order-by-control/default-query-order-by-control';
 import {
 	DEFAULT_ATTRIBUTES,
+	DEFAULT_CAROUSEL_COLUMNS,
 	DEFAULT_QUERY,
 	PRODUCT_COLLECTION_BLOCK_NAME,
 } from '../constants';
 import {
 	addProductCollectionToQueryPaginationParentOrAncestor,
 	getDefaultValueOfInherit,
+	sanitizeDisplayLayout,
 } from '../utils';
 import {
 	CoreCollectionNames,
@@ -182,6 +183,97 @@ describe( 'Product Collection editor contracts', () => {
 			expect( serialized ).not.toContain( '__privatePreviewState' );
 		}
 	);
+
+	it( 'omits column settings from the saved Stack markup', () => {
+		const block = createBlock( PRODUCT_COLLECTION_BLOCK_NAME, {
+			displayLayout: sanitizeDisplayLayout( {
+				type: LayoutOptions.STACK,
+				columns: 4,
+				shrinkColumns: true,
+			} ),
+		} );
+		const serialized = serialize( block );
+
+		expect( serialized ).toContain(
+			`"displayLayout":${ JSON.stringify( {
+				type: LayoutOptions.STACK,
+			} ) }`
+		);
+	} );
+
+	it.each( [
+		{
+			caseName: 'the default carousel column count',
+			input: {
+				type: LayoutOptions.CAROUSEL,
+				columns: 4,
+				shrinkColumns: true,
+			},
+			saved: {
+				type: LayoutOptions.CAROUSEL,
+				carouselColumns: DEFAULT_CAROUSEL_COLUMNS,
+				shrinkColumns: true,
+			},
+		},
+		{
+			caseName: 'an explicit carousel column count',
+			input: {
+				type: LayoutOptions.CAROUSEL,
+				columns: 4,
+				carouselColumns: 3,
+				shrinkColumns: false,
+			},
+			saved: {
+				type: LayoutOptions.CAROUSEL,
+				carouselColumns: 3,
+				shrinkColumns: false,
+			},
+		},
+		{
+			caseName: 'a carousel column count above the maximum',
+			input: {
+				type: LayoutOptions.CAROUSEL,
+				carouselColumns: 8,
+				shrinkColumns: false,
+			},
+			saved: {
+				type: LayoutOptions.CAROUSEL,
+				carouselColumns: DEFAULT_CAROUSEL_COLUMNS,
+				shrinkColumns: false,
+			},
+		},
+	] )(
+		'saves $caseName and drops grid columns from the Carousel markup',
+		( { input, saved } ) => {
+			const block = createBlock( PRODUCT_COLLECTION_BLOCK_NAME, {
+				displayLayout: sanitizeDisplayLayout( input ),
+			} );
+			const serialized = serialize( block );
+
+			expect( serialized ).toContain(
+				`"displayLayout":${ JSON.stringify( saved ) }`
+			);
+		}
+	);
+
+	it( 'keeps column settings in the saved Grid markup', () => {
+		const block = createBlock( PRODUCT_COLLECTION_BLOCK_NAME, {
+			displayLayout: sanitizeDisplayLayout( {
+				type: LayoutOptions.GRID,
+				columns: 4,
+				shrinkColumns: false,
+			} ),
+		} );
+		const serialized = serialize( block );
+
+		expect( serialized ).toContain(
+			`"displayLayout":${ JSON.stringify( {
+				type: LayoutOptions.GRID,
+				columns: 4,
+				shrinkColumns: false,
+			} ) }`
+		);
+	} );
 
 	it( 'adds Product Collection to the real Pagination metadata filter', () => {
 		addProductCollectionToQueryPaginationParentOrAncestor();
@@ -371,8 +463,7 @@ describe( 'generic archive previews', () => {
 } );
 
 describe( 'default catalog order control', () => {
-	it( 'writes the selected default order to the site entity', async () => {
-		const user = userEvent.setup();
+	it( 'writes the selected default order to the site entity', () => {
 		const coreSelectors = select( coreStore );
 		const coreActions = dispatch( coreStore );
 		const getEditedEntityRecord = jest
@@ -391,14 +482,12 @@ describe( 'default catalog order control', () => {
 					trackInteraction={ trackInteraction }
 				/>
 			);
-			await act( async () => {
-				await user.selectOptions(
-					screen.getByRole( 'combobox', {
-						name: 'Default sort by',
-					} ),
-					'price-desc'
-				);
-			} );
+			fireEvent.change(
+				screen.getByRole( 'combobox', {
+					name: 'Default sort by',
+				} ),
+				{ target: { value: 'price-desc' } }
+			);
 
 			expect( editEntityRecord ).toHaveBeenCalledWith(
 				'root',

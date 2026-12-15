@@ -115,6 +115,12 @@ class ProductSchema extends AbstractSchema {
 				'type'        => 'string',
 				'context'     => [ 'view', 'edit', 'embed' ],
 			],
+			'global_unique_id'      => [
+				'description' => __( 'GTIN, UPC, EAN or ISBN, as entered for the product or variation. Empty when none is set.', 'woocommerce' ),
+				'type'        => 'string',
+				'context'     => [ 'view', 'edit', 'embed' ],
+				'readonly'    => true,
+			],
 			'prices'                => [
 				'description' => __( 'Price data provided using the smallest unit of the currency.', 'woocommerce' ),
 				'type'        => 'object',
@@ -622,6 +628,7 @@ class ProductSchema extends AbstractSchema {
 			'variation'             => $this->prepare_html_response( $product->is_type( ProductType::VARIATION ) ? wc_get_formatted_variation( $product, true, true, false ) : '' ),
 			'permalink'             => $product->get_permalink(),
 			'sku'                   => $this->prepare_html_response( $product->get_sku() ),
+			'global_unique_id'      => (string) $product->get_global_unique_id(),
 			'short_description'     => $short_description,
 			'description'           => $description,
 			'on_sale'               => $product->is_on_sale(),
@@ -998,12 +1005,31 @@ class ProductSchema extends AbstractSchema {
 			$sale_price    = $product->get_variation_sale_price();
 		} else {
 			$regular_price = $product->get_regular_price();
-			$sale_price    = $product->get_sale_price();
+			$sale_price    = $product->is_on_sale() ? $product->get_sale_price() : '';
 		}
 
-		$prices['price']         = $this->prepare_money_response( $price_function( $product ), $price_decimals );
-		$prices['regular_price'] = $this->prepare_money_response( $price_function( $product, [ 'price' => $regular_price ] ), $price_decimals );
-		$prices['sale_price']    = $this->prepare_money_response( $price_function( $product, [ 'price' => $sale_price ] ), $price_decimals );
+		// Prices split as the cart splits them, so they match the cart line.
+		$prices['price']         = $this->prepare_money_response( $price_function( $product, [ 'round_tax' => true ] ), $price_decimals );
+		$prices['regular_price'] = $this->prepare_money_response(
+			$price_function(
+				$product,
+				[
+					'price'     => $regular_price,
+					'round_tax' => true,
+				]
+			),
+			$price_decimals
+		);
+		$prices['sale_price']    = $this->prepare_money_response(
+			$price_function(
+				$product,
+				[
+					'price'     => $sale_price,
+					'round_tax' => true,
+				]
+			),
+			$price_decimals
+		);
 		$prices['price_range']   = $this->get_price_range( $product, $tax_display_mode );
 
 		return $this->prepare_currency_response( $prices );
@@ -1056,7 +1082,7 @@ class ProductSchema extends AbstractSchema {
 
 			foreach ( $children as $child ) {
 				if ( '' !== $child->get_price() ) {
-					$child_prices[] = $price_function( $child );
+					$child_prices[] = $price_function( $child, [ 'round_tax' => true ] );
 				}
 			}
 

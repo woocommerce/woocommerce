@@ -16,10 +16,12 @@ use Automattic\WooCommerce\SubscriptionsEngine\Api\Plans;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\CycleView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\PlanView;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\View\SnapshotView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Cycle;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractLockState;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractRepository;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SchemaInstaller;
@@ -72,16 +74,89 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Take a contract's lock through the facade, failing the test when the race is lost.
+	 * Take a contract's lock through the facade as its owner, failing the test when the race is lost.
 	 *
 	 * @param int    $contract_id Contract id.
 	 * @param string $operation   Operation label.
 	 */
 	protected function take_lock( int $contract_id, string $operation ): ContractLock {
-		$lock = Contracts::lock( $contract_id, $operation );
+		$lock = Contracts::lock( $contract_id, $this->get_extension_slug( $contract_id ), $operation );
 		$this->assertNotNull( $lock, 'Expected to take the lock.' );
 
 		return $lock;
+	}
+
+	/**
+	 * The stored owning extension of a contract, failing the test when it does not exist.
+	 *
+	 * @param int $contract_id Contract id.
+	 */
+	protected function get_extension_slug( int $contract_id ): string {
+		$contract = Contracts::get( $contract_id );
+		$this->assertNotNull( $contract, 'Expected the contract to exist.' );
+
+		return (string) $contract->get_extension_slug();
+	}
+
+	/**
+	 * Store a snapshot through the facade under a lock taken for the call and released after it.
+	 * Defaults to a version 1 plan snapshot of the contract's owner.
+	 *
+	 * @param int                  $contract_id Contract id.
+	 * @param array<string, mixed> $args        `Contracts::add_snapshot()` args to add or replace.
+	 */
+	protected function add_snapshot_locked( int $contract_id, array $args = array() ): SnapshotView {
+		$extension_slug = $this->get_extension_slug( $contract_id );
+		$args           = array_merge(
+			array(
+				'extension_slug' => $extension_slug,
+				'type'           => SnapshotType::PLAN,
+				'schema_version' => 1,
+				'payload'        => array( 'name' => 'Monthly' ),
+			),
+			$args
+		);
+		$lock           = Contracts::lock( $contract_id, $extension_slug, 'test' );
+		$this->assertNotNull( $lock, 'Expected to take the lock.' );
+		try {
+			return Contracts::add_snapshot( $contract_id, $args, $lock );
+		} finally {
+			$lock->release();
+		}
+	}
+
+	/**
+	 * Break a stored snapshot past the engine's own writes.
+	 *
+	 * @param int    $snapshot_id Snapshot id.
+	 * @param string $how         `missing`, `unreadable`, `another contract` or `an items snapshot`.
+	 */
+	protected function break_snapshot( int $snapshot_id, string $how ): void {
+		global $wpdb;
+
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
+		$where = array( 'id' => $snapshot_id );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		switch ( $how ) {
+			case 'missing':
+				$changed = $wpdb->delete( $table, $where );
+				break;
+			case 'unreadable':
+				$changed = $wpdb->update( $table, array( 'payload' => 'not json' ), $where );
+				break;
+			case 'another contract':
+				$changed = $wpdb->update( $table, array( 'contract_id' => 999999 ), $where );
+				break;
+			case 'an items snapshot':
+				$changed = $wpdb->update( $table, array( 'type' => SnapshotType::ITEMS ), $where );
+				break;
+			default:
+				$this->fail( "Unknown case {$how}." );
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		$this->assertSame( 1, $changed );
 	}
 
 	/**
@@ -146,7 +221,7 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 	protected function add_cycle_locked( int $contract_id, array $args ): ?CycleView {
 		$lock = $this->take_lock( $contract_id, 'test' );
 		try {
-			return Contracts::add_cycle( $contract_id, $args, $lock );
+			return Contracts::add_cycle( $contract_id, $args + array( 'extension_slug' => $this->get_extension_slug( $contract_id ) ), $lock );
 		} finally {
 			$lock->release();
 		}
@@ -159,9 +234,10 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 	 * @param array<string, mixed> $args     Transition fields.
 	 */
 	protected function transition_cycle_locked( int $cycle_id, array $args ): bool {
-		$lock = $this->take_lock( $this->get_cycle_contract_id( $cycle_id ), 'test' );
+		$contract_id = $this->get_cycle_contract_id( $cycle_id );
+		$lock        = $this->take_lock( $contract_id, 'test' );
 		try {
-			return Contracts::transition_cycle( $cycle_id, $args, $lock );
+			return Contracts::transition_cycle( $cycle_id, $args + array( 'extension_slug' => $this->get_extension_slug( $contract_id ) ), $lock );
 		} finally {
 			$lock->release();
 		}
@@ -187,7 +263,7 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 	 * @param int                  $cycle_id    Cycle id.
 	 * @param string               $from_status Status the caller read.
 	 * @param string               $to_status   Status to write.
-	 * @param array<string, mixed> $changes     `order_id` / `reason` changes.
+	 * @param array<string, mixed> $changes     Values to write with the status.
 	 */
 	protected function transition_cycle_row_locked( int $cycle_id, string $from_status, string $to_status, array $changes = array() ): bool {
 		$lock = $this->take_lock( $this->get_cycle_contract_id( $cycle_id ), 'test' );
@@ -412,7 +488,7 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 
 	/**
 	 * Sign up a contract for a paid order on `$plan` through the contracts facade, the way an
-	 * extension maps its checkout: create a draft from explicit order fields and snapshots,
+	 * extension maps its checkout: create a draft from explicit order fields,
 	 * record cycle 1 (billed, linked to the order), then activate. An order without a
 	 * customer gets a new one.
 	 *
@@ -493,6 +569,7 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 		Contracts::add_cycle(
 			$id,
 			array(
+				'extension_slug' => (string) $plan->get_extension_slug(),
 				'status'         => CycleStatus::BILLED,
 				'count'          => 1,
 				'order_id'       => $order->get_id(),
@@ -503,7 +580,14 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 			),
 			$lock
 		);
-		Contracts::update( $id, array( 'status' => $status ), $lock );
+		Contracts::update(
+			$id,
+			array(
+				'extension_slug' => (string) $plan->get_extension_slug(),
+				'status'         => $status,
+			),
+			$lock
+		);
 		$lock->release();
 
 		return $id;

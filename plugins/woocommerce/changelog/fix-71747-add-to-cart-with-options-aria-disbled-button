@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Add to Cart + Options: add aria-disabled to Add to Cart button when it looks disabled

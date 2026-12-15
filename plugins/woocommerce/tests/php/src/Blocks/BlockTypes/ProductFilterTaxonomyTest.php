@@ -19,39 +19,17 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 	private $taxonomy_counts = array();
 
 	/**
-	 * Term IDs created during tests.
-	 *
-	 * @var array
-	 */
-	private $term_ids = array();
-
-	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
 		// The container keeps the product_cat hierarchy map across tests, and nothing here clears it when
-		// terms are created or deleted. Clear it before and after, so this class neither reads a stale
-		// map nor leaves its own behind.
+		// terms are created or deleted. The WC_Unit_Test_Case teardown drops it after each test, but a
+		// class that extends WP_UnitTestCase directly can leave one behind, so clear it before as well.
 		wc_get_container()->get( TaxonomyHierarchyData::class )->clear_cache( 'product_cat' );
 
 		add_filter( 'woocommerce_pre_product_filter_data', array( $this, 'filter_product_filter_data' ), 10, 4 );
-	}
-
-	/**
-	 * Tear down test fixtures.
-	 */
-	public function tearDown(): void {
-		remove_filter( 'woocommerce_pre_product_filter_data', array( $this, 'filter_product_filter_data' ), 10 );
-
-		foreach ( $this->term_ids as $term_id ) {
-			wp_delete_term( $term_id, 'product_cat' );
-		}
-
-		wc_get_container()->get( TaxonomyHierarchyData::class )->clear_cache( 'product_cat' );
-
-		parent::tearDown();
 	}
 
 	/**
@@ -63,7 +41,6 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 		$this->assertNotWPError( $term );
 
 		$term_id                       = (int) $term['term_id'];
-		$this->term_ids[]              = $term_id;
 		$this->taxonomy_counts         = array( $term_id => 1 );
 		$stored_term                   = get_term( $term_id, 'product_cat' );
 		$expected_serialized_label     = 'Indoor &amp; Tropical Bonsai';
@@ -79,6 +56,39 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( $expected_context_label, $output, 'Interactivity context should contain the decoded label.' );
 		$this->assertStringNotContainsString( $double_encoded_serialization, $output, 'Rendered label should not be double-encoded.' );
 		$this->assertStringNotContainsString( $double_encoded_context_entity, $output, 'Interactivity context should not contain an encoded entity label.' );
+	}
+
+	/**
+	 * @testdox Should not fatal when get_terms() returns no terms for a hierarchical taxonomy filter.
+	 */
+	public function test_renders_without_fatal_when_get_terms_returns_no_terms(): void {
+		$term = wp_insert_term( 'Hidden Category', 'product_cat' );
+
+		$this->assertNotWPError( $term );
+
+		$term_id               = (int) $term['term_id'];
+		$this->taxonomy_counts = array( $term_id => 1 );
+
+		// Simulate a plugin filtering out all terms from get_terms(), while term
+		// counts (from a direct SQL query) remain non-empty. See #72170.
+		$hide_terms = function ( $terms, $taxonomies, $args ) {
+			if ( in_array( 'product_cat', (array) $taxonomies, true ) && empty( $args['object_ids'] ) ) {
+				return array();
+			}
+			return $terms;
+		};
+		add_filter( 'get_terms', $hide_terms, 10, 3 );
+		wc_get_container()->get( TaxonomyHierarchyData::class )->clear_cache( 'product_cat' );
+
+		try {
+			$output = $this->render_taxonomy_filter_with_checkbox_list();
+		} finally {
+			remove_filter( 'get_terms', $hide_terms, 10 );
+			wc_get_container()->get( TaxonomyHierarchyData::class )->clear_cache( 'product_cat' );
+		}
+
+		$this->assertIsString( $output );
+		$this->assertStringNotContainsString( 'Hidden Category', $output );
 	}
 
 	/**

@@ -459,7 +459,7 @@ test.describe( 'Settings API tests: CRUD', () => {
 					expect.objectContaining( {
 						id: 'woocommerce_default_customer_address',
 						label: 'Default customer location',
-						description: '',
+						description: expect.any( String ),
 						type: 'select',
 						default: 'base',
 						tip: 'This option determines a customers default location. The MaxMind GeoLite Database will be periodically downloaded to your wp-content directory if using geolocation.',
@@ -1051,7 +1051,7 @@ test.describe( 'Settings API tests: CRUD', () => {
 					expect.objectContaining( {
 						id: 'woocommerce_tax_based_on',
 						label: 'Calculate tax based on',
-						description: '',
+						description: expect.any( String ),
 						type: 'select',
 						default: 'shipping',
 						options: {
@@ -1803,7 +1803,7 @@ test.describe( 'Settings API tests: CRUD', () => {
 								'Display suggestions within WooCommerce',
 							type: 'checkbox',
 							default: 'yes',
-							tip: 'Leave this box unchecked if you do not want to pull suggested extensions from WooCommerce.com.',
+							tip: 'Leave this box unchecked if you do not want to pull suggested extensions from WooCommerce.com. Payment provider offers on the Payments settings page are not affected by this setting.',
 							value: expect.any( String ),
 						} ),
 					] )

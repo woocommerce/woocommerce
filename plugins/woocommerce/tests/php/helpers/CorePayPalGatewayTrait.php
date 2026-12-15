@@ -77,10 +77,6 @@ trait CorePayPalGatewayTrait {
 
 	/**
 	 * Rebuild the loaded payment gateways from the current options.
-	 *
-	 * WC_Payment_Gateways::init() adds to the loaded list rather than replacing
-	 * it, so the list has to be emptied first for a gateway that is no longer
-	 * loadable to actually disappear.
 	 */
 	protected static function reload_payment_gateways(): void {
 		WC()->payment_gateways()->payment_gateways = array();

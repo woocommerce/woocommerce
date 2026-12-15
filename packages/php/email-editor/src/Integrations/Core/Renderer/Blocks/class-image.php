@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 
@@ -40,7 +41,13 @@ class Image extends Abstract_Block_Renderer {
 		$anchor_data_link_href = $parsed_html['anchor_data_link_href'];
 
 		$parsed_block = $this->add_image_size_when_missing( $parsed_block, $image_url );
+		$saved_width  = $parsed_block['attrs']['width'];
+		$parsed_block = $this->cap_width_at_available_width( $parsed_block );
 		$image        = $this->add_image_dimensions( $image, $parsed_block );
+		if ( $parsed_block['attrs']['width'] !== $saved_width ) {
+			$image = $this->scale_style_size( $image, Styles_Helper::parse_value( $saved_width ), Styles_Helper::parse_value( $parsed_block['attrs']['width'] ) );
+		}
+		$image = $this->apply_server_crop( $image, $parsed_block );
 
 		$image_with_wrapper = str_replace(
 			array( '{image_content}', '{caption_content}' ),
@@ -155,6 +162,28 @@ class Image extends Abstract_Block_Renderer {
 	}
 
 	/**
+	 * Cap a pixel width the author set on the block at the width available to the image.
+	 *
+	 * Outlook sizes an image from its width attribute and ignores `max-width`, so a resized image
+	 * wider than its column would push the column split apart. Other units are left unchanged.
+	 *
+	 * @param array $parsed_block Parsed block.
+	 */
+	private function cap_width_at_available_width( array $parsed_block ): array {
+		$block_width = is_scalar( $parsed_block['attrs']['width'] ?? null ) ? trim( (string) $parsed_block['attrs']['width'] ) : '';
+		if ( ! isset( $parsed_block['email_attrs']['width'] ) || ! preg_match( '/^\d+(?:\.\d+)?px$/', $block_width ) ) {
+			return $parsed_block;
+		}
+
+		$max_width = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] );
+		if ( $max_width >= 1 && Styles_Helper::parse_value( $block_width ) > $max_width ) {
+			// Whole pixels keep the img width attribute an integer.
+			$parsed_block['attrs']['width'] = floor( $max_width ) . 'px';
+		}
+		return $parsed_block;
+	}
+
+	/**
 	 * Get the width of an image stored locally in the uploads directory.
 	 *
 	 * Only local files are measured. External URLs return null so the caller
@@ -173,7 +202,8 @@ class Image extends Abstract_Block_Renderer {
 		}
 
 		$base_dir   = realpath( $upload_dir['basedir'] );
-		$image_path = realpath( $upload_dir['basedir'] . '/' . substr( $image_url, strlen( $base_url ) ) );
+		$relative   = (string) strtok( substr( $image_url, strlen( $base_url ) ), '?#' );
+		$image_path = realpath( $upload_dir['basedir'] . '/' . $relative );
 
 		if ( false === $base_dir || false === $image_path ) {
 			return null;
@@ -332,17 +362,23 @@ class Image extends Abstract_Block_Renderer {
 		if ( $html->next_tag( array( 'tag_name' => 'img' ) ) ) {
 			// Getting height from styles and if it's set, we set the height attribute.
 			/** @var string $styles */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
-			$styles = $html->get_attribute( 'style' ) ?? '';
-			$styles = Styles_Helper::parse_styles_to_array( $styles );
-			$height = $styles['height'] ?? null;
-			if ( $height && 'auto' !== $height ) {
+			$styles           = $html->get_attribute( 'style' ) ?? '';
+			$styles           = Styles_Helper::parse_styles_to_array( $styles );
+			$height           = $styles['height'] ?? null;
+			$has_fixed_height = $height && 'auto' !== $height;
+			if ( $has_fixed_height ) {
 				$height = Styles_Helper::parse_value( $height );
 				/* @phpstan-ignore-next-line Wrong annotation for parameter in WP. */
 				$html->set_attribute( 'height', esc_attr( $height ) );
 			}
 
 			if ( isset( $parsed_block['attrs']['width'] ) ) {
-				$width = Styles_Helper::parse_value( $parsed_block['attrs']['width'] );
+				$block_width = (string) $parsed_block['attrs']['width'];
+				$width       = Styles_Helper::parse_value( $block_width );
+				// A percentage can't be scaled against, and a fixed height is the author's choice.
+				if ( ! $has_fixed_height && strpos( $block_width, '%' ) === false ) {
+					Html_Processing_Helper::scale_height_attribute( $html, $width );
+				}
 				/* @phpstan-ignore-next-line Wrong annotation for parameter in WP. */
 				$html->set_attribute( 'width', esc_attr( $width ) );
 			}
@@ -350,6 +386,144 @@ class Image extends Abstract_Block_Renderer {
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * Fit the size a resized image saves in its style to the capped width.
+	 *
+	 * Without a fixed height the image becomes fluid up to its saved width, so it fills a stacked column
+	 * on phones while the capped wrapper and width attribute size it on desktop and in Outlook.
+	 * A fixed pixel height is scaled with the width instead, so the image keeps its shape.
+	 *
+	 * @param string $block_content Image HTML.
+	 * @param float  $saved_width Width in pixels saved on the block, larger than the capped width.
+	 * @param float  $width Capped width in pixels.
+	 */
+	private function scale_style_size( string $block_content, float $saved_width, float $width ): string {
+		$html = new \WP_HTML_Tag_Processor( $block_content );
+		if ( ! $html->next_tag( array( 'tag_name' => 'img' ) ) ) {
+			return $block_content;
+		}
+
+		/** @var string $style */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
+		$style        = $html->get_attribute( 'style' ) ?? '';
+		$styles       = Styles_Helper::parse_styles_to_array( $style );
+		$style_height = $styles['height'] ?? '';
+		if ( ! is_string( $style_height ) || ! str_ends_with( trim( $style_height ), 'px' ) ) {
+			unset( $styles['width'], $styles['max-width'], $styles['height'] );
+			$styles['width']     = '100%';
+			$styles['max-width'] = $saved_width . 'px';
+			$styles['height']    = 'auto';
+			$fluid_style         = '';
+			foreach ( $styles as $property => $value ) {
+				$fluid_style .= $property . ':' . $value . ';';
+			}
+			$html->set_attribute( 'style', esc_attr( $fluid_style ) );
+			return $html->get_updated_html();
+		}
+
+		$height = max( 1, (int) round( Styles_Helper::parse_value( $style_height ) * $width / $saved_width ) );
+		$html->set_attribute( 'height', (string) $height );
+		$sizes       = array( 'height' => $height );
+		$style_width = $styles['width'] ?? '';
+		if ( is_string( $style_width ) && str_ends_with( trim( $style_width ), 'px' ) ) {
+			$sizes['width'] = (int) $width;
+		}
+		foreach ( $sizes as $property => $value ) {
+			$style = (string) preg_replace( '/(^|;)(\s*)' . $property . '\s*:[^;]*/i', '${1}${2}' . $property . ':' . $value . 'px', $style );
+		}
+		$html->set_attribute( 'style', esc_attr( $style ) );
+		return $html->get_updated_html();
+	}
+
+	/**
+	 * Swap a cropped image for a server-cropped file when an integration provides one.
+	 *
+	 * The block's crop is saved as `aspect-ratio` and `object-fit` CSS, which Gmail and Outlook ignore.
+	 * A file that is already cropped renders the same everywhere once it carries the crop's dimensions.
+	 * Without one the image keeps its own ratio, since a crop height on the full file would squash it.
+	 *
+	 * @param string $block_content Image HTML.
+	 * @param array  $parsed_block Parsed block.
+	 */
+	private function apply_server_crop( string $block_content, array $parsed_block ): string {
+		$attrs        = $parsed_block['attrs'] ?? array();
+		$aspect_ratio = isset( $attrs['aspectRatio'] ) && is_string( $attrs['aspectRatio'] ) ? trim( $attrs['aspectRatio'] ) : '';
+		$ratio_value  = Html_Processing_Helper::parse_aspect_ratio( $aspect_ratio );
+		$block_width  = isset( $attrs['width'] ) && is_scalar( $attrs['width'] ) ? trim( (string) $attrs['width'] ) : '';
+
+		// A contain scale letterboxes instead of cropping, and only a pixel width gives a size to crop to.
+		if ( null === $ratio_value || 'cover' !== ( $attrs['scale'] ?? null ) || ! preg_match( '/^\d+(?:\.\d+)?(?:px)?$/', $block_width ) ) {
+			return $block_content;
+		}
+
+		$html = new \WP_HTML_Tag_Processor( $block_content );
+		if ( ! $html->next_tag( array( 'tag_name' => 'img' ) ) ) {
+			return $block_content;
+		}
+
+		$src       = $html->get_attribute( 'src' );
+		$image_url = is_string( $src ) ? $src : '';
+		$width     = (int) round( Styles_Helper::parse_value( $block_width ) );
+		if ( '' === $image_url || $width <= 0 ) {
+			return $block_content;
+		}
+		$height = Html_Processing_Helper::get_crop_height( $width, $ratio_value );
+
+		/**
+		 * Filters the URL of a cropped image block so an integration can serve a server-cropped file.
+		 *
+		 * Takes the same arguments as `woocommerce_email_editor_gallery_cropped_image_url`, so one
+		 * callback can serve both. Return the URL unchanged to keep the uncropped image.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $image_url    The original image URL.
+		 * @param string $aspect_ratio The block's aspect ratio (e.g. "1", "4/3").
+		 * @param int    $width        Display width of the image in px.
+		 * @param int    $height       Display height the crop gives the image in px.
+		 * @param array  $attrs        Parsed attributes of the core/image block (id, sizeSlug, ...).
+		 */
+		$filtered_url = apply_filters( 'woocommerce_email_editor_image_cropped_image_url', $image_url, $aspect_ratio, $width, $height, $attrs );
+
+		$cropped_url = Html_Processing_Helper::get_server_cropped_url( $filtered_url, $image_url );
+		if ( '' === $cropped_url ) {
+			return $block_content;
+		}
+
+		$html->set_attribute( 'src', $cropped_url );
+		$html->set_attribute( 'width', (string) $width );
+		$html->set_attribute( 'height', (string) $height );
+		return $html->get_updated_html();
+	}
+
+	/**
+	 * Add core's caption class to the caption element when it is missing.
+	 *
+	 * Image captions saved before WordPress 6.2 carry no class, and the email's caption styles key
+	 * off that class, so without it a saved caption color never reaches them.
+	 *
+	 * @param string $caption_html Caption HTML.
+	 * @return string Caption HTML carrying the caption class.
+	 */
+	private function add_caption_class( string $caption_html ): string {
+		if ( '' === $caption_html ) {
+			return $caption_html;
+		}
+
+		$html = new \WP_HTML_Tag_Processor( $caption_html );
+		if ( ! $html->next_tag( array( 'tag_name' => 'SPAN' ) ) ) {
+			return $caption_html;
+		}
+
+		$existing_class = trim( (string) ( $html->get_attribute( 'class' ) ?? '' ) );
+		$classes        = preg_split( '/\s+/', $existing_class, -1, PREG_SPLIT_NO_EMPTY );
+		if ( is_array( $classes ) && in_array( 'wp-element-caption', $classes, true ) ) {
+			return $caption_html;
+		}
+
+		$html->set_attribute( 'class', $existing_class ? $existing_class . ' wp-element-caption' : 'wp-element-caption' );
+		return $html->get_updated_html();
 	}
 
 	/**
@@ -549,6 +723,7 @@ class Image extends Abstract_Block_Renderer {
 		$figcaption      = $dom_helper->find_element( 'figcaption' );
 		$figcaption_html = $figcaption ? $dom_helper->get_outer_html( $figcaption ) : '';
 		$figcaption_html = str_replace( array( '<figcaption', '</figcaption>' ), array( '<span', '</span>' ), $figcaption_html );
+		$figcaption_html = $this->add_caption_class( $figcaption_html );
 
 		$anchor_tag            = $dom_helper->find_element( 'a' );
 		$anchor_tag_href       = $anchor_tag ? $dom_helper->get_attribute_value( $anchor_tag, 'href' ) : '';
@@ -565,15 +740,20 @@ class Image extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Cleanup image HTML.
+	 * Keep only the image attributes that are useful in an email.
+	 *
+	 * The inline style stays as saved, because it carries the block's crop (aspect-ratio and object-fit).
 	 *
 	 * @param string $content_html Content HTML.
 	 */
 	private function cleanup_image_html( string $content_html ): string {
 		$html = new \WP_HTML_Tag_Processor( $content_html );
 		if ( $html->next_tag( array( 'tag_name' => 'img' ) ) ) {
-			$html->remove_attribute( 'srcset' );
-			$html->remove_attribute( 'class' );
+			foreach ( $html->get_attribute_names_with_prefix( '' ) ?? array() as $attribute_name ) {
+				if ( ! in_array( $attribute_name, array( 'src', 'alt', 'title', 'width', 'height', 'style' ), true ) ) {
+					$html->remove_attribute( $attribute_name );
+				}
+			}
 		}
 		return $html->get_updated_html();
 	}
