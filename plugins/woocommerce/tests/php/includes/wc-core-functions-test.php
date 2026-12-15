@@ -266,6 +266,23 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Resolve a path to query vars the way WP::parse_request() does.
+	 *
+	 * @param array  $rules Rewrite rules.
+	 * @param string $path  Requested path.
+	 * @return array Query vars.
+	 */
+	private function get_query_vars( array $rules, string $path ): array {
+		foreach ( $rules as $regex => $query ) {
+			if ( preg_match( "#^$regex#", $path, $matches ) || preg_match( "#^$regex#", urldecode( $path ), $matches ) ) {
+				parse_str( WP_MatchesMapRegex::apply( preg_replace( '!^.+\?!', '', $query ), $matches ), $query_vars );
+				return $query_vars;
+			}
+		}
+		return array();
+	}
+
+	/**
 	 * @testdox Shop subpage rules should be added only when another rule takes the subpage URL.
 	 *
 	 * @testWith ["shop/([^/]+)(?:/([0-9]+))?/?$", "product=$matches[1]&page=$matches[2]", true]
@@ -306,7 +323,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shop subpage rules should match a non-Latin Shop path in either encoded or decoded form.
+	 * @testdox Shop subpage URLs should resolve to the page when the Shop path is non-Latin.
 	 *
 	 * @testWith ["encoded"]
 	 *           ["decoded"]
@@ -323,14 +340,13 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		$product_base = 'encoded' === $product_base_form ? $shop_uri : rawurldecode( $shop_uri );
 		$rules        = wc_fix_rewrite_rules( $this->get_rules_before_pages( $product_base . '/(.+?)/?$' ) );
 
-		// Only the presence of the rule is asserted. WP_Rewrite::generate_rewrite_rules() reads the
-		// `%d0%` byte pairs of a percent-encoded slug as rewrite tags, so the target it builds for
-		// one is malformed. That predates deriving the match from the current paths.
-		$this->assertArrayHasKey(
-			$shop_uri . '/sale/?$',
-			$rules,
-			'A non-Latin Shop path should still add the Shop child rule.'
-		);
+		$uppercase_uri = preg_replace_callback( '/%[0-9a-f]{2}/', static fn( $octet ) => strtoupper( $octet[0] ), $shop_uri );
+		foreach ( array( $shop_uri, $uppercase_uri ) as $requested_uri ) {
+			$this->assertSame( array( 'pagename' => rawurldecode( $shop_uri ) . '/sale' ), $this->get_query_vars( $rules, $requested_uri . '/sale' ) );
+			$this->assertSame( '2', $this->get_query_vars( $rules, $requested_uri . '/sale/page/2' )['paged'] ?? null, 'The page number should be kept.' );
+			$this->assertSame( '3', $this->get_query_vars( $rules, $requested_uri . '/sale/comment-page-3' )['cpage'] ?? null, 'The comment page number should be kept.' );
+			$this->assertSame( 'rss2', $this->get_query_vars( $rules, $requested_uri . '/sale/feed/rss2' )['feed'] ?? null, 'The feed type should be kept.' );
+		}
 	}
 
 	/**
