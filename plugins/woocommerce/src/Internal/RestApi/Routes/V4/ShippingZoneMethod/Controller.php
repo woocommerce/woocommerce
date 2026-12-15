@@ -12,7 +12,7 @@ namespace Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod;
 defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\AbstractController;
-use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingZoneMethodService;
+use Automattic\WooCommerce\Internal\RestApi\ShippingZoneMethod\ShippingZoneMethodService;
 use WC_Shipping_Zones;
 use WC_Shipping_Zone;
 use WP_Http;
@@ -186,7 +186,7 @@ class Controller extends AbstractController {
 		}
 
 		$method = WC_Shipping_Zones::get_shipping_method( $instance_id );
-		if ( ! $method ) {
+		if ( ! $method instanceof \WC_Shipping_Method ) {
 			return $this->get_route_error_by_code( self::CANNOT_CREATE );
 		}
 
@@ -213,7 +213,7 @@ class Controller extends AbstractController {
 		$instance_id = (int) $request['id'];
 
 		$method = WC_Shipping_Zones::get_shipping_method( $instance_id );
-		if ( ! $method ) {
+		if ( ! $method instanceof \WC_Shipping_Method ) {
 			return $this->get_route_error_by_code( self::INVALID_ID );
 		}
 

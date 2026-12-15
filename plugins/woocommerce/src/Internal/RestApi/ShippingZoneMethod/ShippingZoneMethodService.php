@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod;
+namespace Automattic\WooCommerce\Internal\RestApi\ShippingZoneMethod;
 
 use WP_Error;
 use WC_Cache_Helper;
@@ -111,9 +111,9 @@ class ShippingZoneMethodService {
 			)
 		);
 
-		$updates         = array();
-		$formats         = array();
-		$enabled_changed = false;
+		$updates    = array();
+		$formats    = array();
+		$is_enabled = null;
 
 		if ( ! is_null( $data['settings'] ) ) {
 			$result = $this->update_shipping_method_settings( $method, $data['settings'] );
@@ -123,10 +123,10 @@ class ShippingZoneMethodService {
 		}
 
 		if ( ! is_null( $data['enabled'] ) ) {
-			$updates['is_enabled'] = wc_string_to_bool( $data['enabled'] ) ? 1 : 0;
+			$is_enabled            = wc_string_to_bool( $data['enabled'] );
+			$updates['is_enabled'] = $is_enabled ? 1 : 0;
 			$formats[]             = '%d';
-			$method->enabled       = wc_string_to_bool( $data['enabled'] ) ? 'yes' : 'no';
-			$enabled_changed       = true;
+			$method->enabled       = $is_enabled ? 'yes' : 'no';
 		}
 
 		if ( ! is_null( $data['order'] ) ) {
@@ -154,7 +154,7 @@ class ShippingZoneMethodService {
 			);
 		}
 
-		if ( $enabled_changed && null !== $zone_id ) {
+		if ( null !== $is_enabled && null !== $zone_id ) {
 			/**
 			 * Fires when a shipping method's enabled status is toggled.
 			 *
@@ -169,7 +169,7 @@ class ShippingZoneMethodService {
 				$instance_id,
 				$method->id,
 				$zone_id,
-				(bool) $updates['is_enabled']
+				$is_enabled
 			);
 		}
 

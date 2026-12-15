@@ -1,18 +1,19 @@
 <?php
-/**
- * ShippingZoneMethodService tests.
- *
- * @package WooCommerce\Tests\RestApi\Controllers\Version4\ShippingZoneMethod
- */
-
 declare( strict_types=1 );
 
-use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingZoneMethodService;
+namespace Automattic\WooCommerce\Tests\Internal\RestApi\ShippingZoneMethod;
+
+use Automattic\WooCommerce\Internal\RestApi\ShippingZoneMethod\ShippingZoneMethodService;
+use WC_Shipping_Method;
+use WC_Shipping_Zone;
+use WC_Shipping_Zones;
+use WC_Unit_Test_Case;
+use WP_Error;
 
 /**
  * ShippingZoneMethodService test class.
  */
-class WC_REST_Shipping_Zone_Method_V4_Service_Tests extends WC_Unit_Test_Case {
+class ShippingZoneMethodServiceTest extends WC_Unit_Test_Case {
 
 	/**
 	 * ShippingZoneMethodService instance.
