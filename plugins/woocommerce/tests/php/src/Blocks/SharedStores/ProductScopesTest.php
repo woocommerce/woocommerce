@@ -14,22 +14,24 @@ use WC_Unit_Test_Case;
 class ProductScopesTest extends WC_Unit_Test_Case {
 
 	/**
-	 * The product post type's archive and rewrite settings before the test changed them.
+	 * The permalink structure and the product post type's archive and rewrite settings before the test changed them.
 	 *
 	 * @var array|null
 	 */
-	private $product_post_type_settings = null;
+	private $permalink_settings = null;
 
 	/**
-	 * Put back the product post type and the Interactivity API state the tests change.
+	 * Put back the permalinks, the product post type and the Interactivity API state the tests change.
 	 */
 	public function tearDown(): void {
 		try {
-			if ( null !== $this->product_post_type_settings ) {
+			if ( null !== $this->permalink_settings ) {
 				$post_type              = get_post_type_object( 'product' );
-				$post_type->has_archive = $this->product_post_type_settings['has_archive'];
-				$post_type->rewrite     = $this->product_post_type_settings['rewrite'];
+				$post_type->has_archive = $this->permalink_settings['has_archive'];
+				$post_type->rewrite     = $this->permalink_settings['rewrite'];
 				$GLOBALS['wp_rewrite']->remove_permastruct( 'product' );
+				// WordPress's test case resets the permalink structure only for its own core tests.
+				$this->set_permalink_structure( $this->permalink_settings['structure'] );
 			}
 			$this->reset_interactivity_state();
 		} finally {
@@ -276,12 +278,13 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	 * @param string $structure The permalink structure, or an empty string for plain permalinks.
 	 */
 	private function use_permalinks( string $structure ): void {
-		$post_type                        = get_post_type_object( 'product' );
-		$this->product_post_type_settings = array(
+		$post_type                = get_post_type_object( 'product' );
+		$this->permalink_settings = array(
+			'structure'   => $GLOBALS['wp_rewrite']->permalink_structure,
 			'has_archive' => $post_type->has_archive,
 			'rewrite'     => $post_type->rewrite,
 		);
-		$post_type->has_archive           = 'shop';
+		$post_type->has_archive   = 'shop';
 
 		$this->set_permalink_structure( $structure );
 		if ( '' !== $structure ) {
