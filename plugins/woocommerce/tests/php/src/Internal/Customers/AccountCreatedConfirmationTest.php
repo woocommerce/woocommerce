@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Customers;
 use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
 use Automattic\WooCommerce\Internal\Customers\NewAccountEmailWarning;
 use Automattic\WooCommerce\Internal\Customers\NewAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
 use WC_Unit_Test_Case;
 
 /**
@@ -39,10 +40,11 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
-		// The session object is shared across tests, and registration tests leave the email in it.
+		// The session object is shared across tests, and registration and checkout tests leave values in it.
 		WC()->session->set( 'account_created_email', null );
+		WC()->session->set( 'new_account', null );
 		$this->sut = new AccountCreatedConfirmation();
-		$this->sut->init( wc_get_container()->get( NewAccounts::class ), new NewAccountEmailWarning() );
+		$this->sut->init( wc_get_container()->get( NewAccounts::class ), new NewAccountEmailWarning(), wc_get_container()->get( NewAccountSession::class ) );
 		$this->email            = WC()->mailer()->get_emails()['WC_Email_Customer_New_Account'];
 		$this->original_enabled = $this->email->enabled;
 		$this->email->enabled   = 'yes';
@@ -53,6 +55,7 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		$this->email->enabled = $this->original_enabled;
+		WC()->session->set( 'new_account', null );
 		parent::tearDown();
 	}
 
@@ -102,16 +105,16 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Nothing is shown above the My Account forms unless the shopper just registered.
+	 * @testdox Nothing is shown above the My Account forms unless the shopper just registered or this browser has a new account.
 	 */
-	public function test_output_after_registration_only_after_registering(): void {
+	public function test_output_on_login_form_only_after_registering(): void {
 		ob_start();
-		$this->sut->output_after_registration();
+		$this->sut->output_on_login_form();
 		$this->assertSame( '', ob_get_clean(), 'Nothing should show before registering.' );
 
 		$this->sut->show_after_registration( 'new@example.test' );
 		ob_start();
-		$this->sut->output_after_registration();
+		$this->sut->output_on_login_form();
 		$html = (string) ob_get_clean();
 
 		$this->assertStringContainsString( 'wc-block-order-confirmation-create-account', $html, 'The box should use the order confirmation styles.' );
@@ -119,15 +122,32 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The My Account login form shows the confirmation while this browser has a new account from checkout.
+	 */
+	public function test_output_on_login_form_while_browser_has_new_account(): void {
+		wp_set_current_user( 0 );
+		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'login-form-new@example.test' );
+
+		ob_start();
+		$this->sut->output_on_login_form();
+		$this->assertStringContainsString( 'Check your email for a link to set your password.', (string) ob_get_clean(), 'The shopper should know a link is waiting.' );
+
+		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		ob_start();
+		$this->sut->output_on_login_form();
+		$this->assertSame( '', ob_get_clean(), 'Once someone logs in to the account, there is nothing left to set up.' );
+	}
+
+	/**
 	 * @testdox Nothing is shown above the My Account forms once the new account's password is set.
 	 */
-	public function test_output_after_registration_skips_account_with_password(): void {
+	public function test_output_on_login_form_skips_account_with_password(): void {
 		$customer_id = wc_create_new_customer( 'password-set@example.test' );
 		$this->sut->show_after_registration( 'password-set@example.test' );
 		update_user_option( $customer_id, 'default_password_nag', false, true );
 
 		ob_start();
-		$this->sut->output_after_registration();
+		$this->sut->output_on_login_form();
 
 		$this->assertSame( '', ob_get_clean(), 'The shopper set the password from the email, so there is nothing left to do.' );
 	}

@@ -171,7 +171,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$this->assertSame( wc_get_page_permalink( 'myaccount' ), $redirect, 'The customer should be sent back to My account, so a refresh does not post the form again.' );
 		$this->assertTrue( WC()->session->has_session(), 'A session should start, so the confirmation shows on the next page.' );
 		ob_start();
-		wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation::class )->output_after_registration();
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation::class )->output_on_login_form();
 		$confirmation = (string) ob_get_clean();
 		$this->assertStringContainsString( 'Check your email for a link to set your password.', $confirmation, 'The customer should be told to check their inbox.' );
 		$this->assertEmpty( wc_get_notices( 'success' ), 'The confirmation replaces the success notice.' );
