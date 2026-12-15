@@ -34,7 +34,7 @@ export const PurpleSuccess = ( { homeUrl }: { homeUrl: string } ) => (
 					render={ <p /> }
 				>
 					{ __(
-						'Make it yours: pick colors and fonts, then edit your homepage and store pages.',
+						'Choose your colors and fonts, then edit your homepage and other store pages.',
 						'woocommerce'
 					) }
 				</Text>

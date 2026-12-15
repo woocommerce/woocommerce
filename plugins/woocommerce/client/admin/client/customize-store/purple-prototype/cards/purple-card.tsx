@@ -34,8 +34,8 @@ type PurpleCardProps = {
 type BadgeIntent = ComponentProps< typeof Badge >[ 'intent' ];
 
 /**
- * Badge and helper text for each state. The title, description and benefits stay the same,
- * so the card keeps its height when the state changes.
+ * Badge and helper text for each state. The title, description and benefits stay the same
+ * until Purple is active, so the card keeps its height while it installs and activates.
  */
 const getStatusCopy = ( state: PurpleState ) => {
 	const freeTheme = {
@@ -52,7 +52,7 @@ const getStatusCopy = ( state: PurpleState ) => {
 			return {
 				...freeTheme,
 				helper: __(
-					'Installing Purple. This takes a few seconds.',
+					'Installing Purple. This might take a moment.',
 					'woocommerce'
 				),
 			};
@@ -60,7 +60,7 @@ const getStatusCopy = ( state: PurpleState ) => {
 			return {
 				...installed,
 				helper: __(
-					"Activating this theme will change your store's design and may affect any customizations you've made to your templates. Your products, orders and pages stay as they are.",
+					"Activating Purple will change your store's design. Template edits you made in your current theme won't carry over. Your products, orders, and page content will stay the same.",
 					'woocommerce'
 				),
 			};
@@ -68,13 +68,13 @@ const getStatusCopy = ( state: PurpleState ) => {
 			return {
 				...installed,
 				helper: __(
-					'Activating Purple. This takes a few seconds.',
+					'Activating Purple. This might take a moment.',
 					'woocommerce'
 				),
 			};
 		case 'active':
 			return {
-				badge: __( 'Active theme', 'woocommerce' ),
+				badge: __( 'Current theme', 'woocommerce' ),
 				badgeIntent: 'stable' as BadgeIntent,
 				helper: '',
 			};
@@ -100,9 +100,18 @@ const getStatusCopy = ( state: PurpleState ) => {
 const Benefits = () => (
 	<ul className="purple-cys-benefits">
 		{ [
-			__( 'Every page designed, from shop to checkout', 'woocommerce' ),
-			__( 'Ready-made colors and fonts', 'woocommerce' ),
-			__( 'Updated by the WooCommerce team', 'woocommerce' ),
+			__(
+				'Ready-made designs for your homepage, products, cart, and checkout',
+				'woocommerce'
+			),
+			__(
+				'Colors, fonts, and layouts you can change without code',
+				'woocommerce'
+			),
+			__(
+				'Tested with popular extensions like WooPayments and WooCommerce Subscriptions',
+				'woocommerce'
+			),
 		].map( ( benefit ) => (
 			<li key={ benefit }>
 				<Icon icon={ check } size={ 20 } />
@@ -176,7 +185,7 @@ const Actions = ( {
 			onClick={ rememberPreviewReturn }
 			disabled={ disabled }
 		>
-			{ __( 'Preview demo', 'woocommerce' ) }
+			{ __( 'View demo', 'woocommerce' ) }
 		</LinkButton>
 	);
 	const livePreview = ( disabled = false ) => (
@@ -246,6 +255,8 @@ const Actions = ( {
 export const PurpleCard = ( props: PurpleCardProps ) => {
 	const { state } = props;
 	const copy = getStatusCopy( state );
+	// Once Purple is active, the card helps merchants customize it instead of selling it.
+	const isActive = state === 'active';
 
 	return (
 		<ThemeCard
@@ -264,22 +275,26 @@ export const PurpleCard = ( props: PurpleCardProps ) => {
 				<div className="purple-cys-theme-card__header">
 					<Badge intent={ copy.badgeIntent }>{ copy.badge }</Badge>
 					<Text variant="heading-xl" render={ <h2 /> }>
-						{ __(
-							'Built by WooCommerce, for your store',
-							'woocommerce'
-						) }
+						{ isActive
+							? __( 'Customize Purple', 'woocommerce' )
+							: __( 'Start with Purple', 'woocommerce' ) }
 					</Text>
 					<Text
 						className="purple-cys-theme-card__description"
 						render={ <p /> }
 					>
-						{ __(
-							'A free theme made for stores, so your shop looks polished from day one.',
-							'woocommerce'
-						) }
+						{ isActive
+							? __(
+									'Match Purple to your brand by changing the colors, fonts, and page layouts in the Site Editor.',
+									'woocommerce'
+								)
+							: __(
+									'A modern theme made for selling online, built and updated by the WooCommerce team.',
+									'woocommerce'
+								) }
 					</Text>
 				</div>
-				<Benefits />
+				{ ! isActive && <Benefits /> }
 			</div>
 			<div className="purple-cys-theme-card__footer">
 				<div className="purple-cys-theme-card__actions">
