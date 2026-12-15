@@ -367,4 +367,23 @@ class Heading_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'h1' ) ) );
 		$this->assertSame( "font-family:'Georgia', serif", (string) $html->get_attribute( 'style' ) );
 	}
+
+	/**
+	 * Test it renders the background image once, on the table cell.
+	 */
+	public function testItRendersBackgroundImageOnTableCell(): void {
+		$parsed_heading                   = $this->parsed_heading;
+		$parsed_heading['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) ) );
+		// Core adds the background to the heading when it renders the block.
+		$content = wp_render_background_support( '<h1>This is Heading 1</h1>', $parsed_heading );
+
+		$rendered = $this->heading_renderer->render( $content, $parsed_heading, $this->rendering_context );
+
+		$this->assertSame( 1, substr_count( $rendered, 'background-image' ) );
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'td' ) ) );
+		$cell_style = (string) $html->get_attribute( 'style' );
+		$this->assertStringContainsString( "background-image:url('https://example.com/image.jpg');", $cell_style );
+		$this->assertStringContainsString( 'background-size:cover;', $cell_style );
+	}
 }
