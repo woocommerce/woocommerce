@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Fix 404 errors on pages under the Shop page when the product category or tag base uses the Shop slug.
+Fix 404 errors on pages under the Shop page when a category, tag or brand permalink base uses the Shop slug.
