@@ -112,6 +112,8 @@ class UnexpectedErrorResponseTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( '378282246310005', $error->getTraceAsString(), 'The fixture must capture payment arguments.' );
 		$this->assertSame( $customer, $error->getTrace()[0]['args'][3], 'The fixture must capture multilingual customer data.' );
 		UnexpectedErrorResponse::create( $error, self::class );
+		// The store ID is a random UUID that can contain a fixture value such as the CVC by chance.
+		update_option( \WC_Install::STORE_ID_OPTION, 'fixture-store-id' );
 
 		$logged = $this->captured_logs[0];
 		$record = wc_get_container()->get( RemoteLogger::class )->get_formatted_log( 'critical', $logged['message'], $logged['context'] );

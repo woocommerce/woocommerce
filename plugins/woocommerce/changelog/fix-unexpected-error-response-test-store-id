@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Fix a flaky Store API error logging test; no production change.
+
