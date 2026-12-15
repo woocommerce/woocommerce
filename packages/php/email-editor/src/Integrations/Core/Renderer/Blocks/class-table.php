@@ -24,15 +24,20 @@ class Table extends Abstract_Block_Renderer {
 	private const VALID_TEXT_ALIGNMENTS = array( 'left', 'center', 'right' );
 
 	/**
-	 * How many characters of body text fit across a table on a phone: 342px of content at
-	 * about 8px a character. Column widths are sized so each column's longest word fits at this width.
+	 * The width a phone gives a table: a 390px screen less the email's 24px padding either side.
+	 * Column widths are sized so each column's longest word fits at this width.
 	 */
-	private const PHONE_LINE_CHARACTERS = 42;
+	private const PHONE_TABLE_WIDTH_PX = 342;
 
 	/**
-	 * A cell's 8px padding either side and its borders, in characters.
+	 * A cell's 8px padding either side and its 1px border.
 	 */
-	private const CELL_PADDING_CHARACTERS = 2;
+	private const CELL_PADDING_PX = 17;
+
+	/**
+	 * The average width of a character, in multiples of the font size, generous enough for Arial.
+	 */
+	private const CHARACTER_WIDTH_EM = 0.6;
 
 	/**
 	 * Words longer than this, such as URLs, break anyway, so they don't reserve more than this.
@@ -125,8 +130,12 @@ class Table extends Abstract_Block_Renderer {
 		// Check if this is a striped table style.
 		$is_striped_table = $this->is_striped_table( $block_content, $parsed_block );
 
+		// The table's own font size, else one it inherits from a parent block, else the email's.
+		$font_size    = Styles_Helper::get_static_font_size( (string) ( $table_styles['declarations']['font-size'] ?? $parsed_block['email_attrs']['font-size'] ?? $rendering_context->get_theme_styles()['typography']['fontSize'] ?? '' ) );
+		$font_size_px = null !== $font_size ? Styles_Helper::parse_value( $font_size ) : 16.0;
+
 		// Process the table content to ensure email compatibility BEFORE wrapping.
-		$table_content = $this->process_table_content( $table_content, $parsed_block, $rendering_context, $is_striped_table );
+		$table_content = $this->process_table_content( $table_content, $parsed_block, $rendering_context, $is_striped_table, $font_size_px );
 
 		// Apply table-specific styles (background, color, typography) directly to the table element.
 		$table_content_with_styles = $this->apply_styles_to_table_element( $table_content, $table_styles['css'] );
@@ -170,9 +179,10 @@ class Table extends Abstract_Block_Renderer {
 	 * @param array             $parsed_block Parsed block.
 	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @param bool              $is_striped_table Whether this is a striped table.
+	 * @param float             $font_size_px Font size of the table text, in px.
 	 * @return string
 	 */
-	private function process_table_content( string $block_content, array $parsed_block, Rendering_Context $rendering_context, bool $is_striped_table = false ): string {
+	private function process_table_content( string $block_content, array $parsed_block, Rendering_Context $rendering_context, bool $is_striped_table = false, float $font_size_px = 16.0 ): string {
 		$html = new \WP_HTML_Tag_Processor( $block_content );
 
 		// Extract custom border color and width from block attributes.
@@ -216,7 +226,7 @@ class Table extends Abstract_Block_Renderer {
 				$class_attr   = (string) ( $html->get_attribute( 'class' ) ?? '' );
 				$table_layout = $this->has_fixed_layout( $class_attr ) ? 'table-layout: fixed; ' : '';
 				// With "Fixed width table cells" on, the columns stay equal, as they are on the web.
-				$first_row_widths = $table_layout ? array() : $this->get_first_row_widths( $block_content );
+				$first_row_widths = $table_layout ? array() : $this->get_first_row_widths( $block_content, $font_size_px );
 
 				// Use border-collapse: collapse to ensure consistent borders between table and cells.
 				$email_table_styles = "{$table_layout}border-collapse: collapse; width: 100%;";
@@ -422,10 +432,11 @@ class Table extends Abstract_Block_Renderer {
 	 * Returns a whole-number percentage for each cell of the first row, adding up to 100, or an
 	 * empty array when the table has a single column, a row span, or an image, whose width text can't measure.
 	 *
-	 * @param string $table_html Table HTML.
+	 * @param string $table_html   Table HTML.
+	 * @param float  $font_size_px Font size of the table text, in px.
 	 * @return int[]
 	 */
-	private function get_first_row_widths( string $table_html ): array {
+	private function get_first_row_widths( string $table_html, float $font_size_px ): array {
 		if ( preg_match( '/<(img|svg|video|iframe|picture|object|embed)\b/i', $table_html ) ) {
 			return array();
 		}
@@ -487,23 +498,26 @@ class Table extends Abstract_Block_Renderer {
 			return array();
 		}
 
-		// What the browser does for a table without a fixed layout, at the width of a phone.
-		$min_widths = array();
-		$max_widths = array();
+		// What the browser does for a table without a fixed layout, at the width of a phone, in characters.
+		$character_px  = max( 1.0, self::CHARACTER_WIDTH_EM * $font_size_px );
+		$line_width    = self::PHONE_TABLE_WIDTH_PX / $character_px;
+		$padding_width = self::CELL_PADDING_PX / $character_px;
+		$min_widths    = array();
+		$max_widths    = array();
 		for ( $column = 0; $column < $column_count; $column++ ) {
 			$word                  = min( $longest_word[ $column ] ?? 0, self::MAX_WORD_CHARACTERS );
-			$min_widths[ $column ] = $word + self::CELL_PADDING_CHARACTERS;
-			$max_widths[ $column ] = max( $longest_line[ $column ] ?? 0, $word ) + self::CELL_PADDING_CHARACTERS;
+			$min_widths[ $column ] = $word + $padding_width;
+			$max_widths[ $column ] = max( $longest_line[ $column ] ?? 0, $word ) + $padding_width;
 		}
 		$min_total = array_sum( $min_widths );
 		$max_total = array_sum( $max_widths );
 
-		if ( $max_total <= self::PHONE_LINE_CHARACTERS ) {
+		if ( $max_total <= $line_width ) {
 			$widths = $max_widths;
-		} elseif ( $min_total >= self::PHONE_LINE_CHARACTERS ) {
+		} elseif ( $min_total >= $line_width ) {
 			$widths = $min_widths;
 		} else {
-			$spare  = self::PHONE_LINE_CHARACTERS - $min_total;
+			$spare  = $line_width - $min_total;
 			$widths = array();
 			foreach ( $min_widths as $column => $min_width ) {
 				$widths[ $column ] = $min_width + $spare * ( $max_widths[ $column ] - $min_width ) / ( $max_total - $min_total );

@@ -848,7 +848,7 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 					<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Market</td></tr>
 					<tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr>
 				</tbody>',
-				array( '81%', '19%' ),
+				array( '78%', '22%' ),
 			),
 			// The longest words don't all fit on a phone, so the columns share the width in proportion to them.
 			'six columns with one long description' => array(
@@ -857,9 +857,32 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 					<tr><td>Dec 11</td><td>Buy</td><td>ABC</td><td>10</td><td>$25.00</td><td>Buys or sells at the next price the market offers, which can differ from the price shown when you placed the order.</td></tr>
 					<tr><td>Dec 12</td><td>Sell</td><td>XYZ</td><td>5</td><td>$40.10</td><td>Buys or sells only at the price you set or better, so the trade may not happen at all.</td></tr>
 				</tbody>',
-				array( '12%', '16%', '16%', '16%', '15%', '25%' ),
+				array( '11%', '16%', '16%', '16%', '15%', '26%' ),
 			),
 		);
+	}
+
+	/**
+	 * Test a larger font reserves more room for the narrow column's longest word, so it still
+	 * fits on a phone.
+	 *
+	 * At 18px, "Market" is about 54px wide in Arial. A cell's padding and border take 17px, and
+	 * a phone gives the table 342px.
+	 */
+	public function testItSizesColumnsForTheTableFontSize(): void {
+		$rendered = $this->render_table(
+			'<tbody>
+				<tr><td>Open your account and pick the fund you want from the list on the trade screen.</td><td>Buy</td></tr>
+				<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Market</td></tr>
+				<tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr>
+			</tbody>',
+			'',
+			array( 'style' => array( 'typography' => array( 'fontSize' => '18px' ) ) )
+		);
+
+		$widths = $this->get_first_row_widths( $rendered );
+		$this->assertSame( array( '76%', '24%' ), $widths );
+		$this->assertGreaterThanOrEqual( 54 + 17, 342 * (int) $widths[1] / 100, 'The narrow column should fit "Market" on a phone.' );
 	}
 
 	/**
@@ -993,14 +1016,15 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	 * The cell wrapping rules live in the shared stylesheet, so they only reach the cells once
 	 * the content renderer has inlined it. Rendering the block on its own would miss them.
 	 *
-	 * @param string $rows        Table rows.
-	 * @param string $table_class Class of the table element.
+	 * @param string               $rows        Table rows.
+	 * @param string               $table_class Class of the table element.
+	 * @param array<string, mixed> $attrs       Block attributes.
 	 */
-	private function render_table( string $rows, string $table_class = '' ): string {
+	private function render_table( string $rows, string $table_class = '', array $attrs = array() ): string {
 		$this->wire_table_renderer();
 
 		$table   = '<figure class="wp-block-table"><table' . ( $table_class ? ' class="' . $table_class . '"' : '' ) . '>' . $rows . '</table></figure>';
-		$content = '<!-- wp:table -->' . $table . '<!-- /wp:table -->';
+		$content = '<!-- wp:table ' . ( $attrs ? wp_json_encode( $attrs ) . ' ' : '' ) . '-->' . $table . '<!-- /wp:table -->';
 
 		$email_post_id = $this->factory->post->create( array( 'post_content' => $content ) );
 		$this->assertIsInt( $email_post_id );
