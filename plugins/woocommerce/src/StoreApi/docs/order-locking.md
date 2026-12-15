@@ -50,7 +50,7 @@ The defaults are:
 - Lease duration: 60 seconds ([`ORDER_LOCK_TTL`](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/StoreApi/Utilities/OrderController.php#L41-L50)).
 - Acquisition timeout: 10 seconds ([`ORDER_LOCK_TIMEOUT`](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/StoreApi/Utilities/OrderController.php#L52-L57)).
 
-Callers can pass a timeout of `0` for a single, non-blocking acquisition attempt. This is appropriate for optional side effects that can safely be skipped when another request is already handling the order. Operations that must acquire the lock use the default timeout and return an error if acquisition fails.
+The timeout controls how long a caller waits, independently of whether acquiring the lock is required. Callers can use `0` for a single, fail-fast attempt or the default timeout to wait for another request. Required operations must stop and report an error when acquisition fails; best-effort operations may instead skip their protected side effect.
 
 ## Lock renewal
 
