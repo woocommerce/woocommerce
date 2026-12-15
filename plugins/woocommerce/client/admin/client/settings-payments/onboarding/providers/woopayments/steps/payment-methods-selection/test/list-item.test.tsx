@@ -20,20 +20,29 @@ jest.mock( '@wordpress/components', () => ( {
 	ToggleControl: ( {
 		checked,
 		disabled,
+		label,
 	}: {
 		checked?: boolean;
 		disabled?: boolean;
+		label?: ReactNode;
 	} ) => (
-		<input
-			type="checkbox"
-			checked={ checked }
-			disabled={ disabled }
-			readOnly
-		/>
+		<>
+			<input
+				id="mock-toggle"
+				type="checkbox"
+				checked={ checked }
+				disabled={ disabled }
+				readOnly
+			/>
+			<label htmlFor="mock-toggle">{ label }</label>
+		</>
 	),
 } ) );
 
 jest.mock( '@wordpress/ui', () => ( {
+	VisuallyHidden: ( { children }: MockComponentProps ) => (
+		<span>{ children }</span>
+	),
 	Notice: {
 		Root: ( {
 			children,
@@ -391,6 +400,43 @@ describe( 'PaymentMethodListItem', () => {
 			expect(
 				screen.queryByRole( 'link', { name: /click here/i } )
 			).not.toBeInTheDocument();
+		} );
+	} );
+
+	describe( 'Toggle accessible name', () => {
+		it( 'names the switch after the payment method title', () => {
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ createMethod() }
+				/>
+			);
+
+			expect(
+				screen.getByRole( 'checkbox', { name: 'Test Method' } )
+			).toBeInTheDocument();
+		} );
+
+		it( 'names the combined Apple Pay and Google Pay switch after both methods', () => {
+			const method = createMethod( {
+				id: 'apple_google',
+				title: 'Apple Pay',
+				extraTitle: 'Google Pay',
+			} );
+
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ method }
+					paymentMethodsState={ { apple_google: true } }
+				/>
+			);
+
+			expect(
+				screen.getByRole( 'checkbox', {
+					name: 'Apple Pay and Google Pay',
+				} )
+			).toBeInTheDocument();
 		} );
 	} );
 } );

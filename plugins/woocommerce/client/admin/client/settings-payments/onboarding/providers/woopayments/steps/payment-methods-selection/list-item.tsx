@@ -6,7 +6,7 @@ import { type RecommendedPaymentMethod } from '@woocommerce/data';
 import { ToggleControl } from '@wordpress/components';
 import { useRef } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { Notice, Tooltip } from '@wordpress/ui';
+import { Notice, Tooltip, VisuallyHidden } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -97,6 +97,17 @@ export const PaymentMethodListItem = ( {
 			)
 		: '';
 
+	// The combined Apple Pay and Google Pay row toggles both methods at once.
+	const toggleLabel =
+		method.id === 'apple_google' && method.extraTitle
+			? sprintf(
+					/* translators: 1: first payment method title, e.g. Apple Pay. 2: second payment method title, e.g. Google Pay. */
+					__( '%1$s and %2$s', 'woocommerce' ),
+					method.title,
+					method.extraTitle
+				)
+			: method.title;
+
 	const toggle = (
 		<ToggleControl
 			checked={ paymentMethodsState[ method.id ] ?? false }
@@ -107,7 +118,11 @@ export const PaymentMethodListItem = ( {
 				} );
 			} }
 			disabled={ isRequired || isLoading }
-			label=""
+			label={
+				<VisuallyHidden render={ <span /> }>
+					{ toggleLabel }
+				</VisuallyHidden>
+			}
 		/>
 	);
 
