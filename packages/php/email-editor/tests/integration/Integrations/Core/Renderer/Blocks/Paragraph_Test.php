@@ -420,4 +420,20 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 			'tile size'    => array( 'auto', array( 'background-size:auto;' ) ),
 		);
 	}
+
+	/**
+	 * Test it keeps the paragraph's other styles when the image URL contains "border", "padding" or "margin".
+	 */
+	public function testItKeepsOtherStylesWhenImageUrlContainsSpacingWords(): void {
+		$url                                = 'https://example.com/uploads/border-padding-margin.jpg';
+		$parsed_paragraph                   = $this->parsed_paragraph;
+		$parsed_paragraph['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => $url ) ) );
+		$content                            = '<p class="has-background" style="background-image:url(&apos;' . $url . '&apos;);background-size:cover;color:#ff0000;font-style:italic;">Lorem Ipsum</p>';
+
+		$rendered = $this->paragraph_renderer->render( $content, $parsed_paragraph, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
+		$this->assertSame( 'color:#ff0000;font-style:italic;', (string) $html->get_attribute( 'style' ) );
+	}
 }

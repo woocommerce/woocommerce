@@ -137,6 +137,20 @@ class Text extends Abstract_Block_Renderer {
 		if ( $html->next_tag() ) {
 			$element_style_value = $html->get_attribute( 'style' );
 			$element_style       = isset( $element_style_value ) ? strval( $element_style_value ) : '';
+
+			// Remove the background color and image for the same reason we remove the background classes:
+			// they are rendered on the wrapping table cell, and left here they paint twice.
+			// This assumes the cell gets the same background from the block attributes, which is true for
+			// anything the editor saves. Markup that carries an inline background without the matching
+			// attribute loses it, the same way padding, margin, and border below already behave.
+			// The lookbehind keeps the match anchored to the start of a property name, so a longer
+			// property that merely ends in "background-color" (a custom property, say) is not cut in
+			// half, which would leave its prefix fused to the following declaration. Property names
+			// are case-insensitive in CSS and a colon may be surrounded by whitespace, so both are
+			// matched — unlike the class names below, which the CSS inliner matches case-sensitively.
+			// This runs first, so the padding, margin and border patterns below never see an image URL.
+			$element_style = (string) preg_replace( '/(?<![a-z-])background-(?:color|image|size|position|repeat|attachment)\s*:\s*[^;]+;?/i', '', $element_style );
+
 			// Padding may contain value like 10px or variable like var(--spacing-10).
 			$element_style = (string) preg_replace( '/padding[^:]*:.?[0-9a-z-()]+;?/', '', $element_style );
 
@@ -145,18 +159,6 @@ class Text extends Abstract_Block_Renderer {
 
 			// Remove border styles. We apply border styles on the wrapping table cell.
 			$element_style = (string) preg_replace( '/border[^:]*:.?[0-9a-z-()#]+;?/', '', $element_style );
-
-			// Remove the background color and image for the same reason we remove the background classes:
-			// they are rendered on the wrapping table cell, and left here they paint twice.
-			// This assumes the cell gets the same background from the block attributes, which is true for
-			// anything the editor saves. Markup that carries an inline background without the matching
-			// attribute loses it, the same way padding, margin, and border above already behave.
-			// The lookbehind keeps the match anchored to the start of a property name, so a longer
-			// property that merely ends in "background-color" (a custom property, say) is not cut in
-			// half, which would leave its prefix fused to the following declaration. Property names
-			// are case-insensitive in CSS and a colon may be surrounded by whitespace, so both are
-			// matched — unlike the class names above, which the CSS inliner matches case-sensitively.
-			$element_style = (string) preg_replace( '/(?<![a-z-])background-(?:color|image|size|position|repeat|attachment)\s*:\s*[^;]+;?/i', '', $element_style );
 
 			// We define the font-size on the wrapper element, but we need to keep font-size definition here
 			// to prevent CSS Inliner from adding a default value and overriding the value set by user, which is on the wrapper element.
