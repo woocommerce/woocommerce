@@ -9,7 +9,6 @@ import '@woocommerce/product-elements';
  * Internal dependencies
  */
 import metadata from './block.json';
-import deprecated from './deprecated';
 import edit from './edit';
 import save from './save';
 
@@ -26,7 +25,5 @@ registerBlockType( name, {
 		),
 	},
 	edit,
-	// Save the props to post content.
 	save,
-	deprecated,
 } );
