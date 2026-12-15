@@ -97,7 +97,7 @@ export const getChangelogSignificance = ( body: string ) => {
  */
 export const getChangelogType = ( body: string ) => {
 	const regex =
-		/\[(?:x|X)\] (Fix|Add|Update|Dev|Tweak|Performance|Enhancement) -/gm;
+		/\[(?:x|X)\] (Fix|Add|Update|Dev|Tweak|Performance|Enhancement|Security) -/gm;
 	const matches = body.match( regex );
 
 	if ( matches === null ) {
