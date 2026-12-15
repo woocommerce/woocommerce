@@ -47,6 +47,7 @@ class WC_Helper_Updater {
 		add_filter( 'auto_update_theme', array( __CLASS__, 'skip_auto_update_needing_newer_wp' ), PHP_INT_MAX, 2 );
 		add_filter( 'auto_update_plugin', array( __CLASS__, 'skip_auto_update_needing_newer_wc' ), PHP_INT_MAX, 2 );
 		add_filter( 'auto_update_theme', array( __CLASS__, 'skip_auto_update_needing_newer_wc' ), PHP_INT_MAX, 2 );
+		add_filter( 'wp_prepare_themes_for_js', array( __CLASS__, 'add_theme_notice_for_update_needing_newer_wc' ) );
 	}
 
 	/**
@@ -58,6 +59,7 @@ class WC_Helper_Updater {
 		}
 		add_action( 'load-plugins.php', array( __CLASS__, 'setup_message_for_updates_needing_newer_wp' ), 11 );
 		add_action( 'load-plugins.php', array( __CLASS__, 'setup_message_for_updates_needing_newer_wc' ), 11 );
+		add_action( 'load-themes.php', array( __CLASS__, 'setup_theme_message_for_updates_needing_newer_wc' ), 11 );
 		if ( WC_Helper::is_site_connected() ) {
 			add_action( 'load-plugins.php', array( __CLASS__, 'setup_message_for_expired_and_expiring_subscriptions' ), 11 );
 			add_action( 'load-plugins.php', array( __CLASS__, 'setup_message_for_plugins_without_subscription' ), 11 );
@@ -95,6 +97,54 @@ class WC_Helper_Updater {
 	 */
 	public static function setup_message_for_updates_needing_newer_wc(): void {
 		self::add_update_row_message( array( __CLASS__, 'display_notice_for_update_needing_newer_wc' ) );
+	}
+
+	/**
+	 * Runs on load-themes.php, adds the WooCommerce requirement message to the update rows of the network Themes screen.
+	 *
+	 * WordPress only prints these rows on multisite. The single-site Themes screen is covered by
+	 * add_theme_notice_for_update_needing_newer_wc().
+	 *
+	 * @since 11.5.0
+	 */
+	public static function setup_theme_message_for_updates_needing_newer_wc(): void {
+		foreach ( WC_Helper::get_local_woo_themes() as $theme ) {
+			add_action( 'in_theme_update_message-' . $theme['_stylesheet'], array( __CLASS__, 'display_notice_for_update_needing_newer_wc' ), 10, 2 );
+		}
+	}
+
+	/**
+	 * Runs on wp_prepare_themes_for_js, explains on the Themes screen that a theme update needs a newer WooCommerce.
+	 *
+	 * The package is withheld for these updates, so WordPress only says the update is unavailable.
+	 *
+	 * @since 11.5.0
+	 * @param mixed $prepared_themes Theme data for the Themes screen, keyed by stylesheet.
+	 * @return mixed The theme data, with the message added to the update text of each held-back theme.
+	 */
+	public static function add_theme_notice_for_update_needing_newer_wc( $prepared_themes ) {
+		if ( ! is_array( $prepared_themes ) ) {
+			return $prepared_themes;
+		}
+
+		$transient = get_site_transient( 'update_themes' );
+		$offers    = is_object( $transient ) && isset( $transient->response ) && is_array( $transient->response ) ? $transient->response : array();
+
+		foreach ( $offers as $stylesheet => $offer ) {
+			$stylesheet = (string) $stylesheet;
+			$requires   = self::get_unmet_wc_requirement( $offer );
+			if ( '' === $requires || ! is_array( $prepared_themes[ $stylesheet ] ?? null ) || ! is_string( $prepared_themes[ $stylesheet ]['update'] ?? null ) ) {
+				continue;
+			}
+
+			if ( ! self::is_woo_update_offer( (object) array( 'theme' => $stylesheet ) ) ) {
+				continue;
+			}
+
+			$prepared_themes[ $stylesheet ]['update'] .= '<p>' . self::kses_notice( self::get_wc_requirement_notice( $requires ) ) . '</p>';
+		}
+
+		return $prepared_themes;
 	}
 
 	/**
@@ -1093,6 +1143,11 @@ class WC_Helper_Updater {
 	 */
 	public static function add_install_marketplace_plugin_message( $plugin_data, $response ) {
 		if ( ! empty( $response->package ) || WC_Woo_Update_Manager_Plugin::is_plugin_active() ) {
+			return;
+		}
+
+		// The Update Manager wouldn't make this update available, so only the WooCommerce requirement is shown.
+		if ( '' !== self::get_unmet_wc_requirement( $response ) ) {
 			return;
 		}
 

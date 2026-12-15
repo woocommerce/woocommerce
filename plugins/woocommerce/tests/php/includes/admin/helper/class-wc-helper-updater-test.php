@@ -3042,6 +3042,60 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The Themes screen explains a WooCommerce.com theme update that needs a newer WooCommerce, and leaves other themes alone.
+	 */
+	public function test_themes_screen_explains_update_needing_newer_wc(): void {
+		$stylesheet = $this->mock_local_woo_theme();
+		$this->mock_update_check_products( 456, false );
+		$this->mocked_updates[456]['requires_wc'] = '99.0';
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			set_site_transient(
+				'update_themes',
+				(object) array(
+					'response' => array(
+						'other-theme' => array(
+							'theme'       => 'other-theme',
+							'requires_wc' => '99.0',
+						),
+					),
+					'checked'  => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$themes = apply_filters(
+			'wp_prepare_themes_for_js',
+			array(
+				$stylesheet   => array( 'update' => '<p>Core text.</p>' ),
+				'other-theme' => array( 'update' => '<p>Core text.</p>' ),
+			)
+		);
+
+		$this->assertStringStartsWith( '<p>Core text.</p><p>This update needs WooCommerce 99.0 or later', $themes[ $stylesheet ]['update'] );
+		$this->assertSame( '<p>Core text.</p>', $themes['other-theme']['update'], 'A theme that is not from WooCommerce.com should be left alone' );
+	}
+
+	/**
+	 * @testdox The plugin row doesn't ask for the Update Manager when the update needs a newer WooCommerce.
+	 */
+	public function test_plugin_row_skips_update_manager_message_for_update_needing_newer_wc(): void {
+		ob_start();
+		WC_Helper_Updater::add_install_marketplace_plugin_message(
+			array(),
+			(object) array(
+				'package'     => '',
+				'requires_wc' => '99.0',
+			)
+		);
+
+		$this->assertSame( '', ob_get_clean() );
+	}
+
+	/**
 	 * @testdox The WooCommerce version is part of the update-check cache key, so updating WooCommerce asks the server again.
 	 */
 	public function test_update_check_cache_key_includes_wc_version(): void {
