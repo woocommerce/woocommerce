@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\SharedStores;
 
+use Automattic\WooCommerce\Blocks\SharedStores\ProductScopeResolver;
 use Automattic\WooCommerce\Blocks\SharedStores\ProductScopes;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
@@ -20,7 +21,7 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	private $product_post_type_settings = null;
 
 	/**
-	 * Put back the product post type the tests change.
+	 * Put back the product post type and the Interactivity API state the tests change.
 	 */
 	public function tearDown(): void {
 		try {
@@ -30,6 +31,7 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 				$post_type->rewrite     = $this->product_post_type_settings['rewrite'];
 				$GLOBALS['wp_rewrite']->remove_permastruct( 'product' );
 			}
+			$this->reset_interactivity_state();
 		} finally {
 			parent::tearDown();
 		}
@@ -172,6 +174,103 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Every name starts with wc:, is never wc: itself, and differs for every other form name and choice.
+	 */
+	public function test_names_are_distinct_and_prefixed(): void {
+		$this->go_to( home_url( '/' ) );
+		$form_names = array( 'form', 'Form', 'form ', '', ' ', '!', 'a@b', 'a%40b', 'wc:!', ProductScopes::get_scope_name( 'form', false ), ProductScopes::get_scope_name( 'form' ) );
+
+		$names = array();
+		foreach ( $form_names as $form_name ) {
+			$names[] = ProductScopes::get_scope_name( $form_name );
+			$names[] = ProductScopes::get_scope_name( $form_name, false );
+		}
+
+		$this->assertCount( count( $names ), array_unique( $names ), 'Every form name and choice should get its own name: ' . wp_json_encode( $names ) );
+		foreach ( $names as $name ) {
+			$this->assertNotSame( 'wc:', $name, 'A name should never be the name of a scope that declares none.' );
+			$this->assertStringStartsWith( 'wc:', $name );
+		}
+	}
+
+	/**
+	 * @testdox A name for one page is given without a parsed request, as in WP-CLI or cron.
+	 */
+	public function test_page_name_without_a_parsed_request(): void {
+		$wp = $GLOBALS['wp'];
+		unset( $GLOBALS['wp'] );
+
+		try {
+			$name = ProductScopes::get_scope_name( 'form' );
+		} finally {
+			$GLOBALS['wp'] = $wp; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the request the test removed.
+		}
+
+		$this->assertStringStartsWith( 'wc:form@', $name );
+	}
+
+	/**
+	 * @testdox A name declared as scopeName renders unchanged as state.productScope.scopeName.
+	 */
+	public function test_declared_name_is_the_scope_the_server_resolves(): void {
+		$this->reset_interactivity_state();
+		ProductScopeResolver::register();
+		$names = array(
+			ProductScopes::get_scope_name( 'hoodie-form' ),
+			ProductScopes::get_scope_name( 'hoodie-form', false ),
+			ProductScopes::get_scope_name( 'a "quoted" <form> & more' ),
+		);
+
+		$html = '<div data-wp-interactive="woocommerce">';
+		foreach ( $names as $name ) {
+			$html .= '<p data-wp-context="' . esc_attr( (string) wp_json_encode( array( 'scopeName' => $name ) ) ) . '"><i data-wp-text="state.productScope.scopeName"></i></p>';
+		}
+		$html = wp_interactivity_process_directives( $html . '</div>' );
+
+		preg_match_all( '#<i [^>]*>([^<]*)</i>#', $html, $matches );
+		$this->assertSame( $names, $matches[1], 'The server should resolve each scope to the name it declares.' );
+	}
+
+	/**
+	 * @testdox Pages whose blocks name scopes render through the REST API, with and without context=edit.
+	 */
+	public function test_rest_api_renders_pages_that_name_scopes(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$tile    = WC_Helper_Product::create_simple_product();
+		$block   = $this->get_single_product_with_collection( $product->get_id(), $tile->get_id() );
+		$page_id = self::factory()->post->create(
+			array(
+				'post_type'    => 'page',
+				'post_content' => $block . $block,
+			)
+		);
+		$names   = array();
+		add_filter(
+			'render_block_context',
+			static function ( $context, $parsed_block ) use ( &$names ) {
+				if ( in_array( $parsed_block['blockName'], array( 'woocommerce/single-product', 'core/post-title' ), true ) ) {
+					$names[] = ProductScopes::get_scope_name( 'form' );
+				}
+				return $context;
+			},
+			10,
+			2
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		foreach ( array( 'view', 'edit' ) as $context ) {
+			$names   = array();
+			$request = new \WP_REST_Request( 'GET', '/wp/v2/pages/' . $page_id );
+			$request->set_param( 'context', $context );
+
+			$response = rest_do_request( $request );
+
+			$this->assertSame( 200, $response->get_status(), "The page should render in the $context context." );
+			$this->assertGreaterThanOrEqual( 4, count( $names ), "Both Single Product blocks and both tiles should be named in the $context context." );
+		}
+	}
+
+	/**
 	 * Switch to a permalink structure, with pretty URLs for products and the shop when it has a structure.
 	 *
 	 * @param string $structure The permalink structure, or an empty string for plain permalinks.
@@ -225,5 +324,20 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 				)
 			)
 		);
+	}
+
+	/**
+	 * Clear the global WP_Interactivity_API state, which WordPress core offers no way to reset.
+	 */
+	private function reset_interactivity_state(): void {
+		$api        = wp_interactivity();
+		$reflection = new \ReflectionClass( $api );
+		foreach ( array( 'state_data', 'config_data', 'derived_state_closures' ) as $name ) {
+			if ( $reflection->hasProperty( $name ) ) {
+				$property = $reflection->getProperty( $name );
+				$property->setAccessible( true );
+				$property->setValue( $api, array() );
+			}
+		}
 	}
 }
