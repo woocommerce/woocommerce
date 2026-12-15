@@ -870,6 +870,12 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 				array(),
 				array( '', '99px' ),
 			),
+			// Bold, italic, links, code and line breaks don't change the estimate, so "Market" still sets the width.
+			'formatted text in a short column'      => array(
+				'<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td><a href="https://example.com"><strong>Market</strong></a><br><em>Bu</em><i>y</i><br><b>Done</b><br><code>Sell</code></td></tr></tbody>',
+				array(),
+				array( '', '87px' ),
+			),
 			// "お届け予定日": 6 x 1.2em.
 			'CJK text in a short column'            => array(
 				'<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>お届け予定日</td></tr></tbody>',
@@ -909,7 +915,12 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 			'a text transform, which can add capitals'  => array( $rows, '', array( 'style' => array( 'typography' => array( 'textTransform' => 'uppercase' ) ) ) ),
 			'a font size that is not in px'             => array( $rows, '', array( 'style' => array( 'typography' => array( 'fontSize' => 'larger' ) ) ) ),
 			'a font size relative to an unknown size'   => array( $rows, '', array( 'style' => array( 'typography' => array( 'fontSize' => '2em' ) ) ) ),
-			'letter spacing inside a cell'              => array( '<tbody><tr><td>LONG_TEXT</td><td><span style="letter-spacing:0.2em">Market</span></td></tr></tbody>', '', array() ),
+			// Only text, strong, b, em, i, a, code and br may sit in the cells, and nothing in the table may have a style.
+			'an inline font size'                       => array( '<tbody><tr><td>LONG_TEXT</td><td><span style="font-size:32px">Market</span></td></tr></tbody>', '', array() ),
+			'preserved whitespace'                      => array( '<tbody><tr><td>LONG_TEXT</td><td><span style="white-space:pre">M          M</span></td></tr></tbody>', '', array() ),
+			'a span without a style'                    => array( '<tbody><tr><td>LONG_TEXT</td><td><span>Market</span></td></tr></tbody>', '', array() ),
+			'a mark element'                            => array( '<tbody><tr><td>LONG_TEXT</td><td><mark>Market</mark></td></tr></tbody>', '', array() ),
+			'a style on a cell'                         => array( '<tbody><tr><td>LONG_TEXT</td><td style="font-size:32px">Market</td></tr></tbody>', '', array() ),
 			// Source newlines collapse to spaces, so this is one 27-character line, not four short ones.
 			'newlines in the cell source'               => array( "<tbody><tr><td>LONG_TEXT</td><td>MARKET\nMARKET\nMARKET\nMARKET</td></tr></tbody>", '', array() ),
 			// The short column's 235px plus 17px of padding and border for each long column is over 250px.

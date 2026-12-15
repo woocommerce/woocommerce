@@ -43,6 +43,12 @@ class Table extends Abstract_Block_Renderer {
 	private const MAX_SHORT_LINE_CHARACTERS = 20;
 
 	/**
+	 * The only elements a sized table may hold. Anything else, such as a span or an image, could
+	 * render wider than the text the estimate measures.
+	 */
+	private const SIZED_TABLE_TAGS = array( 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'STRONG', 'B', 'EM', 'I', 'A', 'CODE', 'BR' );
+
+	/**
 	 * Only tables with up to this many columns are sized.
 	 */
 	private const MAX_SIZED_COLUMNS = 4;
@@ -449,16 +455,24 @@ class Table extends Abstract_Block_Renderer {
 	 * narrow the screen, and leave the long columns to share the rest.
 	 *
 	 * Returns a width in px for each cell of the first row (0 for none), or an empty array for
-	 * equal columns: when the table has other than 2 to 4 columns, a column or row span, an image,
-	 * no short or no long column, or short columns wider than MAX_PIXEL_COLUMNS_PX together.
+	 * equal columns: when the table has other than 2 to 4 columns, a column or row span, an element
+	 * outside SIZED_TABLE_TAGS or a style inside the table, no short or no long column, or short
+	 * columns too wide to leave the long ones room.
 	 *
 	 * @param string $table_html   Table HTML.
 	 * @param float  $font_size_px Font size of the table text, in px.
 	 * @return int[]
 	 */
 	private function get_first_row_widths( string $table_html, float $font_size_px ): array {
-		if ( preg_match( '/<(img|svg|video|iframe|picture|object|embed)\b|\s(colspan|rowspan)\s*=|letter-spacing|text-transform/i', $table_html ) ) {
-			return array();
+		$tags = new \WP_HTML_Tag_Processor( $table_html );
+		while ( $tags->next_tag() ) {
+			$tag = $tags->get_tag();
+			if ( ! in_array( $tag, self::SIZED_TABLE_TAGS, true )
+				|| ( 'TABLE' !== $tag && null !== $tags->get_attribute( 'style' ) )
+				|| null !== $tags->get_attribute( 'colspan' )
+				|| null !== $tags->get_attribute( 'rowspan' ) ) {
+				return array();
+			}
 		}
 
 		$dom_helper   = new Dom_Document_Helper( $table_html );
