@@ -251,72 +251,57 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shop subpage rules should follow the current paths instead of the stored derived flag.
+	 * Get rewrite rules in the order WordPress stores them: one rule with priority over pages, then the page rules.
 	 *
-	 * @testWith ["/shop", true]
-	 *           ["/shop/%product_cat%", true]
-	 *           ["/webshop", false]
-	 *           ["/shopper", false]
-	 *           ["/catalog/shop", false]
-	 *
-	 * @param string $product_base Product permalink base.
-	 * @param bool   $expected     Whether the Shop child rule should be added.
+	 * @param string $regex Regex of the rule that comes before the page rules.
+	 * @param string $query Query of the rule that comes before the page rules.
+	 * @return array Rewrite rules.
 	 */
-	public function test_wc_fix_rewrite_rules_derives_shop_subpage_rules_from_paths( string $product_base, bool $expected ): void {
+	private function get_rules_before_pages( string $regex, string $query = 'product=$matches[1]' ): array {
+		return array(
+			$regex                         => 'index.php?' . $query,
+			'(.?.+?)/page/?([0-9]{1,})/?$' => 'index.php?pagename=$matches[1]&paged=$matches[2]',
+			'(.?.+?)(?:/([0-9]+))?/?$'     => 'index.php?pagename=$matches[1]&page=$matches[2]',
+		);
+	}
+
+	/**
+	 * @testdox Shop subpage rules should be added only when another rule takes the subpage URL.
+	 *
+	 * @testWith ["shop/([^/]+)(?:/([0-9]+))?/?$", "product=$matches[1]&page=$matches[2]", true]
+	 *           ["shop/(.+?)/([^/]+)(?:/([0-9]+))?/?$", "product_cat=$matches[1]&product=$matches[2]&page=$matches[3]", true]
+	 *           ["shop/(.+?)/?$", "product_cat=$matches[1]", true]
+	 *           ["shop/([^/]+)/?$", "product_tag=$matches[1]", true]
+	 *           ["shop/(.+?)/?$", "product_brand=$matches[1]", true]
+	 *           ["shop/sale/(.+?)/?$", "pa_sale=$matches[1]", true]
+	 *           ["shop/color/(.+?)/?$", "pa_color=$matches[1]", false]
+	 *           ["product-category/(.+?)/?$", "product_cat=$matches[1]", false]
+	 *           ["webshop/(.+?)/?$", "product_cat=$matches[1]", false]
+	 *           ["shopper/(.+?)/?$", "product_cat=$matches[1]", false]
+	 *           ["catalog/shop/(.+?)/?$", "product_cat=$matches[1]", false]
+	 *
+	 * @param string $regex    Regex of the rule that comes before the page rules.
+	 * @param string $query    Query of the rule that comes before the page rules.
+	 * @param bool   $expected Whether the Shop child rule should be added.
+	 */
+	public function test_wc_fix_rewrite_rules_adds_rules_for_shop_subpages_taken_by_another_rule( string $regex, string $query, bool $expected ): void {
 		$this->create_shop_page_tree();
 		update_option(
 			'woocommerce_permalinks',
 			array(
-				'product_base'           => $product_base,
+				'product_base'           => 'product',
 				'use_verbose_page_rules' => ! $expected,
 			)
 		);
 
-		$original_rules = array( 'fallback/?$' => 'index.php?fallback=1' );
+		$original_rules = $this->get_rules_before_pages( $regex, $query );
 		$rules          = wc_fix_rewrite_rules( $original_rules );
 
 		if ( $expected ) {
-			$this->assertSame( 'shop/sale/?$', array_key_first( $rules ), 'The Shop child rule should take priority over product rules.' );
+			$this->assertSame( 'shop/sale/?$', array_key_first( $rules ), 'The Shop child rule should take priority over the other rule.' );
 			$this->assertSame( 'index.php?pagename=shop/sale', $rules['shop/sale/?$'] );
 		} else {
-			$this->assertSame( $original_rules, $rules, 'Unrelated product paths should not add Shop child rules.' );
-		}
-	}
-
-	/**
-	 * @testdox Shop subpage rules should be added when the product category or tag base uses the Shop path.
-	 *
-	 * @testWith ["category_base", "shop", true]
-	 *           ["category_base", "/shop/", true]
-	 *           ["category_base", "shop/category", true]
-	 *           ["category_base", "shopper", false]
-	 *           ["category_base", "catalog/shop", false]
-	 *           ["tag_base", "shop", true]
-	 *           ["tag_base", "shop/tag", true]
-	 *           ["tag_base", "shopper", false]
-	 *
-	 * @param string $base_key Permalink setting to change.
-	 * @param string $base     Permalink base.
-	 * @param bool   $expected Whether the Shop child rule should be added.
-	 */
-	public function test_wc_fix_rewrite_rules_adds_shop_subpage_rules_for_taxonomy_bases( string $base_key, string $base, bool $expected ): void {
-		$this->create_shop_page_tree();
-		update_option(
-			'woocommerce_permalinks',
-			array(
-				'product_base' => 'product',
-				$base_key      => $base,
-			)
-		);
-
-		$original_rules = array( 'fallback/?$' => 'index.php?fallback=1' );
-		$rules          = wc_fix_rewrite_rules( $original_rules );
-
-		if ( $expected ) {
-			$this->assertSame( 'shop/sale/?$', array_key_first( $rules ), 'The Shop child rule should take priority over taxonomy rules.' );
-			$this->assertSame( 'index.php?pagename=shop/sale', $rules['shop/sale/?$'] );
-		} else {
-			$this->assertSame( $original_rules, $rules, 'Unrelated taxonomy paths should not add Shop child rules.' );
+			$this->assertSame( $original_rules, $rules, 'A Shop child that already resolves to its page should not add rules.' );
 		}
 	}
 
@@ -329,22 +314,14 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	 * @param string $product_base_form Form the product base is stored in.
 	 */
 	public function test_wc_fix_rewrite_rules_matches_a_non_latin_shop_path( string $product_base_form ): void {
-		// WordPress stores a non-Latin page slug percent-encoded, while the product base is stored
-		// as the merchant typed it, so the two only line up once both have been decoded.
+		// WordPress stores a non-Latin page slug percent-encoded, while a permalink base can be stored
+		// encoded or as the merchant typed it.
 		$shop_page_id = $this->create_shop_page_tree( 0, 'магазин' );
 		$shop_uri     = (string) get_page_uri( $shop_page_id );
 		$this->assertStringContainsString( '%d0%', $shop_uri, 'WordPress should store the non-Latin Shop slug percent-encoded.' );
 
 		$product_base = 'encoded' === $product_base_form ? $shop_uri : rawurldecode( $shop_uri );
-		update_option(
-			'woocommerce_permalinks',
-			array(
-				'product_base'           => '/' . $product_base . '/%product_cat%',
-				'use_verbose_page_rules' => false,
-			)
-		);
-
-		$rules = wc_fix_rewrite_rules( array( 'fallback/?$' => 'index.php?fallback=1' ) );
+		$rules        = wc_fix_rewrite_rules( $this->get_rules_before_pages( $product_base . '/(.+?)/?$' ) );
 
 		// Only the presence of the rule is asserted. WP_Rewrite::generate_rewrite_rules() reads the
 		// `%d0%` byte pairs of a percent-encoded slug as rewrite tags, so the target it builds for
@@ -368,15 +345,8 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 			)
 		);
 		$shop_page_id    = $this->create_shop_page_tree();
-		update_option(
-			'woocommerce_permalinks',
-			array(
-				'product_base'           => '/catalog/shop',
-				'use_verbose_page_rules' => false,
-			)
-		);
 
-		$original_rules = array( 'fallback/?$' => 'index.php?fallback=1' );
+		$original_rules = $this->get_rules_before_pages( 'catalog/shop/(.+?)/?$' );
 		$this->assertSame( $original_rules, wc_fix_rewrite_rules( $original_rules ) );
 
 		wp_update_post(
@@ -399,13 +369,6 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		$configured_shop_page_id = $this->create_shop_page_tree();
 		$filtered_shop_page_id   = $this->create_shop_page_tree( 0, 'boutique' );
 		update_option( 'woocommerce_shop_page_id', $configured_shop_page_id );
-		update_option(
-			'woocommerce_permalinks',
-			array(
-				'product_base'           => '/shop/%product_cat%',
-				'use_verbose_page_rules' => true,
-			)
-		);
 
 		$filter_shop_page_id = static function () use ( $filtered_shop_page_id ) {
 			return $filtered_shop_page_id;
@@ -413,7 +376,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		add_filter( 'woocommerce_get_shop_page_id', $filter_shop_page_id );
 
 		try {
-			$rules = wc_fix_rewrite_rules( array() );
+			$rules = wc_fix_rewrite_rules( $this->get_rules_before_pages( 'shop/(.+?)/?$' ) );
 		} finally {
 			remove_filter( 'woocommerce_get_shop_page_id', $filter_shop_page_id );
 		}
@@ -422,7 +385,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shop subpage rules follow the persisted base despite language filters.
+	 * @testdox Shop subpage rules follow the stored rules despite language filters.
 	 * @testWith ["", "shop", false]
 	 *           ["woocommerce_get_shop_page_id", "shop", true]
 	 *           ["option_woocommerce_shop_page_id", "shop", true]
@@ -430,7 +393,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	 *           ["option_woocommerce_shop_page_id", "boutique", false]
 	 *
 	 * @param string $shop_filter       Filter translating the Shop page ID.
-	 * @param string $base              Persisted product base.
+	 * @param string $base              Base of the stored product rule.
 	 * @param bool   $expect_other_root Whether the other Shop tree should receive rules.
 	 */
 	public function test_wc_fix_rewrite_rules_ignores_request_language( string $shop_filter, string $base, bool $expect_other_root ): void {
@@ -440,7 +403,6 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		);
 		$this->create_shop_page_tree( $shop_ids[ $base ], 'collection' );
 		update_option( 'woocommerce_shop_page_id', $shop_ids['shop'] );
-		update_option( 'woocommerce_permalinks', array( 'product_base' => '/' . $base . '/%product_cat%' ) );
 
 		if ( '' !== $shop_filter ) {
 			add_filter( $shop_filter, static fn() => $shop_ids['boutique'] );
@@ -455,7 +417,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertSame( array(), wc_get_page_children( $shop_ids[ $base ] ), 'The language filter should hide pages from the public page helper.' );
-		$rules = wc_fix_rewrite_rules( array() );
+		$rules = wc_fix_rewrite_rules( $this->get_rules_before_pages( $base . '/(.+?)/?$' ) );
 		$this->assertSame( 'index.php?pagename=' . $base . '/sale', $rules[ $base . '/sale/?$' ] ?? null );
 		$this->assertSame( 'index.php?pagename=' . $base . '/collection/sale', $rules[ $base . '/collection/sale/?$' ] ?? null, 'Nested descendants need rules too.' );
 		$other_base = 'shop' === $base ? 'boutique' : 'shop';
@@ -475,11 +437,10 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 				'post_status' => 'publish',
 			)
 		);
-		update_option( 'woocommerce_permalinks', array( 'product_base' => '/shop/%product_cat%' ) );
 		add_filter( 'option_woocommerce_shop_page_id', static fn() => $translated_shop_page_id );
 
 		$this->assertSame( 'shop', get_page_uri( $translated_shop_page_id ), 'The translated Shop should share the stored Shop slug.' );
-		$rules = wc_fix_rewrite_rules( array() );
+		$rules = wc_fix_rewrite_rules( $this->get_rules_before_pages( 'shop/(.+?)/?$' ) );
 		$this->assertSame( 'index.php?pagename=shop/sale', $rules['shop/sale/?$'] ?? null );
 	}
 
@@ -498,10 +459,9 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 				'post_status' => 'wc_hidden',
 			)
 		);
-		update_option( 'woocommerce_permalinks', array( 'product_base' => '/shop' ) );
 
 		try {
-			$rules = wc_fix_rewrite_rules( array() );
+			$rules = wc_fix_rewrite_rules( $this->get_rules_before_pages( 'shop/(.+?)/?$' ) );
 		} finally {
 			unset( $GLOBALS['wp_post_statuses']['wc_hidden'] );
 		}
