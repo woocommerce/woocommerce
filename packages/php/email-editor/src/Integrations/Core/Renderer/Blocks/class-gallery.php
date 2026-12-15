@@ -34,8 +34,13 @@ class Gallery extends Abstract_Block_Renderer {
 		$columns = $this->get_columns_from_attributes( $parsed_block['attrs'] ?? array() );
 
 		// Nested in a Column or a padded Group, the gallery gets less than the layout width (`email_attrs.width`).
-		$email_width  = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] ?? $rendering_context->get_layout_width_without_padding() );
+		$full_width   = Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
+		$email_width  = isset( $parsed_block['email_attrs']['width'] ) ? Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] ) : $full_width;
 		$layout_width = (int) floor( $email_width - Styles_Helper::get_horizontal_box_width( $parsed_block['attrs'] ?? array(), $email_width, $rendering_context ) );
+		if ( $layout_width < 1 ) {
+			// Padding used up the space (e.g. 50% on each side), so there's no width to size against; images would shrink to 1px.
+			$layout_width = (int) $full_width;
+		}
 
 		// Extract images directly from the block content (more efficient than re-rendering).
 		$gallery_rows = $this->extract_gallery_rows( $parsed_block, $columns, $layout_width );

@@ -146,15 +146,23 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 	public function provide_gallery_parents(): array {
 		return array(
 			// 612 - 2 * 20px.
-			'group with px padding' => array(
+			'group with px padding'           => array(
 				'<!-- wp:group {"style":{"spacing":{"padding":{"left":"20px","right":"20px"}}}} -->
 <div class="wp-block-group" style="padding-right:20px;padding-left:20px">',
 				'</div>
 <!-- /wp:group -->',
 				'572',
 			),
+			// Padding leaves no width, so the layout width is used rather than shrinking images to 1px.
+			'group padding filling the width' => array(
+				'<!-- wp:group {"style":{"spacing":{"padding":{"left":"50%","right":"50%"}}}} -->
+<div class="wp-block-group" style="padding-right:50%;padding-left:50%">',
+				'</div>
+<!-- /wp:group -->',
+				'612',
+			),
 			// Half of 612px.
-			'half-width column'     => array(
+			'half-width column'               => array(
 				'<!-- wp:columns -->
 <div class="wp-block-columns"><!-- wp:column {"width":"50%"} -->
 <div class="wp-block-column" style="flex-basis:50%">',
