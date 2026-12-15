@@ -349,14 +349,13 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		global $wpdb;
 
 		$order = $this->create_customer_order_for_pay_action();
+		// Take the lock, then hand it to another request: pay-for-order is refused at once, without the ten-second wait for a lock it never held.
+		$this->assertTrue( OrderController::lock_order( $order->get_id(), 0 ), 'The test request should hold the lock first.' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->insert(
+		$wpdb->update(
 			$wpdb->options,
-			array(
-				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
-				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
-				'autoload'     => 'no',
-			)
+			array( 'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ) ),
+			array( 'option_name' => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id() )
 		);
 
 		$result = $this->run_pay_action( $order, $order->get_order_key() );
