@@ -908,6 +908,12 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 			'letter spacing, which widens the text'     => array( $rows, '', array( 'style' => array( 'typography' => array( 'letterSpacing' => '0.15em' ) ) ) ),
 			'a text transform, which can add capitals'  => array( $rows, '', array( 'style' => array( 'typography' => array( 'textTransform' => 'uppercase' ) ) ) ),
 			'a font size that is not in px'             => array( $rows, '', array( 'style' => array( 'typography' => array( 'fontSize' => 'larger' ) ) ) ),
+			'a font size relative to an unknown size'   => array( $rows, '', array( 'style' => array( 'typography' => array( 'fontSize' => '2em' ) ) ) ),
+			'letter spacing inside a cell'              => array( '<tbody><tr><td>LONG_TEXT</td><td><span style="letter-spacing:0.2em">Market</span></td></tr></tbody>', '', array() ),
+			// Source newlines collapse to spaces, so this is one 27-character line, not four short ones.
+			'newlines in the cell source'               => array( "<tbody><tr><td>LONG_TEXT</td><td>MARKET\nMARKET\nMARKET\nMARKET</td></tr></tbody>", '', array() ),
+			// The short column's 235px plus 17px of padding and border for each long column is over 250px.
+			'long columns left without room'            => array( '<tbody><tr><td>ABCDEFGHIJKLMNOP</td><td>LONG_TEXT</td><td>LONG_TEXT</td><td>LONG_TEXT</td></tr></tbody>', '', array() ),
 			'a border thicker than 1px'                 => array( $rows, '', array( 'style' => array( 'border' => array( 'width' => '3px' ) ) ) ),
 			'a column span'                             => array( '<tbody><tr><td>LONG_TEXT</td><td colspan="2">Note</td></tr></tbody>', '', array() ),
 			'a row span'                                => array( '<tbody><tr><td>LONG_TEXT</td><td rowspan="2">Buy</td></tr><tr><td>LONG_TEXT</td><td>Done</td></tr></tbody>', '', array() ),

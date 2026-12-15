@@ -48,8 +48,8 @@ class Table extends Abstract_Block_Renderer {
 	private const MAX_SIZED_COLUMNS = 4;
 
 	/**
-	 * Short columns get pixel widths only when together they take no more than this, which leaves
-	 * the long columns room even where an app shows the email narrower than a phone screen.
+	 * Short columns get pixel widths only when they, with the padding and border of the long columns,
+	 * take no more than this, which leaves the long columns room even on the narrowest screens.
 	 */
 	private const MAX_PIXEL_COLUMNS_PX = 250;
 
@@ -139,10 +139,11 @@ class Table extends Abstract_Block_Renderer {
 		// Check if this is a striped table style.
 		$is_striped_table = $this->is_striped_table( $block_content, $parsed_block );
 
-		// The table's own font size, else one it inherits from a parent block, else the email's. Without a size in px, the columns stay equal.
+		// The table's own font size, else one it inherits from a parent block, else the email's. Unless it's
+		// in px, the size it renders at isn't known here, so the columns stay equal.
 		$email_typography = $rendering_context->get_theme_styles()['typography'] ?? array();
-		$font_size        = Styles_Helper::get_static_font_size( (string) ( $table_styles['declarations']['font-size'] ?? $parsed_block['email_attrs']['font-size'] ?? $email_typography['fontSize'] ?? '' ) );
-		$font_size_px     = null !== $font_size ? Styles_Helper::parse_value( $font_size ) : null;
+		$font_size        = trim( (string) ( $table_styles['declarations']['font-size'] ?? $parsed_block['email_attrs']['font-size'] ?? $email_typography['fontSize'] ?? '' ) );
+		$font_size_px     = preg_match( '/^(\d*\.?\d+)px$/', $font_size, $font_size_match ) ? (float) $font_size_match[1] : null;
 		// Letter spacing and text transforms widen text past what the column width estimate allows for.
 		$widened = array(
 			$table_styles['declarations']['letter-spacing'] ?? '',
@@ -456,7 +457,7 @@ class Table extends Abstract_Block_Renderer {
 	 * @return int[]
 	 */
 	private function get_first_row_widths( string $table_html, float $font_size_px ): array {
-		if ( preg_match( '/<(img|svg|video|iframe|picture|object|embed)\b|\s(colspan|rowspan)\s*=/i', $table_html ) ) {
+		if ( preg_match( '/<(img|svg|video|iframe|picture|object|embed)\b|\s(colspan|rowspan)\s*=|letter-spacing|text-transform/i', $table_html ) ) {
 			return array();
 		}
 
@@ -473,9 +474,10 @@ class Table extends Abstract_Block_Renderer {
 				if ( $column >= self::MAX_SIZED_COLUMNS ) {
 					return array();
 				}
-				$text  = html_entity_decode( wp_strip_all_tags( (string) preg_replace( '/<br\s*\/?>/i', "\n", $dom_helper->get_element_inner_html( $cell ) ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-				$lines = preg_split( '/\n/', $text );
-				foreach ( false === $lines ? array() : $lines as $line ) {
+				// Source whitespace collapses to a space; only a <br> starts a new line.
+				$html = (string) preg_replace( '/\s+/', ' ', $dom_helper->get_element_inner_html( $cell ) );
+				$text = html_entity_decode( wp_strip_all_tags( (string) preg_replace( '/<br\s*\/?>/i', "\n", $html ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				foreach ( explode( "\n", $text ) as $line ) {
 					$line                    = trim( $line );
 					$longest_line[ $column ] = max( $longest_line[ $column ] ?? 0, mb_strlen( $line ) );
 					// Only a short column gets a pixel width, so only its lines need measuring.
@@ -501,8 +503,10 @@ class Table extends Abstract_Block_Renderer {
 			$widths[] = $longest_line[ $column ] <= self::MAX_SHORT_LINE_CHARACTERS ? (int) ceil( $widest_line[ $column ] * $font_size_px + self::CELL_PADDING_PX ) : 0;
 		}
 
-		// A short column needs a long one beside it to take the rest of the width.
-		if ( ! in_array( 0, $widths, true ) || array_sum( $widths ) > self::MAX_PIXEL_COLUMNS_PX ) {
+		// A short column needs a long one beside it to take the rest of the width, and each long column
+		// still takes its padding and border.
+		$long_columns = count( array_keys( $widths, 0, true ) );
+		if ( 0 === $long_columns || array_sum( $widths ) + $long_columns * self::CELL_PADDING_PX > self::MAX_PIXEL_COLUMNS_PX ) {
 			return array();
 		}
 
