@@ -1620,6 +1620,13 @@ return array(
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count' ),
 		),
 		array(
+			'hook'      => 'woocommerce_data_stores',
+			'priority'  => 10,
+			'object'    => 'wc_get_container()->get(Automattic\\WooCommerce\\Internal\\Locations\\LocationsController)',
+			'method'    => 'register_data_store',
+			'unchanged' => array( 'items', 'items.*.quantity', 'items_count' ),
+		),
+		array(
 			'hook'     => 'woocommerce_flat_rate_shipping_add_rate',
 			'priority' => 10,
 			'class'    => 'WC_Shipping_Legacy_Flat_Rate',
