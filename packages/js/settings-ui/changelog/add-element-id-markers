@@ -1,4 +1,0 @@
-Significance: minor
-Type: add
-
-Put the ids of the settings groups and fields on their elements, as data attributes, so other code can find them.

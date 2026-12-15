@@ -96,6 +96,7 @@ class Page_Name_Test extends BaseTestCase {
 		$this->show( $flags, $object, $options );
 
 		$this->assertSame( $name, Page_Name::current() );
+		$this->assertTrue( Page_Name::is_valid( $name ), 'The server reads back every name the page gives.' );
 	}
 
 	/**

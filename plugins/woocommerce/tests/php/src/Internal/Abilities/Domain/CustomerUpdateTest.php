@@ -333,13 +333,13 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'customer',
-						'namespace'     => 'test-ext',
-						'field'         => 'tier',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'get_callback'  => static fn( \WC_Customer $customer ) => (string) $customer->get_meta( '_test_tier' ),
-						'set_callback'  => static function ( \WC_Customer $customer, $value ) {
+						'resource'       => 'customer',
+						'namespace'      => 'test-ext',
+						'field'          => 'tier',
+						'output_schema'  => array( 'type' => 'string' ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'get_callback'   => static fn( \WC_Customer $customer ) => (string) $customer->get_meta( '_test_tier' ),
+						'stage_callback' => static function ( \WC_Customer $customer, $value ) {
 							$customer->update_meta_data( '_test_tier', $value );
 							return null;
 						},

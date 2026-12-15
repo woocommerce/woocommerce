@@ -31,14 +31,14 @@ add_action(
 
 The package only starts tracking when:
 
--   WooCommerce 3.0 or higher is active and installed
+-   WooCommerce 7.5 or higher is active and installed
 -   Jetpack is connected (Phase 1 requirement — will be decoupled in Phase 2)
 -   In site page context (not admin, ajax, xmlrpc, login, feed, cli, etc.)
 
 ### Requirements
 
--   WordPress 5.0+
--   WooCommerce 3.0+
+-   WordPress 6.1+
+-   WooCommerce 7.5+
 -   PHP 7.4+
 
 ### Package Installation
@@ -76,6 +76,8 @@ This registers the unauthenticated `POST /wp-json/woocommerce-analytics/v1/track
 endpoint. Sites that have never enabled proxy tracking do not get it. After it
 has been enabled, the route returns `403 proxy_tracking_disabled` while the
 filter is `false`, so cached pages fail visibly instead of receiving a `404`.
+Below WooCommerce 7.5 the package does not start, so the route is not
+registered and returns a `404`.
 
 Events arriving through it are untrusted. Server-derived properties replace
 client values; the reserved set is
@@ -137,13 +139,30 @@ If an optimization plugin delays the WP Consent API script, for example until th
 
 When WP Consent API is not active, the package defaults to allowing all tracking to maintain backward compatibility.
 
+### Found-From Pages
+
+Only stores with ClickHouse enabled (`woocommerce_analytics_clickhouse_enabled`) record found-from pages, since only the ClickHouse events use them. Adding a product to the cart stores on the cart item the name of the page it was found on:
+
+-   On the product's own page, or a grouped product page that lists it: the page that led there. A grouped product page that is not published, or is password protected, counts as anywhere else, so the cart never reveals which products it lists.
+-   Anywhere else, such as a product grid or another product's related products: the page the button was pressed on.
+
+The first add wins: adding the same item again keeps its page.
+
+Cart items that other code adds get a page too, from the same request. A product bundle's child items get the bundle's own page, `product:<bundle id>`, while the bundle gets the page that led to it. Items added by gift plugins or Order again get a page from the request that added them.
+
+The page is part of the cart item, so it is part of the cart hash: when a shopper whose payment failed removes the cart's last line and adds the product back from another page, checkout starts a new order instead of resuming the pending one. Removing and re-adding any other line already does that.
+
+The server finds that page by hashing the request's referrer the way the browser hashes its pages in the `woocommerceanalytics_pages` cookie (see Page Names). A request with no referrer, or from a page without analytics, stores no page, and the events send an empty one. The cookie keeps one entry per URL, so when the same product page is open in two tabs reached from different pages, an add from either tab credits the page that led to the tab loaded last. A store whose `Referrer-Policy` sends only the origin credits adds the way it fills `from_page`. Nothing is stored for shoppers without statistics consent, for bots, or for requests without the `tk_ai` cookie, as no add to cart or purchase events are recorded for them.
+
+Nothing is stored on orders. Checkout sends the purchase events before it empties the cart, so each order line takes the page of the cart item for the same product and variation. When the cart holds that product and variation more than once with different pages, the purchase line sends an empty page. So does paying an order made from a cart that has since changed, such as an existing order paid later.
+
 ### Order References
 
 Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`; the order confirmation view event carries the WooCommerce order ID as `oi` and no `order_id`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. To resolve a reference, match it against the `Order_Reference::META_KEY` order meta. On WooCommerce 10.3 and older, an HPOS copy of the order made before the erasure can keep the reference, because syncing from posts storage there does not delete meta. A plugin that replaces `order_id` through `jetpack_woocommerce_analytics_event_props` must erase its own value, since erasing this meta does not unlink events that carry it.
 
 ### Page Names
 
-To name the page before, the browser keeps the last 10 pages in the `woocommerceanalytics_pages` cookie (about 300 bytes, two days). Each entry is a hash of the page's URL, its page name, and the name of the page that led to it; the URL itself is never stored. The cookie is kept under the store's path, so stores in other directories of the domain never receive it. A store under another one, such as one under a store at the domain root, receives both cookies and reads its own, which browsers send first. The hash includes the store's home URL as set in its settings, so stores never read each other's pages, and a language plugin's directory does not change it. When block pagination or filters change the URL without loading a page, the new URL is kept too, and a URL replaced in place is dropped. A URL on another path shows another page, so it is not kept, and events sent after moving to it carry no page names. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics. A page reached from itself, as through pagination or a product form posting back, gets the page that first led to it. A store whose `Referrer-Policy` sends only the origin (`origin` or `strict-origin`) gives every page its domain root as the referrer: at the root of its domain, `from_page` reads `front` once the shopper has visited the home page; installed in a subdirectory, it stays empty.
+To name the page before, and so the server can credit an add to the cart to the page it was made on, the browser keeps the last 10 pages in the `woocommerceanalytics_pages` cookie (about 300 bytes, two days). Each entry is a hash of the page's URL, its page name, and the name of the page that led to it; the URL itself is never stored. The cookie is kept under the store's path, so stores in other directories of the domain never receive it. A store under another one, such as one under a store at the domain root, receives both cookies and reads its own, which browsers send first. The hash includes the store's home URL as set in its settings, so stores never read each other's pages, and a language plugin's directory does not change it. When block pagination or filters change the URL without loading a page, the new URL is kept too, and a URL replaced in place is dropped. A URL on another path shows another page, so it is not kept, and events sent after moving to it carry no page names. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics. A page reached from itself, as through pagination or a product form posting back, gets the page that first led to it. A store whose `Referrer-Policy` sends only the origin (`origin` or `strict-origin`) gives every page its domain root as the referrer: at the root of its domain, `from_page` reads `front` once the shopper has visited the home page; installed in a subdirectory, it stays empty.
 
 ## Tracked Events
 
@@ -206,9 +225,12 @@ Each event includes contextual data such as:
 -   **Cart Details**: Item quantities, totals, currency
 -   **User Data**: Customer ID (when available and permitted)
 -   **Session Information**: Session ID, engagement metrics
--   **Page Context**: URL, referrer, breadcrumbs
+-   **Page Context**: URL, referrer
 -   **Store Data**: Order number or ID (`oi`), payment method, shipping info
+-   **Visitor ID Source**: `visitor_id_source` on every event the server sends, `tk_ai` when the visitor ID came from the cookie or `ip_hash` when it came from proxy tracking
+-   **Cart Trigger**: `cart_trigger` on `add_to_cart` and `remove_from_cart` events the server sends, naming what changed the cart: `link` (a non-POST `?add-to-cart=` request, what crawlers follow; adds only), `form` (a POST), `ajax`, `store_api` or `other`. Shoppers also follow `link`s, for example when the store turns off AJAX add to cart buttons, so `link` alone does not mark a crawler
 -   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
+-   **Found From**: `found_from` on add to cart and purchase events when ClickHouse is enabled, the name of the store page the product was found on, or empty when unknown. Only the server sets it
 -   **Page Names**: with ClickHouse enabled, every event the browser sends carries `page`, the page it comes from, and `from_page`, the store page the shopper came from or empty. A page is named by what it shows, not its URL: `front`, `shop`, `search`, `product:<id>`, `post:<id>`, `term:<term_id>` or `other`, so its name survives a slug or permalink change and never holds personal data
 
 ## Architecture
@@ -221,6 +243,7 @@ Each event includes contextual data such as:
 -   **`WC_Analytics_Tracking`** - Event queuing and processing
 -   **`Order_Reference`** - Random per-order reference on purchase events, and its privacy eraser
 -   **`Page_Name`** - Names the current page for the `page` and `from_page` event properties
+-   **`Found_From`** - Page a product was found on, kept on the cart item for the cart and purchase events
 -   **`Features`** - Feature flag management
 
 ### Frontend
@@ -256,20 +279,23 @@ The package uses a hierarchical approach to identify users for analytics:
 
 **Anonymous User Identification (in order of preference):**
 
-1. **`tk_ai` Cookie**: Primary method using Tracks anonymous identifier cookie
-2. **IP-based ID** (when proxy tracking enabled): Generates visitor ID from:
+1. **`tk_ai` Cookie**: Primary method using Tracks anonymous identifier cookie. The client writes it for one year with `SameSite=Lax`, so a link from another site, such as an email, still sends it. A `tk_ai` it wrote earlier with `SameSite=Strict` is rewritten once with the same value, which restarts its one-year expiry. It is left as is when local storage cannot remember the rewrite, and when it is the session cookie WooCommerce sets in the admin (`woo:`), which links already send.
+2. **IP-based ID** (when proxy tracking enabled, only for events the browser posts to the proxy): Generates visitor ID from:
     - Daily rotating salt (privacy-focused, changes daily)
     - Domain name
     - User IP address
     - User agent string
     - Creates SHA256 hash (16-char substring) for anonymous but consistent identification
-3. If no `tk_ai` cookie and proxy tracking disabled: `null` (no visitor tracking)
+3. Otherwise no visitor ID, and the event is skipped. Events the server fires itself (add to cart, purchase) always need the `tk_ai` cookie.
 
 **Session Management:**
 
 -   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes without a page view
 -   Used for tracking user journey within a session (separate from user identification)
--   Contains session ID, landing page, and engagement status
+-   Contains session ID, landing page, and engagement status, except a cookie the server writes, which has only the session ID. The landing page is the page name of the session's first page, never page titles, since store text in a cookie sent with every request can trip firewall rules such as the OWASP Core Rule Set
+-   When a server-side event (such as a purchase) fires after the cookie expired, the server writes a cookie with only the session ID, which also expires after 30 minutes. The next page adopts that ID as a new session: it sets the landing page, sends `session_started` and restarts the 30 minutes
+-   Like `tk_ai`, the cookie is `SameSite=Lax`, so a page loaded from a link on another site continues the session. On a form post from another site the browser leaves the cookie out, so the server does not write one there
+-   When a consent plugin sets the consent type in the browser, the server writes that cookie only after the shopper allowed statistics, since PHP cannot tell whether consent was given
 
 ## Development
 

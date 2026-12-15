@@ -69,7 +69,7 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	}
 
 	/**
-	 * The Overview and AI shopping.
+	 * The Overview, AI shopping and AI shopping health.
 	 *
 	 * @return array<string, string>
 	 */
@@ -77,11 +77,12 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 		return array(
 			''                                        => __( 'Overview', 'woocommerce' ),
 			AgenticCommerceSettings::SHOPPING_SECTION => __( 'AI shopping', 'woocommerce' ),
+			AgenticCommerceSettings::HEALTH_SECTION   => __( 'AI shopping health', 'woocommerce' ),
 		);
 	}
 
 	/**
-	 * No section links: the landing page's cards and AI shopping's breadcrumb replace them.
+	 * No section links: the landing page's cards and each section's breadcrumb replace them.
 	 *
 	 * @return void
 	 */
@@ -168,13 +169,24 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	}
 
 	/**
-	 * Render the current section. Both are React roots the settings-embed script mounts: the Overview, and
+	 * Render the current section. Each is a React root the settings-embed script mounts: the Overview;
 	 * AI shopping with the switch, Product visibility, the Setup checklist, the store policy fields and the
-	 * connection URL. The data comes with the page, so the React views draw without a request.
+	 * connection URL; and AI shopping health. The Overview and AI shopping get their data with the page, so
+	 * they draw without a request; AI shopping health loads its view and polls it while a check runs.
 	 */
 	public function output(): void {
 		global $current_section;
 
+		if ( AgenticCommerceSettings::HEALTH_SECTION === $current_section ) {
+			// Nothing here saves with Save changes; the daily checks switch saves on its own, so settings.js
+			// shouldn't add its "Leave site?" prompt to it.
+			$GLOBALS['hide_save_button'] = true;
+			printf(
+				'<div id="wc-ai-shopping-health" class="wc-settings-prevent-change-event" data-parent="%s"></div>',
+				esc_attr( self::view_json( $this->parent_link() ) )
+			);
+			return;
+		}
 		if ( AgenticCommerceSettings::SHOPPING_SECTION !== $current_section ) {
 			// Cards only; nothing here saves with Save changes.
 			$GLOBALS['hide_save_button'] = true;
@@ -209,6 +221,18 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	}
 
 	/**
+	 * The breadcrumb link back to the AI tools landing page.
+	 *
+	 * @return array{href:string,text:string}
+	 */
+	private function parent_link(): array {
+		return array(
+			'href' => AgenticCommerceSettings::url(),
+			'text' => (string) $this->label,
+		);
+	}
+
+	/**
 	 * Everything AI shopping shows, as data for its React view: the switch, the coming soon notice,
 	 * Product visibility, the Setup checklist, the store policy fields with their pages, and the
 	 * connection URL.
@@ -224,10 +248,7 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 		$is_live  = ! $launched || $launched['ok'];
 
 		return array(
-			'parent'      => array(
-				'href' => AgenticCommerceSettings::url(),
-				'text' => $this->label,
-			),
+			'parent'      => $this->parent_link(),
 			'title'       => __( 'AI shopping', 'woocommerce' ),
 			'description' => __( 'Control how AI assistants shop your store.', 'woocommerce' ),
 			// The switch saves on its own, through wc/v3/agent-readiness/ucp, and is never disabled.
@@ -412,7 +433,7 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				// The whole catalog, like the other two; `products` stops at PRODUCT_LIMIT. Reports from before `available` have only `products`.
 				array( ProductScan::COUNT_AVAILABLE, __( 'Visible', 'woocommerce' ), (int) ( $report['available'] ?? $report['products'] ?? 0 ), '', '' ),
 				array( ProductScan::COUNT_HIDDEN, __( 'Hidden', 'woocommerce' ), (int) ( $report['hidden_from_catalog'] ?? 0 ), __( 'Products set to Hidden in Catalog visibility.', 'woocommerce' ), __( 'More information about hidden products', 'woocommerce' ) ),
-				array( ProductScan::COUNT_UNSUPPORTED, __( 'Not supported', 'woocommerce' ), (int) ( $report['unsupported_types'] ?? 0 ), __( 'AI assistants can find these products, but shoppers can\'t buy them through an assistant yet. This includes grouped, external, subscription, booking, and bundle products.', 'woocommerce' ), __( 'More information about products that aren’t supported', 'woocommerce' ) ),
+				array( ProductScan::COUNT_UNSUPPORTED, __( 'Not supported', 'woocommerce' ), (int) ( $report['unsupported_types'] ?? 0 ), __( 'AI assistants can find these products, but shoppers can’t buy them through an assistant yet. This includes grouped, external, subscription, booking, and bundle products.', 'woocommerce' ), __( 'More information about products that aren’t supported', 'woocommerce' ) ),
 			);
 			foreach ( $cards as $card ) {
 				$counts[] = array(
