@@ -174,7 +174,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 
 == Changelog ==
 
-= 11.4.0-rc.2 2026-XX-XX =
+= 11.4.0-rc.2 2026-12-15 =
 
 **WooCommerce**
 
