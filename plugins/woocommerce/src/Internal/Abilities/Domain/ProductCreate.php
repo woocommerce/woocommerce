@@ -113,6 +113,11 @@ class ProductCreate extends ActionableAbility {
 			);
 		}
 
+		$error = self::check_term_assign_permission( $input, true );
+		if ( $error ) {
+			return $error;
+		}
+
 		if ( ProductType::VARIATION === $product_type ) {
 			$parent = wc_get_product( $input['parent_id'] ?? 0 );
 			if ( ! $parent instanceof \WC_Product_Variable ) {
@@ -226,7 +231,7 @@ class ProductCreate extends ActionableAbility {
 	 * @since 10.9.0
 	 */
 	public static function can_create_product( $input = array() ): bool {
-		if ( ! wc_rest_check_post_permissions( 'product', 'create' ) || ! self::can_assign_input_terms( $input ) ) {
+		if ( ! wc_rest_check_post_permissions( 'product', 'create' ) ) {
 			return false;
 		}
 

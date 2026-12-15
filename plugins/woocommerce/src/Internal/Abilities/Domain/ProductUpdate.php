@@ -124,7 +124,7 @@ class ProductUpdate extends ActionableAbility {
 			);
 		}
 
-		$error = self::check_publish_permission( $product, $input );
+		$error = self::check_publish_permission( $product, $input ) ?? self::check_term_assign_permission( $input, false );
 		if ( is_wp_error( $error ) ) {
 			return $error;
 		}
@@ -392,7 +392,7 @@ class ProductUpdate extends ActionableAbility {
 	 */
 	public static function can_update_product( $input = array() ): bool {
 		$product_id = self::get_id_from_input( $input );
-		if ( ! self::check_product_permission( $product_id, 'edit' ) || ! self::can_assign_input_terms( $input ) ) {
+		if ( ! self::check_product_permission( $product_id, 'edit' ) ) {
 			return false;
 		}
 		$product = is_string( $input['type'] ?? null ) ? wc_get_product( $product_id ) : null;

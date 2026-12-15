@@ -891,41 +891,89 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Whether the current user may assign every term that the input sets, as the
-	 * WordPress REST API checks it, so per-term `assign_term` restrictions apply.
-	 * An empty value clears the terms, so it needs the taxonomy's `assign_terms`.
-	 * Terms that do not exist are left to the not-found error.
+	 * Refuse the term fields with terms the current user may not assign. An
+	 * existing term needs `assign_term`, as the WordPress REST API checks it,
+	 * so per-term restrictions apply. Clearing a field, or an attribute option
+	 * that the save creates as a term, needs the taxonomy's `assign_terms`.
+	 * On create an empty field changes nothing, and terms that do not exist
+	 * are left to the not-found error.
 	 *
-	 * @param mixed $input Ability input.
+	 * @param array $input    Ability input.
+	 * @param bool  $creating Whether the input creates a product.
+	 * @return null|\WP_Error
+	 */
+	protected static function check_term_assign_permission( array $input, bool $creating ): ?\WP_Error {
+		$refused    = array();
+		$taxonomies = self::get_product_term_taxonomies() + array( 'shipping_class' => 'product_shipping_class' );
+		foreach ( array_intersect_key( $taxonomies, $input ) as $field => $taxonomy ) {
+			$value = $input[ $field ];
+			if ( array() === $value || '' === $value ) {
+				$terms = $creating ? array() : array( null );
+			} elseif ( 'shipping_class' === $field ) {
+				$terms = array( get_term_by( 'slug', sanitize_title( $value ), $taxonomy ) );
+			} else {
+				_prime_term_caches( $value );
+				$terms = array_map( static fn( int $term_id ) => get_term( $term_id, $taxonomy ), $value );
+			}
+			$terms = array_filter( $terms, static fn( $term ) => null === $term || $term instanceof \WP_Term );
+			if ( ! self::can_assign_terms( $taxonomy, $terms ) ) {
+				$refused[] = $field;
+			}
+		}
+
+		foreach ( $input['attributes'] ?? array() as $item ) {
+			$taxonomy = isset( $item['options'] ) ? self::get_global_attribute_taxonomy( $item ) : '';
+			if ( '' === $taxonomy ) {
+				continue;
+			}
+			$terms = array();
+			foreach ( array_map( 'sanitize_text_field', $item['options'] ) as $option ) {
+				$term    = get_term_by( 'slug', $option, $taxonomy );
+				$term    = $term instanceof \WP_Term ? $term : get_term_by( 'name', $option, $taxonomy );
+				$terms[] = $term instanceof \WP_Term ? $term : null;
+			}
+			if ( ! self::can_assign_terms( $taxonomy, $terms ) ) {
+				$refused[] = 'attributes';
+				break;
+			}
+		}
+
+		if ( empty( $refused ) ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'woocommerce_product_term_assign_forbidden',
+			sprintf(
+				/* translators: %s: comma-separated input fields, such as categories. */
+				__( 'You are not allowed to assign the terms in these fields: %s.', 'woocommerce' ),
+				implode( ', ', $refused )
+			),
+			array(
+				'status' => rest_authorization_required_code(),
+				'fields' => $refused,
+			)
+		);
+	}
+
+	/**
+	 * Whether the current user may assign terms of a taxonomy. A null entry
+	 * stands for no term to check, so it needs the taxonomy's `assign_terms`.
+	 *
+	 * @param string               $taxonomy_name Taxonomy.
+	 * @param array<\WP_Term|null> $terms        Terms.
 	 * @return bool
 	 */
-	private static function can_assign_input_terms( $input ): bool {
-		if ( ! is_array( $input ) ) {
+	private static function can_assign_terms( string $taxonomy_name, array $terms ): bool {
+		$taxonomy = get_taxonomy( $taxonomy_name );
+		if ( ! $taxonomy instanceof \WP_Taxonomy ) {
 			return true;
 		}
 
-		$taxonomies = self::get_product_term_taxonomies() + array( 'shipping_class' => 'product_shipping_class' );
-		foreach ( array_intersect_key( $taxonomies, $input ) as $field => $taxonomy_name ) {
-			$taxonomy = get_taxonomy( $taxonomy_name );
-			if ( ! $taxonomy instanceof \WP_Taxonomy ) {
-				continue;
-			}
-
-			$value = $input[ $field ];
-			if ( array() === $value || '' === $value ) {
-				if ( ! current_user_can( $taxonomy->cap->assign_terms ) ) {
-					return false;
-				}
-				continue;
-			}
-
-			$terms = is_string( $value )
-				? array( get_term_by( 'slug', sanitize_title( $value ), $taxonomy_name ) )
-				: array_map( static fn( $term_id ) => is_numeric( $term_id ) ? get_term( (int) $term_id, $taxonomy_name ) : null, (array) $value );
-			foreach ( $terms as $term ) {
-				if ( $term instanceof \WP_Term && ! current_user_can( 'assign_term', $term->term_id ) ) {
-					return false;
-				}
+		foreach ( $terms as $term ) {
+			$allowed = $term instanceof \WP_Term ? current_user_can( 'assign_term', $term->term_id ) : current_user_can( $taxonomy->cap->assign_terms );
+			if ( ! $allowed ) {
+				return false;
 			}
 		}
 

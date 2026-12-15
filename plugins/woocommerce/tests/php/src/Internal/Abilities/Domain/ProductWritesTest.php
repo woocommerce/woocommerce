@@ -1788,7 +1788,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( $field ), $result->get_error_data()['fields'], 'The error should name the refused field.' );
 		$this->assertSame( array( $term->term_id ), wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ), 'The product should keep its terms.' );
 	}
 
@@ -1854,7 +1855,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'ability_invalid_permissions', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $refused->get_error_code() );
 		$this->assertSame( array( $allowed ), wc_get_product( $product->get_id() )->get_category_ids(), 'Only the call without the restricted term should save.' );
 	}
 
@@ -1883,7 +1884,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'ability_invalid_permissions', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $refused->get_error_code() );
 		$this->assertSame( $allowed->term_id, wc_get_product( $product->get_id() )->get_shipping_class_id(), 'Only the call with the allowed shipping class should save.' );
 	}
 
@@ -1902,8 +1903,93 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
 		$this->assertSame( 0, get_term( $category, 'product_cat' )->count, 'No product should get the category.' );
+	}
+
+	/**
+	 * @testdox Should let a user who may create products but not assign terms send empty term fields, which change nothing on create.
+	 */
+	public function test_create_accepts_empty_term_fields_without_the_assign_terms_permission(): void {
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'           => 'Hoodie',
+				'categories'     => array(),
+				'tags'           => array(),
+				'brands'         => array(),
+				'shipping_class' => '',
+			)
+		)['product'];
+
+		$this->assertSame( array( (int) get_option( 'default_product_cat' ) ), wc_get_product( $created['id'] )->get_category_ids(), 'The product should get the default category, as when categories is left out.' );
+	}
+
+	/**
+	 * @testdox Should refuse a global attribute option that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_create_honours_a_per_term_assign_restriction_on_attribute_options(): void {
+		$color      = WC_Helper_Product::create_attribute( 'color', array( 'red', 'blue' ) );
+		$restricted = get_term_by( 'slug', 'red', 'pa_color' )->term_id;
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name'       => 'Tee',
+				'type'       => 'variable',
+				'attributes' => array(
+					array(
+						'id'      => $color['attribute_id'],
+						'options' => array( 'red', 'blue' ),
+					),
+				),
+				'variations' => array(
+					array(
+						'attributes'    => array(
+							array(
+								'id'     => $color['attribute_id'],
+								'option' => 'blue',
+							),
+						),
+						'regular_price' => '10',
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertSame( 0, get_term( $restricted, 'pa_color' )->count, 'No product should get the restricted term.' );
+	}
+
+	/**
+	 * @testdox Should refuse a global attribute option that the save would create as a term for a user who may not assign terms.
+	 */
+	public function test_update_requires_the_assign_terms_permission_for_a_new_attribute_option(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$color   = WC_Helper_Product::create_attribute( 'color', array( 'red' ) );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'type'       => 'variable',
+				'attributes' => array(
+					array(
+						'id'      => $color['attribute_id'],
+						'options' => array( 'green' ),
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertFalse( get_term_by( 'slug', 'green', 'pa_color' ), 'The option should not become a term.' );
 	}
 
 	/**
