@@ -239,7 +239,7 @@ class WC_Post_Data {
 		 *
 		 * @since 5.0.0
 		 *
-		 * @param bool       A boolean value of true will delete the variations.
+		 * @param bool       $should_delete A boolean value of true will delete the variations.
 		 * @param WC_Product $product Product data.
 		 * @param string     $from    Origin type.
 		 * @param string     $to      New type.

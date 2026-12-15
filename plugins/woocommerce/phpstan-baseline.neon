@@ -12650,20 +12650,8 @@ parameters:
 			path: includes/class-wc-post-data.php
 
 		-
-			message: '#^Expected 4 @param tags, found 3\.$#'
-			identifier: paramTag.count
-			count: 1
-			path: includes/class-wc-post-data.php
-
-		-
 			message: '#^Offset ''attribute_name'' does not exist on string\.$#'
 			identifier: offsetAccess.notFound
-			count: 1
-			path: includes/class-wc-post-data.php
-
-		-
-			message: '#^PHPDoc tag @param has invalid value \(bool       A boolean value of true will delete the variations\.\)\: Unexpected token "A", expected variable at offset 181 on line 6$#'
-			identifier: phpDoc.parseError
 			count: 1
 			path: includes/class-wc-post-data.php
 
