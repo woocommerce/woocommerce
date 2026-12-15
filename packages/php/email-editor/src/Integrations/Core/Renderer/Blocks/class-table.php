@@ -41,8 +41,15 @@ class Table extends Abstract_Block_Renderer {
 
 	/**
 	 * Words longer than this, such as URLs, break anyway, so they don't reserve more than this.
+	 * A column whose longest line is no longer than this counts as short.
 	 */
 	private const MAX_WORD_CHARACTERS = 20;
+
+	/**
+	 * Short columns get pixel widths only when together they take no more than this, which leaves
+	 * the long columns room even where an app shows the email narrower than a phone screen.
+	 */
+	private const MAX_PIXEL_COLUMNS_PX = 250;
 
 	/**
 	 * Renders the block content.
@@ -273,9 +280,10 @@ class Table extends Abstract_Block_Renderer {
 				}
 
 				if ( 1 === $table_row_index ) {
-					if ( isset( $first_row_widths[ $first_row_cell ] ) ) {
-						$width = $first_row_widths[ $first_row_cell ] . '%';
-						$html->set_attribute( 'width', $width );
+					$width = $first_row_widths[ $first_row_cell ] ?? '';
+					if ( '' !== $width ) {
+						// Outlook reads a pixel width from the attribute as a bare number.
+						$html->set_attribute( 'width', (string) preg_replace( '/px$/', '', $width ) );
 						$email_cell_styles .= " width: {$width};";
 					}
 					++$first_row_cell;
@@ -427,14 +435,15 @@ class Table extends Abstract_Block_Renderer {
 	/**
 	 * Size the columns of a table without "Fixed width table cells" to their content.
 	 *
-	 * Each column first gets room for its longest word on a phone, then the rest of the width goes
-	 * to the columns with the most text, in proportion to how much longer it is than that word.
-	 * Returns a whole-number percentage for each cell of the first row, adding up to 100, or an
-	 * empty array when the table has a single column, a row span, or an image, whose width text can't measure.
+	 * Short columns get a pixel width for their longest line, and the long columns share the rest.
+	 * When that doesn't fit a phone, each column gets a percentage: room for its longest word on a
+	 * phone first, then the rest in proportion to how much more text it has. Returns a CSS width
+	 * for each cell of the first row ('' for none), or an empty array when the table has a single
+	 * column, a row span, or an image, whose width text can't measure.
 	 *
 	 * @param string $table_html   Table HTML.
 	 * @param float  $font_size_px Font size of the table text, in px.
-	 * @return int[]
+	 * @return string[]
 	 */
 	private function get_first_row_widths( string $table_html, float $font_size_px ): array {
 		if ( preg_match( '/<(img|svg|video|iframe|picture|object|embed)\b/i', $table_html ) ) {
@@ -498,8 +507,29 @@ class Table extends Abstract_Block_Renderer {
 			return array();
 		}
 
+		$character_px = max( 1.0, self::CHARACTER_WIDTH_EM * $font_size_px );
+
+		// A pixel width doesn't shrink with the screen the way a percentage does, so a short column's words always fit.
+		$pixel_widths = array();
+		for ( $column = 0; $column < $column_count; $column++ ) {
+			$line = $longest_line[ $column ] ?? 0;
+			if ( $line <= self::MAX_WORD_CHARACTERS ) {
+				$pixel_widths[ $column ] = (int) ceil( $line * $character_px + self::CELL_PADDING_PX );
+			}
+		}
+		if ( count( $pixel_widths ) > 0 && count( $pixel_widths ) < $column_count && array_sum( $pixel_widths ) <= self::MAX_PIXEL_COLUMNS_PX ) {
+			$first_row_widths = array();
+			$column           = 0;
+			foreach ( $rows[0] as $cell ) {
+				$spanned            = range( $column, $column + $cell['span'] - 1 );
+				$spanned_pixels     = array_intersect_key( $pixel_widths, array_flip( $spanned ) );
+				$first_row_widths[] = count( $spanned_pixels ) === $cell['span'] ? array_sum( $spanned_pixels ) . 'px' : '';
+				$column            += $cell['span'];
+			}
+			return $first_row_widths;
+		}
+
 		// What the browser does for a table without a fixed layout, at the width of a phone, in characters.
-		$character_px  = max( 1.0, self::CHARACTER_WIDTH_EM * $font_size_px );
 		$line_width    = self::PHONE_TABLE_WIDTH_PX / $character_px;
 		$padding_width = self::CELL_PADDING_PX / $character_px;
 		$min_widths    = array();
@@ -530,7 +560,7 @@ class Table extends Abstract_Block_Renderer {
 		$first_row_widths = array();
 		$column           = 0;
 		foreach ( $rows[0] as $cell ) {
-			$first_row_widths[] = (int) array_sum( array_slice( $percentages, $column, $cell['span'] ) );
+			$first_row_widths[] = array_sum( array_slice( $percentages, $column, $cell['span'] ) ) . '%';
 			$column            += $cell['span'];
 		}
 

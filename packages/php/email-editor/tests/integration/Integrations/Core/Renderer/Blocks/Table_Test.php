@@ -823,7 +823,8 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 
 	/**
 	 * Test a table without "Fixed width table cells" gets columns sized to their content, so a
-	 * long column isn't squeezed into an equal share beside short ones.
+	 * long column isn't squeezed into an equal share beside short ones, and a short column keeps
+	 * room for its words however narrow the screen.
 	 *
 	 * @dataProvider content_sized_tables_provider
 	 *
@@ -841,17 +842,24 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function content_sized_tables_provider(): array {
 		return array(
-			// Each column first gets room for its longest word on a phone, and the spare width goes to the long text.
-			'long instructions beside short values' => array(
+			// The short column gets a pixel width for "Market" (6 characters at 9.6px, plus 17px of padding and border),
+			// and the long column takes the rest.
+			'long instructions beside short values'   => array(
 				'<tbody>
 					<tr><td>Open your account and pick the fund you want from the list on the trade screen.</td><td>Buy</td></tr>
 					<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Market</td></tr>
 					<tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr>
 				</tbody>',
-				array( '78%', '22%' ),
+				array( '', '75px' ),
+			),
+			// Short columns this wide would leave too little of a phone for the long one, so the columns
+			// share the width in percentages: each gets room for its longest word, and the long text the rest.
+			'short columns too wide for pixel widths' => array(
+				'<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Settlement date</td><td>Account number</td></tr></tbody>',
+				array( '40%', '34%', '26%' ),
 			),
 			// The longest words don't all fit on a phone, so the columns share the width in proportion to them.
-			'six columns with one long description' => array(
+			'six columns with one long description'   => array(
 				'<thead><tr><th>Date</th><th>Action</th><th>Ticker</th><th>Shares</th><th>Price</th><th>Description</th></tr></thead>
 				<tbody>
 					<tr><td>Dec 11</td><td>Buy</td><td>ABC</td><td>10</td><td>$25.00</td><td>Buys or sells at the next price the market offers, which can differ from the price shown when you placed the order.</td></tr>
@@ -863,11 +871,9 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test a larger font reserves more room for the narrow column's longest word, so it still
-	 * fits on a phone.
+	 * Test a larger font gives the short column more room, so its longest word still fits.
 	 *
-	 * At 18px, "Market" is about 54px wide in Arial. A cell's padding and border take 17px, and
-	 * a phone gives the table 342px.
+	 * At 18px, "Market" is about 54px wide in Arial, and a cell's padding and border take 17px.
 	 */
 	public function testItSizesColumnsForTheTableFontSize(): void {
 		$rendered = $this->render_table(
@@ -881,8 +887,8 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 		);
 
 		$widths = $this->get_first_row_widths( $rendered );
-		$this->assertSame( array( '76%', '24%' ), $widths );
-		$this->assertGreaterThanOrEqual( 54 + 17, 342 * (int) $widths[1] / 100, 'The narrow column should fit "Market" on a phone.' );
+		$this->assertSame( array( '', '82px' ), $widths );
+		$this->assertGreaterThanOrEqual( 54 + 17, (int) $widths[1], 'The short column should fit "Market".' );
 	}
 
 	/**
@@ -1074,8 +1080,8 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Return the width of each cell in the table block's first row, which a fixed layout sizes the
-	 * columns from. Fails unless the width attribute and the inline width agree.
+	 * Return the inline width of each cell in the table block's first row, which a fixed layout
+	 * sizes the columns from. Fails unless the width attribute agrees.
 	 *
 	 * @param string $html Rendered HTML.
 	 * @return string[]
@@ -1094,9 +1100,10 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 		$widths = array();
 		foreach ( $cells as $cell ) {
 			$this->assertInstanceOf( \DOMElement::class, $cell );
-			$width = $cell->getAttribute( 'width' );
 			preg_match( '/(?:^|;)\s*width:\s*([^;]+)/', $cell->getAttribute( 'style' ), $style_width );
-			$this->assertSame( $width, trim( $style_width[1] ?? '' ), 'The width attribute and the inline width should match.' );
+			$width = trim( $style_width[1] ?? '' );
+			// The attribute carries a pixel width as a bare number, which is what Outlook reads.
+			$this->assertSame( (string) preg_replace( '/px$/', '', $width ), $cell->getAttribute( 'width' ), 'The width attribute and the inline width should match.' );
 			$widths[] = $width;
 		}
 
