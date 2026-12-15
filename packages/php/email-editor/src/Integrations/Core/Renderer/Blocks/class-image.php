@@ -591,11 +591,12 @@ class Image extends Abstract_Block_Renderer {
 		}
 
 		$styles['width'] = '100%';
-		$align           = $parsed_block['attrs']['align'] ?? $rendering_context->get_default_text_align();
 
-		// Map block alignment to valid HTML/CSS alignment values.
-		// "full" and "wide" are not valid text-align or table align values.
-		$css_align = in_array( $align, array( 'full', 'wide' ), true ) ? 'center' : $rendering_context->resolve_text_align( $align );
+		// Any block alignment centers the image. "full" and "wide" are not valid table align values, and
+		// "left" and "right" float the image on the web. Email has no float, so a floated image would sit
+		// on one side with an empty gap beside it.
+		$align     = $parsed_block['attrs']['align'] ?? null;
+		$css_align = in_array( $align, array( 'left', 'center', 'right', 'wide', 'full' ), true ) ? 'center' : $rendering_context->get_default_text_align();
 
 		$table_attrs = array(
 			'style' => \WP_Style_Engine::compile_css( $styles, '' ),

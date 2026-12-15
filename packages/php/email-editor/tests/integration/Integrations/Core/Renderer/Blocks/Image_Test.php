@@ -207,6 +207,61 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test a left or right image is centered at its own width, and an image without alignment stays on the default side.
+	 *
+	 * Left and right float the image on the web. Email has no float, so the image would sit on one side with an empty gap beside it.
+	 *
+	 * @dataProvider image_cell_alignment_provider
+	 * @param string|null $align Block alignment, or null when the block has none.
+	 * @param string      $expected_align Expected cell alignment.
+	 */
+	public function testItAlignsImageCellsByBlockAlignment( ?string $align, string $expected_align ): void {
+		$image_content                  = str_replace( 'alignleft ', null === $align ? '' : 'align' . $align . ' ', $this->image_content );
+		$parsed_image                   = $this->parsed_image;
+		$parsed_image['attrs']['width'] = '300px';
+		$parsed_image['innerHTML']      = $image_content;
+		unset( $parsed_image['attrs']['align'] );
+		if ( null !== $align ) {
+			$parsed_image['attrs']['align'] = $align;
+		}
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$html->next_tag( array( 'tag_name' => 'td' ) );
+		$this->assertSame( $expected_align, $html->get_attribute( 'align' ) );
+		$html->next_tag(
+			array(
+				'tag_name'   => 'table',
+				'class_name' => 'email-table-with-width',
+			)
+		);
+		$this->assertSame( '300px', $html->get_attribute( 'width' ) );
+		$html->next_tag(
+			array(
+				'tag_name'   => 'td',
+				'class_name' => 'email-image-cell',
+			)
+		);
+		$this->assertSame( $expected_align, $html->get_attribute( 'align' ) );
+		$html->next_tag( array( 'tag_name' => 'img' ) );
+		$this->assertSame( '300', $html->get_attribute( 'width' ) );
+	}
+
+	/**
+	 * Block alignments and the cell alignment they render with.
+	 *
+	 * @return array<string, array{string|null, string}>
+	 */
+	public function image_cell_alignment_provider(): array {
+		return array(
+			'left'         => array( 'left', 'center' ),
+			'right'        => array( 'right', 'center' ),
+			'no alignment' => array( null, 'left' ),
+		);
+	}
+
+	/**
 	 * Test it renders image with borders
 	 */
 	public function testItRendersBorders(): void {

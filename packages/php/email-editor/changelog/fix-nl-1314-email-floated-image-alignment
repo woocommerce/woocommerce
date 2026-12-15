@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Center left- and right-aligned images in emails instead of leaving an empty gap beside them.
