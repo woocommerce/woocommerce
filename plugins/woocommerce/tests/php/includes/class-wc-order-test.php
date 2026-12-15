@@ -319,7 +319,7 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should report the status $method stored when the save fails afterwards in $hook, even when a before-save listener adjusted another pending change.
+	 * @testdox Should report the status $method stored when the save fails afterwards in $hook, even when a before-save listener adjusted another pending change or set the paid date again.
 	 *
 	 * @testWith ["woocommerce_before_order_item_object_save", "payment_complete"]
 	 *           ["woocommerce_hpos_post_record_backfilled", "payment_complete"]
@@ -335,13 +335,16 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 		$this->enable_cot_sync();
 		$order = wc_create_order();
 		$order->add_item( new WC_Order_Item_Fee() );
-		// A pending change the call did not make, which a before-save listener adjusts.
+		// A pending change the call did not make, which a before-save listener adjusts, and a paid date it sets again.
 		$order->set_billing_phone( '555 0100' );
 		add_action(
 			'woocommerce_before_order_object_save',
 			static function ( $saving ) use ( $order ) {
 				if ( $saving === $order ) {
 					$order->set_billing_phone( '5550100' );
+					if ( $order->get_date_paid() ) {
+						$order->set_date_paid( $order->get_date_paid()->getTimestamp() );
+					}
 				}
 			}
 		);
