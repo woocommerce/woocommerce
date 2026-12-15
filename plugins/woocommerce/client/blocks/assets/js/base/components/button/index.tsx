@@ -78,8 +78,7 @@ const Button = forwardRef< HTMLButtonElement, ButtonProps | LinkProps >(
 					}
 					className={ buttonClassName }
 					{ ...rest }
-				/>,
-				className
+				/>
 			);
 		}
 
@@ -98,8 +97,7 @@ const Button = forwardRef< HTMLButtonElement, ButtonProps | LinkProps >(
 				{ ...rest }
 			>
 				{ buttonChildren }
-			</AriakitButton>,
-			className
+			</AriakitButton>
 		);
 	}
 );
