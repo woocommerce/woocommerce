@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\StockNotifications;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
+use Automattic\WooCommerce\Internal\StockNotifications\Config;
 use Automattic\WooCommerce\Internal\StockNotifications\DataRetentionController;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
@@ -135,7 +136,7 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox New installs turn the feature on, with sign-ups, double opt-in and login required, whatever the stock management setting.
+	 * @testdox New installs turn the feature on, with sign-ups and double opt-in but no login required, whatever the stock management setting.
 	 *
 	 * @testWith ["yes"]
 	 *           ["no"]
@@ -143,9 +144,11 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	 * @param string $manage_stock The stock management setting at install time.
 	 */
 	public function test_new_installs_enable_the_feature_and_signups( string $manage_stock ): void {
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
 		update_option( 'woocommerce_manage_stock', $manage_stock );
+		delete_option( StockNotifications::ENABLE_OPTION_NAME );
 		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
+		delete_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' );
+		delete_option( 'woocommerce_customer_stock_notifications_require_account' );
 
 		\WC_Install::enable_customer_stock_notifications_signups();
 
@@ -153,11 +156,31 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 		$this->assertTrue( StockNotifications::is_enabled_before_init() );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' ) );
-		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_account' ) );
+		$this->assertFalse( get_option( 'woocommerce_customer_stock_notifications_require_account' ), 'Login must not be required, so guests can sign up.' );
+	}
 
-		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
+	/**
+	 * @testdox New installs keep values a host set before the first admin load.
+	 */
+	public function test_new_installs_keep_preset_values(): void {
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'no' );
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+
+		\WC_Install::enable_customer_stock_notifications_signups();
+
+		$this->assertSame( 'no', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		$this->assertSame( 'no', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+		$this->assertSame( 'no', get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' ) );
+	}
+
+	/**
+	 * @testdox Double opt-in is required when the option was never saved.
+	 */
+	public function test_double_opt_in_is_required_when_unset(): void {
 		delete_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' );
-		delete_option( 'woocommerce_customer_stock_notifications_require_account' );
+
+		$this->assertTrue( Config::requires_double_opt_in() );
 	}
 
 	/**
