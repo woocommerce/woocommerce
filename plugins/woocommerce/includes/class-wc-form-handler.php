@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
 defined( 'ABSPATH' ) || exit;
@@ -1692,13 +1693,39 @@ class WC_Form_Handler {
 
 			if ( 0 === wc_notice_count( 'error' ) ) {
 				// A generated password nobody has changed means a first password. A logged in customer is already in.
-				$first_password = ! is_user_logged_in() && (bool) get_user_option( 'default_password_nag', $user->ID );
+				$first_password      = ! is_user_logged_in() && (bool) get_user_option( 'default_password_nag', $user->ID );
+				$new_account_session = wc_get_container()->get( NewAccountSession::class );
+				// Decide before the password changes, because the check uses the old password hash.
+				$log_in = $first_password && $new_account_session->can_log_in_after_setting_password( $user );
 
 				WC_Shortcode_My_Account::reset_password( $user, $posted_fields['password_1'] );
 
 				do_action( 'woocommerce_customer_reset_password', $user );
 
-				wp_safe_redirect( add_query_arg( 'password-reset', $first_password ? 'new' : 'true', wc_get_page_permalink( 'myaccount' ) ) );
+				$redirect = add_query_arg( 'password-reset', $first_password ? 'new' : 'true', wc_get_page_permalink( 'myaccount' ) );
+
+				if ( $log_in ) {
+					$pay_link = $new_account_session->take_remembered_pay_link( $user->ID );
+
+					wc_set_customer_auth_cookie( $user->ID );
+
+					/**
+					 * Fires after the user has successfully logged in. Documented in wp-includes/user.php.
+					 *
+					 * @since 11.5.0
+					 *
+					 * @param string  $user_login Username.
+					 * @param WP_User $user       User who logged in.
+					 */
+					do_action( 'wp_login', $user->user_login, $user );
+
+					if ( '' !== $pay_link ) {
+						wc_add_notice( __( 'Your password is set, and you’re logged in.', 'woocommerce' ) );
+						$redirect = $pay_link;
+					}
+				}
+
+				wp_safe_redirect( $redirect );
 				exit;
 			}
 		}

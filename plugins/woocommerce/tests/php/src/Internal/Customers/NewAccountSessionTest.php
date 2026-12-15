@@ -48,6 +48,7 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		try {
 			// The session object is shared across tests and the base class does not reset its data.
 			WC()->session->set( 'new_account', null );
+			WC()->session->set( 'new_account_pay_link_order', null );
 			$this->sut->reset_current_user_before_payment();
 		} finally {
 			parent::tearDown();
@@ -332,5 +333,216 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		$this->sut->reset_current_user_before_payment();
 
 		$this->assertSame( $other_id, get_current_user_id(), 'The reset should only undo its own switch.' );
+	}
+
+	/**
+	 * @testdox Should log in after the first password only for a customer account, from this site, in the browser that created it.
+	 *
+	 * @dataProvider provider_log_in_after_setting_password
+	 *
+	 * @param string $scenario What differs from the creating browser.
+	 * @param bool   $expected Whether to log in.
+	 */
+	public function test_can_log_in_after_setting_password( string $scenario, bool $expected ): void {
+		$customer_id = $this->sut->create_or_reuse_account( "set-password-{$scenario}@example.com" );
+		$original_id = (string) WC()->session->get_customer_id();
+
+		if ( 'no-header' !== $scenario ) {
+			$_SERVER['HTTP_SEC_FETCH_SITE'] = 'cross-site' === $scenario ? 'cross-site' : 'same-origin';
+		}
+		if ( 'shop-manager' === $scenario ) {
+			( new \WP_User( $customer_id ) )->add_role( 'shop_manager' );
+		}
+		if ( 'password-set' === $scenario ) {
+			update_user_option( $customer_id, 'default_password_nag', false, true );
+		}
+
+		try {
+			if ( 'other-browser' === $scenario ) {
+				$this->set_session_customer_id( 't_another_browser' );
+			}
+
+			$this->assertSame( $expected, $this->sut->can_log_in_after_setting_password( new \WP_User( $customer_id ) ) );
+		} finally {
+			$this->set_session_customer_id( $original_id );
+			unset( $_SERVER['HTTP_SEC_FETCH_SITE'] );
+		}
+	}
+
+	/**
+	 * Cases for logging in after the first password.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public function provider_log_in_after_setting_password(): array {
+		return array(
+			'creating browser, same origin'      => array( 'creating-browser', true ),
+			'form posted from another site'      => array( 'cross-site', false ),
+			'browser sends no Sec-Fetch-Site'    => array( 'no-header', false ),
+			'another browser'                    => array( 'other-browser', false ),
+			'account has more than one role'     => array( 'shop-manager', false ),
+			'account already had a password set' => array( 'password-set', false ),
+		);
+	}
+
+	/**
+	 * @testdox Should remember a pay link the shopper cannot open logged out, and send only the account owner there after login, once.
+	 */
+	public function test_remembers_blocked_pay_link_for_the_owner(): void {
+		$customer_id = $this->sut->create_or_reuse_account( 'pay-link@example.com' );
+		$order       = $this->create_unpaid_order( $customer_id );
+		$other_id    = self::factory()->user->create( array( 'role' => 'customer' ) );
+
+		$this->open_pay_link( $order, true );
+		$this->assertSame( '', $this->sut->take_remembered_pay_link( $other_id ), 'Someone else who logs in on this browser should not get the link.' );
+		$this->assertSame( '', $this->sut->take_remembered_pay_link( $customer_id ), 'The link should be forgotten once a login used it.' );
+
+		$this->open_pay_link( $order, true );
+		$this->assertSame( $order->get_checkout_payment_url(), $this->sut->take_remembered_pay_link( $customer_id ), 'The owner should go back to the pay link.' );
+		$this->assertSame( '', $this->sut->take_remembered_pay_link( $customer_id ), 'The link should be used once.' );
+	}
+
+	/**
+	 * @testdox Should not remember a pay link the shopper can open, or one for an account another browser created.
+	 */
+	public function test_does_not_remember_pay_link_without_a_block(): void {
+		$customer_id = $this->sut->create_or_reuse_account( 'payable@example.com' );
+		$order       = $this->create_unpaid_order( $customer_id );
+		$original_id = (string) WC()->session->get_customer_id();
+
+		$this->open_pay_link( $order, false );
+		$this->assertSame( '', $this->sut->take_remembered_pay_link( $customer_id ), 'Core lets the shopper pay, so there is nothing to come back to.' );
+
+		try {
+			$this->set_session_customer_id( 't_another_browser' );
+			$this->open_pay_link( $order, true );
+		} finally {
+			$this->set_session_customer_id( $original_id );
+		}
+		$this->assertSame( '', $this->sut->take_remembered_pay_link( $customer_id ), 'Another browser should not remember the order.' );
+	}
+
+	/**
+	 * @testdox Setting the first password in the browser that created the account logs the shopper in and returns them to the pay link.
+	 */
+	public function test_first_password_logs_in_and_returns_to_pay_link(): void {
+		$customer_id = $this->sut->create_or_reuse_account( 'first-password@example.com' );
+		$order       = $this->create_unpaid_order( $customer_id );
+		$this->open_pay_link( $order, true );
+
+		$location = $this->submit_first_password( $customer_id, 'same-origin' );
+
+		$this->assertSame( $customer_id, get_current_user_id(), 'The shopper should be logged in.' );
+		$this->assertSame( $order->get_checkout_payment_url(), $location, 'The shopper should go back to the pay link.' );
+		$this->assertStringContainsString( 'you’re logged in', wp_json_encode( wc_get_notices( 'success' ), JSON_UNESCAPED_UNICODE ) );
+	}
+
+	/**
+	 * @testdox A set-password form posted from another site sets the password but does not log the visitor in.
+	 */
+	public function test_first_password_from_another_site_does_not_log_in(): void {
+		$customer_id = $this->sut->create_or_reuse_account( 'posted-elsewhere@example.com' );
+
+		$location = $this->submit_first_password( $customer_id, 'cross-site' );
+
+		$this->assertSame( 0, get_current_user_id(), 'The visitor should stay logged out.' );
+		$this->assertStringContainsString( 'password-reset=new', $location, 'The visitor should see the login form.' );
+		$this->assertTrue( wp_check_password( 'Chosen-Password-123!', get_userdata( $customer_id )->user_pass, $customer_id ), 'The password should still be set.' );
+	}
+
+	/**
+	 * Create an order that needs payment, as checkout does for a new account.
+	 *
+	 * @param int $customer_id Customer ID.
+	 * @return \WC_Order
+	 */
+	private function create_unpaid_order( int $customer_id ): \WC_Order {
+		$order = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$order->set_status( 'failed' );
+		$order->set_total( 10 );
+		// Checkout links the order to its new account, which gives the logged out shopper the guest rules for it.
+		$this->new_accounts->link_order_to_account( $order, $customer_id );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Open the order's pay link logged out, optionally with an extension that sends logged out visitors to log in.
+	 *
+	 * @param \WC_Order $order   Order.
+	 * @param bool      $blocked Whether the visitor may not pay the order.
+	 */
+	private function open_pay_link( \WC_Order $order, bool $blocked ): void {
+		global $wp;
+		$block = static function ( $allcaps, $caps, $args ) {
+			unset( $caps );
+			if ( isset( $args[0] ) && 'pay_for_order' === $args[0] ) {
+				unset( $allcaps['pay_for_order'] );
+			}
+			return $allcaps;
+		};
+
+		$_GET                        = array(
+			'pay_for_order' => 'true',
+			'key'           => $order->get_order_key(),
+		);
+		$wp->query_vars['order-pay'] = (string) $order->get_id();
+		set_query_var( 'order-pay', (string) $order->get_id() );
+		if ( $blocked ) {
+			add_filter( 'user_has_cap', $block, 20, 3 );
+		}
+
+		try {
+			$this->sut->remember_blocked_pay_link();
+		} finally {
+			remove_filter( 'user_has_cap', $block, 20 );
+			unset( $wp->query_vars['order-pay'] );
+			set_query_var( 'order-pay', '' );
+			$_GET = array();
+		}
+	}
+
+	/**
+	 * Submit the set-password form for the account, and return where the visitor is sent.
+	 *
+	 * @param int    $customer_id Customer ID.
+	 * @param string $fetch_site  Sec-Fetch-Site header value.
+	 * @return string Redirect location.
+	 */
+	private function submit_first_password( int $customer_id, string $fetch_site ): string {
+		$intercept = static function ( $location ) {
+			throw new \RuntimeException( esc_url_raw( (string) $location ) );
+		};
+		add_filter( 'wp_redirect', $intercept );
+		add_filter( 'send_auth_cookies', '__return_false' );
+		add_filter( 'woocommerce_set_cookie_enabled', '__return_false' );
+		add_filter( 'pre_wp_mail', '__return_true' );
+
+		$_POST                          = array(
+			'woocommerce-reset-password-nonce' => wp_create_nonce( 'reset_password' ),
+			'wc_reset_password'                => 'true',
+			'password_1'                       => 'Chosen-Password-123!',
+			'password_2'                       => 'Chosen-Password-123!',
+			'reset_key'                        => get_password_reset_key( get_userdata( $customer_id ) ),
+			'reset_login'                      => get_userdata( $customer_id )->user_login,
+		);
+		$_REQUEST                       = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Build the request the form handler reads.
+		$_SERVER['HTTP_SEC_FETCH_SITE'] = $fetch_site;
+		wc_clear_notices();
+
+		try {
+			// Silence the reset cookie's "headers already sent" warning, as the password reset tests do.
+			@\WC_Form_Handler::process_reset_password(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		} catch ( \RuntimeException $redirect ) {
+			return $redirect->getMessage();
+		} finally {
+			remove_filter( 'wp_redirect', $intercept );
+			unset( $_SERVER['HTTP_SEC_FETCH_SITE'] );
+			$_POST    = array();
+			$_REQUEST = array();
+		}
+
+		return '';
 	}
 }

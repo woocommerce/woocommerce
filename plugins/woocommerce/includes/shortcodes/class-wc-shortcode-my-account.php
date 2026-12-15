@@ -116,7 +116,8 @@ class WC_Shortcode_My_Account {
 		// After password reset, add confirmation message.
 		if ( ! empty( $_GET['password-reset'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			if ( 'new' === $_GET['password-reset'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				wc_add_notice( __( 'Your password is set. You can now log in.', 'woocommerce' ) );
+				// The browser that created a new account is logged in after it sets the first password.
+				wc_add_notice( is_user_logged_in() ? __( 'Your password is set, and you’re logged in.', 'woocommerce' ) : __( 'Your password is set. You can now log in.', 'woocommerce' ) );
 			} else {
 				wc_add_notice( __( 'Your password has been reset successfully.', 'woocommerce' ) );
 			}

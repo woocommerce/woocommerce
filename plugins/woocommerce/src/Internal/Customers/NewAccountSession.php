@@ -19,6 +19,11 @@ class NewAccountSession {
 	private const SESSION_KEY = 'new_account';
 
 	/**
+	 * Session key that stores the order whose pay link the shopper opened before they could log in.
+	 */
+	private const PAY_LINK_SESSION_KEY = 'new_account_pay_link_order';
+
+	/**
 	 * Tracks new accounts.
 	 *
 	 * @var NewAccounts
@@ -37,6 +42,9 @@ class NewAccountSession {
 	 */
 	public function __construct() {
 		add_action( 'woocommerce_new_payment_token', array( $this, 'assign_guest_payment_token' ), 10, 2 );
+		// Before extensions that send logged out visitors to log in, such as Subscriptions at priority 100.
+		add_action( 'template_redirect', array( $this, 'remember_blocked_pay_link' ), 5 );
+		add_filter( 'woocommerce_login_redirect', array( $this, 'send_to_remembered_pay_link' ), 20, 2 );
 	}
 
 	/**
@@ -165,6 +173,99 @@ class NewAccountSession {
 			$token->set_default( true );
 		}
 		$token->save();
+	}
+
+	/**
+	 * Whether to log the shopper in after they set the first password of their new account.
+	 *
+	 * Only the browser that created the account qualifies. A form on another site can post another account's set-password
+	 * link from a visitor's browser, but it cannot give that browser the session the account is linked to. Call this before
+	 * the password changes, because the browser link includes the password hash.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WP_User $user Account whose password is being set.
+	 * @return bool
+	 */
+	public function can_log_in_after_setting_password( \WP_User $user ): bool {
+		$fetch_site = isset( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ) : '';
+
+		return 'same-origin' === $fetch_site
+			&& array( 'customer' ) === array_values( $user->roles )
+			&& ! is_super_admin( $user->ID )
+			&& ( ! is_multisite() || count( get_blogs_of_user( $user->ID ) ) <= 1 )
+			&& (bool) get_user_option( 'default_password_nag', $user->ID )
+			&& $this->is_browser_account( $user->ID );
+	}
+
+	/**
+	 * Remember the pay link of an order from this browser's new account when the shopper cannot pay it logged out, for
+	 * example because an extension sends them to log in first. After they log in, they come back to it.
+	 *
+	 * @internal
+	 */
+	public function remember_blocked_pay_link(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only; the order key proves access.
+		if ( is_user_logged_in() || ! isset( $_GET['pay_for_order'], $_GET['key'] ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
+			return;
+		}
+
+		$order_key = wc_clean( wp_unslash( $_GET['key'] ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
+
+		if (
+			! $order instanceof \WC_Order
+			|| ! is_string( $order_key )
+			|| ! hash_equals( $order->get_order_key(), $order_key )
+			|| ! $order->needs_payment()
+			|| current_user_can( 'pay_for_order', $order->get_id() )
+			|| ! $this->is_browser_account( $order->get_customer_id() )
+		) {
+			return;
+		}
+
+		WC()->session->set( self::PAY_LINK_SESSION_KEY, $order->get_id() );
+	}
+
+	/**
+	 * Send a shopper who logs in to the pay link this browser remembered.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $redirect Redirect URL.
+	 * @param mixed $user     User who logged in.
+	 * @return mixed
+	 */
+	public function send_to_remembered_pay_link( $redirect, $user ) {
+		$pay_link = $user instanceof \WP_User ? $this->take_remembered_pay_link( $user->ID ) : '';
+
+		return '' === $pay_link ? $redirect : $pay_link;
+	}
+
+	/**
+	 * Get the pay link this browser remembered for the user, and forget it. The link is built again from the order, and
+	 * only when the order belongs to the user and still needs payment.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $user_id User who logged in.
+	 * @return string Pay link, or an empty string.
+	 */
+	public function take_remembered_pay_link( int $user_id ): string {
+		$session  = WC()->session;
+		$order_id = $session instanceof \WC_Session ? $session->get( self::PAY_LINK_SESSION_KEY ) : null;
+
+		if ( null === $order_id ) {
+			return '';
+		}
+
+		$session->set( self::PAY_LINK_SESSION_KEY, null );
+		$order = is_int( $order_id ) ? wc_get_order( $order_id ) : false;
+
+		return $user_id > 0 && $order instanceof \WC_Order && $order->get_customer_id() === $user_id && $order->needs_payment()
+			? $order->get_checkout_payment_url()
+			: '';
 	}
 
 	/**
