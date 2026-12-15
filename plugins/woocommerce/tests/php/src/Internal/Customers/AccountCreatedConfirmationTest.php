@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Customers;
 
 use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
+use Automattic\WooCommerce\Internal\Customers\NewAccountEmailChange;
 use Automattic\WooCommerce\Internal\Customers\NewAccountEmailWarning;
 use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
@@ -44,7 +45,7 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 		WC()->session->set( 'account_created_email', null );
 		WC()->session->set( 'new_account', null );
 		$this->sut = new AccountCreatedConfirmation();
-		$this->sut->init( wc_get_container()->get( NewAccounts::class ), new NewAccountEmailWarning(), wc_get_container()->get( NewAccountSession::class ) );
+		$this->sut->init( wc_get_container()->get( NewAccounts::class ), new NewAccountEmailWarning(), wc_get_container()->get( NewAccountSession::class ), wc_get_container()->get( NewAccountEmailChange::class ) );
 		$this->email            = WC()->mailer()->get_emails()['WC_Email_Customer_New_Account'];
 		$this->original_enabled = $this->email->enabled;
 		$this->email->enabled   = 'yes';
@@ -130,7 +131,7 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 
 		ob_start();
 		$this->sut->output_on_login_form();
-		$this->assertStringContainsString( 'Check your email for a link to set your password.', (string) ob_get_clean(), 'The shopper should know a link is waiting.' );
+		$this->assertStringContainsString( 'We sent a link to set your password to <strong>login-form-new@example.test</strong>', (string) ob_get_clean(), 'The shopper should know where the link went.' );
 
 		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		ob_start();
