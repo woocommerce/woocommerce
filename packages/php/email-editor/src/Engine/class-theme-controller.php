@@ -8,7 +8,9 @@
 declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Engine;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Css_Selector_Normalizer;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use WP_Block_Template;
 use WP_Post;
 use WP_Theme_JSON;
@@ -195,11 +197,11 @@ class Theme_Controller {
 	/**
 	 * Get stylesheet for rendering.
 	 *
-	 * @param WP_Post|null           $post Post object.
-	 * @param WP_Block_Template|null $template Template object.
+	 * @param WP_Post|null           $post Unused. Kept for backward compatibility.
+	 * @param WP_Block_Template|null $template Unused. Kept for backward compatibility.
 	 * @return string
 	 */
-	public function get_stylesheet_for_rendering( ?WP_Post $post = null, $template = null ): string {
+	public function get_stylesheet_for_rendering( ?WP_Post $post = null, $template = null ): string { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- Unused parameters kept for backward compatibility.
 		$email_theme_settings = $this->get_settings();
 
 		$css_presets = '';
@@ -212,7 +214,7 @@ class Theme_Controller {
 			$css_presets .= ".has-{$font_size['slug']}-font-size { font-size: {$font_size['size']}; } \n";
 		}
 		// Color palette classes.
-		$color_definitions = array_merge( $email_theme_settings['color']['palette']['theme'] ?? array(), $email_theme_settings['color']['palette']['default'] ?? array() );
+		$color_definitions = Styles_Helper::palette_definitions( $email_theme_settings );
 		foreach ( $color_definitions as $color ) {
 			$css_presets .= ".has-{$color['slug']}-color { color: {$color['color']}; } \n";
 			$css_presets .= ".has-{$color['slug']}-background-color { background-color: {$color['color']}; } \n";
@@ -225,27 +227,10 @@ class Theme_Controller {
 		foreach ( $blocks as $block_metadata ) {
 			$css_blocks .= $this->get_theme()->get_styles_for_block( $block_metadata );
 		}
-
-		// Remove `:root :where(...)` selectors since they are not supported in the CSS inliner.
-		$css_blocks = preg_replace( '/:root\s:where\((.*?)\)/', '$1', $css_blocks );
+		$css_blocks = Css_Selector_Normalizer::normalize( $css_blocks );
 
 		// Element specific styles.
 		$elements_styles = $this->get_theme()->get_raw_data()['styles']['elements'] ?? array();
-
-		// Because the section styles is not a part of the output the `get_styles_block_nodes` method, we need to get it separately.
-		if ( $template && $template->wp_id ) {
-			$template_theme    = (array) get_post_meta( $template->wp_id, Email_Editor::WOOCOMMERCE_EMAIL_META_THEME_TYPE, true );
-			$template_styles   = (array) ( $template_theme['styles'] ?? array() );
-			$template_elements = $template_styles['elements'] ?? array();
-			$elements_styles   = array_replace_recursive( (array) $elements_styles, (array) $template_elements );
-		}
-
-		if ( $post ) {
-			$post_theme      = (array) get_post_meta( $post->ID, 'woocommerce_email_theme', true );
-			$post_styles     = (array) ( $post_theme['styles'] ?? array() );
-			$post_elements   = $post_styles['elements'] ?? array();
-			$elements_styles = array_replace_recursive( (array) $elements_styles, (array) $post_elements );
-		}
 
 		$css_elements = '';
 		foreach ( $elements_styles as $key => $elements_style ) {
@@ -265,6 +250,10 @@ class Theme_Controller {
 					break;
 				case 'link':
 					$selector = 'a:not(.button-link)';
+					break;
+				case 'caption':
+					// Captions render as elements carrying core's caption class, never as a `<caption>` tag.
+					$selector = '.wp-element-caption';
 					break;
 			}
 
@@ -297,20 +286,16 @@ class Theme_Controller {
 	}
 
 	/**
-	 * Translate color slug to color.
+	 * Translate a color slug to the color the palette gives it.
 	 *
-	 * @param string $color_slug Color slug.
-	 * @return string
+	 * A slug can be missing from the palette because the post was written under a different theme,
+	 * or came from a palette the email does not carry. {@see Styles_Helper::resolve_color_from_palette()}.
+	 *
+	 * @param string $color_slug Color slug, or a literal color.
+	 * @return string The color value, or an empty string for a slug the palette does not define.
 	 */
 	public function translate_slug_to_color( string $color_slug ): string {
-		$settings          = $this->get_settings();
-		$color_definitions = array_merge( $settings['color']['palette']['theme'] ?? array(), $settings['color']['palette']['default'] ?? array() );
-		foreach ( $color_definitions as $color_definition ) {
-			if ( $color_definition['slug'] === $color_slug ) {
-				return strtolower( $color_definition['color'] );
-			}
-		}
-		return $color_slug;
+		return Styles_Helper::resolve_color_from_palette( $this->get_settings(), $color_slug );
 	}
 
 	/**
@@ -319,18 +304,6 @@ class Theme_Controller {
 	 * @return array
 	 */
 	public function get_variables_values_map(): array {
-		$variables_css = $this->get_theme()->get_stylesheet( array( 'variables' ) );
-		$map           = array();
-		// Regular expression to match CSS variable definitions.
-		$pattern = '/--(.*?):\s*(.*?);/';
-
-		if ( preg_match_all( $pattern, $variables_css, $matches, PREG_SET_ORDER ) ) {
-			foreach ( $matches as $match ) {
-				// '--' . $match[1] is the variable name, $match[2] is the variable value.
-				$map[ '--' . $match[1] ] = $match[2];
-			}
-		}
-
-		return $map;
+		return Preset_Variable_Resolver::get_variables_map( $this->get_theme() );
 	}
 }

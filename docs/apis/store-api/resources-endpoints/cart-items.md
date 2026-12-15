@@ -1,5 +1,7 @@
 # Cart Items API
 
+Requests that add, update, or delete cart items require a valid [Nonce Token](/docs/apis/store-api/nonce-tokens) or [Cart Token](/docs/apis/store-api/cart-tokens). The examples below use a `CART_TOKEN` environment variable containing the Cart Token for the cart to change. Obtain one from the response headers of a `GET /cart` request.
+
 ## List Cart Items
 
 ```http
@@ -9,7 +11,7 @@ GET /cart/items
 There are no extra parameters needed to use this endpoint.
 
 ```sh
-curl "https://example-store.com/wp-json/wc/store/v1/cart/items"
+curl --header "Cart-Token: $CART_TOKEN" "https://example-store.com/wp-json/wc/store/v1/cart/items"
 ```
 
 **Example response:**
@@ -18,6 +20,7 @@ curl "https://example-store.com/wp-json/wc/store/v1/cart/items"
 [
 	{
 		"key": "c74d97b01eae257e44aa9d5bade97baf",
+		"parent_item_key": null,
 		"id": 16,
 		"quantity": 1,
 		"type": "simple",
@@ -98,6 +101,7 @@ curl "https://example-store.com/wp-json/wc/store/v1/cart/items"
 	},
 	{
 		"key": "e03e407f41901484125496b5ec69a76f",
+		"parent_item_key": null,
 		"id": 29,
 		"quantity": 1,
 		"type": "variation",
@@ -190,6 +194,35 @@ curl "https://example-store.com/wp-json/wc/store/v1/cart/items"
 ]
 ```
 
+## Item data
+
+Each cart item carries display metadata in `item_data`, a list of entries built by callbacks on the `woocommerce_get_item_data` filter:
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `raw_key` | string | Machine-readable name for the entry, set by the extension that added it. Never translated, so clients can match on it. |
+| `name` | string | Name of the metadata, for display. Some extensions send `key` instead. |
+| `value` | string | Value of the metadata. |
+| `display` | string | Optionally, how the value should be displayed. |
+
+`raw_key` was added in WooCommerce 11.2.0. Entries that omit it are unchanged.
+
+Most stores return an empty list. Entries appear when an extension adds them, as Product Add-Ons, Bookings, Deposits and Gift Cards do.
+
+Both `name` and `key` hold a label meant for a shopper to read, so both can be translated and neither is safe to match on. Use `raw_key` to find your own entry.
+
+Every value in an entry, `raw_key` included, is passed through [`wp_kses_post()`](https://developer.wordpress.org/reference/functions/wp_kses_post/). That rewrites some characters — a bare `&` arrives as `&amp;`, so an equality check against the value you set will not match. Keep `raw_key` to lowercase letters, digits, `_`, `-` and `/`.
+
+Extensions can add properties beyond the four above through the same filter. Note that the endpoint checks each entry as a whole: if any one property holds a value that is not a scalar (an array, an object, `null`), the **entire entry** is dropped, not just that property.
+
+The order endpoint has an `item_data` list too, and it uses the opposite convention: there `key` is the raw metadata key and `display_key` is the label. See [Order](./order.md#item-data).
+
+### Data you do not want displayed
+
+`item_data` is for metadata shown next to the cart item. Anything else belongs in your `extensions` namespace on the cart item, which the Store API is built to carry. See [Cart Items](../extending-store-api/available-endpoints-to-extend.md#cart-items).
+
+Setting `hidden` on an entry keeps it out of the cart, the mini-cart and the classic templates, so this is not broken — but it leaves the data identified only by a label field, which is a poor fit for something never shown, and any client written against the schema still receives it.
+
 ## Single Cart Item
 
 Get a single cart item by its key.
@@ -203,7 +236,7 @@ GET /cart/items/:key
 | `key`     | string |   Yes    | The key of the cart item to retrieve. |
 
 ```sh
-curl "https://example-store.com/wp-json/wc/store/v1/cart/items/c74d97b01eae257e44aa9d5bade97baf"
+curl --header "Cart-Token: $CART_TOKEN" "https://example-store.com/wp-json/wc/store/v1/cart/items/c74d97b01eae257e44aa9d5bade97baf"
 ```
 
 **Example response:**
@@ -211,6 +244,7 @@ curl "https://example-store.com/wp-json/wc/store/v1/cart/items/c74d97b01eae257e4
 ```json
 {
 	"key": "c74d97b01eae257e44aa9d5bade97baf",
+	"parent_item_key": null,
 	"id": 16,
 	"quantity": 1,
 	"quantity_limits": {
@@ -301,12 +335,14 @@ POST /cart/items/
 | Attribute   | Type    | Required | Description                                                                                          |
 | :---------- | :------ | :------: | :--------------------------------------------------------------------------------------------------- |
 | `id`        | integer |   Yes    | The cart item product or variation ID.                                                               |
-| `quantity`  | integer |   Yes    | Quantity of this item in the cart.                                                                   |
-| `variation` | array   |   Yes    | Chosen attributes (for variations) containing an array of objects with keys `attribute` and `value`. |
+| `quantity`  | number  |   No     | Quantity to add. Defaults to the product's minimum quantity.                                         |
+| `variation` | array   |   No     | Chosen attributes for a variation, as objects with `attribute` and `value` keys.                      |
 
 ```sh
-curl --request POST https://example-store.com/wp-json/wc/store/v1/cart/items?id=100&quantity=1
+curl --header "Cart-Token: $CART_TOKEN" --request POST "https://example-store.com/wp-json/wc/store/v1/cart/items?id=100&quantity=1"
 ```
+
+When adding a variable product by its parent ID, provide the selected variation attributes. For a specific variation whose attributes are fixed, you can pass its variation ID without repeating those attributes. If a variation uses an Any attribute, provide a valid selection for that attribute even when passing the variation ID. Missing or mismatched selections return a `400` error.
 
 For an example response, see [Single Cart Item](#single-cart-item).
 
@@ -323,11 +359,15 @@ PUT /cart/items/:key
 | Attribute  | Type    | Required | Description                        |
 | :--------- | :------ | :------: | :--------------------------------- |
 | `key`      | string  |   Yes    | The key of the cart item to edit.  |
-| `quantity` | integer |   Yes    | Quantity of this item in the cart. |
+| `quantity` | number  |   No     | New quantity of this item in the cart. |
 
 ```sh
-curl --request PUT https://example-store.com/wp-json/wc/store/v1/cart/items/e369853df766fa44e1ed0ff613f563bd?quantity=10
+curl --header "Cart-Token: $CART_TOKEN" --request PUT "https://example-store.com/wp-json/wc/store/v1/cart/items/e369853df766fa44e1ed0ff613f563bd?quantity=10"
 ```
+
+Starting in WooCommerce 11.2.2, a nonnumeric `quantity` returns a `400` error and leaves the cart unchanged. WooCommerce normalizes numeric values with `wc_stock_amount()` and validates them against the product's quantity limits. By default, stock amounts are converted to integers; extensions can change this behavior.
+
+If an update returns `401` or `403`, check that the Cart Token or nonce is valid for the current cart session. For a `409` response, check that the item key belongs to that cart. For a `400` response, check that the quantity is numeric and meets the product's quantity limits.
 
 For an example response, see [Single Cart Item](#single-cart-item).
 
@@ -344,7 +384,7 @@ DELETE /cart/items/:key
 | `key`     | string |   Yes    | The key of the cart item to edit. |
 
 ```sh
-curl --request DELETE https://example-store.com/wp-json/wc/store/v1/cart/items/e369853df766fa44e1ed0ff613f563bd
+curl --header "Cart-Token: $CART_TOKEN" --request DELETE "https://example-store.com/wp-json/wc/store/v1/cart/items/e369853df766fa44e1ed0ff613f563bd"
 ```
 
 ## Delete All Cart Items
@@ -358,7 +398,7 @@ DELETE /cart/items/
 There are no extra parameters needed to use this endpoint.
 
 ```sh
-curl --request DELETE https://example-store.com/wp-json/wc/store/v1/cart/items
+curl --header "Cart-Token: $CART_TOKEN" --request DELETE "https://example-store.com/wp-json/wc/store/v1/cart/items"
 ```
 
 **Example response:**

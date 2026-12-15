@@ -389,7 +389,8 @@ abstract class WC_Shipping_Method extends WC_Settings_API {
 		// If we have an array of costs we can look up each items tax class and add tax accordingly.
 		if ( is_array( $costs ) ) {
 
-			$cart = WC()->cart->get_cart();
+			// The cart is not loaded outside front-end requests (WP-Cron, REST API, non-AJAX admin).
+			$cart = WC()->cart instanceof WC_Cart ? WC()->cart->get_cart() : array();
 
 			foreach ( $costs as $cost_key => $amount ) {
 				if ( ! isset( $cart[ $cost_key ] ) ) {
@@ -505,7 +506,7 @@ abstract class WC_Shipping_Method extends WC_Settings_API {
 			echo '<h2>' . esc_html( $this->get_method_title() ) . '</h2>';
 		}
 		echo wp_kses_post( wpautop( $this->get_method_description() ) );
-		echo $this->get_admin_options_html(); // phpcs:ignore WordPress.XSS.EscapeOutput.OutputNotEscaped
+		echo $this->get_admin_options_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Returns the extensible settings renderer's markup.
 	}
 
 	/**
@@ -604,7 +605,7 @@ abstract class WC_Shipping_Method extends WC_Settings_API {
 		}
 
 		// Check we are processing the correct form for this instance.
-		if ( ! isset( $_REQUEST['instance_id'] ) || absint( $_REQUEST['instance_id'] ) !== $this->instance_id ) { // WPCS: input var ok, CSRF ok.
+		if ( ! isset( $_REQUEST['instance_id'] ) || absint( $_REQUEST['instance_id'] ) !== $this->instance_id ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Instance ID is cast; settings save verifies capability and nonce.
 			return false;
 		}
 

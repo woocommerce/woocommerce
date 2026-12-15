@@ -2,12 +2,14 @@
 
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
+use Automattic\WooCommerce\Blocks\Utils\ProductDescriptionUtils;
 use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 
 /**
  * ProductSummary class.
  */
 class ProductSummary extends AbstractBlock {
+	use EnableBlockJsonAssetsTrait;
 
 
 	/**
@@ -200,7 +202,12 @@ class ProductSummary extends AbstractBlock {
 		}
 
 		$show_description_if_empty = isset( $attributes['showDescriptionIfEmpty'] ) && $attributes['showDescriptionIfEmpty'];
-		$source                    = $this->get_source( $product, $show_description_if_empty );
+		$source                    = ProductDescriptionUtils::guarded_format(
+			$product,
+			function () use ( $product, $show_description_if_empty ) {
+				return $this->get_source( $product, $show_description_if_empty );
+			}
+		);
 
 		if ( ! $source ) {
 			return '';

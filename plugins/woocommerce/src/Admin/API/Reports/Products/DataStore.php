@@ -9,6 +9,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Admin\API\Reports\DataStore as ReportsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\DataStoreInterface;
+use Automattic\WooCommerce\Internal\Admin\Reports\ProductSearchQuery;
 use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use Automattic\WooCommerce\Admin\API\Reports\SqlQuery;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -92,6 +93,20 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 * @var string
 	 */
 	protected $context = 'products';
+
+	/**
+	 * Whether the query currently being served carries a `search` argument.
+	 *
+	 * @var bool
+	 */
+	private $is_search = false;
+
+	/**
+	 * Last search statement built, with the arguments it was built from.
+	 *
+	 * @var array|null
+	 */
+	private $search_subquery = null;
 
 	/**
 	 * Assign report columns once full table name has been assigned.
@@ -198,10 +213,15 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$this->get_limit_sql_params( $query_args );
 		$this->add_order_by_sql_params( $query_args );
 
-		$included_products = $this->get_included_products( $query_args );
-		if ( $included_products ) {
+		$included_products = $this->get_included_products_array( $query_args );
+		$product_id_filter = ProductSearchQuery::get_id_condition(
+			"{$order_product_lookup_table}.product_id",
+			$this->get_search_subquery( $query_args, $included_products ),
+			$included_products
+		);
+		if ( $product_id_filter ) {
 			$this->add_from_sql_params( $query_args, 'outer', 'default_results.product_id' );
-			$this->subquery->add_sql_clause( 'where', "AND {$order_product_lookup_table}.product_id IN ({$included_products})" );
+			$this->subquery->add_sql_clause( 'where', "AND {$product_id_filter}" );
 		} else {
 			$this->add_from_sql_params( $query_args, 'inner', "{$order_product_lookup_table}.product_id" );
 		}
@@ -216,6 +236,73 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			$this->subquery->add_sql_clause( 'join', "JOIN {$wpdb->prefix}wc_order_stats ON {$order_product_lookup_table}.order_id = {$wpdb->prefix}wc_order_stats.order_id" );
 			$this->subquery->add_sql_clause( 'where', "AND ( {$order_status_filter} )" );
 		}
+	}
+
+	/**
+	 * Returns the statement the query's `search` argument resolves to.
+	 *
+	 * Serving one report needs it twice, once for the restriction and once for the row count, and
+	 * building it runs a WP_Query, so the last one is kept for as long as the arguments match.
+	 *
+	 * @since 11.2.0
+	 *
+	 * @param array $query_args        Query parameters.
+	 * @param array $included_products Product IDs the `categories` and `products` filters resolve to.
+	 * @return string SQL statement, or an empty string when the query carries no search.
+	 */
+	private function get_search_subquery( $query_args, array $included_products ): string {
+		$terms = $query_args['search'] ?? array();
+
+		if ( null === $this->search_subquery
+			|| $this->search_subquery['terms'] !== $terms
+			|| $this->search_subquery['included_products'] !== $included_products
+		) {
+			$this->search_subquery = array(
+				'terms'             => $terms,
+				'included_products' => $included_products,
+				'subquery'          => ProductSearchQuery::get_ids_subquery( $terms, $included_products ),
+			);
+		}
+
+		return $this->search_subquery['subquery'];
+	}
+
+	/**
+	 * Returns the cache key for a query, and records whether it carries a search.
+	 *
+	 * `should_use_cache()` decides whether the response is cached but only receives the key, so the
+	 * search has to be noted here, where the query arguments are still around.
+	 *
+	 * @override ReportsDataStore::get_cache_key()
+	 *
+	 * @since 11.2.0
+	 *
+	 * @param array $params Query parameters.
+	 * @return string Cache key.
+	 */
+	protected function get_cache_key( $params ) {
+		$this->is_search = ! empty( $params['search'] );
+
+		return parent::get_cache_key( $params );
+	}
+
+	/**
+	 * Whether the report should be read from and written to the report cache.
+	 *
+	 * @override ReportsDataStore::should_use_cache()
+	 *
+	 * @since 11.2.0
+	 *
+	 * @return bool
+	 */
+	protected function should_use_cache() {
+		// Run the parent first, since it applies the filter plugins opt out of the cache through.
+		$use_cache = parent::should_use_cache();
+
+		// A search is resolved against product titles and SKUs while the report runs, and nothing
+		// invalidates the report cache when one is renamed, so a cached response would keep
+		// answering with the old matches for up to a week.
+		return $this->is_search ? false : $use_cache;
 	}
 
 	/**
@@ -340,6 +427,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$defaults                      = parent::get_default_query_vars();
 		$defaults['category_includes'] = array();
 		$defaults['product_includes']  = array();
+		$defaults['search']            = array();
 		$defaults['extended_info']     = false;
 
 		return $defaults;
@@ -353,7 +441,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 *
 	 * @see get_data
 	 * @param array $query_args Query parameters.
-	 * @return stdClass|WP_Error Data object `{ totals: *, intervals: array, total: int, pages: int, page_no: int }`, or error.
+	 * @return \stdClass|\WP_Error Data object `{ totals: *, intervals: array, total: int, pages: int, page_no: int }`, or error.
 	 */
 	public function get_noncached_data( $query_args ) {
 		global $wpdb;
@@ -371,13 +459,23 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		$selections        = $this->selected_columns( $query_args );
 		$included_products = $this->get_included_products_array( $query_args );
+		$search_subquery   = $this->get_search_subquery( $query_args, $included_products );
 		$params            = $this->get_limit_params( $query_args );
 		$this->add_sql_query_params( $query_args );
 
-		if ( count( $included_products ) > 0 ) {
-			$filtered_products = array_diff( $included_products, array( '-1' ) );
-			$total_results     = count( $filtered_products );
-			$total_pages       = (int) ceil( $total_results / $params['per_page'] );
+		if ( $search_subquery || count( $included_products ) > 0 ) {
+			if ( $search_subquery ) {
+				// The set of matching products is only known to the database, so count it there too.
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $search_subquery is built from prepared fragments.
+				$total_results = (int) $wpdb->get_var( "SELECT COUNT(*) FROM ( {$search_subquery} ) AS search_results" );
+				$ids_table     = $search_subquery;
+			} else {
+				$filtered_products = array_diff( $included_products, array( '-1' ) );
+				$total_results     = count( $filtered_products );
+				$ids_table         = $this->get_ids_table( $included_products, 'product_id' );
+			}
+
+			$total_pages = (int) ceil( $total_results / $params['per_page'] );
 
 			if ( 'date' === $query_args['orderby'] ) {
 				$selections .= ", {$table_name}.date_created";
@@ -385,7 +483,6 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 			$fields          = $this->get_fields( $query_args );
 			$join_selections = $this->format_join_selections( $fields, array( 'product_id' ) );
-			$ids_table       = $this->get_ids_table( $included_products, 'product_id' );
 
 			$this->subquery->clear_sql_clause( 'select' );
 			$this->subquery->add_sql_clause( 'select', $selections );
@@ -399,6 +496,14 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 				ON default_results.product_id = {$table_name}.product_id"
 			);
 			$this->add_sql_clause( 'where', 'AND default_results.product_id != -1' );
+
+			// The database is free to resolve a tie differently for each page, so a product comes
+			// back on two of them while another is never reached. A product without sales ties on
+			// every column the report can order by, and a filtered report is mostly those.
+			// `get_ids_table()` types its column as text, so cast it or 100 would sort before 99.
+			$order_by = $this->get_sql_clause( 'order_by' );
+			$this->clear_sql_clause( 'order_by' );
+			$this->add_sql_clause( 'order_by', "{$order_by}, CAST( default_results.product_id AS SIGNED )" );
 
 			$products_query = $this->get_query_statement();
 		} else {
@@ -477,14 +582,15 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$round_tax      = 'no' === get_option( 'woocommerce_tax_round_at_subtotal' );
 
 		$is_full_refund_without_line_items = false;
-		$partial_refund_product_revenue    = array();
 		$refund_type                       = $order->get_meta( '_refund_type' );
 		$uses_new_full_refund_data         = OrderUtil::uses_new_full_refund_data();
 
-		$parent_order = null;
+		$parent_order       = null;
+		$prior_refunded_qty = array();
+		$prior_refunded_net = array();
 
 		// When changing the order status to "Refunded", the refund order's type will be full refund, and the order items will be empty.
-		// We need to get the parent order items, and exclude the items that are already being partially refunded.
+		// We need to get the parent order items, and take off what earlier partial refunds already recorded for each line.
 		if (
 			'shop_order_refund' === $order->get_type() &&
 			'full' === $refund_type &&
@@ -497,45 +603,24 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			$parent_order    = wc_get_order( $parent_order_id );
 			$order_items     = $parent_order->get_items();
 
-			// Get the partially refunded product and variation IDs along with their sum of product_net_revenue from the parent order.
-			$partial_refund_products = $wpdb->get_results(
-				$wpdb->prepare(
-					"
-						SELECT
-							product_lookup.product_id,
-							product_lookup.variation_id,
-							SUM( product_lookup.product_net_revenue ) AS product_net_revenue
-						FROM %i AS product_lookup
-						INNER JOIN {$wpdb->prefix}wc_order_stats AS order_stats
-							ON order_stats.order_id = product_lookup.order_id
-						WHERE 1 = 1
-							AND order_stats.parent_id = %d
-							AND product_lookup.product_net_revenue < 0
-						GROUP BY product_lookup.product_id, product_lookup.variation_id
-					",
-					$table_name,
-					$parent_order_id
-				)
-			);
-
-			/**
-			 * Create a lookup table for partially refunded products.
-			 * E.g. [
-			 *   '1' => -20,
-			 *   '2' => -40,
-			 *   '51' => -10,
-			 *   '52' => -30,
-			 * ]
-			 */
-			foreach ( $partial_refund_products as $product ) {
-				$id                                    = $product->variation_id ? $product->variation_id : $product->product_id;
-				$partial_refund_product_revenue[ $id ] = (float) $product->product_net_revenue;
+			// Sum what earlier refunds took from each line, read and rounded like the rows those refunds wrote,
+			// which store the quantity as a whole number.
+			if ( $parent_order instanceof \WC_Order ) {
+				foreach ( $parent_order->get_refunds() as $prior_refund ) {
+					foreach ( $prior_refund->get_items() as $refunded_item ) {
+						if ( ! $refunded_item instanceof \WC_Order_Item_Product ) {
+							continue;
+						}
+						$refunded_item_id                        = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
+						$prior_refunded_qty[ $refunded_item_id ] = ( $prior_refunded_qty[ $refunded_item_id ] ?? 0 ) + (int) $refunded_item->get_quantity( 'edit' );
+						$prior_refunded_net[ $refunded_item_id ] = ( $prior_refunded_net[ $refunded_item_id ] ?? 0 ) + round( (float) $refunded_item->get_total( 'edit' ), $decimals );
+					}
+				}
 			}
 		}
 
 		foreach ( $order_items as $order_item ) {
-			$order_item_id = $order_item->get_id();
-			unset( $existing_items[ $order_item_id ] );
+			$order_item_id       = $order_item->get_id();
 			$product_qty         = $order_item->get_quantity( 'edit' );
 			$product_id          = $order_item->get_product_id( 'edit' );
 			$variation_id        = $order_item->get_variation_id( 'edit' );
@@ -547,19 +632,19 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 			// If the order is a full refund and there is no order items. The order item here is the parent order item.
 			if ( $is_full_refund_without_line_items ) {
-				$id             = $variation_id ? $variation_id : $product_id;
-				$partial_refund = $partial_refund_product_revenue[ $id ] ?? 0;
-				// If a single line item was refunded 60% then fully refunded after, we need store the difference in the product lookup table.
-				// E.g. A product costs $100, it was previously partially refunded $60, then fully refunded $40.
-				// So it will be -abs( 100 + (-60) ) = -40.
-				$net_revenue = -abs( $net_revenue + $partial_refund );
+				// Earlier refunds of this line already have their own rows, so only store what they left.
+				// For example, when 1 of 4 units at $25 was refunded before, this row is -3 units and -$75.
+				// Refund items are negative, so adding them takes the earlier refunds off.
+				// An earlier refund larger than the line leaves nothing, rather than a further refund.
+				$net_revenue = -max( 0.0, round( $net_revenue + ( $prior_refunded_net[ $order_item_id ] ?? 0 ), $decimals ) );
 
 				// Skip items that have already been fully refunded (single or multiple partial refunds).
+				// The line stays in $existing_items, so the cleanup below removes a row an earlier sync wrote for it.
 				if ( 0.0 === $net_revenue ) {
 					continue;
 				}
 
-				$product_qty = -abs( $product_qty );
+				$product_qty = -abs( (int) $product_qty + ( $prior_refunded_qty[ $order_item_id ] ?? 0 ) );
 
 				// Set coupon amount to 0 for full refunds without line items.
 				$coupon_amount = 0;
@@ -589,6 +674,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 					$tax_amount = -abs( $parent_order->get_item_cart_tax_amount( $order_item ) );
 				}
 			}
+
+			unset( $existing_items[ $order_item_id ] );
 
 			$is_refund = $net_revenue < 0;
 
@@ -635,7 +722,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 					'%f', // shipping_tax_amount.
 					'%f', // product_gross_revenue.
 				)
-			); // WPCS: cache ok, DB call ok, unprepared SQL ok.
+			); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This data store owns the formatted analytics write; caching a write is not applicable.
 
 			/**
 			 * Fires when product's reports are updated.

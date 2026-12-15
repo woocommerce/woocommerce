@@ -79,13 +79,20 @@ class MigrationTest extends \WC_Unit_Test_Case {
 		$wpdb->delete( $wpdb->postmeta, array( 'meta_key' => LegacyVariationGalleryCompatibility::get_core_managed_meta_key() ) );
 		// phpcs:enable WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 
-		$variation_ids = array();
-
-		for ( $index = 0; $index < 251; ++$index ) {
-			$variation_id    = $this->create_variation_post();
-			$variation_ids[] = $variation_id;
-			update_post_meta( $variation_id, '_wc_additional_variation_images', (string) ( $index + 1 ) );
-		}
+		$this->assertSame(
+			1,
+			$wpdb->insert(
+				$wpdb->posts,
+				array(
+					'post_type'   => 'product_variation',
+					'post_status' => 'publish',
+					'post_title'  => 'Variation gallery migration batch fixture',
+				)
+			)
+		);
+		$decoy_id      = (int) $wpdb->insert_id;
+		$variation_ids = $this->create_variation_posts( 251 );
+		$this->assertNotContains( $decoy_id, $variation_ids );
 
 		$this->assertTrue( Migration::run() );
 
@@ -105,6 +112,9 @@ class MigrationTest extends \WC_Unit_Test_Case {
 		foreach ( $variation_ids as $variation_id ) {
 			$this->assertTrue( LegacyVariationGalleryCompatibility::is_variation_id_core_managed( $variation_id ) );
 		}
+		$this->assertFalse( LegacyVariationGalleryCompatibility::is_variation_id_core_managed( $decoy_id ) );
+		$this->assertSame( '', get_post_meta( $decoy_id, '_wc_additional_variation_images', true ) );
+		$this->assertSame( '', get_post_meta( $decoy_id, '_product_image_gallery', true ) );
 	}
 
 	/**
@@ -117,15 +127,34 @@ class MigrationTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Create a bare variation post for migration batching tests.
+	 * Create bare variation posts and legacy gallery metadata for migration batching tests.
+	 *
+	 * The migration reads these rows directly, so inserting the fixture in bulk avoids
+	 * running unrelated product hooks hundreds of times.
+	 *
+	 * @param int $count Number of variations to create.
+	 * @return int[] Variation post IDs.
 	 */
-	private function create_variation_post(): int {
-		return self::factory()->post->create(
-			array(
-				'post_type'   => 'product_variation',
-				'post_status' => 'publish',
-			)
+	private function create_variation_posts( int $count ): array {
+		global $wpdb;
+
+		$variation_ids = WC_Helper_Product::insert_product_post_rows( $count, 'product_variation' );
+		$this->assertCount( $count, $variation_ids );
+
+		$meta_placeholders = array_fill( 0, $count, '(%d, %s, %s)' );
+		$meta_values       = array();
+
+		foreach ( $variation_ids as $index => $variation_id ) {
+			array_push( $meta_values, $variation_id, '_wc_additional_variation_images', (string) ( $index + 1 ) );
+		}
+
+		$meta_query = $wpdb->prepare(
+			"INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) VALUES " . implode( ', ', $meta_placeholders ), // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQL.NotPrepared -- Placeholders are generated above.
+			$meta_values
 		);
+		$wpdb->query( $meta_query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Query is prepared immediately above.
+
+		return $variation_ids;
 	}
 
 	/**

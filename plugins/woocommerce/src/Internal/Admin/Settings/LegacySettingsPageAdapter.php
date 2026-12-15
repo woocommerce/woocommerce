@@ -17,7 +17,10 @@ defined( 'ABSPATH' ) || exit;
  * Internal implementation of the legacy settings adapter. Extensions should use
  * Automattic\WooCommerce\Admin\Settings\LegacySettingsPageAdapter.
  *
+ * Kept with its signatures because extensions subclass the public adapter and call these methods.
+ *
  * @since 10.9.0
+ * @deprecated 11.5.0 The Settings UI was removed. Settings pages use the classic renderer.
  */
 class LegacySettingsPageAdapter implements PublicSettingsUIPageInterface {
 
@@ -49,73 +52,39 @@ class LegacySettingsPageAdapter implements PublicSettingsUIPageInterface {
 	/**
 	 * Build the canonical settings schema for a section.
 	 *
+	 * @deprecated 11.5.0 Returns an empty schema.
+	 *
 	 * @param string $section Section id. Empty string means the default section.
 	 * @return array
 	 */
 	public function get_schema( string $section ): array {
-		$schema = SettingsUISchema::from_legacy_settings(
-			$this->settings_page->get_id(),
-			$section,
-			$this->settings_page->get_label(),
-			$this->settings_page->get_settings( $section ),
-			$this->get_save_adapter( $section )
-		);
-
-		$schema['shell']['sectionNavigation'] = $this->get_section_navigation( $section );
-
-		return $schema;
-	}
-
-	/**
-	 * Get secondary settings section navigation for the settings UI shell.
-	 *
-	 * @param string $current_section Current section id.
-	 * @return array<int, array{id: string, label: string, href: string, active: bool}>
-	 */
-	private function get_section_navigation( string $current_section ): array {
-		$sections = $this->settings_page->get_sections();
-		if ( empty( $sections ) || 1 === count( $sections ) ) {
-			return array();
-		}
-
-		$navigation = array();
-		foreach ( $sections as $id => $label ) {
-			$section_id   = (string) $id;
-			$navigation[] = array(
-				'id'     => '' === $section_id ? 'default' : $section_id,
-				'label'  => wp_strip_all_tags( html_entity_decode( (string) $label, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 ) ),
-				'href'   => add_query_arg(
-					array(
-						'page'    => 'wc-settings',
-						'tab'     => sanitize_title( $this->settings_page->get_id() ),
-						'section' => sanitize_title( $section_id ),
-					),
-					admin_url( 'admin.php' )
-				),
-				'active' => $current_section === $section_id,
-			);
-		}
-
-		return $navigation;
+		wc_deprecated_function( __METHOD__, '11.5.0' );
+		return array();
 	}
 
 	/**
 	 * Get script handles that must be loaded before the settings UI app mounts.
 	 *
+	 * @deprecated 11.5.0 Returns no handles.
+	 *
 	 * @param string $section Section id. Empty string means the default section.
 	 * @return string[]
 	 */
 	public function get_script_handles( string $section ): array {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return array();
 	}
 
 	/**
 	 * Get the default save adapter for fields on this page.
 	 *
+	 * @deprecated 11.5.0 Always returns `form_post`.
+	 *
 	 * @param string $section Section id. Empty string means the default section.
 	 * @return string
 	 */
 	public function get_save_adapter( string $section ): string {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return 'form_post';
 	}
 }

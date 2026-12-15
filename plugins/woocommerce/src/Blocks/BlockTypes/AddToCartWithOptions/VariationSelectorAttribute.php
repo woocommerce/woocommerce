@@ -12,7 +12,6 @@ use WP_Block;
  * Block type for Variation Selector in the Add to Cart + Options block.
  */
 class VariationSelectorAttribute extends AbstractBlock {
-
 	use EnableBlockJsonAssetsTrait;
 
 	/**
@@ -128,6 +127,7 @@ class VariationSelectorAttribute extends AbstractBlock {
 		);
 
 		$interactive_attributes = array(
+			'role'                => 'listitem',
 			'data-wp-interactive' => 'woocommerce/add-to-cart-with-options',
 			'data-wp-init'        => 'callbacks.setDefaultSelectedAttribute',
 		);
@@ -293,13 +293,14 @@ class VariationSelectorAttribute extends AbstractBlock {
 			if ( ! is_array( $attribute_term ) || ! isset( $attribute_term['value'], $attribute_term['label'] ) ) {
 				continue;
 			}
-			$value = (string) $attribute_term['value'];
-			$slug  = sanitize_title( $value );
-			$item  = array(
+			$value     = (string) $attribute_term['value'];
+			$term_name = wp_specialchars_decode( $attribute_term['label'], ENT_QUOTES );
+			$slug      = sanitize_title( $value );
+			$item      = array(
 				'id'        => $id_prefix . '-' . $slug,
-				'label'     => (string) $attribute_term['label'],
+				'label'     => $term_name,
 				'value'     => $value,
-				'ariaLabel' => (string) $attribute_term['label'],
+				'ariaLabel' => $term_name,
 				'selected'  => $default_selected === $value,
 			);
 

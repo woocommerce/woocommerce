@@ -26,7 +26,10 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\List_Bl
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\List_Item;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Media_Text;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Post_Content;
+use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Post_Template;
+use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Pullquote;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Quote;
+use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Separator;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Video;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Social_Link;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Social_Links;
@@ -45,13 +48,16 @@ class Initializer {
 		'core/buttons',
 		'core/column',
 		'core/columns',
+		'core/embed',
 		'core/group',
 		'core/heading',
 		'core/image',
 		'core/list',
 		'core/list-item',
 		'core/paragraph',
+		'core/preformatted',
 		'core/quote',
+		'core/separator',
 		'core/spacer',
 		'core/social-link',
 		'core/social-links',
@@ -72,10 +78,11 @@ class Initializer {
 		'core/gallery',
 		'core/media-text',
 		'core/audio',
-		'core/embed',
 		'core/cover',
 		'core/video',
 		'core/post-title',
+		'core/post-template',
+		'core/pullquote',
 	);
 
 	/**
@@ -101,9 +108,13 @@ class Initializer {
 		}
 		$this->initialized = true;
 
+		// Block settings go first, so that other callbacks of the filter can change them.
+		add_filter( 'woocommerce_email_editor_theme_json', array( $this, 'add_block_settings' ), 0, 1 );
 		add_filter( 'woocommerce_email_editor_theme_json', array( $this, 'adjust_theme_json' ), 10, 1 );
 		add_filter( 'safe_style_css', array( $this, 'allow_styles' ) );
 		add_action( 'woocommerce_email_editor_render_start', array( $this, 'reset_renderers' ) );
+		add_action( 'woocommerce_email_editor_render_start', array( $this, 'disable_web_image_attributes' ) );
+		add_action( 'woocommerce_email_editor_render_end', array( $this, 'restore_web_image_attributes' ) );
 	}
 
 	/**
@@ -114,20 +125,71 @@ class Initializer {
 	}
 
 	/**
-	 * Adjusts the editor's theme to add blocks specific settings for core blocks.
+	 * Stop WordPress from adding loading, decoding, srcset and sizes to images in the email.
+	 *
+	 * Apple Mail never loads images marked loading="lazy".
+	 */
+	public function disable_web_image_attributes(): void {
+		add_filter( 'wp_get_loading_optimization_attributes', array( $this, 'get_no_image_attributes' ), PHP_INT_MAX );
+		add_filter( 'wp_calculate_image_srcset_meta', array( $this, 'get_no_image_attributes' ), PHP_INT_MAX );
+	}
+
+	/**
+	 * Filter callback that gives WordPress no image attributes or srcset data to work with.
+	 *
+	 * @return array Empty array.
+	 */
+	public function get_no_image_attributes(): array {
+		return array();
+	}
+
+	/**
+	 * Let WordPress add its image attributes again once the email has rendered.
+	 */
+	public function restore_web_image_attributes(): void {
+		remove_filter( 'wp_get_loading_optimization_attributes', array( $this, 'get_no_image_attributes' ), PHP_INT_MAX );
+		remove_filter( 'wp_calculate_image_srcset_meta', array( $this, 'get_no_image_attributes' ), PHP_INT_MAX );
+	}
+
+	/**
+	 * Adds the settings for core blocks to the editor's theme.
+	 *
+	 * @param \WP_Theme_JSON $editor_theme_json Editor theme JSON.
+	 */
+	public function add_block_settings( \WP_Theme_JSON $editor_theme_json ): \WP_Theme_JSON {
+		$editor_theme_json->merge( $this->get_theme_json_part( 'settings' ) );
+		return $editor_theme_json;
+	}
+
+	/**
+	 * Adds the styles for core blocks to the editor's theme.
 	 *
 	 * @param \WP_Theme_JSON $editor_theme_json Editor theme JSON.
 	 */
 	public function adjust_theme_json( \WP_Theme_JSON $editor_theme_json ): \WP_Theme_JSON {
-		$theme_json = (string) file_get_contents( __DIR__ . '/theme.json' );
-		$theme_json = json_decode( $theme_json, true );
+		$editor_theme_json->merge( $this->get_theme_json_part( 'styles' ) );
+		return $editor_theme_json;
+	}
+
+	/**
+	 * Gets one top-level part of this integration's theme.json, such as its settings or styles.
+	 *
+	 * @param string $part The top-level key of theme.json.
+	 */
+	private function get_theme_json_part( string $part ): \WP_Theme_JSON {
+		$theme_json = json_decode( (string) file_get_contents( __DIR__ . '/theme.json' ), true );
 		/**
 		 * Loaded theme json.
 		 *
 		 * @var array $theme_json
 		 */
-		$editor_theme_json->merge( new \WP_Theme_JSON( $theme_json, 'default' ) );
-		return $editor_theme_json;
+		return new \WP_Theme_JSON(
+			array(
+				'version' => $theme_json['version'],
+				$part     => $theme_json[ $part ],
+			),
+			'default'
+		);
 	}
 
 	/**
@@ -144,6 +206,7 @@ class Initializer {
 		$allowed_styles[] = 'mso-padding-alt';
 		$allowed_styles[] = 'mso-font-width';
 		$allowed_styles[] = 'mso-text-raise';
+		$allowed_styles[] = 'word-break';
 		return $allowed_styles;
 	}
 
@@ -159,6 +222,10 @@ class Initializer {
 	 * @return array Modified block settings.
 	 */
 	public function update_block_settings( array $settings ): array {
+		if ( ! isset( $settings['name'] ) ) {
+			return $settings;
+		}
+
 		// Enable blocks in email editor and set rendering callback.
 		if ( in_array( $settings['name'], self::ALLOWED_BLOCK_TYPES, true ) ) {
 			$settings['supports']['email']     = true;
@@ -204,6 +271,7 @@ class Initializer {
 		switch ( $block_name ) {
 			case 'core/heading':
 			case 'core/paragraph':
+			case 'core/preformatted':
 			case 'core/site-title':
 			case 'core/post-title':
 				$renderer = new Text();
@@ -232,8 +300,14 @@ class Initializer {
 			case 'core/group':
 				$renderer = new Group();
 				break;
+			case 'core/pullquote':
+				$renderer = new Pullquote();
+				break;
 			case 'core/quote':
 				$renderer = new Quote();
+				break;
+			case 'core/separator':
+				$renderer = new Separator();
 				break;
 			case 'core/social-link':
 				$renderer = new Social_Link();
@@ -246,6 +320,9 @@ class Initializer {
 				break;
 			case 'core/gallery':
 				$renderer = new Gallery();
+				break;
+			case 'core/post-template':
+				$renderer = new Post_Template();
 				break;
 			case 'core/media-text':
 				$renderer = new Media_Text();

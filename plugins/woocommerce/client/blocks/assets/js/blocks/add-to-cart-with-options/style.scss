@@ -11,6 +11,12 @@
 	display: none;
 }
 
+// The notices list is the form's first child, so the flow layout's first-child
+// margin reset doesn't reach the first inner block. Reset it while no notice is shown.
+.wc-block-add-to-cart-with-options__notices[hidden] + * {
+	margin-block-start: 0;
+}
+
 // Set the height to 100% so when the quantity selector is inside a flex
 // container with `verticalAlignment: stretch` (that's the default in WC core
 // templates), the quantity selector will stretch to the height of the container.
@@ -18,7 +24,21 @@
 	height: 100%;
 }
 
-:where(.wc-block-add-to-cart-with-options) {
+// Default radius lives on the block wrapper so user/theme border-radius
+// styles (inline or global) override it, then inner elements inherit.
+:where(.wc-block-add-to-cart-with-options__quantity-selector) {
+	border: 1px solid $universal-translucent-border-color;
+	border-radius: $universal-border-radius;
+}
+
+.wc-block-add-to-cart-with-options__quantity-selector .wc-block-components-quantity-selector:where(:has(input:not([type="hidden"]))) {
+	border-width: 0;
+	border-radius: inherit;
+}
+
+:where(.wc-block-add-to-cart-with-options),
+:where(.wc-block-add-to-cart-with-options__quantity-selector),
+:where(.wc-block-add-to-cart-with-options-grouped-product-item-selector) {
 	// This resets some WC component styles, so we need it to have specificity
 	// until those stylesheets are updated.
 	.wc-block-components-quantity-selector.wc-block-components-quantity-selector {
@@ -27,6 +47,7 @@
 		margin-bottom: 0;
 		margin-right: 0;
 	}
+
 	:where(.wc-block-components-quantity-selector) {
 		&::after {
 			border: 1px solid currentColor;
@@ -41,7 +62,6 @@
 			-moz-appearance: textfield;
 			border: unset;
 			text-align: center;
-			order: 2;
 			font-weight: 600;
 			background-color: transparent;
 			color: currentColor;

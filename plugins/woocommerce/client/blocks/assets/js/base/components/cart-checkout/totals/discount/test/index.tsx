@@ -7,12 +7,12 @@ import { applyCheckoutFilter } from '@woocommerce/blocks-checkout';
 import { getSetting } from '@woocommerce/settings';
 import { CartResponseTotalsItem } from '@woocommerce/type-defs/cart-response';
 import type { LoadingMaskProps } from '@woocommerce/base-components/loading-mask';
+import type { RemovableChipProps } from '@woocommerce/blocks-components/chip/removable-chip';
+import type { TotalsItemProps } from '@woocommerce/blocks-components/totals/item';
 /**
  * Internal dependencies
  */
 import TotalsDiscount, { TotalsDiscountProps } from '..';
-import { RemovableChipProps } from '../../../../../../../../packages/components/chip/removable-chip';
-import { TotalsItemProps } from '../../../../../../../../packages/components/totals/item';
 
 // Mock external dependencies
 jest.mock( '@woocommerce/settings', () => ( {
@@ -35,25 +35,24 @@ const mockTotalsItem = jest.fn();
 // Mock LoadingMask component
 jest.mock(
 	'@woocommerce/base-components/loading-mask',
-	() => ( props: LoadingMaskProps ) =>
-		(
+	() => ( props: LoadingMaskProps ) => (
+		<div
+			className="wc-block-components-loading-mask"
+			data-testid={ props.isLoading ? 'loading-mask' : 'not-loading' }
+		>
+			{ props.isLoading && (
+				<span className="screen-reader-text">
+					{ props.screenReaderLabel }
+				</span>
+			) }
 			<div
-				className="wc-block-components-loading-mask"
-				data-testid={ props.isLoading ? 'loading-mask' : 'not-loading' }
+				className="wc-block-components-loading-mask__children"
+				aria-hidden={ props.isLoading ? 'true' : 'false' }
 			>
-				{ props.isLoading && (
-					<span className="screen-reader-text">
-						{ props.screenReaderLabel }
-					</span>
-				) }
-				<div
-					className="wc-block-components-loading-mask__children"
-					aria-hidden={ props.isLoading ? 'true' : 'false' }
-				>
-					{ props.children }
-				</div>
+				{ props.children }
 			</div>
-		)
+		</div>
+	)
 );
 
 jest.mock( '@woocommerce/blocks-components', () => ( {
@@ -415,6 +414,34 @@ describe( 'TotalsDiscount', () => {
 				'Remove coupon "Test Coupon"'
 			);
 			expect( removeButton ).toBeDisabled();
+		} );
+
+		it( 'should disable remove buttons, without the loading mask, when disabled is true', () => {
+			const props = {
+				...defaultProps,
+				cartCoupons: [
+					{
+						code: 'COUPON1',
+						label: 'Test Coupon',
+						totals: {
+							...defaultCouponTotals,
+							total_discount: '500',
+							total_discount_tax: '0',
+						},
+					},
+				],
+				values: {
+					total_discount: '500',
+					total_discount_tax: '0',
+				},
+				disabled: true,
+			};
+			render( <TotalsDiscount { ...props } /> );
+
+			expect(
+				screen.getByLabelText( 'Remove coupon "Test Coupon"' )
+			).toBeDisabled();
+			expect( screen.getByTestId( 'not-loading' ) ).toBeInTheDocument();
 		} );
 
 		it( 'should not call removeCoupon when button is disabled', async () => {

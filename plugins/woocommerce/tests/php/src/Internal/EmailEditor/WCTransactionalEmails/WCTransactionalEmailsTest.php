@@ -4,44 +4,19 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\EmailEditor\WCTransactionalEmails;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\EmailEditor\WCTransactionalEmails\WCTransactionalEmails;
-use Automattic\WooCommerce\Internal\EmailEditor\WCTransactionalEmails\WCTransactionalEmailPostsGenerator;
 
 /**
  * Tests for the WCTransactionalEmails class.
  */
 class WCTransactionalEmailsTest extends \WC_Unit_Test_Case {
 	/**
-	 * @var WCTransactionalEmails $transactional_emails
-	 */
-	private WCTransactionalEmails $transactional_emails;
-
-	/**
-	 * @var WCTransactionalEmailPostsGenerator|\PHPUnit\Framework\MockObject\MockObject
-	 */
-	private $mock_email_generator;
-
-	/**
 	 * Setup test case.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		add_option( 'woocommerce_feature_block_email_editor_enabled', 'yes' );
-
-		// Create a mock for the email generator.
-		$this->mock_email_generator = $this->getMockBuilder( WCTransactionalEmailPostsGenerator::class )
-			->disableOriginalConstructor()
-			->onlyMethods( array( 'initialize' ) )
-			->getMock();
-
-		// Create a reflection of the WCTransactionalEmails class.
-		$reflection = new \ReflectionClass( WCTransactionalEmails::class );
-
-		// Create an instance and set the mocked generator.
-		$this->transactional_emails = new WCTransactionalEmails();
-		$property                   = $reflection->getProperty( 'email_template_generator' );
-		$property->setAccessible( true );
-		$property->setValue( $this->transactional_emails, $this->mock_email_generator );
 	}
 
 	/**
@@ -77,36 +52,49 @@ class WCTransactionalEmailsTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Test that init_email_templates is not called on non-WooCommerce admin pages.
+	 * Test that get_core_transactional_emails returns the unfiltered core list.
 	 */
-	public function testInitEmailTemplatesNotCalledOnNonWooCommercePages(): void {
-		set_current_screen( 'front' );
+	public function testGetCoreTransactionalEmailsIgnoresBlockEditorFilter(): void {
+		add_filter(
+			'woocommerce_transactional_emails_for_block_editor',
+			function ( $emails ) {
+				$emails[] = 'custom_email';
+				return $emails;
+			}
+		);
 
-		// Set expectation that initialize should not be called.
-		$this->mock_email_generator->expects( $this->never() )
-			->method( 'initialize' );
+		$emails = WCTransactionalEmails::get_core_transactional_emails();
 
-		$this->transactional_emails->init_email_templates();
+		$this->assertIsArray( $emails );
+		$this->assertContains( 'customer_new_account', $emails );
+		$this->assertNotContains( 'custom_email', $emails );
 	}
 
 	/**
-	 * Test that init_email_templates is called on WooCommerce admin pages.
+	 * @testdox The back-in-stock emails are listed on a site that still turns the feature on with the alpha constant.
 	 */
-	public function testInitEmailTemplatesCalledOnWooCommercePages(): void {
-		set_current_screen( 'woocommerce_page_wc-admin' );
+	public function test_stock_notification_emails_are_listed_with_the_alpha_constant(): void {
+		update_option( 'woocommerce_feature_customer_stock_notifications_enabled', 'no' );
+		update_option( 'woocommerce_db_version', '11.1.0' );
+		Constants::set_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED', true );
 
-		// Set expectation that initialize should be called exactly once.
-		$this->mock_email_generator->expects( $this->once() )
-			->method( 'initialize' );
+		try {
+			$emails = WCTransactionalEmails::get_core_transactional_emails();
+		} finally {
+			Constants::clear_single_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' );
+		}
 
-		$this->transactional_emails->init_email_templates();
+		$this->assertContains( 'customer_stock_notification', $emails );
+		$this->assertContains( 'customer_stock_notification_verify', $emails );
+		$this->assertContains( 'customer_stock_notification_verified', $emails );
 	}
 
 	/**
-	 * Cleanup after test.
+	 * @testdox Deprecated init_email_templates() is a no-op that triggers a deprecation notice.
 	 */
-	public function tearDown(): void {
-		parent::tearDown();
-		update_option( 'woocommerce_feature_block_email_editor_enabled', 'no' );
+	public function testDeprecatedInitEmailTemplatesIsNoop(): void {
+		$this->setExpectedDeprecated( WCTransactionalEmails::class . '::init_email_templates' );
+
+		( new WCTransactionalEmails() )->init_email_templates();
 	}
 }

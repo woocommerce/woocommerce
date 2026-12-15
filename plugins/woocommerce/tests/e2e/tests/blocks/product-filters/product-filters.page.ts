@@ -37,26 +37,10 @@ export class ProductFiltersPage {
 		if ( page === 'frontend' ) {
 			return (
 				await this.frontendUtils.getBlockByName( blockName )
-			 ).filter( {
+			).filter( {
 				has: this.page.locator( ':visible' ),
 			} );
 		}
 		return this.editor.getBlockByName( blockName );
-	}
-
-	async getProductFiltersOverlayNavigationBlock( {
-		page,
-	}: {
-		page: 'frontend' | 'editor';
-	} ) {
-		const blockName = 'woocommerce/product-filters-overlay-navigation';
-		if ( page === 'frontend' ) {
-			return (
-				await this.frontendUtils.getBlockByName( blockName )
-			 ).filter( {
-				has: this.page.locator( ':visible' ),
-			} );
-		}
-		return this.editor.canvas.getByLabel( 'Block: Overlay Navigation' );
 	}
 }

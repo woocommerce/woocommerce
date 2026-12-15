@@ -83,7 +83,7 @@ class LocationsController extends \Automattic\WooCommerce\Internal\AbstractFeatu
 		 *
 		 * @param string[] $feature_ids Feature ids.
 		 *
-		 * @since 11.0.0
+		 * @since 11.5.0
 		 */
 		return (array) apply_filters( self::CONSUMER_FILTER, array() );
 	}
@@ -151,7 +151,7 @@ class LocationsController extends \Automattic\WooCommerce\Internal\AbstractFeatu
 		 * Fires once the wc_locations table exists, so location consumers can seed
 		 * their default location(s).
 		 *
-		 * @since 11.0.0
+		 * @since 11.5.0
 		 */
 		do_action( self::LOCATIONS_READY_ACTION );
 	}

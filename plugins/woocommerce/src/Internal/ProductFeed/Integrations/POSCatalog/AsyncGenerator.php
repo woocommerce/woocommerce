@@ -11,9 +11,11 @@ namespace Automattic\WooCommerce\Internal\ProductFeed\Integrations\POSCatalog;
 
 use ActionScheduler_AsyncRequest_QueueRunner;
 use ActionScheduler_Store;
+use Automattic\WooCommerce\Internal\ProductFeed\Feed\FeedLockException;
 use Automattic\WooCommerce\Internal\ProductFeed\Feed\ProductWalker;
 use Automattic\WooCommerce\Internal\ProductFeed\Feed\ResumableFeedInterface;
 use Automattic\WooCommerce\Internal\ProductFeed\Feed\WalkerProgress;
+use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -171,7 +173,7 @@ class AsyncGenerator {
 		// group only (not args) and treats a running action as a blocker, so a unique enqueue of the next
 		// chunk would be rejected while the current chunk's action is still running. Per-job de-duplication
 		// is handled by as_unschedule_all_actions() in get_status() instead.
-		as_enqueue_async_action(
+		ActionSchedulerUtil::enqueue_async(
 			self::FEED_GENERATION_ACTION,
 			array( $option_key ),
 			'woo-product-feed',
@@ -206,16 +208,20 @@ class AsyncGenerator {
 
 		$is_first_chunk = self::STATE_SCHEDULED === $status['state'];
 
+		// A continuation saved by an older version tracked pages rather than product IDs, so it cannot be
+		// resumed. Restart it from scratch right away instead of leaving it for the stuck-job recovery.
+		if ( ! $is_first_chunk && ! isset( $status['last_product_id'] ) ) {
+			$this->discard_feed( $status );
+			unset( $status['page'] );
+			$is_first_chunk = true;
+		}
+
 		// A continuation must know which feed file it is appending to. If it doesn't, the status is
 		// corrupt; bail and let the heartbeat-based recovery restart generation from scratch.
 		if ( ! $is_first_chunk && empty( $status['file_name'] ) ) {
 			wc_get_logger()->error( 'Invalid feed generation continuation status', array( 'status' => $status ) );
 			return;
 		}
-
-		$status['state']      = self::STATE_IN_PROGRESS;
-		$status['updated_at'] = time();
-		update_option( $option_key, $status );
 
 		$feed = null;
 		try {
@@ -225,13 +231,20 @@ class AsyncGenerator {
 
 			if ( $is_first_chunk ) {
 				$status['file_name']       = $feed->open();
-				$status['page']            = 1;
+				$status['last_product_id'] = 0;
 				$status['processed']       = 0;
 				$status['entries_written'] = 0;
-				update_option( $option_key, $status );
 			} else {
 				$feed->open( (string) $status['file_name'], (int) ( $status['entries_written'] ?? 0 ) );
 			}
+
+			// Only now that the feed lock is held (acquired by open()) do we claim the job as in-progress
+			// and refresh the heartbeat. Doing it earlier would rewrite the status — and bump updated_at —
+			// even for a run that immediately steps aside on FeedLockException, contradicting that path's
+			// "leave the status untouched" intent and refreshing the heartbeat of a job it never wrote.
+			$status['state']      = self::STATE_IN_PROGRESS;
+			$status['updated_at'] = time();
+			update_option( $option_key, $status );
 
 			$walker = ProductWalker::from_integration( $this->integration, $feed );
 			$walker->set_batch_size( $this->get_batch_size() );
@@ -239,33 +252,32 @@ class AsyncGenerator {
 
 			$this->apply_mapper_args( $status['args'] ?? array() );
 
-			$start_page     = max( 1, (int) ( $status['page'] ?? 1 ) );
+			// The walker's total only counts products after `last_product_id`, so add what earlier chunks processed.
 			$base_processed = (int) ( $status['processed'] ?? 0 );
-			$progress       = $walker->walk_batches(
+			$progress       = $walker->walk_chunk(
 				function ( WalkerProgress $progress ) use ( &$status, $option_key, $base_processed ) {
 					// Refresh progress and the heartbeat after every batch, so polling sees smooth progress
 					// within a chunk rather than a single jump at the chunk boundary.
-					$status = $this->update_progress( $status, $base_processed + $progress->processed_items, $progress->total_count );
+					$status = $this->update_progress( $status, $base_processed + $progress->processed_items, $base_processed + $progress->total_count );
 					update_option( $option_key, $status );
 				},
-				$start_page,
+				(int) $status['last_product_id'],
 				$this->get_chunk_batch_count( $option_key )
 			);
 
 			// The feed's entry count is already cumulative across chunks (open() seeds it with the running
 			// total when resuming), so store it as-is rather than adding to the previous total.
-			$status                    = $this->update_progress( $status, $base_processed + $progress->processed_items, $progress->total_count );
+			$status                    = $this->update_progress( $status, $base_processed + $progress->processed_items, $base_processed + $progress->total_count );
 			$status['entries_written'] = $feed->get_entry_count();
-			$status['page']            = $start_page + $progress->processed_batches;
+			$status['last_product_id'] = $progress->last_product_id;
 
-			$is_complete = $progress->total_batch_count <= 0 || (int) $status['page'] > $progress->total_batch_count;
+			$is_complete = $progress->processed_batches >= $progress->total_batch_count;
 
 			if ( $is_complete ) {
 				$feed->end();
 
 				$status['state']        = self::STATE_COMPLETED;
 				$status['progress']     = 100;
-				$status['url']          = $feed->get_file_url();
 				$status['path']         = $feed->get_file_path();
 				$status['completed_at'] = time();
 				update_option( $option_key, $status );
@@ -275,14 +287,24 @@ class AsyncGenerator {
 					time() + self::FEED_EXPIRY,
 					self::FEED_DELETION_ACTION,
 					array( $option_key, $feed->get_file_path() ),
-					'woo-product-feed',
-					false
+					'woo-product-feed'
 				);
 			} else {
 				$feed->flush();
 				update_option( $option_key, $status );
 				$this->schedule_generation_action( $option_key );
 			}
+		} catch ( FeedLockException $e ) {
+			// Another process already holds the feed file lock and is actively writing it, so this run
+			// is a redundant duplicate (e.g. Action Scheduler re-ran a slow chunk while the original was
+			// still in flight). Step aside and leave the status untouched: the lock holder is making
+			// progress, so marking the job failed here would report a failure for a healthy generation
+			// and let the next poll discard the partial file the holder is still writing. Release only
+			// this run's own handle (which never acquired the lock, so closing it cannot free the holder's).
+			if ( $feed instanceof ResumableFeedInterface ) {
+				$feed->flush();
+			}
+			return;
 		} catch ( \Throwable $e ) {
 			wc_get_logger()->error(
 				'Feed generation failed',

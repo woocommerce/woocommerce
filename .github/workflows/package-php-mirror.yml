@@ -12,11 +12,12 @@ jobs:
     mirror:
         name: Prepare and mirror the package
         runs-on: ubuntu-latest
+        timeout-minutes: 5
         permissions:
             contents: read
         steps:
             - name: Checkout monorepo
-              uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 #v4.2.2
+              uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
             - name: Setup WooCommerce Monorepo
               uses: ./.github/actions/setup-woocommerce-monorepo
@@ -45,7 +46,7 @@ jobs:
                   fi
 
             - name: Push to mirror
-              uses: Automattic/action-push-to-mirrors@4dfc139699dff77d96af45b2aaf70888c8cd963d #v2.2.2
+              uses: Automattic/action-push-to-mirrors@46d3281e79fa9536bf735d78016b33e27b319fa2 #v2.3.3
               with:
                   token: ${{ env.mirror_org == 'Automattic' && secrets.API_TOKEN_GITHUB || secrets.PR_ASSIGN_TOKEN }}
                   username: ${{ env.mirror_org == 'Automattic' && 'matticbot' || 'woocommercebot' }}

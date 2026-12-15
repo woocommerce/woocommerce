@@ -11,7 +11,9 @@ The email rendering system includes **Core Blocks Integration** that provides de
 -   [Renderer Classes](#renderer-classes)
     -   [Renderer](#renderer)
     -   [Content_Renderer](#content_renderer)
+-   [Render Lifecycle Actions](#render-lifecycle-actions)
 -   [Rendering Direction](#rendering-direction)
+-   [Previews](#previews)
 -   [Core Blocks Integration](#core-blocks-integration)
 -   [Table Wrapper Helper](#table-wrapper-helper)
 -   [Styles Helper](#styles-helper)
@@ -89,7 +91,7 @@ public function render(
 **Returns:** An array containing:
 
 -   `html`: The complete HTML email content
--   `text`: The plain text version of the email
+-   `text`: The plain text version of the email. Personalization tag tokens, including those of tags not registered yet, stay in it as comments, and links whose URL is a tag keep the tag as their target. Bold text is marked as `*text*`. Personalize it with `Personalizer::RENDERING_CONTEXT_TEXT`.
 
 **Example Usage:**
 
@@ -117,6 +119,45 @@ $rendered_email = $renderer->render(
 $html_content = $rendered_email['html'];
 $text_content = $rendered_email['text'];
 ```
+
+#### Rendering without a saved post
+
+Use `render_from_content()` to render block markup that has no database record.
+
+```php
+/**
+ * Renders block markup that has no backing post.
+ *
+ * @param string $content       Block HTML markup to render.
+ * @param string $template_slug Block template slug to render the content with.
+ * @param string $subject Email subject.
+ * @param string $pre_header An email preheader or preview text.
+ * @param string $language Email language.
+ * @param string $meta_robots Optional meta robots value for browser display.
+ * @return array
+ */
+public function render_from_content(
+    string $content,
+    string $template_slug,
+    string $subject,
+    string $pre_header,
+    string $language = 'en',
+    string $meta_robots = ''
+): array
+```
+
+**Example Usage:**
+
+```php
+$rendered_email = $renderer->render_from_content(
+    $block_markup,
+    'my-email-template-slug',
+    'Order Confirmation',
+    'Your order has been confirmed'
+);
+```
+
+Internally the renderer wraps the markup in a synthetic `WP_Post` with `ID === 0`; the rendering pipeline treats that ID as "no database record" and reads everything from the post object.
 
 ### Content_Renderer
 
@@ -185,6 +226,50 @@ $html        = $result['html'];
 $styles      = $result['styles'];
 ```
 
+## Render Lifecycle Actions
+
+Two actions mark the start and the end of rendering an email's content. Use them to set up state a render needs and to put it back afterwards, for example a filter that must not apply to email HTML. `Content_Renderer` is reused for every email in a request, so anything left behind affects later renders and the rest of the request.
+
+```php
+/**
+ * Fires when rendering an email's content is about to start.
+ *
+ * @since 2.9.2
+ */
+do_action( 'woocommerce_email_editor_render_start' );
+
+/**
+ * Fires when rendering an email has finished, whether it succeeded or threw.
+ *
+ * @since 2.18.0
+ */
+do_action( 'woocommerce_email_editor_render_end' );
+```
+
+**Example Usage:**
+
+```php
+add_action(
+    'woocommerce_email_editor_render_start',
+    function () {
+        remove_filter( 'render_block', 'my_plugin_add_front_end_markup' );
+    }
+);
+
+add_action(
+    'woocommerce_email_editor_render_end',
+    function () {
+        add_filter( 'render_block', 'my_plugin_add_front_end_markup' );
+    }
+);
+```
+
+Each start is followed by exactly one end. Renders must not be nested, which the package does not check: a nested render resets the outer one's globals and rendering context. The end action fires from the same `finally` block that resets the renderer, so it also fires when a render throws.
+
+By then the renderer has been reset: the rendering context is gone and the `$post` and template globals are back to what they were, so the action carries no arguments and a callback cannot tell which email finished. A callback that needs the post should read it at the start of the render. A callback must also not throw, because it would mask the render's own error and stop later callbacks from restoring their state.
+
+Versions before 2.18.0 do not fire the end action, so a plugin that supports them cannot rely on the render end alone to undo its setup.
+
 ## Rendering Direction
 
 Full email rendering resolves text direction once per render and shares it with the template shell, preprocessors, and block renderers.
@@ -204,6 +289,58 @@ add_filter(
 When `is_rtl` is explicitly `true`, the rendered email uses RTL direction. When it is explicitly `false`, the rendered email uses LTR direction even if the `$language` argument is an RTL language. Non-boolean values are ignored.
 
 When `is_rtl` is absent, `Renderer::render()` falls back to the `$language` argument using a conservative RTL primary-language allow-list, then defaults to LTR when the language is empty or not recognized. Direct `Content_Renderer` callers do not have a language argument, so they use explicit filtered `is_rtl` when present and otherwise default to LTR.
+
+## Previews
+
+The preview pipeline sets `is_user_preview` to `true` in both the rendering context and the personalizer context.
+
+Block renderers and personalization tag callbacks should use sample data during previews and avoid delivery-related side effects.
+
+The personalizer context also contains `recipient_email`, which is the current user's email address or `null` when no user is logged in.
+
+The `woocommerce_email_editor_send_preview_email_personalizer_context` filter receives the context array and the email post (`WP_Post` or `null`). Existing callbacks accepting only the context array continue to work.
+
+### Preview hooks
+
+| Hook | Arguments | Purpose |
+| --- | --- | --- |
+| `woocommerce_email_editor_rendering_email_context` | `$email_context` (array), `$post` (WP_Post or null), `$template` (WP_Block_Template or null) | Provide context to block renderers. |
+| `woocommerce_email_editor_send_preview_email` | `$post_data` (array) | Process or override sending a preview email. |
+| `woocommerce_email_editor_send_preview_email_subject` | `$subject` (string), `$post` (WP_Post) | Customize the preview subject. |
+| `woocommerce_email_editor_preview_post_template_html` | `$post` (WP_Post) | Generate HTML for the preview template. |
+| `woocommerce_email_editor_send_preview_email_rendered_data` | `$rendered_data` (array), `$post` (WP_Post) | Modify rendered email data. |
+| `woocommerce_email_editor_send_preview_email_personalizer_context` | `$personalizer_context` (array), `$post` (WP_Post or null) | Supply personalization data. |
+| `woocommerce_email_editor_send_preview_email_before_wp_mail` | `$to`, `$subject`, `$body` (strings) | Run actions before sending. |
+| `woocommerce_email_editor_send_preview_email_after_wp_mail` | `$to`, `$subject`, `$body` (strings), `$result` (bool) | Run actions after sending. |
+
+### Adding custom preview data
+
+Consumers can extend the personalizer context with their own sample data:
+
+```php
+add_filter(
+    'woocommerce_email_editor_send_preview_email_personalizer_context',
+    function ( $context, $post = null ) {
+        if ( ! is_array( $context ) ) {
+            return $context;
+        }
+
+        $context['customer_first_name'] = 'Sample Customer';
+
+        if ( $post instanceof WP_Post ) {
+            $context['preview_post_id'] = $post->ID;
+        }
+
+        return $context;
+    },
+    10,
+    2
+);
+```
+
+The post argument is null when personalization is performed without a backing post.
+
+See [Personalization Tags](personalization-tags.md) for details on using context in tag callbacks.
 
 ## Core Blocks Integration
 

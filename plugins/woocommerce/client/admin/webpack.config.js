@@ -12,12 +12,12 @@ const webpack = require( 'webpack' );
 /**
  * Internal dependencies
  */
-const CustomTemplatedPathPlugin = require( './bin/custom-templated-path-webpack-plugin' );
-const UnminifyWebpackPlugin = require( './bin/unminify-webpack-plugin.js' );
 const {
 	webpackConfig: styleConfig,
 } = require( '@woocommerce/internal-build/style-build' );
 const WooCommerceDependencyExtractionWebpackPlugin = require( '@woocommerce/dependency-extraction-webpack-plugin/src/index' );
+const CustomTemplatedPathPlugin = require( './bin/custom-templated-path-webpack-plugin' );
+const UnminifyWebpackPlugin = require( './bin/unminify-webpack-plugin.js' );
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const WC_ADMIN_PHASE = process.env.WC_ADMIN_PHASE || 'development';
@@ -35,7 +35,6 @@ const getSubdirectoriesAt = ( searchPath ) => {
 
 const WC_ADMIN_PACKAGES_DIR = '../../../../packages/js';
 const WP_ADMIN_SCRIPTS_DIR = './client/wp-admin-scripts';
-
 // Admin writes directly to the plugin's `assets/client/admin/` so PHP can
 // enqueue without an intermediate copy step. The JS config and every composed
 // package CSS config use this constant for `output.path`.
@@ -52,7 +51,6 @@ const wcAdminPackages = [
 	'currency',
 	'customer-effort-score',
 	'date',
-	'experimental-products-app',
 	'experimental',
 	'explat',
 	'navigation',
@@ -62,7 +60,6 @@ const wcAdminPackages = [
 	'tracks',
 	'onboarding',
 	'sanitize',
-	'settings-ui',
 	'remote-logging',
 	'email-editor',
 ];
@@ -145,15 +142,11 @@ const jsConfig = {
 								__dirname,
 								'../../../../pnpm-lock.yaml'
 							),
-							require.resolve(
-								'@woocommerce/dependency-extraction-webpack-plugin'
-							),
-							require.resolve(
-								'@woocommerce/internal-build/style-build'
-							),
+							require.resolve( '@woocommerce/dependency-extraction-webpack-plugin' ),
+							require.resolve( '@woocommerce/internal-build/style-build' ),
 						],
 					},
-			  },
+				},
 	entry: getEntryPoints(),
 	output: {
 		filename: ( data ) => {
@@ -199,9 +192,7 @@ const jsConfig = {
 								isHot &&
 								require.resolve( 'react-refresh/babel' ),
 							isProduction &&
-								require.resolve(
-									'babel-plugin-transform-react-remove-prop-types'
-								),
+								require.resolve( 'babel-plugin-transform-react-remove-prop-types' ),
 						].filter( Boolean ),
 						cacheDirectory: path.resolve(
 							__dirname,
@@ -212,6 +203,14 @@ const jsConfig = {
 				},
 			},
 			{ test: /\.md$/, use: 'raw-loader' },
+			{
+				// @wordpress/theme declares sideEffects: false, which would
+				// tree-shake bare imports of its design tokens stylesheet.
+				// TODO: remove this rule when bumping @wordpress/theme past
+				// 0.17.0; newer releases fix the tree-shaking upstream.
+				test: /@wordpress[\/\\]theme[\/\\].*\.css$/,
+				sideEffects: true,
+			},
 			{
 				test: /\.(png|jpe?g|gif|svg|eot|ttf|woff|woff2)$/,
 				type: 'asset',
@@ -367,13 +366,6 @@ if ( ! isProduction || WC_ADMIN_PHASE === 'development' ) {
 			allowedHosts: 'auto',
 			host: 'localhost',
 			port: 8887,
-			proxy: {
-				'/assets/client/admin': {
-					pathRewrite: {
-						'^/assets/client/admin': '',
-					},
-				},
-			},
 		};
 	}
 }

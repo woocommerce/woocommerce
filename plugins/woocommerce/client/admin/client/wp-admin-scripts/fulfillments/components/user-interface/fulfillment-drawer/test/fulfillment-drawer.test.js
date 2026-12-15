@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -60,5 +60,24 @@ describe( 'FulfillmentDrawer', () => {
 		);
 
 		expect( container.querySelector( '.is-closed' ) ).toBeInTheDocument();
+	} );
+	it( 'resets horizontal scroll on the drawer wrapper', () => {
+		const { container } = render(
+			<FulfillmentDrawer
+				isOpen={ true }
+				onClose={ jest.fn() }
+				orderId={ 123 }
+			/>
+		);
+
+		const wrapper = container.querySelector(
+			'.woocommerce-fulfillment-drawer'
+		);
+		expect( wrapper ).toBeInTheDocument();
+
+		wrapper.scrollLeft = 100;
+		fireEvent.scroll( wrapper );
+
+		expect( wrapper.scrollLeft ).toBe( 0 );
 	} );
 } );

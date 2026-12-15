@@ -16,10 +16,18 @@ class Settings_V2 extends WC_REST_Unit_Test_Case {
 	use ArraySubsetAsserts;
 
 	/**
+	 * Each test registers the settings filters that route registration reads.
+	 *
+	 * @var bool
+	 */
+	protected static $reuse_rest_server = false;
+
+	/**
 	 * Setup our test server, endpoints, and user info.
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->initialize_rest_api_routes();
 		$this->endpoint = new WC_REST_Setting_Options_Controller();
 		\Automattic\WooCommerce\RestApi\UnitTests\Helpers\SettingsHelper::register();
 		$this->user = $this->factory->user->create(
@@ -809,7 +817,7 @@ class Settings_V2 extends WC_REST_Unit_Test_Case {
 		$setting  = $response->get_data();
 		$this->assertEquals( 'text', $setting['type'] );
 
-		// Repalce the old value with something uniquely new.
+		// Replace the old value with something uniquely new.
 		$old_value = $setting['value'];
 		$new_value = $old_value . ' ' . rand( 1000, 9999 );
 		$request   = new WP_REST_Request( 'PUT', '/wc/v2/settings/general/woocommerce_store_address' );
@@ -847,7 +855,7 @@ class Settings_V2 extends WC_REST_Unit_Test_Case {
 		$setting  = $response->get_data();
 		$this->assertEquals( 'text', $setting['type'] );
 
-		// Repalce the old value with something uniquely new.
+		// Replace the old value with something uniquely new.
 		$old_value = $setting['value'];
 		$new_value = $old_value . ' ' . rand( 1000, 9999 );
 		$request   = new WP_REST_Request( 'PUT', '/wc/v2/settings/general/woocommerce_store_address_2' );
@@ -885,7 +893,7 @@ class Settings_V2 extends WC_REST_Unit_Test_Case {
 		$setting  = $response->get_data();
 		$this->assertEquals( 'text', $setting['type'] );
 
-		// Repalce the old value with something uniquely new.
+		// Replace the old value with something uniquely new.
 		$old_value = $setting['value'];
 		$new_value = $old_value . ' ' . rand( 1000, 9999 );
 		$request   = new WP_REST_Request( 'PUT', '/wc/v2/settings/general/woocommerce_store_city' );
@@ -923,7 +931,7 @@ class Settings_V2 extends WC_REST_Unit_Test_Case {
 		$setting  = $response->get_data();
 		$this->assertEquals( 'text', $setting['type'] );
 
-		// Repalce the old value with something uniquely new.
+		// Replace the old value with something uniquely new.
 		$old_value = $setting['value'];
 		$new_value = $old_value . ' ' . rand( 1000, 9999 );
 		$request   = new WP_REST_Request( 'PUT', '/wc/v2/settings/general/woocommerce_store_postcode' );

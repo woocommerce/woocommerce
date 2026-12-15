@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Utils;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use WP_Style_Engine;
 
@@ -67,6 +68,126 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Whether a value is a literal color rather than a palette slug.
+	 *
+	 * Only a value a slug could never be counts: a complete hex value, or functional notation of any
+	 * name, since a slug contains neither `#` nor a bracket. A bare word is a slug, including one
+	 * that names a CSS color -- classic themes register those, and the email cannot see their color.
+	 *
+	 * @param string $value Value of a color block attribute.
+	 * @return bool
+	 */
+	public static function is_color_literal( string $value ): bool {
+		$value = strtolower( trim( $value ) );
+
+		// #rgb, #rgba, #rrggbb, #rrggbbaa. A bare `#` or a stray `#zz` is not a color.
+		if ( 1 === preg_match( '/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/', $value ) ) {
+			return true;
+		}
+
+		// Any function name, so CSS color functions need no list here. The bracket has to close:
+		// `rgb(` is not a color either.
+		return 1 === preg_match( '/^[a-z][a-z0-9-]*\(.*\)$/', $value );
+	}
+
+	/**
+	 * Whether email clients can render a color value.
+	 *
+	 * Hex, a color keyword, and rgb() or hsl() with plain arguments are safe. Any other CSS function,
+	 * such as color-mix(), light-dark() or var(), is not: clients drop the whole declaration.
+	 *
+	 * @param mixed $color CSS color value. Untyped, because theme data arrives through filters.
+	 * @return bool
+	 */
+	public static function is_email_safe_color( $color ): bool {
+		if ( ! is_string( $color ) ) {
+			return false;
+		}
+
+		$color = strtolower( trim( $color ) );
+
+		if ( false !== strpos( $color, '(' ) ) {
+			// Nothing nested: rgb(var(--red), 0, 0) is as unusable as var() alone.
+			return 1 === preg_match( '/^(rgb|hsl)a?\([^()]+\)$/', $color );
+		}
+
+		// Hex, or a keyword such as `white`. Keywords are not checked against the CSS color names.
+		return self::is_color_literal( $color ) || 1 === preg_match( '/^[a-z]+$/', $color );
+	}
+
+	/**
+	 * Every color the palette defines, one entry per slug, highest priority origin first.
+	 *
+	 * `WP_Theme_JSON` layers origins so a later one wins, so they are read in reverse of that order.
+	 * One entry per slug matters because a lookup reads the first and the stylesheet's cascade reads
+	 * the last, which would give a block a different color by route. An entry needs a usable slug
+	 * and color to be kept, and an incomplete one does not claim its slug.
+	 *
+	 * @param array $settings Theme settings array, as `WP_Theme_JSON::get_settings()` returns it.
+	 * @return array Flat list of color definitions, one per slug, each with a usable slug and color.
+	 */
+	public static function palette_definitions( array $settings ): array {
+		$palette = $settings['color']['palette'] ?? array();
+
+		// The palette arrives through a filter, and a non-array origin is a TypeError in
+		// array_merge() rather than a warning.
+		$definitions = array();
+		foreach ( array( 'custom', 'theme', 'blocks', 'default' ) as $origin ) {
+			if ( isset( $palette[ $origin ] ) && is_array( $palette[ $origin ] ) ) {
+				$definitions = array_merge( $definitions, $palette[ $origin ] );
+			}
+		}
+
+		$by_slug = array();
+		foreach ( $definitions as $definition ) {
+			if ( ! is_array( $definition ) ) {
+				continue;
+			}
+
+			$slug  = $definition['slug'] ?? null;
+			$color = $definition['color'] ?? null;
+
+			// An entry has to be usable to claim the slug, or it shuts out an origin that defines
+			// the same slug properly.
+			if ( ! is_string( $slug ) || '' === $slug || ! is_string( $color ) || '' === trim( $color ) ) {
+				continue;
+			}
+
+			// First origin wins, so a slug already seen is a lower-priority duplicate.
+			if ( ! array_key_exists( $slug, $by_slug ) ) {
+				$by_slug[ $slug ] = $definition;
+			}
+		}
+
+		return array_values( $by_slug );
+	}
+
+	/**
+	 * Resolve a color slug against the palette.
+	 *
+	 * Searches every origin, highest priority first: a slug the user defined in the email's own
+	 * global styles (`custom`) beats the theme's, which beats core's.
+	 *
+	 * A slug no origin defines returns an empty string, so callers omit the declaration and the
+	 * block keeps the surrounding color. A literal color passes through.
+	 *
+	 * @param array  $settings   Theme settings array, as `WP_Theme_JSON::get_settings()` returns it.
+	 * @param string $color_slug Color slug, or a literal color.
+	 * @return string The color value, or an empty string for a slug the palette does not define.
+	 */
+	public static function resolve_color_from_palette( array $settings, string $color_slug ): string {
+		foreach ( self::palette_definitions( $settings ) as $color_definition ) {
+			if ( $color_definition['slug'] === $color_slug ) {
+				return strtolower( (string) $color_definition['color'] );
+			}
+		}
+
+		// Not lowercased the way a palette color is: a custom property name inside `var()` is
+		// case-sensitive.
+		return self::is_color_literal( $color_slug ) ? trim( $color_slug ) : '';
+	}
+
+	/**
 	 * Get normalized block styles by translating color slugs to actual color values.
 	 *
 	 * This method handles the normalization of color-related attributes like backgroundColor,
@@ -100,9 +221,12 @@ class Styles_Helper {
 			)
 		);
 
+		$block_style = $block_attributes['style'] ?? array();
+
+		// Some third-party blocks store a string here (e.g. Calendly's "style":"inline"), which is not a style object.
 		return array_replace_recursive(
 			$normalized_colors,
-			$block_attributes['style'] ?? array()
+			is_array( $block_style ) ? $block_style : array()
 		);
 	}
 
@@ -313,6 +437,17 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Converts a font size to a plain px length that email clients read, flattening clamp().
+	 *
+	 * @param string $font_size Font size, such as 32px, 2rem or clamp(…).
+	 * @return string|null The px length, or null when the value isn't a single readable size.
+	 */
+	public static function get_static_font_size( string $font_size ): ?string {
+		$px = self::convert_to_px( (string) self::clamp_to_static_px( $font_size ), false );
+		return null !== $px && preg_match( '/^\d+(\.\d+)?px$/', $px ) ? $px : null;
+	}
+
+	/**
 	 * Remove the CSS unit from a string.
 	 *
 	 * @param string $input The string to remove the unit from.
@@ -363,5 +498,51 @@ class Styles_Helper {
 		}
 		// Default.
 		return $min_px ?? $max_px ?? $clamp_str;
+	}
+
+	/**
+	 * Get the block's own left and right padding plus border width, in pixels.
+	 *
+	 * The block's email width includes these, so its content gets what's left. Percentages resolve against the block's email width, as CSS padding does.
+	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
+	 * @param array             $block_attrs Block attributes.
+	 * @param float             $email_width Block's email width in pixels.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return float
+	 */
+	public static function get_horizontal_box_width( array $block_attrs, float $email_width, Rendering_Context $rendering_context ): float {
+		$padding = $block_attrs['style']['spacing']['padding'] ?? array();
+		$border  = $block_attrs['style']['border'] ?? array();
+		$padding = is_array( $padding ) ? $padding : array();
+		$border  = is_array( $border ) ? $border : array();
+
+		$values = array( $padding['left'] ?? '0px', $padding['right'] ?? '0px' );
+		foreach ( array( 'left', 'right' ) as $side ) {
+			$side_border = is_array( $border[ $side ] ?? null ) ? $border[ $side ] : array();
+			$values[]    = $side_border['width'] ?? $border['width'] ?? '0px';
+		}
+
+		$variables_map = null;
+		$total         = 0.0;
+		foreach ( $values as $value ) {
+			if ( ! is_string( $value ) && ! is_numeric( $value ) ) {
+				continue;
+			}
+			$value = (string) $value;
+			if ( Preset_Variable_Resolver::is_preset_reference( $value ) ) {
+				$variables_map = $variables_map ?? Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+				$value         = Preset_Variable_Resolver::resolve( $value, $variables_map );
+			}
+			if ( '%' === substr( trim( $value ), -1 ) ) {
+				$total += $email_width * self::parse_value( $value ) / 100;
+				continue;
+			}
+			$px     = self::convert_to_px( $value, false );
+			$total += self::parse_value( $px ?? $value );
+		}
+
+		return $total;
 	}
 }

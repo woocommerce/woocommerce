@@ -1,6 +1,7 @@
 <?php
 
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Download_Directories;
+use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 /**
  * Class WC_Product_Download_Test
  */
@@ -9,31 +10,101 @@ class WC_Product_Download_Test extends WC_Unit_Test_Case {
 	 * Test for file without extension.
 	 */
 	public function test_is_allowed_filetype_with_no_extension() {
+		$filesystem                  = FilesystemUtil::get_wp_filesystem();
 		$upload_dir                  = trailingslashit( wp_upload_dir()['basedir'] );
-		$file_path_with_no_extension = $upload_dir . 'upload_file';
-		if ( ! file_exists( $file_path_with_no_extension ) ) {
-			// Copy an existing file without extension.
-			$this->assertTrue( touch( $file_path_with_no_extension ), 'Unable to create file without extension.' );
+		$file_path_with_no_extension = $upload_dir . 'upload_file-' . wp_generate_uuid4();
+		$this->assertTrue( $filesystem->touch( $file_path_with_no_extension ), 'Unable to create file without extension.' );
+
+		try {
+			$download = new WC_Product_Download();
+			$download->set_file( $file_path_with_no_extension );
+			$this->assertEquals( true, $download->is_allowed_filetype() );
+		} finally {
+			$filesystem->delete( $file_path_with_no_extension );
 		}
-		$download = new WC_Product_Download();
-		$download->set_file( $file_path_with_no_extension );
-		$this->assertEquals( true, $download->is_allowed_filetype() );
 	}
 
 	/**
 	 * Simulates test condition for windows when filename ends with a period.
 	 */
 	public function test_is_allowed_filetype_on_windows_with_period_at_end() {
+		$filesystem                   = FilesystemUtil::get_wp_filesystem();
 		$upload_dir                   = trailingslashit( wp_upload_dir()['basedir'] );
-		$file_path_with_period_at_end = $upload_dir . 'upload_file.';
-		if ( ! file_exists( $file_path_with_period_at_end ) ) {
-			// Copy an existing file without extension.
-			$this->assertTrue( touch( $file_path_with_period_at_end ), 'Unable to create file with period at the end.' );
+		$file_path_with_period_at_end = $upload_dir . 'upload_file-' . wp_generate_uuid4() . '.';
+		$this->assertTrue( $filesystem->touch( $file_path_with_period_at_end ), 'Unable to create file with period at the end.' );
+
+		try {
+			\Automattic\Jetpack\Constants::set_constant( 'PHP_OS', 'winnt' );
+			$download = new WC_Product_Download();
+			$download->set_file( $file_path_with_period_at_end );
+			$this->assertEquals( false, $download->is_allowed_filetype() );
+		} finally {
+			$filesystem->delete( $file_path_with_period_at_end );
 		}
-		\Automattic\Jetpack\Constants::set_constant( 'PHP_OS', 'winnt' );
+	}
+
+	/**
+	 * @testdox Shortcode download paths are allowed only when validate_file() accepts them.
+	 *
+	 * @testWith ["[s3 bucket=\"file.pdf\"]", true]
+	 *           ["[../wp-config.php]", false]
+	 *           ["[../../secret]", false]
+	 *           ["[:C/windows]", false]
+	 *
+	 * @param string $file    Download file path stored as a shortcode.
+	 * @param bool   $allowed Whether the shortcode is an allowed filetype.
+	 */
+	public function test_shortcode_file_paths_must_pass_validate_file( string $file, bool $allowed ): void {
 		$download = new WC_Product_Download();
-		$download->set_file( $file_path_with_period_at_end );
-		$this->assertEquals( false, $download->is_allowed_filetype() );
+		$download->set_file( $file );
+
+		$this->assertSame( $allowed, $download->is_allowed_filetype(), $file );
+	}
+
+	/**
+	 * @testdox The file type check reads the path the download handler opens for $path.
+	 * @testWith ["{site}/wp-content/plugins/woocommerce/woocommerce.php#.jpg", false]
+	 *           ["{site}/wp-content/plugins/woocommerce/woocommerce.php#x.jpg?y", false]
+	 *           ["{site}/wp-content/plugins/woocommerce/woocommerce.PHP#.JPG", false]
+	 *           ["{site}/wp-content/plugins/woocommerce/woocommerce.php?.jpg", false]
+	 *           ["{plugin_dir}/woocommerce/woocommerce.php#.jpg", false]
+	 *           ["wp-content/plugins/woocommerce/woocommerce.php#.jpg", false]
+	 *           ["{site}/wp-content/plugins/woocommerce/woocommerce.php%23.jpg", true]
+	 *           ["{site}/wp-content/plugins/woocommerce/woocommerce.php%3F.jpg", true]
+	 *           ["{site}/wp-content/plugins/woocommerce/assets/images/help.png#v2", true]
+	 *           ["{site}/wp-content/plugins/woocommerce/assets/images/help.png?v=2", true]
+	 *
+	 * @param string $path    File path; {site} is replaced with the site URL and {plugin_dir} with the plugins directory.
+	 * @param bool   $allowed Whether the file type should be allowed.
+	 */
+	public function test_file_type_matches_the_path_the_download_handler_opens( string $path, bool $allowed ): void {
+		$download = new WC_Product_Download();
+		$download->set_file( str_replace( array( '{site}', '{plugin_dir}' ), array( untrailingslashit( site_url() ), untrailingslashit( WP_PLUGIN_DIR ) ), $path ) );
+
+		$opened_path = WC_Download_Handler::parse_file_path( $download->get_file() )['file_path'];
+		$opened_type = wp_check_filetype( $opened_path, $download->get_allowed_mime_types() )['type'];
+
+		$this->assertSame( $opened_type, $download->get_file_type(), "The type check must read the same path the download handler opens ({$opened_path})." );
+		$this->assertSame( $allowed, $download->is_allowed_filetype(), $allowed ? 'The opened file has an allowed type, so the download must be allowed.' : 'The opened file is a PHP file, so the download must be refused.' );
+	}
+
+	/**
+	 * @testdox On Windows, a local file ending in a period is refused even when "$suffix" follows the period.
+	 * @testWith ["#x"]
+	 *           ["?x"]
+	 *
+	 * @param string $suffix Fragment or query string after the period.
+	 */
+	public function test_is_allowed_filetype_on_windows_with_period_before_fragment_or_query( string $suffix ): void {
+		try {
+			\Automattic\Jetpack\Constants::set_constant( 'PHP_OS', 'winnt' );
+			$download = new WC_Product_Download();
+			$download->set_file( site_url( '/wp-config.php.' . $suffix ) );
+
+			$this->assertFalse( $download->is_allowed_filetype(), 'Windows drops the trailing period, so the handler would open wp-config.php.' );
+		} finally {
+			\Automattic\Jetpack\Constants::clear_single_constant( 'PHP_OS' );
+		}
 	}
 
 	/**

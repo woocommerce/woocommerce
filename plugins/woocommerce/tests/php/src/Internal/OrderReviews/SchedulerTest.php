@@ -17,6 +17,41 @@ use WC_Unit_Test_Case;
  * @covers \Automattic\WooCommerce\Internal\OrderReviews\Scheduler
  */
 class SchedulerTest extends WC_Unit_Test_Case {
+	/**
+	 * Product ID shared by generic reviewable-order fixtures.
+	 *
+	 * @var int
+	 */
+	private static $reviewable_product_id;
+
+	/**
+	 * Create the immutable reviewable product before per-test transactions begin.
+	 */
+	public static function wpSetUpBeforeClass(): void {
+		self::enable_direct_product_attribute_lookup_updates();
+
+		try {
+			self::$reviewable_product_id = WC_Helper_Product::create_simple_product()->get_id();
+		} finally {
+			self::disable_direct_product_attribute_lookup_updates();
+		}
+	}
+
+	/**
+	 * Delete the shared product through the WooCommerce data store.
+	 */
+	public static function wpTearDownAfterClass(): void {
+		self::enable_direct_product_attribute_lookup_updates();
+
+		try {
+			$product = wc_get_product( self::$reviewable_product_id );
+			if ( $product ) {
+				$product->delete( true );
+			}
+		} finally {
+			self::disable_direct_product_attribute_lookup_updates();
+		}
+	}
 
 	/**
 	 * Prepare the mailer and enable the review-request email.
@@ -40,8 +75,6 @@ class SchedulerTest extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		$this->set_review_email_enabled( false );
-		remove_all_filters( 'woocommerce_should_send_review_request' );
-		remove_all_filters( 'woocommerce_review_request_delay_seconds' );
 		delete_option( 'woocommerce_feature_customer_review_request_enabled' );
 
 		parent::tearDown();
@@ -99,12 +132,22 @@ class SchedulerTest extends WC_Unit_Test_Case {
 		$order->update_status( 'completed' );
 		$first = (int) wc_get_order( $order->get_id() )->get_meta( Scheduler::SCHEDULED_META_KEY );
 
-		// Simulate a second completed-notification firing (e.g. status toggled back and forth).
-		sleep( 1 );
-		do_action( 'woocommerce_order_status_completed', $order->get_id() ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- existing core hook, fired here only to simulate a duplicate transition in the test.
+		do_action( 'woocommerce_order_status_completed', $order->get_id() );
 		$second = (int) wc_get_order( $order->get_id() )->get_meta( Scheduler::SCHEDULED_META_KEY );
 
 		$this->assertSame( $first, $second, 'Scheduled-at meta should not change on re-completion.' );
+		$this->assertCount(
+			1,
+			as_get_scheduled_actions(
+				array(
+					'hook'   => Scheduler::ACTION_HOOK,
+					'args'   => array( $order->get_id() ),
+					'status' => \ActionScheduler_Store::STATUS_PENDING,
+				),
+				'ids'
+			),
+			'A duplicate completion must not schedule a second review-request action.'
+		);
 	}
 
 	/**
@@ -264,21 +307,17 @@ class SchedulerTest extends WC_Unit_Test_Case {
 		};
 		add_filter( 'woocommerce_review_order_eligible_statuses', $widen );
 
-		try {
-			$order = $this->create_pending_order();
-			$order->update_status( 'completed' );
-			$this->assertTrue( (bool) as_next_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
+		$order = $this->create_pending_order();
+		$order->update_status( 'completed' );
+		$this->assertTrue( (bool) as_next_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
 
-			// `processing` is eligible per the filter, so the pending action stays.
-			$order->update_status( 'processing' );
-			$this->assertTrue( (bool) as_next_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
+		// `processing` is eligible per the filter, so the pending action stays.
+		$order->update_status( 'processing' );
+		$this->assertTrue( (bool) as_next_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
 
-			// `on-hold` is NOT in the filter's eligible set, so the action is now unscheduled.
-			$order->update_status( 'on-hold' );
-			$this->assertFalse( (bool) as_next_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
-		} finally {
-			remove_filter( 'woocommerce_review_order_eligible_statuses', $widen );
-		}
+		// `on-hold` is NOT in the filter's eligible set, so the action is now unscheduled.
+		$order->update_status( 'on-hold' );
+		$this->assertFalse( (bool) as_next_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
 	}
 
 	/**
@@ -305,7 +344,7 @@ class SchedulerTest extends WC_Unit_Test_Case {
 	 * Create an order in a non-completed status so transitioning to completed fires the hook cleanly.
 	 */
 	private function create_pending_order(): WC_Order {
-		$order = OrderHelper::create_order();
+		$order = OrderHelper::create_order( 1, wc_get_product( self::$reviewable_product_id ) );
 		$order->set_status( 'pending' );
 		$order->save();
 		return $order;

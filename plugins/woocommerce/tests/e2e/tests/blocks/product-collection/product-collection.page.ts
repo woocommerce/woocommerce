@@ -3,7 +3,6 @@
  */
 import { FrameLocator, Locator, Page } from '@playwright/test';
 import { Editor, Admin, BLOCK_THEME_SLUG } from '@woocommerce/e2e-utils';
-import { BlockRepresentation } from '@wordpress/e2e-test-utils-playwright/build-types/editor/insert-block';
 
 export const BLOCK_LABELS = {
 	productTemplate: 'Block: Product Template',
@@ -185,15 +184,17 @@ class ProductCollectionPage {
 		] );
 	}
 
-	async chooseCollectionInTemplate( collection?: Collections ) {
+	async locateCollectionButtonInEditor( collection?: Collections ) {
 		await this.editor.closeGlobalBlockInserter();
 
 		const buttonName = collection
 			? collectionToButtonNameMap[ collection ]
 			: collectionToButtonNameMap.productCatalog;
 
-		const inserterClass = await this.editor.canvas
-			.locator( SELECTORS.collectionPlaceholder )
+		const placeholderSelector = this.editor.canvas.locator(
+			SELECTORS.collectionPlaceholder
+		);
+		const inserterClass = await placeholderSelector
 			.locator(
 				'.wc-blocks-product-collection__collections-grid, .wc-blocks-product-collection__collections-dropdown'
 			)
@@ -204,22 +205,31 @@ class ProductCollectionPage {
 		);
 
 		if ( isDropdown ) {
-			await this.editor.canvas
+			await placeholderSelector
 				.getByRole( 'button', { name: 'Choose collection' } )
 				.click();
 
-			await this.editor.canvas
+			return this.admin.page
 				.locator(
 					'.wc-blocks-product-collection__collections-dropdown-content'
 				)
-				.getByRole( 'button', { name: buttonName, exact: true } )
-				.click();
-		} else {
-			await this.editor.canvas
-				.locator( SELECTORS.collectionPlaceholder )
-				.getByRole( 'button', { name: buttonName, exact: true } )
-				.click();
+				.getByRole( 'button', {
+					name: buttonName,
+					exact: true,
+				} );
 		}
+
+		return placeholderSelector.getByRole( 'button', {
+			name: buttonName,
+			exact: true,
+		} );
+	}
+
+	async chooseCollectionInTemplate( collection?: Collections ) {
+		const collectionButton =
+			await this.locateCollectionButtonInEditor( collection );
+
+		await collectionButton.click();
 	}
 
 	async chooseProductInEditorProductPickerIfAvailable(
@@ -252,31 +262,6 @@ class ProductCollectionPage {
 		await this.editor.openDocumentSettingsSidebar();
 	}
 
-	async setupAndFetchQueryContextURL( {
-		collection,
-	}: {
-		collection: Collections;
-	} ) {
-		await this.admin.createNewPost();
-		await this.insertProductCollection();
-
-		const productResponsePromise = this.page.waitForResponse(
-			( response ) => {
-				return (
-					response.url().includes( '/wp/v2/product' ) &&
-					response
-						.url()
-						.includes( 'productCollectionQueryContext' ) &&
-					response.status() === 200
-				);
-			}
-		);
-
-		await this.chooseCollectionInPost( collection );
-		const productResponse = await productResponsePromise;
-
-		return new URL( productResponse.url() );
-	}
 	async insertProductElements() {
 		// By default there are inner blocks:
 		// - woocommerce/product-image
@@ -317,33 +302,6 @@ class ProductCollectionPage {
 		await this.refreshLocators( 'frontend' );
 	}
 
-	async replaceBlockByBlockName( name: string, nameToInsert: string ) {
-		await this.page.evaluate(
-			( { name: _name, nameToInsert: _nameToInsert } ) => {
-				const blocks = window.wp.data
-					.select( 'core/block-editor' )
-					.getBlocks();
-				const firstMatchingBlock = blocks
-					.flatMap(
-						( {
-							innerBlocks,
-						}: {
-							innerBlocks: BlockRepresentation[];
-						} ) => innerBlocks
-					)
-					.find(
-						( block: BlockRepresentation ) => block.name === _name
-					);
-				const { clientId } = firstMatchingBlock;
-				const block = window.wp.blocks.createBlock( _nameToInsert );
-				window.wp.data
-					.dispatch( 'core/block-editor' )
-					.replaceBlock( clientId, block );
-			},
-			{ name, nameToInsert }
-		);
-	}
-
 	// Going to Product Catalog by default
 	async goToEditorTemplate(
 		template = `${ BLOCK_THEME_SLUG }//archive-product`
@@ -368,13 +326,8 @@ class ProductCollectionPage {
 		await this.refreshLocators( 'frontend' );
 	}
 
-	async goToHomePageFrontend() {
-		await this.page.goto( `/` );
-		await this.refreshLocators( 'frontend' );
-	}
-
 	async insertProductCollection() {
-		await this.editor.insertBlock( { name: this.BLOCK_SLUG } );
+		await this.editor.insertBlockUsingGlobalInserter( this.BLOCK_NAME );
 	}
 
 	async goToTemplateAndInsertCollection(
@@ -396,28 +349,14 @@ class ProductCollectionPage {
 		await this.refreshLocators( 'editor' );
 	}
 
-	async goToHomePageAndInsertCollection( collection?: Collections ) {
-		await this.goToTemplateAndInsertCollection(
-			`${ BLOCK_THEME_SLUG }//home`,
-			collection
-		);
-	}
-
-	async searchProducts( phrase: string ) {
-		await this.page
-			.getByLabel( SELECTORS.productSearchLabel )
-			.fill( phrase );
-		await this.page.locator( SELECTORS.productSearchButton ).click();
-	}
-
 	async addFilter(
 		name:
-			| 'Show Hand-picked'
+			| 'Hand-Picked'
 			| 'Keyword'
-			| 'Show product categories'
-			| 'Show product tags'
-			| 'Show Brands'
-			| 'Show Product Attributes'
+			| 'Product Categories'
+			| 'Product Tags'
+			| 'Product Brands'
+			| 'Product Attributes'
 			| 'Featured'
 			| 'Created'
 			| 'Price Range'
@@ -427,7 +366,7 @@ class ProductCollectionPage {
 			.click();
 		await this.page
 			.getByRole( 'menuitemcheckbox', {
-				name,
+				name: new RegExp( name, 'i' ),
 			} )
 			.click();
 		await this.page
@@ -466,11 +405,6 @@ class ProductCollectionPage {
 		return sidebarSettings.getByRole( 'combobox', {
 			name: 'Order by',
 		} );
-	}
-
-	async getOrderBy() {
-		const orderByComboBox = await this.getOrderByElement();
-		return await orderByComboBox.inputValue();
 	}
 
 	async setShowOnlyProductsOnSale(
@@ -667,7 +601,7 @@ class ProductCollectionPage {
 				await productAttributesContainer
 					.getByLabel( value )
 					.elementHandles()
-			 ).length !== 0;
+			).length !== 0;
 		if ( ! isAttributeValueVisible ) {
 			await productAttributesContainer
 				.locator( `li:has-text("${ attribute }")` )
@@ -691,7 +625,12 @@ class ProductCollectionPage {
 			`.woocommerce-product-${ taxonomy }`
 		);
 		await taxonomyContainer.waitFor();
-		await taxonomyContainer.getByText( term, { exact: true } ).check();
+		const checkbox = taxonomyContainer
+			.getByRole( 'checkbox', { name: term } )
+			.first();
+		if ( ! ( await checkbox.isChecked() ) ) {
+			await checkbox.click();
+		}
 		await this.refreshLocators( 'editor' );
 	}
 
@@ -707,20 +646,14 @@ class ProductCollectionPage {
 			`.woocommerce-product-${ taxonomy }`
 		);
 		await taxonomyContainer.waitFor();
-		await taxonomyContainer.getByText( term, { exact: true } ).uncheck();
-		await this.refreshLocators( 'editor' );
-	}
 
-	async setInheritQueryFromTemplate( inheritQueryFromTemplate: boolean ) {
-		const sidebarSettings = this.locateSidebarSettings();
-		const queryTypeLocator = sidebarSettings.locator(
-			SELECTORS.usePageContextControl
-		);
-		if ( inheritQueryFromTemplate ) {
-			await queryTypeLocator.getByLabel( 'Default' ).click();
-		} else {
-			await queryTypeLocator.getByLabel( 'Custom' ).click();
+		const checkbox = taxonomyContainer
+			.getByRole( 'checkbox', { name: term } )
+			.first();
+		if ( await checkbox.isChecked() ) {
+			await checkbox.click();
 		}
+		await this.refreshLocators( 'editor' );
 	}
 
 	async setViewportSize( {
@@ -776,10 +709,6 @@ class ProductCollectionPage {
 
 	locateByTestId( testId: string ) {
 		return this.page.getByTestId( testId );
-	}
-
-	async getCollectionHeading() {
-		return this.page.getByRole( 'heading' );
 	}
 
 	async getProductNames() {

@@ -9,8 +9,6 @@
 
 // phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment
 
-use Automattic\WooCommerce\Admin\Features\Features;
-use Automattic\WooCommerce\Admin\Settings\SettingsUIPageInterface;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -37,25 +35,9 @@ if ( ! $tab_exists ) {
 	exit;
 }
 
-$hide_nav                  = 'checkout' === $current_tab && in_array( $current_section, array( 'offline', 'bacs', 'cheque', 'cod' ), true );
-$is_settings_ui_page       = false;
-$settings_ui_settings_page = null;
-
-if ( Features::is_enabled( 'settings-ui' ) ) {
-	foreach ( WC_Admin_Settings::get_settings_pages() as $settings_page ) {
-		if ( ! $settings_page instanceof WC_Settings_Page || $settings_page->get_id() !== $current_tab ) {
-			continue;
-		}
-
-		$is_settings_ui_page       = $settings_page->get_settings_ui_page() instanceof SettingsUIPageInterface;
-		$settings_ui_settings_page = $is_settings_ui_page ? $settings_page : null;
-		break;
-	}
-}
-
-if ( $settings_ui_settings_page instanceof WC_Settings_Page ) {
-	remove_action( 'woocommerce_sections_' . $current_tab, array( $settings_ui_settings_page, 'output_sections' ) );
-}
+// AI tools > AI shopping and AI shopping health render their header, with the breadcrumb back to AI tools, from settings-embed.
+$hide_nav = ( 'checkout' === $current_tab && in_array( $current_section, array( 'offline', 'bacs', 'cheque', 'cod' ), true ) )
+	|| ( 'ai-tools' === $current_tab && in_array( $current_section, array( 'shopping', 'health' ), true ) );
 
 // Move 'Advanced' to the last.
 if ( array_key_exists( 'advanced', $tabs ) ) {
@@ -107,6 +89,27 @@ $marketplace_links = array(
 		'message'     => __( '%1$sDiscover additional solutions%2$s to boost your business and expand what your store can do.', 'woocommerce' ),
 	),
 );
+
+// The React recommendations component owns the marketplace link on the main
+// Shipping screen, but it does not render on subsections, zone screens, or for
+// users who cannot install plugins.
+$shipping_zone_id = '';
+// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Used only to select non-mutating view output.
+if ( isset( $_GET['zone_id'] ) && is_string( $_GET['zone_id'] ) ) {
+	$shipping_zone_id = sanitize_text_field( wp_unslash( $_GET['zone_id'] ) );
+}
+// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+$is_shipping_zone_screen = '' !== $shipping_zone_id;
+if (
+	'shipping' === $current_tab
+	&& (
+		'no' === get_option( 'woocommerce_show_marketplace_suggestions', 'yes' )
+		|| ( '' === $current_section && ! $is_shipping_zone_screen && current_user_can( 'install_plugins' ) )
+	)
+) {
+	unset( $marketplace_links['shipping'] );
+}
 
 ?>
 

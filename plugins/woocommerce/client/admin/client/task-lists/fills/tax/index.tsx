@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
+// eslint-disable-next-line @wordpress/use-recommended-components -- Keep the existing task card layout.
 import { Card, CardBody, Spinner } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { getAdminLink } from '@woocommerce/settings';
@@ -66,7 +67,7 @@ export const Tax = ( { onComplete, query, task }: TaxProps ) => {
 	const onManual = useCallback( async () => {
 		setIsPending( true );
 		if ( generalSettings?.woocommerce_calc_taxes !== 'yes' ) {
-			updateAndPersistSettingsForGroup( 'tax', {
+			void updateAndPersistSettingsForGroup( 'tax', {
 				tax: {
 					...taxSettings,
 					wc_connect_taxes_enabled: 'no',
@@ -140,7 +141,7 @@ export const Tax = ( { onComplete, query, task }: TaxProps ) => {
 			no_tax: true,
 		} );
 
-		updateOptions( {
+		void updateOptions( {
 			woocommerce_no_sales_tax: true,
 			woocommerce_calc_taxes: 'no',
 		} ).then( () => {
@@ -184,13 +185,6 @@ export const Tax = ( { onComplete, query, task }: TaxProps ) => {
 		return allPartners.filter( ( partner ) => partner.isVisible );
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- the partner list shouldn't be changing in the middle of interaction. for some reason the country is becoming null in a re-render and causing unexpected behaviour
 	}, [] );
-
-	const { auto } = query;
-	useEffect( () => {
-		if ( auto === 'true' ) {
-			onAutomate();
-		}
-	}, [ auto, onAutomate ] );
 
 	useEffect( () => {
 		if ( query.partner ) {

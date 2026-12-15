@@ -11,6 +11,7 @@ namespace Automattic\WooCommerce\Internal\ProductFeed\Storage;
 
 use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 use Automattic\WooCommerce\Internal\ProductFeed\Feed\FeedInterface;
+use Automattic\WooCommerce\Internal\ProductFeed\Feed\FeedLockException;
 use Automattic\WooCommerce\Internal\ProductFeed\Feed\ResumableFeedInterface;
 use Exception;
 
@@ -117,7 +118,8 @@ class JsonFileFeed implements ResumableFeedInterface {
 	 * @param string|null $resume_identifier Identifier of an existing feed to resume, or null to start fresh.
 	 * @param int         $entries_written   The number of entries already written by previous chunks.
 	 * @return string The identifier of the feed that was started.
-	 * @throws Exception If the feed directory or file cannot be created/opened, or a resumed feed is missing.
+	 * @throws Exception If the feed directory or file cannot be created/opened, a resumed feed is missing,
+	 *                   or the feed file is already locked by another generation process (FeedLockException).
 	 */
 	public function open( ?string $resume_identifier = null, int $entries_written = 0 ): string {
 		$upload_dir = $this->get_upload_dir();
@@ -126,7 +128,7 @@ class JsonFileFeed implements ResumableFeedInterface {
 		$this->file_url       = null;
 
 		if ( null !== $resume_identifier ) {
-			if ( ! $this->is_valid_feed_identifier( $resume_identifier ) ) {
+			if ( ! self::is_valid_feed_identifier( $resume_identifier ) ) {
 				throw new Exception(
 					esc_html(
 						sprintf(
@@ -157,7 +159,8 @@ class JsonFileFeed implements ResumableFeedInterface {
 
 			// Seed the entry count so add_entry()'s separator accounts for entries already written.
 			$this->entry_count = $entries_written;
-			$this->open_handle( $this->file_path, 'a' );
+			$handle            = $this->open_handle( $this->file_path, 'a' );
+			$this->acquire_lock( $handle );
 
 			return $this->file_name;
 		}
@@ -165,7 +168,28 @@ class JsonFileFeed implements ResumableFeedInterface {
 		$this->entry_count = 0;
 		$this->file_name   = $this->generate_file_name();
 		$this->file_path   = $upload_dir['path'] . $this->file_name;
-		$handle            = $this->open_handle( $this->file_path, 'w' );
+
+		// Open with 'c' (create, do not truncate) rather than 'w' so the exclusive lock is acquired
+		// *before* any existing content is cleared. An overlapping process that fails to get the lock
+		// must not truncate a feed the lock holder is still writing; only once the lock is held is it
+		// safe to clear stale content and write the array from the top.
+		$handle = $this->open_handle( $this->file_path, 'c' );
+		$this->acquire_lock( $handle );
+
+		if ( ! ftruncate( $handle, 0 ) || ! rewind( $handle ) ) {
+			fclose( $handle );
+			$this->file_handle = null;
+			throw new Exception(
+				esc_html(
+					sprintf(
+						/* translators: %s: file path */
+						__( 'Unable to reset feed file for writing: %s', 'woocommerce' ),
+						$this->file_path
+					)
+				)
+			);
+		}
+
 		fwrite( $handle, '[' );
 
 		return $this->file_name;
@@ -204,6 +228,10 @@ class JsonFileFeed implements ResumableFeedInterface {
 		}
 
 		fwrite( $this->file_handle, ']' );
+		// Do not unlock explicitly before closing: fclose() flushes PHP's userspace stream buffer to the
+		// OS and only then releases the lock. Unlocking first would open a window in which another process
+		// could acquire the lock and start writing while this process's buffered bytes are still pending,
+		// interleaving output — the exact corruption the lock prevents.
 		fclose( $this->file_handle );
 		$this->file_handle    = null;
 		$this->file_completed = true;
@@ -214,6 +242,9 @@ class JsonFileFeed implements ResumableFeedInterface {
 	 */
 	public function flush(): void {
 		if ( is_resource( $this->file_handle ) ) {
+			// Rely on fclose() to release the lock: it flushes the userspace buffer first and only then
+			// unlocks, so the lock stays held until the buffered bytes are durable. An explicit LOCK_UN
+			// here would release it while pending bytes are still buffered (see end()).
 			fclose( $this->file_handle );
 			$this->file_handle = null;
 		}
@@ -227,7 +258,7 @@ class JsonFileFeed implements ResumableFeedInterface {
 	 */
 	public function delete( string $identifier ): void {
 		// Never turn an identifier that is actually a path into a delete outside the feed directory.
-		if ( ! $this->is_valid_feed_identifier( $identifier ) ) {
+		if ( ! self::is_valid_feed_identifier( $identifier ) ) {
 			return;
 		}
 
@@ -247,7 +278,7 @@ class JsonFileFeed implements ResumableFeedInterface {
 	 * @param string $identifier The feed file identifier to check.
 	 * @return bool True if the identifier is a safe, plain `.json` file name.
 	 */
-	private function is_valid_feed_identifier( string $identifier ): bool {
+	private static function is_valid_feed_identifier( string $identifier ): bool {
 		return '' !== $identifier
 			&& wp_basename( $identifier ) === $identifier
 			&& 'json' === strtolower( (string) pathinfo( $identifier, PATHINFO_EXTENSION ) );
@@ -291,6 +322,40 @@ class JsonFileFeed implements ResumableFeedInterface {
 
 		$this->file_handle = $handle;
 		return $handle;
+	}
+
+	/**
+	 * Acquires an exclusive, non-blocking lock on the open feed file handle.
+	 *
+	 * A feed file is written across separate, short-lived processes (one Action Scheduler action per
+	 * chunk). A stuck in-progress job can be treated as stuck and have a fresh generation enqueued
+	 * while the original is still running, so two processes can end up writing the same file at once;
+	 * without mutual exclusion their unbuffered writes interleave into malformed JSON. The lock makes
+	 * each chunk's write to the shared file exclusive, so overlapping generations cannot interleave.
+	 *
+	 * The lock is advisory, which is sufficient because every writer goes through this class. It is
+	 * released when the handle is closed in flush()/end(), including when a process is killed and the
+	 * OS closes its descriptors — so a killed job leaves no stale lock, and its partial file is handled
+	 * by the heartbeat-based stuck-job recovery instead.
+	 *
+	 * @param resource $handle The open feed file handle.
+	 * @return void
+	 * @throws FeedLockException If the lock is already held by another process.
+	 */
+	private function acquire_lock( $handle ): void {
+		if ( ! flock( $handle, LOCK_EX | LOCK_NB ) ) {
+			fclose( $handle );
+			$this->file_handle = null;
+			throw new FeedLockException(
+				esc_html(
+					sprintf(
+						/* translators: %s: file path */
+						__( 'Feed file is locked by another generation process: %s', 'woocommerce' ),
+						$this->file_path
+					)
+				)
+			);
+		}
 	}
 
 	/**
@@ -348,9 +413,48 @@ class JsonFileFeed implements ResumableFeedInterface {
 
 		// Resolve the upload directory (also refreshes its .htaccess for file access) and build the URL.
 		$upload_dir     = $this->get_upload_dir();
-		$this->file_url = $upload_dir['url'] . $this->file_name;
+		$this->file_url = self::build_file_url( $upload_dir['url'], $this->file_name );
 
 		return $this->file_url;
+	}
+
+	/**
+	 * Builds the current URL for a feed identifier.
+	 *
+	 * @param string $identifier The feed file identifier.
+	 * @return string|null The feed URL, or null if the identifier is invalid.
+	 *
+	 * @since 11.2.0
+	 */
+	public static function get_file_url_for_identifier( string $identifier ): ?string {
+		if ( ! self::is_valid_feed_identifier( $identifier ) ) {
+			return null;
+		}
+
+		$upload_dir    = wp_upload_dir( null, false, true );
+		$directory_url = self::build_directory_url( untrailingslashit( $upload_dir['baseurl'] ) );
+		return self::build_file_url( $directory_url, rawurlencode( $identifier ) );
+	}
+
+	/**
+	 * Builds the feed directory URL from an uploads base URL.
+	 *
+	 * @param string $uploads_base_url The uploads base URL.
+	 * @return string The feed directory URL with a trailing slash.
+	 */
+	private static function build_directory_url( string $uploads_base_url ): string {
+		return $uploads_base_url . '/' . self::UPLOAD_DIR . '/';
+	}
+
+	/**
+	 * Appends a feed identifier to its directory URL.
+	 *
+	 * @param string $directory_url The feed directory URL with a trailing slash.
+	 * @param string $identifier    The feed file identifier.
+	 * @return string The feed file URL.
+	 */
+	private static function build_file_url( string $directory_url, string $identifier ): string {
+		return $directory_url . $identifier;
 	}
 
 	/**
@@ -396,7 +500,7 @@ class JsonFileFeed implements ResumableFeedInterface {
 			);
 		}
 
-		$directory_url = $upload_dir['baseurl'] . '/' . self::UPLOAD_DIR . '/';
+		$directory_url = self::build_directory_url( $upload_dir['baseurl'] );
 
 		// Follow the format, returned by `wp_upload_dir()`.
 		$this->prepared_upload_dir = array(

@@ -14,6 +14,8 @@ class McStatsTest extends \WC_Unit_Test_Case {
 	 * Set up. Runs before each test.
 	 */
 	public function setUp(): void {
+		parent::setUp();
+
 		$this->sut = wc_get_container()->get( McStats::class );
 	}
 
@@ -120,7 +122,5 @@ class McStatsTest extends \WC_Unit_Test_Case {
 
 		$result = $this->sut->do_server_side_stat( 'http://example.com' );
 		$this->assertTrue( $result );
-
-		remove_all_filters( 'pre_http_request' );
 	}
 }

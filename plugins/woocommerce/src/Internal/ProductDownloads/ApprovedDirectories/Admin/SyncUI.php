@@ -108,7 +108,7 @@ class SyncUI {
 	public function cancel_sync() {
 		$this->security_check();
 		wc_get_logger()->log( 'info', __( 'Approved Download Directories sync: scan has been cancelled.', 'woocommerce' ) );
-		wc_get_container()->get( Synchronize::class )->stop();
+		wc_get_container()->get( Synchronize::class )->cancel();
 	}
 
 	/**
@@ -116,7 +116,7 @@ class SyncUI {
 	 */
 	private function security_check() {
 		if ( ! Users::is_site_administrator() ) {
-			wp_die( esc_html__( 'You do not have permission to modify the list of approved directories for product downloads.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to modify the list of approved directories for product downloads.', 'woocommerce' ), 403 );
 		}
 	}
 }

@@ -541,89 +541,6 @@ class Html_Processing_Helper_Test extends \Email_Editor_Unit_Test {
 	}
 
 	/**
-	 * Test sanitize_caption_html with plain text.
-	 */
-	public function testSanitizeCaptionHtmlWithPlainText(): void {
-		$html   = 'This is plain text';
-		$result = Html_Processing_Helper::sanitize_caption_html( $html );
-		$this->assertEquals( $html, $result );
-	}
-
-	/**
-	 * Test sanitize_caption_html allows safe tags.
-	 */
-	public function testSanitizeCaptionHtmlAllowsSafeTags(): void {
-		$html   = '<strong>Bold</strong> <em>italic</em> <a href="https://example.com">link</a>';
-		$result = Html_Processing_Helper::sanitize_caption_html( $html );
-		$this->assertEquals( $html, $result );
-	}
-
-	/**
-	 * Test sanitize_caption_html removes dangerous tags.
-	 */
-	public function testSanitizeCaptionHtmlRemovesDangerousTags(): void {
-		$html   = '<script>alert("xss")</script><strong>Bold</strong>';
-		$result = Html_Processing_Helper::sanitize_caption_html( $html );
-		$this->assertEquals( '<strong>Bold</strong>', $result );
-	}
-
-	/**
-	 * Test sanitize_caption_html removes dangerous content.
-	 */
-	public function testSanitizeCaptionHtmlRemovesDangerousContent(): void {
-		$html   = '<style>body { background: red; }</style><strong>Bold</strong>';
-		$result = Html_Processing_Helper::sanitize_caption_html( $html );
-		$this->assertEquals( '<strong>Bold</strong>', $result );
-	}
-
-	/**
-	 * Test sanitize_caption_html sanitizes attributes.
-	 */
-	public function testSanitizeCaptionHtmlSanitizesAttributes(): void {
-		$html   = '<a href="javascript:alert(\'xss\')" target="_blank">Link</a>';
-		$result = Html_Processing_Helper::sanitize_caption_html( $html );
-		// Note: Our mock WP_HTML_Tag_Processor doesn't fully implement HTML reconstruction.
-		// This test verifies the method processes the HTML without errors.
-		$this->assertIsString( $result );
-		$this->assertStringContainsString( 'Link', $result );
-	}
-
-	/**
-	 * Test sanitize_caption_html with mixed content.
-	 */
-	public function testSanitizeCaptionHtmlWithMixedContent(): void {
-		$html   = '<div>Not allowed</div><strong>Bold</strong><script>alert("xss")</script><em>italic</em>';
-		$result = Html_Processing_Helper::sanitize_caption_html( $html );
-		$this->assertEquals( 'Not allowed<strong>Bold</strong><em>italic</em>', $result );
-	}
-
-	/**
-	 * Test sanitize_caption_html with self-closing tags.
-	 */
-	public function testSanitizeCaptionHtmlWithSelfClosingTags(): void {
-		$html   = '<br/><strong>Bold</strong><hr/><em>italic</em>';
-		$result = Html_Processing_Helper::sanitize_caption_html( $html );
-		$this->assertEquals( '<br/><strong>Bold</strong><em>italic</em>', $result );
-	}
-
-	/**
-	 * Test sanitize_caption_html with empty string.
-	 */
-	public function testSanitizeCaptionHtmlWithEmptyString(): void {
-		$result = Html_Processing_Helper::sanitize_caption_html( '' );
-		$this->assertEquals( '', $result );
-	}
-
-	/**
-	 * Test sanitize_caption_html with complex nested content.
-	 */
-	public function testSanitizeCaptionHtmlWithComplexNestedContent(): void {
-		$html   = '<strong><em><a href="https://example.com">Nested <mark>highlighted</mark> link</a></em></strong>';
-		$result = Html_Processing_Helper::sanitize_caption_html( $html );
-		$this->assertEquals( $html, $result );
-	}
-
-	/**
 	 * Test sanitize_image_html with basic image.
 	 */
 	public function testSanitizeImageHtmlWithBasicImage(): void {
@@ -864,6 +781,7 @@ class Html_Processing_Helper_Test extends \Email_Editor_Unit_Test {
 			'50%'    => '50%',      // Percentage.
 			'2em'    => '2em',      // Em units.
 			'1.5rem' => '1.5rem',   // Rem units.
+			'.5rem'  => '.5rem',    // No leading zero.
 			'100vh'  => '100vh',    // Viewport height.
 			'50vw'   => '50vw',     // Viewport width.
 			'12pt'   => '12pt',     // Points.
@@ -900,5 +818,45 @@ class Html_Processing_Helper_Test extends \Email_Editor_Unit_Test {
 			$input_description = is_string( $input ) ? $input : gettype( $input );
 			$this->assertEquals( '', $result, 'Failed to reject invalid dimension: ' . $input_description );
 		}
+	}
+
+	/**
+	 * Test parse_aspect_ratio reads the ratio formats core saves.
+	 */
+	public function testParseAspectRatioReadsValidRatios(): void {
+		$this->assertSame( 1.0, Html_Processing_Helper::parse_aspect_ratio( '1' ) );
+		$this->assertSame( 1.5, Html_Processing_Helper::parse_aspect_ratio( '1.5' ) );
+		$this->assertSame( 4 / 3, Html_Processing_Helper::parse_aspect_ratio( '4/3' ) );
+		$this->assertSame( 16 / 9, Html_Processing_Helper::parse_aspect_ratio( ' 16 / 9 ' ) );
+	}
+
+	/**
+	 * Test parse_aspect_ratio rejects values that aren't a simple positive ratio.
+	 *
+	 * The ratio is interpolated into inline CSS, so anything beyond digits and one slash must be rejected.
+	 */
+	public function testParseAspectRatioRejectsInvalidRatios(): void {
+		$invalid = array( '', 'auto', '0', '0/1', '1/0', '-1', '4/3/2', '1;color:red', '1/1 !important', '4:3' );
+		foreach ( $invalid as $ratio ) {
+			$this->assertNull( Html_Processing_Helper::parse_aspect_ratio( $ratio ), "Accepted invalid ratio: {$ratio}" );
+		}
+	}
+
+	/**
+	 * Test get_crop_height returns the height an aspect-ratio crop gives an image.
+	 */
+	public function testGetCropHeightDividesTheWidthByTheRatio(): void {
+		$this->assertSame( 580, Html_Processing_Helper::get_crop_height( 580, 1.0 ) );
+		$this->assertSame( 435, Html_Processing_Helper::get_crop_height( 580, 4 / 3 ) );
+		$this->assertSame( 1, Html_Processing_Helper::get_crop_height( 1, 100.0 ), 'A very wide ratio never rounds down to 0.' );
+	}
+
+	/**
+	 * Test get_crop_height returns 0 instead of dividing by an unusable width or ratio.
+	 */
+	public function testGetCropHeightReturnsZeroForAnUnusableWidthOrRatio(): void {
+		$this->assertSame( 0, Html_Processing_Helper::get_crop_height( 0, 1.0 ) );
+		$this->assertSame( 0, Html_Processing_Helper::get_crop_height( 580, 0.0 ) );
+		$this->assertSame( 0, Html_Processing_Helper::get_crop_height( 580, -1.0 ) );
 	}
 }

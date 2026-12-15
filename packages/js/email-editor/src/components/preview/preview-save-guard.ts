@@ -12,7 +12,8 @@ import { store as noticesStore } from '@wordpress/notices';
  * when a user tries to open a preview in a new tab.
  */
 export const PreviewSaveGuard = () => {
-	const selector = '.editor-preview-dropdown__button-external';
+	// The "Preview in new tab" entry is a menu item anchor whose window target is `wp-preview-<postId>`.
+	const selector = 'a[role="menuitem"][target^="wp-preview-"]';
 
 	/**
 	 * Handles click/keydown events to check for unsaved changes before previewing.
@@ -40,7 +41,7 @@ export const PreviewSaveGuard = () => {
 		event.stopPropagation();
 		event.stopImmediatePropagation();
 
-		dispatch( noticesStore ).createNotice(
+		void dispatch( noticesStore ).createNotice(
 			'warning',
 			__(
 				'You have unsaved changes. Please save the post before previewing.',
@@ -66,7 +67,7 @@ export const PreviewSaveGuard = () => {
 					( event.key === 'Enter' || event.key === ' ' ) &&
 					target?.closest( selector )
 				) {
-					guard( event );
+					void guard( event );
 				}
 			} catch ( error ) {
 				// eslint-disable-next-line no-console

@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\ProductFeed\Storage;
 
+use Automattic\WooCommerce\Internal\ProductFeed\Feed\FeedLockException;
 use Automattic\WooCommerce\Internal\ProductFeed\Storage\JsonFileFeed;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 
@@ -26,7 +27,6 @@ class JsonFileFeedTest extends \WC_Unit_Test_Case {
 	public function tearDown(): void {
 		parent::tearDown();
 		$this->get_and_delete_dir();
-		remove_all_filters( 'woocommerce_product_feed_time' );
 	}
 
 	/**
@@ -161,6 +161,40 @@ class JsonFileFeedTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should throw when another process already holds the feed file lock, so overlapping writes cannot interleave.
+	 */
+	public function test_open_throws_when_feed_file_is_locked_by_another_process() {
+		$feed       = new JsonFileFeed( 'test-feed' );
+		$identifier = $feed->open();
+
+		$feed_two = new JsonFileFeed( 'test-feed' );
+
+		try {
+			$this->expectException( FeedLockException::class );
+			$feed_two->open( $identifier );
+		} finally {
+			$feed->flush();
+		}
+	}
+
+	/**
+	 * @testdox Should let a later process write the feed once the previous process releases the lock.
+	 */
+	public function test_open_succeeds_after_feed_file_lock_is_released() {
+		$feed       = new JsonFileFeed( 'test-feed' );
+		$identifier = $feed->open();
+		$feed->flush();
+
+		$feed_two = new JsonFileFeed( 'test-feed' );
+		$this->assertSame(
+			$identifier,
+			$feed_two->open( $identifier ),
+			'A resumed feed should acquire the lock once the previous holder released it.'
+		);
+		$feed_two->flush();
+	}
+
+	/**
 	 * Test that delete removes a partial feed file.
 	 */
 	public function test_delete_removes_partial_feed_file() {
@@ -268,6 +302,60 @@ class JsonFileFeedTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should build an encoded feed URL using the current uploads URL.
+	 */
+	public function test_get_file_url_for_identifier_uses_current_uploads_url(): void {
+		$upload_dir_filter = function ( array $upload_dir ): array {
+			$upload_dir['baseurl'] = 'https://current.example/uploads';
+			return $upload_dir;
+		};
+		add_filter( 'upload_dir', $upload_dir_filter );
+
+		$this->assertSame(
+			'https://current.example/uploads/product-feeds/feed%20name.json',
+			JsonFileFeed::get_file_url_for_identifier( 'feed name.json' )
+		);
+	}
+
+	/**
+	 * @testdox Should not build a feed URL for an invalid identifier.
+	 */
+	public function test_get_file_url_for_identifier_rejects_invalid_identifier(): void {
+		$this->assertNull( JsonFileFeed::get_file_url_for_identifier( '../feed.json' ) );
+		$this->assertNull( JsonFileFeed::get_file_url_for_identifier( 'feed.csv' ) );
+	}
+
+	/**
+	 * @testdox Should preserve the upload URL resolved when an existing feed was opened.
+	 */
+	public function test_get_file_url_preserves_cached_upload_url(): void {
+		$generation_upload_dir_filter = function ( array $upload_dir ): array {
+			$upload_dir['baseurl'] = 'https://generation.example/uploads';
+			return $upload_dir;
+		};
+		add_filter( 'upload_dir', $generation_upload_dir_filter );
+
+		try {
+			$feed = new JsonFileFeed( 'test-feed' );
+			$feed->start();
+			$feed->end();
+		} finally {
+			remove_filter( 'upload_dir', $generation_upload_dir_filter );
+		}
+
+		$response_upload_dir_filter = function ( array $upload_dir ): array {
+			$upload_dir['baseurl'] = 'https://response.example/uploads';
+			return $upload_dir;
+		};
+		add_filter( 'upload_dir', $response_upload_dir_filter );
+
+		$this->assertStringStartsWith(
+			'https://generation.example/uploads/product-feeds/',
+			(string) $feed->get_file_url()
+		);
+	}
+
+	/**
 	 * Test that add_entry before start is a no-op (does not throw).
 	 */
 	public function test_add_entry_before_start_is_noop() {
@@ -353,20 +441,16 @@ class JsonFileFeedTest extends \WC_Unit_Test_Case {
 		$broken_method = fn() => 'this-method-does-not-exist';
 		add_filter( 'filesystem_method', $broken_method );
 
-		try {
-			$feed = new JsonFileFeed( 'test-feed' );
-			$feed->start();
-			$feed->end();
-			$feed->get_file_url();
+		$feed = new JsonFileFeed( 'test-feed' );
+		$feed->start();
+		$feed->end();
+		$feed->get_file_url();
 
-			$this->assertSame(
-				'Options -Indexes',
-				trim( (string) file_get_contents( $directory . '/.htaccess' ) ),
-				'The .htaccess refresh must succeed without a usable WP_Filesystem.'
-			);
-		} finally {
-			remove_filter( 'filesystem_method', $broken_method );
-		}
+		$this->assertSame(
+			'Options -Indexes',
+			trim( (string) file_get_contents( $directory . '/.htaccess' ) ),
+			'The .htaccess refresh must succeed without a usable WP_Filesystem.'
+		);
 	}
 
 	/**

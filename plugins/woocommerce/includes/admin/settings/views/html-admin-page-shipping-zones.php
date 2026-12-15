@@ -50,7 +50,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	<tbody class="wc-shipping-zone-rows wc-shipping-tables-tbody"></tbody>
 
 	<tfoot data-id="0" class="wc-shipping-zone-worldwide wc-shipping-zone-rows-tfoot">
-		<td width="1%" class="wc-shipping-zone-worldwide"></td>
+		<td class="wc-shipping-zone-worldwide"></td>
 		<td class="wc-shipping-zone-name">
 			<?php esc_html_e( 'Rest of the world', 'woocommerce' ); ?>
 		</td>
@@ -99,12 +99,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 <script type="text/html" id="tmpl-wc-shipping-zone-row">
 	<tr data-id="{{ data.zone_id }}">
-		<td width="1%" class="wc-shipping-zone-sort"></td>
+		<td class="wc-shipping-zone-sort"></td>
 		<td class="wc-shipping-zone-name">
 			{{ data.zone_name }}
 		</td>
 		<td class="wc-shipping-zone-region">
 			{{ data.formatted_zone_location }}
+			<# if ( data.zone_order_conflict_warning ) { #>
+				<div class="notice notice-warning inline wc-shipping-zone-order-conflict-warning">
+					<p>{{ data.zone_order_conflict_warning }}</p>
+				</div>
+			<# } #>
 		</td>
 		<td class="wc-shipping-zone-methods">
 			<div><ul></ul></div>

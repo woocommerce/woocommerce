@@ -52,9 +52,9 @@ class WC_Admin_Status {
 		$tools                 = self::get_tools();
 		$tool_requires_refresh = false;
 
-		if ( ! empty( $_GET['action'] ) && ! empty( $_REQUEST['_wpnonce'] ) && wp_verify_nonce( wp_unslash( $_REQUEST['_wpnonce'] ), 'debug_action' ) ) { // WPCS: input var ok, sanitization ok.
+		if ( ! empty( $_GET['action'] ) && ! empty( $_REQUEST['_wpnonce'] ) && wp_verify_nonce( wp_unslash( $_REQUEST['_wpnonce'] ), 'debug_action' ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Tools are allowlisted and nonce-protected; log handles are sanitized and confined.
 			$tools_controller = new WC_REST_System_Status_Tools_Controller();
-			$action           = wc_clean( wp_unslash( $_GET['action'] ) ); // WPCS: input var ok.
+			$action           = wc_clean( wp_unslash( $_GET['action'] ) );
 
 			if ( array_key_exists( $action, $tools ) ) {
 				$response = $tools_controller->execute_tool( $action );
@@ -91,7 +91,7 @@ class WC_Admin_Status {
 		}
 
 		// Display message if settings settings have been saved.
-		if ( isset( $_REQUEST['settings-updated'] ) ) { // WPCS: input var ok.
+		if ( isset( $_REQUEST['settings-updated'] ) ) {
 			echo '<div class="updated inline"><p>' . esc_html__( 'Your changes have been saved.', 'woocommerce' ) . '</p></div>';
 		}
 
@@ -125,15 +125,15 @@ class WC_Admin_Status {
 	public static function status_logs_file() {
 		$logs = self::scan_log_files();
 
-		if ( ! empty( $_REQUEST['log_file'] ) && isset( $logs[ sanitize_title( wp_unslash( $_REQUEST['log_file'] ) ) ] ) ) { // WPCS: input var ok, CSRF ok.
-			$viewed_log = $logs[ sanitize_title( wp_unslash( $_REQUEST['log_file'] ) ) ]; // WPCS: input var ok, CSRF ok.
+		if ( ! empty( $_REQUEST['log_file'] ) && isset( $logs[ sanitize_title( wp_unslash( $_REQUEST['log_file'] ) ) ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Tools are allowlisted and nonce-protected; log handles are sanitized and confined.
+			$viewed_log = $logs[ sanitize_title( wp_unslash( $_REQUEST['log_file'] ) ) ]; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Tools are allowlisted and nonce-protected; log handles are sanitized and confined.
 		} elseif ( ! empty( $logs ) ) {
 			$viewed_log = current( $logs );
 		}
 
 		$handle = ! empty( $viewed_log ) ? self::get_log_file_handle( $viewed_log ) : '';
 
-		if ( ! empty( $_REQUEST['handle'] ) ) { // WPCS: input var ok, CSRF ok.
+		if ( ! empty( $_REQUEST['handle'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Tools are allowlisted and nonce-protected; log handles are sanitized and confined.
 			self::remove_log();
 		}
 
@@ -247,7 +247,7 @@ class WC_Admin_Status {
 	 * Get latest version of a theme by slug.
 	 *
 	 * @param  object $theme WP_Theme object.
-	 * @return string Version number if found.
+	 * @return string Version number if found, '0' otherwise.
 	 */
 	public static function get_latest_theme_version( $theme ) {
 		include_once ABSPATH . 'wp-admin/includes/theme.php';
@@ -263,7 +263,7 @@ class WC_Admin_Status {
 			)
 		);
 
-		$update_theme_version = 0;
+		$update_theme_version = '0';
 
 		// Check .org for updates.
 		if ( is_object( $api ) && ! is_wp_error( $api ) && isset( $api->version ) ) {
@@ -306,13 +306,13 @@ class WC_Admin_Status {
 	 * Remove/delete the chosen file.
 	 */
 	public static function remove_log() {
-		if ( empty( $_REQUEST['_wpnonce'] ) || ! wp_verify_nonce( wp_unslash( $_REQUEST['_wpnonce'] ), 'remove_log' ) ) { // WPCS: input var ok, sanitization ok.
+		if ( empty( $_REQUEST['_wpnonce'] ) || ! wp_verify_nonce( wp_unslash( $_REQUEST['_wpnonce'] ), 'remove_log' ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Tools are allowlisted and nonce-protected; log handles are sanitized and confined.
 			wp_die( esc_html__( 'Action failed. Please refresh the page and retry.', 'woocommerce' ) );
 		}
 
-		if ( ! empty( $_REQUEST['handle'] ) ) {  // WPCS: input var ok.
+		if ( ! empty( $_REQUEST['handle'] ) ) {
 			$log_handler = new WC_Log_Handler_File();
-			$log_handler->remove( wp_unslash( $_REQUEST['handle'] ) ); // WPCS: input var ok, sanitization ok.
+			$log_handler->remove( wp_unslash( $_REQUEST['handle'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Tools are allowlisted and nonce-protected; log handles are sanitized and confined.
 		}
 
 		wp_safe_redirect( esc_url_raw( admin_url( 'admin.php?page=wc-status&tab=logs' ) ) );
@@ -342,7 +342,7 @@ class WC_Admin_Status {
 		check_admin_referer( 'bulk-logs' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ), 403 );
 		}
 
 		WC_Log_Handler_DB::flush();
@@ -362,7 +362,7 @@ class WC_Admin_Status {
 		check_admin_referer( 'bulk-logs' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ), 403 );
 		}
 
 		$log_ids = (array) filter_input( INPUT_GET, 'log', FILTER_CALLBACK, array( 'options' => 'absint' ) );

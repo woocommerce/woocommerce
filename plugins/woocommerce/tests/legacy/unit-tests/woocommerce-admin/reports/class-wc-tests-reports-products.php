@@ -8,6 +8,7 @@
 
 use Automattic\WooCommerce\Admin\API\Reports\GenericQuery;
 use Automattic\WooCommerce\Admin\API\Reports\Products\DataStore as ProductsDataStore;
+use Automattic\WooCommerce\Admin\API\Reports\Products\Stats\DataStore as ProductsStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use Automattic\WooCommerce\Admin\ReportCSVExporter;
 use Automattic\WooCommerce\Enums\OrderStatus;
@@ -438,6 +439,307 @@ class WC_Admin_Tests_Reports_Products extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Partial refunds made before an order is set to Refunded.
+	 *
+	 * Each line is a quantity and a total. Each refund is a line index, a quantity and a total.
+	 *
+	 * @return array[]
+	 */
+	public function provide_partial_refunds_then_full_refund() {
+		return array(
+			'one unit of a line'                   => array(
+				array( array( 4, 100 ) ),
+				array( array( 0, 1, 25 ) ),
+			),
+			'one of two lines of the same product' => array(
+				array( array( 4, 100 ), array( 1, 25 ) ),
+				array( array( 1, 1, 25 ) ),
+			),
+			'two refunds of an uneven unit price'  => array(
+				array( array( 3, 29 ) ),
+				array( array( 0, 1, 29 / 3 ), array( 0, 1, 29 / 3 ) ),
+			),
+		);
+	}
+
+	/**
+	 * Tests that a full refund after partial refunds counts only what the partial refunds left.
+	 *
+	 * @dataProvider provide_partial_refunds_then_full_refund
+	 *
+	 * @param array $lines   Order lines as quantity and total.
+	 * @param array $refunds Partial refunds as line index, quantity and total.
+	 */
+	public function test_populate_partial_refunds_then_full_refund( $lines, $refunds ) {
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Test Product' );
+		$product->set_regular_price( 25 );
+		$product->save();
+
+		$order = new WC_Order();
+		$items = array();
+		foreach ( $lines as $line ) {
+			$item = new WC_Order_Item_Product();
+			$item->set_product( $product );
+			$item->set_quantity( $line[0] );
+			$item->set_subtotal( $line[1] );
+			$item->set_total( $line[1] );
+			$order->add_item( $item );
+			$items[] = $item;
+		}
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->calculate_totals( false );
+		$order->save();
+
+		foreach ( $refunds as $refund ) {
+			wc_create_refund(
+				array(
+					'amount'     => round( $refund[2], 2 ),
+					'order_id'   => $order->get_id(),
+					'line_items' => array(
+						$items[ $refund[0] ]->get_id() => array(
+							'qty'          => $refund[1],
+							'refund_total' => $refund[2],
+						),
+					),
+				)
+			);
+		}
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$order = wc_get_order( $order->get_id() );
+		$order->set_status( OrderStatus::REFUNDED );
+		$order->save();
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$start_time = gmdate( 'Y-m-d H:00:00', $order->get_date_created()->getOffsetTimestamp() );
+		$end_time   = gmdate( 'Y-m-d H:00:00', $order->get_date_created()->getOffsetTimestamp() + HOUR_IN_SECONDS );
+		$data       = ( new ProductsDataStore() )->get_data(
+			array(
+				'after'  => $start_time,
+				'before' => $end_time,
+			)
+		);
+
+		$this->assertSame( 0, (int) $data->data[0]['items_sold'] );
+		// Each row is stored to the cent, but the database adds doubles in row order, which can leave a residue such as -1.8e-15.
+		$this->assertEqualsWithDelta( 0.0, $data->data[0]['net_revenue'], 0.000001 );
+	}
+
+	/**
+	 * Tests that a full refund after fractional partial refunds leaves the line at zero units.
+	 *
+	 * Lookup rows store the quantity as a whole number, so two refunds of half a unit store zero units each.
+	 */
+	public function test_populate_fractional_partial_refunds_then_full_refund() {
+		global $wpdb;
+		WC_Helper_Reports::reset_stats_dbs();
+
+		// Allow decimal quantities as a decimal stock setup does.
+		remove_filter( 'woocommerce_stock_amount', 'intval' );
+		add_filter( 'woocommerce_stock_amount', 'floatval' );
+
+		try {
+			$product = new WC_Product_Simple();
+			$product->set_name( 'Test Product' );
+			$product->set_regular_price( 25 );
+			$product->save();
+
+			$order = new WC_Order();
+			$item  = new WC_Order_Item_Product();
+			$item->set_product( $product );
+			$item->set_quantity( 4 );
+			$item->set_subtotal( 100 );
+			$item->set_total( 100 );
+			$order->add_item( $item );
+			$order->set_status( OrderStatus::COMPLETED );
+			$order->calculate_totals( false );
+			$order->save();
+
+			for ( $i = 0; $i < 2; $i++ ) {
+				wc_create_refund(
+					array(
+						'amount'     => 12.5,
+						'order_id'   => $order->get_id(),
+						'line_items' => array(
+							$item->get_id() => array(
+								'qty'          => 0.5,
+								'refund_total' => 12.5,
+							),
+						),
+					)
+				);
+			}
+			WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+			$order = wc_get_order( $order->get_id() );
+			$order->set_status( OrderStatus::REFUNDED );
+			$order->save();
+			WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+			$units = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT SUM( product_qty ) FROM %i WHERE product_id = %d',
+					$wpdb->prefix . 'wc_order_product_lookup',
+					$product->get_id()
+				)
+			);
+			$this->assertSame( 0, $units );
+		} finally {
+			remove_filter( 'woocommerce_stock_amount', 'floatval' );
+			add_filter( 'woocommerce_stock_amount', 'intval' );
+		}
+	}
+
+	/**
+	 * Tests that a full refund adds nothing for a line an earlier refund took more than its total from.
+	 */
+	public function test_populate_full_refund_after_line_over_refunded() {
+		global $wpdb;
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$over_refunded = new WC_Product_Simple();
+		$over_refunded->set_regular_price( 25 );
+		$over_refunded->save();
+
+		$other = new WC_Product_Simple();
+		$other->set_regular_price( 25 );
+		$other->save();
+
+		$order = new WC_Order();
+		$line  = new WC_Order_Item_Product();
+		$line->set_product( $over_refunded );
+		$line->set_quantity( 4 );
+		$line->set_subtotal( 100 );
+		$line->set_total( 100 );
+		$order->add_item( $line );
+		$other_line = new WC_Order_Item_Product();
+		$other_line->set_product( $other );
+		$other_line->set_quantity( 1 );
+		$other_line->set_subtotal( 25 );
+		$other_line->set_total( 25 );
+		$order->add_item( $other_line );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->calculate_totals( false );
+		$order->save();
+
+		wc_create_refund(
+			array(
+				'amount'     => 120,
+				'order_id'   => $order->get_id(),
+				'line_items' => array(
+					$line->get_id() => array(
+						'qty'          => 4,
+						'refund_total' => 120,
+					),
+				),
+			)
+		);
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$order = wc_get_order( $order->get_id() );
+		$order->set_status( OrderStatus::REFUNDED );
+		$order->save();
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$totals = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT SUM( product_qty ) AS units, SUM( product_net_revenue ) AS net FROM %i WHERE product_id = %d',
+				$wpdb->prefix . 'wc_order_product_lookup',
+				$over_refunded->get_id()
+			)
+		);
+
+		$this->assertSame( 0, (int) $totals->units, 'The over-refunded line should net to zero units.' );
+		$this->assertEquals( -20.0, (float) $totals->net, 'Only the earlier refund should take the line below zero, not the full refund as well.' );
+	}
+
+	/**
+	 * Tests that re-syncing a full refund removes an earlier row for a line that has nothing left to refund.
+	 */
+	public function test_resync_full_refund_removes_row_for_line_with_nothing_left() {
+		global $wpdb;
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Test Product' );
+		$product->set_regular_price( 25 );
+		$product->save();
+
+		$order  = WC_Helper_Order::create_order( 1, $product );
+		$second = new WC_Order_Item_Product();
+		$second->set_product( $product );
+		$second->set_quantity( 1 );
+		$second->set_subtotal( 25 );
+		$second->set_total( 25 );
+		$order->add_item( $second );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->calculate_totals();
+		$order->save();
+
+		wc_create_refund(
+			array(
+				'amount'     => 25,
+				'order_id'   => $order->get_id(),
+				'line_items' => array(
+					$second->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => 25,
+					),
+				),
+			)
+		);
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$order = wc_get_order( $order->get_id() );
+		$order->set_status( OrderStatus::REFUNDED );
+		$order->save();
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$full_refund = null;
+		foreach ( wc_get_order( $order->get_id() )->get_refunds() as $refund ) {
+			if ( 'full' === $refund->get_meta( '_refund_type' ) ) {
+				$full_refund = $refund;
+			}
+		}
+		$table = $wpdb->prefix . 'wc_order_product_lookup';
+
+		// A row for the already refunded line, as an earlier calculation could have written it.
+		$wpdb->insert(
+			$table,
+			array(
+				'order_item_id'         => $second->get_id(),
+				'order_id'              => $full_refund->get_id(),
+				'product_id'            => $product->get_id(),
+				'variation_id'          => 0,
+				'customer_id'           => 0,
+				'date_created'          => $full_refund->get_date_created()->date( 'Y-m-d H:i:s' ),
+				'product_qty'           => -1,
+				'product_net_revenue'   => -25,
+				'product_gross_revenue' => -25,
+				'coupon_amount'         => 0,
+				'tax_amount'            => 0,
+				'shipping_amount'       => 0,
+				'shipping_tax_amount'   => 0,
+			)
+		);
+
+		ProductsDataStore::sync_order_products( $full_refund->get_id() );
+
+		$rows = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE order_id = %d AND order_item_id = %d',
+				$table,
+				$full_refund->get_id(),
+				$second->get_id()
+			)
+		);
+		$this->assertSame( 0, $rows );
+	}
+
+	/**
 	 * @testdox Should not throw DivisionByZeroError when syncing a monetary-only refund (qty 0) with float quantities.
 	 *
 	 * Reproduces WOOPLUG-6639. When a store uses decimal/float stock amounts (e.g. WCPOS),
@@ -776,6 +1078,281 @@ class WC_Admin_Tests_Reports_Products extends WC_Unit_Test_Case {
 		$this->assertEquals( 100, $export->get_percent_complete() );
 		$this->assertEquals( 0, $export->get_total_exported() );
 		$this->assertEquals( $expected_csv, $actual_csv );
+	}
+
+	/**
+	 * @testdox Should report nothing when the category and product filters have no product in common.
+	 *
+	 * An empty intersection was indistinguishable from an absent product filter, so both filters
+	 * were dropped and the report covered every product instead of none.
+	 */
+	public function test_disjoint_category_and_product_filters() {
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$in_category = new WC_Product_Simple();
+		$in_category->set_name( 'In Category' );
+		$in_category->set_regular_price( 25 );
+		$in_category->save();
+
+		$outside = new WC_Product_Simple();
+		$outside->set_name( 'Outside Category' );
+		$outside->set_regular_price( 25 );
+		$outside->save();
+
+		$term = wp_insert_term( 'Filtered Category', 'product_cat' );
+		wp_set_object_terms( $in_category->get_id(), array( $term['term_id'] ), 'product_cat' );
+
+		foreach ( array( $in_category, $outside ) as $product ) {
+			$order = WC_Helper_Order::create_order( 1, $product );
+			$order->set_status( OrderStatus::COMPLETED );
+			$order->set_total( 100 );
+			$order->save();
+		}
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$data_store = new ProductsDataStore();
+		$args       = array(
+			'after'             => '2000-01-01 00:00:00',
+			'before'            => '2100-01-01 00:00:00',
+			'category_includes' => array( $term['term_id'] ),
+			'product_includes'  => array( $outside->get_id() ),
+		);
+
+		$data = $data_store->get_data( $args );
+
+		$this->assertEquals( 0, $data->total, 'A product filter that excludes every product in the category should report nothing' );
+		$this->assertSame( array(), $data->data );
+
+		$args['product_includes'] = array( $in_category->get_id() );
+
+		$data = $data_store->get_data( $args );
+
+		$this->assertEquals( 1, $data->total );
+		$this->assertEquals( $in_category->get_id(), $data->data[0]['product_id'] );
+	}
+
+	/**
+	 * @testdox Should report nothing when a product filter is combined with an empty category.
+	 */
+	public function test_product_filter_with_an_empty_category() {
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Uncategorized Product' );
+		$product->set_regular_price( 25 );
+		$product->save();
+
+		$order = WC_Helper_Order::create_order( 1, $product );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->set_total( 100 );
+		$order->save();
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$term = wp_insert_term( 'Empty Category', 'product_cat' );
+
+		$data_store = new ProductsDataStore();
+		$data       = $data_store->get_data(
+			array(
+				'after'             => '2000-01-01 00:00:00',
+				'before'            => '2100-01-01 00:00:00',
+				'category_includes' => array( $term['term_id'] ),
+				'product_includes'  => array( $product->get_id() ),
+			)
+		);
+
+		$this->assertEquals( 0, $data->total, 'An empty category should keep forcing an empty set once a product filter is added' );
+		$this->assertSame( array(), $data->data );
+	}
+
+	/**
+	 * @testdox Should not answer a search from the report cache.
+	 *
+	 * Which products a term matches is resolved while the report runs, and nothing invalidates the
+	 * report cache when a product is renamed, so a cached response would keep the old matches.
+	 */
+	public function test_a_search_is_not_answered_from_the_report_cache() {
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$matching = new WC_Product_Simple();
+		$matching->set_name( 'Cached Widget' );
+		$matching->set_regular_price( 25 );
+		$matching->save();
+
+		$renamed = new WC_Product_Simple();
+		$renamed->set_name( 'Cached Gadget' );
+		$renamed->set_regular_price( 25 );
+		$renamed->save();
+
+		foreach ( array( $matching, $renamed ) as $product ) {
+			$order = WC_Helper_Order::create_order( 1, $product );
+			$order->set_status( OrderStatus::COMPLETED );
+			$order->set_total( 100 );
+			$order->save();
+		}
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$args = array(
+			'after'  => '2000-01-01 00:00:00',
+			'before' => '2100-01-01 00:00:00',
+			'search' => array( 'Widget' ),
+		);
+
+		$data = ( new ProductsDataStore() )->get_data( $args );
+
+		$this->assertEquals( 1, $data->total );
+		$this->assertEquals( $matching->get_id(), $data->data[0]['product_id'] );
+
+		$renamed->set_name( 'Renamed Widget' );
+		$renamed->save();
+
+		$data        = ( new ProductsDataStore() )->get_data( $args );
+		$product_ids = wp_list_pluck( $data->data, 'product_id' );
+
+		$this->assertEquals( 2, $data->total, 'A product renamed into the search term should show up right away' );
+		$this->assertContains( $renamed->get_id(), $product_ids );
+
+		$stats = ( new ProductsStatsDataStore() )->get_data( array_merge( $args, array( 'interval' => 'year' ) ) );
+
+		$this->assertEquals( 2, $stats->totals->products_count, 'The stats endpoint should see the same matches' );
+	}
+
+	/**
+	 * @testdox Should still run the cache opt out filter when the report carries a search.
+	 *
+	 * The parent implementation is what applies it, so returning before that runs would take the
+	 * report out of the cache without telling the plugins listening.
+	 */
+	public function test_the_cache_opt_out_filter_runs_for_a_searched_report() {
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Filtered Widget' );
+		$product->set_regular_price( 25 );
+		$product->save();
+
+		$order = WC_Helper_Order::create_order( 1, $product );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->set_total( 100 );
+		$order->save();
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$cache_keys = array();
+		$record     = function ( $use_cache, $cache_key ) use ( &$cache_keys ) {
+			$cache_keys[] = $cache_key;
+
+			return $use_cache;
+		};
+
+		add_filter( 'woocommerce_analytics_report_should_use_cache', $record, 10, 2 );
+
+		( new ProductsDataStore() )->get_data(
+			array(
+				'after'  => '2000-01-01 00:00:00',
+				'before' => '2100-01-01 00:00:00',
+				'search' => array( 'Widget' ),
+			)
+		);
+
+		remove_filter( 'woocommerce_analytics_report_should_use_cache', $record, 10 );
+
+		$this->assertSame( array( 'products' ), array_unique( $cache_keys ), 'A searched report should reach the filter under its own cache key' );
+	}
+
+	/**
+	 * @testdox Should keep answering a report without a search from the cache.
+	 */
+	public function test_a_report_without_a_search_is_still_cached() {
+		global $wpdb;
+
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Cached Product' );
+		$product->set_regular_price( 25 );
+		$product->save();
+
+		$order = WC_Helper_Order::create_order( 1, $product );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->set_total( 100 );
+		$order->save();
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$args = array(
+			'after'  => '2000-01-01 00:00:00',
+			'before' => '2100-01-01 00:00:00',
+		);
+
+		$data       = ( new ProductsDataStore() )->get_data( $args );
+		$items_sold = $data->data[0]['items_sold'];
+
+		// Change the report data behind the cache's back, so only a fresh query can see it.
+		$wpdb->query( "UPDATE {$wpdb->prefix}wc_order_product_lookup SET product_qty = product_qty + 10" );
+
+		$data = ( new ProductsDataStore() )->get_data( $args );
+
+		$this->assertEquals( $items_sold, $data->data[0]['items_sold'], 'A report without a search should still be answered from the cache' );
+	}
+
+	/**
+	 * @testdox Should not require a `search` argument from a caller that builds its own query arguments.
+	 *
+	 * `get_noncached_data()` is public, so an extension can call it with the arguments it put
+	 * together before the search argument existed. Reading a key that is not there would warn.
+	 */
+	public function test_get_noncached_data_without_a_search_argument() {
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Direct Caller Product' );
+		$product->set_regular_price( 25 );
+		$product->save();
+
+		$order = WC_Helper_Order::create_order( 1, $product );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->set_total( 100 );
+		$order->save();
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		// The defaults as they stood before `search` was added to them.
+		$args = array(
+			'per_page'          => 10,
+			'page'              => 1,
+			'order'             => 'DESC',
+			'orderby'           => 'date',
+			'before'            => new WC_DateTime( '2100-01-01 00:00:00' ),
+			'after'             => new WC_DateTime( '2000-01-01 00:00:00' ),
+			'fields'            => '*',
+			'category_includes' => array(),
+			'product_includes'  => array(),
+			'extended_info'     => false,
+		);
+
+		$data = ( new ProductsDataStore() )->get_noncached_data( $args );
+
+		$this->assertEquals( 1, $data->total );
+		$this->assertEquals( $product->get_id(), $data->data[0]['product_id'] );
+
+		$stats_data = (object) array(
+			'totals'    => null,
+			'intervals' => array(),
+		);
+		$stats      = ( new ProductsStatsDataStore() )->get_noncached_stats_data(
+			array_merge( $args, array( 'interval' => 'year' ) ),
+			array(
+				'per_page' => 10,
+				'offset'   => 0,
+			),
+			$stats_data,
+			1
+		);
+
+		$this->assertEquals( 1, $stats->totals->products_count, 'The stats data store should take the same arguments' );
 	}
 
 	/**

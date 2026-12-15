@@ -3,26 +3,53 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Orders;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Orders\OrderActionsRestController;
 use WC_Helper_Order;
-use WC_REST_Unit_Test_Case;
+use WC_Unit_Test_Case;
 use WP_REST_Request;
+use WP_REST_Server;
+use WP_UnitTest_Factory;
 
 /**
  * OrderActionsRestController API controller test.
  *
  * @class OrderActionsRestController
  */
-class OrderActionsRestControllerTest extends WC_REST_Unit_Test_Case {
+class OrderActionsRestControllerTest extends WC_Unit_Test_Case {
 	/**
 	 * @var OrderActionsRestController
 	 */
 	protected $controller;
 
 	/**
+	 * REST server used to dispatch order action requests.
+	 *
+	 * @var WP_REST_Server
+	 */
+	private $server;
+
+	/**
+	 * User fixture IDs keyed by role.
+	 *
+	 * @var int[]
+	 */
+	private static $fixture_user = array();
+
+	/**
 	 * @var int[] Associative array of user IDs.
 	 */
 	private $user = array();
+
+	/**
+	 * Create immutable users shared by the test class.
+	 *
+	 * @param WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$fixture_user['shop_manager'] = $factory->user->create( array( 'role' => 'shop_manager' ) );
+		self::$fixture_user['customer']     = $factory->user->create( array( 'role' => 'customer' ) );
+	}
 
 	/**
 	 * Set up test.
@@ -31,10 +58,12 @@ class OrderActionsRestControllerTest extends WC_REST_Unit_Test_Case {
 		parent::setUp();
 
 		$this->controller = new OrderActionsRestController();
-		$this->controller->register_routes();
+		$this->server     = $this->create_rest_server_with_routes(
+			array( array( $this->controller, 'register_routes' ) ),
+			true
+		);
 
-		$this->user['shop_manager'] = $this->factory->user->create( array( 'role' => 'shop_manager' ) );
-		$this->user['customer']     = $this->factory->user->create( array( 'role' => 'customer' ) );
+		$this->user = self::$fixture_user;
 
 		// Load and instantiate POS email classes to register their filter hooks.
 		// WP_UnitTestCase restores hooks between tests, so this must run each setUp().
@@ -43,6 +72,16 @@ class OrderActionsRestControllerTest extends WC_REST_Unit_Test_Case {
 		require_once $bootstrap->plugin_dir . '/includes/emails/class-wc-email-customer-pos-refunded-order.php';
 		new \WC_Email_Customer_POS_Completed_Order();
 		new \WC_Email_Customer_POS_Refunded_Order();
+	}
+
+	/**
+	 * Tear down test.
+	 */
+	public function tearDown(): void {
+		$this->clear_rest_server();
+		unset( $this->server, $this->controller );
+
+		parent::tearDown();
 	}
 
 	/**
@@ -690,8 +729,6 @@ class OrderActionsRestControllerTest extends WC_REST_Unit_Test_Case {
 
 		$data = $response->get_data();
 		$this->assertStringContainsString( 'Order details sent to', $data['message'] );
-
-		remove_filter( 'woocommerce_rest_order_actions_email_preferred_template_ids', $override_preferred_ids );
 	}
 
 	/**
@@ -767,6 +804,45 @@ class OrderActionsRestControllerTest extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 
 		$this->assertEquals( 403, $response->get_status() );
+	}
+
+	/**
+	 * A customer who authored the order's post must still be refused on every action route.
+	 */
+	public function test_order_author_customer_is_denied_on_all_actions() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$this->set_order_post_author( $order->get_id(), $this->user['customer'] );
+
+		wp_set_current_user( $this->user['customer'] );
+		$this->assertTrue(
+			current_user_can( 'read_shop_order', $order->get_id() ), // phpcs:ignore WordPress.WP.Capabilities.Unknown -- shop_order meta cap, not in the sniff's core list.
+			'Fixture must model an order the author can read.'
+		);
+
+		$routes = array(
+			array( 'GET', '/actions/email_templates' ),
+			array( 'POST', '/actions/send_email' ),
+			array( 'POST', '/actions/send_order_details' ),
+		);
+
+		foreach ( $routes as list( $method, $suffix ) ) {
+			$response = $this->server->dispatch( new WP_REST_Request( $method, '/wc/v3/orders/' . $order->get_id() . $suffix ) );
+			$this->assertEquals( 403, $response->get_status(), "$method $suffix should be forbidden for the order author." );
+		}
+	}
+
+	/**
+	 * Record a user as the author of an order's underlying post.
+	 *
+	 * @param int $order_id The order ID.
+	 * @param int $user_id  The user to record as the post author.
+	 */
+	private function set_order_post_author( int $order_id, int $user_id ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->posts, array( 'post_author' => $user_id ), array( 'ID' => $order_id ) );
+		clean_post_cache( $order_id );
 	}
 
 	/**

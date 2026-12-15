@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
  * Contract for settings pages that opt into the settings UI renderer.
  *
  * @since 10.9.0
+ * @deprecated 11.5.0 The Settings UI was removed. Settings pages use the classic renderer.
  */
 interface SettingsUIPageInterface {
 
@@ -27,6 +28,13 @@ interface SettingsUIPageInterface {
 
 	/**
 	 * Build the canonical settings schema for a section.
+	 *
+	 * The `shell.sectionNavigation` key controls the sibling-section navigation
+	 * rendered by the Settings UI shell, and only applies to drill-down pages
+	 * (sections of the Payments tab). Set a custom array of `id`/`label`/`href`/
+	 * `active` entries to own the navigation, or omit the key to render none;
+	 * drill-down pages default to header breadcrumbs instead. Top-level settings
+	 * pages render the classic section links and ignore this key.
 	 *
 	 * @since 10.9.0
 	 *

@@ -13,13 +13,6 @@ declare( strict_types=1 );
 class WC_Frontend_Scripts_Test extends WC_Unit_Test_Case {
 
 	/**
-	 * Gateways filter callback reference for cleanup.
-	 *
-	 * @var callable|null
-	 */
-	private $gateways_filter_callback = null;
-
-	/**
 	 * Setup test fixtures.
 	 */
 	public function setUp(): void {
@@ -35,16 +28,8 @@ class WC_Frontend_Scripts_Test extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		parent::tearDown();
 
-		// Remove the gateways filter if it was added.
-		if ( null !== $this->gateways_filter_callback ) {
-			remove_filter( 'woocommerce_payment_gateways', $this->gateways_filter_callback );
-			$this->gateways_filter_callback = null;
-		}
-
 		// Reinitialize payment gateways to clean state.
 		WC()->payment_gateways()->init();
-
-		delete_option( 'jetpack_activation_source' );
 	}
 
 	/**
@@ -109,10 +94,12 @@ class WC_Frontend_Scripts_Test extends WC_Unit_Test_Case {
 	 * @param array $gateway_instances Array of gateway instances to register.
 	 */
 	private function register_test_gateways( array $gateway_instances ): void {
-		$this->gateways_filter_callback = function ( $gateways ) use ( $gateway_instances ) {
-			return array_merge( $gateways, $gateway_instances );
-		};
-		add_filter( 'woocommerce_payment_gateways', $this->gateways_filter_callback );
+		add_filter(
+			'woocommerce_payment_gateways',
+			function ( $gateways ) use ( $gateway_instances ) {
+				return array_merge( $gateways, $gateway_instances );
+			}
+		);
 		WC()->payment_gateways()->init();
 	}
 
@@ -231,39 +218,5 @@ class WC_Frontend_Scripts_Test extends WC_Unit_Test_Case {
 		$this->assertNotContains( 'bacs', $data['gateways_with_custom_place_order_button'] );
 		$this->assertNotContains( 'cod', $data['gateways_with_custom_place_order_button'] );
 		$this->assertNotContains( 'cheque', $data['gateways_with_custom_place_order_button'] );
-	}
-
-	/**
-	 * Test that scripts with legacy handles and their aliases use blocking strategy.
-	 *
-	 * WordPress (since 6.3) discards loading strategies on alias scripts
-	 * (src=false). To avoid strategy mismatches, both the real script and
-	 * its legacy alias must be registered as blocking (in_footer=true).
-	 */
-	public function test_legacy_handle_scripts_use_blocking_strategy(): void {
-		$reflection = new ReflectionClass( 'WC_Frontend_Scripts' );
-		$method     = $reflection->getMethod( 'register_scripts' );
-		$method->setAccessible( true );
-		$method->invoke( null );
-
-		$get_scripts_method = $reflection->getMethod( 'get_scripts' );
-		$get_scripts_method->setAccessible( true );
-		$scripts = $get_scripts_method->invoke( null );
-
-		foreach ( $scripts as $name => $props ) {
-			if ( ! isset( $props['legacy_handle'] ) ) {
-				continue;
-			}
-
-			$legacy_handle = $props['legacy_handle'];
-
-			// Real script must be blocking (no defer strategy).
-			$real_strategy = wp_scripts()->get_data( $name, 'strategy' );
-			$this->assertFalse( $real_strategy, "Real handle '{$name}' should not have a loading strategy (blocking)." );
-
-			// Alias script must also be blocking.
-			$legacy_strategy = wp_scripts()->get_data( $legacy_handle, 'strategy' );
-			$this->assertFalse( $legacy_strategy, "Legacy handle '{$legacy_handle}' should not have a loading strategy (blocking)." );
-		}
 	}
 }

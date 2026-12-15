@@ -5,6 +5,7 @@
 
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
+use Automattic\WooCommerce\Internal\ProductFilters\TaxonomyHierarchyData;
 use Automattic\WooCommerce\StoreApi\Schemas\ExtendSchema;
 use Automattic\WooCommerce\StoreApi\Formatters;
 use Automattic\WooCommerce\StoreApi\Formatters\MoneyFormatter;
@@ -15,6 +16,8 @@ use Automattic\WooCommerce\StoreApi\Formatters\CurrencyFormatter;
  * ControllerTestCase class.
  */
 abstract class ControllerTestCase extends \WP_Test_REST_TestCase {
+	use StoreApiRestTestCaseTrait;
+
 	/**
 	 * ExtendSchema class instance.
 	 *
@@ -28,11 +31,7 @@ abstract class ControllerTestCase extends \WP_Test_REST_TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
-		/** @var \WP_REST_Server $wp_rest_server */
-		global $wp_rest_server;
-		$wp_rest_server = new \Spy_REST_Server();
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-		do_action( 'rest_api_init', $wp_rest_server );
+		$this->initialize_store_api_server();
 
 		wp_set_current_user( 0 );
 		update_option( 'woocommerce_weight_unit', 'g' );
@@ -48,7 +47,18 @@ abstract class ControllerTestCase extends \WP_Test_REST_TestCase {
 	 * Tear down Rest API server.
 	 */
 	protected function tearDown(): void {
-		parent::tearDown();
+		try {
+			// This base does not extend WC_Unit_Test_Case, so drop the product filters' cached term trees here,
+			// before the rollback, as that teardown does.
+			$hierarchy_data = wc_get_container()->get( TaxonomyHierarchyData::class );
+			foreach ( get_taxonomies( array( 'hierarchical' => true ) ) as $taxonomy ) {
+				$hierarchy_data->clear_cache( $taxonomy );
+			}
+		} finally {
+			// The parent teardown rolls back the test's transaction; skipping it would commit the test's writes.
+			parent::tearDown();
+		}
+
 		/** @var \WP_REST_Server $wp_rest_server */
 		global $wp_rest_server;
 		$wp_rest_server = null;

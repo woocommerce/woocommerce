@@ -5,15 +5,16 @@ namespace Automattic\WooCommerce\Tests\Internal\RestApi\Routes\V4\Settings\Tax;
 
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Settings\Tax\Controller;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Settings\Tax\Schema\TaxSettingsSchema;
-use WC_REST_Unit_Test_Case;
+use WC_Unit_Test_Case;
 use WP_REST_Request;
+use WP_REST_Server;
 
 /**
  * Tests for the Tax Settings REST API controller.
  *
  * @class TaxControllerTest
  */
-class TaxControllerTest extends WC_REST_Unit_Test_Case {
+class TaxControllerTest extends WC_Unit_Test_Case {
 	/**
 	 * Endpoint.
 	 *
@@ -27,11 +28,27 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 	protected $sut;
 
 	/**
-	 * The ID of the store admin user.
+	 * REST server used to dispatch tax settings requests.
+	 *
+	 * @var WP_REST_Server
+	 */
+	private $server;
+
+	/**
+	 * The ID of the store admin user, shared across all tests in the class for REST authentication.
 	 *
 	 * @var int
 	 */
-	protected $store_admin_id;
+	protected static $store_admin_id;
+
+	/**
+	 * Create the shared admin user once for the whole class.
+	 *
+	 * @param object $factory Factory object.
+	 */
+	public static function wpSetUpBeforeClass( $factory ) {
+		self::$store_admin_id = $factory->user->create( array( 'role' => 'administrator' ) );
+	}
 
 	/**
 	 * Set up test.
@@ -39,20 +56,23 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 
-		$this->store_admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
-		wp_set_current_user( $this->store_admin_id );
+		wp_set_current_user( self::$store_admin_id );
 
 		$schema    = new TaxSettingsSchema();
 		$this->sut = new Controller();
 		$this->sut->init( $schema );
-		$this->sut->register_routes();
+		$this->server = $this->create_rest_server_with_routes(
+			array( array( $this->sut, 'register_routes' ) ),
+			true
+		);
 	}
 
 	/**
 	 * Tear down test.
 	 */
 	public function tearDown(): void {
-		wp_delete_user( $this->store_admin_id );
+		$this->clear_rest_server();
+		unset( $this->server, $this->sut );
 		parent::tearDown();
 	}
 
@@ -129,9 +149,6 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 	 * Test updating tax settings successfully.
 	 */
 	public function test_update_tax_settings_success() {
-		// Arrange.
-		$original_prices_include_tax = get_option( 'woocommerce_prices_include_tax', 'no' );
-
 		// Act.
 		$request = new WP_REST_Request( 'PUT', self::ENDPOINT );
 		$request->set_body(
@@ -167,19 +184,12 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 		);
 		$this->assertSame( 'yes', $data['values']['woocommerce_prices_include_tax'] );
 		$this->assertSame( 'yes', get_option( 'woocommerce_prices_include_tax' ) );
-
-		// Reset to original value.
-		update_option( 'woocommerce_prices_include_tax', $original_prices_include_tax );
 	}
 
 	/**
 	 * Test updating multiple tax settings at once.
 	 */
 	public function test_update_multiple_tax_settings() {
-		// Arrange.
-		$original_prices_include_tax = get_option( 'woocommerce_prices_include_tax', 'no' );
-		$original_tax_based_on       = get_option( 'woocommerce_tax_based_on', 'shipping' );
-
 		// Act.
 		$request = new WP_REST_Request( 'PUT', self::ENDPOINT );
 		$request->set_body(
@@ -225,19 +235,12 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 		// Verify in the database.
 		$this->assertSame( 'yes', get_option( 'woocommerce_prices_include_tax' ) );
 		$this->assertSame( 'billing', get_option( 'woocommerce_tax_based_on' ) );
-
-		// Reset to original values.
-		update_option( 'woocommerce_prices_include_tax', $original_prices_include_tax );
-		update_option( 'woocommerce_tax_based_on', $original_tax_based_on );
 	}
 
 	/**
 	 * Test updating tax settings with the old format (backward compatibility).
 	 */
 	public function test_update_tax_settings_old_format() {
-		// Arrange.
-		$original_prices_include_tax = get_option( 'woocommerce_prices_include_tax', 'no' );
-
 		// Act - Use old format without 'values' wrapper.
 		$request = new WP_REST_Request( 'PUT', self::ENDPOINT );
 		$request->set_body(
@@ -271,9 +274,6 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 		);
 		$this->assertSame( 'yes', $data['values']['woocommerce_prices_include_tax'] );
 		$this->assertSame( 'yes', get_option( 'woocommerce_prices_include_tax' ) );
-
-		// Reset to original value.
-		update_option( 'woocommerce_prices_include_tax', $original_prices_include_tax );
 	}
 
 	/**
@@ -372,9 +372,6 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 	 * Test that POST requests are accepted for updating tax settings (WP_REST_Server::EDITABLE).
 	 */
 	public function test_update_tax_settings_accepts_post() {
-		// Arrange.
-		$original_prices_include_tax = get_option( 'woocommerce_prices_include_tax', 'no' );
-
 		// Act.
 		$request = new WP_REST_Request( 'POST', self::ENDPOINT );
 		$request->set_body(
@@ -410,9 +407,6 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 		);
 		$this->assertSame( 'yes', $data['values']['woocommerce_prices_include_tax'] );
 		$this->assertSame( 'yes', get_option( 'woocommerce_prices_include_tax' ) );
-
-		// Reset to original value.
-		update_option( 'woocommerce_prices_include_tax', $original_prices_include_tax );
 	}
 
 	/**
@@ -512,8 +506,6 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 	 */
 	public function test_update_tax_settings_sanitizes_malicious_payloads() {
 		// Arrange.
-		$original_suffix = get_option( 'woocommerce_price_display_suffix', '' );
-
 		// Test data with various malicious payloads using a text field that accepts any input.
 		$malicious_payloads = array(
 			'woocommerce_price_display_suffix' => '<script>alert("xss")</script> {price_including_tax} javascript:alert("xss") \' OR \'1\'=\'1 <img src=x onerror=alert("xss")>',
@@ -608,8 +600,138 @@ class TaxControllerTest extends WC_REST_Unit_Test_Case {
 				);
 			}
 		}
+	}
 
-		// Reset to original value.
-		update_option( 'woocommerce_price_display_suffix', $original_suffix );
+	/**
+	 * @testdox Should accept a valid value when a plugin filters options into the structured format.
+	 */
+	public function test_update_tax_settings_structured_options_accepts_valid_value() {
+		$this->filter_tax_based_on_options(
+			array(
+				array(
+					'value' => 'shipping',
+					'label' => 'Customer shipping address',
+				),
+				array(
+					'value' => 'billing',
+					'label' => 'Customer billing address',
+				),
+				array(
+					'value' => 'base',
+					'label' => 'Shop base address',
+				),
+			)
+		);
+
+		$request = new WP_REST_Request( 'PUT', self::ENDPOINT );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'values' => array(
+						'woocommerce_tax_based_on' => 'base',
+					),
+				)
+			)
+		);
+		$request->set_header( 'content-type', 'application/json' );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status(), 'Valid values should pass validation when options are in the structured format' );
+		$this->assertSame( 'base', get_option( 'woocommerce_tax_based_on' ) );
+	}
+
+	/**
+	 * @testdox Should reject numeric option indexes when a plugin filters options into the structured format.
+	 */
+	public function test_update_tax_settings_structured_options_rejects_numeric_index() {
+		$original = get_option( 'woocommerce_tax_based_on', 'shipping' );
+		$this->filter_tax_based_on_options(
+			array(
+				array(
+					'value' => 'shipping',
+					'label' => 'Customer shipping address',
+				),
+				array(
+					'value' => 'billing',
+					'label' => 'Customer billing address',
+				),
+				array(
+					'value' => 'base',
+					'label' => 'Shop base address',
+				),
+			)
+		);
+
+		$request = new WP_REST_Request( 'PUT', self::ENDPOINT );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'values' => array(
+						'woocommerce_tax_based_on' => '0',
+					),
+				)
+			)
+		);
+		$request->set_header( 'content-type', 'application/json' );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'Numeric option indexes should not pass validation for structured options' );
+		$data = $response->get_data();
+		$this->assertStringContainsString( 'invalid_param', $data['code'] );
+		$this->assertStringContainsString( 'shipping, billing, base', $data['message'], 'Error message should list the real option values, not numeric indexes' );
+		$this->assertSame( $original, get_option( 'woocommerce_tax_based_on', 'shipping' ) );
+	}
+
+	/**
+	 * @testdox Should validate each option entry by its own format when formats are mixed.
+	 */
+	public function test_update_tax_settings_mixed_format_options() {
+		$this->filter_tax_based_on_options(
+			array(
+				array(
+					'value' => 'shipping',
+					'label' => 'Customer shipping address',
+				),
+				'billing' => 'Customer billing address',
+			)
+		);
+
+		foreach ( array( 'shipping', 'billing' ) as $value ) {
+			$request = new WP_REST_Request( 'PUT', self::ENDPOINT );
+			$request->set_body(
+				wp_json_encode(
+					array(
+						'values' => array(
+							'woocommerce_tax_based_on' => $value,
+						),
+					)
+				)
+			);
+			$request->set_header( 'content-type', 'application/json' );
+			$response = $this->server->dispatch( $request );
+
+			$this->assertSame( 200, $response->get_status(), "Value '$value' should pass validation with mixed format options" );
+			$this->assertSame( $value, get_option( 'woocommerce_tax_based_on' ) );
+		}
+	}
+
+	/**
+	 * Register a filter replacing the woocommerce_tax_based_on options, as plugins
+	 * filtering 'woocommerce_tax_settings' can do.
+	 *
+	 * @param array $options Replacement options for the setting.
+	 * @return callable The registered filter callback.
+	 */
+	private function filter_tax_based_on_options( array $options ): callable {
+		$callback = function ( $settings ) use ( $options ) {
+			foreach ( $settings as $index => $setting ) {
+				if ( 'woocommerce_tax_based_on' === ( $setting['id'] ?? '' ) ) {
+					$settings[ $index ]['options'] = $options;
+				}
+			}
+			return $settings;
+		};
+		add_filter( 'woocommerce_tax_settings', $callback );
+		return $callback;
 	}
 }

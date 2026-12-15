@@ -342,7 +342,7 @@ class WooCommerceProductImporter {
 			$existing_posts = get_posts(
 				array(
 					'post_type'   => 'product',
-					'post_status' => 'any', // Find regardless of status.
+					'post_status' => 'any',
 					'meta_key'    => '_original_product_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 					'meta_value'  => $product_data['original_product_id'], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 					'fields'      => 'ids',
@@ -488,8 +488,20 @@ class WooCommerceProductImporter {
 			$product->set_date_created( $product_data['date_created_gmt'] );
 		}
 
-		if ( ! empty( $product_data['weight'] ) ) {
-			$product->set_weight( $product_data['weight'] );
+		// Only touch weight/dimensions when the mapper actually emits the key. This importer is
+		// shared across platforms (e.g. Shopify maps no length/width/height), so on a re-run an
+		// absent key must leave the existing value untouched rather than clearing it.
+		if ( array_key_exists( 'weight', $product_data ) ) {
+			$product->set_weight( $product_data['weight'] ?? '' );
+		}
+		if ( array_key_exists( 'length', $product_data ) ) {
+			$product->set_length( ! empty( $product_data['length'] ) ? (string) $product_data['length'] : '' );
+		}
+		if ( array_key_exists( 'width', $product_data ) ) {
+			$product->set_width( ! empty( $product_data['width'] ) ? (string) $product_data['width'] : '' );
+		}
+		if ( array_key_exists( 'height', $product_data ) ) {
+			$product->set_height( ! empty( $product_data['height'] ) ? (string) $product_data['height'] : '' );
 		}
 
 		if ( ! empty( $product_data['tax_status'] ) ) {
@@ -626,7 +638,7 @@ class WooCommerceProductImporter {
 				continue;
 			}
 
-			$taxonomy_slug = sanitize_title( $attr_name );
+			$taxonomy_slug = wc_sanitize_taxonomy_name( $attr_name );
 			$taxonomy_name = 'pa_' . $taxonomy_slug;
 			$attribute_id  = 0;
 
@@ -644,37 +656,6 @@ class WooCommerceProductImporter {
 					wc_get_logger()->warning( "Failed to create attribute '{$attr_name}': " . $attribute_id->get_error_message(), array( 'source' => 'wc-migrator' ) );
 					continue;
 				}
-
-				register_taxonomy(
-					$taxonomy_name,
-					/**
-					 * Filters the object types associated with the attribute taxonomy.
-					 *
-					 * @since 10.2.0
-					 * @param array $object_types Array of object types.
-					 */
-					apply_filters( 'woocommerce_taxonomy_objects_' . $taxonomy_name, array( 'product' ) ),
-					/**
-					 * Filters the arguments for registering the attribute taxonomy.
-					 *
-					 * @since 10.2.0
-					 * @param array $args Array of taxonomy registration arguments.
-					 */
-					apply_filters(
-						'woocommerce_taxonomy_args_' . $taxonomy_name,
-						array(
-							'labels'       => array(
-								'name' => $attr_name,
-							),
-							'hierarchical' => false,
-							'show_ui'      => false,
-							'show_in_rest' => true,
-							'query_var'    => true,
-							'rewrite'      => false,
-							'public'       => false,
-						)
-					)
-				);
 			} else {
 				$attribute_id = wc_attribute_taxonomy_id_by_name( $taxonomy_name );
 			}
@@ -807,7 +788,20 @@ class WooCommerceProductImporter {
 			$variation->set_stock_quantity( $var_data['stock_quantity'] ?? null );
 			$variation->set_stock_status( $var_data['stock_status'] ?? 'instock' );
 
-			$variation->set_weight( $var_data['weight'] ?? '' );
+			// Only touch weight/dimensions when the mapper emits the key (see the product block above):
+			// an absent key on a re-run must preserve the existing value rather than clear it.
+			if ( array_key_exists( 'weight', $var_data ) ) {
+				$variation->set_weight( $var_data['weight'] ?? '' );
+			}
+			if ( array_key_exists( 'length', $var_data ) ) {
+				$variation->set_length( ! empty( $var_data['length'] ) ? (string) $var_data['length'] : '' );
+			}
+			if ( array_key_exists( 'width', $var_data ) ) {
+				$variation->set_width( ! empty( $var_data['width'] ) ? (string) $var_data['width'] : '' );
+			}
+			if ( array_key_exists( 'height', $var_data ) ) {
+				$variation->set_height( ! empty( $var_data['height'] ) ? (string) $var_data['height'] : '' );
+			}
 
 			if ( ! empty( $var_data['tax_status'] ) ) {
 				$variation->set_tax_status( $var_data['tax_status'] );

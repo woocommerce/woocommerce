@@ -12,6 +12,12 @@ use Automattic\WooCommerce\Internal\ProductFilters\QueryClauses;
  * Tests for the filter-combination cache entry cap in FilterData.
  */
 class FilterDataCacheCapTest extends AbstractProductFiltersTest {
+	/**
+	 * This class only reads its product catalog inside per-test transactions.
+	 */
+	protected static function uses_class_product_filter_fixtures(): bool {
+		return true;
+	}
 
 	/**
 	 * System under test.
@@ -34,7 +40,6 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 	 * Runs after each test.
 	 */
 	public function tearDown(): void {
-		remove_all_filters( 'woocommerce_product_filter_cache_max_entries' );
 		delete_transient( CacheController::CACHE_ENTRY_COUNT_TRANSIENT );
 		parent::tearDown();
 	}
