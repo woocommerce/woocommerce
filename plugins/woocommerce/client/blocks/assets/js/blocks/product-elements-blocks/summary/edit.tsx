@@ -150,6 +150,7 @@ const Edit = ( {
 		className: 'wc-block-components-product-summary',
 	} );
 	const {
+		productId,
 		showDescriptionIfEmpty,
 		showLink,
 		summaryLength,
@@ -170,9 +171,15 @@ const Edit = ( {
 
 	return (
 		<div { ...blockProps }>
+			{ /* Core supports style the wrapper, so pass only the summary settings, not the styles. */ }
 			<Block
 				isAdmin={ true }
-				{ ...attributes }
+				productId={ productId }
+				showDescriptionIfEmpty={ showDescriptionIfEmpty }
+				summaryLength={ summaryLength }
+				showLink={ showLink }
+				linkText={ linkText }
+				isDescendantOfAllProducts={ isDescendantOfAllProducts }
 				isDescendentOfSingleProductTemplate={
 					isDescendentOfSingleProductTemplate
 				}

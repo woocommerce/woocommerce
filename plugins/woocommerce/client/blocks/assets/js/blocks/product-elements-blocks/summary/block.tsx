@@ -71,9 +71,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 		product: productEntity,
 		isAdmin,
 	} );
-	// In the editor, the block wrapper is the styled summary element, as on
-	// the store, so the content inside it gets no classes or styles of its own.
-	const styleProps = useStyleProps( isAdmin ? {} : props );
+	const styleProps = useStyleProps( props );
 
 	// The attributes of this block have been updated. There's migration
 	// implemented with Deprecation API but it doesn't have an effect
@@ -99,16 +97,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	const source = product ? getSource( product, showDescriptionIfEmpty ) : '';
 	const maxLength = summaryLength || Infinity;
 
-	const summaryClassName = isAdmin
-		? undefined
-		: 'wc-block-components-product-summary';
-	const wrapperClassName = isAdmin
-		? undefined
-		: clsx( className, summaryClassName, {
-				'wp-block-woocommerce-product-summary':
-					isDescendantOfAllProducts,
-				[ `${ parentClassName }__product-summary` ]: parentClassName,
-			} );
+	const summaryClassName = 'wc-block-components-product-summary';
 
 	if ( isDescendentOfSingleProductTemplate ) {
 		return (
@@ -124,7 +113,16 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	}
 
 	if ( ! product ) {
-		return <div className={ wrapperClassName } />;
+		return (
+			<div
+				className={ clsx( className, summaryClassName, {
+					'wp-block-woocommerce-product-summary':
+						isDescendantOfAllProducts,
+					[ `${ parentClassName }__product-summary` ]:
+						parentClassName,
+				} ) }
+			/>
+		);
 	}
 
 	if ( ! source ) {
@@ -138,7 +136,17 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	return (
 		<>
 			<Summary
-				className={ clsx( wrapperClassName, styleProps.className ) }
+				className={ clsx(
+					className,
+					styleProps.className,
+					summaryClassName,
+					{
+						'wp-block-woocommerce-product-summary':
+							isDescendantOfAllProducts,
+						[ `${ parentClassName }__product-summary` ]:
+							parentClassName,
+					}
+				) }
 				source={ source }
 				maxLength={ maxLength }
 				countType={ blocksConfig.wordCountType || 'words' }
