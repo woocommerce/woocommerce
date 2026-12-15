@@ -82,7 +82,9 @@ add_action( 'wp_abilities_api_init', function () {
             'meta'                => array(
                 'show_in_rest' => true,
                 'annotations'  => array(
-                    'readonly' => true,
+                    'readonly'    => true,
+                    'destructive' => false,
+                    'idempotent'  => true,
                 ),
                 'mcp'          => array(
                     'public' => true,
@@ -95,6 +97,8 @@ add_action( 'wp_abilities_api_init', function () {
 ```
 
 The `mcp.public` and `mcp.type` metadata tells the shared WordPress MCP adapter that the ability can be exposed as an MCP tool. The `show_in_rest` metadata exposes the ability through the Abilities API REST routes.
+
+The `annotations` tell MCP clients that the ability only reads data, so a client can run it without asking the user for approval. Set all three, because clients treat an annotation that is left out as its most cautious default. See [Tool annotations and client approval](./abilities.md#tool-annotations-and-client-approval).
 
 For guidance on extending WooCommerce settings, see [How to add a settings page](../../extensions/settings-and-config/extend-wc-settings-page.md).
 
