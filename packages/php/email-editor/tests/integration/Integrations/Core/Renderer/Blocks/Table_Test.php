@@ -842,15 +842,22 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function content_sized_tables_provider(): array {
 		return array(
-			// The short column gets a pixel width for "Market" (6 characters at 9.6px, plus 17px of padding and border),
-			// and the long column takes the rest.
+			// The short column gets a pixel width for "Market" (0.85em for the capital and 0.7em for each other
+			// letter at 16px, plus 17px of padding and border), and the long column takes the rest.
 			'long instructions beside short values'   => array(
 				'<tbody>
 					<tr><td>Open your account and pick the fund you want from the list on the trade screen.</td><td>Buy</td></tr>
 					<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Market</td></tr>
 					<tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr>
 				</tbody>',
-				array( '', '75px' ),
+				array( '', '87px' ),
+			),
+			// Capitals and bold header text run wider than the average character, so "MARKET" gets 5.1em
+			// (0.85em a capital) at 16px, plus 17px of padding and border.
+			'capitals in a short column'              => array(
+				'<thead><tr><th>Instructions</th><th>TOTAL</th></tr></thead>
+				<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>MARKET</td></tr></tbody>',
+				array( '', '99px' ),
 			),
 			// Short columns this wide would leave too little of a phone for the long one, so the columns
 			// share the width in percentages: each gets room for its longest word, and the long text the rest.
@@ -887,7 +894,7 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 		);
 
 		$widths = $this->get_first_row_widths( $rendered );
-		$this->assertSame( array( '', '82px' ), $widths );
+		$this->assertSame( array( '', '96px' ), $widths );
 		$this->assertGreaterThanOrEqual( 54 + 17, (int) $widths[1], 'The short column should fit "Market".' );
 	}
 

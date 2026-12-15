@@ -40,6 +40,14 @@ class Table extends Abstract_Block_Renderer {
 	private const CHARACTER_WIDTH_EM = 0.6;
 
 	/**
+	 * The widest a capital, any other character and a space get, in multiples of the font size.
+	 * Pixel widths must fit the actual word, which may be capitals, bold or in a wider font.
+	 */
+	private const MAX_CAPITAL_WIDTH_EM   = 0.85;
+	private const MAX_CHARACTER_WIDTH_EM = 0.7;
+	private const MAX_SPACE_WIDTH_EM     = 0.35;
+
+	/**
 	 * Words longer than this, such as URLs, break anyway, so they don't reserve more than this.
 	 * A column whose longest line is no longer than this counts as short.
 	 */
@@ -474,9 +482,11 @@ class Table extends Abstract_Block_Renderer {
 			return array();
 		}
 
-		// The longest line and longest word in each column, in characters. Cells spanning columns don't count towards either.
+		// The longest line and longest word in each column, in characters, and the widest line in em.
+		// Cells spanning columns don't count towards any of them.
 		$longest_line = array();
 		$longest_word = array();
+		$widest_line  = array();
 		foreach ( $rows as $cells ) {
 			$column = 0;
 			foreach ( $cells as $cell ) {
@@ -484,9 +494,11 @@ class Table extends Abstract_Block_Renderer {
 					$text  = html_entity_decode( wp_strip_all_tags( (string) preg_replace( '/<br\s*\/?>/i', "\n", $cell['html'] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 					$line  = 0;
 					$word  = 0;
+					$width = 0.0;
 					$lines = preg_split( '/\n/', $text );
 					foreach ( false === $lines ? array() : $lines as $text_line ) {
 						$line  = max( $line, mb_strlen( trim( $text_line ) ) );
+						$width = max( $width, $this->get_max_text_width_em( trim( $text_line ) ) );
 						$words = preg_split( '/[ \t\r\n]+/', $text_line );
 						foreach ( false === $words ? array() : $words as $text_word ) {
 							$word = max( $word, mb_strlen( $text_word ) );
@@ -494,6 +506,7 @@ class Table extends Abstract_Block_Renderer {
 					}
 					$longest_line[ $column ] = max( $longest_line[ $column ] ?? 0, $line );
 					$longest_word[ $column ] = max( $longest_word[ $column ] ?? 0, $word );
+					$widest_line[ $column ]  = max( $widest_line[ $column ] ?? 0.0, $width );
 				}
 				$column += $cell['span'];
 			}
@@ -514,7 +527,7 @@ class Table extends Abstract_Block_Renderer {
 		for ( $column = 0; $column < $column_count; $column++ ) {
 			$line = $longest_line[ $column ] ?? 0;
 			if ( $line <= self::MAX_WORD_CHARACTERS ) {
-				$pixel_widths[ $column ] = (int) ceil( $line * $character_px + self::CELL_PADDING_PX );
+				$pixel_widths[ $column ] = (int) ceil( ( $widest_line[ $column ] ?? 0.0 ) * $font_size_px + self::CELL_PADDING_PX );
 			}
 		}
 		if ( count( $pixel_widths ) > 0 && count( $pixel_widths ) < $column_count && array_sum( $pixel_widths ) <= self::MAX_PIXEL_COLUMNS_PX ) {
@@ -565,6 +578,26 @@ class Table extends Abstract_Block_Renderer {
 		}
 
 		return $first_row_widths;
+	}
+
+	/**
+	 * The widest a line of text can render, in multiples of the font size.
+	 *
+	 * @param string $text Line of text.
+	 */
+	private function get_max_text_width_em( string $text ): float {
+		$width      = 0.0;
+		$characters = preg_split( '//u', $text, -1, PREG_SPLIT_NO_EMPTY );
+		foreach ( false === $characters ? array() : $characters as $character ) {
+			if ( ctype_space( $character ) ) {
+				$width += self::MAX_SPACE_WIDTH_EM;
+			} elseif ( mb_strtolower( $character ) !== $character ) {
+				$width += self::MAX_CAPITAL_WIDTH_EM;
+			} else {
+				$width += self::MAX_CHARACTER_WIDTH_EM;
+			}
+		}
+		return $width;
 	}
 
 	/**
