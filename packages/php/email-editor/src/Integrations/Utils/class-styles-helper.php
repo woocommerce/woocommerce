@@ -322,7 +322,7 @@ class Styles_Helper {
 			array_filter(
 				array(
 					'background-size'     => $size,
-					'background-position' => 'contain' === $size && empty( $declarations['background-position'] ) ? '50% 50%' : null,
+					'background-position' => 'contain' === $size && '' === ( $declarations['background-position'] ?? '' ) ? '50% 50%' : null,
 				)
 			)
 		);
