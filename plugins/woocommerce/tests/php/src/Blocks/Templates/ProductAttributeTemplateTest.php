@@ -133,6 +133,30 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep Product Catalog content when the editor reads the original Products by Attribute file after a saved override.
+	 * @testWith ["theme"]
+	 *           ["plugin"]
+	 *
+	 * @param string $source Requested original template source.
+	 */
+	public function test_original_file_keeps_catalog_content_after_saved_attribute_override( string $source ): void {
+		$this->save_block_template( ProductCatalogTemplate::SLUG, self::CATALOG_MARKER );
+		$this->save_block_template( ProductAttributeTemplate::SLUG, self::ATTRIBUTE_MARKER );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$request = new \WP_REST_Request( 'GET', '/wp/v2/templates/' . get_stylesheet() . '//' . ProductAttributeTemplate::SLUG );
+		$request->set_param( 'context', 'edit' );
+		$request->set_param( 'source', $source );
+		$response = rest_do_request( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), 'The original Products by Attribute file should resolve.' );
+		$this->assertIsArray( $data['content'], 'The original file response should include template content.' );
+		$this->assertStringContainsString( self::CATALOG_MARKER, $data['content']['raw'], 'The original file should stay the Product Catalog after an attribute override is saved.' );
+		$this->assertStringNotContainsString( self::ATTRIBUTE_MARKER, $data['content']['raw'], 'The original file should leave out the saved attribute override.' );
+	}
+
+	/**
 	 * @testdox Should create a Products by Attribute override when Product Catalog is already saved.
 	 */
 	public function test_rest_save_creates_attribute_override_when_catalog_is_saved(): void {

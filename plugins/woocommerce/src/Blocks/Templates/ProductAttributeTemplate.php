@@ -115,7 +115,7 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 		}
 
 		$slug = explode( '//', $id, 2 )[1] ?? '';
-		if ( self::SLUG !== $slug || 'plugin' !== $template->source || $this->has_dedicated_template() ) {
+		if ( self::SLUG !== $slug || 'plugin' !== $template->source || BlockTemplateUtils::theme_has_template( self::SLUG ) ) {
 			return $template;
 		}
 
