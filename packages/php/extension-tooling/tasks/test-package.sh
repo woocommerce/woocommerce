@@ -7,6 +7,13 @@ cd build
 fixture=$(mktemp -d "$PWD/consumer.XXXXXX")
 trap 'rm -rf -- "$fixture"' EXIT
 cd "$fixture"
+locked_packages=$(
+	php <<'PHP'
+<?php
+$lock = json_decode( file_get_contents( '../../composer.lock' ), true, 512, JSON_THROW_ON_ERROR );
+echo json_encode( $lock['packages'], JSON_THROW_ON_ERROR );
+PHP
+)
 cat > composer.json <<JSON
 {
 	"repositories": [
@@ -17,7 +24,12 @@ cat > composer.json <<JSON
 				"symlink": false,
 				"versions": { "woocommerce/extension-changelogger": "dev-local" }
 			}
-		}
+		},
+		{
+			"type": "package",
+			"package": $locked_packages
+		},
+		{ "packagist.org": false }
 	],
 	"require": { "woocommerce/extension-changelogger": "dev-local" }
 }
