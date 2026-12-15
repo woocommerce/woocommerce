@@ -194,7 +194,7 @@ class WC_Order extends WC_Abstract_Order {
 				$payment_complete_note = $payment_method && $transaction_id ? sprintf( __( 'Payment via %1$s (%2$s).', 'woocommerce' ), $payment_method, $transaction_id ) : __( 'Payment complete.', 'woocommerce' );
 
 				$this->set_status( $next_status, false );
-				$payment = $this->get_changes_to_store( $unpaid_changes );
+				$payment = $this->get_changes_to_store( array( 'status', 'transaction_id', 'date_paid' ) );
 				$this->add_order_note( $payment_complete_note, false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) );
 				$this->save();
 
@@ -391,21 +391,17 @@ class WC_Order extends WC_Abstract_Order {
 	}
 
 	/**
-	 * The changes the caller made since $pending that differ from the stored data. Other pending changes are left out, so
-	 * a before-save listener that adjusts them does not hide a stored change. A prop set away and back stays in the
-	 * changes with its stored value, and a save that stores nothing would still match it.
+	 * The pending changes to these props that differ from the stored data. Other props are left out, so a before-save
+	 * listener that adjusts them does not hide a stored change. A prop set away and back stays in the changes with its
+	 * stored value, and a save that stores nothing would still match it.
 	 *
-	 * @param array $pending The changes before the caller made its own.
+	 * @param string[] $props Props the caller is answerable for, such as the status.
 	 * @return array
 	 */
-	private function get_changes_to_store( array $pending ): array {
+	private function get_changes_to_store( array $props ): array {
 		$changes = array();
-		foreach ( $this->changes as $key => $value ) {
-			if ( array_key_exists( $key, $pending ) && $pending[ $key ] === $value ) {
-				continue;
-			}
-			$stored = $this->data[ $key ] ?? null;
-			if ( ( is_array( $stored ) && is_array( $value ) ? array_replace_recursive( $stored, $value ) : $value ) !== $stored ) {
+		foreach ( array_intersect_key( $this->changes, array_flip( $props ) ) as $key => $value ) {
+			if ( ( $this->data[ $key ] ?? null ) !== $value ) {
 				$changes[ $key ] = $value;
 			}
 		}
@@ -557,9 +553,8 @@ class WC_Order extends WC_Abstract_Order {
 		}
 
 		try {
-			$pending = $this->changes;
 			$this->set_status( $new_status, $note, $manual );
-			$changes = $this->get_changes_to_store( $pending );
+			$changes = $this->get_changes_to_store( array( 'status', 'date_paid', 'date_completed' ) );
 			$this->save();
 		} catch ( Exception $e ) {
 			$logger = wc_get_logger();
