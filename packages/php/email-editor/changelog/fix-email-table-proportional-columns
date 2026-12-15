@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Size email table columns to their content when "Fixed width table cells" is off, instead of making them all equal.
+Keep short columns in small email tables wide enough for their words when "Fixed width table cells" is off.
