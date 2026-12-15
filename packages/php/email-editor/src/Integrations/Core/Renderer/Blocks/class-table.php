@@ -294,6 +294,10 @@ class Table extends Abstract_Block_Renderer {
 						// Outlook reads a pixel width from the attribute as a bare number.
 						$html->set_attribute( 'width', (string) preg_replace( '/px$/', '', $width ) );
 						$email_cell_styles .= " width: {$width};";
+						// A pixel width already includes the cell's padding and border.
+						if ( 'px' === substr( $width, -2 ) ) {
+							$email_cell_styles .= ' box-sizing: border-box;';
+						}
 					}
 					++$first_row_cell;
 				}
@@ -472,7 +476,8 @@ class Table extends Abstract_Block_Renderer {
 					return array();
 				}
 				$cells[] = array(
-					'span' => max( 1, (int) $dom_helper->get_attribute_value( $cell, 'colspan' ) ),
+					// HTML caps colspan at 1000, and the column count sizes arrays below.
+					'span' => min( 1000, max( 1, (int) $dom_helper->get_attribute_value( $cell, 'colspan' ) ) ),
 					'html' => $dom_helper->get_element_inner_html( $cell ),
 				);
 			}

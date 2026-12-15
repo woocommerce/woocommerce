@@ -919,6 +919,18 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test an oversized colspan can't make the column count run out of memory: the HTML limit
+	 * of 1000 applies, and the columns it covers alone keep the table on equal columns.
+	 */
+	public function testItLimitsAnOversizedColspan(): void {
+		$rendered = $this->render_table(
+			'<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td colspan="1000000000">Note</td></tr></tbody>'
+		);
+
+		$this->assertSame( array( '', '' ), $this->get_first_row_widths( $rendered ) );
+	}
+
+	/**
 	 * Test a table with "Fixed width table cells" keeps equal columns, as it has on the web.
 	 */
 	public function testItKeepsEqualColumnsWithFixedWidthCells(): void {
@@ -1131,6 +1143,10 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 			$width = trim( $style_width[1] ?? '' );
 			// The attribute carries a pixel width as a bare number, which is what Outlook reads.
 			$this->assertSame( (string) preg_replace( '/px$/', '', $width ), $cell->getAttribute( 'width' ), 'The width attribute and the inline width should match.' );
+			if ( '' !== $width && 'px' === substr( $width, -2 ) ) {
+				// A pixel width includes the cell's padding and border, so it must not be added again.
+				$this->assertStringContainsString( 'box-sizing: border-box', $cell->getAttribute( 'style' ) );
+			}
 			$widths[] = $width;
 		}
 
