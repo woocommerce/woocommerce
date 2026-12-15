@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Automattic\WooCommerce\Blocks;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Blocks\Assets\AssetDataRegistry;
 use Automattic\WooCommerce\Blocks\Assets\Api as AssetApi;
 use Automattic\WooCommerce\Blocks\Integrations\IntegrationRegistry;
@@ -31,6 +32,16 @@ final class BlockTypesController {
 	 * the rest of the request.
 	 */
 	private const RESTORE_DATA_ATTRIBUTES_PRIORITY = PHP_INT_MIN;
+
+	/**
+	 * Option that maps block names to block type classes, per block type list (see get_block_class_map_key()).
+	 */
+	const BLOCK_CLASS_MAP_OPTION = 'woocommerce_block_type_classes';
+
+	/**
+	 * How many block class maps (one per block type list) are kept.
+	 */
+	const MAX_BLOCK_CLASS_MAPS = 3;
 
 	/**
 	 * Instance of the asset API.
@@ -73,6 +84,34 @@ final class BlockTypesController {
 	private static $register_blocks_has_run = false;
 
 	/**
+	 * Block type classes registered in this request by a narrowed-down registration, until every block is registered.
+	 *
+	 * @var string[]
+	 */
+	private static $registered_block_classes = array();
+
+	/**
+	 * Whether the block metadata collection has been registered in this request.
+	 *
+	 * @var bool
+	 */
+	private static $block_metadata_registered = false;
+
+	/**
+	 * Block type class for each block name, read from BLOCK_CLASS_MAP_OPTION; empty when unknown.
+	 *
+	 * @var array<string,string>|null
+	 */
+	private static $block_class_map = null;
+
+	/**
+	 * Whether the next full registration should record the block class map.
+	 *
+	 * @var bool
+	 */
+	private static $record_block_class_map = false;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param AssetApi          $asset_api           Instance of the asset API.
@@ -91,7 +130,7 @@ final class BlockTypesController {
 	 * Initialize class features.
 	 */
 	protected function init() { // phpcs:ignore WooCommerce.Functions.InternalInjectionMethod.MissingPublic
-		add_action( 'init', array( $this, 'register_blocks' ) );
+		add_action( 'init', array( $this, 'register_blocks_on_init' ) );
 		add_action( 'wp_loaded', array( $this, 'register_block_patterns' ) );
 		add_filter( 'block_categories_all', array( $this, 'register_block_categories' ), 10, 2 );
 		add_filter( 'render_block', array( $this, 'add_data_attributes' ), self::DATA_ATTRIBUTES_PRIORITY, 2 );
@@ -117,7 +156,7 @@ final class BlockTypesController {
 	 */
 	public function get_registered_blocks_with_woocommerce_parent() {
 		// If init has run and the cache is already set, return it.
-		if ( did_action( 'init' ) && ! empty( $this->registered_blocks_with_woocommerce_parents ) ) {
+		if ( did_action( 'init' ) && null !== $this->registered_blocks_with_woocommerce_parents ) {
 			return $this->registered_blocks_with_woocommerce_parents;
 		}
 
@@ -149,6 +188,240 @@ final class BlockTypesController {
 	}
 
 	/**
+	 * Register blocks on init, or only the ones saved content uses.
+	 *
+	 * On classic themes, saved content (tracked by BlockUsageIndex) is where WooCommerce blocks come from, so only
+	 * those block types are registered. The hooks added here register any other WooCommerce block just before it
+	 * renders, for example from content written straight to the database or code that calls do_blocks().
+	 *
+	 * @internal
+	 */
+	public function register_blocks_on_init(): void {
+		if ( self::$register_blocks_has_run ) {
+			return;
+		}
+
+		$used_block_names = $this->should_defer_registration()
+			? Package::container()->get( BlockUsageIndex::class )->get_used_block_names()
+			: array( BlockUsageIndex::ALL_BLOCKS );
+
+		if ( in_array( BlockUsageIndex::ALL_BLOCKS, $used_block_names, true ) ) {
+			$this->register_blocks();
+			return;
+		}
+
+		// Priority 8 runs before do_blocks (9), so every nested block finds its type registered.
+		add_filter( 'the_content', array( $this, 'register_blocks_for_content' ), 8 );
+		add_filter( 'widget_block_content', array( $this, 'register_blocks_for_content' ), 8 );
+		// Catches every other do_blocks() and render_block() call before the WP_Block is built, and early enough for
+		// the pre_render_block callbacks of the blocks it registers to run for that same block.
+		add_filter( 'pre_render_block', array( $this, 'register_blocks_for_rendered_block' ), 1, 2 );
+
+		if ( ! empty( $used_block_names ) ) {
+			$this->register_blocks_by_name( $used_block_names );
+		}
+	}
+
+	/**
+	 * Register the WooCommerce block types in content before it runs through do_blocks().
+	 *
+	 * @internal
+	 *
+	 * @param mixed $content The content being filtered.
+	 * @return mixed The unchanged content.
+	 */
+	public function register_blocks_for_content( $content ) {
+		if ( is_string( $content ) ) {
+			$this->register_missing_blocks( BlockUsageIndex::get_block_names_in_content( $content ) );
+		}
+
+		return $content;
+	}
+
+	/**
+	 * Register the WooCommerce block types in a block tree before it is rendered.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $pre_render   The pre-rendered content, passed through unchanged.
+	 * @param mixed $parsed_block The parsed block about to be rendered.
+	 * @return mixed The unchanged pre-rendered content.
+	 */
+	public function register_blocks_for_rendered_block( $pre_render, $parsed_block = null ) {
+		if ( is_array( $parsed_block ) ) {
+			$this->register_missing_blocks( $this->get_block_names_in_tree( $parsed_block ) );
+		}
+
+		return $pre_render;
+	}
+
+	/**
+	 * The WooCommerce block names in a parsed block and its inner blocks.
+	 *
+	 * @param array $parsed_block Parsed block.
+	 * @return string[]
+	 */
+	private function get_block_names_in_tree( array $parsed_block ): array {
+		$names = array();
+		$name  = $parsed_block['blockName'] ?? null;
+		if ( is_string( $name ) && 0 === strpos( $name, 'woocommerce/' ) ) {
+			$names[] = $name;
+		} elseif ( 'core/query' === $name && 0 === strpos( (string) ( $parsed_block['attrs']['namespace'] ?? '' ), 'woocommerce' ) ) {
+			$names[] = BlockUsageIndex::PRODUCT_QUERY_BLOCK;
+		}
+
+		foreach ( $parsed_block['innerBlocks'] ?? array() as $inner_block ) {
+			if ( is_array( $inner_block ) ) {
+				$names = array_merge( $names, $this->get_block_names_in_tree( $inner_block ) );
+			}
+		}
+
+		return BlockUsageIndex::add_implied_block_names( $names );
+	}
+
+	/**
+	 * Register whichever of the given WooCommerce blocks are not registered yet, and remember that they render here.
+	 *
+	 * @param string[] $block_names Block names, or array( BlockUsageIndex::ALL_BLOCKS ).
+	 */
+	private function register_missing_blocks( array $block_names ): void {
+		if ( self::$register_blocks_has_run || empty( $block_names ) ) {
+			return;
+		}
+
+		$registry = \WP_Block_Type_Registry::get_instance();
+		$missing  = array_values(
+			array_unique(
+				array_filter(
+					$block_names,
+					static fn( $name ) => BlockUsageIndex::ALL_BLOCKS === $name || ! $registry->is_registered( $name )
+				)
+			)
+		);
+		if ( empty( $missing ) ) {
+			return;
+		}
+
+		if ( in_array( BlockUsageIndex::ALL_BLOCKS, $missing, true ) ) {
+			$this->register_blocks();
+		} else {
+			$this->register_blocks_by_name( $missing );
+		}
+		Package::container()->get( BlockUsageIndex::class )->record_runtime_use( $missing );
+
+		if ( self::$register_blocks_has_run ) {
+			remove_filter( 'the_content', array( $this, 'register_blocks_for_content' ), 8 );
+			remove_filter( 'widget_block_content', array( $this, 'register_blocks_for_content' ), 8 );
+			remove_filter( 'pre_render_block', array( $this, 'register_blocks_for_rendered_block' ), 1 );
+		}
+	}
+
+	/**
+	 * Register the block types with the given names, or all of them when a name can't be matched to a class: the
+	 * block class map is not recorded yet, or the name belongs to a removed block or to another plugin.
+	 *
+	 * @param string[] $block_names Full block names.
+	 */
+	private function register_blocks_by_name( array $block_names ): void {
+		$class_map = $this->get_block_class_map();
+		$classes   = array();
+		foreach ( $block_names as $block_name ) {
+			if ( null === $class_map || ! isset( $class_map[ $block_name ] ) ) {
+				$this->register_blocks();
+				return;
+			}
+			$classes[] = __NAMESPACE__ . '\\BlockTypes\\' . $class_map[ $block_name ];
+		}
+
+		$this->register_block_classes( $classes );
+
+		// If the map sent a name to the wrong class, register everything and drop the map so the next request
+		// records a new one.
+		$registry = \WP_Block_Type_Registry::get_instance();
+		foreach ( $block_names as $block_name ) {
+			if ( ! $registry->is_registered( $block_name ) ) {
+				$this->forget_block_class_map();
+				$this->register_blocks();
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Drop the block class map for the current block type list.
+	 */
+	private function forget_block_class_map(): void {
+		self::$block_class_map = array();
+		$stored                = get_option( self::BLOCK_CLASS_MAP_OPTION );
+		if ( is_array( $stored ) && isset( $stored[ $this->get_block_class_map_key() ] ) ) {
+			unset( $stored[ $this->get_block_class_map_key() ] );
+			update_option( self::BLOCK_CLASS_MAP_OPTION, $stored, false );
+		}
+	}
+
+	/**
+	 * Identifies the block type list the class map was recorded for: the WooCommerce version and the block types
+	 * this request registers, which features and the woocommerce_get_block_types filter can change.
+	 *
+	 * @return string
+	 */
+	private function get_block_class_map_key(): string {
+		return Constants::get_constant( 'WC_VERSION' ) . ':' . md5( implode( ',', $this->get_block_types() ) );
+	}
+
+	/**
+	 * The block type class (relative to the BlockTypes namespace) for each block name, recorded for the current block
+	 * type list. When it is missing or out of date, the next full registration records it.
+	 *
+	 * @return array<string,string>|null
+	 */
+	private function get_block_class_map(): ?array {
+		if ( null === self::$block_class_map ) {
+			$stored                = get_option( self::BLOCK_CLASS_MAP_OPTION );
+			$map                   = is_array( $stored ) ? ( $stored[ $this->get_block_class_map_key() ] ?? null ) : null;
+			self::$block_class_map = is_array( $map ) ? $map : array();
+		}
+
+		if ( empty( self::$block_class_map ) ) {
+			self::$record_block_class_map = empty( self::$registered_block_classes );
+			return null;
+		}
+
+		return self::$block_class_map;
+	}
+
+	/**
+	 * Whether registration can be narrowed down to the blocks saved content uses: classic-theme front-end requests
+	 * with a built index only, since block themes render template files that are not saved content.
+	 *
+	 * @return bool
+	 */
+	private function should_defer_registration(): bool {
+		$defer = ! is_admin()
+			&& ! wp_doing_ajax()
+			&& ! wp_doing_cron()
+			&& ! ( defined( 'WP_CLI' ) && WP_CLI )
+			&& ! WC()->is_rest_api_request()
+			&& ! wp_is_block_theme()
+			&& ! current_theme_supports( 'block-template-parts' )
+			&& Package::container()->get( BlockUsageIndex::class )->is_ready();
+
+		/**
+		 * Filters whether WooCommerce registers only the block types that saved content uses.
+		 *
+		 * By default this is true on front-end requests of classic themes once the block usage index is built; other
+		 * WooCommerce block types are registered just before one renders. Return false if an extension checks the
+		 * block type registry for WooCommerce blocks that are not in saved content, or unregisters WooCommerce block
+		 * types on the front end.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param bool $defer Whether registration is narrowed down.
+		 */
+		return (bool) apply_filters( 'woocommerce_defer_block_registration', $defer );
+	}
+
+	/**
 	 * Register blocks, hooking up assets and render functions as needed.
 	 *
 	 * @return void
@@ -160,12 +433,64 @@ final class BlockTypesController {
 
 		// Set before registering rather than after, so a registration failure is not retried on a later call.
 		self::$register_blocks_has_run = true;
-		$this->register_block_metadata();
+		$this->register_block_classes( null );
+		self::$registered_block_classes = array();
+	}
+
+	/**
+	 * Register the given block type classes, or all of them, skipping any this request already registered.
+	 *
+	 * @param string[]|null $only_classes Block class FQNs, or null for every block type.
+	 */
+	private function register_block_classes( ?array $only_classes ): void {
+		if ( ! self::$block_metadata_registered ) {
+			self::$block_metadata_registered = true;
+			$this->register_block_metadata();
+		}
 
 		$block_classes = array_map( static fn( $type ) => __NAMESPACE__ . '\\BlockTypes\\' . $type, $this->get_block_types() );
-		$block_classes = array_diff( $block_classes, $this->lazy_blocks_controller->register_blocks( $block_classes ) );
-		foreach ( $block_classes as $block_type_class ) {
+		if ( null !== $only_classes ) {
+			$block_classes = array_intersect( $block_classes, $only_classes );
+		}
+		$block_classes = array_values( array_diff( $block_classes, self::$registered_block_classes ) );
+		if ( null !== $only_classes ) {
+			self::$registered_block_classes = array_merge( self::$registered_block_classes, $block_classes );
+		}
+
+		$record_class_map = null === $only_classes && self::$record_block_class_map;
+		$registry         = \WP_Block_Type_Registry::get_instance();
+		$class_map        = array();
+
+		// Blocks registered after the cache was built may have WooCommerce parents.
+		$this->registered_blocks_with_woocommerce_parents = null;
+
+		$lazy_classes = $this->lazy_blocks_controller->register_blocks( $block_classes );
+		foreach ( array_diff( $block_classes, $lazy_classes ) as $block_type_class ) {
+			$names_before = $record_class_map ? array_keys( $registry->get_all_registered() ) : array();
 			new $block_type_class( $this->asset_api, $this->asset_data_registry, new IntegrationRegistry() );
+			if ( $record_class_map ) {
+				foreach ( array_diff( array_keys( $registry->get_all_registered() ), $names_before ) as $block_name ) {
+					$class_map[ $block_name ] = $block_type_class;
+				}
+			}
+		}
+
+		if ( $record_class_map ) {
+			self::$record_block_class_map = false;
+			$class_map                    = array_merge( array_flip( $this->lazy_blocks_controller->get_registered_block_names() ), $class_map );
+			$prefix                       = __NAMESPACE__ . '\\BlockTypes\\';
+			foreach ( $class_map as $block_name => $block_type_class ) {
+				$class_map[ $block_name ] = substr( $block_type_class, strlen( $prefix ) );
+			}
+			self::$block_class_map = $class_map;
+			if ( ! empty( $class_map ) ) {
+				// Keep a few maps, so requests whose block type list a filter changes don't keep replacing each other's.
+				$stored = get_option( self::BLOCK_CLASS_MAP_OPTION );
+				$stored = is_array( $stored ) ? $stored : array();
+				unset( $stored[ $this->get_block_class_map_key() ] );
+				$stored[ $this->get_block_class_map_key() ] = $class_map;
+				update_option( self::BLOCK_CLASS_MAP_OPTION, array_slice( $stored, -self::MAX_BLOCK_CLASS_MAPS, null, true ), false );
+			}
 		}
 	}
 

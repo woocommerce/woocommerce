@@ -48,15 +48,41 @@ final class BlockTypesLazyController {
 	/**
 	 * Register side-effect-free blocks (class instantiation deferred to render time).
 	 *
+	 * Can be called more than once with different classes: classes processed by an earlier call are not registered
+	 * again, and are returned only while they are still in the WP block registry.
+	 *
 	 * @param string[] $whitelist Block class FQNs intended for initialization.
-	 * @return string[]
+	 * @return string[] The whitelisted classes this controller has registered.
 	 */
 	public function register_blocks( array $whitelist ): array {
-		if ( ! empty( $this->registered_blocks ) ) {
-			return array_keys( array_filter( $this->registered_blocks, array( \WP_Block_Type_Registry::get_instance(), 'is_registered' ) ) );
+		$whitelisted = array_flip( array_diff( $whitelist, array_keys( $this->registered_blocks ) ) );
+		if ( ! empty( $whitelisted ) ) {
+			$this->register_whitelisted_blocks( $whitelisted );
 		}
 
-		$whitelisted           = array_flip( $whitelist );
+		return array_keys(
+			array_filter(
+				array_intersect_key( $this->registered_blocks, array_flip( $whitelist ) ),
+				array( \WP_Block_Type_Registry::get_instance(), 'is_registered' )
+			)
+		);
+	}
+
+	/**
+	 * The full block names registered by this controller, keyed by block class FQN.
+	 *
+	 * @return array<string,string>
+	 */
+	public function get_registered_block_names(): array {
+		return $this->registered_blocks;
+	}
+
+	/**
+	 * Register the given side-effect-free blocks.
+	 *
+	 * @param array<string,int> $whitelisted Block class FQNs to register, as keys.
+	 */
+	private function register_whitelisted_blocks( array $whitelisted ): void {
 		$unified_editor_assets = BlockEditorUnifiedAssets::is_enabled();
 
 		$inner_block_groups = array(
@@ -138,8 +164,6 @@ final class BlockTypesLazyController {
 				}
 			}
 		}
-
-		return array_keys( $this->registered_blocks );
 	}
 
 	/**

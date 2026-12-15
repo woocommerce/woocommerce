@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Blocks\BlockPatterns;
 use Automattic\WooCommerce\Blocks\BlockTemplatesRegistry;
 use Automattic\WooCommerce\Blocks\BlockTemplatesController;
 use Automattic\WooCommerce\Blocks\BlockTypesController;
+use Automattic\WooCommerce\Blocks\BlockUsageIndex;
 use Automattic\WooCommerce\Blocks\CoreBreadcrumbsCompatibility;
 use Automattic\WooCommerce\Blocks\DependencyDetection;
 use Automattic\WooCommerce\Blocks\Patterns\PatternRegistry;
@@ -136,6 +137,10 @@ class Bootstrap {
 		// Register block types on demand (priority 8, before do_blocks at 9) so blocks in a description are not empty.
 		add_filter( 'woocommerce_short_description', array( $this, 'maybe_register_blocks_from_content' ), 8 );
 		add_action( 'woocommerce_email_editor_render_start', array( $this, 'handle_woocommerce_email_editor_render_start' ) );
+
+		// Keep track of whether saved content uses WooCommerce blocks, so classic-theme front-end requests can skip
+		// registering them. Hooked on every request, because content is saved from the admin, REST and WP-CLI.
+		$this->container->get( BlockUsageIndex::class )->init();
 
 		// Load assets unless this is a request specifically for the store API.
 		if ( ! $is_store_api_request ) {
@@ -283,6 +288,12 @@ class Bootstrap {
 			Installer::class,
 			function () {
 				return new Installer();
+			}
+		);
+		$this->container->register(
+			BlockUsageIndex::class,
+			function () {
+				return new BlockUsageIndex();
 			}
 		);
 		$this->container->register(
