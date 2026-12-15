@@ -6,6 +6,27 @@ namespace Automattic\WooCommerce\Blocks\Utils;
  */
 class MiniCartUtils {
 	/**
+	 * Render Mini-Cart button markup through Core Button's styling pipeline.
+	 *
+	 * @since 11.5.0
+	 * @param string $content    Button markup, including its wp-block-button wrapper.
+	 * @param bool   $is_outline Whether the button uses the outline style.
+	 * @return string Rendered button markup.
+	 */
+	public static function render_button_style( string $content, bool $is_outline ): string {
+		// Core generates both the variation instance class and its theme CSS during block rendering.
+		return render_block(
+			array(
+				'blockName'    => 'core/button',
+				'attrs'        => $is_outline ? array( 'className' => 'is-style-outline' ) : array(),
+				'innerBlocks'  => array(),
+				'innerHTML'    => $content,
+				'innerContent' => array( $content ),
+			)
+		);
+	}
+
+	/**
 	 * Migrate attributes to color panel component format.
 	 *
 	 * @param array $attributes  Any attributes that currently are available from the block.

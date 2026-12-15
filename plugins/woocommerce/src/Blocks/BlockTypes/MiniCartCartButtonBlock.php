@@ -1,6 +1,8 @@
 <?php
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
+use Automattic\WooCommerce\Blocks\Utils\MiniCartUtils;
+
 /**
  * MiniCartCartButtonBlock class.
  */
@@ -57,6 +59,6 @@ class MiniCartCartButtonBlock extends AbstractInnerBlock {
 			</a>
 		</div>
 		<?php
-		return (string) ob_get_clean();
+		return MiniCartUtils::render_button_style( (string) ob_get_clean(), $is_outline );
 	}
 }

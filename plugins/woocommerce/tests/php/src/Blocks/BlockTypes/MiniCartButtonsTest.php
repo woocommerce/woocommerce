@@ -52,6 +52,29 @@ class MiniCartButtonsTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Both outline and filled Cart buttons use Core Button rendering with the correct variation.
+	 */
+	public function test_core_button_rendering(): void {
+		$rendered_styles    = array();
+		$record_core_button = static function ( $content, $block ) use ( &$rendered_styles ) {
+			$rendered_styles[] = $block['attrs']['className'] ?? '';
+			return $content;
+		};
+		add_filter( 'render_block_core/button', $record_core_button, 10, 2 );
+
+		try {
+			foreach ( array( '', 'is-style-fill' ) as $style ) {
+				do_blocks( '<!-- wp:woocommerce/mini-cart-cart-button-block ' . wp_json_encode( array( 'className' => $style ) ) . ' /-->' );
+			}
+			$this->assertCount( 2, $rendered_styles );
+			$this->assertStringContainsString( 'is-style-outline', $rendered_styles[0] );
+			$this->assertSame( '', $rendered_styles[1] );
+		} finally {
+			remove_filter( 'render_block_core/button', $record_core_button );
+		}
+	}
+
+	/**
 	 * @testdox The cart button remains outlined by default but respects an explicit fill style.
 	 */
 	public function test_cart_button_default_style(): void {
