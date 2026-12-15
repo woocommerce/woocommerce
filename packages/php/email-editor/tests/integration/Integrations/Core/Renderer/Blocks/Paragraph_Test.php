@@ -436,4 +436,19 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
 		$this->assertSame( 'color:#ff0000;font-style:italic;', (string) $html->get_attribute( 'style' ) );
 	}
+
+	/**
+	 * Test it removes a quoted background image URL with a semicolon as a whole.
+	 */
+	public function testItRemovesQuotedBackgroundImageUrlWithSemicolon(): void {
+		$parsed_paragraph                   = $this->parsed_paragraph;
+		$parsed_paragraph['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) ) );
+		$content                            = '<p class="has-background" style="background-image:url(&quot;https://example.com/a;b.jpg&quot;);color:#ff0000;font-style:italic;">Lorem Ipsum</p>';
+
+		$rendered = $this->paragraph_renderer->render( $content, $parsed_paragraph, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
+		$this->assertSame( 'color:#ff0000;font-style:italic;', (string) $html->get_attribute( 'style' ) );
+	}
 }

@@ -149,7 +149,8 @@ class Text extends Abstract_Block_Renderer {
 			// are case-insensitive in CSS and a colon may be surrounded by whitespace, so both are
 			// matched — unlike the class names below, which the CSS inliner matches case-sensitively.
 			// This runs first, so the padding, margin and border patterns below never see an image URL.
-			$element_style = (string) preg_replace( '/(?<![a-z-])background-(?:color|image|size|position|repeat|attachment)\s*:\s*[^;]+;?/i', '', $element_style );
+			// A quoted URL is matched as a whole, because it may contain a semicolon.
+			$element_style = (string) preg_replace( '/(?<![a-z-])background-(?:color|image|size|position|repeat|attachment)\s*:\s*(?:"[^"]*"|\'[^\']*\'|[^;"\'])+;?/i', '', $element_style );
 
 			// Padding may contain value like 10px or variable like var(--spacing-10).
 			$element_style = (string) preg_replace( '/padding[^:]*:.?[0-9a-z-()]+;?/', '', $element_style );
