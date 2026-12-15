@@ -139,10 +139,10 @@ class Table extends Abstract_Block_Renderer {
 		// Check if this is a striped table style.
 		$is_striped_table = $this->is_striped_table( $block_content, $parsed_block );
 
-		// The table's own font size, else one it inherits from a parent block, else the email's.
+		// The table's own font size, else one it inherits from a parent block, else the email's. Without a size in px, the columns stay equal.
 		$email_typography = $rendering_context->get_theme_styles()['typography'] ?? array();
 		$font_size        = Styles_Helper::get_static_font_size( (string) ( $table_styles['declarations']['font-size'] ?? $parsed_block['email_attrs']['font-size'] ?? $email_typography['fontSize'] ?? '' ) );
-		$font_size_px     = null !== $font_size ? Styles_Helper::parse_value( $font_size ) : 16.0;
+		$font_size_px     = null !== $font_size ? Styles_Helper::parse_value( $font_size ) : null;
 		// Letter spacing and text transforms widen text past what the column width estimate allows for.
 		$widened = array(
 			$table_styles['declarations']['letter-spacing'] ?? '',

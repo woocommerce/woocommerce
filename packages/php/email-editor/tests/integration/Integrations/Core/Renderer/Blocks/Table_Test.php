@@ -907,6 +907,7 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 			'Fixed width table cells on'                => array( $rows, 'has-fixed-layout', array() ),
 			'letter spacing, which widens the text'     => array( $rows, '', array( 'style' => array( 'typography' => array( 'letterSpacing' => '0.15em' ) ) ) ),
 			'a text transform, which can add capitals'  => array( $rows, '', array( 'style' => array( 'typography' => array( 'textTransform' => 'uppercase' ) ) ) ),
+			'a font size that is not in px'             => array( $rows, '', array( 'style' => array( 'typography' => array( 'fontSize' => 'larger' ) ) ) ),
 			'a border thicker than 1px'                 => array( $rows, '', array( 'style' => array( 'border' => array( 'width' => '3px' ) ) ) ),
 			'a column span'                             => array( '<tbody><tr><td>LONG_TEXT</td><td colspan="2">Note</td></tr></tbody>', '', array() ),
 			'a row span'                                => array( '<tbody><tr><td>LONG_TEXT</td><td rowspan="2">Buy</td></tr><tr><td>LONG_TEXT</td><td>Done</td></tr></tbody>', '', array() ),
