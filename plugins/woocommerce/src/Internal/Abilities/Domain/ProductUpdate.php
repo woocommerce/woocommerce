@@ -443,7 +443,7 @@ class ProductUpdate extends ActionableAbility {
 		 * @param string      $from    Old product type.
 		 * @param string      $to      New product type.
 		 */
-		return (bool) apply_filters( 'woocommerce_delete_variations_on_product_type_change', ProductType::VARIABLE === $from && ProductType::VARIABLE !== $type, $target, $from, $type );
+		return (bool) apply_filters( 'woocommerce_delete_variations_on_product_type_change', false, $target, $from, $type );
 	}
 
 	/**

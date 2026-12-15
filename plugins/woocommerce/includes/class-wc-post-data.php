@@ -232,7 +232,7 @@ class WC_Post_Data {
 	public static function product_type_changed( $product, $from, $to ) {
 		// Decide by class, so a type that extends WC_Product_Variable under its own name loses its variations too.
 		$from_variable = is_a( WC_Product_Factory::get_product_classname( $product->get_id(), $from ), WC_Product_Variable::class, true );
-		$should_delete = ( $from_variable && ! $product instanceof WC_Product_Variable ) || ( ProductType::VARIABLE === $from && ProductType::VARIABLE !== $to );
+		$should_delete = $from_variable && ! $product instanceof WC_Product_Variable;
 
 		/**
 		 * Filter to prevent variations from being deleted while switching from a variable product type to a variable product type.

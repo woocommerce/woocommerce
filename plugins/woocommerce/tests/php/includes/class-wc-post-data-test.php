@@ -645,7 +645,7 @@ class WC_Post_Data_Test extends \WC_Unit_Test_Case {
 		return array(
 			'extension variable type to simple' => array( TestVariableProduct::class, WC_Product_Simple::class, true ),
 			'variable to simple'                => array( WC_Product_Variable::class, WC_Product_Simple::class, true ),
-			'variable to extension variable'    => array( WC_Product_Variable::class, TestVariableProduct::class, true ),
+			'variable to extension variable'    => array( WC_Product_Variable::class, TestVariableProduct::class, false ),
 			'extension variable to variable'    => array( TestVariableProduct::class, WC_Product_Variable::class, false ),
 			'simple with children to external'  => array( WC_Product_Simple::class, WC_Product_External::class, false ),
 		);
