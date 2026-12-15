@@ -51,6 +51,17 @@
 	vertical-align: middle;
 }
 
+// In the classic cart tables and the Mini-Cart widget, hang the icon in the padding, so totals with and without a note
+// line up.
+.shop_table td > .wc-rounded-total-info > .wc-rounded-total-info__button,
+.woocommerce-mini-cart-item > .wc-rounded-total-info > .wc-rounded-total-info__button {
+	margin-inline-start: -1.25em;
+}
+
+.shop_table td > .wc-rounded-total-info > .wc-rounded-total-info__button--icon-only {
+	margin-inline-start: calc(-24px - 0.25em);
+}
+
 .wc-rounded-total-info__icon {
 	flex: none;
 	align-self: center;
