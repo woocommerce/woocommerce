@@ -342,7 +342,7 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should report the status $method stored when the save fails afterwards in $hook, even when a before-save listener adjusted another pending change or moved the paid date, and keep it stored on a later save.
+	 * @testdox Should report the status $method stored when the save fails afterwards in $hook, even when a before-save listener adjusted another pending change or moved the paid date, or a status hook moved it again, and keep it stored on a later save.
 	 *
 	 * @testWith ["woocommerce_before_order_item_object_save", "payment_complete"]
 	 *           ["woocommerce_hpos_post_record_backfilled", "payment_complete"]
@@ -372,6 +372,17 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 					}
 				}
 			}
+		);
+		// A status hook that changes the paid date again after the write.
+		add_action(
+			'woocommerce_order_status_completed',
+			static function ( $order_id, $paid_order ) use ( $order ) {
+				if ( $paid_order === $order && $order->get_date_paid() ) {
+					$order->set_date_paid( $order->get_date_paid()->getTimestamp() + 60 );
+				}
+			},
+			10,
+			2
 		);
 		$completed = did_action( 'woocommerce_order_status_completed' );
 		add_action(
