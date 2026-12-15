@@ -32,15 +32,14 @@ class MiniCartShoppingButtonBlock extends AbstractInnerBlock {
 		$start_shopping_label         = $attributes['startShoppingButtonLabel'] ? $attributes['startShoppingButtonLabel'] : $default_start_shopping_label;
 		// Same markup and classes as a core Button block, so the theme's button styles apply.
 		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => 'wp-block-button__link wp-element-button wc-block-mini-cart__shopping-button' ) );
-		$is_outline         = in_array( 'is-style-outline', (array) preg_split( '/\s+/', $attributes['className'] ?? '' ), true );
 		?>
-		<div class="wp-block-button has-text-align-center<?php echo $is_outline ? ' is-style-outline' : ''; ?>">
+		<div class="wp-block-button has-text-align-center">
 			<a
 				href="<?php echo esc_attr( $shop_url ); ?>"
 				<?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			><?php echo esc_html( $start_shopping_label ); ?></a>
 		</div>
 		<?php
-		return MiniCartUtils::render_button_style( (string) ob_get_clean(), $is_outline );
+		return MiniCartUtils::render_button_style( (string) ob_get_clean(), $attributes['className'] ?? '' );
 	}
 }

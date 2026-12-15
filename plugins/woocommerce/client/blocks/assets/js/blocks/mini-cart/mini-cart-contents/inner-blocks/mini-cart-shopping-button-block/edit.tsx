@@ -9,6 +9,9 @@ import type { JSX } from 'react';
  * Internal dependencies
  */
 import { defaultStartShoppingButtonLabel } from './constants';
+import ButtonStyleWrapper, {
+	getButtonStyleClassName,
+} from '../button-style-wrapper';
 
 export const Edit = ( {
 	attributes,
@@ -37,20 +40,24 @@ export const Edit = ( {
 
 	return (
 		<div { ...blockProps } style={ undefined }>
-			<RichText
-				tagName="a"
-				className={ linkClassName }
-				style={ buttonStyleProps.style }
-				multiline={ false }
-				allowedFormats={ [] }
-				value={ startShoppingButtonLabel }
-				placeholder={ defaultStartShoppingButtonLabel }
-				onChange={ ( content ) => {
-					setAttributes( {
-						startShoppingButtonLabel: content,
-					} );
-				} }
-			/>
+			<ButtonStyleWrapper
+				className={ getButtonStyleClassName( blockProps.className ) }
+			>
+				<RichText
+					tagName="a"
+					className={ linkClassName }
+					style={ buttonStyleProps.style }
+					multiline={ false }
+					allowedFormats={ [] }
+					value={ startShoppingButtonLabel }
+					placeholder={ defaultStartShoppingButtonLabel }
+					onChange={ ( content ) => {
+						setAttributes( {
+							startShoppingButtonLabel: content,
+						} );
+					} }
+				/>
+			</ButtonStyleWrapper>
 		</div>
 	);
 };

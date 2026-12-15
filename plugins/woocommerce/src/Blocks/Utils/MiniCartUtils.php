@@ -10,15 +10,25 @@ class MiniCartUtils {
 	 *
 	 * @since 11.5.0
 	 * @param string $content    Button markup, including its wp-block-button wrapper.
-	 * @param bool   $is_outline Whether the button uses the outline style.
+	 * @param string $class_name Button classes, including the selected style variation.
 	 * @return string Rendered button markup.
 	 */
-	public static function render_button_style( string $content, bool $is_outline ): string {
+	public static function render_button_style( string $content, string $class_name ): string {
+		preg_match_all( '/(?:^|\s)(is-style-\S+)/', $class_name, $matches );
+		$style_classes = implode( ' ', $matches[1] );
+		$processor     = new \WP_HTML_Tag_Processor( $content );
+		if ( $processor->next_tag() ) {
+			foreach ( $matches[1] as $style_class ) {
+				$processor->add_class( $style_class );
+			}
+			$content = $processor->get_updated_html();
+		}
+
 		// Core generates both the variation instance class and its theme CSS during block rendering.
 		return render_block(
 			array(
 				'blockName'    => 'core/button',
-				'attrs'        => $is_outline ? array( 'className' => 'is-style-outline' ) : array(),
+				'attrs'        => $style_classes ? array( 'className' => $style_classes ) : array(),
 				'innerBlocks'  => array(),
 				'innerHTML'    => $content,
 				'innerContent' => array( $content ),

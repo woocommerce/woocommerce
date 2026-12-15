@@ -37,11 +37,10 @@ class MiniCartCheckoutButtonBlock extends AbstractInnerBlock {
 				'data-wp-on--click'           => 'woocommerce/mini-cart::actions.preventCheckoutWhileUpdating',
 			)
 		);
-		$is_outline            = in_array( 'is-style-outline', (array) preg_split( '/\s+/', $attributes['className'] ?? '' ), true );
 
 		ob_start();
 		?>
-		<div class="wp-block-button<?php echo $is_outline ? ' is-style-outline' : ''; ?>" style="display: contents">
+		<div class="wp-block-button" style="display: contents">
 			<a <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
 				<div class="wc-block-components-button__text">
 					<?php echo esc_html( $checkout_text ); ?>
@@ -49,6 +48,6 @@ class MiniCartCheckoutButtonBlock extends AbstractInnerBlock {
 			</a>
 		</div>
 		<?php
-		return MiniCartUtils::render_button_style( (string) ob_get_clean(), $is_outline );
+		return MiniCartUtils::render_button_style( (string) ob_get_clean(), $attributes['className'] ?? '' );
 	}
 }

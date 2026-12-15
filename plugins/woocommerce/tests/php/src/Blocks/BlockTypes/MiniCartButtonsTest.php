@@ -52,7 +52,7 @@ class MiniCartButtonsTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Both outline and filled Cart buttons use Core Button rendering with the correct variation.
+	 * @testdox Default, filled, and custom Cart button styles use Core Button rendering with the selected variation.
 	 */
 	public function test_core_button_rendering(): void {
 		$rendered_styles    = array();
@@ -63,12 +63,13 @@ class MiniCartButtonsTest extends \WC_Unit_Test_Case {
 		add_filter( 'render_block_core/button', $record_core_button, 10, 2 );
 
 		try {
-			foreach ( array( '', 'is-style-fill' ) as $style ) {
+			foreach ( array( '', 'is-style-fill', 'is-style-theme-button' ) as $style ) {
 				do_blocks( '<!-- wp:woocommerce/mini-cart-cart-button-block ' . wp_json_encode( array( 'className' => $style ) ) . ' /-->' );
 			}
-			$this->assertCount( 2, $rendered_styles );
+			$this->assertCount( 3, $rendered_styles );
 			$this->assertStringContainsString( 'is-style-outline', $rendered_styles[0] );
-			$this->assertSame( '', $rendered_styles[1] );
+			$this->assertStringContainsString( 'is-style-fill', $rendered_styles[1] );
+			$this->assertStringContainsString( 'is-style-theme-button', $rendered_styles[2] );
 		} finally {
 			remove_filter( 'render_block_core/button', $record_core_button );
 		}

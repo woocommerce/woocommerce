@@ -1,8 +1,7 @@
 /**
  * External dependencies
  */
-import { useBlockProps } from '@wordpress/block-editor';
-import EditableButton from '@woocommerce/editor-components/editable-button';
+import { useBlockProps, RichText } from '@wordpress/block-editor';
 import { useStyleProps } from '@woocommerce/base-hooks';
 import clsx from 'clsx';
 import type { JSX } from 'react';
@@ -11,7 +10,9 @@ import type { JSX } from 'react';
  * Internal dependencies
  */
 import { defaultCartButtonLabel } from './constants';
-import { getVariant } from '../utils';
+import ButtonStyleWrapper, {
+	getButtonStyleClassName,
+} from '../button-style-wrapper';
 
 export const Edit = ( {
 	attributes,
@@ -26,28 +27,35 @@ export const Edit = ( {
 		className: 'wc-block-mini-cart__footer-cart',
 	} );
 	const buttonStyleProps = useStyleProps( attributes );
-	const isOutline =
-		getVariant( blockProps.className, 'outlined' ) === 'outlined';
+	const styleClassName = getButtonStyleClassName(
+		blockProps.className,
+		'is-style-outline'
+	);
 	const { cartButtonLabel } = attributes;
 
 	return (
 		<div { ...blockProps } style={ undefined }>
-			<EditableButton
-				variant={ getVariant( blockProps.className, 'outlined' ) }
-				className={ clsx(
-					'wc-block-mini-cart__footer-cart',
-					buttonStyleProps.className,
-					{ 'is-style-outline': isOutline }
-				) }
-				value={ cartButtonLabel }
-				placeholder={ defaultCartButtonLabel }
-				onChange={ ( content ) => {
-					setAttributes( {
-						cartButtonLabel: content,
-					} );
-				} }
-				style={ buttonStyleProps.style }
-			/>
+			<ButtonStyleWrapper className={ styleClassName }>
+				<RichText
+					tagName="a"
+					className={ clsx(
+						'wp-block-button__link wp-element-button wc-block-components-button',
+						'wc-block-mini-cart__footer-cart',
+						buttonStyleProps.className,
+						styleClassName
+					) }
+					multiline={ false }
+					allowedFormats={ [] }
+					value={ cartButtonLabel }
+					placeholder={ defaultCartButtonLabel }
+					onChange={ ( content ) => {
+						setAttributes( {
+							cartButtonLabel: content,
+						} );
+					} }
+					style={ buttonStyleProps.style }
+				/>
+			</ButtonStyleWrapper>
 		</div>
 	);
 };
