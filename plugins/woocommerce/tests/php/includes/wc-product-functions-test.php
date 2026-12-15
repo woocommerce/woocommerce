@@ -1010,6 +1010,47 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The scheduled sale events update the parent's stored price for a class that extends the variation class with its own type.
+	 * @testWith ["end", "50"]
+	 *           ["start", "20"]
+	 *
+	 * @param string $boundary       Which sale boundary has passed: 'start' or 'end'.
+	 * @param string $expected_price Price expected to be stored once the event has run.
+	 */
+	public function test_scheduled_sale_event_updates_parent_price_of_extended_variation( string $boundary, string $expected_price ): void {
+		$parent = new WC_Product_Variable();
+		$parent->set_name( 'Variation parent' );
+		$parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation_id = $this->create_product_past_sale_boundary( $boundary, false, $variation );
+		WC_Product_Variable::sync( $parent->get_id() );
+
+		add_filter( 'woocommerce_data_stores', static fn( $stores ) => array_merge( $stores, array( 'product-custom_variation' => 'WC_Product_Variation_Data_Store_CPT' ) ) );
+		$custom_variation = new class() extends WC_Product_Variation {
+			/**
+			 * Get the product type.
+			 *
+			 * @return string
+			 */
+			public function get_type() {
+				return 'custom_variation';
+			}
+		};
+		$custom_class     = get_class( $custom_variation );
+		add_filter( 'woocommerce_product_class', static fn( $classname, $product_type, $post_type, $product_id ) => $variation_id === $product_id ? $custom_class : $classname, 10, 4 );
+
+		$this->assertSame( 'custom_variation', wc_get_product( $variation_id )->get_type(), 'The variation should load with the extended class.' );
+		$this->assertNotSame( array( $expected_price ), get_post_meta( $parent->get_id(), '_price', false ), 'The stored parent price should be out of date before the event runs.' );
+
+		call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $variation_id );
+
+		$this->assertSame( $expected_price, get_post_meta( $variation_id, '_price', true ), 'The event should update the stored variation price.' );
+		$this->assertSame( array( $expected_price ), get_post_meta( $parent->get_id(), '_price', false ), 'The event should update the stored parent price.' );
+	}
+
+	/**
 	 * @testdox The scheduled sale events do not save a variation whose stored price is already up to date.
 	 * @testWith ["end"]
 	 *           ["start"]

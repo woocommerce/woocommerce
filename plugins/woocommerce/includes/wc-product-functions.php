@@ -695,8 +695,9 @@ function wc_apply_sale_state_for_product( WC_Product $product, string $mode ): v
 
 	wc_delete_product_transients( $product_id );
 
-	// Sync parent variable product price range if this is a variation.
-	if ( $product->is_type( 'variation' ) ) {
+	// Sync parent variable product price range if this is a variation. Classes extending the variation class can have their own type.
+	$is_variation = $product instanceof WC_Product_Variation || $product->is_type( ProductType::VARIATION );
+	if ( $is_variation ) {
 		$parent_id = $product->get_parent_id();
 		if ( $parent_id ) {
 			WC_Product_Variable::sync( $parent_id );
