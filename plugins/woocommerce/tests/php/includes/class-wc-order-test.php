@@ -251,19 +251,27 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	/**
 	 * @testdox Should report $method to the status the order already has as stored only when its changes were stored, when $failure throws.
 	 *
-	 * @testWith ["update_status", "woocommerce_before_order_object_save", false]
-	 *           ["payment_complete", "woocommerce_before_order_object_save", false]
-	 *           ["payment_complete", "woocommerce_before_order_item_object_save", true]
+	 * @testWith ["update_status", "woocommerce_before_order_object_save", false, false]
+	 *           ["payment_complete", "woocommerce_before_order_object_save", false, false]
+	 *           ["payment_complete", "woocommerce_before_order_item_object_save", false, true]
+	 *           ["payment_complete", "woocommerce_before_order_item_object_save", true, true]
 	 *
 	 * @param string $method   The order method that sets the status.
 	 * @param string $failure  The hook that throws: before the order is written, or while its items are saved.
+	 * @param bool   $queued   Whether the order already has a paid date and the gateway sets the transaction ID before the call.
 	 * @param bool   $expected Whether the call should report its changes as stored.
 	 */
-	public function test_failed_save_to_the_current_status_is_reported( string $method, string $failure, bool $expected ): void {
+	public function test_failed_save_to_the_current_status_is_reported( string $method, string $failure, bool $queued, bool $expected ): void {
 		$order = wc_create_order();
 		$order->set_status( OrderStatus::ON_HOLD );
 		$order->set_billing_first_name( 'Alice' );
+		if ( $queued ) {
+			$order->set_date_paid( time() );
+		}
 		$order->save();
+		if ( $queued ) {
+			$order->set_transaction_id( '12345' );
+		}
 		// A prop set away and back stays in the changes with its stored value, which no save has to store.
 		$order->set_billing_first_name( 'Bob' );
 		$order->set_billing_first_name( 'Alice' );
