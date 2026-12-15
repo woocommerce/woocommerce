@@ -13,11 +13,9 @@ Only `Routes/V4/` is the experimental v4 API. Other code in this directory is sh
 
 ## Using v4 code outside v4
 
-Don't use code from `Routes/V4/` outside v4. The v4 routes are off by default (`rest-api-v4` feature flag), but the classes load even when the flag is off, so nothing stops production code from depending on them by mistake.
+Don't use code from `Routes/V4/` outside v4. The v4 API will be removed in the near future, and anything that depends on its code would break. The v4 routes are off by default (`rest-api-v4` feature flag), but the classes load even when the flag is off, so nothing stops production code from depending on them by mistake.
 
 If code outside v4 needs something from `Routes/V4/`, first move the shared part to a version-neutral namespace, as [PR #68733](https://github.com/woocommerce/woocommerce/pull/68733) did for `Refunds/`.
-
-The exceptions are `includes/rest-api/Server.php`, which registers the routes, and tests of v4 code.
 
 ---
 
