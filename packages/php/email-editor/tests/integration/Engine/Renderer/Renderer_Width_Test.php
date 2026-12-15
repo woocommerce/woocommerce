@@ -111,6 +111,31 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * When percentage padding uses up a Group's width (50% on each side), an Image is sized to the
+	 * Group's 612px width rather than to 0px, which would hide it.
+	 */
+	public function testItKeepsAnImageSizedWhenPaddingUsesUpTheWidth(): void {
+		$email_post_id = $this->factory->post->create(
+			array(
+				'post_content' => '<!-- wp:group {"style":{"spacing":{"padding":{"left":"50%","right":"50%"}}}} -->
+<div class="wp-block-group" style="padding-right:50%;padding-left:50%"><!-- wp:image -->
+<figure class="wp-block-image"><img src="https://example.com/image.jpg?w=1024" alt=""/></figure>
+<!-- /wp:image --></div>
+<!-- /wp:group -->',
+			)
+		);
+		$this->assertIsInt( $email_post_id );
+		$email_post = get_post( $email_post_id );
+		$this->assertInstanceOf( \WP_Post::class, $email_post );
+
+		$rendered = $this->di_container->get( Renderer::class )->render( $email_post, 'Subject', 'Preheader', 'en_US' );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered['html'] );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame( '612', $html->get_attribute( 'width' ) );
+	}
+
+	/**
 	 * Gallery images saved without a width get one that fits the parent the gallery sits in.
 	 *
 	 * Outlook lays an image without a width attribute out at the file's size, which widens the whole email.

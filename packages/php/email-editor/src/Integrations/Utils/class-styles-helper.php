@@ -450,8 +450,6 @@ class Styles_Helper {
 	/**
 	 * Resolve a percentage length, such as padding, against the width of its containing block, as CSS does.
 	 *
-	 * @internal Only for this package's own width calculations; not a public API, so it can change without a deprecation.
-	 *
 	 * @param string $value CSS length.
 	 * @param float  $containing_width Width of the containing block in pixels.
 	 * @return float|null The length in pixels, or null when the value isn't a percentage.
@@ -461,7 +459,23 @@ class Styles_Helper {
 		if ( '%' !== substr( $value, -1 ) ) {
 			return null;
 		}
-		return $containing_width * self::parse_value( $value ) / 100;
+		$number = substr( $value, 0, -1 );
+		return is_numeric( $number ) ? $containing_width * (float) $number / 100 : 0.0;
+	}
+
+	/**
+	 * Get the width left inside a box's padding and border.
+	 *
+	 * When they use up the whole width (e.g. 50% padding on each side), the box's own width is returned instead,
+	 * so the content still has a size to fit rather than shrinking to nothing.
+	 *
+	 * @param float $width Width of the box in pixels.
+	 * @param float $box_width Its horizontal padding and border in pixels.
+	 * @return float
+	 */
+	public static function get_width_inside_box( float $width, float $box_width ): float {
+		$inner_width = $width - $box_width;
+		return $inner_width < 1 ? $width : $inner_width;
 	}
 
 	/**

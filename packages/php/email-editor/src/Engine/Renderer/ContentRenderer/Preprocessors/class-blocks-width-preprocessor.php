@@ -55,8 +55,9 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			$alignment    = $block['attrs']['align'] ?? null;
 			// Subtract parent padding from block width if not full-width.
 			if ( 'full' !== $alignment ) {
-				$layout_width -= $this->parse_number_from_string_with_pixels( $styles['spacing']['padding']['left'] ?? '0px' );
-				$layout_width -= $this->parse_number_from_string_with_pixels( $styles['spacing']['padding']['right'] ?? '0px' );
+				$parent_padding = $this->parse_number_from_string_with_pixels( $styles['spacing']['padding']['left'] ?? '0px' )
+					+ $this->parse_number_from_string_with_pixels( $styles['spacing']['padding']['right'] ?? '0px' );
+				$layout_width   = Styles_Helper::get_width_inside_box( $layout_width, $parent_padding );
 			}
 
 			// Subtract root padding and container padding for blocks that will
