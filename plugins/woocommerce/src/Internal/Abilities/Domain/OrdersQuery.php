@@ -438,7 +438,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 				),
 				'include_lines'      => array(
 					'type'        => 'boolean',
-					'description' => __( 'Whether to include the shipping, fee, coupon and tax lines in each returned order. Defaults to false.', 'woocommerce' ),
+					'description' => __( 'Whether to include the shipping, fee, coupon and tax lines in each returned order, and in custom_lines the items of the types that extensions register, such as gift_card. Defaults to false.', 'woocommerce' ),
 					'default'     => false,
 				),
 				'page'               => array(

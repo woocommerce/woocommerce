@@ -20,6 +20,7 @@ use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
+use Automattic\WooCommerce\Tests\Internal\Abilities\TestCreditOrderItem;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
@@ -1153,7 +1154,67 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should call the $resource_name prime callbacks once with the full list, and pass each object its own entry.
+	 * @testdox Should return the items of an order item type that an extension registers in custom_lines, with their type and order item fields.
+	 */
+	public function test_custom_order_item_types_are_returned_with_their_fields(): void {
+		$this->add_test_filter( 'woocommerce_order_type_to_group', static fn( array $groups ) => $groups + array( 'test_credit' => 'test_credit_lines' ) );
+		$this->add_test_filter( 'woocommerce_data_stores', static fn( array $stores ) => $stores + array( 'order-item-test_credit' => 'WC_Order_Item_Fee_Data_Store' ) );
+		$this->add_test_filter(
+			'woocommerce_get_order_item_classname',
+			static fn( $classname, string $item_type ) => 'test_credit' === $item_type ? TestCreditOrderItem::class : $classname,
+			10,
+			2
+		);
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'order_item',
+						'namespace'     => 'test-ext',
+						'field'         => 'credit_code',
+						'output_schema' => array( 'type' => 'string' ),
+						'object_types'  => array( 'include' => array( 'test_credit' ) ),
+						'get_callback'  => static fn() => 'GC-1',
+					)
+				);
+			}
+		);
+		$order  = wc_create_order();
+		$credit = new TestCreditOrderItem();
+		$credit->set_name( 'Gift card GC-1' );
+		$order->add_item( $credit );
+		$order->save();
+
+		$listed = $this->run_ability(
+			'woocommerce/orders-query',
+			array(
+				'id'            => $order->get_id(),
+				'include_lines' => true,
+			)
+		)['orders'][0];
+
+		$this->assertSame(
+			array(
+				array(
+					'id'         => $credit->get_id(),
+					'type'       => 'test_credit',
+					'name'       => 'Gift card GC-1',
+					'extensions' => array(
+						'test-ext' => array(
+							'gift'        => 'item-' . $credit->get_id(),
+							'credit_code' => 'GC-1',
+						),
+					),
+				),
+			),
+			$listed['custom_lines']
+		);
+		$this->assertSame( array(), $listed['fee_lines'], 'A custom item should not be listed as a fee.' );
+	}
+
+	/**
+	 * @testdox Should call the $resource_name prime callbacks of each extension once with the full list, in registration order.
 	 * @dataProvider provide_list_abilities
 	 *
 	 * @param string   $resource_name Resource the ability lists.
