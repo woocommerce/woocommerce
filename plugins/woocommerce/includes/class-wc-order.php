@@ -38,6 +38,13 @@ class WC_Order extends WC_Abstract_Order {
 	private $payment_mode_recorded = false;
 
 	/**
+	 * The props the last save() left pending, read before its status hooks can change the order again.
+	 *
+	 * @var array
+	 */
+	private $last_save_unwritten = array();
+
+	/**
 	 * Order Data array. This is the core order data exposed in APIs since 3.0.0.
 	 *
 	 * @since 3.0.0
@@ -339,9 +346,12 @@ class WC_Order extends WC_Abstract_Order {
 	 * @return void
 	 */
 	protected function finish_save( bool $saved ): void {
+		$unwritten = $this->changes;
 		if ( $saved || ( is_array( $this->status_transition ) && $this->get_stored_status() === $this->status_transition['to'] ) ) {
 			$this->status_transition();
 		}
+		// Set after the status hooks, so a save of this order from one of them cannot replace it.
+		$this->last_save_unwritten = $unwritten;
 	}
 
 	/**
@@ -375,8 +385,8 @@ class WC_Order extends WC_Abstract_Order {
 
 	/**
 	 * Whether the last save() stored these changes. The data store clears the pending changes when it writes the order, so
-	 * a change that is no longer pending was stored, even when a listener adjusted its value, and one that is still
-	 * pending was not, even when a listener set it back to the stored value. A failed save can still have
+	 * a change the save left pending was not stored, even when a listener set it back to the stored value, and any other
+	 * was, even when a listener adjusted its value or a status hook changed it again. A failed save can still have
 	 * stored it, for example before saving the items failed, or through a save of this order from one of its hooks. A
 	 * failed save with no changes to store, such as a status the order already had, counts as not stored. Posts storage
 	 * fires save_post and woocommerce_order_object_updated_props while it writes the order, so a listener that throws
@@ -389,7 +399,7 @@ class WC_Order extends WC_Abstract_Order {
 		if ( null === $this->get_last_save_error() ) {
 			return true;
 		}
-		return ! empty( $changes ) && empty( array_intersect_key( $changes, $this->changes ) );
+		return ! empty( $changes ) && empty( array_intersect_key( $changes, $this->last_save_unwritten ) );
 	}
 
 	/**
