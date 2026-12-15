@@ -31,9 +31,9 @@ defined( 'ABSPATH' ) || exit;
  * When the connection drops and wpdb reconnects, the server rolls back the transaction, so run() returns the same
  * WP_Error. The queries after the reconnect run on the new connection with autocommit on, so they are not undone.
  *
- * When autocommit is on after such an error, the queries after it might be stored, so run() returns that WP_Error
- * even when the callback returns its own WP_Error or throws. When autocommit is off, nothing after the error is
- * stored, so the callback's WP_Error or exception is passed on.
+ * Unless autocommit is known to be off after such an error, the queries after it might be stored, so run() returns
+ * that WP_Error even when the callback returns its own WP_Error or throws. When autocommit is off, nothing after the
+ * error is stored, so the callback's WP_Error or exception is passed on.
  *
  * Raw START TRANSACTION, COMMIT or ROLLBACK queries and DDL statements still end the transaction, because
  * MySQL commits before them. The queries after them commit or roll back when run() ends.
@@ -120,13 +120,13 @@ final class DatabaseTransaction {
 			}
 			$result = $callback();
 			self::end( $level, ! is_wp_error( $result ) );
-			$lost = self::$lost && ( ! is_wp_error( $result ) || self::is_autocommit_on() );
+			$lost = self::$lost && ( ! is_wp_error( $result ) || ! self::is_autocommit_off() );
 		} catch ( \Throwable $e ) {
 			// Rolling back to a savepoint that was never set is itself a database error.
 			if ( $started ) {
 				self::end( $level, false );
 			}
-			if ( ! self::$lost || ! self::is_autocommit_on() ) {
+			if ( ! self::$lost || self::is_autocommit_off() ) {
 				throw $e;
 			}
 			self::log_replaced_exception( $e );
@@ -299,6 +299,18 @@ final class DatabaseTransaction {
 		global $wpdb;
 
 		return '1' === (string) $wpdb->get_var( 'SELECT @@autocommit' );
+	}
+
+	/**
+	 * Whether the connection reports that autocommit is off. A failed read is not, because the queries might then
+	 * have been stored.
+	 *
+	 * @return bool
+	 */
+	private static function is_autocommit_off(): bool {
+		global $wpdb;
+
+		return '0' === (string) $wpdb->get_var( 'SELECT @@autocommit' );
 	}
 
 	/**

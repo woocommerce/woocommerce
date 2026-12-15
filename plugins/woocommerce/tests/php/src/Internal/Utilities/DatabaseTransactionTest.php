@@ -25,9 +25,9 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	private $statements = array();
 
 	/**
-	 * The autocommit value that the connection reports.
+	 * The autocommit value that the connection reports, or NULL for a read that fails.
 	 *
-	 * @var int
+	 * @var int|string
 	 */
 	private $autocommit = 1;
 
@@ -316,6 +316,23 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 				throw new \RuntimeException( 'Disk full.' );
 			}
 		);
+	}
+
+	/**
+	 * @testdox run() should return its lost-write WP_Error after a deadlock when it cannot read autocommit, because the queries after it might be stored.
+	 */
+	public function test_run_fails_after_a_deadlock_when_autocommit_is_unreadable(): void {
+		$result = DatabaseTransaction::run(
+			function () {
+				global $wpdb;
+				$wpdb->last_error = 'Deadlock found when trying to get lock; try restarting transaction';
+				$this->autocommit = 'NULL';
+				return new \WP_Error( 'refused', 'Refused.' );
+			}
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
 	}
 
 	/**
