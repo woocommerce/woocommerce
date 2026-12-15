@@ -7,6 +7,7 @@
 
 namespace Automattic\Woocommerce_Analytics;
 
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 
 /**
@@ -58,6 +59,8 @@ class Order_Reference {
 	/**
 	 * The order's reference, created and saved on first use. Null on 32-bit PHP, which cannot hold MAX as an int.
 	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
 	 * @param WC_Order $order The order.
 	 * @return int|null
 	 */
@@ -80,6 +83,8 @@ class Order_Reference {
 	/**
 	 * The reference stored on the order, if any.
 	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
 	 * @param WC_Order $order The order.
 	 * @return int|null
 	 */
@@ -88,7 +93,14 @@ class Order_Reference {
 	}
 
 	/**
-	 * Drop the order's reference. The caller saves the order.
+	 * Orders to mark modified once saved, keyed by ID.
+	 *
+	 * @var true[]
+	 */
+	private static $pending_modified = array();
+
+	/**
+	 * Drop the order's reference, marking the order modified after the caller saves it where HPOS sync needs it.
 	 *
 	 * @param WC_Order $order The order.
 	 * @return bool Whether it had one.
@@ -98,8 +110,53 @@ class Order_Reference {
 			return false;
 		}
 		$order->delete_meta_data( self::META_KEY );
+		if ( $order->get_id() > 0 && self::sync_needs_modified_date() ) {
+			self::$pending_modified[ $order->get_id() ] = true;
+			add_action( 'woocommerce_after_order_object_save', array( __CLASS__, 'mark_modified' ) );
+		}
 
 		return true;
+	}
+
+	/**
+	 * Write only the post's modified date, as WooCommerce 11.4 does for a meta-only save. Setting the date on
+	 * the order instead rewrites the whole post from it, undoing a status change made since it was loaded.
+	 *
+	 * @internal Hooked to `woocommerce_after_order_object_save`.
+	 *
+	 * @param mixed $order The saved order.
+	 */
+	public static function mark_modified( $order ) {
+		if ( ! $order instanceof WC_Order || ! isset( self::$pending_modified[ $order->get_id() ] ) ) {
+			return;
+		}
+		unset( self::$pending_modified[ $order->get_id() ] );
+
+		global $wpdb;
+		$modified = time();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- wp_update_post() would rewrite the whole post; the cache is cleaned below.
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_modified'     => get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $modified ) ),
+				'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $modified ),
+			),
+			array( 'ID' => $order->get_id() )
+		);
+		clean_post_cache( $order->get_id() );
+	}
+
+	/**
+	 * Whether a meta-only save must mark the order modified for posts-to-HPOS sync to delete the meta.
+	 * Sync deletes meta from WooCommerce 10.4, and saves mark the order modified themselves from 11.4.
+	 *
+	 * @return bool
+	 */
+	private static function sync_needs_modified_date() {
+		return defined( 'WC_VERSION' )
+			&& version_compare( WC_VERSION, '10.4', '>=' )
+			&& version_compare( WC_VERSION, '11.4', '<' )
+			&& ! OrderUtil::custom_orders_table_usage_is_enabled();
 	}
 
 	/**
@@ -159,7 +216,6 @@ class Order_Reference {
 
 		foreach ( $orders as $order ) {
 			if ( self::forget( $order ) ) {
-				// A full save bumps the modified date, so HPOS sync and storage switches see the removal.
 				$order->save();
 				$response['items_removed'] = true;
 			}

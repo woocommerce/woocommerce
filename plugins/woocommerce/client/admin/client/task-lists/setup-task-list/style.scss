@@ -337,6 +337,11 @@
 	width: 565px;
 	max-width: 100%;
 
+	// The message row below uses a negative margin of the same size to span the full modal width.
+	.components-modal__content {
+		padding-inline: 24px;
+	}
+
 	.components-modal__header {
 		border-bottom: 1px solid #ddd;
 	}
@@ -344,7 +349,7 @@
 	.woocommerce-usage-modal__message {
 		box-sizing: border-box;
 		border-bottom: 1px solid #ddd;
-		padding: 0 32px;
+		padding: 0 24px;
 		display: flex;
 		flex-direction: row;
 		justify-content: space-between;
@@ -355,7 +360,7 @@
 		position: relative;
 		position: sticky;
 		top: 0;
-		margin: 0 -32px 24px;
+		margin: 0 -24px 24px;
 		font-size: 1.2em;
 	}
 

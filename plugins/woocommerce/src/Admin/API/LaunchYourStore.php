@@ -5,9 +5,12 @@
  * Handles requests to /launch-your-store/*
  */
 
+declare( strict_types = 1 );
+
 namespace Automattic\WooCommerce\Admin\API;
 
 use Automattic\WooCommerce\Admin\WCAdminHelper;
+use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -117,7 +120,7 @@ class LaunchYourStore {
 	}
 
 	/**
-	 * Initializes options for coming soon. Overwrites existing coming soon status but keeps the private link and share key.
+	 * Initializes coming soon options unless the whole site is already hidden. Keeps the private link and share key.
 	 *
 	 * @return bool|void
 	 */
@@ -128,10 +131,33 @@ class LaunchYourStore {
 			return;
 		}
 
-		$coming_soon      = 'yes';
+		if ( wc_get_container()->get( ComingSoonHelper::class )->is_site_coming_soon() ) {
+			return true;
+		}
+
+		/**
+		 * Filters the initial coming soon state before it is saved.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string $coming_soon Initial coming soon state, 'yes' or 'no'. Default 'yes'.
+		 */
+		$coming_soon = apply_filters( 'woocommerce_initial_coming_soon', 'yes' );
+		$coming_soon = in_array( $coming_soon, array( 'yes', 'no' ), true ) ? $coming_soon : 'yes';
+
 		$store_pages_only = WCAdminHelper::is_site_fresh() ? 'no' : 'yes';
-		$private_link     = 'no';
-		$share_key        = wp_generate_password( 32, false );
+
+		/**
+		 * Filters whether the initial coming soon state applies only to store pages before it is saved.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string $store_pages_only Initial store-pages-only state, 'yes' or 'no'. Default 'no' for fresh sites, 'yes' otherwise.
+		 */
+		$filtered_store_pages_only = apply_filters( 'woocommerce_initial_store_pages_only', $store_pages_only );
+		$store_pages_only          = in_array( $filtered_store_pages_only, array( 'yes', 'no' ), true ) ? $filtered_store_pages_only : $store_pages_only;
+		$private_link              = 'no';
+		$share_key                 = wp_generate_password( 32, false );
 
 		update_option( 'woocommerce_coming_soon', $coming_soon );
 		update_option( 'woocommerce_store_pages_only', $store_pages_only );

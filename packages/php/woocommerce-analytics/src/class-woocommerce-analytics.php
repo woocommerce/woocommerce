@@ -89,6 +89,15 @@ class Woocommerce_Analytics {
 	const PROXY_TRACKING_EVER_ENABLED_OPTION = 'woocommerce_analytics_proxy_tracking_ever_enabled';
 
 	/**
+	 * Oldest WooCommerce version this package tracks on.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @var string
+	 */
+	private const MINIMUM_WOOCOMMERCE_VERSION = '7.5';
+
+	/**
 	 * Script handle for s.js, registered with no src when proxy tracking is enabled. WordPress prints its tag with the id `{handle}-js`.
 	 *
 	 * @var string
@@ -132,7 +141,7 @@ class Woocommerce_Analytics {
 
 	/**
 	 * WooCommerce Analytics is only available to Jetpack connected WooCommerce stores
-	 * with WooCommerce version 3.0 or higher
+	 * with WooCommerce version 7.5 or higher
 	 *
 	 * @return bool
 	 */
@@ -155,7 +164,7 @@ class Woocommerce_Analytics {
 			return false;
 		}
 		// Ensure the WooCommerce class exists and is a valid version.
-		$minimum_woocommerce_active = class_exists( 'WooCommerce' ) && version_compare( \WC_VERSION, '3.0', '>=' );
+		$minimum_woocommerce_active = class_exists( 'WooCommerce' ) && version_compare( \WC_VERSION, self::MINIMUM_WOOCOMMERCE_VERSION, '>=' );
 		if ( ! $minimum_woocommerce_active ) {
 			return false;
 		}
@@ -297,7 +306,8 @@ class Woocommerce_Analytics {
 			delete_option( self::PROXY_SPEED_MODULE_AUTHORIZED_OPTION );
 		}
 
-		$enabled = \Automattic\Woocommerce_Analytics\Features::is_proxy_tracking_enabled();
+		// The speed module serves from this state before WooCommerce loads, so the version is checked here.
+		$enabled = ! self::is_older_woocommerce() && \Automattic\Woocommerce_Analytics\Features::is_proxy_tracking_enabled();
 
 		if ( $enabled && 'yes' !== get_option( self::PROXY_TRACKING_EVER_ENABLED_OPTION ) ) {
 			update_option( self::PROXY_TRACKING_EVER_ENABLED_OPTION, 'yes' );
@@ -318,6 +328,17 @@ class Woocommerce_Analytics {
 		}
 
 		update_option( self::PROXY_TRACKING_ENABLED_OPTION, $value );
+	}
+
+	/**
+	 * Whether a WooCommerce older than the minimum is loaded. False when WooCommerce is not loaded.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return bool
+	 */
+	private static function is_older_woocommerce() {
+		return defined( 'WC_VERSION' ) && version_compare( \WC_VERSION, self::MINIMUM_WOOCOMMERCE_VERSION, '<' );
 	}
 
 	/**

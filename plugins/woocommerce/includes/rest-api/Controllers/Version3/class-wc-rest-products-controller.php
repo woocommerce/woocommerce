@@ -906,12 +906,12 @@ class WC_REST_Products_Controller extends WC_REST_Products_V2_Controller {
 		}
 
 		// Attributes.
-		if ( isset( $request['attributes'] ) ) {
+		if ( isset( $request['attributes'] ) && is_array( $request['attributes'] ) ) {
 			$attributes = array();
 
 			foreach ( $request['attributes'] as $attribute ) {
 				if ( ! is_array( $attribute ) ) {
-					throw new WC_REST_Exception( 'woocommerce_rest_invalid_attribute', esc_html__( 'Each attribute must be an object.', 'woocommerce' ), 400 );
+					continue;
 				}
 
 				$attribute_id   = 0;

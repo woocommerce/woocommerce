@@ -685,4 +685,67 @@ class Woocommerce_Analytics_Test extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * Tracking starts only on WooCommerce 7.5 or later.
+	 *
+	 * The version constants cannot be undefined, so each case runs in its own process.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider woocommerce_versions
+	 *
+	 * @param string $version  WooCommerce version.
+	 * @param bool   $supported Whether the version passes the minimum version check.
+	 */
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	#[DataProvider( 'woocommerce_versions' )]
+	public function test_should_track_store_requires_woocommerce_7_5( string $version, bool $supported ): void {
+		define( 'WC_PLUGIN_FILE', WP_PLUGIN_DIR . '/woocommerce/woocommerce.php' );
+		define( 'WC_VERSION', $version );
+		class_alias( WooCommerce_Test_Double::class, 'WooCommerce' );
+		update_option( 'active_plugins', array( 'woocommerce/woocommerce.php' ) );
+		\Jetpack_Options::update_option( 'id', 1234 );
+		\Jetpack_Options::update_option( 'blog_token', 'blog-token.secret' );
+
+		$this->assertSame( $supported, Woocommerce_Analytics::should_track_store() );
+	}
+
+	/**
+	 * Below WooCommerce 7.5 the stored proxy state turns off, so the speed module stops serving.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider woocommerce_versions
+	 *
+	 * @param string $version   WooCommerce version.
+	 * @param bool   $supported Whether the version passes the minimum version check.
+	 */
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	#[DataProvider( 'woocommerce_versions' )]
+	public function test_proxy_tracking_requires_woocommerce_7_5( string $version, bool $supported ): void {
+		define( 'WC_VERSION', $version );
+		update_option( Woocommerce_Analytics::PROXY_TRACKING_ENABLED_OPTION, 'yes' );
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+
+		Woocommerce_Analytics::sync_proxy_tracking_state();
+
+		$this->assertSame( $supported ? 'yes' : 'no', get_option( Woocommerce_Analytics::PROXY_TRACKING_ENABLED_OPTION ) );
+		$this->assertSame( $supported, false !== wp_next_scheduled( Woocommerce_Analytics::PROXY_SPEED_MODULE_EVENT_PROPS_HOOK ) );
+	}
+
+	/**
+	 * WooCommerce versions around the minimum.
+	 *
+	 * @return array
+	 */
+	public static function woocommerce_versions(): array {
+		return array(
+			'3.0'   => array( '3.0', false ),
+			'7.4.1' => array( '7.4.1', false ),
+			'7.5.0' => array( '7.5.0', true ),
+			'10.4'  => array( '10.4', true ),
+		);
+	}
 }

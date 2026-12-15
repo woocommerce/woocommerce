@@ -19,6 +19,7 @@ parameters:
 		- vendor/autoload.php
 		- tests/Tools/phpstan/AbilityClassRule.php
 		- tests/Tools/phpstan/AbilityRegistrationRule.php
+		- tests/Tools/phpstan/SplObjectStorageMethodRule.php
 	scanDirectories:
 		- vendor/wordpress/abilities-api
 		- packages/action-scheduler
@@ -55,6 +56,8 @@ parameters:
 		-
 			message: '#unknown class WP_CLI|Function WP_CLI\\Utils\\\w+ not found#'
 			paths:
+				- includes/cli/class-wc-cli-runner.php
+				- src/Internal/CLI/ImportExport/Product/ImportCommand.php
 				- src/Internal/CLI/ImportExport/Product/ExportCommand.php
 	parallel:
 		maximumNumberOfProcesses: 4
@@ -66,5 +69,9 @@ services:
 			- phpstan.rules.rule
 	-
 		class: Automattic\WooCommerce\Testing\Tools\phpstan\AbilityRegistrationRule
+		tags:
+			- phpstan.rules.rule
+	-
+		class: Automattic\WooCommerce\Testing\Tools\phpstan\SplObjectStorageMethodRule
 		tags:
 			- phpstan.rules.rule

@@ -12,6 +12,8 @@ namespace Automattic\WooCommerce\SubscriptionsEngine\Tests\Unit\Api\View;
 use PHPUnit\Framework\TestCase;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Snapshot;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 
 /**
  * @covers \Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView
@@ -84,6 +86,34 @@ class ContractViewTest extends TestCase {
 		$this->assertNull( $view->get_selling_plan_id() );
 		$this->assertNull( $view->get_payment_method() );
 		$this->assertNull( $view->get_start_gmt() );
+		$this->assertNull( $view->get_plan_snapshot() );
+	}
+
+	/**
+	 * @testdox The linked plan snapshot is exposed as a view, with and without the children.
+	 */
+	public function test_the_plan_snapshot_is_exposed(): void {
+		$snapshot = Snapshot::from_storage(
+			array(
+				'id'               => '11',
+				'contract_id'      => '10',
+				'type'             => SnapshotType::PLAN,
+				'parent_id'        => '2',
+				'schema_version'   => '3',
+				'payload'          => '{"name":"Monthly"}',
+				'date_created_gmt' => '2026-01-01 00:00:00',
+			)
+		);
+		$contract = Contract::from_storage( $this->row(), $snapshot );
+
+		foreach ( array( true, false ) as $with_children ) {
+			$view = ContractView::from_contract( $contract, $with_children )->get_plan_snapshot();
+			$this->assertNotNull( $view );
+			$this->assertSame( 11, $view->get_id() );
+			$this->assertSame( 2, $view->get_parent_id() );
+			$this->assertSame( 3, $view->get_schema_version() );
+			$this->assertSame( array( 'name' => 'Monthly' ), $view->get_payload() );
+		}
 	}
 
 	public function test_children_are_null_when_not_loaded(): void {
