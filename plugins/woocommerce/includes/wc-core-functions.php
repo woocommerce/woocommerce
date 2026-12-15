@@ -1113,8 +1113,8 @@ function wc_fix_rewrite_rules( $rules ) {
 
 		$needs_rules = false;
 		foreach ( array_unique( $paths ) as $path ) {
-			// A rule can match only what follows the page path. The second page stands in for pagination, feeds and endpoints.
-			if ( ! $resolves_to_page( $path ) || ! $resolves_to_page( "{$path}/{$wp_rewrite->pagination_base}/2" ) ) {
+			// A rule can match only what follows the page path. The feed and the second page stand in for URLs with one and two more segments.
+			if ( ! $resolves_to_page( $path ) || ! $resolves_to_page( "{$path}/{$wp_rewrite->feed_base}" ) || ! $resolves_to_page( "{$path}/{$wp_rewrite->pagination_base}/2" ) ) {
 				$needs_rules = true;
 				break;
 			}
