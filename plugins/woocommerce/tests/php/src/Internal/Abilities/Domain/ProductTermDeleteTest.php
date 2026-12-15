@@ -283,11 +283,23 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should restore the category of a product when an after-save callback that read it rolls the delete back.
+	 * @testdox Should restore the category of a product and its child categories when an after-save callback that read them rolls the delete back.
 	 */
 	public function test_rollback_restores_cached_product_terms(): void {
-		$category = self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
-		$product  = WC_Helper_Product::create_simple_product();
+		$grandparent = self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
+		$category    = self::factory()->term->create(
+			array(
+				'taxonomy' => 'product_cat',
+				'parent'   => $grandparent,
+			)
+		);
+		$child       = self::factory()->term->create(
+			array(
+				'taxonomy' => 'product_cat',
+				'parent'   => $category,
+			)
+		);
+		$product     = WC_Helper_Product::create_simple_product();
 		$product->set_category_ids( array( $category ) );
 		$product->save();
 		$product_id = $product->get_id();
@@ -311,6 +323,8 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertNotNull( term_exists( $category, 'product_cat' ) );
 		$this->assertSame( array( $category ), wp_list_pluck( get_the_terms( $product_id, 'product_cat' ), 'term_id' ) );
+		$this->assertSame( $category, get_term( $child, 'product_cat' )->parent );
+		$this->assertSame( array( $child ), get_term_children( $category, 'product_cat' ) );
 	}
 
 	/**
