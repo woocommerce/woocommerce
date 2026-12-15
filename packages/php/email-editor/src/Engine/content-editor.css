@@ -83,19 +83,17 @@
 	text-align: center;
 }
 
+/* Email has no float, so left- and right-aligned images are centered, as in the sent email. */
 .wp-block-image.alignleft,
 .wp-block-image.alignright {
-	margin-inline: 0 0;
+	float: none;
+	margin-inline: auto;
 	text-align: center;
 }
 
 .wp-block-image.aligncenter {
 	margin-left: auto;
 	margin-right: auto;
-}
-
-.wp-block-image.alignright {
-	margin-left: auto;
 }
 
 /*
