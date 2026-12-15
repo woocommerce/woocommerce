@@ -214,7 +214,6 @@ class Table extends Abstract_Block_Renderer {
 		// Pixel widths for the cells of the table's first row, which a fixed layout sizes its columns from.
 		$first_row_widths = array();
 		$table_row_index  = 0;
-		$first_row_cell   = 0;
 
 		// Process table elements.
 		while ( $html->next_tag() ) {
@@ -283,14 +282,11 @@ class Table extends Abstract_Block_Renderer {
 					$email_cell_styles .= ' background-color: #f8f9fa;';
 				}
 
-				if ( 1 === $table_row_index ) {
-					$width = $first_row_widths[ $first_row_cell ] ?? 0;
-					if ( $width > 0 ) {
-						// Outlook reads the attribute; the width already includes the cell's padding and border.
-						$html->set_attribute( 'width', (string) $width );
-						$email_cell_styles .= " width: {$width}px; box-sizing: border-box;";
-					}
-					++$first_row_cell;
+				$width = 1 === $table_row_index ? (int) array_shift( $first_row_widths ) : 0;
+				if ( $width > 0 ) {
+					// Outlook reads the attribute; the width already includes the cell's padding and border.
+					$html->set_attribute( 'width', (string) $width );
+					$email_cell_styles .= " width: {$width}px; box-sizing: border-box;";
 				}
 
 				$new_cell_style = $existing_style ? $existing_style . '; ' . $email_cell_styles : $email_cell_styles;
@@ -471,7 +467,10 @@ class Table extends Abstract_Block_Renderer {
 				foreach ( false === $lines ? array() : $lines as $line ) {
 					$line                    = trim( $line );
 					$longest_line[ $column ] = max( $longest_line[ $column ] ?? 0, mb_strlen( $line ) );
-					$widest_line[ $column ]  = max( $widest_line[ $column ] ?? 0.0, $this->get_max_text_width_em( $line ) );
+					// Only a short column gets a pixel width, so only its lines need measuring.
+					if ( $longest_line[ $column ] <= self::MAX_SHORT_LINE_CHARACTERS ) {
+						$widest_line[ $column ] = max( $widest_line[ $column ] ?? 0.0, $this->get_max_text_width_em( $line ) );
+					}
 				}
 				++$column;
 			}
@@ -505,20 +504,12 @@ class Table extends Abstract_Block_Renderer {
 	 * @param string $text Line of text.
 	 */
 	private function get_max_text_width_em( string $text ): float {
-		$width      = 0.0;
-		$characters = preg_split( '//u', $text, -1, PREG_SPLIT_NO_EMPTY );
-		foreach ( false === $characters ? array() : $characters as $character ) {
-			if ( ctype_space( $character ) ) {
-				$width += self::MAX_SPACE_WIDTH_EM;
-			} elseif ( preg_match( '/[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{So}]/u', $character ) ) {
-				$width += self::MAX_WIDE_WIDTH_EM;
-			} elseif ( mb_strtolower( $character ) !== $character ) {
-				$width += self::MAX_CAPITAL_WIDTH_EM;
-			} else {
-				$width += self::MAX_CHARACTER_WIDTH_EM;
-			}
-		}
-		return $width;
+		$spaces   = (int) preg_match_all( '/\s/u', $text );
+		$wide     = (int) preg_match_all( '/[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{So}]/u', $text );
+		$capitals = (int) preg_match_all( '/[\p{Lu}\p{Lt}]/u', $text );
+		$others   = mb_strlen( $text ) - $spaces - $wide - $capitals;
+
+		return $spaces * self::MAX_SPACE_WIDTH_EM + $wide * self::MAX_WIDE_WIDTH_EM + $capitals * self::MAX_CAPITAL_WIDTH_EM + $others * self::MAX_CHARACTER_WIDTH_EM;
 	}
 
 	/**
