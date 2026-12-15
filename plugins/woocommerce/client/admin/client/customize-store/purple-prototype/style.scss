@@ -100,6 +100,16 @@
 		min-height: 280px;
 	}
 
+	// Once Purple is the current theme, its card matches the other options: the same image
+	// shape and no reserved height.
+	&--purple.is-active &__media {
+		aspect-ratio: 16 / 9;
+	}
+
+	&--purple.is-active &__body {
+		min-height: 0;
+	}
+
 	&__description,
 	&__helper {
 		color: var(--wpds-color-foreground-content-neutral-weak);

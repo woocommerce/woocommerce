@@ -1,6 +1,7 @@
 /**
  * External dependencies
  */
+import clsx from 'clsx';
 import { __ } from '@wordpress/i18n';
 import { useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
@@ -260,7 +261,10 @@ export const PurpleCard = ( props: PurpleCardProps ) => {
 
 	return (
 		<ThemeCard
-			className="purple-cys-theme-card--purple"
+			className={ clsx(
+				'purple-cys-theme-card--purple',
+				isActive && 'is-active'
+			) }
 			media={
 				<img
 					src={ purplePreview }
@@ -274,7 +278,10 @@ export const PurpleCard = ( props: PurpleCardProps ) => {
 			<div className="purple-cys-theme-card__intro">
 				<div className="purple-cys-theme-card__header">
 					<Badge intent={ copy.badgeIntent }>{ copy.badge }</Badge>
-					<Text variant="heading-xl" render={ <h2 /> }>
+					<Text
+						variant={ isActive ? 'heading-lg' : 'heading-xl' }
+						render={ <h2 /> }
+					>
 						{ isActive
 							? __( 'Customize Purple', 'woocommerce' )
 							: __( 'Start with Purple', 'woocommerce' ) }
