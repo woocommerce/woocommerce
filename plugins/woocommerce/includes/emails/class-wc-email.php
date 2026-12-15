@@ -974,10 +974,10 @@ class WC_Email extends WC_Settings_API {
 			self::PLAIN_TEXT_CATCH_ALL_RULE,
 			static function ( array $entity ): string {
 				// UTF-8 rather than the blog charset: html_entity_decode() warns on charsets it doesn't support.
-				// ENT_HTML5 leaves control characters such as &#13; encoded, so they are removed.
 				$character = html_entity_decode( $entity[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 
-				return $character === $entity[0] ? '' : $character;
+				// Entities that decode to control characters, such as &#10; or &#9;, are removed so they can't break or shift lines.
+				return ( $character === $entity[0] || preg_match( '/[\x00-\x1F\x7F]/', $character ) ) ? '' : $character;
 			},
 			$text
 		);

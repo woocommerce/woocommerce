@@ -343,6 +343,11 @@ class WC_Email_Test extends \WC_Unit_Test_Case {
 	 *           ["x&notanentity;y", "xy"]
 	 *           ["x&#13;y", "xy"]
 	 *           ["x&#146;y", "xy"]
+	 *           ["x&#10;y", "xy"]
+	 *           ["x&NewLine;y", "xy"]
+	 *           ["x&#9;y", "xy"]
+	 *           ["x&Tab;y", "xy"]
+	 *           ["x&#12;y", "xy"]
 	 *           ["Code: &#x26;ABC;", "Code: &ABC;"]
 	 *
 	 * @param string $plain_template Output of the plain template.
