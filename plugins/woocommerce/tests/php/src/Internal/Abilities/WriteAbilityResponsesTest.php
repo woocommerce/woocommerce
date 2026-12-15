@@ -62,6 +62,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		parent::tearDown();
+		wp_cache_flush();
 		WC()->payment_gateways()->payment_gateways = array();
 		WC()->payment_gateways()->init();
 	}
@@ -228,7 +229,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	 * @return array
 	 */
 	private function arrange_order_add_note(): array {
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		return array(
 			'input'    => array(
@@ -268,7 +269,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	 * @return array
 	 */
 	private function arrange_order_update(): array {
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		return array(
 			'input'    => array(
@@ -288,7 +289,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	 * @return array
 	 */
 	private function arrange_order_update_status(): array {
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		return array(
 			'input'    => array(
