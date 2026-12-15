@@ -307,15 +307,20 @@ class Edit {
 		$taxonomy_input = isset( $_POST['tax_input'] ) ? wp_unslash( $_POST['tax_input'] ) : null;
 		$this->taxonomies_meta_box->save_taxonomies( $this->order, $taxonomy_input );
 
-		/**
-		 * Save meta for shop order.
-		 *
-		 * @param int Order ID.
-		 * @param \WC_Order Post object.
-		 *
-		 * @since 2.1.0
-		 */
-		do_action( 'woocommerce_process_shop_order_meta', $this->order->get_id(), $this->order );
+		try {
+			/**
+			 * Save meta for shop order.
+			 *
+			 * @param int Order ID.
+			 * @param \WC_Order Post object.
+			 *
+			 * @since 2.1.0
+			 */
+			do_action( 'woocommerce_process_shop_order_meta', $this->order->get_id(), $this->order );
+		} catch ( IncompleteOrderRequestException $e ) {
+			self::report_incomplete_save( $this->order->get_id(), $e );
+			$this->redirect_order( $this->order );
+		}
 
 		$this->custom_meta_box->handle_metadata_changes($this->order);
 
@@ -327,6 +332,32 @@ class Edit {
 		$edit_lock->lock( $this->order );
 
 		$this->redirect_order( $this->order );
+	}
+
+	/**
+	 * Log that an order was only partly saved because its request was missing required fields, and tell the merchant on the next page load.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int                             $order_id  Order ID.
+	 * @param IncompleteOrderRequestException $exception Exception that stopped the save.
+	 */
+	public static function report_incomplete_save( int $order_id, IncompleteOrderRequestException $exception ): void {
+		$required_fields = array( 'order_status', '_payment_method', 'order_date_hour', 'order_date_minute', 'order_date_second' );
+
+		wc_get_logger()->error(
+			'Some order changes were not saved because the request was missing required fields.',
+			array(
+				'error'          => $exception->getMessage(),
+				'missing_fields' => array_values( array_diff( $required_fields, array_keys( $_POST ) ) ), // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified before the order is saved.
+				'order_id'       => $order_id,
+			)
+		);
+
+		\WC_Admin_Meta_Boxes::add_error(
+			'<strong>' . __( "Some changes to this order weren't saved.", 'woocommerce' ) . '</strong> ' .
+			__( 'Items and totals may have been updated, but the status and other details were not. Review the order and try again.', 'woocommerce' )
+		);
 	}
 
 	/**

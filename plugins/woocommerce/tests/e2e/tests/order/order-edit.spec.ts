@@ -214,6 +214,7 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 				.locator( 'div.notice-success > p' )
 				.filter( { hasText: 'Order updated.' } )
 		).toBeVisible();
+		await expect( page.locator( '#woocommerce_errors' ) ).toHaveCount( 0 );
 		await expect( page.locator( 'input[name=order_date]' ) ).toHaveValue(
 			'2018-12-14'
 		);
