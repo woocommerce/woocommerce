@@ -1682,33 +1682,45 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	public function test_unreadable_fulfillments_fail_the_row(): void {
 		global $wpdb;
 
-		$order  = OrderHelper::create_order();
-		$reads  = 0;
-		$logger = new \WC_Logger( array( new \WC_Log_Handler_DB() ) );
-		add_filter( 'woocommerce_logging_class', fn() => $logger );
+		$order           = OrderHelper::create_order();
+		$reads           = 0;
+		$logger          = new \WC_Logger( array( new \WC_Log_Handler_DB() ) );
+		$previous_logger = wc_get_logger();
 
-		add_filter(
-			'query',
-			function ( $query ) use ( &$reads ) {
-				if ( false !== strpos( $query, 'wc_order_fulfillments WHERE entity_type' ) ) {
-					++$reads;
-					return str_replace( 'wc_order_fulfillments', 'wc_order_fulfillments_missing', $query );
+		try {
+			add_filter( 'woocommerce_logging_class', fn() => $logger );
+
+			add_filter(
+				'query',
+				function ( $query ) use ( &$reads ) {
+					if ( false !== strpos( $query, 'wc_order_fulfillments WHERE entity_type' ) ) {
+						++$reads;
+						return str_replace( 'wc_order_fulfillments', 'wc_order_fulfillments_missing', $query );
+					}
+					return $query;
 				}
-				return $query;
+			);
+
+			$result = $this->without_db_errors( fn() => $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n{$order->get_id()},TRK-2,ups\n" ) );
+
+			$this->assertSame( array( FulfillmentsCsvImporter::CODE_STORE_READ_FAILED, FulfillmentsCsvImporter::CODE_STORE_READ_FAILED ), array_column( $result['rows'], 'code' ) );
+			$this->assertSame( 2, $reads, 'Every row reads the fulfillments of its order' );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the entries just written by the database log handler.
+			$messages = $wpdb->get_col( $wpdb->prepare( "SELECT message FROM {$wpdb->prefix}woocommerce_log WHERE source = %s", 'fulfillments-importer' ) );
+			$this->assertCount( 2, $messages, 'Each failed read writes an importer log entry' );
+			foreach ( $messages as $message ) {
+				$this->assertStringStartsWith( 'Fulfillments import could not read the fulfillments of order ' . $order->get_id() . ': ', $message );
+				$this->assertStringContainsString( $wpdb->prefix . 'wc_order_fulfillments_missing', $message, 'The importer log includes the database error' );
 			}
-		);
+		} finally {
+			remove_all_filters( 'woocommerce_logging_class' );
 
-		$result = $this->without_db_errors( fn() => $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n{$order->get_id()},TRK-2,ups\n" ) );
-
-		$this->assertSame( array( FulfillmentsCsvImporter::CODE_STORE_READ_FAILED, FulfillmentsCsvImporter::CODE_STORE_READ_FAILED ), array_column( $result['rows'], 'code' ) );
-		$this->assertSame( 2, $reads, 'Every row reads the fulfillments of its order' );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the entries just written by the database log handler.
-		$messages = $wpdb->get_col( $wpdb->prepare( "SELECT message FROM {$wpdb->prefix}woocommerce_log WHERE source = %s", 'fulfillments-importer' ) );
-		$this->assertCount( 2, $messages, 'Each failed read writes an importer log entry' );
-		foreach ( $messages as $message ) {
-			$this->assertStringStartsWith( 'Fulfillments import could not read the fulfillments of order ' . $order->get_id() . ': ', $message );
-			$this->assertStringContainsString( $wpdb->prefix . 'wc_order_fulfillments_missing', $message, 'The importer log includes the database error' );
+			// The cached test logger also matches the default WC_Logger class.
+			$restore_logger = static fn() => $previous_logger;
+			add_filter( 'woocommerce_logging_class', $restore_logger );
+			wc_get_logger();
+			remove_filter( 'woocommerce_logging_class', $restore_logger );
 		}
 	}
 
