@@ -2,13 +2,11 @@
 /**
  * ConsumerRegistry - the set of extensions consuming engine functionality.
  *
- * A consumer extension registers its slug here on load, identifying itself as an
- * owner of the primitives it drives, with an optional configuration. The due
+ * Holds the registrations made through the public {@see Consumers} facade. The due
  * dispatcher only notifies owners that registered a `contract_due_handler`, so the
  * engine stays inert when bundled but unused.
  *
- * Static (not instance state) because registration is a load-time, by-class-name
- * call - every consumer reaches the registry by class name.
+ * Static (not instance state) because registration is a load-time, by-class-name call.
  *
  * @package Automattic\WooCommerce\SubscriptionsEngine\Integration\Ownership
  */
@@ -17,6 +15,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\SubscriptionsEngine\Integration\Ownership;
 
+use Automattic\WooCommerce\SubscriptionsEngine\Api\Consumers;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ArgumentValidator;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Dispatch\DueDispatcher;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Support\ArgumentFilter;
@@ -25,6 +24,9 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Registry of the extensions consuming engine functionality.
+ *
+ * @internal Engine implementation detail, not part of the public API. Extensions register
+ *           and deregister through {@see Consumers}.
  */
 final class ConsumerRegistry {
 
@@ -43,25 +45,10 @@ final class ConsumerRegistry {
 	private static $consumers = array();
 
 	/**
-	 * Register a consumer extension by its slug (1-64 lowercase letters, digits, hyphens or
-	 * underscores, as every engine owner slug). An invalid slug, a repeat registration, an unknown key
-	 * or a non-callable handler gets `_doing_it_wrong()`: an invalid slug registers nothing, the first
-	 * registration is kept and an invalid key is dropped. Register by `init`; a handler registered after
-	 * `wp_loaded` schedules the recurring due scan right away.
+	 * Register a consumer extension. The contract is documented on {@see Consumers::register()}.
 	 *
-	 * @param string               $slug   The consumer extension's registered slug.
-	 * @param array<string, mixed> $config Consumer configuration. `contract_due_handler`:
-	 *                                     `callable( ContractView $contract, array $context ): void`,
-	 *                                     called when a contract is due, with `$context['due_at']`
-	 *                                     (UTC) and `$context['lock']` (the dispatcher's
-	 *                                     `ContractLock`, operation `engine_due_dispatch`, which
-	 *                                     other callers see while the handler runs). The
-	 *                                     dispatcher releases the lock when the
-	 *                                     handler returns, unless the handler already did, and keeps
-	 *                                     it until it expires when the handler throws. A handler
-	 *                                     that leaves the contract due (same due moment) is notified
-	 *                                     again by a later or overlapping scan; moving or clearing
-	 *                                     the due moment stops that.
+	 * @param string               $slug   The consumer extension's slug.
+	 * @param array<string, mixed> $config Consumer configuration.
 	 */
 	public static function register( string $slug, array $config = array() ): void {
 		if ( ! ArgumentValidator::is_slug( $slug ) ) {
@@ -74,7 +61,7 @@ final class ConsumerRegistry {
 			return;
 		}
 
-		$filtered_config = ArgumentFilter::filter_known_keys( __METHOD__, $config, self::CONFIG_KEYS );
+		$filtered_config = ArgumentFilter::filter_known_keys( Consumers::class . '::register', $config, self::CONFIG_KEYS );
 		$registration    = array();
 
 		if ( array_key_exists( 'contract_due_handler', $filtered_config ) ) {
@@ -94,9 +81,7 @@ final class ConsumerRegistry {
 	}
 
 	/**
-	 * Remove a consumer registration. A deactivating consumer deregisters itself while its code
-	 * is still loaded; when it had a due handler, the due dispatcher re-checks its recurring scan
-	 * right away and removes it once no owner has a handler. An unknown slug is a no-op.
+	 * Remove a consumer registration. The contract is documented on {@see Consumers::unregister()}.
 	 *
 	 * @param string $slug The consumer extension's registered slug.
 	 */
@@ -145,11 +130,11 @@ final class ConsumerRegistry {
 	}
 
 	/**
-	 * Raise the `_doing_it_wrong()` notice for an invalid registration.
+	 * Raise the `_doing_it_wrong()` notice for an invalid registration, naming the public facade method.
 	 *
 	 * @param string $message What is wrong.
 	 */
 	private static function reject( string $message ): void {
-		_doing_it_wrong( __CLASS__ . '::register', esc_html( $message ), '0.0.1' );
+		_doing_it_wrong( Consumers::class . '::register', esc_html( $message ), '0.0.1' );
 	}
 }
