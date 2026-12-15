@@ -22,6 +22,11 @@ const getCategoryFilter = ( view: View ): string[] =>
 	view.filters?.find( ( filter ) => filter.field === 'category' )?.value ??
 	[];
 
+const getActiveCategory = ( view: View ): string | null => {
+	const categories = getCategoryFilter( view );
+	return categories.length === 1 ? categories[ 0 ] : null;
+};
+
 const PersonalizationTagsList = ( {
 	tags,
 	onInsert,
@@ -108,10 +113,9 @@ const PersonalizationTagsList = ( {
 
 	const insertTag = ( tag: PersonalizationTag ) => {
 		onInsert( tag.valueToInsert );
-		const categories = getCategoryFilter( view );
 		recordEvent( 'personalization_tags_modal_tag_insert_button_clicked', {
 			insertedTag: tag.valueToInsert,
-			activeCategory: categories.length === 1 ? categories[ 0 ] : null,
+			activeCategory: getActiveCategory( view ),
 			openedBy,
 		} );
 	};
@@ -132,6 +136,14 @@ const PersonalizationTagsList = ( {
 			callback: ( [ tag ] ) => {
 				closeCallback();
 				openLinkModal( tag );
+				recordEvent(
+					'personalization_tags_modal_tag_insert_as_link_clicked',
+					{
+						tag: tag.valueToInsert,
+						activeCategory: getActiveCategory( view ),
+						openedBy,
+					}
+				);
 			},
 		},
 		{
@@ -144,6 +156,14 @@ const PersonalizationTagsList = ( {
 					url: tag.valueToInsert,
 				} );
 				closeCallback();
+				recordEvent(
+					'personalization_tags_modal_tag_set_as_url_clicked',
+					{
+						tag: tag.valueToInsert,
+						activeCategory: getActiveCategory( view ),
+						openedBy,
+					}
+				);
 			},
 		},
 	];

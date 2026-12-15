@@ -296,6 +296,15 @@ describe( 'PersonalizationTagsList', () => {
 
 		expect( closeCallback ).toHaveBeenCalled();
 		expect( openLinkModal ).toHaveBeenCalledWith( tags[ 2 ] );
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'personalization_tags_modal_tag_insert_as_link_clicked',
+			{
+				tag: '[woocommerce/unsubscribe-url]',
+				activeCategory: null,
+				openedBy: 'block-controls',
+			}
+		);
+		expect( recordEvent ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'sets the button URL from Set as URL', async () => {
@@ -312,5 +321,14 @@ describe( 'PersonalizationTagsList', () => {
 			url: '[woocommerce/order-payment-url]',
 		} );
 		expect( closeCallback ).toHaveBeenCalled();
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'personalization_tags_modal_tag_set_as_url_clicked',
+			{
+				tag: '[woocommerce/order-payment-url]',
+				activeCategory: null,
+				openedBy: 'block-controls',
+			}
+		);
+		expect( recordEvent ).toHaveBeenCalledTimes( 1 );
 	} );
 } );
