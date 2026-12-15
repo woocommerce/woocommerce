@@ -187,6 +187,7 @@ class Controller extends AbstractController {
 
 		$method = WC_Shipping_Zones::get_shipping_method( $instance_id );
 		if ( ! $method instanceof \WC_Shipping_Method ) {
+			$zone->delete_shipping_method( $instance_id );
 			return $this->get_route_error_by_code( self::CANNOT_CREATE );
 		}
 
