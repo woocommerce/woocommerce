@@ -49,9 +49,15 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 		$product = WC_Helper_Product::create_simple_product();
 		$page_id = self::factory()->post->create( array( 'post_type' => 'page' ) );
 		$this->use_permalinks( $permalink_structure );
-		$shop   = get_post_type_archive_link( 'product' );
-		$pretty = '' !== $permalink_structure;
-		$pages  = array(
+		$shop    = get_post_type_archive_link( 'product' );
+		$pretty  = '' !== $permalink_structure;
+		$filters = array(
+			'min_price'           => 10,
+			'max_price'           => 50,
+			'rating_filter'       => 4,
+			'filter_stock_status' => 'instock',
+		);
+		$pages   = array(
 			'page'    => array(
 				get_permalink( $page_id ),
 				add_query_arg( 'query-0-page', 2, get_permalink( $page_id ) ),
@@ -68,15 +74,7 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 					),
 					$shop
 				),
-				add_query_arg(
-					array(
-						'min_price'           => 10,
-						'max_price'           => 50,
-						'rating_filter'       => 4,
-						'filter_stock_status' => 'instock',
-					),
-					$shop
-				),
+				add_query_arg( $filters, $shop ),
 			),
 			'product' => array(
 				get_permalink( $product->get_id() ),
@@ -94,6 +92,8 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 
 			$this->assertCount( 1, array_unique( $names ), "Every render of the $label page should give one name: " . wp_json_encode( $names ) );
 		}
+
+		$this->assertSame( array(), array_diff( array_keys( $filters ), $GLOBALS['wp']->public_query_vars ), 'The filter parameters should be public query variables, or the shop renders would not exercise leaving them out.' );
 	}
 
 	/**
