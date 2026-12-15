@@ -60,7 +60,7 @@ const getStatusCopy = ( state: PurpleState ) => {
 			return {
 				...installed,
 				helper: __(
-					"Activating changes your store's design. Your products, orders and pages stay as they are.",
+					"Activating this theme will change your store's design and may affect any customizations you've made to your templates. Your products, orders and pages stay as they are.",
 					'woocommerce'
 				),
 			};

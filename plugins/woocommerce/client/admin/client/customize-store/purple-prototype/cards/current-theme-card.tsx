@@ -35,10 +35,15 @@ export const CurrentThemeCard = ( { theme }: CurrentThemeCardProps ) => (
 				className="purple-cys-theme-card__description"
 				render={ <p /> }
 			>
-				{ __(
-					'Stay with your current design and edit it in the Site Editor.',
-					'woocommerce'
-				) }
+				{ theme.isBlockTheme
+					? __(
+							'Edit your current design in the Site Editor.',
+							'woocommerce'
+						)
+					: __(
+							'Edit your current design in the Customizer.',
+							'woocommerce'
+						) }
 			</Text>
 		</div>
 		<div className="purple-cys-theme-card__actions">
@@ -47,7 +52,9 @@ export const CurrentThemeCard = ( { theme }: CurrentThemeCardProps ) => (
 				tone="neutral"
 				href={ getCurrentThemeEditorUrl( theme.isBlockTheme ) }
 			>
-				{ __( 'Open Site Editor', 'woocommerce' ) }
+				{ theme.isBlockTheme
+					? __( 'Open Site Editor', 'woocommerce' )
+					: __( 'Open Customizer', 'woocommerce' ) }
 			</LinkButton>
 		</div>
 	</ThemeCard>
