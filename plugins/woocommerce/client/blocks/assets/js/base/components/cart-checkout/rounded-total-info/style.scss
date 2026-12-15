@@ -18,7 +18,7 @@
 	// Align on the amount's baseline so the total lines up with the text around it; the icon centres on that line.
 	align-items: baseline;
 	gap: 0.25em;
-	cursor: help;
+	cursor: pointer;
 
 	&:focus-visible {
 		outline: 2px solid currentcolor;
@@ -85,7 +85,7 @@
 	// It sits inside the total in the page, so reset what it would inherit from it.
 	white-space: normal;
 	// Closed, and the exit: it fades and slides back 4px towards the total over `md`. `display` and `overlay` keep it in
-	// the top layer until the fade ends (Chrome); elsewhere tooltip.ts sets data-closing and waits for the fade.
+	// the top layer until the fade ends. Browsers without discrete transitions close it at once.
 	--wc-rounded-total-info-rise: 4px;
 	opacity: 0;
 	transition: motion-state(opacity), motion-hold(display, overlay);
@@ -108,7 +108,7 @@
 
 	// Open: it fades in and slides 4px into place over `lg`. It is new in the top layer each time it opens, so it starts
 	// from `@starting-style`.
-	&:popover-open:not([data-closing]) {
+	&:popover-open {
 		opacity: 1;
 		@include motion-transition($state: opacity, $move: translate);
 

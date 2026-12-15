@@ -798,7 +798,10 @@ const { state: cartItemState } = store(
 			},
 
 			get lineRoundingTooltipId(): string {
-				return `wc-mini-cart-rounding-${ cartItemState.cartItem.key }`;
+				const { roundingIdPrefix } = getContext< {
+					roundingIdPrefix: string;
+				} >();
+				return `${ roundingIdPrefix }-${ cartItemState.cartItem.key }`;
 			},
 
 			get isProductHiddenFromCatalog(): boolean {

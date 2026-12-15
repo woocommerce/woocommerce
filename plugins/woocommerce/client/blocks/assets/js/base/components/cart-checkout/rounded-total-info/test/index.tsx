@@ -22,9 +22,9 @@ describe( 'RoundedTotalInfo', () => {
 		expect( screen.queryByRole( 'button' ) ).not.toBeInTheDocument();
 	} );
 
-	// The browser opens the popover from these attributes, and the shared wc-rounded-total-info script finds the
-	// tooltip by them, so a wrong id or order means the note never shows.
-	it( 'makes the total a button that opens the note in a popover right after it', () => {
+	// tooltip.ts finds the note from its button through the wrapper, and the browser treats a click on the
+	// popovertarget button as inside the note, so a wrong id or order breaks the toggle.
+	it( 'makes the total a button that toggles the note in a popover right after it', () => {
 		render(
 			<RoundedTotalInfo note={ NOTE }>
 				<span>£5.98</span>
@@ -37,9 +37,7 @@ describe( 'RoundedTotalInfo', () => {
 		const tooltip = button.nextElementSibling as HTMLElement;
 
 		expect( button ).toHaveAttribute( 'aria-expanded', 'false' );
-		expect( button ).toHaveAttribute( 'popovertargetaction', 'show' );
 		expect( button.getAttribute( 'popovertarget' ) ).toBe( tooltip.id );
-		expect( button ).toHaveAccessibleDescription( NOTE );
 		expect( tooltip ).toHaveAttribute( 'popover', 'auto' );
 		expect( tooltip ).toHaveAttribute( 'role', 'tooltip' );
 		expect( tooltip ).toHaveTextContent( NOTE );

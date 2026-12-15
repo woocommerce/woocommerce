@@ -19,9 +19,9 @@ interface RoundedTotalInfoProps {
 }
 
 /**
- * A total that doesn't add up from the prices shown: a button with an info icon and the amount, which opens the note
- * in a native popover tooltip. The markup matches the Mini-Cart block's (MiniCartProductsTableBlock.php), and
- * tooltip.ts adds hover and focus, placement and aria-expanded.
+ * A total that doesn't add up from the prices shown: a button with an info icon and the amount, which toggles the note
+ * in a native popover right after it. The markup matches the Mini-Cart block's (MiniCartProductsTableBlock.php), and
+ * tooltip.ts places the note and keeps aria-expanded in sync.
  */
 const RoundedTotalInfo = ( {
 	note,
@@ -36,7 +36,6 @@ const RoundedTotalInfo = ( {
 	// React 18 doesn't know the popover attributes yet, so they're passed through as plain attributes.
 	const buttonPopoverAttributes = {
 		popovertarget: tooltipId,
-		popovertargetaction: 'show',
 	} as Record< string, string >;
 	const tooltipPopoverAttributes = { popover: 'auto' } as Record<
 		string,
@@ -49,7 +48,6 @@ const RoundedTotalInfo = ( {
 				type="button"
 				className="wc-rounded-total-info__button"
 				aria-expanded="false"
-				aria-describedby={ tooltipId }
 				{ ...buttonPopoverAttributes }
 			>
 				<svg
