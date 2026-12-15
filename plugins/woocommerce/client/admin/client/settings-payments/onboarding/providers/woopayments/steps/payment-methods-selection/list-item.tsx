@@ -5,7 +5,7 @@ import { decodeEntities } from '@wordpress/html-entities';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
 import { ToggleControl } from '@wordpress/components';
 import { useRef } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _x, sprintf } from '@wordpress/i18n';
 import { Notice, Tooltip, VisuallyHidden } from '@wordpress/ui';
 
 /**
@@ -102,7 +102,11 @@ export const PaymentMethodListItem = ( {
 		method.id === 'apple_google' && method.extraTitle
 			? sprintf(
 					/* translators: 1: first payment method title, e.g. Apple Pay. 2: second payment method title, e.g. Google Pay. */
-					__( '%1$s and %2$s', 'woocommerce' ),
+					_x(
+						'%1$s and %2$s',
+						'two payment method names, used as a switch label for screen readers',
+						'woocommerce'
+					),
 					method.title,
 					method.extraTitle
 				)
