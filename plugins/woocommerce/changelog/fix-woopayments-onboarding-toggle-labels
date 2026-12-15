@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Give each payment method switch in the WooPayments setup an accessible name, so screen readers announce which method it turns on.
+Screen readers now announce the payment method name on each switch in the WooPayments setup.
