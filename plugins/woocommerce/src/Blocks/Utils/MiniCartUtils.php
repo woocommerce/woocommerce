@@ -14,11 +14,19 @@ class MiniCartUtils {
 	 * @return string Rendered button markup.
 	 */
 	public static function render_button_style( string $content, string $class_name ): string {
-		preg_match_all( '/(?:^|\s)(is-style-\S+)/', $class_name, $matches );
-		$style_classes = implode( ' ', $matches[1] );
+		// Class names can be separated by any whitespace, not just spaces.
+		$class_names   = explode( ' ', str_replace( array( "\t", "\n", "\r", "\f", "\v" ), ' ', $class_name ) );
+		$variations    = array_filter(
+			$class_names,
+			static function ( $token ) {
+				// Match whole class names with a variation suffix, not embedded prefixes or bare "is-style-".
+				return 0 === strpos( $token, 'is-style-' ) && 'is-style-' !== $token;
+			}
+		);
+		$style_classes = implode( ' ', $variations );
 		$processor     = new \WP_HTML_Tag_Processor( $content );
 		if ( $processor->next_tag() ) {
-			foreach ( $matches[1] as $style_class ) {
+			foreach ( $variations as $style_class ) {
 				$processor->add_class( $style_class );
 			}
 			$content = $processor->get_updated_html();
