@@ -24,6 +24,22 @@ class Table extends Abstract_Block_Renderer {
 	private const VALID_TEXT_ALIGNMENTS = array( 'left', 'center', 'right' );
 
 	/**
+	 * How many characters of body text fit across a table on a phone: 342px of content at
+	 * about 8px a character. Column widths are sized so each column's longest word fits at this width.
+	 */
+	private const PHONE_LINE_CHARACTERS = 42;
+
+	/**
+	 * A cell's 8px padding either side and its borders, in characters.
+	 */
+	private const CELL_PADDING_CHARACTERS = 2;
+
+	/**
+	 * Words longer than this, such as URLs, break anyway, so they don't reserve more than this.
+	 */
+	private const MAX_WORD_CHARACTERS = 20;
+
+	/**
 	 * Renders the block content.
 	 *
 	 * @param string            $block_content Block content.
@@ -176,6 +192,11 @@ class Table extends Abstract_Block_Renderer {
 		$current_section = ''; // Table sections: thead, tbody, tfoot.
 		$row_count       = 0;
 
+		// Proportional widths for the cells of the table's first row, which a fixed layout sizes its columns from.
+		$first_row_widths = array();
+		$table_row_index  = 0;
+		$first_row_cell   = 0;
+
 		// Process table elements.
 		while ( $html->next_tag() ) {
 			$tag_name = $html->get_tag();
@@ -194,6 +215,8 @@ class Table extends Abstract_Block_Renderer {
 				// Check for fixed layout class and apply table-layout: fixed.
 				$class_attr   = (string) ( $html->get_attribute( 'class' ) ?? '' );
 				$table_layout = $this->has_fixed_layout( $class_attr ) ? 'table-layout: fixed; ' : '';
+				// With "Fixed width table cells" on, the columns stay equal, as they are on the web.
+				$first_row_widths = $table_layout ? array() : $this->get_first_row_widths( $block_content );
 
 				// Use border-collapse: collapse to ensure consistent borders between table and cells.
 				$email_table_styles = "{$table_layout}border-collapse: collapse; width: 100%;";
@@ -215,6 +238,7 @@ class Table extends Abstract_Block_Renderer {
 				$row_count       = 0;
 			} elseif ( 'TR' === $tag_name ) {
 				++$row_count;
+				++$table_row_index;
 			} elseif ( 'TD' === $tag_name || 'TH' === $tag_name ) {
 				// Ensure table cells have proper email attributes with borders and padding.
 				$html->set_attribute( 'valign', 'top' );
@@ -236,6 +260,15 @@ class Table extends Abstract_Block_Renderer {
 				// Add striped styling for tbody rows (first row gets background, then alternates).
 				if ( $is_striped_table && 'tbody' === $current_section && 1 === $row_count % 2 ) {
 					$email_cell_styles .= ' background-color: #f8f9fa;';
+				}
+
+				if ( 1 === $table_row_index ) {
+					if ( isset( $first_row_widths[ $first_row_cell ] ) ) {
+						$width = $first_row_widths[ $first_row_cell ] . '%';
+						$html->set_attribute( 'width', $width );
+						$email_cell_styles .= " width: {$width};";
+					}
+					++$first_row_cell;
 				}
 
 				$new_cell_style = $existing_style ? $existing_style . '; ' . $email_cell_styles : $email_cell_styles;
@@ -379,6 +412,146 @@ class Table extends Abstract_Block_Renderer {
 		}
 
 		return $rendering_context->get_default_text_align();
+	}
+
+	/**
+	 * Size the columns of a table without "Fixed width table cells" to their content.
+	 *
+	 * Each column first gets room for its longest word on a phone, then the rest of the width goes
+	 * to the columns with the most text, in proportion to how much longer it is than that word.
+	 * Returns a whole-number percentage for each cell of the first row, adding up to 100, or an
+	 * empty array when the table has a single column or a row span.
+	 *
+	 * @param string $table_html Table HTML.
+	 * @return int[]
+	 */
+	private function get_first_row_widths( string $table_html ): array {
+		$dom_helper = new Dom_Document_Helper( $table_html );
+		$rows       = array();
+		foreach ( $dom_helper->find_elements( 'tr' ) as $row ) {
+			$cells = array();
+			foreach ( $row->childNodes as $cell ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				if ( ! $cell instanceof \DOMElement || ! in_array( strtolower( $cell->tagName ), array( 'td', 'th' ), true ) ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+					continue;
+				}
+				// Without tracking which cells a row span covers, the cells below it can't be matched to their columns.
+				if ( (int) $dom_helper->get_attribute_value( $cell, 'rowspan' ) > 1 ) {
+					return array();
+				}
+				$cells[] = array(
+					'span' => max( 1, (int) $dom_helper->get_attribute_value( $cell, 'colspan' ) ),
+					'html' => $dom_helper->get_element_inner_html( $cell ),
+				);
+			}
+			$rows[] = $cells;
+		}
+
+		if ( empty( $rows ) ) {
+			return array();
+		}
+
+		// The longest line and longest word in each column, in characters. Cells spanning columns don't count towards either.
+		$longest_line = array();
+		$longest_word = array();
+		foreach ( $rows as $cells ) {
+			$column = 0;
+			foreach ( $cells as $cell ) {
+				if ( 1 === $cell['span'] ) {
+					$text  = html_entity_decode( wp_strip_all_tags( (string) preg_replace( '/<br\s*\/?>/i', "\n", $cell['html'] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+					$line  = 0;
+					$word  = 0;
+					$lines = preg_split( '/\n/', $text );
+					foreach ( false === $lines ? array() : $lines as $text_line ) {
+						$line  = max( $line, mb_strlen( trim( $text_line ) ) );
+						$words = preg_split( '/[ \t\r\n]+/', $text_line );
+						foreach ( false === $words ? array() : $words as $text_word ) {
+							$word = max( $word, mb_strlen( $text_word ) );
+						}
+					}
+					$longest_line[ $column ] = max( $longest_line[ $column ] ?? 0, $line );
+					$longest_word[ $column ] = max( $longest_word[ $column ] ?? 0, $word );
+				}
+				$column += $cell['span'];
+			}
+		}
+
+		$column_count = 0;
+		foreach ( $rows[0] as $cell ) {
+			$column_count += $cell['span'];
+		}
+		if ( $column_count < 2 ) {
+			return array();
+		}
+
+		// What the browser does for a table without a fixed layout, at the width of a phone.
+		$min_widths = array();
+		$max_widths = array();
+		for ( $column = 0; $column < $column_count; $column++ ) {
+			$word                  = min( $longest_word[ $column ] ?? 0, self::MAX_WORD_CHARACTERS );
+			$min_widths[ $column ] = $word + self::CELL_PADDING_CHARACTERS;
+			$max_widths[ $column ] = max( $longest_line[ $column ] ?? 0, $word ) + self::CELL_PADDING_CHARACTERS;
+		}
+		$min_total = array_sum( $min_widths );
+		$max_total = array_sum( $max_widths );
+
+		if ( $max_total <= self::PHONE_LINE_CHARACTERS ) {
+			$widths = $max_widths;
+		} elseif ( $min_total >= self::PHONE_LINE_CHARACTERS ) {
+			$widths = $min_widths;
+		} else {
+			$spare  = self::PHONE_LINE_CHARACTERS - $min_total;
+			$widths = array();
+			foreach ( $min_widths as $column => $min_width ) {
+				$widths[ $column ] = $min_width + $spare * ( $max_widths[ $column ] - $min_width ) / ( $max_total - $min_total );
+			}
+		}
+
+		$percentages = $this->round_to_hundred( $widths );
+
+		// A cell spanning columns in the first row takes the width of all of them.
+		$first_row_widths = array();
+		$column           = 0;
+		foreach ( $rows[0] as $cell ) {
+			$first_row_widths[] = (int) array_sum( array_slice( $percentages, $column, $cell['span'] ) );
+			$column            += $cell['span'];
+		}
+
+		return $first_row_widths;
+	}
+
+	/**
+	 * Turn widths into whole-number percentages that add up to exactly 100.
+	 *
+	 * Each width is rounded down, then the points left over go to the widths that lost the most
+	 * to rounding, leftmost first on a tie.
+	 *
+	 * @param array<int, int|float> $widths Widths in any unit.
+	 * @return int[]
+	 */
+	private function round_to_hundred( array $widths ): array {
+		$total       = array_sum( $widths );
+		$percentages = array();
+		$remainders  = array();
+		foreach ( $widths as $column => $width ) {
+			$exact                  = $width * 100 / $total;
+			$percentages[ $column ] = (int) floor( $exact );
+			$remainders[ $column ]  = $exact - $percentages[ $column ];
+		}
+
+		$columns = array_keys( $remainders );
+		usort(
+			$columns,
+			function ( int $a, int $b ) use ( $remainders ): int {
+				$order = $remainders[ $b ] <=> $remainders[ $a ];
+				return 0 !== $order ? $order : $a <=> $b;
+			}
+		);
+		$left_over = 100 - array_sum( $percentages );
+		for ( $i = 0; $i < $left_over; $i++ ) {
+			++$percentages[ $columns[ $i ] ];
+		}
+
+		return $percentages;
 	}
 
 	/**

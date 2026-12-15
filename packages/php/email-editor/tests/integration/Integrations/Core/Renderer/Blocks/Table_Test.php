@@ -822,6 +822,59 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test a table without "Fixed width table cells" gets columns sized to their content, so a
+	 * long column isn't squeezed into an equal share beside short ones.
+	 *
+	 * @dataProvider content_sized_tables_provider
+	 *
+	 * @param string   $rows     Table rows.
+	 * @param string[] $expected Width of each first-row cell.
+	 */
+	public function testItSizesColumnsToTheirContent( string $rows, array $expected ): void {
+		$this->assertSame( $expected, $this->get_first_row_widths( $this->render_table( $rows ) ) );
+	}
+
+	/**
+	 * Tables whose content calls for unequal columns.
+	 *
+	 * @return array<string, array{string, string[]}>
+	 */
+	public function content_sized_tables_provider(): array {
+		return array(
+			// Each column first gets room for its longest word on a phone, and the spare width goes to the long text.
+			'long instructions beside short values' => array(
+				'<tbody>
+					<tr><td>Open your account and pick the fund you want from the list on the trade screen.</td><td>Buy</td></tr>
+					<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Market</td></tr>
+					<tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr>
+				</tbody>',
+				array( '81%', '19%' ),
+			),
+			// The longest words don't all fit on a phone, so the columns share the width in proportion to them.
+			'six columns with one long description' => array(
+				'<thead><tr><th>Date</th><th>Action</th><th>Ticker</th><th>Shares</th><th>Price</th><th>Description</th></tr></thead>
+				<tbody>
+					<tr><td>Dec 11</td><td>Buy</td><td>ABC</td><td>10</td><td>$25.00</td><td>Buys or sells at the next price the market offers, which can differ from the price shown when you placed the order.</td></tr>
+					<tr><td>Dec 12</td><td>Sell</td><td>XYZ</td><td>5</td><td>$40.10</td><td>Buys or sells only at the price you set or better, so the trade may not happen at all.</td></tr>
+				</tbody>',
+				array( '12%', '16%', '16%', '16%', '15%', '25%' ),
+			),
+		);
+	}
+
+	/**
+	 * Test a table with "Fixed width table cells" keeps equal columns, as it has on the web.
+	 */
+	public function testItKeepsEqualColumnsWithFixedWidthCells(): void {
+		$rendered = $this->render_table(
+			'<tbody><tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr></tbody>',
+			'has-fixed-layout'
+		);
+
+		$this->assertSame( array( '', '' ), $this->get_first_row_widths( $rendered ) );
+	}
+
+	/**
 	 * Test it does not apply fixed layout when class is not present
 	 */
 	public function testItDoesNotApplyFixedLayoutWithoutClass(): void {
@@ -928,12 +981,13 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	 * The cell wrapping rules live in the shared stylesheet, so they only reach the cells once
 	 * the content renderer has inlined it. Rendering the block on its own would miss them.
 	 *
-	 * @param string $rows Table rows.
+	 * @param string $rows        Table rows.
+	 * @param string $table_class Class of the table element.
 	 */
-	private function render_table( string $rows ): string {
+	private function render_table( string $rows, string $table_class = '' ): string {
 		$this->wire_table_renderer();
 
-		$table   = '<figure class="wp-block-table"><table>' . $rows . '</table></figure>';
+		$table   = '<figure class="wp-block-table"><table' . ( $table_class ? ' class="' . $table_class . '"' : '' ) . '>' . $rows . '</table></figure>';
 		$content = '<!-- wp:table -->' . $table . '<!-- /wp:table -->';
 
 		$email_post_id = $this->factory->post->create( array( 'post_content' => $content ) );
@@ -981,6 +1035,36 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 		}
 
 		return $styles;
+	}
+
+	/**
+	 * Return the width of each cell in the table block's first row, which a fixed layout sizes the
+	 * columns from. Fails unless the width attribute and the inline width agree.
+	 *
+	 * @param string $html Rendered HTML.
+	 * @return string[]
+	 */
+	private function get_first_row_widths( string $html ): array {
+		$document = new \DOMDocument();
+		libxml_use_internal_errors( true );
+		$document->loadHTML( '<?xml encoding="utf-8" ?>' . $html );
+		libxml_clear_errors();
+
+		$cells = ( new \DOMXPath( $document ) )->query(
+			"(//*[contains(concat(' ', normalize-space(@class), ' '), ' wp-block-table ')]//tr)[1]/*[self::td or self::th]"
+		);
+		$this->assertInstanceOf( \DOMNodeList::class, $cells );
+
+		$widths = array();
+		foreach ( $cells as $cell ) {
+			$this->assertInstanceOf( \DOMElement::class, $cell );
+			$width = $cell->getAttribute( 'width' );
+			preg_match( '/(?:^|;)\s*width:\s*([^;]+)/', $cell->getAttribute( 'style' ), $style_width );
+			$this->assertSame( $width, trim( $style_width[1] ?? '' ), 'The width attribute and the inline width should match.' );
+			$widths[] = $width;
+		}
+
+		return $widths;
 	}
 
 	/**
