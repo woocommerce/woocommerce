@@ -43,6 +43,8 @@ class RoundedTotalNote implements RegisterHooksInterface {
 		// assets with them even when nothing needs a note yet (e.g. an empty Mini-Cart).
 		add_action( 'woocommerce_before_mini_cart', array( $this, 'enqueue_assets' ) );
 		add_action( 'woocommerce_before_cart', array( $this, 'enqueue_assets' ) );
+		// wp_print_footer_scripts runs at priority 20 and prints styles enqueued this late.
+		add_action( 'wp_footer', array( $this, 'enqueue_assets_for_cart_fragments' ), 5 );
 	}
 
 	/**
@@ -66,6 +68,20 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	public function enqueue_assets(): void {
 		wp_enqueue_script( self::ASSET_HANDLE );
 		wp_enqueue_style( self::ASSET_HANDLE );
+	}
+
+	/**
+	 * Enqueue the tooltip script and style on pages that load the Mini-Cart widget over AJAX.
+	 *
+	 * The Cart widget (e.g. Storefront's header cart) prints an empty placeholder and enqueues wc-cart-fragments, which
+	 * fills it after the page loads. woocommerce_before_mini_cart then only fires in that AJAX request.
+	 *
+	 * @internal
+	 */
+	public function enqueue_assets_for_cart_fragments(): void {
+		if ( wp_script_is( 'wc-cart-fragments', 'enqueued' ) ) {
+			$this->enqueue_assets();
+		}
 	}
 
 	/**

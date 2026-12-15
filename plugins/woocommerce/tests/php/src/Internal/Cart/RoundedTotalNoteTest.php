@@ -145,6 +145,33 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Loads the assets on pages with cart fragments, which fill the Cart widget (e.g. Storefront's header cart) over AJAX.
+	 */
+	public function test_enqueues_assets_with_cart_fragments(): void {
+		wp_dequeue_script( 'wc-rounded-total-info' );
+		wp_dequeue_style( 'wc-rounded-total-info' );
+		wp_dequeue_script( 'wc-cart-fragments' );
+
+		$this->sut->enqueue_assets_for_cart_fragments();
+		$this->assertFalse( wp_script_is( 'wc-rounded-total-info', 'enqueued' ), 'Script not enqueued without cart fragments' );
+
+		// WordPress only enqueues registered handles, and frontend scripts aren't registered in tests.
+		$registered = wp_script_is( 'wc-cart-fragments', 'registered' );
+		if ( ! $registered ) {
+			wp_register_script( 'wc-cart-fragments', 'cart-fragments.js', array(), '1', true );
+		}
+		wp_enqueue_script( 'wc-cart-fragments' );
+		$this->sut->enqueue_assets_for_cart_fragments();
+		wp_dequeue_script( 'wc-cart-fragments' );
+		if ( ! $registered ) {
+			wp_deregister_script( 'wc-cart-fragments' );
+		}
+
+		$this->assertTrue( wp_script_is( 'wc-rounded-total-info', 'enqueued' ), 'Script enqueued' );
+		$this->assertTrue( wp_style_is( 'wc-rounded-total-info', 'enqueued' ), 'Style enqueued' );
+	}
+
+	/**
 	 * @testdox Keeps a total with a link, media controls or a focusable element outside the button, which holds only the icon.
 	 * @testWith ["ROW <a href=\"#plan\">Plan</a>"]
 	 *           ["ROW <video controls src=\"x.mp4\"></video>"]
