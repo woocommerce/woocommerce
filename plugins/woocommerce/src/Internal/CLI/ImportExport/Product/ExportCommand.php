@@ -85,7 +85,7 @@ final class ExportCommand {
 	 *     # Export a specific set of products and columns, including custom fields.
 	 *     wp wc product export products.csv --ids=12,34,56 --columns=id,sku,name --meta
 	 *
-	 *     # Export variable products and their variations to standard output and pipe it elsewhere.
+	 *     # Export variable products and variations to standard output, gzipped.
 	 *     wp wc product export - --types=variable,variation | gzip > products.csv.gz
 	 *
 	 * @param array $args       The positional arguments.

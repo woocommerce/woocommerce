@@ -202,7 +202,7 @@ Import products from a CSV file. Pass `-` to read the CSV from standard input. R
 
 ```bash
 # Check how a CSV will be mapped, with three columns mapped by hand.
-wp wc product import supplier.csv --mapping="Item No=sku,Title=name,Notes=-" --show-mapping
+wp wc product import supplier.csv --show-mapping --mapping="Item No=sku,Title=name,Notes=-"
 
 # Export, edit the file, then update the same products.
 wp wc product export products.csv

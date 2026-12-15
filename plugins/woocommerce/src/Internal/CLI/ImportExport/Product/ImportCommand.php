@@ -136,8 +136,8 @@ final class ImportCommand {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     # Check how a supplier's CSV will be mapped, with three columns mapped by hand.
-	 *     wp wc product import supplier.csv --mapping="Item No=sku,Title=name,Notes=-" --show-mapping
+	 *     # Check how a supplier's CSV maps, with three columns mapped by hand.
+	 *     wp wc product import supplier.csv --show-mapping --mapping="Item No=sku,Title=name,Notes=-"
 	 *
 	 *     # Export, edit the file, then update the same products.
 	 *     wp wc product export products.csv
