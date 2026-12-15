@@ -107,6 +107,29 @@ class WC_Helper_Order {
 	}
 
 	/**
+	 * Change an order item's meta in the database without touching this request's cached copy of the item.
+	 *
+	 * Simulates another request editing the item, such as its quantity, while this one holds an earlier copy.
+	 *
+	 * @param int    $item_id    Order item ID.
+	 * @param string $meta_key   Meta key. The item must already have it.
+	 * @param string $meta_value New meta value.
+	 */
+	public static function set_item_meta_behind_cache( int $item_id, string $meta_key, string $meta_value ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update(
+			$wpdb->prefix . 'woocommerce_order_itemmeta',
+			array( 'meta_value' => $meta_value ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			array(
+				'order_item_id' => $item_id,
+				'meta_key'      => $meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			)
+		);
+	}
+
+	/**
 	 * Create a order.
 	 *
 	 * @since   2.4

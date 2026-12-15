@@ -303,6 +303,44 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_uncached_order() sees an item's $meta_key another request saved after this one read the order's items.
+	 *
+	 * @testWith ["line_item", "_qty", "9"]
+	 *           ["line_item", "engraving", "new"]
+	 *           ["shipping", "cost", "77"]
+	 *           ["shipping", "engraving", "new"]
+	 *
+	 * @param string $item_type Type of the item the other request edits.
+	 * @param string $meta_key  Item meta key it changes.
+	 * @param string $new_value Value it saves.
+	 */
+	public function test_get_uncached_order_reads_item_meta_saved_by_another_request( string $item_type, string $meta_key, string $new_value ): void {
+		$order    = WC_Helper_Order::create_order();
+		$order_id = $order->get_id();
+		$item     = current( $order->get_items( $item_type ) );
+		$item->update_meta_data( 'engraving', 'old' );
+		$item->save();
+
+		$read_value = function ( WC_Order $order ) use ( $item, $meta_key ): string {
+			$read_item = $order->get_item( $item->get_id() );
+			switch ( $meta_key ) {
+				case '_qty':
+					return (string) $read_item->get_quantity();
+				case 'cost':
+					return (string) $read_item->get_total();
+				default:
+					return (string) $read_item->get_meta( $meta_key );
+			}
+		};
+		$old_value  = $read_value( wc_get_order( $order_id ) );
+
+		WC_Helper_Order::set_item_meta_behind_cache( $item->get_id(), $meta_key, $new_value );
+
+		$this->assertSame( $old_value, $read_value( wc_get_order( $order_id ) ), 'Baseline: wc_get_order() returns the item this request cached.' );
+		$this->assertSame( $new_value, $read_value( PaymentRecovery::get_uncached_order( $order_id ) ), 'The uncached read should see the saved item.' );
+	}
+
+	/**
 	 * @testdox get_uncached_order() returns null for an order another request deleted after this one cached it.
 	 */
 	public function test_get_uncached_order_returns_null_for_order_deleted_by_another_request(): void {
