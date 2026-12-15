@@ -12,6 +12,11 @@ defined( 'ABSPATH' ) || exit;
 /**
  * The things a location can do. A location has zero or more capabilities.
  *
+ * Capabilities describe roles, not kinds of place, because one place often has several roles:
+ * a shop can sell in person and also be a collection point for online orders, and a stockroom
+ * can hold stock and also have a till. Add a constant here, and to ALL, when a feature needs a
+ * new role, such as order pickup or shipping from a warehouse.
+ *
  * Capabilities are stored as one row per (location, capability) pair in the
  * wc_location_capabilities table, so "find every location that can do X" is an
  * indexed lookup and adding a new capability needs no schema change.
@@ -26,19 +31,9 @@ final class LocationCapability {
 	public const POS = 'pos';
 
 	/**
-	 * Customers collect online orders here.
-	 */
-	public const PICKUP = 'pickup';
-
-	/**
-	 * Stock is stored here and online orders are shipped from here.
-	 */
-	public const WAREHOUSE = 'warehouse';
-
-	/**
 	 * Every allowed capability. The maximum length of a value is 32 characters (the column width).
 	 */
-	public const ALL = array( self::POS, self::PICKUP, self::WAREHOUSE );
+	public const ALL = array( self::POS );
 
 	/**
 	 * Whether a value is an allowed capability.

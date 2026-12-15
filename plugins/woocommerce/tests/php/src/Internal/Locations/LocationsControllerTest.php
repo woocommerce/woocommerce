@@ -63,28 +63,11 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox One location can be the default for several capabilities.
-	 */
-	public function test_one_location_can_be_default_for_several_capabilities(): void {
-		$location = new Location();
-		$location->set_name( 'Shop and collection point' );
-		$location->set_capabilities( array( LocationCapability::POS, LocationCapability::PICKUP ) );
-		$location->save();
-
-		$this->sut->set_default_location( LocationCapability::POS, $location->get_id() );
-		$this->sut->set_default_location( LocationCapability::PICKUP, $location->get_id() );
-
-		$this->assertSame( $location->get_id(), $this->sut->get_default_location_id( LocationCapability::POS ) );
-		$this->assertSame( $location->get_id(), $this->sut->get_default_location_id( LocationCapability::PICKUP ) );
-	}
-
-	/**
 	 * @testdox set_default_location() rejects a location that lacks the capability.
 	 */
 	public function test_set_default_location_rejects_location_without_capability(): void {
 		$location = new Location();
-		$location->set_name( 'Warehouse only' );
-		$location->set_capabilities( array( LocationCapability::WAREHOUSE ) );
+		$location->set_name( 'No capabilities' );
 		$location->save();
 
 		$this->expectException( \InvalidArgumentException::class );
@@ -97,7 +80,7 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	public function test_get_default_location_id_ignores_location_that_lost_capability(): void {
 		$location = new Location();
 		$location->set_name( 'Former shop' );
-		$location->set_capabilities( array( LocationCapability::POS, LocationCapability::WAREHOUSE ) );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 		$this->sut->set_default_location( LocationCapability::POS, $location->get_id() );
 
