@@ -19,11 +19,6 @@ If code outside v4 needs something from `Routes/V4/`, first move the shared part
 
 The exceptions are `includes/rest-api/Server.php`, which registers the routes, and tests of v4 code.
 
-Two existing uses don't follow this rule. Don't copy them, and move the classes out of `Routes/V4/` before removing the v4 routes:
-
-- `Routes/V4/Orders/OrderLineMetaValidator.php`: used by the wc/v2 and wc/v3 order endpoints.
-- `Routes/V4/ShippingZoneMethod/ShippingZoneMethodService.php`: used by the shipping method abilities.
-
 ---
 
 **Note**: This API is not ready for production use. Do not use in production environments.
