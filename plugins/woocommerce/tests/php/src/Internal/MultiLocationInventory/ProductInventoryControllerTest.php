@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\MultiLocationInventory;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\Locations\Location;
+use Automattic\WooCommerce\Internal\Locations\LocationCapability;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryService;
@@ -36,13 +37,13 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 
 		$deleted = new Location();
 		$deleted->set_name( 'Closing shop' );
-		$deleted->set_type( 'pos' );
+		$deleted->set_capabilities( array( LocationCapability::POS ) );
 		$deleted->save();
 		$deleted_id = $deleted->get_id();
 
 		$kept = new Location();
 		$kept->set_name( 'Staying shop' );
-		$kept->set_type( 'pos' );
+		$kept->set_capabilities( array( LocationCapability::POS ) );
 		$kept->save();
 
 		$service->set_stock( 42, $deleted_id, 5.0 );

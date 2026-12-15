@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Locations;
 
 use Automattic\WooCommerce\Internal\Locations\Location;
+use Automattic\WooCommerce\Internal\Locations\LocationCapability;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController;
 use WC_Unit_Test_Case;
@@ -41,9 +42,9 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox create_tables() creates wc_locations (without is_default) with a key on type.
+	 * @testdox create_tables() creates wc_locations (without is_default or type) and wc_location_capabilities.
 	 */
-	public function test_create_tables_creates_table_with_type_key(): void {
+	public function test_create_tables_creates_locations_and_capabilities_tables(): void {
 		global $wpdb;
 
 		$this->assertTrue( $this->sut->tables_exist(), 'wc_locations should exist after creation.' );
@@ -51,9 +52,59 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 		$table      = $this->sut->get_table_name();
 		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 		$this->assertStringNotContainsString( '`is_default`', $create_sql, 'is_default column must not exist.' );
-		$this->assertStringContainsString( 'KEY `type`', $create_sql, 'There must be a key on type.' );
+		$this->assertStringNotContainsString( '`type`', $create_sql, 'The scalar type column must not exist.' );
 		$this->assertStringNotContainsString( '`date_deleted_gmt`', $create_sql, 'Locations are deleted permanently, so there is no soft-delete column.' );
 		$this->assertStringContainsString( '`date_modified_gmt`', $create_sql, 'Modified column must exist.' );
+
+		$capabilities_table = $this->sut->get_capabilities_table_name();
+		$capabilities_sql   = $wpdb->get_var( "SHOW CREATE TABLE {$capabilities_table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$this->assertStringContainsString( 'PRIMARY KEY (`location_id`,`capability`)', $capabilities_sql );
+		$this->assertStringContainsString( 'KEY `capability` (`capability`,`location_id`)', $capabilities_sql );
+	}
+
+	/**
+	 * @testdox One location can be the default for several capabilities.
+	 */
+	public function test_one_location_can_be_default_for_several_capabilities(): void {
+		$location = new Location();
+		$location->set_name( 'Shop and collection point' );
+		$location->set_capabilities( array( LocationCapability::POS, LocationCapability::PICKUP ) );
+		$location->save();
+
+		$this->sut->set_default_location( LocationCapability::POS, $location->get_id() );
+		$this->sut->set_default_location( LocationCapability::PICKUP, $location->get_id() );
+
+		$this->assertSame( $location->get_id(), $this->sut->get_default_location_id( LocationCapability::POS ) );
+		$this->assertSame( $location->get_id(), $this->sut->get_default_location_id( LocationCapability::PICKUP ) );
+	}
+
+	/**
+	 * @testdox set_default_location() rejects a location that lacks the capability.
+	 */
+	public function test_set_default_location_rejects_location_without_capability(): void {
+		$location = new Location();
+		$location->set_name( 'Warehouse only' );
+		$location->set_capabilities( array( LocationCapability::WAREHOUSE ) );
+		$location->save();
+
+		$this->expectException( \InvalidArgumentException::class );
+		$this->sut->set_default_location( LocationCapability::POS, $location->get_id() );
+	}
+
+	/**
+	 * @testdox get_default_location_id() returns 0 when the mapped location loses the capability.
+	 */
+	public function test_get_default_location_id_ignores_location_that_lost_capability(): void {
+		$location = new Location();
+		$location->set_name( 'Former shop' );
+		$location->set_capabilities( array( LocationCapability::POS, LocationCapability::WAREHOUSE ) );
+		$location->save();
+		$this->sut->set_default_location( LocationCapability::POS, $location->get_id() );
+
+		$location->remove_capability( LocationCapability::POS );
+		$location->save();
+
+		$this->assertSame( 0, $this->sut->get_default_location_id( LocationCapability::POS ) );
 	}
 
 	/**
@@ -62,12 +113,12 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	public function test_set_default_location_then_get_returns_it(): void {
 		$location = new Location();
 		$location->set_name( 'Manually Set Default' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 
-		$this->sut->set_default_location( 'pos', $location->get_id() );
+		$this->sut->set_default_location( LocationCapability::POS, $location->get_id() );
 
-		$this->assertSame( $location->get_id(), $this->sut->get_default_location_id( 'pos' ) );
+		$this->assertSame( $location->get_id(), $this->sut->get_default_location_id( LocationCapability::POS ) );
 	}
 
 	/**
@@ -76,13 +127,13 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	public function test_get_default_location_id_self_heals_dangling_entry(): void {
 		$location = new Location();
 		$location->set_name( 'Dangling Default' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 
-		$this->sut->set_default_location( 'pos', $location->get_id() );
+		$this->sut->set_default_location( LocationCapability::POS, $location->get_id() );
 		$location->delete();
 
-		$this->assertSame( 0, $this->sut->get_default_location_id( 'pos' ), 'A deleted default must not be returned.' );
+		$this->assertSame( 0, $this->sut->get_default_location_id( LocationCapability::POS ), 'A deleted default must not be returned.' );
 	}
 
 	/**
@@ -178,7 +229,9 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_uninstall_table_list_includes_feature_tables(): void {
 		$tables = \WC_Install::get_tables();
-		$this->assertContains( $this->sut->get_table_name(), $tables );
+		foreach ( $this->sut->get_table_names() as $table ) {
+			$this->assertContains( $table, $tables );
+		}
 		$this->assertContains( wc_get_container()->get( ProductInventoryController::class )->get_table_name(), $tables );
 	}
 

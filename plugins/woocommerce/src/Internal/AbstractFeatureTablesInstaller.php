@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Base for controllers that own a feature-gated custom table created on-enable
  * (never via WC_Install::get_schema()). Uninstall runs without this class loaded, so list the
- * table in WC_Install::get_tables() as well, or it is not dropped.
+ * tables in WC_Install::get_tables() as well, or it is not dropped.
  *
  * @internal
  */
@@ -39,9 +39,18 @@ abstract class AbstractFeatureTablesInstaller {
 	}
 
 	/**
-	 * The table name this installer owns.
+	 * The main table name this installer owns.
 	 */
 	abstract public function get_table_name(): string;
+
+	/**
+	 * Every table this installer owns. Override when get_database_schema() creates more than one.
+	 *
+	 * @return string[]
+	 */
+	public function get_table_names(): array {
+		return array( $this->get_table_name() );
+	}
 
 	/**
 	 * The CREATE TABLE schema for the owned table.
@@ -66,12 +75,16 @@ abstract class AbstractFeatureTablesInstaller {
 	abstract protected function handles_feature( string $feature_id ): bool;
 
 	/**
-	 * Whether the owned table exists.
+	 * Whether every owned table exists.
 	 */
 	public function tables_exist(): bool {
 		global $wpdb;
-		$table_name = $this->get_table_name();
-		return $table_name === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table_name ) ) );
+		foreach ( $this->get_table_names() as $table_name ) {
+			if ( $table_name !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table_name ) ) ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

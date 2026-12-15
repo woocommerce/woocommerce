@@ -17,11 +17,6 @@ defined( 'ABSPATH' ) || exit;
 class Location extends \WC_Data {
 
 	/**
-	 * Allowed location types (M1).
-	 */
-	public const ALLOWED_TYPES = array( 'pos' );
-
-	/**
 	 * Object type.
 	 *
 	 * @var string
@@ -42,7 +37,7 @@ class Location extends \WC_Data {
 	 */
 	protected $data = array(
 		'name'          => '',
-		'type'          => '',
+		'capabilities'  => array(),
 		'address_1'     => '',
 		'address_2'     => '',
 		'city'          => '',
@@ -85,12 +80,22 @@ class Location extends \WC_Data {
 	}
 
 	/**
-	 * Get type.
+	 * Get capabilities: what this location can do, as LocationCapability values. Sorted, no duplicates.
 	 *
 	 * @param string $context View or edit context.
+	 * @return string[]
 	 */
-	public function get_type( string $context = 'view' ): string {
-		return (string) $this->get_prop( 'type', $context );
+	public function get_capabilities( string $context = 'view' ): array {
+		return (array) $this->get_prop( 'capabilities', $context );
+	}
+
+	/**
+	 * Whether this location has a capability.
+	 *
+	 * @param string $capability A LocationCapability value.
+	 */
+	public function has_capability( string $capability ): bool {
+		return in_array( $capability, $this->get_capabilities( 'edit' ), true );
 	}
 
 	/**
@@ -177,23 +182,51 @@ class Location extends \WC_Data {
 	}
 
 	/**
-	 * Set type. Validates against the allowlist.
+	 * Set capabilities, replacing the current set. Each value must be a LocationCapability value.
+	 * Duplicates are removed and the list is sorted, so equal sets compare equal.
 	 *
-	 * @param string $type Type.
-	 * @throws \WC_Data_Exception When the type is not allowed.
+	 * @param string[] $capabilities LocationCapability values.
+	 * @throws \WC_Data_Exception When a value is not an allowed capability.
 	 */
-	public function set_type( string $type ): void {
-		if ( ! in_array( $type, self::ALLOWED_TYPES, true ) ) {
-			throw new \WC_Data_Exception(
-				'woocommerce_location_invalid_type',
-				sprintf(
-					/* translators: %s: the invalid location type. */
-					esc_html__( 'Invalid location type: %s.', 'woocommerce' ),
-					esc_html( $type )
-				)
-			);
+	public function set_capabilities( array $capabilities ): void {
+		$normalized = array();
+		foreach ( $capabilities as $capability ) {
+			$capability = (string) $capability;
+			if ( ! LocationCapability::is_valid( $capability ) ) {
+				throw new \WC_Data_Exception(
+					'woocommerce_location_invalid_capability',
+					sprintf(
+						/* translators: %s: the invalid location capability. */
+						esc_html__( 'Invalid location capability: %s.', 'woocommerce' ),
+						esc_html( $capability )
+					)
+				);
+			}
+			$normalized[ $capability ] = $capability;
 		}
-		$this->set_prop( 'type', $type );
+		sort( $normalized );
+		$this->set_prop( 'capabilities', $normalized );
+	}
+
+	/**
+	 * Add one capability. Does nothing if the location already has it.
+	 *
+	 * @param string $capability A LocationCapability value.
+	 * @throws \WC_Data_Exception When the value is not an allowed capability.
+	 */
+	public function add_capability( string $capability ): void {
+		$capabilities   = $this->get_capabilities( 'edit' );
+		$capabilities[] = $capability;
+		$this->set_capabilities( $capabilities );
+	}
+
+	/**
+	 * Remove one capability. Does nothing if the location does not have it.
+	 *
+	 * @param string $capability A LocationCapability value.
+	 */
+	public function remove_capability( string $capability ): void {
+		$this->set_capabilities( array_values( array_diff( $this->get_capabilities( 'edit' ), array( $capability ) ) ) );
 	}
 
 	/**
