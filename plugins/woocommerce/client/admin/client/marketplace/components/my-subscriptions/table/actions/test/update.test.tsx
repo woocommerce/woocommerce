@@ -9,6 +9,7 @@ jest.mock( '@woocommerce/tracks', () => ( { recordEvent: jest.fn() } ) );
 jest.mock( '~/utils/admin-settings', () => ( {
 	getAdminSetting: () => ( {
 		updatePhpUrl: 'https://wordpress.org/support/update-php/',
+		updatePluginsUrl: 'https://example.test/wp-admin/update-core.php',
 	} ),
 } ) );
 
@@ -42,6 +43,10 @@ const subscription = {
 } as unknown as Subscription;
 
 describe( 'Update', () => {
+	beforeEach( () => {
+		jest.clearAllMocks();
+	} );
+
 	it( 'explains the PHP requirement instead of updating when the site’s PHP is too old', () => {
 		render(
 			<Update subscription={ subscription } wooUpdateManagerActive />
@@ -70,6 +75,44 @@ describe( 'Update', () => {
 			'marketplace_product_update_failed',
 			expect.objectContaining( {
 				error_code: 'incompatible_php_required_version',
+			} )
+		);
+	} );
+
+	it( 'explains the WooCommerce requirement instead of updating when the store’s WooCommerce is too old', () => {
+		render(
+			<Update
+				subscription={ {
+					...subscription,
+					update_requires_php_met: true,
+					update_requires_wc: '10.3',
+				} }
+				wooUpdateManagerActive
+			/>
+		);
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Update to 8.0.0' } )
+		);
+
+		expect( updateProduct ).not.toHaveBeenCalled();
+		expect( addNotice ).toHaveBeenCalledWith(
+			'product-key',
+			'Product Add-Ons couldn’t be updated. This version requires WooCommerce 10.3 or later.',
+			'error',
+			{
+				actions: [
+					{
+						label: 'Update WooCommerce',
+						url: 'https://example.test/wp-admin/update-core.php',
+					},
+				],
+			}
+		);
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'marketplace_product_update_failed',
+			expect.objectContaining( {
+				error_code: 'incompatible_wc_required_version',
 			} )
 		);
 	} );

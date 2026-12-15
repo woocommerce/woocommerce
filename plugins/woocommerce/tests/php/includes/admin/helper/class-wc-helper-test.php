@@ -1180,6 +1180,72 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Subscription data reports the WooCommerce version an update needs, only when the store runs an older one.
+	 */
+	public function test_subscription_list_data_reports_unmet_update_requires_wc(): void {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		$products = array(
+			900201 => array( 'needs-new-wc', '99.0' ),
+			900202 => array( 'met-wc', '1.0' ),
+			900203 => array( 'malformed-wc', 'latest' ),
+			900204 => array( 'no-wc', null ),
+		);
+
+		$plugins       = array();
+		$subscriptions = array();
+		$updates       = array();
+		foreach ( $products as $product_id => list( $slug, $requires_wc ) ) {
+			$plugins[ "$slug/$slug.php" ] = array(
+				'Name'    => $slug,
+				'Version' => '1.0.0',
+				'Woo'     => "$product_id:abc",
+			);
+			$subscriptions[]              = array(
+				'product_id'   => $product_id,
+				'zip_slug'     => $slug,
+				'product_key'  => '',
+				'product_name' => '',
+				'connections'  => array(),
+				'expires'      => 0,
+				'expired'      => false,
+			);
+			$updates[ $product_id ]       = array_filter(
+				array(
+					'version'     => '2.0.0',
+					'requires_wc' => $requires_wc,
+				)
+			);
+		}
+		wp_cache_set( 'plugins', array( '' => $plugins ), 'plugins' );
+		WC_Helper::flush_local_woo_products_cache();
+		delete_transient( '_woocommerce_helper_updates' );
+		set_transient( '_woocommerce_helper_subscriptions', $subscriptions, HOUR_IN_SECONDS );
+
+		$http_mock = static function ( $preempt, $args, $url ) use ( $updates ) {
+			if ( false === strpos( $url, 'update-check' ) ) {
+				return new WP_Error( 'test', 'Mocked error' );
+			}
+
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => wp_json_encode( $updates ),
+			);
+		};
+		add_filter( 'pre_http_request', $http_mock, 10, 3 );
+
+		try {
+			$result = array_column( WC_Helper::get_subscription_list_data(), null, 'product_id' );
+		} finally {
+			remove_filter( 'pre_http_request', $http_mock );
+		}
+
+		$this->assertSame( '99.0', $result[900201]['update_requires_wc'], 'An update needing a newer WooCommerce reports the version it needs.' );
+		$this->assertSame( '', $result[900202]['update_requires_wc'], 'A requirement the store meets is not reported.' );
+		$this->assertSame( '', $result[900203]['update_requires_wc'], 'A malformed requirement does not block the update.' );
+		$this->assertSame( '', $result[900204]['update_requires_wc'], 'An update without a requirement is not blocked.' );
+	}
+
+	/**
 	 * @testdox Local data reports whether the installed copy carries a Woo header.
 	 */
 	public function test_local_data_reports_where_updates_come_from(): void {

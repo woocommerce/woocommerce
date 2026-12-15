@@ -500,6 +500,28 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Updating WooCommerce clears the plugin and theme updates WordPress stored, so they are checked again.
+	 */
+	public function test_updating_woocommerce_clears_stored_update_offers(): void {
+		// Storing these runs an extension update check, which must not reach WooCommerce.com.
+		add_filter(
+			'pre_http_request',
+			fn() => array(
+				'response' => array( 'code' => 200 ),
+				'body'     => '[]',
+			)
+		);
+		set_site_transient( 'update_plugins', (object) array( 'response' => array() ) );
+		set_site_transient( 'update_themes', (object) array( 'response' => array() ) );
+		update_option( 'woocommerce_version', '9.4.0' );
+
+		WC_Install::check_version();
+
+		$this->assertFalse( get_site_transient( 'update_plugins' ), 'The stored plugin updates should be cleared' );
+		$this->assertFalse( get_site_transient( 'update_themes' ), 'The stored theme updates should be cleared' );
+	}
+
+	/**
 	 * @testdox New stores get AI shopping on, with the connection URL file under plain permalinks; a value already stored, as on a store that updates, is kept.
 	 */
 	public function test_ai_shopping_is_on_for_new_stores_only(): void {

@@ -430,6 +430,7 @@ class WC_Install {
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'disable_legacy_variation_price_hash_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_ai_shopping_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_updated', array( __CLASS__, 'enable_email_improvements_for_existing_merchants' ), 20 );
+		add_action( 'woocommerce_updated', array( __CLASS__, 'clear_update_offers' ) );
 		add_action( 'woocommerce_run_update_callback', array( __CLASS__, 'run_update_callback' ) );
 		add_action( 'woocommerce_update_db_to_current_version', array( __CLASS__, 'update_db_version' ) );
 		add_action( 'admin_init', array( __CLASS__, 'install_actions' ) );
@@ -1433,6 +1434,21 @@ class WC_Install {
 			// As when the switch turns it on: plain permalinks are served from the static file, which this request would not write.
 			wc_get_container()->get( UcpDiscovery::class )->maybe_sync_file();
 		}
+	}
+
+	/**
+	 * Clears the plugin and theme updates WordPress has stored, so it checks again with the new WooCommerce version.
+	 *
+	 * The stored list was built while the old WooCommerce was loaded, and leaves out the package of
+	 * any WooCommerce.com extension update that needed a newer WooCommerce than that one.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return void
+	 */
+	public static function clear_update_offers(): void {
+		delete_site_transient( 'update_plugins' );
+		delete_site_transient( 'update_themes' );
 	}
 
 	/**

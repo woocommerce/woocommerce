@@ -21,6 +21,7 @@ import {
 	PHP_REQUIREMENT_ERROR_CODE,
 	removeNotice,
 	updateProduct,
+	WC_REQUIREMENT_ERROR_CODE,
 } from '../../../../utils/functions';
 import { NoticeStatus } from '../../../../contexts/types';
 import InstallWooConnectModal from '../../../woo-update-manager-plugin/install-woo-connect-modal';
@@ -42,11 +43,16 @@ export default function Update( props: UpdateProps ) {
 		props.subscription.local.path &&
 		props.wooUpdateManagerActive;
 
-	function showUpdateError( error: unknown, onRetry: () => void ) {
+	function showUpdateError(
+		error: unknown,
+		onRetry: () => void,
+		requiredVersion = ''
+	) {
 		const { message, actions } = getUpdateErrorNotice(
 			props.subscription.product_name,
 			error,
-			onRetry
+			onRetry,
+			requiredVersion
 		);
 		addNotice(
 			props.subscription.product_key,
@@ -88,6 +94,18 @@ export default function Update( props: UpdateProps ) {
 					data: { code: PHP_REQUIREMENT_ERROR_CODE },
 				},
 				update
+			);
+			return;
+		}
+		// WooCommerce stops this update before downloading it, so say why without trying.
+		if ( props.subscription.update_requires_wc ) {
+			showUpdateError(
+				{
+					success: false,
+					data: { code: WC_REQUIREMENT_ERROR_CODE },
+				},
+				update,
+				props.subscription.update_requires_wc
 			);
 			return;
 		}

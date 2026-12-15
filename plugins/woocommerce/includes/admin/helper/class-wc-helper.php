@@ -2433,11 +2433,14 @@ class WC_Helper {
 
 			$subscription['has_update']              = false;
 			$subscription['update_requires_php_met'] = true;
+			$subscription['update_requires_wc']      = '';
 			if ( $subscription['local']['installed'] && ! empty( $updates[ $subscription['product_id'] ] ) ) {
 				$subscription['has_update'] = version_compare( $updates[ $subscription['product_id'] ]['version'], $subscription['local']['version'], '>' );
 				// Mirrors core's pre-download check (no error code); a malformed value counts as met, as before.
 				$requires_php                            = $updates[ $subscription['product_id'] ]['requires_php'] ?? '';
 				$subscription['update_requires_php_met'] = ! is_scalar( $requires_php ) || is_php_version_compatible( (string) $requires_php );
+				// The WooCommerce version the update needs, when this store runs an older one.
+				$subscription['update_requires_wc'] = WC_Helper_Updater::get_unmet_wc_requirement( $updates[ $subscription['product_id'] ] );
 			}
 
 			if ( ! empty( $updates[ $subscription['product_id'] ] ) ) {
