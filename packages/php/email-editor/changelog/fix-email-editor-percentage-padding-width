@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Size images to fit a Group with percentage padding, and size Gallery images to the Column or Group they sit in.
+Fit images to Groups with percentage padding, and keep Gallery images within their column in Outlook.

@@ -39,7 +39,8 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 	 * Images inside a Group with percentage side padding fit the Group's content area.
 	 *
 	 * The Group is 612px wide (660px layout minus 24px root padding per side). 5% of 612px is 30.6px,
-	 * rounded up per side, which leaves 550px. Reading `5%` as `5px` sizes the images to 602px.
+	 * rounded up per side, which leaves 550px. Reading `5%` as `5px` sizes the images to 602px. A gallery
+	 * image also gives up the 8px padding on each side of its cell.
 	 */
 	public function testItSizesImagesToAGroupWithPercentagePadding(): void {
 		$featured_page_id = $this->factory->post->create(
@@ -102,7 +103,7 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertSame(
 			array(
 				'Image'   => '550',
-				'Gallery' => '550',
+				'Gallery' => '534',
 				''        => '550',
 			),
 			$image_widths
@@ -110,7 +111,9 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Gallery images fit the parent the gallery sits in, not the full layout width.
+	 * Gallery images saved without a width get one that fits the parent the gallery sits in.
+	 *
+	 * Outlook lays an image without a width attribute out at the file's size, which widens the whole email.
 	 *
 	 * @dataProvider provide_gallery_parents
 	 * @param string $opening_markup Parent block markup before the gallery.
@@ -122,7 +125,7 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 			array(
 				'post_content' => $opening_markup . '<!-- wp:gallery {"columns":1,"linkTo":"none"} -->
 <figure class="wp-block-gallery has-nested-images columns-1 is-cropped"><!-- wp:image -->
-<figure class="wp-block-image"><img src="https://example.com/gallery.jpg" width="1024" height="683" alt=""/></figure>
+<figure class="wp-block-image"><img src="https://example.com/gallery.jpg" alt=""/></figure>
 <!-- /wp:image --></figure>
 <!-- /wp:gallery -->' . $closing_markup,
 			)
@@ -145,23 +148,23 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function provide_gallery_parents(): array {
 		return array(
-			// 612 - 2 * 20px.
+			// 612 - 2 * 20px padding - 2 * 8px cell padding.
 			'group with px padding'           => array(
 				'<!-- wp:group {"style":{"spacing":{"padding":{"left":"20px","right":"20px"}}}} -->
 <div class="wp-block-group" style="padding-right:20px;padding-left:20px">',
 				'</div>
 <!-- /wp:group -->',
-				'572',
+				'556',
 			),
-			// Padding leaves no width, so the layout width is used rather than shrinking images to 1px.
+			// Padding leaves no width, so the 612px layout width is used rather than shrinking images to 1px.
 			'group padding filling the width' => array(
 				'<!-- wp:group {"style":{"spacing":{"padding":{"left":"50%","right":"50%"}}}} -->
 <div class="wp-block-group" style="padding-right:50%;padding-left:50%">',
 				'</div>
 <!-- /wp:group -->',
-				'612',
+				'596',
 			),
-			// Half of 612px.
+			// Half of 612px - 2 * 8px cell padding.
 			'half-width column'               => array(
 				'<!-- wp:columns -->
 <div class="wp-block-columns"><!-- wp:column {"width":"50%"} -->
@@ -173,7 +176,7 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 <div class="wp-block-column" style="flex-basis:50%"></div>
 <!-- /wp:column --></div>
 <!-- /wp:columns -->',
-				'306',
+				'290',
 			),
 		);
 	}
