@@ -3,7 +3,7 @@
  */
 import { render, screen } from '@testing-library/react';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
-import { type ReactNode } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
 type MockComponentProps = {
 	children?: ReactNode;
@@ -17,8 +17,19 @@ type MockComponentProps = {
 };
 
 jest.mock( '@wordpress/components', () => ( {
-	ToggleControl: ( { checked }: { checked?: boolean } ) => (
-		<input type="checkbox" checked={ checked } readOnly />
+	ToggleControl: ( {
+		checked,
+		disabled,
+	}: {
+		checked?: boolean;
+		disabled?: boolean;
+	} ) => (
+		<input
+			type="checkbox"
+			checked={ checked }
+			disabled={ disabled }
+			readOnly
+		/>
 	),
 } ) );
 
@@ -62,6 +73,24 @@ jest.mock( '@wordpress/ui', () => ( {
 			</a>
 		),
 	},
+	Tooltip: {
+		Root: ( { children }: MockComponentProps ) => <>{ children }</>,
+		// Renders the `render` element, as the real trigger does.
+		Trigger: ( {
+			render: renderElement,
+			children,
+			...props
+		}: MockComponentProps & {
+			render: ReactElement;
+			[ key: string ]: unknown;
+		} ) =>
+			jest
+				.requireActual( 'react' )
+				.cloneElement( renderElement, props, children ),
+		Popup: ( { children }: MockComponentProps ) => (
+			<div data-testid="tooltip-popup">{ children }</div>
+		),
+	},
 } ) );
 
 /**
@@ -94,6 +123,68 @@ const defaultProps = {
 describe( 'PaymentMethodListItem', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
+	} );
+
+	describe( 'Required payment method', () => {
+		it( 'shows a required method as always on', () => {
+			const method = createMethod( {
+				id: 'card',
+				enabled: true,
+				required: true,
+			} );
+
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ method }
+					paymentMethodsState={ { card: true } }
+				/>
+			);
+
+			expect( screen.getByTestId( 'tooltip-popup' ) ).toHaveTextContent(
+				'This payment method is required and can’t be turned off.'
+			);
+			const toggle = screen.getByRole( 'checkbox' );
+			expect( toggle ).toBeChecked();
+			expect( toggle ).toBeDisabled();
+			// The disabled toggle can't take focus, so its labelled wrapper must.
+			const anchor = screen.getByRole( 'group', {
+				name: 'This payment method is required and can’t be turned off.',
+			} );
+			expect( anchor ).toHaveAttribute( 'tabindex', '0' );
+			expect( anchor ).toContainElement( toggle );
+			// The class the "on" styling for required methods hangs off.
+			expect(
+				toggle.closest( '.woocommerce-list__item-after__actions' )
+			).toHaveClass( 'is-required' );
+		} );
+
+		it.each( [
+			[ 'idle', false ],
+			[ 'saving', true ],
+		] )(
+			'does not mark an optional method as required while %s',
+			( _state, isLoading ) => {
+				const method = createMethod( { required: false } );
+
+				render(
+					<PaymentMethodListItem
+						{ ...defaultProps }
+						method={ method }
+						isLoading={ isLoading }
+					/>
+				);
+
+				expect(
+					screen.queryByTestId( 'tooltip-popup' )
+				).not.toBeInTheDocument();
+				const toggle = screen.getByRole( 'checkbox' );
+				expect( toggle.disabled ).toBe( isLoading );
+				expect(
+					toggle.closest( '.woocommerce-list__item-after__actions' )
+				).not.toHaveClass( 'is-required' );
+			}
+		);
 	} );
 
 	describe( 'Notice badge', () => {

@@ -94,6 +94,57 @@
 					.components-button {
 						height: 32px;
 					}
+
+					// Required methods are locked on. The core disabled style greys out
+					// the whole toggle, which reads as "off", so keep the checked colours.
+					&.is-required {
+						// The tooltip anchor for the locked toggle.
+						.woocommerce-list__item-required-toggle {
+							display: inline-flex;
+							border-radius: 2px;
+
+							&:focus-visible {
+								outline: var(--wp-admin-border-width-focus, 2px) solid var(--wp-admin-theme-color, #3858e9);
+								outline-offset: 2px;
+							}
+
+							// The disabled input covers the toggle and swallows hover,
+							// so let the wrapper receive it.
+							.components-form-toggle__input {
+								pointer-events: none;
+							}
+						}
+
+						// High contrast mode keeps core's own disabled toggle, which each
+						// FormToggle version already draws as on.
+						@media not ( forced-colors: active ) {
+							.components-form-toggle.is-checked.is-disabled {
+								// The colour core gives a checked toggle, so this one matches the others.
+								$required-accent: var(--wpds-color-background-interactive-brand-strong);
+
+								// Older WordPress versions fade the whole disabled toggle instead,
+								// which would stack with the track opacity below.
+								opacity: 1;
+
+								.components-form-toggle__track {
+									background-color: $required-accent;
+									border-color: $required-accent;
+									opacity: 0.6;
+								}
+
+								// Newer toggles give a disabled thumb its own colour and border.
+								.components-form-toggle__thumb {
+									background-color: $white;
+									border-color: $required-accent;
+								}
+
+								// Newer toggles draw a "1" on the track; keep it readable on the accent.
+								svg.components-form-toggle__on-label {
+									color: var(--wpds-color-foreground-interactive-brand-strong);
+								}
+							}
+						}
+					}
 				}
 			}
 
