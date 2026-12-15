@@ -63,6 +63,7 @@
 					"changes": [
 						"package.json",
 						"bin/*",
+						"configs/**",
 						"{src,test}/**/*.js",
 						"test/fixtures/**/*.php"
 					],

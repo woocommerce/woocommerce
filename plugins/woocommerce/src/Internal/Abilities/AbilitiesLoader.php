@@ -176,7 +176,8 @@ class AbilitiesLoader {
 	 *
 	 * The query clauses name what each list ability runs. `include_ids` and `exclude_ids` hold the IDs of the
 	 * objects the ability lists. Customers hold user IDs, not the customer IDs of the `include` and `exclude`
-	 * inputs, and a customer `exclude_ids` keeps every guest. A product term `meta_query` reads term meta.
+	 * inputs, and a customer `exclude_ids` keeps every guest. A product term `meta_query` reads term meta,
+	 * and a product review `meta_query` reads comment meta.
 	 *
 	 * @internal
 	 *
@@ -252,6 +253,20 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => static fn( \WP_Comment $comment ): int => (int) $comment->comment_ID,
 				'object_type_callback' => static fn( \WP_Comment $comment ): string => $comment->comment_type,
+				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
+				'clean_cache_callback' => static function ( \WP_Comment $comment, int $id ) use ( $clean_data ): void {
+					clean_comment_cache( $id );
+					wp_cache_delete( $id, 'comment_meta' );
+					wp_cache_delete( 'comments-' . (int) $comment->comment_post_ID, 'counts' );
+					\WC_Comments::delete_products_reviews_pending_moderation_counter();
+					// A status change recounts the product's rating and saves the product.
+					$product = wc_get_product( (int) $comment->comment_post_ID );
+					if ( $product instanceof \WC_Product ) {
+						$clean_data( $product );
+					} else {
+						clean_post_cache( (int) $comment->comment_post_ID );
+					}
+				},
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -263,6 +278,21 @@ class AbilitiesLoader {
 				'clean_cache_callback' => static function ( \WP_Term $term, int $id ): void {
 					clean_term_cache( $id, $term->taxonomy );
 					wp_cache_delete( $id, 'term_meta' );
+				},
+			)
+		);
+		ExtensibleAbilities::register_resource(
+			'shipping_method',
+			array(
+				'object_id_callback'   => static fn( \WC_Shipping_Method $method ): int => (int) $method->get_instance_id(),
+				'object_type_callback' => static fn( \WC_Shipping_Method $method ): string => (string) $method->id,
+				'clean_cache_callback' => static function ( \WC_Shipping_Method $method ): void {
+					$option = $method->get_instance_option_key();
+					if ( array_key_exists( $option, wp_load_alloptions() ) ) {
+						wp_cache_delete( 'alloptions', 'options' );
+					}
+					wp_cache_delete( $option, 'options' );
+					\WC_Cache_Helper::get_transient_version( 'shipping', true );
 				},
 			)
 		);
