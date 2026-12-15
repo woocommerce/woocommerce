@@ -599,6 +599,26 @@ class UcpCatalog extends ControllerTestCase {
 			array( $variation_id . ':pa_number=0', $variation_id . ':pa_number=1', (string) $children[4] ),
 			wp_list_pluck( $data['product']['variants'], 'id' )
 		);
+
+		// A selection for the attribute left as "Any" narrows the variation's variants.
+		$selected = array();
+		foreach ( array( 'red', '1' ) as $index => $label ) {
+			$selected[] = array(
+				'name'  => array( 'colour', 'number' )[ $index ],
+				'label' => $label,
+			);
+		}
+
+		$product = $this->post(
+			'/catalog/product',
+			array(
+				'id'       => $variation_id,
+				'selected' => $selected,
+			)
+		)->get_data()['product'];
+
+		$this->assertSame( array( 'huge', 'blue', '1' ), wp_list_pluck( $product['selected'], 'label' ) );
+		$this->assertSame( array( $variation_id . ':pa_number=1' ), wp_list_pluck( $product['variants'], 'id' ) );
 	}
 
 	/**

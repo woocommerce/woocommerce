@@ -285,7 +285,8 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 * A selection narrows the variants to those matching every selected option.
 	 * One matching no variation is relaxed from its last option until one does,
 	 * and `selected` reports the options kept, as UCP requires. A request naming
-	 * a variation returns it first, with its own options as the selection. A
+	 * a variation returns it first, with its own options as the selection, which
+	 * the request's selection narrows only where the variation allows any value. A
 	 * request naming neither gets the featured variation first, and its options.
 	 *
 	 * @param \WC_Product $product WooCommerce product.
@@ -311,8 +312,10 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		// A variant's own values, which are never read back from the labels shown for them.
 		$own = null;
 
-		// UCP: a variant id fully determines the selection state, so the
-		// request's `selected` is ignored rather than merged.
+		list( $earlier, $available ) = $this->claim_rules( $product, $attributes );
+
+		// UCP: a variant's own options take precedence over the request's `selected`,
+		// which only narrows the "Any" attributes a bare variation id leaves open.
 		if ( '' !== $variant_id ) {
 			list( $variation_id, $values ) = Utils::parse_variant_id( $variant_id );
 
@@ -322,7 +325,18 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 				return $this->map_item( $product, $item, array(), false, array() );
 			}
 
-			$own      = array_diff( array_merge( $attributes[ $variation_id ] ?? array(), $values ), array( '' ) );
+			$own  = array_merge( $attributes[ $variation_id ] ?? array(), $values );
+			$open = array();
+			foreach ( $selected as $option ) {
+				$open += array_intersect_key( (array) $this->selected_values( array( $option ), $axes ), array_intersect( $own, array( '' ) ) );
+			}
+
+			// A value the variation has no variant for is left out, as a conflicting one is.
+			if ( $this->variant_specs( $variation_id, $own, $axes, $open, $earlier, $available )->valid() ) {
+				$own = array_merge( $own, $open );
+			}
+
+			$own      = array_diff( $own, array( '' ) );
 			$selected = $this->options( $own, $axes );
 		}
 
@@ -330,8 +344,6 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		$in_range = $this->filter_by_price( $product, array_keys( $attributes ) );
 		$matching = array();
 		$values   = array();
-
-		list( $earlier, $available ) = $this->claim_rules( $product, $attributes );
 
 		while ( ! empty( $selected ) ) {
 			$values   = null === $own ? $this->selected_values( $selected, $axes ) : array_slice( $own, 0, count( $selected ), true );
