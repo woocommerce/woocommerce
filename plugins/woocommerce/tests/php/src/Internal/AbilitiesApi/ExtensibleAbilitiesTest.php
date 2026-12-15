@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDat
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
@@ -1409,7 +1410,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should have a prime test for every Core resource.
 	 */
 	public function test_every_core_resource_has_a_prime_test(): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
 		$resources->setAccessible( true );
 
@@ -1928,7 +1929,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'output_schema' => array( 'type' => 'string' ),
 			'get_callback'  => static fn() => 'second',
 		);
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$this->register_test_fields();
 
 		ExtensibleAbilities::register_field( $valid );
@@ -1965,7 +1966,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_refused_output_schema_does_not_register_the_field( array $schema ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2002,7 +2003,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_malformed_schema_is_refused( array $schema ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_query_filter' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2108,7 +2109,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		};
 		$this->add_test_action( 'doing_it_wrong_run', $capture, 10, 2 );
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2134,7 +2135,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_top_level_type_list_in_an_input_schema_is_refused( $type ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2158,7 +2159,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_nested_type_list_in_an_output_schema_is_refused( array $schema ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2216,7 +2217,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @param array $schema Output schema.
 	 */
 	public function test_a_nested_null_in_an_output_schema_is_registered( array $schema ): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2262,7 +2263,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_nested_type_list_in_an_input_schema_is_refused( array $schema ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2321,7 +2322,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should register a field with nested output properties that are not nullable and a nested input anyOf with a null branch.
 	 */
 	public function test_a_nested_schema_without_type_lists_is_registered(): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2537,7 +2538,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_query_filter_schema_needs_a_type_even_with_an_any_of(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_query_filter' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_query_filter(
 			array(
@@ -2785,7 +2786,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_field_needs_complete_arguments(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$base = array(
 			'resource'  => 'order',
 			'namespace' => 'refused',
@@ -2894,7 +2895,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should leave a namespace with no readable field out of the output schema, and keep the schema when no namespace has one.
 	 */
 	public function test_a_namespace_with_only_write_only_fields_is_not_in_the_output_schema(): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$schema = array( 'type' => 'object' );
 		ExtensibleAbilities::register_field(
 			array(
@@ -3241,7 +3242,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should cast a value to its schema type, and leave out a null.
 	 */
 	public function test_field_values_follow_their_schema(): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$this->register_test_fields();
 		$fields = array(
 			'count' => array(
@@ -3671,7 +3672,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save( 'order', 'test-ext', $count );
 		$this->register_after_complete( 'order', 'test-ext', $count );
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
 		$order   = \WC_Helper_Order::create_order();
 
@@ -3800,7 +3801,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
 
 		$result = wp_get_ability( 'woocommerce/product-update' )->validate_input(
@@ -3914,7 +3915,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$input = $this->get_shirt_input();
 
 		$input['variations'][0]['extensions'] = array( 'typed-ext' => array( 'typo' => 'x' ) );
@@ -4391,7 +4392,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 		}
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$ability = new class(
 			'test-ext/ticket-delete',
 			array(
@@ -4883,7 +4884,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$refused = $this->run_ability_response(
 			'woocommerce/product-update',
@@ -4948,7 +4949,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$input = array(
 			'id'   => $created['product']['id'],
 			'type' => 'simple',
@@ -4989,7 +4990,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$input = array(
 			'id'    => $created['product']['id'],
 			'force' => true,
@@ -5041,7 +5042,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$refused_trash  = $this->run_ability_response( 'woocommerce/order-delete', array( 'id' => $order_id ) );
 		$refused_delete = $this->run_ability_response(
@@ -5113,7 +5114,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$input = array(
 			'id'    => $order_id,
 			'force' => true,
@@ -5173,7 +5174,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 			$input = array(
 				'id'    => $order_id,
 				'force' => true,
@@ -5233,7 +5234,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 
 			$result = $this->run_ability_response(
 				'woocommerce/order-delete',
@@ -5340,7 +5341,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 
 			$result = $this->run_ability(
 				'woocommerce/order-delete',
@@ -5446,7 +5447,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 
 			$result = $this->run_ability(
 				'woocommerce/order-delete',
@@ -5658,7 +5659,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				static fn() => new \WP_Error( 'test_ledger_down', 'Ledger is down.' )
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 
 			$trash = $this->run_ability_response( 'woocommerce/order-delete', array( 'id' => $order->get_id() ) );
 			$after = wc_get_order( $order->get_id() );
@@ -5739,7 +5740,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save( 'product', 'test-ext', $count );
 		$this->register_after_complete( 'product', 'test-ext', $count );
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$this->set_feature( false );
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 
@@ -5821,7 +5822,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save( 'refund', 'test-ext', '__return_null' );
 		$this->register_after_complete( 'refund', 'test-ext', '__return_null' );
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$this->assertEmpty( ExtensibleAbilities::get_after_save( 'refund' ) );
 		$this->assertEmpty( ExtensibleAbilities::get_after_complete( 'refund' ) );
@@ -7110,7 +7111,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$input         = $this->get_shirt_input();
 		$input['type'] = $type;
@@ -7258,7 +7259,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$refused = $this->run_ability_response(
 			'woocommerce/product-update',
@@ -7360,7 +7361,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '17' ) );
 		$input   = array(
 			'id'   => $product->get_id(),
@@ -7394,7 +7395,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$created = $this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
 
 		$this->run_ability(
@@ -7681,7 +7682,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$order  = wc_create_order();
 		$hooked = false;
 		$this->add_test_action(
@@ -7729,7 +7730,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$variation_id = $created['product']['variation_ids'][0];
 
 		// Writing a field loads each object's meta, so a response from the changed objects would miss the values of the after-save callback.
@@ -8469,7 +8470,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$this->set_feature( false );
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 
@@ -8514,7 +8515,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$this->assertEmpty( ExtensibleAbilities::get_validators( 'order' ) );
 		$this->assertEmpty( ExtensibleAbilities::get_validators( 'refund' ) );
@@ -8526,7 +8527,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_late_validator_is_refused(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_validator' );
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		ExtensibleAbilities::register_validator(
 			array(
@@ -8559,7 +8560,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @return array<string, mixed> The values under the namespace.
 	 */
 	private function read_field_values( array $fields ): array {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		foreach ( $fields as $field => list( $schema, $value ) ) {
 			ExtensibleAbilities::register_field(
 				array(
