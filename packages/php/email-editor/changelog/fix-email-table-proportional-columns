@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Size email table columns to their content when "Fixed width table cells" is off, instead of making them all equal.
