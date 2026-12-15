@@ -21,7 +21,7 @@ type LayoutProps = {
  * V3: the three cards stacked, each with its image on the left.
  */
 const StackedImagesLeft = ( { settings }: LayoutProps ) => {
-	const { state, justActivated, install, activate, retry } =
+	const { state, justActivated, install, activate, failedAction } =
 		usePurpleState( settings );
 
 	if ( justActivated ) {
@@ -36,7 +36,7 @@ const StackedImagesLeft = ( { settings }: LayoutProps ) => {
 				homeUrl={ settings.homeUrl }
 				onInstall={ install }
 				onActivate={ activate }
-				onRetry={ retry }
+				failedAction={ failedAction }
 			/>
 			<MarketplaceCard />
 			{ state !== 'active' && (

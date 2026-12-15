@@ -64,6 +64,7 @@ export const usePurpleState = ( settings: PurplePrototypeSettings ) => {
 		justActivated,
 		install: () => run( 'install' ),
 		activate: () => run( 'activate' ),
-		retry: () => run( failedAction.current ),
+		// Which step failed, so the error state can offer that same button again.
+		failedAction: failedAction.current,
 	};
 };

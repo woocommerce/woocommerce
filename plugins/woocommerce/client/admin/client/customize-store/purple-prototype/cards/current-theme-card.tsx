@@ -23,7 +23,7 @@ export const CurrentThemeCard = ( { theme }: CurrentThemeCardProps ) => (
 		}
 	>
 		<div className="purple-cys-theme-card__header">
-			<Badge>{ __( 'Current theme', 'woocommerce' ) }</Badge>
+			<Badge>{ __( 'Active theme', 'woocommerce' ) }</Badge>
 			<Text variant="heading-lg" render={ <h2 /> }>
 				{ sprintf(
 					/* translators: %s: name of the active theme, for example "Twenty Twenty-Four". */

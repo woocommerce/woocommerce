@@ -15,6 +15,7 @@ import type { ComponentProps, MouseEvent } from 'react';
 import { ThemeCard, LinkButton } from './theme-card';
 import { completeCustomizeStoreTask } from '../task-completion';
 import type { PurpleState } from '../settings';
+import type { PurpleAction } from '../purple-actions';
 import {
 	getLivePreviewUrl,
 	getPreviewDemoUrl,
@@ -29,7 +30,7 @@ type PurpleCardProps = {
 	homeUrl: string;
 	onInstall: () => void;
 	onActivate: () => void;
-	onRetry: () => void;
+	failedAction: PurpleAction;
 };
 
 type BadgeIntent = ComponentProps< typeof Badge >[ 'intent' ];
@@ -38,7 +39,7 @@ type BadgeIntent = ComponentProps< typeof Badge >[ 'intent' ];
  * Badge and helper text for each state. The title, description and benefits stay the same
  * until Purple is active, so the card keeps its height while it installs and activates.
  */
-const getStatusCopy = ( state: PurpleState ) => {
+const getStatusCopy = ( state: PurpleState, failedAction: PurpleAction ) => {
 	const freeTheme = {
 		badge: __( 'Free theme', 'woocommerce' ),
 		badgeIntent: 'informational' as BadgeIntent,
@@ -75,13 +76,13 @@ const getStatusCopy = ( state: PurpleState ) => {
 			};
 		case 'active':
 			return {
-				badge: __( 'Current theme', 'woocommerce' ),
+				badge: __( 'Active theme', 'woocommerce' ),
 				badgeIntent: 'stable' as BadgeIntent,
 				helper: '',
 			};
 		case 'error':
 			return {
-				...freeTheme,
+				...( failedAction === 'activate' ? installed : freeTheme ),
 				helper: __(
 					"Purple couldn't be set up. Your store hasn't changed. Try again, or go to Appearance > Themes.",
 					'woocommerce'
@@ -176,7 +177,7 @@ const Actions = ( {
 	homeUrl,
 	onInstall,
 	onActivate,
-	onRetry,
+	failedAction,
 }: PurpleCardProps ) => {
 	const previewDemo = ( disabled = false ) => (
 		<LinkButton
@@ -233,10 +234,18 @@ const Actions = ( {
 				</>
 			);
 		case 'error':
-			return (
+			// The same button as before the failure, so clicking it again retries that step.
+			return failedAction === 'activate' ? (
 				<>
-					<Button onClick={ onRetry }>
-						{ __( 'Try again', 'woocommerce' ) }
+					<Button onClick={ onActivate }>
+						{ __( 'Activate Purple', 'woocommerce' ) }
+					</Button>
+					{ livePreview() }
+				</>
+			) : (
+				<>
+					<Button onClick={ onInstall }>
+						{ __( 'Install Purple', 'woocommerce' ) }
 					</Button>
 					{ previewDemo() }
 				</>
@@ -255,7 +264,7 @@ const Actions = ( {
 
 export const PurpleCard = ( props: PurpleCardProps ) => {
 	const { state } = props;
-	const copy = getStatusCopy( state );
+	const copy = getStatusCopy( state, props.failedAction );
 	// Once Purple is active, the card helps merchants customize it instead of selling it.
 	const isActive = state === 'active';
 
@@ -278,7 +287,10 @@ export const PurpleCard = ( props: PurpleCardProps ) => {
 			<div className="purple-cys-theme-card__intro">
 				<div className="purple-cys-theme-card__header">
 					<Badge intent={ copy.badgeIntent }>{ copy.badge }</Badge>
-					<Text variant="heading-xl" render={ <h2 /> }>
+					<Text
+						variant={ isActive ? 'heading-lg' : 'heading-xl' }
+						render={ <h2 /> }
+					>
 						{ isActive
 							? __( 'Customize Purple', 'woocommerce' )
 							: __( 'Start with Purple', 'woocommerce' ) }
