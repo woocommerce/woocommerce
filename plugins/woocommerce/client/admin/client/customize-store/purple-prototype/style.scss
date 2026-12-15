@@ -33,7 +33,7 @@
 	// A fixed shape, centered, so the image is never cut off at the sides or stretched by the text.
 	&__media {
 		position: relative;
-		flex: 0 0 360px;
+		flex: 0 0 var(--wpds-dimension-surface-width-md);
 		align-self: center;
 		aspect-ratio: 16 / 9;
 		border: 1px solid var(--wpds-color-stroke-surface-neutral);
