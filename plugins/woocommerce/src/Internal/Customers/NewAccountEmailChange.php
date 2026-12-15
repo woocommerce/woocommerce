@@ -158,17 +158,23 @@ class NewAccountEmailChange {
 			$error_html = '<p class="wc-account-created-confirmation__change-email-error" role="alert">' . esc_html( $error ) . '</p>';
 		}
 
+		// After a refusal the shopper needs the store's help, so the form does not show again.
+		$form = '';
+		if ( 'refused' !== $result ) {
+			$form = '<form method="post">'
+				. '<p><label for="wc-new-account-email">' . esc_html__( 'Correct email address', 'woocommerce' ) . '</label>'
+				. '<input type="email" class="input-text" id="wc-new-account-email" name="new_account_email" autocomplete="email" required></p>'
+				. '<input type="hidden" name="new_account_id" value="' . esc_attr( (string) $user->ID ) . '">'
+				. '<input type="hidden" name="redirect" value="' . esc_url( $redirect ) . '">'
+				. wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD, false, false )
+				. '<p><button type="submit" class="button wp-element-button">' . esc_html__( 'Update email address', 'woocommerce' ) . '</button></p>'
+				. '</form>';
+		}
+
 		return '<details class="wc-account-created-confirmation__change-email"' . $open . '>'
 			. '<summary>' . esc_html__( 'Wrong email address?', 'woocommerce' ) . '</summary>'
 			. $error_html
-			. '<form method="post">'
-			. '<p><label for="wc-new-account-email">' . esc_html__( 'Correct email address', 'woocommerce' ) . '</label>'
-			. '<input type="email" class="input-text" id="wc-new-account-email" name="new_account_email" autocomplete="email" required></p>'
-			. '<input type="hidden" name="new_account_id" value="' . esc_attr( (string) $user->ID ) . '">'
-			. '<input type="hidden" name="redirect" value="' . esc_url( $redirect ) . '">'
-			. wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD, false, false )
-			. '<p><button type="submit" class="button wp-element-button">' . esc_html__( 'Send link', 'woocommerce' ) . '</button></p>'
-			. '</form>'
+			. $form
 			. '</details>';
 	}
 
