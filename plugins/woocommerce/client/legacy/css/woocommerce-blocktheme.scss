@@ -545,8 +545,10 @@ address.woocommerce-order-withdrawal-content__note {
 /**
 * Store notice
 */
-p.demo_store,
-.woocommerce-store-notice {
+// The `body` prefix bumps specificity so these rules win over
+// woocommerce.css, which is enqueued after this stylesheet on block themes.
+body p.demo_store,
+body .woocommerce-store-notice {
 	// Add theme colors to the store notice.
 
 	background: var(--wp--preset--color--foreground, $primary);
