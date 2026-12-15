@@ -89,9 +89,11 @@
 		gap: var(--wpds-dimension-gap-sm);
 	}
 
-	// Purple's preview shows in full at its 4:3 shape.
+	// Purple's preview shows in full at its 4:3 shape, pinned to the top when a longer note
+	// makes the text taller than the image.
 	&--purple &__media {
 		aspect-ratio: 4 / 3;
+		align-self: flex-start;
 	}
 
 	// As tall as the text gets with a two-line note, so the card keeps the same height while
@@ -163,7 +165,8 @@
 			flex-direction: column;
 		}
 
-		&__media {
+		&__media,
+		&--purple &__media {
 			flex-basis: auto;
 			align-self: stretch;
 		}
