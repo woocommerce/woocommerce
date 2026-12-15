@@ -58,6 +58,15 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Load the payment gateways again: the gateway objects outlive the rolled-back options.
+	 */
+	public function tearDown(): void {
+		parent::tearDown();
+		WC()->payment_gateways()->payment_gateways = array();
+		WC()->payment_gateways()->init();
+	}
+
+	/**
 	 * One row for each registered WooCommerce ability that is not read-only, except the exceptions.
 	 *
 	 * @return array<string, array{0: string}>

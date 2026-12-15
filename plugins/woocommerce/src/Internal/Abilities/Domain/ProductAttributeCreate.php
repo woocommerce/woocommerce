@@ -155,6 +155,9 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 			$code = self::CREATE_ERRORS[ $id->get_error_code() ] ?? 'woocommerce_ability_product_attribute_create_failed';
 			return new \WP_Error( $code, $id->get_error_message(), $id->get_error_data() );
 		}
+		if ( 0 === $id ) {
+			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', __( 'The attribute could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
 		$attributes = wc_get_attribute_taxonomies();
 		if ( ! isset( $attributes[ 'id:' . $id ] ) ) {

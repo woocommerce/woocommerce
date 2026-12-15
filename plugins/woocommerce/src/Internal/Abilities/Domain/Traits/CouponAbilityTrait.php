@@ -317,8 +317,9 @@ trait CouponAbilityTrait {
 	 * @return array|\WP_Error A WP_Error when the coupon cannot be read back.
 	 */
 	protected static function format_saved_coupon_for_response( \WC_Coupon $coupon ) {
-		$stored = new \WC_Coupon( $coupon->get_id() );
-		if ( 0 === $stored->get_id() ) {
+		try {
+			$stored = new \WC_Coupon( $coupon );
+		} catch ( \Exception $e ) {
 			return new \WP_Error( 'woocommerce_ability_coupon_not_read_back', __( 'The coupon was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
