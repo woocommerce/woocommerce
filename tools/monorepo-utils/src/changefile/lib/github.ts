@@ -98,9 +98,7 @@ export const getChangelogSignificance = ( body: string ) => {
  */
 const getChangelogTypeSection = ( body: string ) => {
 	const changelogStart = body.indexOf( '### Changelog entry' );
-	const lines = body
-		.slice( Math.max( changelogStart, 0 ) )
-		.split( /\r?\n/ );
+	const lines = body.slice( Math.max( changelogStart, 0 ) ).split( /\r?\n/ );
 	const typeHeading = lines.findIndex(
 		( line ) => line.trim() === '#### Type'
 	);
