@@ -19,6 +19,11 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Core\Initializer;
  */
 class Table_Test extends \Email_Editor_Integration_Test_Case {
 	/**
+	 * Text too long for a short column, so its column takes the width the short ones leave.
+	 */
+	private const LONG_TEXT = 'Set the order type to market, then check the amount before you confirm the trade.';
+
+	/**
 	 * A word no email client can break on whitespace, which is what widens the email.
 	 */
 	private const UNBREAKABLE_WORD = 'EACMP_BREAKING_UNRECOVERABLE_INVARIANT_WITH_A_NAME_FAR_WIDER_THAN_THE_EMAIL';
@@ -822,136 +827,129 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test a table without "Fixed width table cells" gets columns sized to their content, so a
-	 * long column isn't squeezed into an equal share beside short ones, and a short column keeps
-	 * room for its words however narrow the screen.
+	 * Test a short column beside a long one gets a pixel width for its longest line, so its words
+	 * fit however narrow the screen, and the long column takes the rest.
 	 *
-	 * @dataProvider content_sized_tables_provider
+	 * The estimate allows 0.85em a capital, 0.7em any other character and 1.2em a CJK character
+	 * or emoji, so capitals, bold headers and wider fonts fit, plus 17px of padding and border.
 	 *
-	 * @param string   $rows     Table rows.
-	 * @param string[] $expected Width of each first-row cell.
+	 * @dataProvider sized_tables_provider
+	 *
+	 * @param string               $rows     Table rows.
+	 * @param array<string, mixed> $attrs    Block attributes.
+	 * @param string[]             $expected Width of each first-row cell.
 	 */
-	public function testItSizesColumnsToTheirContent( string $rows, array $expected ): void {
-		$this->assertSame( $expected, $this->get_first_row_widths( $this->render_table( $rows ) ) );
+	public function testItGivesShortColumnsAPixelWidth( string $rows, array $attrs, array $expected ): void {
+		$this->assertSame( $expected, $this->get_first_row_widths( $this->render_table( $rows, '', $attrs ) ) );
 	}
 
 	/**
-	 * Tables whose content calls for unequal columns.
+	 * Tables with short columns beside a long one.
 	 *
-	 * @return array<string, array{string, string[]}>
+	 * @return array<string, array{string, array<string, mixed>, string[]}>
 	 */
-	public function content_sized_tables_provider(): array {
+	public function sized_tables_provider(): array {
+		$rows = '<tbody>
+			<tr><td>Open your account and pick the fund you want from the list on the trade screen.</td><td>Buy</td></tr>
+			<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Market</td></tr>
+			<tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr>
+		</tbody>';
+
 		return array(
-			// The short column gets a pixel width for "Market" (0.85em for the capital and 0.7em for each other
-			// letter at 16px, plus 17px of padding and border), and the long column takes the rest.
-			'long instructions beside short values'   => array(
-				'<tbody>
-					<tr><td>Open your account and pick the fund you want from the list on the trade screen.</td><td>Buy</td></tr>
-					<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Market</td></tr>
-					<tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr>
-				</tbody>',
-				array( '', '87px' ),
+			// "Market": 0.85em + 5 x 0.7em = 4.35em at 16px, plus 17px.
+			'long instructions beside short values' => array( $rows, array(), array( '', '87px' ) ),
+			// At 18px, "Market" needs 4.35em x 18px, plus 17px.
+			'the same table at 18px'                => array(
+				$rows,
+				array( 'style' => array( 'typography' => array( 'fontSize' => '18px' ) ) ),
+				array( '', '96px' ),
 			),
-			// Capitals and bold header text run wider than the average character, so "MARKET" gets 5.1em
-			// (0.85em a capital) at 16px, plus 17px of padding and border.
-			'capitals in a short column'              => array(
-				'<thead><tr><th>Instructions</th><th>TOTAL</th></tr></thead>
-				<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>MARKET</td></tr></tbody>',
+			// "MARKET" under a bold "TOTAL" header: 6 x 0.85em.
+			'capitals under a bold header'          => array(
+				'<thead><tr><th>Instructions</th><th>TOTAL</th></tr></thead><tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>MARKET</td></tr></tbody>',
+				array(),
 				array( '', '99px' ),
 			),
-			// CJK characters and emoji are about as wide as the font size, so "お届け予定日" gets 7.2em (1.2em a character).
-			'CJK text in a short column'              => array(
+			// "お届け予定日": 6 x 1.2em.
+			'CJK text in a short column'            => array(
 				'<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>お届け予定日</td></tr></tbody>',
+				array(),
 				array( '', '133px' ),
 			),
-			// Short columns this wide would leave too little of a phone for the long one, so the columns
-			// share the width in percentages: each gets room for its longest word, and the long text the rest.
-			'short columns too wide for pixel widths' => array(
-				'<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Settlement date</td><td>Account number</td></tr></tbody>',
-				array( '40%', '34%', '26%' ),
-			),
-			// The longest words don't all fit on a phone, so the columns share the width in proportion to them.
-			'six columns with one long description'   => array(
-				'<thead><tr><th>Date</th><th>Action</th><th>Ticker</th><th>Shares</th><th>Price</th><th>Description</th></tr></thead>
-				<tbody>
-					<tr><td>Dec 11</td><td>Buy</td><td>ABC</td><td>10</td><td>$25.00</td><td>Buys or sells at the next price the market offers, which can differ from the price shown when you placed the order.</td></tr>
-					<tr><td>Dec 12</td><td>Sell</td><td>XYZ</td><td>5</td><td>$40.10</td><td>Buys or sells only at the price you set or better, so the trade may not happen at all.</td></tr>
-				</tbody>',
-				array( '11%', '16%', '16%', '16%', '15%', '26%' ),
-			),
 		);
 	}
 
 	/**
-	 * Test a larger font gives the short column more room, so its longest word still fits.
+	 * Test every table outside the simple case keeps equal columns, as it did before columns were sized.
 	 *
-	 * At 18px, "Market" is about 54px wide in Arial, and a cell's padding and border take 17px.
+	 * @dataProvider equal_column_tables_provider
+	 *
+	 * @param string               $rows        Table rows.
+	 * @param string               $table_class Class of the table element.
+	 * @param array<string, mixed> $attrs       Block attributes.
 	 */
-	public function testItSizesColumnsForTheTableFontSize(): void {
-		$rendered = $this->render_table(
-			'<tbody>
-				<tr><td>Open your account and pick the fund you want from the list on the trade screen.</td><td>Buy</td></tr>
-				<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>Market</td></tr>
-				<tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr>
-			</tbody>',
-			'',
-			array( 'style' => array( 'typography' => array( 'fontSize' => '18px' ) ) )
-		);
+	public function testItKeepsEqualColumns( string $rows, string $table_class, array $attrs ): void {
+		$widths = $this->get_first_row_widths( $this->render_table( str_replace( 'LONG_TEXT', self::LONG_TEXT, $rows ), $table_class, $attrs ) );
 
-		$widths = $this->get_first_row_widths( $rendered );
-		$this->assertSame( array( '', '96px' ), $widths );
-		$this->assertGreaterThanOrEqual( 54 + 17, (int) $widths[1], 'The short column should fit "Market".' );
+		$this->assertSame( array_fill( 0, count( $widths ), '' ), $widths );
+		$this->assertGreaterThan( 1, count( $widths ) );
 	}
 
 	/**
-	 * Test a column that only spanning cells reach keeps an equal share, since none of its own text
-	 * can be measured and it would otherwise shrink to the width of its padding.
+	 * Tables that keep equal columns.
+	 *
+	 * @return array<string, array{string, string, array<string, mixed>}>
 	 */
-	public function testItKeepsEqualColumnsWhenAColumnIsOnlySpanned(): void {
-		$rendered = $this->render_table(
-			'<tbody>
-				<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td colspan="2">Note</td></tr>
-				<tr><td>Keep the confirmation email for your records.</td><td colspan="2">Done</td></tr>
-			</tbody>'
-		);
+	public function equal_column_tables_provider(): array {
+		$rows = '<tbody><tr><td>LONG_TEXT</td><td>Market</td></tr></tbody>';
 
-		$this->assertSame( array( '', '' ), $this->get_first_row_widths( $rendered ) );
+		return array(
+			'Fixed width table cells on'                => array( $rows, 'has-fixed-layout', array() ),
+			'a border thicker than 1px'                 => array( $rows, '', array( 'style' => array( 'border' => array( 'width' => '3px' ) ) ) ),
+			'a column span'                             => array( '<tbody><tr><td>LONG_TEXT</td><td colspan="2">Note</td></tr></tbody>', '', array() ),
+			'a row span'                                => array( '<tbody><tr><td>LONG_TEXT</td><td rowspan="2">Buy</td></tr><tr><td>LONG_TEXT</td><td>Done</td></tr></tbody>', '', array() ),
+			'five columns'                              => array( '<tbody><tr><td>LONG_TEXT</td><td>A</td><td>B</td><td>C</td><td>D</td></tr></tbody>', '', array() ),
+			'rows with different numbers of cells'      => array( '<tbody><tr><td>LONG_TEXT</td><td>Buy</td></tr><tr><td>LONG_TEXT</td><td>Buy</td><td>Extra</td></tr></tbody>', '', array() ),
+			'an image, whose width text cannot measure' => array( '<tbody><tr><td><img src="https://example.com/thumbnail.png" alt="" width="120" height="120"></td><td>LONG_TEXT</td></tr></tbody>', '', array() ),
+			'no long column to take the rest'           => array( '<tbody><tr><td>Buy</td><td>Market</td></tr></tbody>', '', array() ),
+			'short columns wider than 250px together'   => array( '<tbody><tr><td>LONG_TEXT</td><td>Settlement date</td><td>Account number</td></tr></tbody>', '', array() ),
+		);
 	}
 
 	/**
-	 * Test an oversized colspan can't make the column count run out of memory: the HTML limit
-	 * of 1000 applies, and the columns it covers alone keep the table on equal columns.
+	 * Test a row of thousands of cells, or of cells spanning the most columns HTML allows, renders
+	 * with equal columns without running out of memory.
+	 *
+	 * @dataProvider huge_rows_provider
+	 *
+	 * @param string $cell A cell, repeated 5000 times.
 	 */
-	public function testItLimitsAnOversizedColspan(): void {
-		$rendered = $this->render_table(
-			'<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td colspan="1000000000">Note</td></tr></tbody>'
-		);
+	public function testItHandlesAHugeRowWithinBoundedMemory( string $cell ): void {
+		$table               = '<figure class="wp-block-table"><table><tbody><tr>' . str_repeat( $cell, 5000 ) . '</tr></tbody></table></figure>';
+		$parsed              = $this->parsed_table;
+		$parsed['innerHTML'] = $table;
 
-		$this->assertSame( array( '', '' ), $this->get_first_row_widths( $rendered ) );
+		$memory_limit = (string) ini_get( 'memory_limit' );
+		ini_set( 'memory_limit', (string) ( memory_get_usage() + 64 * 1024 * 1024 ) ); // phpcs:ignore WordPress.PHP.IniSet.memory_limit_Disallowed -- The bound is what the test checks.
+		try {
+			$rendered = $this->table_renderer->render( $table, $parsed, $this->rendering_context );
+		} finally {
+			ini_set( 'memory_limit', $memory_limit ); // phpcs:ignore WordPress.PHP.IniSet.memory_limit_Disallowed
+		}
+
+		$this->assertSame( array_fill( 0, 5000, '' ), $this->get_first_row_widths( $rendered ) );
 	}
 
 	/**
-	 * Test a table with "Fixed width table cells" keeps equal columns, as it has on the web.
+	 * Rows too large to size.
+	 *
+	 * @return array<string, array{string}>
 	 */
-	public function testItKeepsEqualColumnsWithFixedWidthCells(): void {
-		$rendered = $this->render_table(
-			'<tbody><tr><td>Keep the confirmation email for your records.</td><td>Done</td></tr></tbody>',
-			'has-fixed-layout'
+	public function huge_rows_provider(): array {
+		return array(
+			'5000 cells'                       => array( '<td>x</td>' ),
+			'5000 cells spanning 1000 columns' => array( '<td colspan="1000">x</td>' ),
 		);
-
-		$this->assertSame( array( '', '' ), $this->get_first_row_widths( $rendered ) );
-	}
-
-	/**
-	 * Test a column of images keeps an equal share, since only text can be measured and an image
-	 * column would otherwise shrink to the width of its padding.
-	 */
-	public function testItKeepsEqualColumnsWhenACellHoldsAnImage(): void {
-		$rendered = $this->render_table(
-			'<tbody><tr><td><img src="https://example.com/thumbnail.png" alt="" width="120" height="120"></td><td>Buys or sells at the next price the market offers, which can differ from the price shown.</td></tr></tbody>'
-		);
-
-		$this->assertSame( array( '', '' ), $this->get_first_row_widths( $rendered ) );
 	}
 
 	/**

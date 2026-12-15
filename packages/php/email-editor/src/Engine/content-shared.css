@@ -24,9 +24,9 @@ pre {
 /*
  * Core breaks words only on fixed-layout tables, where overflow-x scrolls the block instead.
  * An email has nowhere to scroll, so every table gets both, which keeps it within the email
- * whatever the column count. Without "Fixed width table cells" the email renderer sizes the
- * columns to their content on the first row. The class sits on the table in the email and on
- * the figure around it in the editor.
+ * whatever the column count. Without "Fixed width table cells", the email renderer gives the
+ * short columns of a small table a pixel width on the first row. The class sits on the table in
+ * the email and on the figure around it in the editor.
  */
 table.wp-block-table,
 .wp-block-table > table {

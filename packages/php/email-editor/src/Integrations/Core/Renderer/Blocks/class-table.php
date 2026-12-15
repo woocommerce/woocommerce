@@ -24,24 +24,13 @@ class Table extends Abstract_Block_Renderer {
 	private const VALID_TEXT_ALIGNMENTS = array( 'left', 'center', 'right' );
 
 	/**
-	 * The width a phone gives a table: a 390px screen less the email's 24px padding either side.
-	 * Column widths are sized so each column's longest word fits at this width.
-	 */
-	private const PHONE_TABLE_WIDTH_PX = 342;
-
-	/**
 	 * A cell's 8px padding either side and its 1px border.
 	 */
 	private const CELL_PADDING_PX = 17;
 
 	/**
-	 * The average width of a character, in multiples of the font size, generous enough for Arial.
-	 */
-	private const CHARACTER_WIDTH_EM = 0.6;
-
-	/**
-	 * The widest a capital, any other character, a space and a CJK character or emoji get, in multiples of the font size.
-	 * Pixel widths must fit the actual word, which may be capitals, bold or in a wider font.
+	 * The widest a capital, any other character, a space and a CJK character or emoji get, in
+	 * multiples of the font size, so a pixel width fits capitals, bold text and wider fonts.
 	 */
 	private const MAX_CAPITAL_WIDTH_EM   = 0.85;
 	private const MAX_CHARACTER_WIDTH_EM = 0.7;
@@ -49,10 +38,14 @@ class Table extends Abstract_Block_Renderer {
 	private const MAX_WIDE_WIDTH_EM      = 1.2;
 
 	/**
-	 * Words longer than this, such as URLs, break anyway, so they don't reserve more than this.
-	 * A column whose longest line is no longer than this counts as short.
+	 * A column whose longest line has no more characters than this counts as short.
 	 */
-	private const MAX_WORD_CHARACTERS = 20;
+	private const MAX_SHORT_LINE_CHARACTERS = 20;
+
+	/**
+	 * Only tables with up to this many columns are sized.
+	 */
+	private const MAX_SIZED_COLUMNS = 4;
 
 	/**
 	 * Short columns get pixel widths only when together they take no more than this, which leaves
@@ -218,7 +211,7 @@ class Table extends Abstract_Block_Renderer {
 		$current_section = ''; // Table sections: thead, tbody, tfoot.
 		$row_count       = 0;
 
-		// Proportional widths for the cells of the table's first row, which a fixed layout sizes its columns from.
+		// Pixel widths for the cells of the table's first row, which a fixed layout sizes its columns from.
 		$first_row_widths = array();
 		$table_row_index  = 0;
 		$first_row_cell   = 0;
@@ -241,8 +234,10 @@ class Table extends Abstract_Block_Renderer {
 				// Check for fixed layout class and apply table-layout: fixed.
 				$class_attr   = (string) ( $html->get_attribute( 'class' ) ?? '' );
 				$table_layout = $this->has_fixed_layout( $class_attr ) ? 'table-layout: fixed; ' : '';
-				// With "Fixed width table cells" on, the columns stay equal, as they are on the web.
-				$first_row_widths = $table_layout ? array() : $this->get_first_row_widths( $block_content, $font_size_px );
+				// With "Fixed width table cells" on, or a border thicker than the width estimate allows for, the columns stay equal.
+				if ( ! $table_layout && $this->has_default_border_width( $custom_border_width ) ) {
+					$first_row_widths = $this->get_first_row_widths( $block_content, $font_size_px );
+				}
 
 				// Use border-collapse: collapse to ensure consistent borders between table and cells.
 				$email_table_styles = "{$table_layout}border-collapse: collapse; width: 100%;";
@@ -289,15 +284,11 @@ class Table extends Abstract_Block_Renderer {
 				}
 
 				if ( 1 === $table_row_index ) {
-					$width = $first_row_widths[ $first_row_cell ] ?? '';
-					if ( '' !== $width ) {
-						// Outlook reads a pixel width from the attribute as a bare number.
-						$html->set_attribute( 'width', (string) preg_replace( '/px$/', '', $width ) );
-						$email_cell_styles .= " width: {$width};";
-						// A pixel width already includes the cell's padding and border.
-						if ( 'px' === substr( $width, -2 ) ) {
-							$email_cell_styles .= ' box-sizing: border-box;';
-						}
+					$width = $first_row_widths[ $first_row_cell ] ?? 0;
+					if ( $width > 0 ) {
+						// Outlook reads the attribute; the width already includes the cell's padding and border.
+						$html->set_attribute( 'width', (string) $width );
+						$email_cell_styles .= " width: {$width}px; box-sizing: border-box;";
 					}
 					++$first_row_cell;
 				}
@@ -446,145 +437,66 @@ class Table extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Size the columns of a table without "Fixed width table cells" to their content.
+	 * Give the short columns of a small, plain table a pixel width, so their words fit however
+	 * narrow the screen, and leave the long columns to share the rest.
 	 *
-	 * Short columns get a pixel width for their longest line, and the long columns share the rest.
-	 * When that doesn't fit a phone, each column gets a percentage: room for its longest word on a
-	 * phone first, then the rest in proportion to how much more text it has. Returns a CSS width
-	 * for each cell of the first row ('' for none), or an empty array when the table has a single
-	 * column, a row span, or an image, whose width text can't measure.
+	 * Returns a width in px for each cell of the first row (0 for none), or an empty array for
+	 * equal columns: when the table has other than 2 to 4 columns, a column or row span, an image,
+	 * no short or no long column, or short columns wider than MAX_PIXEL_COLUMNS_PX together.
 	 *
 	 * @param string $table_html   Table HTML.
 	 * @param float  $font_size_px Font size of the table text, in px.
-	 * @return string[]
+	 * @return int[]
 	 */
 	private function get_first_row_widths( string $table_html, float $font_size_px ): array {
-		if ( preg_match( '/<(img|svg|video|iframe|picture|object|embed)\b/i', $table_html ) ) {
+		if ( preg_match( '/<(img|svg|video|iframe|picture|object|embed)\b|\s(colspan|rowspan)\s*=/i', $table_html ) ) {
 			return array();
 		}
 
-		$dom_helper = new Dom_Document_Helper( $table_html );
-		$rows       = array();
+		$dom_helper   = new Dom_Document_Helper( $table_html );
+		$column_count = null;
+		$longest_line = array();
+		$widest_line  = array();
 		foreach ( $dom_helper->find_elements( 'tr' ) as $row ) {
-			$cells = array();
+			$column = 0;
 			foreach ( $row->childNodes as $cell ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 				if ( ! $cell instanceof \DOMElement || ! in_array( strtolower( $cell->tagName ), array( 'td', 'th' ), true ) ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 					continue;
 				}
-				// Without tracking which cells a row span covers, the cells below it can't be matched to their columns.
-				if ( (int) $dom_helper->get_attribute_value( $cell, 'rowspan' ) > 1 ) {
+				if ( $column >= self::MAX_SIZED_COLUMNS ) {
 					return array();
 				}
-				$cells[] = array(
-					// HTML caps colspan at 1000, and the column count sizes arrays below.
-					'span' => min( 1000, max( 1, (int) $dom_helper->get_attribute_value( $cell, 'colspan' ) ) ),
-					'html' => $dom_helper->get_element_inner_html( $cell ),
-				);
-			}
-			$rows[] = $cells;
-		}
-
-		if ( empty( $rows ) ) {
-			return array();
-		}
-
-		// The longest line and longest word in each column, in characters, and the widest line in em.
-		// Cells spanning columns don't count towards any of them.
-		$longest_line = array();
-		$longest_word = array();
-		$widest_line  = array();
-		foreach ( $rows as $cells ) {
-			$column = 0;
-			foreach ( $cells as $cell ) {
-				if ( 1 === $cell['span'] ) {
-					$text  = html_entity_decode( wp_strip_all_tags( (string) preg_replace( '/<br\s*\/?>/i', "\n", $cell['html'] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-					$line  = 0;
-					$word  = 0;
-					$width = 0.0;
-					$lines = preg_split( '/\n/', $text );
-					foreach ( false === $lines ? array() : $lines as $text_line ) {
-						$line  = max( $line, mb_strlen( trim( $text_line ) ) );
-						$width = max( $width, $this->get_max_text_width_em( trim( $text_line ) ) );
-						$words = preg_split( '/[ \t\r\n]+/', $text_line );
-						foreach ( false === $words ? array() : $words as $text_word ) {
-							$word = max( $word, mb_strlen( $text_word ) );
-						}
-					}
-					$longest_line[ $column ] = max( $longest_line[ $column ] ?? 0, $line );
-					$longest_word[ $column ] = max( $longest_word[ $column ] ?? 0, $word );
-					$widest_line[ $column ]  = max( $widest_line[ $column ] ?? 0.0, $width );
+				$text  = html_entity_decode( wp_strip_all_tags( (string) preg_replace( '/<br\s*\/?>/i', "\n", $dom_helper->get_element_inner_html( $cell ) ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				$lines = preg_split( '/\n/', $text );
+				foreach ( false === $lines ? array() : $lines as $line ) {
+					$line                    = trim( $line );
+					$longest_line[ $column ] = max( $longest_line[ $column ] ?? 0, mb_strlen( $line ) );
+					$widest_line[ $column ]  = max( $widest_line[ $column ] ?? 0.0, $this->get_max_text_width_em( $line ) );
 				}
-				$column += $cell['span'];
+				++$column;
+			}
+			// Every row must have the first row's cells, so each column is measured by its own text.
+			$column_count = $column_count ?? $column;
+			if ( $column !== $column_count ) {
+				return array();
 			}
 		}
 
-		$column_count = 0;
-		foreach ( $rows[0] as $cell ) {
-			$column_count += $cell['span'];
-		}
-		// A column reached only by spanning cells has no text of its own to size it by.
-		if ( $column_count < 2 || count( array_intersect_key( $longest_line, array_flip( range( 0, $column_count - 1 ) ) ) ) < $column_count ) {
+		if ( null === $column_count ) {
 			return array();
 		}
 
-		$character_px = max( 1.0, self::CHARACTER_WIDTH_EM * $font_size_px );
-
-		// A pixel width doesn't shrink with the screen the way a percentage does, so a short column's words always fit.
-		$pixel_widths = array();
+		$widths = array();
 		for ( $column = 0; $column < $column_count; $column++ ) {
-			$line = $longest_line[ $column ] ?? 0;
-			if ( $line <= self::MAX_WORD_CHARACTERS ) {
-				$pixel_widths[ $column ] = (int) ceil( ( $widest_line[ $column ] ?? 0.0 ) * $font_size_px + self::CELL_PADDING_PX );
-			}
-		}
-		if ( count( $pixel_widths ) > 0 && count( $pixel_widths ) < $column_count && array_sum( $pixel_widths ) <= self::MAX_PIXEL_COLUMNS_PX ) {
-			$first_row_widths = array();
-			$column           = 0;
-			foreach ( $rows[0] as $cell ) {
-				$spanned            = range( $column, $column + $cell['span'] - 1 );
-				$spanned_pixels     = array_intersect_key( $pixel_widths, array_flip( $spanned ) );
-				$first_row_widths[] = count( $spanned_pixels ) === $cell['span'] ? array_sum( $spanned_pixels ) . 'px' : '';
-				$column            += $cell['span'];
-			}
-			return $first_row_widths;
+			$widths[] = $longest_line[ $column ] <= self::MAX_SHORT_LINE_CHARACTERS ? (int) ceil( $widest_line[ $column ] * $font_size_px + self::CELL_PADDING_PX ) : 0;
 		}
 
-		// What the browser does for a table without a fixed layout, at the width of a phone, in characters.
-		$line_width    = self::PHONE_TABLE_WIDTH_PX / $character_px;
-		$padding_width = self::CELL_PADDING_PX / $character_px;
-		$min_widths    = array();
-		$max_widths    = array();
-		for ( $column = 0; $column < $column_count; $column++ ) {
-			$word                  = min( $longest_word[ $column ] ?? 0, self::MAX_WORD_CHARACTERS );
-			$min_widths[ $column ] = $word + $padding_width;
-			$max_widths[ $column ] = max( $longest_line[ $column ] ?? 0, $word ) + $padding_width;
-		}
-		$min_total = array_sum( $min_widths );
-		$max_total = array_sum( $max_widths );
-
-		if ( $max_total <= $line_width ) {
-			$widths = $max_widths;
-		} elseif ( $min_total >= $line_width ) {
-			$widths = $min_widths;
-		} else {
-			$spare  = $line_width - $min_total;
-			$widths = array();
-			foreach ( $min_widths as $column => $min_width ) {
-				$widths[ $column ] = $min_width + $spare * ( $max_widths[ $column ] - $min_width ) / ( $max_total - $min_total );
-			}
+		// A short column needs a long one beside it to take the rest of the width.
+		if ( ! in_array( 0, $widths, true ) || array_sum( $widths ) > self::MAX_PIXEL_COLUMNS_PX ) {
+			return array();
 		}
 
-		$percentages = $this->round_to_hundred( $widths );
-
-		// A cell spanning columns in the first row takes the width of all of them.
-		$first_row_widths = array();
-		$column           = 0;
-		foreach ( $rows[0] as $cell ) {
-			$first_row_widths[] = array_sum( array_slice( $percentages, $column, $cell['span'] ) ) . '%';
-			$column            += $cell['span'];
-		}
-
-		return $first_row_widths;
+		return $widths;
 	}
 
 	/**
@@ -610,38 +522,12 @@ class Table extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Turn widths into whole-number percentages that add up to exactly 100.
+	 * Check the table's cells have the default 1px border the pixel widths allow for.
 	 *
-	 * Each width is rounded down, then the points left over go to the widths that lost the most
-	 * to rounding, leftmost first on a tie.
-	 *
-	 * @param array<int, int|float> $widths Widths in any unit.
-	 * @return int[]
+	 * @param string|null $custom_border_width Custom border width if set.
 	 */
-	private function round_to_hundred( array $widths ): array {
-		$total       = array_sum( $widths );
-		$percentages = array();
-		$remainders  = array();
-		foreach ( $widths as $column => $width ) {
-			$exact                  = $width * 100 / $total;
-			$percentages[ $column ] = (int) floor( $exact );
-			$remainders[ $column ]  = $exact - $percentages[ $column ];
-		}
-
-		$columns = array_keys( $remainders );
-		usort(
-			$columns,
-			function ( int $a, int $b ) use ( $remainders ): int {
-				$order = $remainders[ $b ] <=> $remainders[ $a ];
-				return 0 !== $order ? $order : $a <=> $b;
-			}
-		);
-		$left_over = 100 - array_sum( $percentages );
-		for ( $i = 0; $i < $left_over; $i++ ) {
-			++$percentages[ $columns[ $i ] ];
-		}
-
-		return $percentages;
+	private function has_default_border_width( ?string $custom_border_width ): bool {
+		return null === $custom_border_width || ( preg_match( '/^(\d*\.?\d+)px$/', $custom_border_width, $matches ) && (float) $matches[1] <= 1 );
 	}
 
 	/**
