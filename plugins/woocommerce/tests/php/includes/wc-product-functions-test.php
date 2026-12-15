@@ -1066,6 +1066,9 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		$variation->set_parent_id( $parent->get_id() );
 		$variation_id = $this->create_product_past_sale_boundary( $boundary, true, $variation );
 
+		$current_price = 'end' === $boundary ? '50' : '20';
+		$this->assertSame( $current_price, get_post_meta( $variation_id, '_price', true ), 'The first event should update the stored variation price.' );
+
 		$saves_after_first_event = did_action( 'woocommerce_update_product_variation' );
 		call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $variation_id );
 
