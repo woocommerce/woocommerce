@@ -741,7 +741,9 @@ function wc_handle_product_start_scheduled_sale( $product_id ): void {
 		return;
 	}
 
-	if ( (float) $product->get_price( 'edit' ) === (float) $product->get_sale_price( 'edit' ) ) {
+	$stored_price = wc_get_container()->get( ProductUtil::class )->get_stored_price( $product );
+
+	if ( (float) $stored_price === (float) $product->get_sale_price( 'edit' ) ) {
 		return;
 	}
 
@@ -776,7 +778,9 @@ function wc_handle_product_end_scheduled_sale( $product_id ): void {
 		return;
 	}
 
-	if ( (float) $product->get_price( 'edit' ) === (float) $product->get_regular_price( 'edit' ) ) {
+	$stored_price = wc_get_container()->get( ProductUtil::class )->get_stored_price( $product );
+
+	if ( (float) $stored_price === (float) $product->get_regular_price( 'edit' ) ) {
 		return;
 	}
 
