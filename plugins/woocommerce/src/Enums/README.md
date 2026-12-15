@@ -7,6 +7,7 @@ The enum classes make it easier to reference string values and avoid typos. They
 ## Available Enumerators
 
 - [ActionSchedulerFeature](./ActionSchedulerFeature.php) - Enumerates the Action Scheduler features WooCommerce core relies on, probed on the loaded copy.
+- [BlockUsageIndexStatus](./BlockUsageIndexStatus.php) - Enumerates the possible statuses of the block usage index, stored in the `woocommerce_block_usage_index` option.
 - [CatalogSortOrder](./CatalogSortOrder.php) - Enumerates the possible values of the `woocommerce_default_catalog_orderby` option.
 - [CatalogVisibility](./CatalogVisibility.php) - Enumerates the possible catalog visibility options for a product.
 - [CurrencyPosition](./CurrencyPosition.php) - Enumerates the possible values of the `woocommerce_currency_pos` option.

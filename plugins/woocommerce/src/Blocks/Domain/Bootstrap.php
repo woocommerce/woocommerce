@@ -9,7 +9,7 @@ use Automattic\WooCommerce\Blocks\BlockPatterns;
 use Automattic\WooCommerce\Blocks\BlockTemplatesRegistry;
 use Automattic\WooCommerce\Blocks\BlockTemplatesController;
 use Automattic\WooCommerce\Blocks\BlockTypesController;
-use Automattic\WooCommerce\Blocks\BlockUsageIndex;
+use Automattic\WooCommerce\Internal\Blocks\BlockUsageIndex;
 use Automattic\WooCommerce\Blocks\CoreBreadcrumbsCompatibility;
 use Automattic\WooCommerce\Blocks\DependencyDetection;
 use Automattic\WooCommerce\Blocks\Patterns\PatternRegistry;
@@ -140,7 +140,7 @@ class Bootstrap {
 
 		// Keep track of whether saved content uses WooCommerce blocks, so classic-theme front-end requests can skip
 		// registering them. Hooked on every request, because content is saved from the admin, REST and WP-CLI.
-		$this->container->get( BlockUsageIndex::class )->init();
+		$this->container->get( BlockUsageIndex::class )->register_hooks();
 
 		// Load assets unless this is a request specifically for the store API.
 		if ( ! $is_store_api_request ) {

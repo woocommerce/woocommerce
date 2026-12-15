@@ -1,9 +1,10 @@
 <?php
 declare( strict_types = 1 );
 
-namespace Automattic\WooCommerce\Tests\Blocks;
+namespace Automattic\WooCommerce\Tests\Internal\Blocks;
 
-use Automattic\WooCommerce\Blocks\BlockUsageIndex;
+use Automattic\WooCommerce\Enums\BlockUsageIndexStatus;
+use Automattic\WooCommerce\Internal\Blocks\BlockUsageIndex;
 use WC_Unit_Test_Case;
 
 /**
@@ -27,7 +28,7 @@ class BlockUsageIndexTest extends WC_Unit_Test_Case {
 		delete_option( BlockUsageIndex::SOURCES_OPTION_NAME );
 		delete_option( 'widget_block' );
 		$this->sut = new BlockUsageIndex();
-		$this->sut->init();
+		$this->sut->register_hooks();
 	}
 
 	/**
@@ -367,6 +368,133 @@ class BlockUsageIndexTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Background rebuilds that never finish should stop being scheduled, until a build finishes.
+	 */
+	public function test_rebuild_attempts_are_limited(): void {
+		$this->sut->build();
+		for ( $i = 0; $i < BlockUsageIndex::MAX_BUILD_ATTEMPTS; $i++ ) {
+			as_unschedule_all_actions( BlockUsageIndex::BUILD_ACTION );
+			$this->sut->schedule_rebuild();
+			$this->assertTrue( $this->build_is_scheduled() );
+		}
+		as_unschedule_all_actions( BlockUsageIndex::BUILD_ACTION );
+		$this->sut->schedule_rebuild();
+		$this->assertFalse( $this->build_is_scheduled() );
+		$this->assertSame( BlockUsageIndex::MAX_BUILD_ATTEMPTS, get_option( BlockUsageIndex::OPTION_NAME )['rebuild_attempts'] );
+
+		$this->sut->build();
+		$this->sut->schedule_rebuild();
+		$this->assertTrue( $this->build_is_scheduled(), 'A finished build should reset the count.' );
+		$this->assertTrue( $this->sut->is_ready(), 'The current index should stay in use meanwhile.' );
+	}
+
+	/**
+	 * @testdox A build whose database read fails should keep the current index.
+	 */
+	public function test_failed_build_query_keeps_the_index(): void {
+		global $wpdb;
+		$post_id = self::factory()->post->create( array( 'post_content' => '<!-- wp:woocommerce/product-price /-->' ) );
+		$this->sut->build();
+		$built_at = get_option( BlockUsageIndex::OPTION_NAME )['built_at'];
+		// Written without the save hooks, so only a build that reads the posts would notice it.
+		$wpdb->update( $wpdb->posts, array( 'post_content' => '<!-- wp:woocommerce/mini-cart /-->' ), array( 'ID' => $post_id ) );
+		clean_post_cache( $post_id );
+		$break    = static fn( $query ) => false !== strpos( $query, 'SELECT ID, post_type, post_status' ) ? 'SELECT broken FROM' : $query;
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors( true );
+
+		try {
+			$this->sut->build();
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$this->assertSame( array( 'woocommerce/product-price' ), $this->get_used() );
+		$this->assertSame( $built_at, get_option( BlockUsageIndex::OPTION_NAME )['built_at'] );
+	}
+
+	/**
+	 * @testdox A post saved while a build reads the posts should end up in the index.
+	 */
+	public function test_post_saved_during_a_build_is_kept(): void {
+		global $wpdb;
+		$post_id = self::factory()->post->create( array( 'post_content' => '<!-- wp:woocommerce/product-price /-->' ) );
+		$saved   = false;
+		$save    = static function ( $query ) use ( &$saved, $post_id, $wpdb ) {
+			if ( ! $saved && false !== strpos( $query, 'SELECT ID, post_type, post_status' ) ) {
+				$saved = true;
+				// Saved right after the build read the post list, without the save hooks seeing a finished index.
+				$wpdb->update(
+					$wpdb->posts,
+					array(
+						'post_content'      => '<!-- wp:woocommerce/mini-cart /-->',
+						'post_modified_gmt' => gmdate( 'Y-m-d H:i:s' ),
+					),
+					array( 'ID' => $post_id )
+				);
+			}
+			return $query;
+		};
+		add_filter( 'query', $save );
+
+		try {
+			$this->sut->build();
+		} finally {
+			remove_filter( 'query', $save );
+		}
+
+		$this->assertSame( array( 'woocommerce/mini-cart' ), $this->get_used() );
+	}
+
+	/**
+	 * @testdox A save that finds the sources locked by another request should schedule a rebuild instead.
+	 */
+	public function test_locked_sources_schedule_a_rebuild(): void {
+		global $wpdb;
+		$this->sut->build();
+		as_unschedule_all_actions( BlockUsageIndex::BUILD_ACTION );
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => BlockUsageIndex::LOCK_OPTION_NAME,
+				'option_value' => (string) time(),
+				'autoload'     => 'off',
+			)
+		);
+
+		try {
+			self::factory()->post->create( array( 'post_content' => '<!-- wp:woocommerce/product-price /-->' ) );
+		} finally {
+			$wpdb->delete( $wpdb->options, array( 'option_name' => BlockUsageIndex::LOCK_OPTION_NAME ) );
+		}
+
+		$this->assertSame( array(), $this->get_used() );
+		$this->assertTrue( $this->build_is_scheduled() );
+	}
+
+	/**
+	 * @testdox A lock that was never released should be taken over once it is old.
+	 */
+	public function test_abandoned_lock_is_taken_over(): void {
+		global $wpdb;
+		$this->sut->build();
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => BlockUsageIndex::LOCK_OPTION_NAME,
+				'option_value' => (string) ( time() - BlockUsageIndex::LOCK_TIMEOUT - 5 ),
+				'autoload'     => 'off',
+			)
+		);
+
+		self::factory()->post->create( array( 'post_content' => '<!-- wp:woocommerce/product-price /-->' ) );
+
+		$this->assertSame( array( 'woocommerce/product-price' ), $this->get_used() );
+		$this->assertNull( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", BlockUsageIndex::LOCK_OPTION_NAME ) ), 'The lock should be released.' );
+	}
+
+	/**
 	 * @testdox The autoloaded option should hold only the block names in use, not every source.
 	 */
 	public function test_autoloaded_option_holds_only_the_block_names(): void {
@@ -486,7 +614,7 @@ class BlockUsageIndexTest extends WC_Unit_Test_Case {
 			array(
 				'version'    => BlockUsageIndex::VERSION - 1,
 				'wc_version' => WC_VERSION,
-				'status'     => BlockUsageIndex::STATUS_COMPLETE,
+				'status'     => BlockUsageIndexStatus::COMPLETE,
 				'blocks'     => array(),
 			)
 		);

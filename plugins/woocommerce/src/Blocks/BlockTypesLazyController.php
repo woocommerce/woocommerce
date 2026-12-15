@@ -35,6 +35,13 @@ final class BlockTypesLazyController {
 	private array $registered_blocks = array();
 
 	/**
+	 * Block class that registered each custom style handle (handle → class FQN).
+	 *
+	 * @var array<string,string>
+	 */
+	private array $style_handle_owners = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @param AssetApi          $asset_api           Instance of the asset API.
@@ -75,6 +82,16 @@ final class BlockTypesLazyController {
 	 */
 	public function get_registered_block_names(): array {
 		return $this->registered_blocks;
+	}
+
+	/**
+	 * The block class that registered each custom style handle, such as wc-blocks-style-all-products, which other
+	 * blocks use too.
+	 *
+	 * @return array<string,string> Handle → block class FQN.
+	 */
+	public function get_style_handle_owners(): array {
+		return $this->style_handle_owners;
 	}
 
 	/**
@@ -130,7 +147,8 @@ final class BlockTypesLazyController {
 						$this->asset_api->register_script( 'wc-' . $block_name . '-block', $this->asset_api->get_block_asset_build_path( $block_name ), array( 'wc-blocks' ) );
 					}
 					$asset_api          = $this->asset_api;
-					$use_custom_handles = static function ( $metadata ) use ( $block_name, $asset_api ) {
+					$handle_owners      = &$this->style_handle_owners;
+					$use_custom_handles = static function ( $metadata ) use ( $block_name, $block_class, $asset_api, &$handle_owners ) {
 						// Backward compatibility: some blocks didn't use the custom handles before lazy-loading introduction.
 						$skip   = array( 'product-price', 'product-stock-indicator' );
 						$styles = (array) ( $metadata['style'] ?? array() );
@@ -140,6 +158,7 @@ final class BlockTypesLazyController {
 								$styles[ $index ]  = $custom_handle;
 								$metadata['style'] = $styles;
 								$asset_api->register_style( $custom_handle, $asset_api->get_block_asset_build_path( $block_name, 'css' ), array(), 'all', true );
+								$handle_owners[ $custom_handle ] = $block_class;
 								break;
 							}
 						}

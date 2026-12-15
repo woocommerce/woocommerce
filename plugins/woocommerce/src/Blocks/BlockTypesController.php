@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Blocks\Integrations\IntegrationRegistry;
 use Automattic\WooCommerce\Blocks\BlockTypes\Cart;
 use Automattic\WooCommerce\Blocks\BlockTypes\Checkout;
 use Automattic\WooCommerce\Blocks\BlockTypes\MiniCartContents;
+use Automattic\WooCommerce\Internal\Blocks\BlockUsageIndex;
 use Automattic\WooCommerce\Internal\Features\BlockEditorUnifiedAssets;
 use Automattic\WooCommerce\Internal\ShopperLists\ShopperListsController;
 
@@ -34,7 +35,9 @@ final class BlockTypesController {
 	private const RESTORE_DATA_ATTRIBUTES_PRIORITY = PHP_INT_MIN;
 
 	/**
-	 * Option that maps block names to block type classes, per block type list (see get_block_class_map_key()).
+	 * Option that maps block names to block type classes, per block type list (see get_block_class_map_key()). Each
+	 * map also records which blocks are hooked to which anchors (blockHooks) and which block type class registers the
+	 * style and script handles other blocks use, so a narrowed-down registration can include them.
 	 */
 	const BLOCK_CLASS_MAP_OPTION = 'woocommerce_block_type_classes';
 
@@ -98,9 +101,11 @@ final class BlockTypesController {
 	private static $block_metadata_registered = false;
 
 	/**
-	 * Block type class for each block name, read from BLOCK_CLASS_MAP_OPTION; empty when unknown.
+	 * The block class map for this request's block type list, read from BLOCK_CLASS_MAP_OPTION: 'classes' (block name
+	 * => class), 'hooked' (anchor block name, or '*' for anchors outside WooCommerce => hooked block names) and
+	 * 'assets' (style or script handle => class that registers it). Empty when unknown.
 	 *
-	 * @var array<string,string>|null
+	 * @var array{classes?: array<string,string>, hooked?: array<string,string[]>, assets?: array<string,string>}|null
 	 */
 	private static $block_class_map = null;
 
@@ -210,9 +215,10 @@ final class BlockTypesController {
 			return;
 		}
 
-		// Priority 8 runs before do_blocks (9), so every nested block finds its type registered.
-		add_filter( 'the_content', array( $this, 'register_blocks_for_content' ), 8 );
-		add_filter( 'widget_block_content', array( $this, 'register_blocks_for_content' ), 8 );
+		// Priority 7 runs before block hooks are applied to post content (8) and before do_blocks (9), so blocks hooked to
+		// the ones found are inserted and every nested block finds its type registered.
+		add_filter( 'the_content', array( $this, 'register_blocks_for_content' ), 7 );
+		add_filter( 'widget_block_content', array( $this, 'register_blocks_for_content' ), 7 );
 		// Catches every other do_blocks() and render_block() call before the WP_Block is built, and early enough for
 		// the pre_render_block callbacks of the blocks it registers to run for that same block.
 		add_filter( 'pre_render_block', array( $this, 'register_blocks_for_rendered_block' ), 1, 2 );
@@ -310,8 +316,8 @@ final class BlockTypesController {
 		Package::container()->get( BlockUsageIndex::class )->record_runtime_use( $missing );
 
 		if ( self::$register_blocks_has_run ) {
-			remove_filter( 'the_content', array( $this, 'register_blocks_for_content' ), 8 );
-			remove_filter( 'widget_block_content', array( $this, 'register_blocks_for_content' ), 8 );
+			remove_filter( 'the_content', array( $this, 'register_blocks_for_content' ), 7 );
+			remove_filter( 'widget_block_content', array( $this, 'register_blocks_for_content' ), 7 );
 			remove_filter( 'pre_render_block', array( $this, 'register_blocks_for_rendered_block' ), 1 );
 		}
 	}
@@ -323,17 +329,31 @@ final class BlockTypesController {
 	 * @param string[] $block_names Full block names.
 	 */
 	private function register_blocks_by_name( array $block_names ): void {
-		$class_map = $this->get_block_class_map();
-		$classes   = array();
+		$map = $this->get_block_class_map();
+		if ( null === $map ) {
+			$this->register_blocks();
+			return;
+		}
+
+		// Blocks hooked to the ones in use (blockHooks) must be registered before content is processed, or WordPress
+		// never inserts them. Blocks hooked to anchors outside WooCommerce are always included.
+		$hooked = $map['hooked'];
+		foreach ( array_merge( array( '*' ), $block_names ) as $anchor ) {
+			$block_names = array_merge( $block_names, $hooked[ $anchor ] ?? array() );
+		}
+		$block_names = array_values( array_unique( $block_names ) );
+
+		$classes = array();
 		foreach ( $block_names as $block_name ) {
-			if ( null === $class_map || ! isset( $class_map[ $block_name ] ) ) {
+			if ( ! isset( $map['classes'][ $block_name ] ) ) {
 				$this->register_blocks();
 				return;
 			}
-			$classes[] = __NAMESPACE__ . '\\BlockTypes\\' . $class_map[ $block_name ];
+			$classes[] = __NAMESPACE__ . '\\BlockTypes\\' . $map['classes'][ $block_name ];
 		}
 
 		$this->register_block_classes( $classes );
+		$this->register_asset_owners( $map['assets'] );
 
 		// If the map sent a name to the wrong class, register everything and drop the map so the next request
 		// records a new one.
@@ -345,6 +365,68 @@ final class BlockTypesController {
 				return;
 			}
 		}
+	}
+
+	/**
+	 * Register the block type classes that own style or script handles the registered WooCommerce blocks use but
+	 * that are not registered yet, such as the All Products block's stylesheet that the product grid blocks use.
+	 *
+	 * @param array<string,string> $asset_owners Handle => block type class (relative to the BlockTypes namespace).
+	 */
+	private function register_asset_owners( array $asset_owners ): void {
+		if ( empty( $asset_owners ) || self::$register_blocks_has_run ) {
+			return;
+		}
+
+		$prefix   = __NAMESPACE__ . '\\BlockTypes\\';
+		$registry = \WP_Block_Type_Registry::get_instance();
+		$checked  = array();
+		do {
+			$owners = array();
+			foreach ( $registry->get_all_registered() as $block_name => $block_type ) {
+				if ( 0 !== strpos( $block_name, 'woocommerce/' ) || isset( $checked[ $block_name ] ) ) {
+					continue;
+				}
+				$checked[ $block_name ] = true;
+				$owners                 = array_merge(
+					$owners,
+					$this->get_missing_asset_owners( wp_styles(), array_merge( (array) $block_type->style_handles, (array) $block_type->view_style_handles ), $asset_owners ),
+					$this->get_missing_asset_owners( wp_scripts(), array_merge( (array) $block_type->script_handles, (array) $block_type->view_script_handles ), $asset_owners )
+				);
+			}
+
+			$owners = array_values( array_diff( array_unique( array_map( static fn( $owner ) => $prefix . $owner, $owners ) ), self::$registered_block_classes ) );
+			if ( ! empty( $owners ) ) {
+				$this->register_block_classes( $owners );
+			}
+		} while ( ! empty( $owners ) );
+	}
+
+	/**
+	 * The block type classes that register the given handles, or the handles they depend on, when not registered.
+	 *
+	 * @param \WP_Dependencies     $dependencies Script or style dependencies.
+	 * @param string[]             $handles      Handles a block uses.
+	 * @param array<string,string> $asset_owners Handle => block type class.
+	 * @return string[]
+	 */
+	private function get_missing_asset_owners( \WP_Dependencies $dependencies, array $handles, array $asset_owners ): array {
+		$owners = array();
+		$seen   = array();
+		while ( ! empty( $handles ) ) {
+			$handle = array_pop( $handles );
+			if ( ! is_string( $handle ) || isset( $seen[ $handle ] ) ) {
+				continue;
+			}
+			$seen[ $handle ] = true;
+			if ( isset( $dependencies->registered[ $handle ] ) ) {
+				$handles = array_merge( $handles, (array) $dependencies->registered[ $handle ]->deps );
+			} elseif ( isset( $asset_owners[ $handle ] ) ) {
+				$owners[] = $asset_owners[ $handle ];
+			}
+		}
+
+		return $owners;
 	}
 
 	/**
@@ -370,16 +452,22 @@ final class BlockTypesController {
 	}
 
 	/**
-	 * The block type class (relative to the BlockTypes namespace) for each block name, recorded for the current block
-	 * type list. When it is missing or out of date, the next full registration records it.
+	 * The block class map recorded for the current block type list (see $block_class_map). When it is missing or out
+	 * of date, the next full registration records it.
 	 *
-	 * @return array<string,string>|null
+	 * @return array{classes: array<string,string>, hooked: array<string,string[]>, assets: array<string,string>}|null
 	 */
 	private function get_block_class_map(): ?array {
 		if ( null === self::$block_class_map ) {
 			$stored                = get_option( self::BLOCK_CLASS_MAP_OPTION );
 			$map                   = is_array( $stored ) ? ( $stored[ $this->get_block_class_map_key() ] ?? null ) : null;
-			self::$block_class_map = is_array( $map ) ? $map : array();
+			self::$block_class_map = is_array( $map ) && is_array( $map['classes'] ?? null ) && ! empty( $map['classes'] )
+				? array(
+					'classes' => $map['classes'],
+					'hooked'  => is_array( $map['hooked'] ?? null ) ? $map['hooked'] : array(),
+					'assets'  => is_array( $map['assets'] ?? null ) ? $map['assets'] : array(),
+				)
+				: array();
 		}
 
 		if ( empty( self::$block_class_map ) ) {
@@ -460,35 +548,96 @@ final class BlockTypesController {
 		$record_class_map = null === $only_classes && self::$record_block_class_map;
 		$registry         = \WP_Block_Type_Registry::get_instance();
 		$class_map        = array();
+		$asset_owners     = array();
+		$block_hooks      = array();
+		$capture_hooks    = static function ( $metadata ) use ( &$block_hooks ) {
+			// Read before filters such as SavedForLater's drop the hooks while a feature is off, so the map stays right
+			// when the feature is switched on.
+			if ( is_array( $metadata ) && is_string( $metadata['name'] ?? null ) && is_array( $metadata['blockHooks'] ?? null ) ) {
+				$block_hooks[ $metadata['name'] ] = $metadata['blockHooks'];
+			}
+			return $metadata;
+		};
+		if ( $record_class_map ) {
+			add_filter( 'block_type_metadata', $capture_hooks, PHP_INT_MAX );
+		}
 
 		// Blocks registered after the cache was built may have WooCommerce parents.
 		$this->registered_blocks_with_woocommerce_parents = null;
 
+		if ( $record_class_map ) {
+			$styles_before  = array_keys( wp_styles()->registered );
+			$scripts_before = array_keys( wp_scripts()->registered );
+		}
 		$lazy_classes = $this->lazy_blocks_controller->register_blocks( $block_classes );
+		if ( $record_class_map ) {
+			// Lazy blocks are registered together: custom style handles go to the block that registered them, and any
+			// other new handle to the lazy block that uses it.
+			$asset_owners = $this->lazy_blocks_controller->get_style_handle_owners();
+			$new_handles  = array_flip( array_merge( array_diff( array_keys( wp_styles()->registered ), $styles_before ), array_diff( array_keys( wp_scripts()->registered ), $scripts_before ) ) );
+			foreach ( $this->lazy_blocks_controller->get_registered_block_names() as $block_type_class => $block_name ) {
+				$block_type = $registry->get_registered( $block_name );
+				if ( ! $block_type ) {
+					continue;
+				}
+				foreach ( array_merge( (array) $block_type->style_handles, (array) $block_type->view_style_handles, (array) $block_type->script_handles, (array) $block_type->view_script_handles ) as $handle ) {
+					if ( is_string( $handle ) && isset( $new_handles[ $handle ] ) && ! isset( $asset_owners[ $handle ] ) ) {
+						$asset_owners[ $handle ] = $block_type_class;
+					}
+				}
+			}
+		}
 		foreach ( array_diff( $block_classes, $lazy_classes ) as $block_type_class ) {
-			$names_before = $record_class_map ? array_keys( $registry->get_all_registered() ) : array();
+			if ( $record_class_map ) {
+				$names_before   = array_keys( $registry->get_all_registered() );
+				$styles_before  = array_keys( wp_styles()->registered );
+				$scripts_before = array_keys( wp_scripts()->registered );
+			}
 			new $block_type_class( $this->asset_api, $this->asset_data_registry, new IntegrationRegistry() );
 			if ( $record_class_map ) {
 				foreach ( array_diff( array_keys( $registry->get_all_registered() ), $names_before ) as $block_name ) {
 					$class_map[ $block_name ] = $block_type_class;
 				}
+				$new_handles = array_merge( array_diff( array_keys( wp_styles()->registered ), $styles_before ), array_diff( array_keys( wp_scripts()->registered ), $scripts_before ) );
+				foreach ( $new_handles as $handle ) {
+					$asset_owners[ $handle ] = $block_type_class;
+				}
 			}
 		}
 
 		if ( $record_class_map ) {
+			remove_filter( 'block_type_metadata', $capture_hooks, PHP_INT_MAX );
 			self::$record_block_class_map = false;
 			$class_map                    = array_merge( array_flip( $this->lazy_blocks_controller->get_registered_block_names() ), $class_map );
 			$prefix                       = __NAMESPACE__ . '\\BlockTypes\\';
 			foreach ( $class_map as $block_name => $block_type_class ) {
 				$class_map[ $block_name ] = substr( $block_type_class, strlen( $prefix ) );
 			}
-			self::$block_class_map = $class_map;
+			foreach ( $asset_owners as $handle => $block_type_class ) {
+				$asset_owners[ $handle ] = substr( $block_type_class, strlen( $prefix ) );
+			}
+
+			$hooked = array();
+			foreach ( array_keys( $class_map ) as $block_name ) {
+				$block_type = $registry->get_registered( $block_name );
+				$hooks      = array_merge( $block_hooks[ $block_name ] ?? array(), $block_type ? (array) $block_type->block_hooks : array() );
+				foreach ( array_keys( $hooks ) as $anchor ) {
+					$hooked[ isset( $class_map[ $anchor ] ) ? $anchor : '*' ][] = $block_name;
+				}
+			}
+			$hooked = array_map( static fn( $names ) => array_values( array_unique( $names ) ), $hooked );
+
+			self::$block_class_map = empty( $class_map ) ? array() : array(
+				'classes' => $class_map,
+				'hooked'  => $hooked,
+				'assets'  => $asset_owners,
+			);
 			if ( ! empty( $class_map ) ) {
 				// Keep a few maps, so requests whose block type list a filter changes don't keep replacing each other's.
 				$stored = get_option( self::BLOCK_CLASS_MAP_OPTION );
 				$stored = is_array( $stored ) ? $stored : array();
 				unset( $stored[ $this->get_block_class_map_key() ] );
-				$stored[ $this->get_block_class_map_key() ] = $class_map;
+				$stored[ $this->get_block_class_map_key() ] = self::$block_class_map;
 				update_option( self::BLOCK_CLASS_MAP_OPTION, array_slice( $stored, -self::MAX_BLOCK_CLASS_MAPS, null, true ), false );
 			}
 		}

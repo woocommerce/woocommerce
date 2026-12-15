@@ -5,7 +5,8 @@ namespace Automattic\WooCommerce\Tests\Blocks;
 
 use Automattic\WooCommerce\Blocks\BlockTypesController;
 use Automattic\WooCommerce\Blocks\BlockTypesLazyController;
-use Automattic\WooCommerce\Blocks\BlockUsageIndex;
+use Automattic\WooCommerce\Enums\BlockUsageIndexStatus;
+use Automattic\WooCommerce\Internal\Blocks\BlockUsageIndex;
 use Automattic\WooCommerce\Blocks\Package;
 use WC_Unit_Test_Case;
 use WP_Block_Type_Registry;
@@ -85,8 +86,8 @@ class BlockTypesControllerDeferredRegistrationTest extends WC_Unit_Test_Case {
 		$lazy_registered = new \ReflectionProperty( BlockTypesLazyController::class, 'registered_blocks' );
 		$lazy_registered->setAccessible( true );
 		$lazy_registered->setValue( $lazy_property->getValue( $this->sut ), array() );
-		remove_filter( 'the_content', array( $this->sut, 'register_blocks_for_content' ), 8 );
-		remove_filter( 'widget_block_content', array( $this->sut, 'register_blocks_for_content' ), 8 );
+		remove_filter( 'the_content', array( $this->sut, 'register_blocks_for_content' ), 7 );
+		remove_filter( 'widget_block_content', array( $this->sut, 'register_blocks_for_content' ), 7 );
 		remove_filter( 'pre_render_block', array( $this->sut, 'register_blocks_for_rendered_block' ), 1 );
 	}
 
@@ -127,7 +128,7 @@ class BlockTypesControllerDeferredRegistrationTest extends WC_Unit_Test_Case {
 			array(
 				'version'    => BlockUsageIndex::VERSION,
 				'wc_version' => WC_VERSION,
-				'status'     => BlockUsageIndex::STATUS_COMPLETE,
+				'status'     => BlockUsageIndexStatus::COMPLETE,
 				'blocks'     => array_values( array_unique( $blocks ) ),
 				'attempts'   => 0,
 			)
@@ -178,8 +179,8 @@ class BlockTypesControllerDeferredRegistrationTest extends WC_Unit_Test_Case {
 		$this->init_with_registration_deferred();
 
 		$this->assertFalse( $this->is_registered( self::SAMPLE_BLOCK ) );
-		$this->assertSame( 8, has_filter( 'the_content', array( $this->sut, 'register_blocks_for_content' ) ), 'Must run before do_blocks (9).' );
-		$this->assertSame( 8, has_filter( 'widget_block_content', array( $this->sut, 'register_blocks_for_content' ) ), 'Must run before do_blocks (9).' );
+		$this->assertSame( 7, has_filter( 'the_content', array( $this->sut, 'register_blocks_for_content' ) ), 'Must run before block hooks (8) and do_blocks (9).' );
+		$this->assertSame( 7, has_filter( 'widget_block_content', array( $this->sut, 'register_blocks_for_content' ) ), 'Must run before do_blocks (9).' );
 		$this->assertSame( 1, has_filter( 'pre_render_block', array( $this->sut, 'register_blocks_for_rendered_block' ) ), 'Must run before the pre_render_block callbacks of the blocks it registers.' );
 	}
 
@@ -228,10 +229,44 @@ class BlockTypesControllerDeferredRegistrationTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'wc-block-grid', $html );
 		$this->assertTrue( $this->is_registered( 'woocommerce/product-new' ) );
 		$this->assertFalse( $this->is_registered( self::OTHER_BLOCK ) );
-		$this->assertSame( 8, has_filter( 'the_content', array( $this->sut, 'register_blocks_for_content' ) ) );
+		$this->assertSame( 7, has_filter( 'the_content', array( $this->sut, 'register_blocks_for_content' ) ) );
 
 		do_blocks( '<!-- wp:woocommerce/mini-cart /-->' );
 		$this->assertTrue( $this->is_registered( self::OTHER_BLOCK ), 'A later block should still be caught.' );
+	}
+
+	/**
+	 * @testdox Blocks hooked to a block in use (blockHooks), such as Saved for Later after Cart, should be registered.
+	 */
+	public function test_hooked_blocks_are_registered_with_their_anchor(): void {
+		$this->record_block_class_map();
+		$this->store_index( array( 'post:1' => array( 'woocommerce/cart' ) ) );
+
+		$this->init_with_registration_deferred();
+
+		$this->assertTrue( $this->is_registered( 'woocommerce/cart' ) );
+		$this->assertTrue( $this->is_registered( 'woocommerce/saved-for-later' ) );
+		$this->assertFalse( $this->is_registered( self::OTHER_BLOCK ) );
+	}
+
+	/**
+	 * @testdox A block whose stylesheet another block type registers should get that block type registered too.
+	 */
+	public function test_block_types_that_register_shared_assets_are_registered(): void {
+		foreach ( array_keys( wp_styles()->registered ) as $handle ) {
+			if ( 0 === strpos( $handle, 'wc-blocks-style-' ) ) {
+				wp_deregister_style( $handle );
+			}
+		}
+		$this->record_block_class_map();
+		wp_deregister_style( 'wc-blocks-style-all-products' );
+		$this->store_index( array( 'post:1' => array( 'woocommerce/product-new' ) ) );
+
+		$this->init_with_registration_deferred();
+
+		$this->assertTrue( $this->is_registered( 'woocommerce/product-new' ) );
+		$this->assertTrue( wp_style_is( 'wc-blocks-style-all-products', 'registered' ), 'The product grid stylesheet should be registered.' );
+		$this->assertFalse( $this->is_registered( self::OTHER_BLOCK ) );
 	}
 
 	/**
@@ -298,7 +333,7 @@ class BlockTypesControllerDeferredRegistrationTest extends WC_Unit_Test_Case {
 		$maps = get_option( BlockTypesController::BLOCK_CLASS_MAP_OPTION );
 		$key  = array_key_first( $maps );
 
-		$maps[ $key ][ self::SAMPLE_BLOCK ] = 'MiniCart';
+		$maps[ $key ]['classes'][ self::SAMPLE_BLOCK ] = 'MiniCart';
 		update_option( BlockTypesController::BLOCK_CLASS_MAP_OPTION, $maps );
 		$this->store_index( array( 'post:1' => array( self::SAMPLE_BLOCK ) ) );
 

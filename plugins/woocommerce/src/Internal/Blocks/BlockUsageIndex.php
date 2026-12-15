@@ -5,9 +5,13 @@
 
 declare( strict_types = 1 );
 
-namespace Automattic\WooCommerce\Blocks;
+namespace Automattic\WooCommerce\Internal\Blocks;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Blocks\BlockPatterns;
+use Automattic\WooCommerce\Blocks\BlockTypesController;
+use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Enums\BlockUsageIndexStatus;
 
 /**
  * Records which WooCommerce blocks saved content on the site uses.
@@ -49,17 +53,19 @@ class BlockUsageIndex {
 	const VERSION = 1;
 
 	/**
-	 * Index status once a full build has finished.
+	 * Name of the option that serves as a lock while the sources are read and written, so two requests can't
+	 * overwrite each other's changes.
 	 */
-	const STATUS_COMPLETE = 'complete';
+	const LOCK_OPTION_NAME = 'woocommerce_block_usage_lock';
 
 	/**
-	 * Index status while a full build is scheduled but has not finished.
+	 * Seconds after which a lock that was never released is considered abandoned.
 	 */
-	const STATUS_PENDING = 'pending';
+	const LOCK_TIMEOUT = 60;
 
 	/**
-	 * How many times a build is scheduled before giving up, for example when it keeps running out of memory.
+	 * How many times a build, or a background rebuild, is scheduled in a row without finishing before giving up, for
+	 * example when it keeps running out of memory.
 	 */
 	const MAX_BUILD_ATTEMPTS = 3;
 
@@ -112,7 +118,7 @@ class BlockUsageIndex {
 	 *
 	 * @internal
 	 */
-	public function init(): void {
+	public function register_hooks(): void {
 		add_action( 'wp_after_insert_post', array( $this, 'handle_post_saved' ), 10, 2 );
 		add_action( 'deleted_post', array( $this, 'handle_post_deleted' ) );
 		add_action( 'add_option_widget_block', array( $this, 'handle_widgets_saved' ), 10, 0 );
@@ -136,7 +142,7 @@ class BlockUsageIndex {
 	 */
 	public function is_ready(): bool {
 		$index = $this->get_index();
-		if ( null === $index || self::STATUS_COMPLETE !== $index['status'] ) {
+		if ( null === $index || BlockUsageIndexStatus::COMPLETE !== $index['status'] ) {
 			$this->schedule_build();
 			return false;
 		}
@@ -162,10 +168,18 @@ class BlockUsageIndex {
 			return;
 		}
 
-		if ( null === $this->get_index() || ! function_exists( 'as_has_scheduled_action' ) || as_has_scheduled_action( self::BUILD_ACTION, array(), 'woocommerce' ) ) {
+		$index = $this->get_index();
+		if (
+			null === $index
+			|| (int) ( $index['rebuild_attempts'] ?? 0 ) >= self::MAX_BUILD_ATTEMPTS
+			|| ! function_exists( 'as_has_scheduled_action' )
+			|| as_has_scheduled_action( self::BUILD_ACTION, array(), 'woocommerce' )
+		) {
 			return;
 		}
 
+		$index['rebuild_attempts'] = (int) ( $index['rebuild_attempts'] ?? 0 ) + 1;
+		$this->write_index( $index );
 		as_schedule_single_action( time() + self::REBUILD_DELAY, self::BUILD_ACTION, array(), 'woocommerce', true );
 	}
 
@@ -194,7 +208,7 @@ class BlockUsageIndex {
 	 */
 	public function get_used_block_names(): array {
 		$index = $this->get_index();
-		if ( null === $index || self::STATUS_COMPLETE !== $index['status'] ) {
+		if ( null === $index || BlockUsageIndexStatus::COMPLETE !== $index['status'] ) {
 			return array( self::ALL_BLOCKS );
 		}
 
@@ -322,6 +336,9 @@ class BlockUsageIndex {
 	public function build(): void {
 		global $wpdb;
 
+		// Posts saved from this second on are read again below, once the lock is held.
+		$started_at = time();
+
 		$block_like   = '%' . $wpdb->esc_like( 'wp:woocommerce/' ) . '%';
 		$pattern_like = '%' . $wpdb->esc_like( 'wp:pattern' ) . '%';
 		$wc_like      = '%' . $wpdb->esc_like( '"woocommerce' ) . '%';
@@ -340,13 +357,72 @@ class BlockUsageIndex {
 				$wc_like
 			)
 		);
+		// A failed query returns no rows rather than false, so check for an error before trusting the result. The
+		// current index (or the pending one, which a later attempt retries) stays as it is.
+		if ( '' !== $wpdb->last_error ) {
+			return;
+		}
 
 		$sources = array();
-		foreach ( array_chunk( array_map( 'intval', $post_ids ), self::BUILD_BATCH_SIZE ) as $batch ) {
+		if ( ! $this->read_posts_into_sources( array_map( 'intval', $post_ids ), $sources ) || ! $this->acquire_lock( 10 ) ) {
+			return;
+		}
+
+		try {
+			// Read again the posts saved or deleted while the build ran, since their saves went to the old sources.
+			$changed_ids = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type <> 'revision' AND post_modified_gmt >= %s", gmdate( 'Y-m-d H:i:s', $started_at - 1 ) ) );
+			if ( '' !== $wpdb->last_error ) {
+				return;
+			}
+			foreach ( array_map( 'intval', $changed_ids ) as $post_id ) {
+				unset( $sources[ 'post:' . $post_id ] );
+			}
+			if ( ! $this->read_posts_into_sources( array_map( 'intval', $changed_ids ), $sources ) || ! $this->remove_deleted_posts( $sources ) ) {
+				return;
+			}
+
+			$widget_names = $this->get_block_names_in_widgets();
+			if ( ! empty( $widget_names ) ) {
+				$sources['widgets'] = $widget_names;
+			}
+
+			$this->save_sources( $sources );
+			$this->save_index(
+				BlockUsageIndexStatus::COMPLETE,
+				$sources,
+				array(
+					'built_at'             => time(),
+					'attempts'             => 0,
+					'rebuild_requested_at' => 0,
+					'rebuild_attempts'     => 0,
+				)
+			);
+		} finally {
+			$this->release_lock();
+		}
+	}
+
+	/**
+	 * Read the given posts and add the WooCommerce blocks each one uses to the sources.
+	 *
+	 * @param int[] $post_ids Post IDs.
+	 * @param array $sources  Sources to add to.
+	 * @return bool False when a query failed.
+	 */
+	private function read_posts_into_sources( array $post_ids, array &$sources ): bool {
+		global $wpdb;
+
+		foreach ( array_chunk( $post_ids, self::BUILD_BATCH_SIZE ) as $batch ) {
 			$placeholders = implode( ',', array_fill( 0, count( $batch ), '%d' ) );
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %d placeholders are built above.
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_content, post_excerpt FROM {$wpdb->posts} WHERE ID IN ( $placeholders )", $batch ) );
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_type, post_status, post_content, post_excerpt FROM {$wpdb->posts} WHERE ID IN ( $placeholders )", $batch ) );
+			if ( '' !== $wpdb->last_error ) {
+				return false;
+			}
 			foreach ( $rows as $row ) {
+				if ( 'revision' === $row->post_type || in_array( $row->post_status, array( 'auto-draft', 'trash' ), true ) ) {
+					continue;
+				}
 				$names = $this->get_block_names_in_post( (string) $row->post_content, (string) $row->post_excerpt );
 				if ( ! empty( $names ) ) {
 					$sources[ 'post:' . (int) $row->ID ] = $names;
@@ -354,13 +430,79 @@ class BlockUsageIndex {
 			}
 		}
 
-		$widget_names = $this->get_block_names_in_widgets();
-		if ( ! empty( $widget_names ) ) {
-			$sources['widgets'] = $widget_names;
+		return true;
+	}
+
+	/**
+	 * Drop the sources of posts that no longer exist.
+	 *
+	 * @param array $sources Sources.
+	 * @return bool False when the query failed.
+	 */
+	private function remove_deleted_posts( array &$sources ): bool {
+		global $wpdb;
+
+		$post_ids = array();
+		foreach ( array_keys( $sources ) as $key ) {
+			if ( 0 === strpos( (string) $key, 'post:' ) ) {
+				$post_ids[] = (int) substr( (string) $key, 5 );
+			}
 		}
 
-		$this->save_sources( $sources );
-		$this->save_index( self::STATUS_COMPLETE, $sources, array( 'built_at' => time() ) );
+		foreach ( array_chunk( $post_ids, self::BUILD_BATCH_SIZE ) as $batch ) {
+			$placeholders = implode( ',', array_fill( 0, count( $batch ), '%d' ) );
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %d placeholders are built above.
+			$existing = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE ID IN ( $placeholders )", $batch ) );
+			if ( '' !== $wpdb->last_error ) {
+				return false;
+			}
+			foreach ( array_diff( $batch, array_map( 'intval', $existing ) ) as $post_id ) {
+				unset( $sources[ 'post:' . $post_id ] );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Take the lock that guards the sources, waiting up to the given number of seconds for another request to finish.
+	 * A lock older than LOCK_TIMEOUT is taken over.
+	 *
+	 * @param int $wait_seconds How long to wait.
+	 * @return bool Whether the lock was taken.
+	 */
+	private function acquire_lock( int $wait_seconds = 0 ): bool {
+		global $wpdb;
+
+		$give_up_at = microtime( true ) + $wait_seconds;
+		do {
+			$now = (string) time();
+			// An INSERT on the unique option name is atomic, unlike add_option(), which updates an existing row.
+			if ( 1 === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} ( option_name, option_value, autoload ) VALUES ( %s, %s, 'off' )", self::LOCK_OPTION_NAME, $now ) ) ) {
+				return true;
+			}
+
+			$locked_at = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK_OPTION_NAME ) );
+			if ( null !== $locked_at && (int) $locked_at < time() - self::LOCK_TIMEOUT
+				&& 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $now, self::LOCK_OPTION_NAME, $locked_at ) )
+			) {
+				return true;
+			}
+
+			if ( microtime( true ) >= $give_up_at ) {
+				return false;
+			}
+			usleep( 100000 );
+		} while ( true );
+	}
+
+	/**
+	 * Release the lock that guards the sources.
+	 */
+	private function release_lock(): void {
+		global $wpdb;
+
+		$wpdb->delete( $wpdb->options, array( 'option_name' => self::LOCK_OPTION_NAME ) );
 	}
 
 	/**
@@ -375,7 +517,15 @@ class BlockUsageIndex {
 			return;
 		}
 
-		$this->save_index( self::STATUS_PENDING, array(), array( 'attempts' => $attempts + 1 ) );
+		$this->save_index(
+			BlockUsageIndexStatus::PENDING,
+			array(),
+			array(
+				'attempts'         => $attempts + 1,
+				'built_at'         => 0,
+				'rebuild_attempts' => 0,
+			)
+		);
 		as_schedule_single_action( time(), self::BUILD_ACTION, array(), 'woocommerce', true );
 	}
 
@@ -468,31 +618,36 @@ class BlockUsageIndex {
 	 */
 	private function set_source( string $key, array $names ): void {
 		$index = $this->get_index();
-		if ( null === $index || self::STATUS_COMPLETE !== $index['status'] ) {
+		if ( null === $index || BlockUsageIndexStatus::COMPLETE !== $index['status'] ) {
 			return;
 		}
 
-		$names   = self::normalize_names( $names );
-		$sources = $this->get_sources();
-		if ( (array) ( $sources[ $key ] ?? array() ) === $names ) {
+		$names = self::normalize_names( $names );
+		if ( (array) ( $this->get_sources()[ $key ] ?? array() ) === $names ) {
 			return;
 		}
 
-		if ( empty( $names ) ) {
-			unset( $sources[ $key ] );
-		} else {
-			$sources[ $key ] = $names;
+		// Another request is updating the sources: rebuild a little later instead, so neither change is lost.
+		if ( ! $this->acquire_lock( 2 ) ) {
+			$this->schedule_rebuild();
+			return;
 		}
 
-		$this->save_sources( $sources );
-		$this->save_index(
-			self::STATUS_COMPLETE,
-			$sources,
-			array(
-				'built_at'             => (int) ( $index['built_at'] ?? 0 ),
-				'rebuild_requested_at' => (int) ( $index['rebuild_requested_at'] ?? 0 ),
-			)
-		);
+		try {
+			// Read the sources from the database, not a cache another request may have made stale.
+			wp_cache_delete( self::SOURCES_OPTION_NAME, 'options' );
+			$sources = $this->get_sources();
+			if ( empty( $names ) ) {
+				unset( $sources[ $key ] );
+			} else {
+				$sources[ $key ] = $names;
+			}
+
+			$this->save_sources( $sources );
+			$this->save_index( BlockUsageIndexStatus::COMPLETE, $sources, array() );
+		} finally {
+			$this->release_lock();
+		}
 	}
 
 	/**
@@ -541,24 +696,29 @@ class BlockUsageIndex {
 	 *
 	 * @param string                  $status  Index status.
 	 * @param array<string, string[]> $sources Block names per source.
-	 * @param array<string, int>      $times   Build attempts while pending, when the index was built, and when a
-	 *                                         background rebuild was last asked for.
+	 * @param array<string, int>      $times   Counters and times to change (attempts, built_at, rebuild_requested_at,
+	 *                                         rebuild_attempts); the others keep their current values.
 	 */
 	private function save_index( string $status, array $sources, array $times ): void {
 		$blocks = array();
 		foreach ( $sources as $names ) {
-			$blocks = array_merge( $blocks, (array) $names );
+			foreach ( (array) $names as $name ) {
+				$blocks[ $name ] = true;
+			}
 		}
 
+		$current = $this->get_index() ?? array();
+		$counter = static fn( string $field ): int => (int) ( $times[ $field ] ?? $current[ $field ] ?? 0 );
 		$this->write_index(
 			array(
 				'version'              => self::VERSION,
 				'wc_version'           => Constants::get_constant( 'WC_VERSION' ),
 				'status'               => $status,
-				'blocks'               => self::normalize_names( $blocks ),
-				'attempts'             => (int) ( $times['attempts'] ?? 0 ),
-				'built_at'             => (int) ( $times['built_at'] ?? 0 ),
-				'rebuild_requested_at' => (int) ( $times['rebuild_requested_at'] ?? 0 ),
+				'blocks'               => self::normalize_names( array_keys( $blocks ) ),
+				'attempts'             => $counter( 'attempts' ),
+				'built_at'             => $counter( 'built_at' ),
+				'rebuild_requested_at' => $counter( 'rebuild_requested_at' ),
+				'rebuild_attempts'     => $counter( 'rebuild_attempts' ),
 			)
 		);
 	}
