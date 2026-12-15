@@ -29,7 +29,6 @@ class ProductSummaryTest extends WC_Unit_Test_Case {
 		$html = $this->render_summary(
 			$product->get_id(),
 			array(
-				'fontSize' => 'large',
 				'showLink' => true,
 				'linkText' => 'Read more',
 			)
