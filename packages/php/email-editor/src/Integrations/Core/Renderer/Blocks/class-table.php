@@ -40,12 +40,13 @@ class Table extends Abstract_Block_Renderer {
 	private const CHARACTER_WIDTH_EM = 0.6;
 
 	/**
-	 * The widest a capital, any other character and a space get, in multiples of the font size.
+	 * The widest a capital, any other character, a space and a CJK character or emoji get, in multiples of the font size.
 	 * Pixel widths must fit the actual word, which may be capitals, bold or in a wider font.
 	 */
 	private const MAX_CAPITAL_WIDTH_EM   = 0.85;
 	private const MAX_CHARACTER_WIDTH_EM = 0.7;
 	private const MAX_SPACE_WIDTH_EM     = 0.35;
+	private const MAX_WIDE_WIDTH_EM      = 1.2;
 
 	/**
 	 * Words longer than this, such as URLs, break anyway, so they don't reserve more than this.
@@ -516,7 +517,8 @@ class Table extends Abstract_Block_Renderer {
 		foreach ( $rows[0] as $cell ) {
 			$column_count += $cell['span'];
 		}
-		if ( $column_count < 2 ) {
+		// A column reached only by spanning cells has no text of its own to size it by.
+		if ( $column_count < 2 || count( array_intersect_key( $longest_line, array_flip( range( 0, $column_count - 1 ) ) ) ) < $column_count ) {
 			return array();
 		}
 
@@ -591,6 +593,8 @@ class Table extends Abstract_Block_Renderer {
 		foreach ( false === $characters ? array() : $characters as $character ) {
 			if ( ctype_space( $character ) ) {
 				$width += self::MAX_SPACE_WIDTH_EM;
+			} elseif ( preg_match( '/[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{So}]/u', $character ) ) {
+				$width += self::MAX_WIDE_WIDTH_EM;
 			} elseif ( mb_strtolower( $character ) !== $character ) {
 				$width += self::MAX_CAPITAL_WIDTH_EM;
 			} else {

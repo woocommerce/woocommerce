@@ -859,6 +859,11 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 				<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>MARKET</td></tr></tbody>',
 				array( '', '99px' ),
 			),
+			// CJK characters and emoji are about as wide as the font size, so "お届け予定日" gets 7.2em (1.2em a character).
+			'CJK text in a short column'              => array(
+				'<tbody><tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td>お届け予定日</td></tr></tbody>',
+				array( '', '133px' ),
+			),
 			// Short columns this wide would leave too little of a phone for the long one, so the columns
 			// share the width in percentages: each gets room for its longest word, and the long text the rest.
 			'short columns too wide for pixel widths' => array(
@@ -896,6 +901,21 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 		$widths = $this->get_first_row_widths( $rendered );
 		$this->assertSame( array( '', '96px' ), $widths );
 		$this->assertGreaterThanOrEqual( 54 + 17, (int) $widths[1], 'The short column should fit "Market".' );
+	}
+
+	/**
+	 * Test a column that only spanning cells reach keeps an equal share, since none of its own text
+	 * can be measured and it would otherwise shrink to the width of its padding.
+	 */
+	public function testItKeepsEqualColumnsWhenAColumnIsOnlySpanned(): void {
+		$rendered = $this->render_table(
+			'<tbody>
+				<tr><td>Set the order type to market, then check the amount before you confirm the trade.</td><td colspan="2">Note</td></tr>
+				<tr><td>Keep the confirmation email for your records.</td><td colspan="2">Done</td></tr>
+			</tbody>'
+		);
+
+		$this->assertSame( array( '', '' ), $this->get_first_row_widths( $rendered ) );
 	}
 
 	/**
