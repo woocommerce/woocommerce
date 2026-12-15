@@ -393,8 +393,8 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 		}
 		$parsed_paragraph                   = $this->parsed_paragraph;
 		$parsed_paragraph['attrs']['style'] = array( 'background' => $background );
-		// Core adds the background to the paragraph when it renders the block.
-		$content = wp_render_background_support( '<p>Lorem Ipsum</p>', $parsed_paragraph );
+		// The markup WordPress 7.2 renders for the block.
+		$content = '<p class="has-background" style="background-image:url(&apos;https://example.com/image.jpg&apos;);background-size:' . ( $size ?? 'cover' ) . ';">Lorem Ipsum</p>';
 
 		$rendered = $this->paragraph_renderer->render( $content, $parsed_paragraph, $this->rendering_context );
 

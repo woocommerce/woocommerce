@@ -374,8 +374,8 @@ class Heading_Test extends \Email_Editor_Integration_Test_Case {
 	public function testItRendersBackgroundImageOnTableCell(): void {
 		$parsed_heading                   = $this->parsed_heading;
 		$parsed_heading['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) ) );
-		// Core adds the background to the heading when it renders the block.
-		$content = wp_render_background_support( '<h1>This is Heading 1</h1>', $parsed_heading );
+		// The markup WordPress 7.2 renders for the block.
+		$content = '<h1 class="has-background" style="background-image:url(&apos;https://example.com/image.jpg&apos;);background-size:cover;">This is Heading 1</h1>';
 
 		$rendered = $this->heading_renderer->render( $content, $parsed_heading, $this->rendering_context );
 

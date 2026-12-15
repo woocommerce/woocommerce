@@ -205,8 +205,8 @@ class List_Block_Test extends \Email_Editor_Integration_Test_Case {
 	public function testItRendersBackgroundImage(): void {
 		$parsed_list                   = $this->parsed_list;
 		$parsed_list['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) ) );
-		// Core adds the background to the list when it renders the block.
-		$content = wp_render_background_support( '<ul><li>Item 1</li></ul>', $parsed_list );
+		// The markup WordPress 7.2 renders for the block.
+		$content = '<ul class="has-background" style="background-image:url(&apos;https://example.com/image.jpg&apos;);background-size:cover;"><li>Item 1</li></ul>';
 
 		$rendered = $this->list_renderer->render( $content, $parsed_list, $this->rendering_context );
 
