@@ -420,12 +420,16 @@ class Table extends Abstract_Block_Renderer {
 	 * Each column first gets room for its longest word on a phone, then the rest of the width goes
 	 * to the columns with the most text, in proportion to how much longer it is than that word.
 	 * Returns a whole-number percentage for each cell of the first row, adding up to 100, or an
-	 * empty array when the table has a single column or a row span.
+	 * empty array when the table has a single column, a row span, or an image, whose width text can't measure.
 	 *
 	 * @param string $table_html Table HTML.
 	 * @return int[]
 	 */
 	private function get_first_row_widths( string $table_html ): array {
+		if ( preg_match( '/<(img|svg|video|iframe|picture|object|embed)\b/i', $table_html ) ) {
+			return array();
+		}
+
 		$dom_helper = new Dom_Document_Helper( $table_html );
 		$rows       = array();
 		foreach ( $dom_helper->find_elements( 'tr' ) as $row ) {

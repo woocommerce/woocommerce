@@ -875,6 +875,18 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test a column of images keeps an equal share, since only text can be measured and an image
+	 * column would otherwise shrink to the width of its padding.
+	 */
+	public function testItKeepsEqualColumnsWhenACellHoldsAnImage(): void {
+		$rendered = $this->render_table(
+			'<tbody><tr><td><img src="https://example.com/thumbnail.png" alt="" width="120" height="120"></td><td>Buys or sells at the next price the market offers, which can differ from the price shown.</td></tr></tbody>'
+		);
+
+		$this->assertSame( array( '', '' ), $this->get_first_row_widths( $rendered ) );
+	}
+
+	/**
 	 * Test it does not apply fixed layout when class is not present
 	 */
 	public function testItDoesNotApplyFixedLayoutWithoutClass(): void {
