@@ -73,4 +73,15 @@ class ProductPriceTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $html->next_tag( array( 'class_name' => 'wc-block-components-product-price' ) ) );
 		$this->assertTrue( $html->has_class( 'has-text-align-left' ) );
 	}
+
+	/**
+	 * @testdox Product Price renders nothing for a product without a price, so its border doesn't show as an empty box.
+	 */
+	public function test_renders_nothing_without_a_price(): void {
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '' ) );
+
+		$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product->get_id() . '} --><!-- wp:woocommerce/product-price {"style":{"border":{"width":"1px","style":"solid"}}} /--><!-- /wp:woocommerce/single-product -->' );
+
+		$this->assertStringNotContainsString( 'wp-block-woocommerce-product-price', $markup );
+	}
 }

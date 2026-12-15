@@ -79,6 +79,11 @@ class ProductPrice extends AbstractBlock {
 				}
 			}
 
+			$price_html = $product->get_price_html();
+			if ( '' === $price_html && ! $is_interactive ) {
+				return '';
+			}
+
 			$wrapper_attributes     = array();
 			$interactive_attributes = '';
 			$context_directive      = '';
@@ -103,7 +108,7 @@ class ProductPrice extends AbstractBlock {
 				esc_attr( $styles_and_classes['classes'] ),
 				esc_attr( $styles_and_classes['styles'] ),
 				$interactive_attributes,
-				$product->get_price_html()
+				$price_html
 			);
 		}
 	}
