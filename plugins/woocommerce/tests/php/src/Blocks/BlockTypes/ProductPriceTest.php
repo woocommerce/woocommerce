@@ -43,4 +43,18 @@ class ProductPriceTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( $expected_interactive, str_contains( $markup, 'data-wp-watch="callbacks.updateValue"' ) );
 	}
+
+	/**
+	 * @testdox Product Price prints the text align class from its own textAlign setting on the inner price element.
+	 */
+	public function test_inner_price_gets_its_own_text_align_class(): void {
+		$product = WC_Helper_Product::create_simple_product();
+
+		$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product->get_id() . '} --><!-- wp:woocommerce/product-price {"textAlign":"left"} /--><!-- /wp:woocommerce/single-product -->' );
+
+		$html = new \WP_HTML_Tag_Processor( $markup );
+
+		$this->assertTrue( $html->next_tag( array( 'class_name' => 'wc-block-components-product-price' ) ) );
+		$this->assertTrue( $html->has_class( 'has-text-align-left' ) );
+	}
 }
