@@ -198,4 +198,22 @@ class List_Block_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered             = $this->list_renderer->render( '<ol start="3" class="wp-block-list"><li>One</li><li>Two</li></ol>', $parsed_list, $this->rendering_context );
 		$this->assertStringContainsString( 'class="wp-block-list"><li>One</li><li>Two</li></ol>', $rendered );
 	}
+
+	/**
+	 * Test it keeps the background image on the list with readable CSS.
+	 */
+	public function testItRendersBackgroundImage(): void {
+		$parsed_list                   = $this->parsed_list;
+		$parsed_list['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) ) );
+		// Core adds the background to the list when it renders the block.
+		$content = wp_render_background_support( '<ul><li>Item 1</li></ul>', $parsed_list );
+
+		$rendered = $this->list_renderer->render( $content, $parsed_list, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'ul' ) ) );
+		$list_style = (string) $html->get_attribute( 'style' );
+		$this->assertStringContainsString( "background-image:url('https://example.com/image.jpg');", $list_style );
+		$this->assertStringContainsString( 'background-size:cover;', $list_style );
+	}
 }

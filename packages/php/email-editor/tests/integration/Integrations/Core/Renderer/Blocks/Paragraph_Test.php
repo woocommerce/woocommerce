@@ -378,4 +378,43 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertStringNotContainsString( 'text-align:center;', $rendered );
 		$this->assertStringNotContainsString( 'align="center"', $rendered );
 	}
+
+	/**
+	 * Test it renders the background image once, on the table cell, with the size the user picked or cover.
+	 *
+	 * @dataProvider background_size_provider
+	 * @param string|null $size     Background size saved in the block, or null for none.
+	 * @param string      $expected Expected background size on the table cell.
+	 */
+	public function testItRendersBackgroundImageOnTableCell( ?string $size, string $expected ): void {
+		$background = array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) );
+		if ( null !== $size ) {
+			$background['backgroundSize'] = $size;
+		}
+		$parsed_paragraph                   = $this->parsed_paragraph;
+		$parsed_paragraph['attrs']['style'] = array( 'background' => $background );
+		// Core adds the background to the paragraph when it renders the block.
+		$content = wp_render_background_support( '<p>Lorem Ipsum</p>', $parsed_paragraph );
+
+		$rendered = $this->paragraph_renderer->render( $content, $parsed_paragraph, $this->rendering_context );
+
+		$this->assertSame( 1, substr_count( $rendered, 'background-image' ) );
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'td' ) ) );
+		$cell_style = (string) $html->get_attribute( 'style' );
+		$this->assertStringContainsString( "background-image:url('https://example.com/image.jpg');", $cell_style );
+		$this->assertStringContainsString( "background-size:{$expected};", $cell_style );
+	}
+
+	/**
+	 * Background sizes saved in the block and the size the table cell gets.
+	 *
+	 * @return array<string, array{0: string|null, 1: string}>
+	 */
+	public static function background_size_provider(): array {
+		return array(
+			'no size'      => array( null, 'cover' ),
+			'contain size' => array( 'contain', 'contain' ),
+		);
+	}
 }

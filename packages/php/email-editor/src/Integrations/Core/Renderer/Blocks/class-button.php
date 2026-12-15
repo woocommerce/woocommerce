@@ -28,13 +28,16 @@ class Button extends Abstract_Block_Renderer {
 	 * @return array
 	 */
 	private function get_wrapper_styles( array $block_attributes, Rendering_Context $rendering_context ) {
-		$block_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background-color', 'color', 'typography', 'spacing' ) );
+		$block_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background', 'background-color', 'color', 'typography', 'spacing' ) );
 
 		return Styles_Helper::extend_block_styles(
 			$block_styles,
-			array(
-				'word-break' => 'break-word',
-				'display'    => 'block',
+			array_filter(
+				array(
+					'word-break'      => 'break-word',
+					'display'         => 'block',
+					'background-size' => ! empty( $block_styles['declarations']['background-image'] ) && empty( $block_styles['declarations']['background-size'] ) ? 'cover' : null,
+				)
 			)
 		);
 	}
