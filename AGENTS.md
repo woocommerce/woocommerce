@@ -70,7 +70,7 @@ plugins/woocommerce/
 
 **REST API v4:**
 
-- Don't use code from `plugins/woocommerce/src/Internal/RestApi/Routes/V4/` outside v4: it is experimental and will be removed in the near future. Move shared code to a version-neutral namespace first. See `plugins/woocommerce/src/Internal/RestApi/README.md`.
+- Don't use code from `plugins/woocommerce/src/Internal/RestApi/Routes/V4/` outside v4: it is experimental and is planned for removal. Move shared code to a version-neutral namespace first. See `plugins/woocommerce/src/Internal/RestApi/README.md`.
 
 **Version Management:**
 
