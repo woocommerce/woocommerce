@@ -147,9 +147,10 @@ describe( 'PaymentMethodListItem', () => {
 			const toggle = screen.getByRole( 'checkbox' );
 			expect( toggle ).toBeChecked();
 			expect( toggle ).toBeDisabled();
-			// The disabled toggle can't take focus, so its labelled wrapper must.
+			// The disabled toggle can't take focus, so its labelled wrapper must,
+			// and the label names the method for screen reader users.
 			const anchor = screen.getByRole( 'group', {
-				name: 'This payment method is required and can’t be turned off.',
+				name: 'Test Method is required and can’t be turned off.',
 			} );
 			expect( anchor ).toHaveAttribute( 'tabindex', '0' );
 			expect( anchor ).toContainElement( toggle );

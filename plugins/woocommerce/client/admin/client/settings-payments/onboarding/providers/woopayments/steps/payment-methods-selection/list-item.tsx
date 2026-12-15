@@ -6,7 +6,7 @@ import { decodeEntities } from '@wordpress/html-entities';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
 import { ToggleControl } from '@wordpress/components';
 import { useRef } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { Notice, Tooltip } from '@wordpress/ui';
 
 /**
@@ -91,6 +91,12 @@ export const PaymentMethodListItem = ( {
 	const requiredMessage = __(
 		'This payment method is required and can’t be turned off.',
 		'woocommerce'
+	);
+	// Screen readers reach the wrapper by Tab, away from the title, so name the method.
+	const requiredLabel = sprintf(
+		/* translators: %s: Payment method name, e.g. "Credit/debit card". */
+		__( '%s is required and can’t be turned off.', 'woocommerce' ),
+		decodeEntities( method.title )
 	);
 
 	const toggle = (
@@ -219,7 +225,7 @@ export const PaymentMethodListItem = ( {
 										/>
 									}
 									tabIndex={ 0 }
-									aria-label={ requiredMessage }
+									aria-label={ requiredLabel }
 								>
 									{ toggle }
 								</Tooltip.Trigger>
