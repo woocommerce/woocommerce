@@ -3238,7 +3238,6 @@ FROM $order_meta_table
 			wc_update_user_last_active( $order->get_customer_id() );
 		}
 
-		$order->apply_changes();
 		$this->clear_caches( $order );
 
 		$draft_statuses = array( 'new', 'auto-draft', 'draft', 'checkout-draft' );
@@ -3299,6 +3298,7 @@ FROM $order_meta_table
 		$this->update_order_meta( $order );
 
 		$order->save_meta_data();
+		$order->apply_changes();
 
 		if ( $backfill ) {
 			self::$backfilling_order_ids[] = $order->get_id();
