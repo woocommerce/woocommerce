@@ -115,27 +115,6 @@ describe( 'handleArrival', () => {
 		expect( getMarkedTexts() ).toEqual( [ 'Tax', 'tax', 'tax', 'tax' ] );
 	} );
 
-	it( 'locates a setting of the new settings UI by the attribute that holds its id', () => {
-		document.querySelector( 'table' )?.remove();
-		document
-			.getElementById( 'mainform' )
-			?.insertAdjacentHTML(
-				'beforeend',
-				'<div data-setting-id="woocommerce_calc_taxes"><label>Enable taxes <input type="checkbox" /></label></div>'
-			);
-
-		handleArrival();
-
-		const field = document.querySelector(
-			'[data-setting-id="woocommerce_calc_taxes"]'
-		);
-		expect( field?.querySelector( 'input' ) ).toHaveFocus();
-		// Screens drawn with React redraw their elements, so a frame is drawn over the field instead of giving it a class.
-		expect(
-			document.querySelector( '.wc-settings-search-target-frame' )
-		).toBeInTheDocument();
-	} );
-
 	it( 'locates a group by the text of its heading, and lets the heading take the focus', () => {
 		Object.assign( config, {
 			highlight: 'tax_options',
@@ -152,29 +131,13 @@ describe( 'handleArrival', () => {
 		);
 	} );
 
-	it( 'locates a group of the new settings UI by its id before its title', () => {
-		document
-			.getElementById( 'mainform' )
-			?.insertAdjacentHTML(
-				'beforeend',
-				'<div data-settings-group-id="tax_calculations">Tax calculations</div><div data-settings-group-id="tax">Tax</div>'
-			);
-		Object.assign( config, { highlight: 'tax', highlightTitle: 'Tax' } );
-
-		handleArrival();
-
-		expect(
-			document.querySelector( '[data-settings-group-id="tax"]' )
-		).toHaveFocus();
-	} );
-
 	it( 'skips the hidden field of a setting with several values', () => {
 		document.querySelector( 'table' )?.remove();
 		document
 			.getElementById( 'mainform' )
 			?.insertAdjacentHTML(
 				'beforeend',
-				'<input type="hidden" name="woocommerce_calc_taxes[]" /><div data-setting-id="woocommerce_calc_taxes"><select multiple></select></div>'
+				'<input type="hidden" name="woocommerce_calc_taxes[]" /><select name="woocommerce_calc_taxes[]" multiple></select>'
 			);
 
 		handleArrival();
@@ -216,6 +179,10 @@ describe( 'handleArrival', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'More payment options' } )
 		).toHaveFocus();
+		// Screens drawn with React redraw their elements, so a frame is drawn over the item instead of giving it a class.
+		expect(
+			document.querySelector( '.wc-settings-search-target-frame' )
+		).toBeInTheDocument();
 	} );
 
 	it( 'turns the screen back into a regular settings screen when the notice is dismissed', () => {

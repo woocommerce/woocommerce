@@ -301,8 +301,7 @@ The screen looks for the target, in this order:
 
 1. the provider's `selector`;
 2. the element with that id, or the form field with that name (for classic settings, the field's `id`);
-3. the element with a `data-setting-id` attribute of that id, as in the new settings UI;
-4. a group whose heading has the group's title.
+3. a group whose heading has the group's title.
 
 It brings the target into view, outlines it and moves the focus to it. Screens drawn with React show their content after the page loads, so the search keeps looking for the target for about five seconds.
 

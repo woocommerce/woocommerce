@@ -140,36 +140,8 @@ const findTarget = ( root: Element ): HTMLElement[] => {
 		return [ control.closest< HTMLElement >( 'tr' ) ?? control ];
 	}
 
-	// The new settings UI draws its fields without the ids of the classic one, and puts the id of
-	// each setting on the element that holds it instead.
-	const marked = root.querySelector< HTMLElement >(
-		`[data-setting-id="${ escapedId }"]`
-	);
-	if ( marked ) {
-		return [ marked ];
-	}
-
 	// Groups of settings have no id in the page: they are located by the text of their heading.
 	if ( config.highlightTitle ) {
-		// In the new settings UI a group is one element, marked with its id, that starts with its title.
-		// The id goes first: the title of a group can be the start of the title of another.
-		const groups = Array.from(
-			root.querySelectorAll< HTMLElement >( '[data-settings-group-id]' )
-		);
-		const group =
-			groups.find(
-				( candidate ) =>
-					candidate.dataset.settingsGroupId === config.highlight
-			) ??
-			groups.find( ( candidate ) =>
-				candidate.textContent
-					?.trim()
-					.startsWith( config.highlightTitle )
-			);
-		if ( group ) {
-			return [ group ];
-		}
-
 		const heading = Array.from(
 			root.querySelectorAll< HTMLElement >( 'h2, h3' )
 		).find(

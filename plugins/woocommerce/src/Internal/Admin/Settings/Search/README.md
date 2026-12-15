@@ -14,7 +14,6 @@ This is for WooCommerce developers working on the settings search. What plugin d
 | Ability | `src/Internal/Abilities/Domain/SettingsSearch.php`, listed in `AbilitiesLoader` |
 | Enums | `src/Enums/SettingsSearch*.php`: result kinds, scopes, layouts, filter links |
 | Search box and arrival scripts | `client/admin/client/wp-admin-scripts/settings-search/`, built as the `wc-admin-settings-search` script |
-| Ids on the new settings UI elements | `packages/js/settings-ui/src/element-markers.ts` |
 | Results screen in the settings view | `includes/admin/views/html-admin-settings.php`, through `SettingsSearchUI::get_results_screen()` |
 | Feature flag | `settings_search` in `FeaturesController` |
 | Classes created on every request | `includes/class-woocommerce.php`: `CoreSearchProviders`, `SettingsSearchUI`, `SearchOptions`, `SearchCache` (they hook actions); the REST controller is registered there too |
@@ -122,7 +121,7 @@ The team that owns the screen should review the rows, since they have to keep th
     - **Live results** come from the REST endpoint; each response is remembered for the life of the page.
     - **The "/" shortcut** moves the focus to the box.
 - **Results screen:** when a settings request has `wc_settings_search` and no tab, `html-admin-settings.php` asks `SettingsSearchUI::get_results_screen()` for its HTML. That call is guarded with `class_exists` and `try`/`catch`, as the [mid-update rules](../../../../Admin/Settings/AGENTS.md) ask. The screen is built in an output buffer, so a failing search falls back to the regular settings screen.
-- **Arriving at a result:** `arrival.ts` locates, outlines and focuses the target, marks the searched words with the CSS Custom Highlight API, and shows a notice that links back to the results. Dismissing the notice removes the search arguments from the address. In the new settings UI, the settings-ui package puts `data-settings-group-id` and `data-setting-id` on its elements, so that results can be located there too.
+- **Arriving at a result:** `arrival.ts` locates, outlines and focuses the target, marks the searched words with the CSS Custom Highlight API, and shows a notice that links back to the results. Dismissing the notice removes the search arguments from the address.
 - **Recent searches:** `RecentSearches` keeps, per user and site, the searches that found something. They're recorded:
     - when the results screen shows results;
     - when a settings screen is opened from a search that is checked to find something.
@@ -151,5 +150,5 @@ The team that owns the screen should review the rows, since they have to keep th
 ## Tests
 
 - PHP: `tests/php/src/Internal/Admin/Settings/Search/`, `tests/php/src/Admin/Settings/Search/`, `tests/php/src/Internal/Abilities/Domain/SettingsSearchTest.php`, and the settings view tests in `tests/php/includes/admin/views/class-wc-admin-settings-view-test.php`. Run them from `plugins/woocommerce` with `pnpm test:php:env -- --filter 'Settings.Search|SettingsSearch|SearchCache|SearchEntries|RecentSearches|SearchProviderRegistry|CoreSearchProviders|WC_Admin_Settings_View_Test'`.
-- Scripts: `client/admin/client/wp-admin-scripts/settings-search/test/`, run from `client/admin` with `npx jest --config client/jest.config.js client/wp-admin-scripts/settings-search`. The element markers are tested in `packages/js/settings-ui/src/test/element-markers.test.tsx`.
+- Scripts: `client/admin/client/wp-admin-scripts/settings-search/test/`, run from `client/admin` with `npx jest --config client/jest.config.js client/wp-admin-scripts/settings-search`.
 - Each test that simulates a new request builds new instances of the service, the cache and the provider classes. The container keeps one instance of each for the whole test run.
