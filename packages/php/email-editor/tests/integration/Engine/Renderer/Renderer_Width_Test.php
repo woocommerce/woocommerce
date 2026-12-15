@@ -136,6 +136,37 @@ class Renderer_Width_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * When percentage padding uses up a Columns block's width, its unsized columns split the block's
+	 * 612px width rather than getting 0px each, which would hide the Image inside.
+	 */
+	public function testItKeepsColumnsSizedWhenPaddingUsesUpTheWidth(): void {
+		$email_post_id = $this->factory->post->create(
+			array(
+				'post_content' => '<!-- wp:columns {"style":{"spacing":{"padding":{"left":"50%","right":"50%"}}}} -->
+<div class="wp-block-columns" style="padding-right:50%;padding-left:50%"><!-- wp:column -->
+<div class="wp-block-column"><!-- wp:image -->
+<figure class="wp-block-image"><img src="https://example.com/image.jpg?w=1024" alt=""/></figure>
+<!-- /wp:image --></div>
+<!-- /wp:column -->
+
+<!-- wp:column -->
+<div class="wp-block-column"></div>
+<!-- /wp:column --></div>
+<!-- /wp:columns -->',
+			)
+		);
+		$this->assertIsInt( $email_post_id );
+		$email_post = get_post( $email_post_id );
+		$this->assertInstanceOf( \WP_Post::class, $email_post );
+
+		$rendered = $this->di_container->get( Renderer::class )->render( $email_post, 'Subject', 'Preheader', 'en_US' );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered['html'] );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame( '306', $html->get_attribute( 'width' ) );
+	}
+
+	/**
 	 * Gallery images saved without a width get one that fits the parent the gallery sits in.
 	 *
 	 * Outlook lays an image without a width attribute out at the file's size, which widens the whole email.

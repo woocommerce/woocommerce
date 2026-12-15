@@ -98,13 +98,12 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			$block_padding_right_px = $this->padding_to_pixels( $block_padding_right, $width );
 
 			if ( 'core/columns' === $block['blockName'] ) {
-				// Calculate width of the columns based on the layout width and padding.
-				$columns_width        = $layout_width;
-				$columns_width       -= $block_padding_left_px;
-				$columns_width       -= $block_padding_right_px;
+				// Calculate width of the columns based on the layout width, padding and border.
 				$border_width         = $block['attrs']['style']['border']['width'] ?? '0px';
-				$columns_width       -= $this->parse_number_from_string_with_pixels( $block['attrs']['style']['border']['left']['width'] ?? $border_width );
-				$columns_width       -= $this->parse_number_from_string_with_pixels( $block['attrs']['style']['border']['right']['width'] ?? $border_width );
+				$columns_box_width    = $block_padding_left_px + $block_padding_right_px
+					+ $this->parse_number_from_string_with_pixels( $block['attrs']['style']['border']['left']['width'] ?? $border_width )
+					+ $this->parse_number_from_string_with_pixels( $block['attrs']['style']['border']['right']['width'] ?? $border_width );
+				$columns_width        = Styles_Helper::get_width_inside_box( $layout_width, $columns_box_width );
 				$block['innerBlocks'] = $this->add_missing_column_widths( $block['innerBlocks'], $columns_width, $variables_map );
 			}
 
