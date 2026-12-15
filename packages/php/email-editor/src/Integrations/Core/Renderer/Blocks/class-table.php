@@ -140,8 +140,19 @@ class Table extends Abstract_Block_Renderer {
 		$is_striped_table = $this->is_striped_table( $block_content, $parsed_block );
 
 		// The table's own font size, else one it inherits from a parent block, else the email's.
-		$font_size    = Styles_Helper::get_static_font_size( (string) ( $table_styles['declarations']['font-size'] ?? $parsed_block['email_attrs']['font-size'] ?? $rendering_context->get_theme_styles()['typography']['fontSize'] ?? '' ) );
-		$font_size_px = null !== $font_size ? Styles_Helper::parse_value( $font_size ) : 16.0;
+		$email_typography = $rendering_context->get_theme_styles()['typography'] ?? array();
+		$font_size        = Styles_Helper::get_static_font_size( (string) ( $table_styles['declarations']['font-size'] ?? $parsed_block['email_attrs']['font-size'] ?? $email_typography['fontSize'] ?? '' ) );
+		$font_size_px     = null !== $font_size ? Styles_Helper::parse_value( $font_size ) : 16.0;
+		// Letter spacing and text transforms widen text past what the column width estimate allows for.
+		$widened = array(
+			$table_styles['declarations']['letter-spacing'] ?? '',
+			$table_styles['declarations']['text-transform'] ?? '',
+			$email_typography['letterSpacing'] ?? '',
+			$email_typography['textTransform'] ?? '',
+		);
+		if ( array_diff( array_map( 'strval', $widened ), array( '', 'normal', 'none', '0', '0px', '0em' ) ) ) {
+			$font_size_px = null;
+		}
 
 		// Process the table content to ensure email compatibility BEFORE wrapping.
 		$table_content = $this->process_table_content( $table_content, $parsed_block, $rendering_context, $is_striped_table, $font_size_px );
@@ -188,10 +199,10 @@ class Table extends Abstract_Block_Renderer {
 	 * @param array             $parsed_block Parsed block.
 	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @param bool              $is_striped_table Whether this is a striped table.
-	 * @param float             $font_size_px Font size of the table text, in px.
+	 * @param float|null        $font_size_px Font size of the table text, in px, or null to keep equal columns.
 	 * @return string
 	 */
-	private function process_table_content( string $block_content, array $parsed_block, Rendering_Context $rendering_context, bool $is_striped_table = false, float $font_size_px = 16.0 ): string {
+	private function process_table_content( string $block_content, array $parsed_block, Rendering_Context $rendering_context, bool $is_striped_table = false, ?float $font_size_px = null ): string {
 		$html = new \WP_HTML_Tag_Processor( $block_content );
 
 		// Extract custom border color and width from block attributes.
@@ -234,7 +245,7 @@ class Table extends Abstract_Block_Renderer {
 				$class_attr   = (string) ( $html->get_attribute( 'class' ) ?? '' );
 				$table_layout = $this->has_fixed_layout( $class_attr ) ? 'table-layout: fixed; ' : '';
 				// With "Fixed width table cells" on, or a border thicker than the width estimate allows for, the columns stay equal.
-				if ( ! $table_layout && $this->has_default_border_width( $custom_border_width ) ) {
+				if ( null !== $font_size_px && ! $table_layout && $this->has_default_border_width( $custom_border_width ) ) {
 					$first_row_widths = $this->get_first_row_widths( $block_content, $font_size_px );
 				}
 
