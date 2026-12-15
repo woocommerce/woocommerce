@@ -428,11 +428,7 @@ describe( 'PaymentMethodListItem', () => {
 			} );
 
 			render(
-				<PaymentMethodListItem
-					{ ...defaultProps }
-					method={ method }
-					paymentMethodsState={ { apple_google: true } }
-				/>
+				<PaymentMethodListItem { ...defaultProps } method={ method } />
 			);
 
 			expect(
