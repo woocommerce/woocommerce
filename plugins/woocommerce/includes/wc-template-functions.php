@@ -406,10 +406,17 @@ function wc_body_class( $classes ) {
  * @return void
  */
 function wc_no_js() {
-	// Only print once: whichever hook fires first (wp_body_open, or the
-	// wp_footer fallback) removes the other.
+	static $has_printed = false;
+
 	remove_action( 'wp_body_open', 'wc_no_js' );
 	remove_action( 'wp_footer', 'wc_no_js' );
+
+	// wc_body_class() may run again after wp_body_open and re-add the callbacks.
+	if ( $has_printed ) {
+		return;
+	}
+
+	$has_printed = true;
 
 	wp_print_inline_script_tag(
 		"

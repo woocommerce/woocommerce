@@ -829,9 +829,14 @@ class WC_Template_Functions_Tests extends \WC_Unit_Test_Case {
 
 			ob_start();
 			wc_no_js();
+
+			// Simulate another body class lookup re-registering the callbacks after the early script ran.
+			wc_body_class( array() );
+			wc_no_js();
 			$script = (string) ob_get_clean();
 
 			$this->assertStringContainsString( "c.replace(/woocommerce-no-js/, 'woocommerce-js')", $script );
+			$this->assertSame( 1, substr_count( $script, 'id="wc-no-js"' ), 'The no-JS script should print only once when the callbacks are re-registered.' );
 			$this->assertFalse( has_action( 'wp_body_open', 'wc_no_js' ), 'wc_no_js should unhook itself so the script prints only once.' );
 			$this->assertFalse( has_action( 'wp_footer', 'wc_no_js' ), 'wc_no_js should unhook the footer fallback after printing.' );
 		} finally {
