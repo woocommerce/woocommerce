@@ -215,6 +215,33 @@ class BlockUsageIndex {
 	}
 
 	/**
+	 * Whether register_woocommerce_patterns() already ran in this request.
+	 *
+	 * @var bool
+	 */
+	private static $patterns_registered = false;
+
+	/**
+	 * Register WooCommerce's own block patterns when this request skipped them. Requests that don't render blocks
+	 * (cron, AJAX, some REST routes) skip pattern registration, but the index is built and posts are saved there
+	 * too, and content such as the default cart page references WooCommerce patterns. Done once per request.
+	 *
+	 * @return bool Whether patterns were registered now.
+	 */
+	private static function register_woocommerce_patterns(): bool {
+		if ( self::$patterns_registered || ! did_action( 'init' ) ) {
+			return false;
+		}
+		self::$patterns_registered = true;
+
+		$container = Package::container();
+		$container->get( BlockTypesController::class )->register_block_patterns();
+		$container->get( BlockPatterns::class )->register_block_patterns();
+
+		return true;
+	}
+
+	/**
 	 * Add the blocks that the given blocks render themselves.
 	 *
 	 * @since 11.5.0
@@ -381,6 +408,9 @@ class BlockUsageIndex {
 				$pattern    = '' !== $slug && $depth < self::MAX_PATTERN_DEPTH && class_exists( \WP_Block_Patterns_Registry::class )
 					? \WP_Block_Patterns_Registry::get_instance()->get_registered( $slug )
 					: null;
+				if ( null === $pattern && 0 === strpos( $slug, 'woocommerce' ) && $depth < self::MAX_PATTERN_DEPTH && self::register_woocommerce_patterns() ) {
+					$pattern = \WP_Block_Patterns_Registry::get_instance()->get_registered( $slug );
+				}
 
 				if ( is_array( $pattern ) && isset( $pattern['content'] ) && is_string( $pattern['content'] ) ) {
 					$names = array_merge( $names, self::find_block_names( $pattern['content'], $depth + 1 ) );

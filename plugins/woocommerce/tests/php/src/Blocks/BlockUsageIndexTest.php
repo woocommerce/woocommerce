@@ -459,6 +459,25 @@ class BlockUsageIndexTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox WooCommerce's own patterns should be registered and read when the request skipped registering them.
+	 */
+	public function test_woocommerce_patterns_are_registered_when_missing(): void {
+		$registry = \WP_Block_Patterns_Registry::get_instance();
+		if ( $registry->is_registered( 'woocommerce/cart-empty-message' ) ) {
+			$registry->unregister( 'woocommerce/cart-empty-message' );
+		}
+
+		$flag = new \ReflectionProperty( BlockUsageIndex::class, 'patterns_registered' );
+		$flag->setAccessible( true );
+		$flag->setValue( null, false );
+
+		$names = BlockUsageIndex::get_block_names_in_content( '<!-- wp:pattern {"slug":"woocommerce/cart-empty-message"} /-->' );
+
+		$this->assertTrue( $registry->is_registered( 'woocommerce/cart-empty-message' ) );
+		$this->assertNotContains( BlockUsageIndex::ALL_BLOCKS, $names );
+	}
+
+	/**
 	 * @testdox An index from an older format should be treated as missing.
 	 */
 	public function test_older_index_format_is_rebuilt(): void {
