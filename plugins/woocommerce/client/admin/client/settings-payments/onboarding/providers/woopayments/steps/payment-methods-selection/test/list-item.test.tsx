@@ -41,7 +41,7 @@ jest.mock( '@wordpress/components', () => ( {
 
 jest.mock( '@wordpress/ui', () => ( {
 	VisuallyHidden: ( { children }: MockComponentProps ) => (
-		<span>{ children }</span>
+		<span data-testid="visually-hidden">{ children }</span>
 	),
 	Notice: {
 		Root: ( {
@@ -415,6 +415,9 @@ describe( 'PaymentMethodListItem', () => {
 			expect(
 				screen.getByRole( 'checkbox', { name: 'Test Method' } )
 			).toBeInTheDocument();
+			expect( screen.getByTestId( 'visually-hidden' ) ).toHaveTextContent(
+				'Test Method'
+			);
 		} );
 
 		it( 'names the combined Apple Pay and Google Pay switch after both methods', () => {
@@ -437,6 +440,9 @@ describe( 'PaymentMethodListItem', () => {
 					name: 'Apple Pay and Google Pay',
 				} )
 			).toBeInTheDocument();
+			expect( screen.getByTestId( 'visually-hidden' ) ).toHaveTextContent(
+				'Apple Pay and Google Pay'
+			);
 		} );
 	} );
 } );
