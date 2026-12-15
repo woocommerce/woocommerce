@@ -111,8 +111,8 @@ class ExtensibleAbilities {
 	 * Register a resource that abilities format, so extensions can register fields on it.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_resources_init` action. A call after that action is refused.
-	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`
-	 * and `coupon` there. An extension registers a resource that its own abilities format, and then calls
+	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`,
+	 * `coupon` and `shipping_method` there. An extension registers a resource that its own abilities format, and then calls
 	 * `add_fields_to_object()` and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
 	 * Registering the same resource again does nothing.
 	 *
@@ -128,8 +128,10 @@ class ExtensibleAbilities {
 	 *     @type callable $object_type_callback Receives an object of the resource and returns its type as a string,
 	 *                                          which the `object_types` of a field are compared with. Core's `product`
 	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
-	 *                                          discount type, its `customer` the user role and its `product_review`
-	 *                                          the comment type.
+	 *                                          discount type, its `customer` the user role, its `product_review`
+	 *                                          the comment type and its `shipping_method` the method ID, such as
+	 *                                          `flat_rate`. A reply to a review is a `product_review` too, with the
+	 *                                          type `comment`, like an older review that has a rating.
 	 *     @type callable $parent_types_callback Optional. Receives an object of the resource and returns the other
 	 *                                          types it counts as, so a field that lists one of them also applies to
 	 *                                          the object unless the field is `exact`. Core's `product` returns
@@ -187,9 +189,13 @@ class ExtensibleAbilities {
 	 * value, `stage_callback` puts it on the object in memory, and `after_save_callback` writes it after
 	 * the save. Each one is optional, and each one is refused without `input_schema`.
 	 *
-	 * A field kept on the object, such as a meta value of a `WC_Data` object, has a `stage_callback`, and
-	 * Core saves the value with the object. A field kept elsewhere, such as a row in a table of the
-	 * extension or the meta of a term, has an `after_save_callback`, which gets the saved object and its ID.
+	 * A field kept on the object, such as a meta value of a `WC_Data` object or a property of another
+	 * object, such as a `WP_Term`, has a `stage_callback`, and Core saves the value with the object. A field
+	 * kept elsewhere, such as a row in a table of the extension or the meta of a term, has an
+	 * `after_save_callback`, which gets the saved object and its ID.
+	 *
+	 * When a `stage_callback` runs on an object that is not `WC_Data`, Core writes the whole object, even
+	 * if the value did not change, so hooks such as `edited_term` fire.
 	 *
 	 * @since 11.3.0
 	 *
@@ -822,7 +828,7 @@ class ExtensibleAbilities {
 	 *                               and then every save of the call is undone. A thrown exception refuses it too. The error gets the namespace in its data, and the 400
 	 *                               status when it has no status, as a validator's error does. It must not
 	 *                               send email or make HTTP requests, because an undo does not reach outside
-	 *                               the database.
+	 *                               the database. An undo does not drop the caches that the callback fills.
 	 * }
 	 */
 	public static function register_after_save( array $args ): void {
@@ -1051,7 +1057,7 @@ class ExtensibleAbilities {
 		$entries    = array();
 		if ( null !== $primed && $primed->offsetExists( $subject ) ) {
 			$entries = $primed[ $subject ];
-			$primed->detach( $subject );
+			$primed->offsetUnset( $subject );
 		}
 		foreach ( self::$fields[ $resource_name ] as $namespace => $fields ) {
 			foreach ( $fields as $field => $args ) {

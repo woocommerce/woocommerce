@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\Caches\ProductTransientsDeferrer;
 use Automattic\WooCommerce\Internal\ProductGallery\ProductMediaGallery;
 use Automattic\WooCommerce\Internal\ScheduledSaleRun;
+use Automattic\WooCommerce\Internal\Tax\LineTaxCalculator;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -1555,9 +1556,13 @@ function wc_get_product_term_ids( $product_id, $taxonomy ) {
 /**
  * For a given product, and optionally price/qty, work out the price with tax included, based on store settings.
  *
+ * With `round_tax`, a price entered including tax is split as the cart splits it when tax is rounded per line, so the
+ * price shown matches the cart line.
+ *
  * @since  3.0.0
+ * @since  11.5.0 Added the `round_tax` argument.
  * @param  WC_Product $product WC_Product object.
- * @param  array      $args Optional arguments to pass product quantity and price.
+ * @param  array      $args Optional arguments to pass product quantity and price, and `round_tax` (bool, default false).
  * @return float|string Price with tax included, or an empty string if price calculation failed.
  */
 function wc_get_price_including_tax( $product, $args = array() ) {
@@ -1599,12 +1604,26 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 		} else {
 			$tax_rates      = WC_Tax::get_rates( $product->get_tax_class() );
 			$base_tax_rates = WC_Tax::get_base_tax_rates( $product->get_tax_class( 'unfiltered' ) );
+			$is_vat_exempt  = ! empty( WC()->customer ) && WC()->customer->get_is_vat_exempt();
 
-			/**
-			 * If the customer is exempt from VAT, remove the taxes here.
-			 * Either remove the base or the user taxes depending on woocommerce_adjust_non_base_location_prices setting.
-			 */
-			if ( ! empty( WC()->customer ) && WC()->customer->get_is_vat_exempt() ) { // @codingStandardsIgnoreLine.
+			if ( ! empty( $args['round_tax'] ) && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+				$calculator = wc_get_container()->get( LineTaxCalculator::class );
+				/** This filter is documented in includes/class-wc-cart-totals.php */
+				$adjust = (bool) apply_filters( 'woocommerce_adjust_non_base_location_prices', true ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+
+				// A customer who pays the entered price needs no split.
+				if ( ! $is_vat_exempt && ( ! $adjust || $calculator->are_same_rates( $tax_rates, $base_tax_rates ) ) ) {
+					$return_price = $line_price;
+				} else {
+					$parts        = $calculator->split_for_customer( wc_add_number_precision( $line_price ), $base_tax_rates, $tax_rates, $is_vat_exempt, $adjust );
+					$return_price = wc_remove_number_precision( $parts['net'] + array_sum( $parts['taxes'] ) );
+				}
+
+				/**
+				 * If the customer is exempt from VAT, remove the taxes here.
+				 * Either remove the base or the user taxes depending on woocommerce_adjust_non_base_location_prices setting.
+				 */
+			} elseif ( $is_vat_exempt ) {
 				$remove_taxes = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ? WC_Tax::calc_tax( $line_price, $base_tax_rates, true ) : WC_Tax::calc_tax( $line_price, $tax_rates, true );
 
 				if ( 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
@@ -1642,9 +1661,14 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 /**
  * For a given product, and optionally price/qty, work out the price with tax excluded, based on store settings.
  *
+ * A price entered including tax loses its exact taxes by default (£9.99 at 20% is £8.325), so code that multiplies it
+ * or adds it to an order charges the right amount. With `round_tax`, it loses its rounded taxes as the cart line does
+ * when tax is rounded per line (£8.32): use that to show the price.
+ *
  * @since  3.0.0
+ * @since  11.5.0 Added the `round_tax` argument.
  * @param  WC_Product $product WC_Product object.
- * @param  array      $args Optional quantity, price, order, and tax location arguments.
+ * @param  array      $args Optional quantity, price, order, and tax location arguments, and `round_tax` (bool, default false).
  * @return float|string Price with tax excluded, or an empty string if price calculation failed.
  */
 function wc_get_price_excluding_tax( $product, $args = array() ) {
@@ -1708,8 +1732,13 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 			$tax_rates = WC_Tax::get_rates( $product->get_tax_class(), null );
 		}
 
-		$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
-		$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
+		if ( ! empty( $args['round_tax'] ) && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+			$split        = wc_get_container()->get( LineTaxCalculator::class )->split_price( wc_add_number_precision( $line_price ), $tax_rates );
+			$return_price = wc_remove_number_precision( $split['net'] );
+		} else {
+			$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
+			$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
+		}
 	} else {
 		$return_price = $line_price;
 	}
@@ -1725,6 +1754,7 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
  *
  * @since  3.0.0
  * @since  7.6.0 Added `display_context` argument.
+ * @since  11.5.0 Splits a price that includes tax as the cart does (`round_tax`), so it matches the cart line.
  *
  * @param  WC_Product $product WC_Product object.
  * @param  array      $args Optional arguments to pass product quantity and price.
@@ -1746,21 +1776,13 @@ function wc_get_price_to_display( $product, $args = array() ) {
 		'cart' === $args['display_context'] ? 'woocommerce_tax_display_cart' : 'woocommerce_tax_display_shop'
 	);
 
-	return TaxDisplayMode::INCLUSIVE === $tax_display ?
-		wc_get_price_including_tax(
-			$product,
-			array(
-				'qty'   => $qty,
-				'price' => $price,
-			)
-		) :
-		wc_get_price_excluding_tax(
-			$product,
-			array(
-				'qty'   => $qty,
-				'price' => $price,
-			)
-		);
+	$price_args = array(
+		'qty'       => $qty,
+		'price'     => $price,
+		'round_tax' => true,
+	);
+
+	return TaxDisplayMode::INCLUSIVE === $tax_display ? wc_get_price_including_tax( $product, $price_args ) : wc_get_price_excluding_tax( $product, $price_args );
 }
 
 /**
