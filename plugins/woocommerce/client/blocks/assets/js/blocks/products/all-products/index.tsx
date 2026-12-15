@@ -16,7 +16,7 @@ import save from './save';
 const { name } = metadata;
 export { metadata, name };
 
-const settings = {
+registerBlockType( name, {
 	icon: {
 		src: (
 			<Icon
@@ -29,6 +29,4 @@ const settings = {
 	// Save the props to post content.
 	save,
 	deprecated,
-};
-
-registerBlockType( name, settings );
+} );

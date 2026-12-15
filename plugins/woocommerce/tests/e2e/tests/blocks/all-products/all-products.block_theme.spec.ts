@@ -10,6 +10,11 @@ import {
 } from '@woocommerce/e2e-utils';
 
 const BLOCK_NAME = 'woocommerce/all-products';
+const BLOCK_TITLE = 'All Products';
+
+function getDeprecatedBlockWarning( blockName: string ): string {
+	return `This version of the ${ blockName } block is outdated. You can delete it and use the Product Collection block instead.`;
+}
 
 const test = base.extend< { postCompiler: PostCompiler } >( {
 	postCompiler: async ( { requestUtils }, use ) => {
@@ -25,7 +30,7 @@ test.describe( `${ BLOCK_NAME } Block`, () => {
 	// Check this regression: hhttps://github.com/woocommerce/woocommerce/pull/58741.
 	// The block has a dependency on the Mini Cart block/Checkout/Cart blocks.
 	// This test checks that the block can be inserted and it is rendered on the frontend without the mini cart block.
-	test( 'block can be inserted and it is rendered on the frontend without the Mini-Cart block', async ( {
+	test( 'shows a deprecation warning in the editor and renders on the frontend', async ( {
 		editor,
 		admin,
 		page,
@@ -63,6 +68,10 @@ test.describe( `${ BLOCK_NAME } Block`, () => {
 
 		await admin.editPost( post.id );
 		await editor.insertBlock( { name: BLOCK_NAME } );
+		const blockLocator = await editor.getBlockByName( BLOCK_NAME );
+		await expect(
+			blockLocator.getByText( getDeprecatedBlockWarning( BLOCK_TITLE ) )
+		).toBeVisible();
 		await editor.publishAndVisitPost();
 		await page.waitForResponse(
 			( response ) =>
