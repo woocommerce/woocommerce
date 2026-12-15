@@ -271,7 +271,7 @@ class NewAccountEmailChangeTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A refused change opens the form with the message, because order received pages do not print notices.
+	 * @testdox A refused change shows the message in the open toggle without the form, because order received pages do not print notices.
 	 */
 	public function test_form_shows_refusal(): void {
 		$account_id                = $this->new_account_session->create_or_reuse_account( 'message@example.test' );
@@ -281,6 +281,20 @@ class NewAccountEmailChangeTest extends WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( '<details class="wc-account-created-confirmation__change-email" open>', $html );
 		$this->assertStringContainsString( 'Please contact us for help.', $html );
+		$this->assertStringNotContainsString( '<form', $html, 'The shopper needs the store’s help, so the form should not show again.' );
+	}
+
+	/**
+	 * @testdox An invalid address shows the message with the form, so the shopper can fix it.
+	 */
+	public function test_form_shows_invalid_address_message_with_form(): void {
+		$account_id                = $this->new_account_session->create_or_reuse_account( 'retry@example.test' );
+		$_GET['new-account-email'] = 'invalid';
+
+		$html = $this->sut->render_form( get_userdata( $account_id ), 'https://example.test/back' );
+
+		$this->assertStringContainsString( 'Please enter a different, valid email address.', $html );
+		$this->assertStringContainsString( '<form method="post">', $html );
 	}
 
 	/**
