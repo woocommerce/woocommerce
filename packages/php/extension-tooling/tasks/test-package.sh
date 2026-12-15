@@ -39,6 +39,7 @@ php <<'PHP'
 <?php
 require "vendor/autoload.php";
 foreach ( [
+	Automattic\WooCommerce\ExtensionTools\Changelogger\Changelog_Entry::class,
 	Automattic\WooCommerce\ExtensionTools\Changelogger\Changelog_Formatter::class,
 	Automattic\WooCommerce\ExtensionTools\Testing\Test_Bootstrap::class,
 ] as $class ) {
