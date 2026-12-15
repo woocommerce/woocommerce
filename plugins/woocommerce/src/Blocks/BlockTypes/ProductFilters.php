@@ -357,6 +357,16 @@ CSS;
 		}
 
 		$block_gap = $attributes['style']['spacing']['blockGap'] ?? '';
+
+		// If the block doesn't have a block gap on its own instance,
+		// try to fetch it from the global styles.
+		if ( ! is_string( $block_gap ) || '' === $block_gap ) {
+			$block_gap = wp_get_global_styles(
+				array( 'spacing', 'blockGap' ),
+				array( 'block_name' => 'woocommerce/product-filters' )
+			);
+		}
+
 		if ( is_string( $block_gap ) && '' !== $block_gap ) {
 			$styles[] = sprintf( '--wc-product-filter-block-spacing: %s', StyleAttributesUtils::get_spacing_value( $block_gap ) );
 		}
