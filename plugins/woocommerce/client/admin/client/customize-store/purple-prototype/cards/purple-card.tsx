@@ -278,10 +278,7 @@ export const PurpleCard = ( props: PurpleCardProps ) => {
 			<div className="purple-cys-theme-card__intro">
 				<div className="purple-cys-theme-card__header">
 					<Badge intent={ copy.badgeIntent }>{ copy.badge }</Badge>
-					<Text
-						variant={ isActive ? 'heading-lg' : 'heading-xl' }
-						render={ <h2 /> }
-					>
+					<Text variant="heading-xl" render={ <h2 /> }>
 						{ isActive
 							? __( 'Customize Purple', 'woocommerce' )
 							: __( 'Start with Purple', 'woocommerce' ) }

@@ -100,8 +100,8 @@
 		min-height: 280px;
 	}
 
-	// Once Purple is the current theme, its card matches the other options: the same image
-	// shape and no reserved height.
+	// Once Purple is the current theme, its card uses the other options' image shape and no
+	// reserved height, since there are no benefits to make room for.
 	&--purple.is-active &__media {
 		aspect-ratio: 16 / 9;
 	}
