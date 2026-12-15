@@ -241,7 +241,7 @@ class WC_Post_Data {
 		 *
 		 * @param bool       A boolean value of true will delete the variations.
 		 * @param WC_Product $product Product data.
-		 * @return string    $from    Origin type.
+		 * @param string     $from    Origin type.
 		 * @param string     $to      New type.
 		 */
 		if ( apply_filters( 'woocommerce_delete_variations_on_product_type_change', $should_delete, $product, $from, $to ) ) {
