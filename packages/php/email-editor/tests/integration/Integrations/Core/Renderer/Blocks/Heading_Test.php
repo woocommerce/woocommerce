@@ -356,4 +356,15 @@ class Heading_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertStringNotContainsString( 'text-align:center;', $rendered );
 		$this->assertStringNotContainsString( 'align="center"', $rendered );
 	}
+
+	/**
+	 * Test it keeps quotes in the heading's inline style readable.
+	 */
+	public function testItKeepsQuotesInInlineStyle(): void {
+		$rendered = $this->heading_renderer->render( '<h1 style="font-family:\'Georgia\', serif">This is Heading 1</h1>', $this->parsed_heading, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'h1' ) ) );
+		$this->assertSame( "font-family:'Georgia', serif", (string) $html->get_attribute( 'style' ) );
+	}
 }

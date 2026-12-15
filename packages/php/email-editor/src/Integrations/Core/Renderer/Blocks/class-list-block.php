@@ -60,7 +60,7 @@ class List_Block extends Abstract_Block_Renderer {
 				$styles['font-size'] = $theme_data['styles']['typography']['fontSize'];
 			}
 
-			$html->set_attribute( 'style', esc_attr( \WP_Style_Engine::compile_css( $styles, '' ) ) );
+			$html->set_attribute( 'style', \WP_Style_Engine::compile_css( $styles, '' ) );
 			$block_content = $html->get_updated_html();
 		}
 

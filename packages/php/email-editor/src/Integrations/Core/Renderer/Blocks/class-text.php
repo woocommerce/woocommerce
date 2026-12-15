@@ -161,7 +161,7 @@ class Text extends Abstract_Block_Renderer {
 			// The value provided by WP uses clamp() function which is not supported in many email clients.
 			$element_style = (string) preg_replace( '/font-size:[^;]+;?/', 'font-size: inherit;', $element_style );
 			/** @var string $element_style */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
-			$html->set_attribute( 'style', esc_attr( $element_style ) );
+			$html->set_attribute( 'style', $element_style );
 			$block_content = $html->get_updated_html();
 		}
 
