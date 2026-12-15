@@ -451,4 +451,17 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
 		$this->assertSame( 'color:#ff0000;font-style:italic;', (string) $html->get_attribute( 'style' ) );
 	}
+
+	/**
+	 * Test it keeps an inline background image when the block attributes have none for the table cell.
+	 */
+	public function testItKeepsInlineBackgroundImageWithoutBlockAttribute(): void {
+		$content = '<p style="background-image:url(&apos;https://example.com/image.jpg&apos;);background-size:cover;color:#ff0000;">Lorem Ipsum</p>';
+
+		$rendered = $this->paragraph_renderer->render( $content, $this->parsed_paragraph, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
+		$this->assertSame( "background-image:url('https://example.com/image.jpg');background-size:cover;color:#ff0000;", (string) $html->get_attribute( 'style' ) );
+	}
 }

@@ -31,7 +31,7 @@ class Text extends Abstract_Block_Renderer {
 			return '';
 		}
 
-		$block_content        = $this->adjustStyleAttribute( $block_content );
+		$block_content        = $this->adjustStyleAttribute( $block_content, ! empty( $parsed_block['attrs']['style']['background']['backgroundImage'] ) );
 		$block_attributes     = wp_parse_args(
 			$parsed_block['attrs'] ?? array(),
 			array(
@@ -130,19 +130,19 @@ class Text extends Abstract_Block_Renderer {
 	 * Currently (WP 6.5), there is no way to disable this behavior.
 	 *
 	 * @param string $block_content Block content.
+	 * @param bool   $cell_has_image Whether the wrapping table cell renders a background image from the block attributes.
 	 */
-	private function adjustStyleAttribute( string $block_content ): string {
+	private function adjustStyleAttribute( string $block_content, bool $cell_has_image ): string {
 		$html = new \WP_HTML_Tag_Processor( $block_content );
 
 		if ( $html->next_tag() ) {
 			$element_style_value = $html->get_attribute( 'style' );
 			$element_style       = isset( $element_style_value ) ? strval( $element_style_value ) : '';
 
-			// Remove the background color and image for the same reason we remove the background classes:
-			// they are rendered on the wrapping table cell, and left here they paint twice.
-			// This assumes the cell gets the same background from the block attributes, which is true for
-			// anything the editor saves. Markup that carries an inline background without the matching
-			// attribute loses it, the same way padding, margin, and border below already behave.
+			// Remove the background for the same reason we remove the background classes: the wrapping
+			// table cell renders it from the block attributes, and left here it paints twice. Markup that
+			// carries an inline background color without the matching attribute loses it, the same way
+			// padding, margin, and border below already behave. An inline image stays when the cell has none.
 			// The lookbehind keeps the match anchored to the start of a property name, so a longer
 			// property that merely ends in "background-color" (a custom property, say) is not cut in
 			// half, which would leave its prefix fused to the following declaration. Property names
@@ -150,7 +150,8 @@ class Text extends Abstract_Block_Renderer {
 			// matched — unlike the class names below, which the CSS inliner matches case-sensitively.
 			// This runs first, so the padding, margin and border patterns below never see an image URL.
 			// A quoted URL is matched as a whole, because it may contain a semicolon.
-			$element_style = (string) preg_replace( '/(?<![a-z-])background-(?:color|image|size|position|repeat|attachment)\s*:\s*(?:"[^"]*"|\'[^\']*\'|[^;"\'])+;?/i', '', $element_style );
+			$background_properties = $cell_has_image ? 'color|image|size|position|repeat|attachment' : 'color';
+			$element_style         = (string) preg_replace( '/(?<![a-z-])background-(?:' . $background_properties . ')\s*:\s*(?:"[^"]*"|\'[^\']*\'|[^;"\'])+;?/i', '', $element_style );
 
 			// Padding may contain value like 10px or variable like var(--spacing-10).
 			$element_style = (string) preg_replace( '/padding[^:]*:.?[0-9a-z-()]+;?/', '', $element_style );
