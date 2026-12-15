@@ -87,10 +87,6 @@ jest.mock( '../../utils', () => ( {
 	withoutInherit: jest.requireActual( '../../utils' ).withoutInherit,
 } ) );
 
-jest.mock( '../../hooks', () => ( {
-	useHasTextColorInTypographyPanel: () => false,
-} ) );
-
 jest.mock( '../color-dropdown-item', () => ( {
 	ColorDropdownItem: () => null,
 } ) );

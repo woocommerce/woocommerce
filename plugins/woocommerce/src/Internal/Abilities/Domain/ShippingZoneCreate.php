@@ -153,7 +153,9 @@ class ShippingZoneCreate extends AbstractDomainAbility implements AbilityDefinit
 			return new \WP_Error( 'woocommerce_ability_shipping_zone_create_failed', __( 'The shipping zone could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
-		return array( 'zone' => self::format_zone_for_response( new \WC_Shipping_Zone( $zone->get_id() ) ) );
+		$data = self::format_zone_for_response( new \WC_Shipping_Zone( $zone->get_id() ) );
+
+		return is_wp_error( $data ) ? $data : array( 'zone' => $data );
 	}
 
 	/**

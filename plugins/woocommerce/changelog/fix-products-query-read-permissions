@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Apply the products REST API's per-product read check when agents list products.

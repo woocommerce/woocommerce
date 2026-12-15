@@ -129,7 +129,6 @@ describe( 'useChunkedImport', () => {
 			importRoute: '/wc/v3/fulfillments/import',
 			chunkSize: '2',
 			maxRows: '5000',
-			providers: [],
 		};
 	} );
 
@@ -246,7 +245,6 @@ describe( 'useChunkedImport', () => {
 				importRoute: '/wc/v3/fulfillments/import',
 				chunkSize: setting,
 				maxRows: '5000',
-				providers: [],
 			};
 			mockedRunChunk.mockResolvedValueOnce( buildResponse( 2, 2, true ) );
 
