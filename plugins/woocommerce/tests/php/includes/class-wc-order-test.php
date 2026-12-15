@@ -300,6 +300,29 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a status change refused when a before-save listener sets the status back to the stored one and throws.
+	 */
+	public function test_status_change_reverted_by_a_refusing_listener_is_reported(): void {
+		$order = wc_create_order();
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		$cancelled = did_action( 'woocommerce_order_status_cancelled' );
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function ( $saving ) use ( $order ) {
+				if ( $saving === $order ) {
+					$order->set_status( OrderStatus::ON_HOLD );
+					throw new Exception( 'Refused.' );
+				}
+			}
+		);
+
+		$this->assertFalse( $order->update_status( OrderStatus::CANCELLED ), 'The refused status change should be reported' );
+		$this->assertSame( 0, did_action( 'woocommerce_order_status_cancelled' ) - $cancelled, 'The refused status should fire no hooks' );
+		$this->assertSame( OrderStatus::ON_HOLD, wc_get_order( $order->get_id() )->get_status(), 'The status should stay stored as on-hold' );
+	}
+
+	/**
 	 * @testdox Should keep checkout on the order until its payment is stored.
 	 */
 	public function test_payment_complete_clears_the_awaiting_order_after_the_payment_is_stored(): void {
