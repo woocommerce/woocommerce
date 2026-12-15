@@ -8,19 +8,18 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\MultiLocationInventory;
 
 use Automattic\WooCommerce\Internal\Locations\Location;
+use Automattic\WooCommerce\Internal\Locations\LocationCapability;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Seeds the default pos location from store settings once the locations table is ready.
+ * Seeds the default POS location from store settings once the locations table is ready.
  *
  * @internal
  */
 class PosLocationSeeder {
-
-	public const POS_LOCATION_TYPE = 'pos';
 
 	/**
 	 * Locations controller.
@@ -59,7 +58,7 @@ class PosLocationSeeder {
 		if ( ! FeaturesUtil::feature_is_enabled( ProductInventoryController::FEATURE_ID ) ) {
 			return;
 		}
-		if ( $this->locations_controller->get_default_location_id( self::POS_LOCATION_TYPE ) > 0 ) {
+		if ( $this->locations_controller->get_default_location_id( LocationCapability::POS ) > 0 ) {
 			return;
 		}
 
@@ -71,7 +70,7 @@ class PosLocationSeeder {
 		$base = wc_get_base_location();
 
 		$location = new Location();
-		$location->set_type( self::POS_LOCATION_TYPE );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->set_name( $name );
 		$location->set_address_1( (string) get_option( 'woocommerce_store_address', '' ) );
 		$location->set_address_2( (string) get_option( 'woocommerce_store_address_2', '' ) );
@@ -82,7 +81,7 @@ class PosLocationSeeder {
 		$location->save();
 
 		try {
-			$this->locations_controller->set_default_location( self::POS_LOCATION_TYPE, $location->get_id() );
+			$this->locations_controller->set_default_location( LocationCapability::POS, $location->get_id() );
 		} catch ( \Exception $e ) {
 			// Remove the new location, so the retry that the installer schedules does not create a second one.
 			$location->delete();
