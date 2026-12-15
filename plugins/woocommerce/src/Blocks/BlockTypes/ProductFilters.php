@@ -361,9 +361,8 @@ CSS;
 		// If the block doesn't have a block gap on its own instance,
 		// try to fetch it from the global styles.
 		if ( ! is_string( $block_gap ) || '' === $block_gap ) {
-			$block_gap = wp_get_global_styles(
-				array( 'spacing', 'blockGap' ),
-				array( 'block_name' => 'woocommerce/product-filters' )
+			$block_gap = StyleAttributesUtils::get_global_styles(
+				array( 'blocks', 'woocommerce/product-filters', 'spacing', 'blockGap' )
 			);
 		}
 
