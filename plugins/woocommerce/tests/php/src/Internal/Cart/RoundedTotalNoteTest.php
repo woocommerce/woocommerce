@@ -58,16 +58,15 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox Explains a line total that doesn't equal the unit price shown × quantity in a tooltip after it.
 	 * @testWith ["1.66", 3, "yes", "no", "incl", "GB", "Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart."]
-	 *           ["9.99", 3, "yes", "yes", "excl", "GB", "Rounded to £24.98 from 3 units priced £8.325 (excl. VAT), shown as £8.33 in your cart."]
+	 *           ["9.99", 3, "yes", "yes", "excl", "GB", "Rounded to £24.97 after working out VAT on the whole line."]
 	 *           ["0.207", 200, "yes", "yes", "excl", "GB", "Rounded to £34.50 from 200 units priced £0.1725 (excl. VAT), shown as £0.17 in your cart."]
-	 *           ["1.995", 3, "yes", "yes", "excl", "GB", "Rounded to £4.99 from 3 units priced £1.6625 (excl. VAT), shown as £1.66 in your cart."]
-	 *           ["1.995", 1, "yes", "yes", "excl", "GB", "Rounded to £1.67 after taking VAT off the line."]
-	 *           ["1.995", 1, "no", "no", "excl", "GB", "Rounded to £2.00 from 1 unit priced £1.995."]
-	 *           ["0.207", 2, "no", "no", "excl", "GB", "Rounded to £0.41 from 2 units priced £0.207."]
+	 *           ["1.995", 3, "yes", "yes", "excl", "GB", "Rounded to £4.99 from 3 units priced £1.6625 (excl. VAT), shown as £1.67 in your cart."]
+	 *           ["1.995", 2, "no", "no", "excl", "GB", "Rounded to £3.99 from 2 units priced £1.995, shown as £2.00 in your cart."]
+	 *           ["0.207", 2, "no", "no", "excl", "GB", "Rounded to £0.41 from 2 units priced £0.207, shown as £0.21 in your cart."]
 	 *           ["1.41", 7, "yes", "yes", "incl", "NL", "Rounded to £9.95 from 7 units priced £1.42175 (incl. VAT), shown as £1.42 in your cart."]
-	 *           ["1.99", 3, "yes", "yes", "incl", "NL", "Rounded to £6.02 from 3 units priced £2.006583 (incl. VAT), shown as £2.01 in your cart."]
-	 *           ["9.99", 3, "yes", "yes", "incl", "US", "Rounded to £24.98 from 3 units priced £8.325, shown as £8.33 in your cart."]
-	 *           ["0.207", 3, "yes", "no", "incl", "GB", "Rounded to £0.74 after adding VAT to the line."]
+	 *           ["1.99", 3, "yes", "yes", "incl", "NL", "Rounded to £6.01 after working out VAT on the whole line."]
+	 *           ["9.99", 3, "yes", "yes", "incl", "US", "Rounded to £24.97 after working out VAT on the whole line."]
+	 *           ["0.207", 3, "yes", "no", "incl", "GB", "Rounded to £0.74 after working out VAT on the whole line."]
 	 *
 	 * @param string $price              Product price.
 	 * @param int    $quantity           Quantity.
@@ -169,7 +168,8 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	 * @testWith ["1.99", 3, "yes", "yes", "incl", "GB"]
 	 *           ["1.41", 1, "yes", "yes", "incl", "NL"]
 	 *           ["2.10", 4, "no", "no", "excl", "GB"]
-	 *           ["1.995", 2, "no", "no", "excl", "GB"]
+	 *           ["1.995", 1, "no", "no", "excl", "GB"]
+	 *           ["1.995", 1, "yes", "yes", "excl", "GB"]
 	 *
 	 * @param string $price              Product price.
 	 * @param int    $quantity           Quantity.
@@ -190,11 +190,11 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	public function test_explains_lines_in_currencies_without_decimals(): void {
 		update_option( 'woocommerce_currency', 'JPY' );
 		update_option( 'woocommerce_price_num_decimals', '0' );
-		$cart_item = $this->add_to_cart( '199.5', 1, 'no', 'no', 'excl', 'GB' );
+		$cart_item = $this->add_to_cart( '199.5', 3, 'no', 'no', 'excl', 'GB' );
 
 		$text = $this->to_text( $this->sut->add_mini_cart_item_quantity_note( 'ROW', $cart_item ) );
 
-		$this->assertSame( 'ROW Rounded to ¥200 from 1 unit priced ¥199.5.', $text );
+		$this->assertSame( 'ROW Rounded to ¥599 from 3 units priced ¥199.5, shown as ¥200 in your cart.', $text );
 	}
 
 	/**

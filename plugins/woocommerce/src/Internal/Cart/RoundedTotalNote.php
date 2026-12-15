@@ -147,22 +147,19 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			return null;
 		}
 
-		$incl          = $cart->display_prices_including_tax();
-		$decimals      = wc_get_price_decimals();
-		$price         = (float) ( $incl ? wc_get_price_including_tax( $product ) : wc_get_price_excluding_tax( $product ) );
-		$unit_decimals = PriceDisplayPrecision::get_decimals( $product, $incl );
-		$unit          = $this->round( $price, $unit_decimals );
-		$line          = $this->round( $this->get_line_total( $product, $qty, $incl ), $decimals );
-		$has_tax       = $this->to_micro( $cart_item['line_subtotal_tax'] ?? 0 ) > 0;
+		$incl     = $cart->display_prices_including_tax();
+		$decimals = wc_get_price_decimals();
+		// The unit price and line total as WC_Cart::get_product_price() and get_product_subtotal() show them.
+		$unit    = $this->round( $this->get_price( $product, $incl, array( 'round_tax' => true ) ), $decimals );
+		$line    = $this->round( $this->get_line_total( $product, $qty, $incl ), $decimals );
+		$has_tax = $this->to_micro( $cart_item['line_subtotal_tax'] ?? 0 ) > 0;
 
 		if ( $this->to_micro( $unit * $qty ) === $this->to_micro( $line ) ) {
 			return null;
 		}
 
-		$exact_args = array( 'round' => false );
-		$exact      = (float) ( $incl ? wc_get_price_including_tax( $product, $exact_args ) : wc_get_price_excluding_tax( $product, $exact_args ) );
-		$exact      = NumberUtil::round( $exact, self::MAX_EXACT_DECIMALS );
-		$line_text  = $this->format( $line, $decimals );
+		$exact     = $this->get_exact_unit_price( $product, $incl );
+		$line_text = $this->format( $line, $decimals );
 
 		if ( $this->to_micro( $this->round( $exact * $qty, $decimals ) ) === $this->to_micro( $line ) ) {
 			$exact_text = $this->format( $exact, $this->count_decimals( $exact ) );
@@ -171,35 +168,19 @@ class RoundedTotalNote implements RegisterHooksInterface {
 				$exact_text .= ' ' . self::get_tax_labels()[ $incl ? 'included' : 'excluded' ];
 			}
 
-			if ( $this->to_micro( $exact ) === $this->to_micro( $unit ) ) {
-				return sprintf(
-					/* translators: 1: line total, e.g. £0.41. 2: quantity. 3: exact unit price as the cart shows it, e.g. £0.207. */
-					_n( 'Rounded to %1$s from %2$s unit priced %3$s.', 'Rounded to %1$s from %2$s units priced %3$s.', (int) ceil( $qty ), 'woocommerce' ),
-					$line_text,
-					wc_stock_amount( $qty ),
-					$exact_text
-				);
-			}
-
 			return sprintf(
 				/* translators: 1: line total, e.g. £5.98. 2: quantity. 3: exact unit price, e.g. "£1.992 (incl. VAT)". 4: unit price the cart shows, e.g. £1.99. */
 				_n( 'Rounded to %1$s from %2$s unit priced %3$s, shown as %4$s in your cart.', 'Rounded to %1$s from %2$s units priced %3$s, shown as %4$s in your cart.', (int) ceil( $qty ), 'woocommerce' ),
 				$line_text,
 				wc_stock_amount( $qty ),
 				$exact_text,
-				$this->format( $unit, $unit_decimals )
+				$this->format( $unit, $decimals )
 			);
 		}
 
-		if ( ! $has_tax ) {
-			return null;
-		}
-
-		return $incl
-			/* translators: 1: line total, e.g. £0.74. 2: "VAT" or "Tax". */
-			? sprintf( __( 'Rounded to %1$s after adding %2$s to the line.', 'woocommerce' ), $line_text, self::get_tax_labels()['tax'] )
-			/* translators: 1: line total, e.g. £0.62. 2: "VAT" or "Tax". */
-			: sprintf( __( 'Rounded to %1$s after taking %2$s off the line.', 'woocommerce' ), $line_text, self::get_tax_labels()['tax'] );
+		// Only tax makes the line differ from the exact price × quantity, so say that, not a unit price that doesn't add up.
+		/* translators: 1: line total, e.g. £24.97. 2: "VAT" or "Tax". */
+		return sprintf( __( 'Rounded to %1$s after working out %2$s on the whole line.', 'woocommerce' ), $line_text, self::get_tax_labels()['tax'] );
 	}
 
 	/**
@@ -245,12 +226,39 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			return (float) $product->get_price() * $qty;
 		}
 
-		// A line, like the cart row: with prices entered including tax, the line is rounded before tax comes off.
-		$args = array(
-			'qty'  => $qty,
-			'line' => true,
+		return $this->get_price(
+			$product,
+			$incl,
+			array(
+				'qty'       => $qty,
+				'round_tax' => true,
+			)
 		);
+	}
 
+	/**
+	 * Get the exact unit price, with the cart's tax rules but no rounding. Those functions round the line total, so
+	 * this gets the price of a large quantity and divides it back, which puts the rounding below the decimals shown.
+	 *
+	 * @param \WC_Product $product Product.
+	 * @param bool        $incl    Whether the cart shows prices including tax.
+	 * @return float Rounded to MAX_EXACT_DECIMALS.
+	 */
+	private function get_exact_unit_price( \WC_Product $product, bool $incl ): float {
+		$qty = 10 ** ( self::MAX_EXACT_DECIMALS + 2 );
+
+		return NumberUtil::round( $this->get_price( $product, $incl, array( 'qty' => $qty ) ) / $qty, self::MAX_EXACT_DECIMALS );
+	}
+
+	/**
+	 * Get a product price including or excluding tax, as the cart shows it.
+	 *
+	 * @param \WC_Product $product Product.
+	 * @param bool        $incl    Whether the cart shows prices including tax.
+	 * @param array       $args    Arguments for wc_get_price_including_tax() or wc_get_price_excluding_tax().
+	 * @return float
+	 */
+	private function get_price( \WC_Product $product, bool $incl, array $args ): float {
 		return (float) ( $incl ? wc_get_price_including_tax( $product, $args ) : wc_get_price_excluding_tax( $product, $args ) );
 	}
 
