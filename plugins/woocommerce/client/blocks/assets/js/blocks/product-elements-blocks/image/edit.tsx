@@ -106,9 +106,7 @@ const Edit = ( {
 
 	const { product, isResolving } = useProduct( context.postId );
 
-	// Core block supports style the editor wrapper from useBlockProps, as on the
-	// store. The inner image box only gets the inner container padding and the
-	// aspect ratio, so border, font size, shadow and margin are not drawn twice.
+	// Core supports style the wrapper, so leave font size, border color and other styles off the inner box.
 	const {
 		fontSize,
 		borderColor,
