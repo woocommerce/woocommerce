@@ -90,15 +90,42 @@ export const getChangelogSignificance = ( body: string ) => {
 };
 
 /**
+ * Get the Type section of the changelog entry in a pull request description,
+ * so checked items elsewhere in the description are not read as types.
+ *
+ * @param {string} body pull request description.
+ * @return {string} the Type section, or the whole body when it has no Type heading.
+ */
+const getChangelogTypeSection = ( body: string ) => {
+	const changelogStart = body.indexOf( '### Changelog entry' );
+	const lines = body
+		.slice( Math.max( changelogStart, 0 ) )
+		.split( /\r?\n/ );
+	const typeHeading = lines.findIndex(
+		( line ) => line.trim() === '#### Type'
+	);
+
+	if ( typeHeading === -1 ) {
+		return body;
+	}
+
+	const nextHeading = lines.findIndex(
+		( line, index ) => index > typeHeading && line.startsWith( '#### ' )
+	);
+
+	return lines
+		.slice( typeHeading + 1, nextHeading === -1 ? undefined : nextHeading )
+		.join( '\n' );
+};
+
+/**
  * Get the changelog type from a pull request description.
  *
  * @param {string} body pull request description.
  * @return {void|string} changelog type.
  */
 export const getChangelogType = ( body: string ) => {
-	// Only read the Type section, so checked items elsewhere in the description are not counted as types.
-	const typeSection =
-		/#### Type(.*?)(?:#### Message|$)/s.exec( body )?.[ 1 ] ?? body;
+	const typeSection = getChangelogTypeSection( body );
 	const regex =
 		/\[(?:x|X)\] (Fix|Add|Update|Dev|Tweak|Performance|Enhancement|Security) -/gm;
 	const matches = typeSection.match( regex );
