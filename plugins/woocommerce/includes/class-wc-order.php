@@ -158,10 +158,6 @@ class WC_Order extends WC_Abstract_Order {
 			 */
 			do_action( 'woocommerce_pre_payment_complete', $this->get_id(), $transaction_id );
 
-			if ( WC()->session ) {
-				WC()->session->set( 'order_awaiting_payment', false );
-			}
-
 			/**
 			 * Filters the valid order statuses for payment complete.
 			 *
@@ -171,6 +167,9 @@ class WC_Order extends WC_Abstract_Order {
 			 */
 			$valid_completed_statuses = apply_filters( 'woocommerce_valid_order_statuses_for_payment_complete', OrderStatus::PAYMENT_COMPLETE_STATUSES, $this );
 			if ( $this->has_status( $valid_completed_statuses ) ) {
+				$unpaid_changes    = $this->changes;
+				$unpaid_transition = $this->status_transition;
+
 				if ( ! empty( $transaction_id ) ) {
 					$this->set_transaction_id( $transaction_id );
 				}
@@ -195,8 +194,20 @@ class WC_Order extends WC_Abstract_Order {
 				$payment_complete_note = $payment_method && $transaction_id ? sprintf( __( 'Payment via %1$s (%2$s).', 'woocommerce' ), $payment_method, $transaction_id ) : __( 'Payment complete.', 'woocommerce' );
 
 				$this->set_status( $next_status, false );
+				$payment = $this->get_changes_to_store( $unpaid_changes );
 				$this->add_order_note( $payment_complete_note, false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) );
 				$this->save();
+
+				// Undo the payment on this object, so a retry pays it again and a later save stores no paid status.
+				// The payment note stays, so the admin can match the gateway's charge to the order.
+				if ( ! $this->last_save_stored( $payment ) ) {
+					$this->changes           = $unpaid_changes;
+					$this->status_transition = $unpaid_transition;
+					return false;
+				}
+
+				// Only a stored payment ends the wait, so checkout resumes an order whose payment failed to save.
+				$this->clear_order_awaiting_payment();
 
 				/**
 				 * Fires after the payment of an order is completed and the order is saved.
@@ -208,6 +219,8 @@ class WC_Order extends WC_Abstract_Order {
 				 */
 				do_action( 'woocommerce_payment_complete', $this->get_id(), $transaction_id );
 			} else {
+				$this->clear_order_awaiting_payment();
+
 				/**
 				 * Fires when payment completes for an order whose status payment cannot complete.
 				 *
@@ -314,9 +327,89 @@ class WC_Order extends WC_Abstract_Order {
 		$this->maybe_set_user_billing_email();
 		$this->maybe_clear_payment_mode();
 		parent::save();
-		$this->status_transition();
 
 		return $this->get_id();
+	}
+
+	/**
+	 * Fire the status hooks once the status is stored. A save that failed can still have stored it, for example before
+	 * saving the items failed. A status that was not stored keeps its transition, so the save that stores it fires the hooks.
+	 *
+	 * @param bool $saved Whether the save finished without an error.
+	 * @return void
+	 */
+	protected function finish_save( bool $saved ): void {
+		if ( $saved || ( is_array( $this->status_transition ) && $this->get_stored_status() === $this->status_transition['to'] ) ) {
+			$this->status_transition();
+		}
+	}
+
+	/**
+	 * The status this object last read or stored, with an empty status read as the default one, as get_status() does.
+	 *
+	 * @return string
+	 */
+	private function get_stored_status(): string {
+		if ( '' !== (string) $this->data['status'] ) {
+			return (string) $this->data['status'];
+		}
+
+		/**
+		 * The status of an order that has no status set, as get_status() returns it.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $status Default status.
+		 */
+		return (string) apply_filters( 'woocommerce_default_order_status', OrderStatus::PENDING );
+	}
+
+	/**
+	 * Clear the session's order awaiting payment, so checkout does not resume an order that payment completed.
+	 */
+	private function clear_order_awaiting_payment(): void {
+		if ( WC()->session ) {
+			WC()->session->set( 'order_awaiting_payment', false );
+		}
+	}
+
+	/**
+	 * Whether the last save() stored these changes. A save that failed can still have stored them, for example before
+	 * saving the items failed, or through a save of this order from one of its hooks. A failed save with no changes to
+	 * store, such as a status the order already had, counts as not stored. Posts storage fires save_post and
+	 * woocommerce_order_object_updated_props while it writes the order, so a listener that throws there leaves the order
+	 * partly written, and its changes count as not stored.
+	 *
+	 * @param array $changes Changes the caller made, as get_changes_to_store() returned them before the save.
+	 * @return bool
+	 */
+	private function last_save_stored( array $changes ): bool {
+		if ( null === $this->get_last_save_error() ) {
+			return true;
+		}
+		return ! empty( $changes ) && array_replace_recursive( $this->data, $changes ) === $this->data;
+	}
+
+	/**
+	 * The changes the caller made since $pending that differ from the stored data. Other pending changes are left out, so
+	 * a before-save listener that adjusts them does not hide a stored change. A prop set away and back stays in the
+	 * changes with its stored value, and a save that stores nothing would still match it.
+	 *
+	 * @param array $pending The changes before the caller made its own.
+	 * @return array
+	 */
+	private function get_changes_to_store( array $pending ): array {
+		$changes = array();
+		foreach ( $this->changes as $key => $value ) {
+			if ( array_key_exists( $key, $pending ) && $pending[ $key ] === $value ) {
+				continue;
+			}
+			$stored = $this->data[ $key ] ?? null;
+			if ( ( is_array( $stored ) && is_array( $value ) ? array_replace_recursive( $stored, $value ) : $value ) !== $stored ) {
+				$changes[ $key ] = $value;
+			}
+		}
+		return $changes;
 	}
 
 	/**
@@ -369,8 +462,11 @@ class WC_Order extends WC_Abstract_Order {
 		$result = parent::set_status( $new_status );
 
 		if ( true === $this->object_read && ! empty( $result['from'] ) && $result['from'] !== $result['to'] ) {
-			$this->status_transition = array(
-				'from'   => ! empty( $this->status_transition['from'] ) ? $this->status_transition['from'] : $result['from'],
+			$from = ! empty( $this->status_transition['from'] ) ? $this->status_transition['from'] : $result['from'];
+
+			// Back to the stored status the change started from, so there is no change to report.
+			$this->status_transition = $from === $result['to'] && $this->get_stored_status() === $result['to'] ? false : array(
+				'from'   => $from,
 				'to'     => $result['to'],
 				'note'   => $note,
 				'manual' => (bool) $manual_update,
@@ -461,7 +557,9 @@ class WC_Order extends WC_Abstract_Order {
 		}
 
 		try {
+			$pending = $this->changes;
 			$this->set_status( $new_status, $note, $manual );
+			$changes = $this->get_changes_to_store( $pending );
 			$this->save();
 		} catch ( Exception $e ) {
 			$logger = wc_get_logger();
@@ -479,8 +577,7 @@ class WC_Order extends WC_Abstract_Order {
 			return false;
 		}
 
-		// save() swallows its own exceptions, so check whether it could persist the order.
-		return null === $this->get_last_save_error();
+		return $this->last_save_stored( $changes );
 	}
 
 	/**

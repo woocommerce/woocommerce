@@ -213,8 +213,8 @@ function wc_clear_cart_after_payment() {
 	// If the order is awaiting payment, and we haven't already decided to clear the cart, check the order status.
 	$session_order_id = 0;
 	if ( is_object( WC()->session ) ) {
-		// The order sent to the gateway comes first: payment_complete() clears order_awaiting_payment
-		// before the status change, so after a request dies there it is the only pointer left.
+		// The order sent to the gateway comes first: it stays set until the cart is emptied, while
+		// payment_complete() clears order_awaiting_payment once the payment is stored.
 		$session_order_id = absint( WC()->session->get( PaymentRecovery::ORDER_SENT_TO_GATEWAY ) );
 		$session_order_id = $session_order_id ? $session_order_id : absint( WC()->session->order_awaiting_payment );
 	}
