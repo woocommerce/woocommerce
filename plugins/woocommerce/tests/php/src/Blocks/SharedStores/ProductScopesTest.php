@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\SharedStores;
 
 use Automattic\WooCommerce\Blocks\SharedStores\ProductScopeResolver;
 use Automattic\WooCommerce\Blocks\SharedStores\ProductScopes;
+use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
 /**
@@ -134,6 +135,72 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 
 		preg_match_all( '#<i [^>]*>([^<]*)</i>#', $html, $matches );
 		$this->assertSame( $names, $matches[1], 'The server should resolve each scope to the name it declares.' );
+	}
+
+	/**
+	 * @testdox Pages whose blocks name scopes render through the REST API, with and without context=edit.
+	 */
+	public function test_rest_api_renders_pages_that_name_scopes(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$tile    = WC_Helper_Product::create_simple_product();
+		$block   = sprintf(
+			'<!-- wp:woocommerce/single-product {"productId":%1$d} --><div><!-- wp:woocommerce/product-collection %2$s --><div><!-- wp:woocommerce/product-template --><!-- wp:post-title /--><!-- /wp:woocommerce/product-template --></div><!-- /wp:woocommerce/product-collection --></div><!-- /wp:woocommerce/single-product -->',
+			$product->get_id(),
+			wp_json_encode(
+				array(
+					'queryId' => 0,
+					'query'   => array(
+						'isProductCollectionBlock'      => true,
+						'woocommerceHandPickedProducts' => array( $tile->get_id() ),
+						'postType'                      => 'product',
+						'perPage'                       => 1,
+						'pages'                         => 0,
+						'offset'                        => 0,
+						'inherit'                       => false,
+					),
+				)
+			)
+		);
+		$page_id = self::factory()->post->create(
+			array(
+				'post_type'    => 'page',
+				'post_status'  => 'publish',
+				'post_content' => $block . $block,
+			)
+		);
+		$names   = array();
+		add_filter(
+			'render_block_woocommerce/single-product',
+			static function ( $content, $parsed_block ) use ( &$names ) {
+				$names[] = ProductScopes::get_scope_name( 'single-product', array( (int) ( $parsed_block['attrs']['productId'] ?? 0 ) ) );
+				return $content;
+			},
+			10,
+			2
+		);
+		add_filter(
+			'render_block_core/post-title',
+			static function ( $content, $parsed_block, $instance ) use ( &$names ) {
+				unset( $parsed_block ); // Avoid parameter not used PHPCS errors.
+				$names[] = ProductScopes::get_scope_name( 'product', array( (int) ( $instance->context['postId'] ?? 0 ) ), 'wc:product-collection(0)' );
+				return $content;
+			},
+			10,
+			3
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		foreach ( array( 'view', 'edit' ) as $context ) {
+			$names   = array();
+			$request = new \WP_REST_Request( 'GET', '/wp/v2/pages/' . $page_id );
+			$request->set_param( 'context', $context );
+
+			$response = rest_do_request( $request );
+
+			$this->assertSame( 200, $response->get_status(), "The page should render in the $context context." );
+			// In the edit context, WordPress renders the content a second time to insert hooked blocks.
+			$this->assertGreaterThanOrEqual( 4, count( $names ), "Both Single Product blocks and both tiles should be named in the $context context." );
+		}
 	}
 
 	/**
