@@ -150,10 +150,15 @@ class Table extends Abstract_Block_Renderer {
 		$email_typography = $rendering_context->get_theme_styles()['typography'] ?? array();
 		$font_size        = trim( (string) ( $table_styles['declarations']['font-size'] ?? $parsed_block['email_attrs']['font-size'] ?? $email_typography['fontSize'] ?? '' ) );
 		$font_size_px     = preg_match( '/^(\d*\.?\d+)px$/', $font_size, $font_size_match ) ? (float) $font_size_match[1] : null;
-		// Letter spacing and text transforms widen text past what the column width estimate allows for.
-		$widened = array(
+		// Letter spacing and text transforms, from the block, the table element or the email, widen text past
+		// what the column width estimate allows for.
+		$table_tag          = new \WP_HTML_Tag_Processor( $table_content );
+		$table_inline_style = $table_tag->next_tag( array( 'tag_name' => 'TABLE' ) ) ? Styles_Helper::parse_styles_to_array( (string) $table_tag->get_attribute( 'style' ) ) : array();
+		$widened            = array(
 			$table_styles['declarations']['letter-spacing'] ?? '',
 			$table_styles['declarations']['text-transform'] ?? '',
+			$table_inline_style['letter-spacing'] ?? '',
+			$table_inline_style['text-transform'] ?? '',
 			$email_typography['letterSpacing'] ?? '',
 			$email_typography['textTransform'] ?? '',
 		);

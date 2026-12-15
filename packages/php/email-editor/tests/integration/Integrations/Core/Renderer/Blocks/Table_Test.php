@@ -891,11 +891,11 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	 * @dataProvider equal_column_tables_provider
 	 *
 	 * @param string               $rows        Table rows.
-	 * @param string               $table_class Class of the table element.
-	 * @param array<string, mixed> $attrs       Block attributes.
+	 * @param string               $table_attributes Attributes of the table element.
+	 * @param array<string, mixed> $attrs            Block attributes.
 	 */
-	public function testItKeepsEqualColumns( string $rows, string $table_class, array $attrs ): void {
-		$widths = $this->get_first_row_widths( $this->render_table( str_replace( 'LONG_TEXT', self::LONG_TEXT, $rows ), $table_class, $attrs ) );
+	public function testItKeepsEqualColumns( string $rows, string $table_attributes, array $attrs ): void {
+		$widths = $this->get_first_row_widths( $this->render_table( str_replace( 'LONG_TEXT', self::LONG_TEXT, $rows ), $table_attributes, $attrs ) );
 
 		$this->assertSame( array_fill( 0, count( $widths ), '' ), $widths );
 		$this->assertGreaterThan( 1, count( $widths ) );
@@ -910,9 +910,11 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 		$rows = '<tbody><tr><td>LONG_TEXT</td><td>Market</td></tr></tbody>';
 
 		return array(
-			'Fixed width table cells on'                => array( $rows, 'has-fixed-layout', array() ),
+			'Fixed width table cells on'                => array( $rows, 'class="has-fixed-layout"', array() ),
 			'letter spacing, which widens the text'     => array( $rows, '', array( 'style' => array( 'typography' => array( 'letterSpacing' => '0.15em' ) ) ) ),
 			'a text transform, which can add capitals'  => array( $rows, '', array( 'style' => array( 'typography' => array( 'textTransform' => 'uppercase' ) ) ) ),
+			'letter spacing on the table element'       => array( $rows, 'style="letter-spacing:0.2em"', array() ),
+			'a text transform on the table element'     => array( $rows, 'style="text-transform:uppercase"', array() ),
 			'a font size that is not in px'             => array( $rows, '', array( 'style' => array( 'typography' => array( 'fontSize' => 'larger' ) ) ) ),
 			'a font size relative to an unknown size'   => array( $rows, '', array( 'style' => array( 'typography' => array( 'fontSize' => '2em' ) ) ) ),
 			// Only text, strong, b, em, i, a, code and br may sit in the cells, and nothing in the table may have a style.
@@ -1080,13 +1082,13 @@ class Table_Test extends \Email_Editor_Integration_Test_Case {
 	 * the content renderer has inlined it. Rendering the block on its own would miss them.
 	 *
 	 * @param string               $rows        Table rows.
-	 * @param string               $table_class Class of the table element.
-	 * @param array<string, mixed> $attrs       Block attributes.
+	 * @param string               $table_attributes Attributes of the table element.
+	 * @param array<string, mixed> $attrs            Block attributes.
 	 */
-	private function render_table( string $rows, string $table_class = '', array $attrs = array() ): string {
+	private function render_table( string $rows, string $table_attributes = '', array $attrs = array() ): string {
 		$this->wire_table_renderer();
 
-		$table   = '<figure class="wp-block-table"><table' . ( $table_class ? ' class="' . $table_class . '"' : '' ) . '>' . $rows . '</table></figure>';
+		$table   = '<figure class="wp-block-table"><table' . ( $table_attributes ? ' ' . $table_attributes : '' ) . '>' . $rows . '</table></figure>';
 		$content = '<!-- wp:table ' . ( $attrs ? wp_json_encode( $attrs ) . ' ' : '' ) . '-->' . $table . '<!-- /wp:table -->';
 
 		$email_post_id = $this->factory->post->create( array( 'post_content' => $content ) );
