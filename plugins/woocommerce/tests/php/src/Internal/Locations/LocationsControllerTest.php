@@ -47,7 +47,8 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $this->sut->tables_exist(), 'wc_locations should exist after creation.' );
 
-		$create_sql = $wpdb->get_var( $wpdb->prepare( 'SHOW CREATE TABLE %i', $this->sut->get_table_name() ), 1 );
+		$table      = $this->sut->get_table_name();
+		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 		$this->assertStringNotContainsString( '`is_default`', $create_sql, 'is_default column must not exist.' );
 		$this->assertStringContainsString( 'KEY `type`', $create_sql, 'There must be a key on type.' );
 		$this->assertStringContainsString( '`date_deleted_gmt`', $create_sql, 'Soft-delete column must exist.' );

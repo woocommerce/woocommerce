@@ -38,8 +38,7 @@ class ProductInventoryService {
 		$table_name = $this->get_table_name();
 		$quantity   = $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT quantity FROM %i WHERE product_id = %d AND variation_id = %d AND location_id = %d',
-				$table_name,
+				"SELECT quantity FROM {$table_name} WHERE product_id = %d AND variation_id = %d AND location_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 				$product_id,
 				$variation_id,
 				$location_id
@@ -65,18 +64,19 @@ class ProductInventoryService {
 		$quantity   = (float) wc_stock_amount( $quantity );
 		$table_name = $this->get_table_name();
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 		$result = $wpdb->query(
 			$wpdb->prepare(
-				'INSERT INTO %i ( product_id, variation_id, location_id, quantity )
+				"INSERT INTO {$table_name} ( product_id, variation_id, location_id, quantity )
 				VALUES ( %d, %d, %d, %f )
-				ON DUPLICATE KEY UPDATE quantity = VALUES( quantity )',
-				$table_name,
+				ON DUPLICATE KEY UPDATE quantity = VALUES( quantity )",
 				$product_id,
 				$variation_id,
 				$location_id,
 				$quantity
 			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( false === $result ) {
 			throw new \Exception( esc_html__( 'Failed to set product inventory.', 'woocommerce' ) );
@@ -105,18 +105,19 @@ class ProductInventoryService {
 
 		$table_name = $this->get_table_name();
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 		$result = $wpdb->query(
 			$wpdb->prepare(
-				'INSERT INTO %i ( product_id, variation_id, location_id, quantity )
+				"INSERT INTO {$table_name} ( product_id, variation_id, location_id, quantity )
 				VALUES ( %d, %d, %d, %f )
-				ON DUPLICATE KEY UPDATE quantity = quantity + VALUES( quantity )',
-				$table_name,
+				ON DUPLICATE KEY UPDATE quantity = quantity + VALUES( quantity )",
 				$product_id,
 				$variation_id,
 				$location_id,
 				$quantity
 			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( false === $result ) {
 			throw new \Exception( esc_html__( 'Failed to increase product inventory.', 'woocommerce' ) );
@@ -148,12 +149,12 @@ class ProductInventoryService {
 		}
 
 		$table_name = $this->get_table_name();
-		$updated    = $wpdb->query(
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$updated = $wpdb->query(
 			$wpdb->prepare(
-				'UPDATE %i
+				"UPDATE {$table_name}
 				SET quantity = quantity - %f
-				WHERE product_id = %d AND variation_id = %d AND location_id = %d AND quantity >= %f',
-				$table_name,
+				WHERE product_id = %d AND variation_id = %d AND location_id = %d AND quantity >= %f",
 				$quantity,
 				$product_id,
 				$variation_id,
@@ -161,6 +162,7 @@ class ProductInventoryService {
 				$quantity
 			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( false === $updated ) {
 			throw new \Exception( esc_html__( 'Failed to update product inventory.', 'woocommerce' ) );

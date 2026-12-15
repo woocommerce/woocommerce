@@ -66,12 +66,9 @@ class ProductInventoryServiceTest extends WC_Unit_Test_Case {
 		$this->sut->set_stock( 10, 0, 1, 5.0 );
 		$this->sut->set_stock( 10, 0, 1, 7.0 );
 
-		$count = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE product_id = 10 AND variation_id = 0 AND location_id = 1',
-				$this->sut->get_table_name()
-			)
-		);
+		$table = $this->sut->get_table_name();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE product_id = 10 AND variation_id = 0 AND location_id = 1" );
 		$this->assertEquals( 1, $count );
 		$this->assertEquals( 7.0, $this->sut->get_stock( 10, 0, 1 ) );
 	}

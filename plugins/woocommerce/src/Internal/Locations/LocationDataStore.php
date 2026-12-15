@@ -74,10 +74,10 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	public function read( &$location ): void {
 		global $wpdb;
 
-		$row = $wpdb->get_row(
+		$table = $this->get_table_name();
+		$row   = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE id = %d',
-				$this->get_table_name(),
+				"SELECT * FROM {$table} WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 				$location->get_id()
 			),
 			ARRAY_A
@@ -174,10 +174,10 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 */
 	public function is_active_location( int $id ): bool {
 		global $wpdb;
+		$table = $this->get_table_name();
 		return (bool) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT 1 FROM %i WHERE id = %d AND date_deleted_gmt IS NULL LIMIT 1',
-				$this->get_table_name(),
+				"SELECT 1 FROM {$table} WHERE id = %d AND date_deleted_gmt IS NULL LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 				$id
 			)
 		);
@@ -190,12 +190,9 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 */
 	public function get_location_ids(): array {
 		global $wpdb;
-		$ids = $wpdb->get_col(
-			$wpdb->prepare(
-				'SELECT id FROM %i WHERE date_deleted_gmt IS NULL ORDER BY id ASC',
-				$this->get_table_name()
-			)
-		);
+		$table = $this->get_table_name();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$ids = $wpdb->get_col( "SELECT id FROM {$table} WHERE date_deleted_gmt IS NULL ORDER BY id ASC" );
 		return array_map( 'intval', $ids );
 	}
 

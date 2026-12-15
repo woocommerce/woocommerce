@@ -85,7 +85,7 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 		$this->sut->maybe_seed();
 
 		$count = (int) $wpdb->get_var(
-			$wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE type = %s', $this->locations_controller->get_table_name(), 'pos' )
+			$wpdb->prepare( "SELECT COUNT(*) FROM {$this->locations_controller->get_table_name()} WHERE type = %s", 'pos' ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 		);
 		$this->assertEquals( 1, $count );
 	}

@@ -44,7 +44,8 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $controller->tables_exist() );
 
-		$create_sql = $wpdb->get_var( $wpdb->prepare( 'SHOW CREATE TABLE %i', $controller->get_table_name() ), 1 );
+		$table      = $controller->get_table_name();
+		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 		$this->assertStringContainsString( 'UNIQUE KEY', $create_sql );
 		$this->assertStringContainsString( 'product_variation_location', $create_sql );
 	}
