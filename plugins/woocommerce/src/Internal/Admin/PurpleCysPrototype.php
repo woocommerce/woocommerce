@@ -40,7 +40,7 @@ class PurpleCysPrototype {
 	const SETTINGS = array(
 		'layout' => array( 'stacked-images-left' ),
 		// "real" is the default: Purple not installed, with real install and activate.
-		'state'  => array( 'real', 'installing', 'installed', 'activating', 'active', 'error' ),
+		'state'  => array( 'real', 'installing', 'installed', 'activating', 'active', 'error', 'error-activate' ),
 	);
 
 	/**
@@ -450,12 +450,13 @@ class PurpleCysPrototype {
 			'state' => array(
 				'label'   => __( 'Purple state', 'woocommerce' ),
 				'options' => array(
-					'real'       => __( 'Default (not installed)', 'woocommerce' ),
-					'installing' => __( 'Installing', 'woocommerce' ),
-					'installed'  => __( 'Installed', 'woocommerce' ),
-					'activating' => __( 'Activating', 'woocommerce' ),
-					'active'     => __( 'Active', 'woocommerce' ),
-					'error'      => __( 'Error', 'woocommerce' ),
+					'real'           => __( 'Default (not installed)', 'woocommerce' ),
+					'installing'     => __( 'Installing', 'woocommerce' ),
+					'installed'      => __( 'Installed', 'woocommerce' ),
+					'activating'     => __( 'Activating', 'woocommerce' ),
+					'active'         => __( 'Active', 'woocommerce' ),
+					'error'          => __( 'Error (install failed)', 'woocommerce' ),
+					'error-activate' => __( 'Error (activation failed)', 'woocommerce' ),
 				),
 			),
 		);

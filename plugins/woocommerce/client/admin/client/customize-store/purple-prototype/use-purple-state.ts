@@ -26,13 +26,19 @@ const getRealState = ( settings: PurplePrototypeSettings ): PurpleState => {
  * endpoints. With a forced state, they step through the states after a short fake delay.
  */
 export const usePurpleState = ( settings: PurplePrototypeSettings ) => {
-	const [ state, setState ] = useState< PurpleState >(
-		isForcedState( settings )
+	const forcedActivateError = settings.state === 'error-activate';
+	const [ state, setState ] = useState< PurpleState >( () => {
+		if ( forcedActivateError ) {
+			return 'error';
+		}
+		return isForcedState( settings )
 			? ( settings.state as PurpleState )
-			: getRealState( settings )
-	);
+			: getRealState( settings );
+	} );
 	const [ justActivated, setJustActivated ] = useState( false );
-	const failedAction = useRef< PurpleAction >( 'install' );
+	const failedAction = useRef< PurpleAction >(
+		forcedActivateError ? 'activate' : 'install'
+	);
 
 	const run = useCallback(
 		async ( action: PurpleAction ) => {

@@ -64,17 +64,14 @@ export const PurpleTheme = ( {
 					</div>
 					<div className="woocommerce-profiler-purple-theme__body">
 						<Badge intent="informational">
-							{ __( 'Free theme', 'woocommerce' ) }
+							{ __( 'Free', 'woocommerce' ) }
 						</Badge>
 						<h2 className="woocommerce-profiler-purple-theme__title">
-							{ __(
-								'Built by WooCommerce, for your store',
-								'woocommerce'
-							) }
+							{ __( 'Start with Purple', 'woocommerce' ) }
 						</h2>
 						<p className="woocommerce-profiler-purple-theme__description">
 							{ __(
-								'A free theme made for stores, so your shop looks polished from day one.',
+								'A modern theme made for selling online, built and updated by the WooCommerce team.',
 								'woocommerce'
 							) }
 						</p>

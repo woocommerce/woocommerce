@@ -10,7 +10,8 @@ export type PurpleState =
 
 export type PurplePrototypeSettings = {
 	layout: PurpleLayout;
-	state: 'real' | PurpleState;
+	// "error-activate" forces the error state as if activating failed.
+	state: 'real' | PurpleState | 'error-activate';
 	purpleSlug: string;
 	purpleInstalled: boolean;
 	purpleActive: boolean;
