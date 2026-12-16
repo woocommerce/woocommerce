@@ -105,4 +105,4 @@ When a pull request changes an ability, link to this page from its testing instr
 - **`Allowed memory size … exhausted`:** set `WP_MEMORY_LIMIT` as shown above and restart the environment.
 - **`Server 'mcp-adapter-default-server' not found`:** Inspector read `--server` as its own option. Put `--` between Inspector's options and the server command.
 - **`Permission denied`:** the `--user` passed to `mcp-adapter serve` lacks the capability the ability requires.
-- **An ability is missing from discovery:** the default server only exposes abilities whose `meta` sets `mcp.public` to `true`, or `public` to `true` when `mcp.public` is not set. Discovery also leaves out abilities whose `mcp.type` is `resource` or `prompt`.
+- **An ability is missing from discovery:** only abilities whose `meta` sets `mcp.public` to `true` are exposed through the default server.
