@@ -25,6 +25,7 @@ if ( ! empty( $_GET['product_ids'] ) ) {
 }
 ?>
 <div class="wrap woocommerce">
+	<hr class="wp-header-end">
 	<div class="woocommerce-exporter-wrapper">
 		<?php
 		if ( $is_exporting_product_ids ) {
