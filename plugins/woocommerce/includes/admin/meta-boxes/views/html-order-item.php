@@ -20,6 +20,11 @@ $row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empt
 $wc_price_arg = array( 'currency' => $order->get_currency() );
 $is_visible   = $product && $product->is_visible();
 
+// Get the full-size product image for the order item preview.
+$full_image_url = $product && $product->get_image_id()
+	? wp_get_attachment_image_url( $product->get_image_id(), 'full' )
+	: false;
+
 // Mirrors the checks in wc_restock_refunded_items(), so the refund panel only offers restocking that will happen.
 $can_restock = $product && $product->managing_stock() && $item->get_meta( '_reduced_stock', true );
 
@@ -36,7 +41,24 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 ?>
 <tr class="item <?php echo esc_attr( $row_class ); ?>" data-order_item_id="<?php echo esc_attr( $item_id ); ?>">
 	<td class="thumb">
-		<?php echo '<div class="wc-order-item-thumbnail">' . wp_kses_post( $thumbnail ) . '</div>'; ?>
+		<?php
+		if ( $full_image_url && $thumbnail ) {
+			?>
+			<a
+				href="<?php echo esc_url( $full_image_url ); ?>"
+				class="thickbox wc-order-item-image-preview"
+				title="<?php echo esc_attr( $item_name ); ?>"
+				aria-label="<?php esc_attr_e( 'View larger product image', 'woocommerce' ); ?>"
+			>
+				<div class="wc-order-item-thumbnail">
+					<?php echo wp_kses_post( $thumbnail ); ?>
+				</div>
+			</a>
+			<?php
+		} else {
+			echo '<div class="wc-order-item-thumbnail">' . wp_kses_post( $thumbnail ) . '</div>';
+		}
+		?>
 	</td>
 	<td class="name" data-sort-value="<?php echo esc_attr( $item_name ); ?>">
 		<?php
