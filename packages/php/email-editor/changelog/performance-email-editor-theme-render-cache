@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Render emails for long, deeply nested posts in seconds, instead of rebuilding the email styles for every block.

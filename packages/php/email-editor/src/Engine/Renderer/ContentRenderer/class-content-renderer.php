@@ -263,6 +263,7 @@ class Content_Renderer {
 		$this->set_template_globals( $post, $template );
 		$this->initialize();
 		try {
+			$this->theme_controller->begin_render_cache();
 			/**
 			 * Fires when rendering an email's content is about to start.
 			 *
@@ -593,6 +594,7 @@ class Content_Renderer {
 		$this->post_content_width = null;
 		$this->container_padding  = array();
 		$this->rendering_context  = null;
+		$this->theme_controller->end_render_cache();
 
 		// Restore the original core/post-content render callback.
 		// Note: We always restore it, even if it was null originally.
