@@ -25,12 +25,15 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	 * Write abilities that return no object data, with the reason.
 	 */
 	private const EXCEPTIONS = array(
-		'woocommerce/order-delete'              => 'Returns what it deleted, which is no longer stored.',
-		'woocommerce/product-delete'            => 'Returns what it deleted, which is no longer stored.',
-		'woocommerce/tax-rate-delete'           => 'Returns what it deleted, which is no longer stored.',
-		'woocommerce/order-send-email'          => 'Sends an email and returns no object data.',
-		'woocommerce/system-status-tool-run'    => 'Runs a maintenance tool and returns its message.',
-		'woocommerce/run-agent-readiness-check' => 'Returns a check result, not an object it saved.',
+		'woocommerce/coupon-delete'               => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/order-delete'                => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/product-delete'              => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/product-term-delete'         => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/tax-rate-delete'             => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/order-send-email'            => 'Sends an email and returns no object data.',
+		'woocommerce/system-status-tool-run'      => 'Runs a maintenance tool and returns its message.',
+		'woocommerce/run-agent-readiness-check'   => 'Returns a check result, not an object it saved.',
 	);
 
 	/**
