@@ -188,7 +188,7 @@ The build fails before copying anything if a list has a blank, repeated or missi
 The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages, checks their manifests with the QIT CLI's parser and zips them on every pull request that touches the files they are built from. In `woocommerce/woocommerce` it also publishes them: both zips under each label in turn, then `package:show` must return each zip's checksum, and the run stops at the first failure.
 
 - Once a day, `trunk` publishes `nightly`.
-- A push to `release/x.y` publishes only `x.y-rc-<7-character commit SHA>`.
+- A push to `release/x.y` publishes only `x.y-rc-<7-character commit SHA>`. Publishes for one branch run one at a time and only the newest waits, so pushes that land while one waits for approval skip their label.
 - Publishing a GitHub release for the tag `x.y.z` moves `x.y`, and `latest` too when x.y is the line of the stable version on WordPress.org. Beta and RC releases publish nothing.
 
 A manual run on `trunk`, a release branch or a release tag publishes the same labels. The publish job waits for a `qit-publish` approval, then works out the labels. A tag that is no longer the newest of its line publishes nothing, so a late approval or a re-run never moves `x.y` or `latest` back.

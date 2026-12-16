@@ -80,6 +80,19 @@ test( 'a release tag of the stable line also publishes latest', () => {
 	);
 } );
 
+// Point releases often tag a commit whose package.json still has the previous patch (11.1.3 has 11.1.2).
+test( 'a release tag publishes its line when package.json lags a patch behind', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: tag( '11.6.3' ),
+			sha: SHA,
+			packageVersion: '11.6.2',
+			stableVersion: '11.6.3',
+		} ),
+		[ '11.6', 'latest' ]
+	);
+} );
+
 test( 'a release tag older than the stable line does not publish latest', () => {
 	assert.deepEqual(
 		computeLabels( {
@@ -190,9 +203,9 @@ const refusals = [
 		/refs\/tags\/11\.6"/,
 	],
 	[
-		'a tag that is not package.json’s version',
-		{ ref: tag( '11.6.1' ), packageVersion: '11.6.0' },
-		/refs\/tags\/11\.6\.1.*11\.6\.0/,
+		'a tag on another line than package.json',
+		{ ref: tag( '11.7.0' ), packageVersion: '11.6.2' },
+		/refs\/tags\/11\.7\.0.*11\.6\.2/,
 	],
 	[
 		'a tag below the floor',

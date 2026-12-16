@@ -28,7 +28,7 @@ const PACKAGE_VERSION = new RegExp(
 	`^${ NUMBER }\\.${ NUMBER }\\.${ NUMBER }(-[0-9A-Za-z.-]+)?$`
 );
 const RELEASE_TAG = new RegExp(
-	`^refs/tags/(${ NUMBER }\\.${ NUMBER }\\.${ NUMBER })$`
+	`^refs/tags/${ NUMBER }\\.${ NUMBER }\\.${ NUMBER }$`
 );
 const STABLE_VERSION = new RegExp(
 	`^${ NUMBER }\\.${ NUMBER }(\\.${ NUMBER })?$`
@@ -88,15 +88,12 @@ export const computeLabels = ( {
 	}
 	const line = toLine( versionMatch[ 1 ], versionMatch[ 2 ] );
 
-	if ( releaseMatch ) {
-		const branchLine = toLine( releaseMatch[ 1 ], releaseMatch[ 2 ] );
-		if ( ! isSameLine( branchLine, line ) ) {
-			throw new Error(
-				`${ ref } does not match the package version ${ packageVersion }.`
-			);
-		}
-	}
-	if ( tagMatch && tagMatch[ 1 ] !== packageVersion ) {
+	// Only the line must match: point-release tags often keep the previous patch in package.json.
+	const refMatch = releaseMatch ?? tagMatch;
+	if (
+		refMatch &&
+		! isSameLine( toLine( refMatch[ 1 ], refMatch[ 2 ] ), line )
+	) {
 		throw new Error(
 			`${ ref } does not match the package version ${ packageVersion }.`
 		);

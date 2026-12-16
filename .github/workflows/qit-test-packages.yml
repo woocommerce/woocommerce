@@ -25,7 +25,7 @@ on:
             - 'packages/js/e2e-utils-playwright/**'
             - '.github/workflows/qit-test-packages.yml'
 
-# Only PR runs share a group, so a new push cancels the PR's older run. Publishes queue in the publish job's own group.
+# Only PR runs share a group, so a new push cancels the PR's older run. The publish job has its own group, per ref.
 concurrency:
     group: ${{ github.event_name == 'pull_request' && format( '{0}-{1}', github.workflow, github.ref ) || format( '{0}-{1}', github.workflow, github.run_id ) }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -43,7 +43,7 @@ env:
 jobs:
     build:
         name: 'Build and check the packages'
-        # Beta and RC releases publish nothing: their branch pushes already published `x.y-rc-<sha>`.
+        # Beta and RC releases publish nothing: testers use their release branch's `x.y-rc-<sha>` labels.
         if: ${{ github.event_name != 'release' || ! github.event.release.prerelease }}
         runs-on: ubuntu-latest
         timeout-minutes: 30
@@ -115,7 +115,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 20
         environment: qit-publish
-        # A run waiting for approval holds only its own ref's publishes, never the builds behind it.
+        # One publish per ref runs and only the newest waits: GitHub cancels a waiting one when another queues, so a
+        # release branch's intermediate pushes can skip their `x.y-rc-<sha>`. Builds never wait on it.
         concurrency:
             group: qit-publish-${{ github.ref }}
             cancel-in-progress: false
@@ -178,7 +179,13 @@ jobs:
                   echo "Labels: ${labels//$'\n'/ }"
                   echo "labels=${labels//$'\n'/ }" >> "$GITHUB_OUTPUT"
                   if [[ $REF == refs/tags/* && $labels != *latest* ]]; then
-                      echo "::notice::WordPress.org's stable version is $stable, so \`latest\` stays where it is. Once ${REF#refs/tags/} is stable there, run this workflow from the tag to move it."
+                      tag_line=${REF#refs/tags/}; tag_line=${tag_line%.*}
+                      stable_line=$(cut -d. -f1-2 <<< "$stable")
+                      if [ "$(printf '%s\n' "$tag_line" "$stable_line" | sort -V | tail -n 1)" = "$tag_line" ]; then
+                          echo "::notice::WordPress.org's stable version is $stable, so \`latest\` stays where it is. Once ${REF#refs/tags/} is stable there, run this workflow from the tag to move it."
+                      else
+                          echo "::notice::$tag_line is older than the stable line $stable_line, so \`latest\` stays where it is."
+                      fi
                   fi
 
             - name: 'Setup PHP'
