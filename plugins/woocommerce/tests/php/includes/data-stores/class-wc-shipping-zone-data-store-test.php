@@ -121,6 +121,11 @@ class WC_Shipping_Zone_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		$break_row_delete = static function ( string $query ) use ( $wpdb ): string {
 			return 0 === strpos( $query, "DELETE FROM `{$wpdb->prefix}woocommerce_shipping_zone_methods`" ) ? 'DELETE FROM no_such_table' : $query;
 		};
+		$hooked_ids       = array();
+		$record_ids       = static function ( $deleted_id ) use ( &$hooked_ids ): void {
+			$hooked_ids[] = $deleted_id;
+		};
+		add_action( 'woocommerce_delete_shipping_zone_method', $record_ids );
 		add_filter( 'query', $break_row_delete );
 		$suppress = $wpdb->suppress_errors( true );
 
@@ -128,6 +133,8 @@ class WC_Shipping_Zone_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 
 		$wpdb->suppress_errors( $suppress );
 		remove_filter( 'query', $break_row_delete );
+		remove_action( 'woocommerce_delete_shipping_zone_method', $record_ids );
+		$this->assertSame( array( $instance_id ), $hooked_ids, 'The hook should still fire.' );
 		$this->assertNotNull( ( new WC_Shipping_Zone_Data_Store() )->get_method( $instance_id ), 'The row delete should have failed.' );
 		$this->assertSame( array( 'cost' => '5' ), get_option( "woocommerce_flat_rate_{$instance_id}_settings" ) );
 	}
