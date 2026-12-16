@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Use test:php for extensions that opt in through a Composer alias and keep existing PHPUnit job names.
