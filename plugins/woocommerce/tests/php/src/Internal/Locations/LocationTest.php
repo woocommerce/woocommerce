@@ -117,6 +117,25 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving a loaded location with an empty creation date throws and keeps the saved date.
+	 */
+	public function test_update_rejects_empty_date_created(): void {
+		$location = new Location();
+		$location->set_name( 'Dated' );
+		$location->set_type( 'pos' );
+		$location->set_date_created( 1700000000 );
+		$location->save();
+
+		$location->set_date_created( null );
+		try {
+			$location->save();
+			$this->fail( 'save() must throw when the creation date was cleared.' );
+		} catch ( \Exception $e ) {
+			$this->assertSame( 1700000000, ( new Location( $location->get_id() ) )->get_date_created()->getTimestamp() );
+		}
+	}
+
+	/**
 	 * @testdox The data store saves raw values, not values changed by woocommerce_location_get_* filters.
 	 */
 	public function test_save_ignores_view_filters(): void {
@@ -129,6 +148,7 @@ class LocationTest extends WC_Unit_Test_Case {
 			$location->set_name( 'Depot' );
 			$location->set_type( 'pos' );
 			$location->save();
+			$this->assertSame( 'Depot', ( new Location( $location->get_id() ) )->get_name( 'edit' ), 'create() must save the raw value.' );
 			$location->set_name( 'Depot 2' );
 			$location->save();
 		} finally {

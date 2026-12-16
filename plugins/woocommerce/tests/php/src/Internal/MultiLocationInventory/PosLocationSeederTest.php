@@ -102,6 +102,34 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox When the default cannot be saved, maybe_seed() removes its new location, so a retry seeds exactly one.
+	 */
+	public function test_failed_default_write_then_retry_seeds_one_location(): void {
+		global $wpdb;
+
+		$block_write = function ( $value, $old_value ) {
+			return $old_value;
+		};
+		add_filter( 'pre_update_option_' . LocationsController::DEFAULT_LOCATIONS_OPTION, $block_write, 10, 2 );
+		try {
+			$this->sut->maybe_seed();
+			$this->fail( 'maybe_seed() must throw when the default is not saved.' );
+		} catch ( \Exception $e ) {
+			$this->assertSame( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
+		} finally {
+			remove_filter( 'pre_update_option_' . LocationsController::DEFAULT_LOCATIONS_OPTION, $block_write, 10 );
+		}
+
+		$this->sut->maybe_seed();
+
+		$this->assertGreaterThan( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
+		$count = (int) $wpdb->get_var(
+			$wpdb->prepare( "SELECT COUNT(*) FROM {$this->locations_controller->get_table_name()} WHERE type = %s", 'pos' ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		);
+		$this->assertSame( 1, $count );
+	}
+
+	/**
 	 * @testdox maybe_seed() does nothing when the inventory feature is disabled.
 	 */
 	public function test_seed_skipped_when_feature_disabled(): void {

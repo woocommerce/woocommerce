@@ -119,10 +119,15 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 * overwrite values that another request saved after this object was read.
 	 *
 	 * @param Location $location Location object.
-	 * @throws \Exception When the update fails.
+	 * @throws \Exception When the creation date was cleared, or when the update fails.
 	 */
 	public function update( &$location ): void {
 		global $wpdb;
+
+		$changes = $location->get_changes();
+		if ( array_key_exists( 'date_created', $changes ) && ! $location->get_date_created( 'edit' ) ) {
+			throw new \Exception( esc_html__( 'A location must have a creation date.', 'woocommerce' ) );
+		}
 
 		$location->set_date_modified( time() );
 		$changes = $location->get_changes();

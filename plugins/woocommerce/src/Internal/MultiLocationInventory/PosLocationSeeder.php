@@ -52,6 +52,8 @@ class PosLocationSeeder {
 	 * and none exists yet. Idempotent.
 	 *
 	 * The address is a one-time snapshot, not a live mirror of store settings.
+	 *
+	 * @throws \Exception When the location or its default mapping cannot be saved.
 	 */
 	public function maybe_seed(): void {
 		if ( ! FeaturesUtil::feature_is_enabled( ProductInventoryController::FEATURE_ID ) ) {
@@ -79,6 +81,12 @@ class PosLocationSeeder {
 		$location->set_state( (string) ( $base['state'] ?? '' ) );
 		$location->save();
 
-		$this->locations_controller->set_default_location( self::POS_LOCATION_TYPE, $location->get_id() );
+		try {
+			$this->locations_controller->set_default_location( self::POS_LOCATION_TYPE, $location->get_id() );
+		} catch ( \Exception $e ) {
+			// Remove the new location, so the retry that the installer schedules does not create a second one.
+			$location->delete();
+			throw $e;
+		}
 	}
 }
