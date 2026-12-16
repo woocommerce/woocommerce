@@ -422,37 +422,6 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test it keeps the paragraph's other styles when the image URL contains "border", "padding" or "margin".
-	 */
-	public function testItKeepsOtherStylesWhenImageUrlContainsSpacingWords(): void {
-		$url                                = 'https://example.com/uploads/border-padding-margin.jpg';
-		$parsed_paragraph                   = $this->parsed_paragraph;
-		$parsed_paragraph['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => $url ) ) );
-		$content                            = '<p class="has-background" style="background-image:url(&apos;' . $url . '&apos;);background-size:cover;color:#ff0000;font-style:italic;">Lorem Ipsum</p>';
-
-		$rendered = $this->paragraph_renderer->render( $content, $parsed_paragraph, $this->rendering_context );
-
-		$html = new \WP_HTML_Tag_Processor( $rendered );
-		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
-		$this->assertSame( 'color:#ff0000;font-style:italic;', (string) $html->get_attribute( 'style' ) );
-	}
-
-	/**
-	 * Test it removes a quoted background image URL with a semicolon as a whole.
-	 */
-	public function testItRemovesQuotedBackgroundImageUrlWithSemicolon(): void {
-		$parsed_paragraph                   = $this->parsed_paragraph;
-		$parsed_paragraph['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) ) );
-		$content                            = '<p class="has-background" style="background-image:url(&quot;https://example.com/a;b.jpg&quot;);color:#ff0000;font-style:italic;">Lorem Ipsum</p>';
-
-		$rendered = $this->paragraph_renderer->render( $content, $parsed_paragraph, $this->rendering_context );
-
-		$html = new \WP_HTML_Tag_Processor( $rendered );
-		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
-		$this->assertSame( 'color:#ff0000;font-style:italic;', (string) $html->get_attribute( 'style' ) );
-	}
-
-	/**
 	 * Test it keeps an inline background image when the block attributes have none for the table cell.
 	 */
 	public function testItKeepsInlineBackgroundImageWithoutBlockAttribute(): void {
@@ -463,5 +432,41 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 		$html = new \WP_HTML_Tag_Processor( $rendered );
 		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
 		$this->assertSame( "background-image:url('https://example.com/image.jpg');background-size:cover;color:#ff0000;", (string) $html->get_attribute( 'style' ) );
+	}
+
+	/**
+	 * Test it removes only the declarations the table cell renders, whatever their values contain.
+	 *
+	 * @dataProvider inline_background_style_provider
+	 * @param string $style    Inline style on the paragraph.
+	 * @param string $expected Expected inline style after rendering.
+	 */
+	public function testItRemovesOnlyDeclarationsRenderedOnTableCell( string $style, string $expected ): void {
+		$parsed_paragraph                   = $this->parsed_paragraph;
+		$parsed_paragraph['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) ) );
+		$content                            = '<p class="has-background" style="' . esc_attr( $style ) . '">Lorem Ipsum</p>';
+
+		$rendered = $this->paragraph_renderer->render( $content, $parsed_paragraph, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'p' ) ) );
+		$this->assertSame( $expected, (string) $html->get_attribute( 'style' ) );
+	}
+
+	/**
+	 * Inline styles on the paragraph and what is left of them after rendering.
+	 *
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public static function inline_background_style_provider(): array {
+		return array(
+			'spacing words in URL'          => array( "background-image:url('https://example.com/border-padding-margin.jpg');background-size:cover;color:#ff0000;font-style:italic;", 'color:#ff0000;font-style:italic;' ),
+			'semicolon in quoted URL'       => array( 'background-image:url("https://example.com/a;b.jpg");color:#ff0000;font-style:italic;', 'color:#ff0000;font-style:italic;' ),
+			'semicolon in unquoted URL'     => array( 'background-image:url(https://example.com/a;b.jpg);color:#ff0000;font-style:italic;', 'color:#ff0000;font-style:italic;' ),
+			'escaped quote in URL'          => array( 'background-image:url("https://example.com/a\\";b.jpg");color:#ff0000;', 'color:#ff0000;' ),
+			'property name in a value'      => array( "--frame:url('https://example.com/background-image:a.jpg');color:#ff0000;", "--frame:url('https://example.com/background-image:a.jpg');color:#ff0000;" ),
+			'semicolon in quoted font name' => array( 'font-family:"Brand;padding:Sans", serif;color:#ff0000;', 'font-family:"Brand;padding:Sans", serif;color:#ff0000;' ),
+			'fluid font size'               => array( 'font-size:clamp(1rem, 2vw, 2rem);color:#ff0000;', 'font-size: inherit;color:#ff0000;' ),
+		);
 	}
 }
