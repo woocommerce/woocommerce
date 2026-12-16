@@ -7149,18 +7149,37 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should delete the variations on a change from variable to a variable type of an extension, unless the filter keeps them for the new product.
+	 * @testdox Should keep the variations on a change from variable to a variable type of an extension, unless the filter deletes them for the new product.
 	 */
 	public function test_a_change_between_two_variable_types_follows_the_filter(): void {
 		$this->register_variation_subclass();
-		$input   = $this->get_shirt_input();
-		$deleted = $this->run_ability( 'woocommerce/product-create', $input );
+		$input = $this->get_shirt_input();
+		$kept  = $this->run_ability( 'woocommerce/product-create', $input );
 
 		$input['variations'][0]['sku'] = 'other-s';
 		$input['variations'][1]['sku'] = 'other-m';
 
-		$kept = $this->run_ability( 'woocommerce/product-create', $input );
+		$deleted = $this->run_ability( 'woocommerce/product-create', $input );
 
+		$kept_change = $this->run_ability(
+			'woocommerce/product-update',
+			array(
+				'id'         => $kept['product']['id'],
+				'type'       => 'test-variable',
+				'variations' => array(
+					array(
+						'id'            => $kept['product']['variation_ids'][0],
+						'regular_price' => '9.00',
+					),
+				),
+			)
+		);
+		$this->add_test_action(
+			'woocommerce_delete_variations_on_product_type_change',
+			static fn( $delete, $product ) => $product instanceof TestVariableProduct ? true : $delete,
+			10,
+			2
+		);
 		$with_items = $this->run_ability_response(
 			'woocommerce/product-update',
 			array(
@@ -7181,33 +7200,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'type' => 'test-variable',
 			)
 		);
-		$this->add_test_action(
-			'woocommerce_delete_variations_on_product_type_change',
-			static fn( $delete, $product ) => $product instanceof TestVariableProduct ? false : $delete,
-			10,
-			2
-		);
-		$kept_change = $this->run_ability(
-			'woocommerce/product-update',
-			array(
-				'id'         => $kept['product']['id'],
-				'type'       => 'test-variable',
-				'variations' => array(
-					array(
-						'id'            => $kept['product']['variation_ids'][0],
-						'regular_price' => '9.00',
-					),
-				),
-			)
-		);
 
+		$this->assertSame( 'test-variable', $kept_change['product']['type'] );
+		$this->assertEqualsCanonicalizing( $kept['product']['variation_ids'], $kept_change['product']['variation_ids'] );
+		$this->assertSame( '9.00', $kept_change['variations'][0]['regular_price'] );
 		$this->assertSame( 400, $with_items->get_status() );
 		$this->assertSame( 'test-variable', $changed['product']['type'] );
 		$this->assertSame( array(), $changed['product']['variation_ids'] );
 		$this->assertNull( get_post( $deleted['product']['variation_ids'][0] ) );
-		$this->assertSame( 'test-variable', $kept_change['product']['type'] );
-		$this->assertEqualsCanonicalizing( $kept['product']['variation_ids'], $kept_change['product']['variation_ids'] );
-		$this->assertSame( '9.00', $kept_change['variations'][0]['regular_price'] );
 	}
 
 	/**
