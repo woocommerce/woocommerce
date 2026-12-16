@@ -42,7 +42,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 <tr class="item <?php echo esc_attr( $row_class ); ?>" data-order_item_id="<?php echo esc_attr( $item_id ); ?>">
 	<td class="thumb">
 		<?php
-		if ( $full_image_url && $thumbnail ) {
+		if ( $full_image_url && $thumbnail ) :
 			?>
 			<a
 				href="<?php echo esc_url( $full_image_url ); ?>"
@@ -55,11 +55,16 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 				</div>
 			</a>
 			<?php
-		} else {
-			echo '<div class="wc-order-item-thumbnail">' . wp_kses_post( $thumbnail ) . '</div>';
-		}
+		else :
+			?>
+			<div class="wc-order-item-thumbnail">
+				<?php echo wp_kses_post( $thumbnail ); ?>
+			</div>
+			<?php
+		endif;
 		?>
 	</td>
+
 	<td class="name" data-sort-value="<?php echo esc_attr( $item_name ); ?>">
 		<?php
 		echo $product_link ? '<a href="' . esc_url( $product_link ) . '" class="wc-order-item-name">' . wp_kses_post( $item_name ) . '</a>' : '<div class="wc-order-item-name">' . wp_kses_post( $item_name ) . '</div>';
@@ -95,7 +100,8 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 			<div class="view"
 			<?php
 			if ( $tooltip_text ) {
-				echo " title='" . esc_attr( $tooltip_text ) . "'"; }
+				echo " title='" . esc_attr( $tooltip_text ) . "'";
+			}
 			?>
 			>
 				<?php
@@ -107,6 +113,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 			</div>
 		</td>
 	<?php endif; ?>
+
 	<td class="item_cost" width="1%" data-sort-value="<?php echo esc_attr( $order->get_item_subtotal( $item, false, true ) ); ?>">
 		<div class="view">
 			<?php
@@ -114,6 +121,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 			?>
 		</div>
 	</td>
+
 	<td class="quantity" width="1%">
 		<div class="view">
 			<?php
@@ -168,6 +176,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 			<input type="number" step="<?php echo esc_attr( $step_refund ); ?>" min="<?php echo esc_attr( $min_refund ); ?>" max="<?php echo esc_attr( (string) max( 0, NumberUtil::round( abs( $item->get_quantity() ) - abs( $refunded_qty ), WC_ROUNDING_PRECISION ) ) ); ?>" autocomplete="off" name="refund_order_item_qty[<?php echo absint( $item_id ); ?>]" placeholder="0" size="4" class="refund_order_item_qty" data-can-restock="<?php echo esc_attr( wc_bool_to_string( $can_restock ) ); ?>" />
 		</div>
 	</td>
+
 	<td class="line_cost" width="1%" data-sort-value="<?php echo esc_attr( $item->get_total() ); ?>">
 		<div class="view">
 			<?php
@@ -248,6 +257,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 		}
 	}
 	?>
+
 	<td class="wc-order-edit-line-item" width="1%">
 		<div class="wc-order-edit-line-item-actions">
 			<?php if ( $order->is_editable() ) : ?>
