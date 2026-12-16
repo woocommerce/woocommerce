@@ -102,7 +102,7 @@ class Theme_Controller {
 	 * Nothing is kept between renders: a process can render emails for several sites
 	 * (switch_to_blog()), and theme filters can depend on the email being rendered.
 	 *
-	 * @since 4.0.0
+	 * @internal Only for this package's renderers; not a public API.
 	 */
 	public function begin_render_cache(): void {
 		++$this->render_depth;
@@ -112,7 +112,7 @@ class Theme_Controller {
 	/**
 	 * Ends the render started with {@see self::begin_render_cache()} and drops its theme.
 	 *
-	 * @since 4.0.0
+	 * @internal Only for this package's renderers; not a public API.
 	 */
 	public function end_render_cache(): void {
 		$this->render_depth = max( 0, $this->render_depth - 1 );
