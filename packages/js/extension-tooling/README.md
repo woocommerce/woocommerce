@@ -74,6 +74,8 @@ Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `typ
 
 Put `woo-extension-tooling local-ci-prepare <job-type> [PHP version]` in each rule's `prepare.steps`. For example, the coding standards rule for PHP 8.4 calls `local-ci-prepare php-lint 8.4`. Preparation checks the toolchain and installs dependencies. If it fails, `gh local-ci` lets GitHub Actions run the checks. Set each rule's `run` to an array that passes the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run`.
 
+PHP coding standards need a full checkout with the PR base and any lint baseline commits. The default Docker checkout fetches at depth 1, so leave coding standards to GitHub Actions when using that checkout.
+
 The planner emits `.` for the project path. For a standalone extension, this makes preparation run for every push by default. With a `gh local-ci` version that supports `prepare.inputs`, a standalone JavaScript rule can reuse its pnpm install after a source-only change. Declare the lockfile and every config file pnpm reads as inputs, record `node_modules/.modules.yaml` as an output, and use `local-ci-prepare js --check-only` in `prepare.checks` to verify Node.js and pnpm before running a job with reused dependencies.
 
 ```json

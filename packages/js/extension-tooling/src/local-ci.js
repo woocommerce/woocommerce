@@ -175,6 +175,14 @@ function prepare( args ) {
 			'Usage: woo-extension-tooling local-ci-prepare <job type> [PHP version | --check-only]'
 		);
 	}
+	if (
+		type === 'php-lint' &&
+		output( 'git', [ 'rev-parse', '--is-shallow-repository' ] ) === 'true'
+	) {
+		throw new Error(
+			'PHP coding standards require a full Git checkout with the PR base and any lint baseline commits.'
+		);
+	}
 	const install = [
 		'install',
 		'--prefer-dist',

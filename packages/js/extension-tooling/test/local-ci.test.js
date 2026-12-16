@@ -326,7 +326,7 @@ test( 'requires a full Node version pin before preparing JavaScript', ( context 
 	}
 } );
 
-test( 'checks the PHP toolchain and installs before running the PHP gate', ( context ) => {
+test( 'checks Git history and the PHP toolchain before running the PHP gate', ( context ) => {
 	const { directory, base } = plugin( context );
 	write( directory, 'plugin.php', '<?php\n' );
 	write( directory, 'bin/hooks/php-lint.sh', 'echo hook >> calls.log\n' );
@@ -384,6 +384,19 @@ test( 'checks the PHP toolchain and installs before running the PHP gate', ( con
 	assert.equal( result.status, 1 );
 	assert.match( result.stderr, /require a planned base SHA/ );
 	assert.ok( ! fs.existsSync( path.join( directory, 'calls.log' ) ) );
+
+	const shallow = path.join( directory, 'shallow' );
+	git( directory, 'clone', '-q', '--depth=1', '--no-local', '.', shallow );
+	result = command( shallow, process.execPath, prepare, {
+		...env,
+		FAKE_PHP: '8.4',
+	} );
+	assert.equal( result.status, 1 );
+	assert.match(
+		result.stderr,
+		/PHP coding standards require a full Git checkout/
+	);
+	assert.ok( ! fs.existsSync( path.join( shallow, 'calls.log' ) ) );
 
 	result = command( directory, process.execPath, prepare, {
 		...env,
