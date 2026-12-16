@@ -497,7 +497,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		try {
 			$tagged = array();
 			foreach ( array( 'gift', 'gift', 'plain' ) as $tag ) {
-				$order = \WC_Helper_Order::create_order();
+				$order = wc_create_order();
 				$order->update_meta_data( '_test_tag', $tag );
 				$order->save();
 				if ( 'gift' === $tag ) {
@@ -565,8 +565,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				$order->save();
 				$orders[ $tag ] = $order->get_id();
 			}
-			$other = \WC_Helper_Order::create_order();
-			$other->save();
+			$other   = wc_create_order();
 			$filters = static fn( array $values ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => $values ) ) );
 
 			$contains = $this->run_ability( 'woocommerce/orders-query', $filters( array( 'contains_product' => $coffee->get_id() ) ) );
@@ -1951,7 +1950,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		ExtensibleAbilities::register_field( array_merge( $valid, array( 'field' => 'other' ), array( 'output_schema' => array( 'type' => 'null' ) ) ) );
 		ExtensibleAbilities::register_field( array_merge( $valid, array( 'namespace' => '0' ) ) );
 		ExtensibleAbilities::register_field( array_merge( $valid, array( 'field' => '123' ) ) );
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$this->assertSame(
 			array( 'test-ext' => array( 'note' => 'order-' . $order->get_id() ) ),
@@ -3263,7 +3262,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				) + $args
 			);
 		}
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$output = ExtensibleAbilities::add_fields_to_object( array(), 'order', $order );
 
@@ -3324,7 +3323,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_an_order_note_that_saves_before_a_field_fails_names_the_saved_note(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$this->register_invalid_field( 'order', array( 'type' => 'integer' ), 'many' );
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$result = wp_get_ability( 'woocommerce/order-add-note' )->execute(
 			array(
@@ -3348,7 +3347,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_refund_that_saves_before_a_field_fails_names_the_saved_refund(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$this->register_invalid_field( 'order_refund', array( 'type' => 'integer' ), 'many' );
-		$order = \WC_Helper_Order::create_order();
+		$order = self::create_order_with_total();
 		$order->set_status( OrderStatus::PROCESSING );
 		$order->save();
 
@@ -3415,7 +3414,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$gateways          = WC()->payment_gateways();
 		$original_gateways = $gateways->payment_gateways;
 		$gateways->payment_gateways['field_test_gateway'] = $gateway;
-		$order = \WC_Helper_Order::create_order();
+		$order = self::create_order_with_total();
 		$order->set_payment_method( 'field_test_gateway' );
 		$order->set_status( OrderStatus::PROCESSING );
 		$order->save();
@@ -3451,7 +3450,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_an_order_status_that_saves_before_a_field_fails_names_the_saved_order(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$this->register_invalid_field( 'order', array( 'type' => 'integer' ), 'many' );
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$result = wp_get_ability( 'woocommerce/order-update-status' )->execute(
 			array(
@@ -3515,7 +3514,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				);
 			}
 		);
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$result = wp_get_ability( 'woocommerce/orders-query' )->execute( array( 'id' => $order->get_id() ) );
 
@@ -4585,7 +4584,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_after_save_callback_refusal_drops_the_cache_of_the_order(): void {
 		$this->register_order_status_ability();
-		$order   = \WC_Helper_Order::create_order();
+		$order   = wc_create_order();
 		$cleaned = array();
 		$record  = static function ( $id ) use ( &$cleaned ) {
 			$cleaned[] = (int) $id;
@@ -5015,7 +5014,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should let an order validator refuse a trash and a permanent delete, and give the after-save callbacks the removed order.
 	 */
 	public function test_a_validator_can_refuse_deleting_an_order(): void {
-		$order    = \WC_Helper_Order::create_order();
+		$order    = wc_create_order();
 		$order_id = $order->get_id();
 		$refuse   = true;
 		$seen     = array();
@@ -5086,7 +5085,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should run validators on the refunds of a force-deleted order, delete nothing when one refuses, and give the after-save callbacks the deleted refunds.
 	 */
 	public function test_a_validator_can_refuse_deleting_the_refunds_of_an_order(): void {
-		$order     = \WC_Helper_Order::create_order();
+		$order     = self::create_order_with_total();
 		$order_id  = $order->get_id();
 		$refund_id = wc_create_refund(
 			array(
@@ -5143,8 +5142,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->toggle_cot_feature_and_usage( true );
 
 		try {
-			$order_id = \WC_Helper_Order::create_order()->get_id();
-			$child    = \WC_Helper_Order::create_order();
+			$order_id = wc_create_order()->get_id();
+			$child    = self::create_order_with_total();
 			$child->set_parent_id( $order_id );
 			$child->save();
 			$child_id      = $child->get_id();
@@ -5215,7 +5214,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->toggle_cot_feature_and_usage( $hpos );
 
 		try {
-			$order_id  = \WC_Helper_Order::create_order()->get_id();
+			$order_id  = self::create_order_with_total()->get_id();
 			$refund_id = 0;
 			$this->register_validator(
 				'order',
@@ -5486,7 +5485,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_forced_order_delete_removes_its_listeners( bool $throws ): void {
 		global $wp_filter;
 
-		$order_id = \WC_Helper_Order::create_order()->get_id();
+		$order_id = wc_create_order()->get_id();
 		if ( $throws ) {
 			add_action(
 				'woocommerce_delete_order',
@@ -5645,7 +5644,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		}
 
 		try {
-			$order  = \WC_Helper_Order::create_order();
+			$order  = self::create_order_with_total();
 			$status = $order->get_status();
 			$refund = wc_create_refund(
 				array(
@@ -5792,7 +5791,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			);
 		}
 		$product = \WC_Helper_Product::create_simple_product();
-		$order   = OrderHelper::create_order();
+		$order   = wc_create_order();
 
 		$this->run_ability( 'woocommerce/product-delete', array( 'id' => $product->get_id() ) );
 		$this->run_ability( 'woocommerce/order-delete', array( 'id' => $order->get_id() ) );
@@ -6173,7 +6172,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->set_feature( $enabled );
 			$this->reset_registries();
 			$order_class::$calls = 0;
-			$order               = \WC_Helper_Order::create_order();
+			$order               = wc_create_order();
 
 			$response = $this->run_ability_response(
 				'woocommerce/order-update-status',
@@ -6441,7 +6440,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertInstanceOf( TestThrowingOrderAbility::class, $ability );
 		$ability->failure = $failure;
 
-		$order  = \WC_Helper_Order::create_order();
+		$order  = wc_create_order();
 		$logger = $this->getMockBuilder( \WC_Logger_Interface::class )->getMock();
 		$log    = $logger->expects( $this->once() )->method( 'error' )->with(
 			'Ability "test-ext/order-status" failed during change: ' . $failure->getMessage(),
@@ -6467,7 +6466,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_failed_order_write_returns_a_fixed_error(): void {
 		$this->register_order_status_ability();
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 		$order->set_status( 'pending' );
 		$order->save();
 		$throw = static function () {
@@ -7683,7 +7682,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 		$this->reset_registries();
 		AbilitiesLoader::init_extensions();
-		$order  = \WC_Helper_Order::create_order();
+		$order  = wc_create_order();
 		$hooked = false;
 		$this->add_test_action(
 			'woocommerce_update_order',
@@ -7959,7 +7958,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_validator_refuses_a_status_change(): void {
 		$this->register_order_status_ability();
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 		$order->update_meta_data( '_test_locked', 'yes' );
 		$order->save();
 		$this->register_validator(
@@ -8541,6 +8540,19 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Create an order without lines whose total leaves room for small refunds.
+	 *
+	 * @return \WC_Order
+	 */
+	private static function create_order_with_total(): \WC_Order {
+		$order = wc_create_order();
+		$order->set_total( '10' );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
 	 * Register fields on the order resource and read their values.
 	 *
 	 * @param array<string, array{0: array<string, mixed>, 1: mixed}> $fields Schema and value, keyed by field.
@@ -8560,7 +8572,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			);
 		}
 
-		$output = ExtensibleAbilities::add_fields_to_object( array(), 'order', \WC_Helper_Order::create_order() );
+		$output = ExtensibleAbilities::add_fields_to_object( array(), 'order', wc_create_order() );
 		return $output['extensions']['values'];
 	}
 
