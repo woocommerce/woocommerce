@@ -1,4 +1,4 @@
 Significance: patch
-Type: fix
+Type: dev
+Comment: Extend the unreleased 11.5.0 assign terms check in product abilities to dropped local attributes.
 
-Require the assign product terms permission when the product-update ability removes an attribute named after a taxonomy.
