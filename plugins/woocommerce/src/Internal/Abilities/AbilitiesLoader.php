@@ -26,6 +26,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\OrdersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewayUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewaysQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
@@ -35,6 +36,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermUpdate;
@@ -42,6 +44,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZonesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusGet;
@@ -82,6 +85,7 @@ class AbilitiesLoader {
 		CouponsQuery::class,
 		CouponCreate::class,
 		CouponUpdate::class,
+		CouponDelete::class,
 		OrderAddNote::class,
 		OrderCreate::class,
 		OrderNotesQuery::class,
@@ -97,6 +101,7 @@ class AbilitiesLoader {
 		ProductTermsQuery::class,
 		ProductTermCreate::class,
 		ProductTermUpdate::class,
+		ProductTermDelete::class,
 		ProductReviewsQuery::class,
 		ProductReviewUpdate::class,
 		ProductReviewReply::class,
@@ -114,6 +119,7 @@ class AbilitiesLoader {
 		ShippingZoneCreate::class,
 		ShippingZoneMethodCreate::class,
 		ShippingZoneMethodUpdate::class,
+		ShippingZoneMethodDelete::class,
 		TaxRatesQuery::class,
 		TaxRateCreate::class,
 		TaxRateUpdate::class,
@@ -176,7 +182,8 @@ class AbilitiesLoader {
 	 *
 	 * The query clauses name what each list ability runs. `include_ids` and `exclude_ids` hold the IDs of the
 	 * objects the ability lists. Customers hold user IDs, not the customer IDs of the `include` and `exclude`
-	 * inputs, and a customer `exclude_ids` keeps every guest. A product term `meta_query` reads term meta.
+	 * inputs, and a customer `exclude_ids` keeps every guest. A product term `meta_query` reads term meta,
+	 * and a product review `meta_query` reads comment meta.
 	 *
 	 * @internal
 	 *
@@ -252,6 +259,20 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => static fn( \WP_Comment $comment ): int => (int) $comment->comment_ID,
 				'object_type_callback' => static fn( \WP_Comment $comment ): string => $comment->comment_type,
+				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
+				'clean_cache_callback' => static function ( \WP_Comment $comment, int $id ) use ( $clean_data ): void {
+					clean_comment_cache( $id );
+					wp_cache_delete( $id, 'comment_meta' );
+					wp_cache_delete( 'comments-' . (int) $comment->comment_post_ID, 'counts' );
+					\WC_Comments::delete_products_reviews_pending_moderation_counter();
+					// A status change recounts the product's rating and saves the product.
+					$product = wc_get_product( (int) $comment->comment_post_ID );
+					if ( $product instanceof \WC_Product ) {
+						$clean_data( $product );
+					} else {
+						clean_post_cache( (int) $comment->comment_post_ID );
+					}
+				},
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -261,8 +282,38 @@ class AbilitiesLoader {
 				'object_type_callback' => static fn( \WP_Term $term ): string => $term->taxonomy,
 				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
 				'clean_cache_callback' => static function ( \WP_Term $term, int $id ): void {
-					clean_term_cache( $id, $term->taxonomy );
+					global $wpdb;
+					// A rolled-back delete restores the term's relationships and its children's parent, which the delete may have cached without it.
+					$child_ids = array_map(
+						'intval',
+						$wpdb->get_col( $wpdb->prepare( "SELECT term_id FROM {$wpdb->term_taxonomy} WHERE parent = %d AND taxonomy = %s", $id, $term->taxonomy ) )
+					);
+					clean_term_cache( array_merge( array( $id ), $child_ids ), $term->taxonomy );
 					wp_cache_delete( $id, 'term_meta' );
+					$object_ids = get_objects_in_term( $id, $term->taxonomy );
+					if ( is_array( $object_ids ) && $object_ids ) {
+						clean_object_term_cache( $object_ids, get_taxonomy( $term->taxonomy )->object_type ?? array() );
+					}
+				},
+			)
+		);
+		ExtensibleAbilities::register_resource(
+			'shipping_method',
+			array(
+				'object_id_callback'   => static fn( \WC_Shipping_Method $method ): int => (int) $method->get_instance_id(),
+				'object_type_callback' => static fn( \WC_Shipping_Method $method ): string => (string) $method->id,
+				'clean_cache_callback' => static function ( \WC_Shipping_Method $method ): void {
+					$option     = $method->get_instance_option_key();
+					$notoptions = wp_cache_get( 'notoptions', 'options' );
+					// A rolled back delete leaves the settings marked as missing, though the rollback restored them.
+					if ( is_array( $notoptions ) && isset( $notoptions[ $option ] ) ) {
+						wp_cache_delete( 'notoptions', 'options' );
+						wp_cache_delete( 'alloptions', 'options' );
+					} elseif ( array_key_exists( $option, wp_load_alloptions() ) ) {
+						wp_cache_delete( 'alloptions', 'options' );
+					}
+					wp_cache_delete( $option, 'options' );
+					\WC_Cache_Helper::get_transient_version( 'shipping', true );
 				},
 			)
 		);

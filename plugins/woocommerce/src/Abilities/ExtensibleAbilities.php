@@ -111,8 +111,8 @@ class ExtensibleAbilities {
 	 * Register a resource that abilities format, so extensions can register fields on it.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_resources_init` action. A call after that action is refused.
-	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`
-	 * and `coupon` there. An extension registers a resource that its own abilities format, and then calls
+	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`,
+	 * `coupon` and `shipping_method` there. An extension registers a resource that its own abilities format, and then calls
 	 * `add_fields_to_object()` and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
 	 * Registering the same resource again does nothing.
 	 *
@@ -128,8 +128,10 @@ class ExtensibleAbilities {
 	 *     @type callable $object_type_callback Receives an object of the resource and returns its type as a string,
 	 *                                          which the `object_types` of a field are compared with. Core's `product`
 	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
-	 *                                          discount type, its `customer` the user role and its `product_review`
-	 *                                          the comment type.
+	 *                                          discount type, its `customer` the user role, its `product_review`
+	 *                                          the comment type and its `shipping_method` the method ID, such as
+	 *                                          `flat_rate`. A reply to a review is a `product_review` too, with the
+	 *                                          type `comment`, like an older review that has a rating.
 	 *     @type callable $parent_types_callback Optional. Receives an object of the resource and returns the other
 	 *                                          types it counts as, so a field that lists one of them also applies to
 	 *                                          the object unless the field is `exact`. Core's `product` returns
@@ -230,7 +232,8 @@ class ExtensibleAbilities {
 	 *                                  write is checked against the type after Core's changes and before any field is
 	 *                                  staged, so a type that a `stage_callback` sets does not count. A rule about the
 	 *                                  final type goes in a validator. Omit it for every type: an `order_item` field
-	 *                                  without it is then read on product, shipping, fee and coupon lines, so its
+	 *                                  without it is then read on product, shipping, fee and coupon lines and on the
+	 *                                  items of the types that extensions register, such as `gift_card`, so its
 	 *                                  `get_callback` must accept each of them.
 	 *     @type callable $get_callback Optional. Receives the object and the entry that the prime callback of the
 	 *                                  same namespace returned for it, and returns the value. The entry is null

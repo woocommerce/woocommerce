@@ -433,7 +433,6 @@
 				"@wordpress/dataviews",
 				"@wordpress/fields",
 				"@wordpress/icons",
-				"@wordpress/interface",
 				"@wordpress/style-runtime",
 				"@wordpress/theme",
 				"@wordpress/ui",

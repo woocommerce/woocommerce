@@ -31,6 +31,10 @@ defined( 'ABSPATH' ) || exit;
  * When the connection drops and wpdb reconnects, the server rolls back the transaction, so run() returns the same
  * WP_Error. The queries after the reconnect run on the new connection with autocommit on, so they are not undone.
  *
+ * Unless autocommit is known to be off after such an error, the queries after it might be stored, so run() returns
+ * that WP_Error even when the callback returns its own WP_Error or throws. When autocommit is off, nothing after the
+ * error is stored, so the callback's WP_Error or exception is passed on.
+ *
  * Raw START TRANSACTION, COMMIT or ROLLBACK queries and DDL statements still end the transaction, because
  * MySQL commits before them. The queries after them commit or roll back when run() ends.
  *
@@ -85,8 +89,9 @@ final class DatabaseTransaction {
 	 * runs in a savepoint.
 	 *
 	 * @param callable $callback Callback to run.
-	 * @return mixed What the callback returns, or a WP_Error when a query hit an error that lost the write.
-	 * @throws \Throwable What the callback throws, after the rollback.
+	 * @return mixed What the callback returns, or a WP_Error when a query hit an error that lost the write. That
+	 *               WP_Error replaces the callback's own WP_Error only when the change might be partly stored.
+	 * @throws \Throwable What the callback throws, after the rollback, unless the change might be partly stored.
 	 */
 	public static function run( callable $callback ) {
 		if ( ! self::is_enabled() ) {
@@ -99,6 +104,7 @@ final class DatabaseTransaction {
 		$autocommit  = 0 === $level && self::is_autocommit_on();
 		self::$depth = $level;
 		$started     = false;
+		$result      = null;
 		try {
 			if ( $autocommit ) {
 				self::query( 'SET autocommit = 0' );
@@ -114,13 +120,17 @@ final class DatabaseTransaction {
 			}
 			$result = $callback();
 			self::end( $level, ! is_wp_error( $result ) );
-			$lost = self::$lost;
+			$should_report_lost = self::$lost && ( ! is_wp_error( $result ) || ! self::is_autocommit_off() );
 		} catch ( \Throwable $e ) {
 			// Rolling back to a savepoint that was never set is itself a database error.
 			if ( $started ) {
 				self::end( $level, false );
 			}
-			throw $e;
+			if ( ! self::$lost || self::is_autocommit_off() ) {
+				throw $e;
+			}
+			self::log_replaced_exception( $e );
+			$should_report_lost = true;
 		} finally {
 			if ( $outermost ) {
 				remove_filter( 'query', array( self::class, 'watch' ) );
@@ -134,7 +144,7 @@ final class DatabaseTransaction {
 			self::$depth = $joined ? 0 : $level;
 		}
 
-		if ( $lost && ! is_wp_error( $result ) ) {
+		if ( $should_report_lost ) {
 			return new \WP_Error(
 				'woocommerce_transaction_rolled_back',
 				__( 'The change might not have been saved. Check it and try again.', 'woocommerce' ),
@@ -143,6 +153,23 @@ final class DatabaseTransaction {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Log an exception that run() replaces with its lost-write WP_Error, so its message is not lost. run() promises
+	 * that WP_Error, so a logger that throws is ignored.
+	 *
+	 * @param \Throwable $exception Exception that the callback threw.
+	 */
+	private static function log_replaced_exception( \Throwable $exception ): void {
+		try {
+			wc_get_logger()->error(
+				sprintf( 'A transaction lost its write after the connection dropped, and its callback threw: %s', $exception->getMessage() ),
+				array( 'source' => 'woocommerce-transactions' )
+			);
+		} catch ( \Throwable $logging_error ) {
+			unset( $logging_error );
+		}
 	}
 
 	/**
@@ -272,6 +299,18 @@ final class DatabaseTransaction {
 		global $wpdb;
 
 		return '1' === (string) $wpdb->get_var( 'SELECT @@autocommit' );
+	}
+
+	/**
+	 * Whether the connection reports that autocommit is off. A failed read is not, because the queries might then
+	 * have been stored.
+	 *
+	 * @return bool
+	 */
+	private static function is_autocommit_off(): bool {
+		global $wpdb;
+
+		return '0' === (string) $wpdb->get_var( 'SELECT @@autocommit' );
 	}
 
 	/**
