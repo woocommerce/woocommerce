@@ -2,10 +2,12 @@
  * Internal dependencies
  */
 import { replayChanges } from '../index';
+import { getLineKey } from '../line-key';
 import type {
 	CartChange,
 	Kind,
 	ProductData,
+	ProductInput,
 	Replayed,
 	ServerCart,
 } from '../types';
@@ -290,4 +292,133 @@ describe( "replayChanges with an add whose line the logic can't establish", () =
 			status: 'optimistic',
 		} );
 	} );
+} );
+
+describe( 'replayChanges after an add whose acceptance is open', () => {
+	const allKinds: Kind[] = [ 'add_new', 'add_existing', 'update', 'remove' ];
+	const allowAll = {
+		properties: {
+			items: allKinds,
+			'items.*.quantity': allKinds,
+			'items.*.parent_item_key': allKinds,
+			items_count: allKinds,
+		},
+	};
+	const getProduct = (
+		id: number,
+		maximum: number,
+		overrides: Partial< ProductInput > = {}
+	): ProductInput => ( {
+		id,
+		parent: 0,
+		type: 'simple',
+		is_purchasable: true,
+		is_in_stock: true,
+		sold_individually: false,
+		is_password_protected: false,
+		add_to_cart: { minimum: 1, maximum, multiple_of: 1 },
+		attributes: [],
+		variations: [],
+		...overrides,
+	} );
+
+	// Variation 2 (Size: large) is listed before the "any" variation 3, which
+	// has 5 left in stock. The product data doesn't show whether variation 2
+	// is available, which decides whether an add of 3 as large is rejected.
+	const products: ProductData = {
+		products: {
+			1: getProduct( 1, 9999, {
+				type: 'variable',
+				attributes: [
+					{
+						name: 'Size',
+						taxonomy: null,
+						has_variations: true,
+						terms: [
+							{ name: 'large', slug: 'large' },
+							{ name: 'small', slug: 'small' },
+						],
+					},
+				],
+				variations: [
+					{ id: 2, attributes: [ { name: 'Size', value: 'large' } ] },
+					{ id: 3, attributes: [ { name: 'Size', value: null } ] },
+				],
+			} ),
+		},
+		productVariations: {
+			2: getProduct( 2, 9999, { type: 'variation', parent: 1 } ),
+			3: getProduct( 3, 5, { type: 'variation', parent: 1 } ),
+		},
+	};
+	const smallKey = getLineKey( 1, 3, [ [ 'attribute_size', 'small' ] ] );
+	const largeKey = getLineKey( 1, 3, [ [ 'attribute_size', 'large' ] ] );
+	const cart: ServerCart = {
+		items: [
+			{
+				key: smallKey,
+				parent_item_key: null,
+				id: 3,
+				type: 'variation',
+				quantity: 2,
+				quantity_limits: {
+					minimum: 1,
+					maximum: 5,
+					multiple_of: 1,
+					editable: true,
+				},
+				sold_individually: false,
+				variation: [ { attribute: 'Size', value: 'small' } ],
+			},
+		],
+		items_count: 2,
+	};
+	const getAdd = ( value: string, quantity: number ): CartChange => ( {
+		kind: 'add',
+		input: { id: 3, quantity, variation: [ { attribute: 'Size', value } ] },
+	} );
+
+	it.each( [
+		[
+			'an add whose stock check counts the line it may create',
+			[ getAdd( 'large', 2 ), getAdd( 'small', 1 ) ],
+		],
+		[
+			// Accepted, the large line is 3 and the add of small is rejected
+			// (2 + 3 + 1 > 5). Rejected, the update gets 409 and the add of
+			// small takes its line to 3.
+			'an update posted to the key of the line it may create, and an add sharing its stock',
+			[
+				getAdd( 'large', 2 ),
+				{ kind: 'update', input: { key: largeKey, quantity: 3 } },
+				getAdd( 'small', 1 ),
+			],
+		],
+		[
+			'a removal posted to the key of the line it may create',
+			[
+				getAdd( 'large', 2 ),
+				{ kind: 'remove', input: { key: largeKey } },
+			],
+		],
+	] as [ string, CartChange[] ][] )(
+		"doesn't predict what depends on whether that line exists, through %s",
+		( _name, changes ) => {
+			const result = replayChanges( cart, products, changes, allowAll );
+
+			expect( result.items_count ).toEqual( {
+				value: 2,
+				status: 'stale',
+			} );
+			expect( result.quantityInCart( { id: 3 } ) ).toEqual( {
+				value: 2,
+				status: 'stale',
+			} );
+			expect( result.quantities[ smallKey ] ).toEqual(
+				changes.length === 2 && changes[ 1 ].kind === 'remove'
+					? { value: 2, status: 'confirmed' }
+					: { value: 2, status: 'stale' }
+			);
+		}
+	);
 } );
