@@ -1,10 +1,14 @@
 name: 'QIT test packages'
 
 on:
+    # Trunk publishes `nightly` once a day, so each publish needs only one approval.
+    schedule:
+        - cron: '23 5 * * *'
     push:
         branches:
-            - 'trunk'
             - 'release/[0-9]+.[0-9]+'
+    release:
+        types: [published]
     workflow_dispatch:
     pull_request:
         paths:
@@ -21,10 +25,9 @@ on:
             - 'packages/js/e2e-utils-playwright/**'
             - '.github/workflows/qit-test-packages.yml'
 
-# Runs on one branch never overlap and start in push order. The publish job also skips a re-run of a commit that is no
-# longer the branch head, so it can't put an older build over a newer label.
+# Only PR runs share a group, so a new push cancels the PR's older run. Publishes queue in the publish job's own group.
 concurrency:
-    group: '${{ github.workflow }}-${{ github.ref }}'
+    group: ${{ github.event_name == 'pull_request' && format( '{0}-{1}', github.workflow, github.ref ) || format( '{0}-{1}', github.workflow, github.run_id ) }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
@@ -40,6 +43,8 @@ env:
 jobs:
     build:
         name: 'Build and check the packages'
+        # Beta and RC releases publish nothing: their branch pushes already published `x.y-rc-<sha>`.
+        if: ${{ github.event_name != 'release' || ! github.event.release.prerelease }}
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
@@ -85,27 +90,35 @@ jobs:
               working-directory: plugins/woocommerce
               run: php tests/e2e/envs/qit/ci/validate-manifests.php "$GITHUB_WORKSPACE/qit-cli/src" "$RUNNER_TEMP/qit-packages"
 
-            # A tarball keeps file modes, which an artifact upload drops.
-            - name: 'Archive the packages'
-              if: ${{ github.event_name != 'pull_request' }}
-              run: tar -czf "$RUNNER_TEMP/qit-packages.tgz" -C "$RUNNER_TEMP/qit-packages" .
+            # The QIT CLI uploads a zip as is, so the publish job needs no Docker, and zip keeps the file modes an
+            # artifact upload drops.
+            - name: 'Zip the packages'
+              working-directory: plugins/woocommerce
+              run: bash tests/e2e/envs/qit/ci/zip-packages.sh "$RUNNER_TEMP/qit-packages"
 
+            # Kept as long as an Environment approval can stay pending.
             - name: 'Upload the packages'
               if: ${{ github.event_name != 'pull_request' }}
               uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
               with:
                   name: ${{ env.PACKAGES_ARTIFACT }}
-                  path: ${{ runner.temp }}/qit-packages.tgz
+                  path: |
+                      ${{ runner.temp }}/qit-packages/core-e2e-tests.zip
+                      ${{ runner.temp }}/qit-packages/core-api-tests.zip
                   if-no-files-found: error
-                  retention-days: 7
+                  retention-days: 30
 
     publish:
         name: 'Publish the packages to QIT'
         needs: build
-        if: ${{ github.event_name != 'pull_request' && github.repository == 'woocommerce/woocommerce' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) ) }}
+        if: ${{ github.event_name != 'pull_request' && github.repository == 'woocommerce/woocommerce' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) || startsWith( github.ref, 'refs/tags/' ) ) }}
         runs-on: ubuntu-latest
         timeout-minutes: 20
         environment: qit-publish
+        # A run waiting for approval holds only its own ref's publishes, never the builds behind it.
+        concurrency:
+            group: qit-publish-${{ github.ref }}
+            cancel-in-progress: false
         permissions:
             contents: read
         env:
@@ -156,19 +169,23 @@ jobs:
                   SHA: ${{ github.sha }}
               run: |
                   stable=""
-                  if [[ $REF == refs/heads/release/* ]]; then
+                  if [[ $REF == refs/tags/* ]]; then
                       stable=$(curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 \
                           https://api.wordpress.org/plugins/info/1.0/woocommerce.json | jq -r '.version')
                   fi
                   labels=$(node plugins/woocommerce/tests/e2e/envs/qit/ci/labels.mjs "$REF" "$SHA" "$stable")
-                  echo "WordPress.org stable version: ${stable:-not read on trunk}"
+                  echo "WordPress.org stable version: ${stable:-only read for release tags}"
                   echo "Labels: ${labels//$'\n'/ }"
                   echo "labels=${labels//$'\n'/ }" >> "$GITHUB_OUTPUT"
+                  if [[ $REF == refs/tags/* && $labels != *latest* ]]; then
+                      echo "::notice::WordPress.org's stable version is $stable, so \`latest\` stays where it is. Once ${REF#refs/tags/} is stable there, run this workflow from the tag to move it."
+                  fi
 
             - name: 'Setup PHP'
               uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
               with:
                   php-version: '8.1'
+                  extensions: zip
                   coverage: none
                   tools: none
 
@@ -176,46 +193,45 @@ jobs:
               uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
               with:
                   name: ${{ env.PACKAGES_ARTIFACT }}
-                  path: ${{ runner.temp }}
-
-            - name: 'Unpack the packages'
-              run: |
-                  mkdir "$RUNNER_TEMP/qit-packages"
-                  tar -xzf "$RUNNER_TEMP/qit-packages.tgz" -C "$RUNNER_TEMP/qit-packages"
-                  echo "QIT_HOME=$RUNNER_TEMP/qit-home" >> "$GITHUB_ENV"
+                  path: ${{ runner.temp }}/qit-packages
 
             - name: 'Connect to QIT'
               env:
                   QIT_USER: ${{ secrets.QIT_USER }}
                   QIT_TOKEN: ${{ secrets.QIT_TOKEN }}
-              run: php qit-cli/qit partner:add --user="$QIT_USER" --qit_token="$QIT_TOKEN"
+              run: |
+                  echo "QIT_HOME=$RUNNER_TEMP/qit-home" >> "$GITHUB_ENV"
+                  export QIT_HOME="$RUNNER_TEMP/qit-home"
+                  php qit-cli/qit partner:add --user="$QIT_USER" --qit_token="$QIT_TOKEN"
 
-            - name: 'Check the commit is still the branch head'
-              id: head
+            # Checked on every attempt: a re-run, or a late approval, of an older patch release must not move `x.y`
+            # and `latest` back. Trunk's `nightly` and release branches' unique candidate labels need no check.
+            - name: 'Check the tag is the newest release of its line'
+              id: newest
               env:
                   REF: ${{ github.ref }}
-                  SHA: ${{ github.sha }}
-                  RUN_ATTEMPT: ${{ github.run_attempt }}
               run: |
-                  # First attempts publish in push order (see concurrency), so a late approval still publishes and the
-                  # pending run follows it. Only a re-run can be older than what is already published.
-                  if [ "$RUN_ATTEMPT" = 1 ]; then
-                      echo "current=true" >> "$GITHUB_OUTPUT"
+                  if [[ $REF != refs/tags/* ]]; then
+                      echo "publish=true" >> "$GITHUB_OUTPUT"
                       exit 0
                   fi
-                  head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$REF" | awk -v ref="$REF" '$2 == ref { print $1 }')
-                  if [ -z "$head" ]; then
-                      echo "::error::Could not read the head commit of $REF."
+                  tag=${REF#refs/tags/}
+                  line=${tag%.*}
+                  newest=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$line.*" \
+                      | awk '{ sub( "refs/tags/", "", $2 ); print $2 }' \
+                      | grep -E "^${line//./\\.}\.[0-9]+$" | sort -V | tail -n 1) || true
+                  if [ -z "$newest" ]; then
+                      echo "::error::Could not read the release tags of $line."
                       exit 1
                   fi
-                  if [ "$head" = "$SHA" ]; then
-                      echo "current=true" >> "$GITHUB_OUTPUT"
+                  if [ "$newest" = "$tag" ]; then
+                      echo "publish=true" >> "$GITHUB_OUTPUT"
                   else
-                      echo "::notice::$REF has moved on to ${head:0:7}, so this re-run of ${SHA:0:7} publishes nothing."
+                      echo "::notice::$newest is newer than $tag, so this run publishes nothing."
                   fi
 
             - name: 'Publish and confirm each label'
-              if: ${{ steps.head.outputs.current == 'true' }}
+              if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
                   LABELS: ${{ steps.labels.outputs.labels }}
               run: |

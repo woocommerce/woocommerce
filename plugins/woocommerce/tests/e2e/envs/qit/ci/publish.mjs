@@ -1,21 +1,21 @@
 /**
- * Publishes the built QIT test packages under each label, in order, and confirms QIT lists them.
+ * Publishes the zipped QIT test packages under each label, in order, and confirms QIT serves each zip it was sent.
  *
  * Usage: node publish.mjs <qit-cli-phar> <packages-dir> <label>...
- * Stops at the first failed publish or missing listing, so later labels keep what they had.
+ * Reads <packages-dir>/<name>.zip, as zip-packages.sh writes them. Stops at the first failed publish or check, so
+ * later labels keep what they had.
  */
 
 /**
  * External dependencies
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const NAMESPACE = 'woocommerce';
-const PACKAGES = [
-	{ name: 'core-e2e-tests', testType: 'e2e' },
-	{ name: 'core-api-tests', testType: 'api' },
-];
+const PACKAGE_NAMES = [ 'core-e2e-tests', 'core-api-tests' ];
 // Bounds each QIT call; the job's own timeout bounds the run.
 const CALL_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -46,46 +46,59 @@ const runQit = ( qitPath, args, { captureOutput = false } = {} ) => {
 	return result.stdout;
 };
 
-const escapeRegExp = ( text ) => text.replace( /[.*+?^${}()|[\]\\]/g, '\\$&' );
-
-// Like QIT's own publish workflows, the id must be followed by whitespace, so `11.6` never matches `11.6-rc-…`.
-const isListed = ( listOutput, packageId ) =>
-	new RegExp( `(^|\\s)${ escapeRegExp( packageId ) }\\s`, 'm' ).test(
-		listOutput
-	);
+// `package:show --json` prints a progress line before the JSON.
+const parseShowOutput = ( output ) => {
+	try {
+		return JSON.parse( output.slice( output.indexOf( '{' ) ) );
+	} catch {
+		return null;
+	}
+};
 
 const [ qitPath, packagesPath, ...labels ] = process.argv.slice( 2 );
 if ( ! qitPath || ! packagesPath || labels.length === 0 ) {
 	fail( 'Usage: node publish.mjs <qit-cli-phar> <packages-dir> <label>...' );
 }
 
+const packages = PACKAGE_NAMES.map( ( name ) => {
+	const zipPath = path.join( packagesPath, `${ name }.zip` );
+	let checksum;
+	try {
+		checksum = createHash( 'sha256' )
+			.update( readFileSync( zipPath ) )
+			.digest( 'hex' );
+	} catch ( error ) {
+		fail( `cannot read ${ zipPath }: ${ error.message }` );
+	}
+	return { name, zipPath, checksum };
+} );
+
 for ( const label of labels ) {
-	for ( const { name } of PACKAGES ) {
-		runQit( qitPath, [
-			'package:publish',
-			path.join( packagesPath, name ),
-			label,
-		] );
+	for ( const { name, zipPath } of packages ) {
+		runQit( qitPath, [ 'package:publish', zipPath, label ] );
 		console.log( `Uploaded ${ NAMESPACE }/${ name }:${ label }` );
 	}
-	for ( const { name, testType } of PACKAGES ) {
+	// A publish that exits 0 without replacing an existing label would leave the old zip in place.
+	for ( const { name, checksum } of packages ) {
 		const packageId = `${ NAMESPACE }/${ name }:${ label }`;
-		const listOutput = runQit(
+		const output = runQit(
 			qitPath,
-			[
-				'package:list',
-				`--namespace=${ NAMESPACE }`,
-				`--test-type=${ testType }`,
-				'--no-pagination',
-			],
+			[ 'package:show', packageId, '--json' ],
 			{ captureOutput: true }
 		);
-		if ( ! isListed( listOutput, packageId ) ) {
-			process.stdout.write( listOutput );
+		const shown = parseShowOutput( output );
+		if (
+			! shown?.success ||
+			shown.package?.package_id !== packageId ||
+			shown.package?.checksum !== checksum
+		) {
+			process.stdout.write( output );
 			fail(
-				`${ packageId } is not in package:list after publishing it.`
+				`QIT does not serve the zip just published as ${ packageId }: expected checksum ${ checksum }, got ${
+					shown?.package?.checksum ?? 'none'
+				}.`
 			);
 		}
-		console.log( `Published ${ packageId }` );
+		console.log( `Published ${ packageId } (sha256 ${ checksum })` );
 	}
 }

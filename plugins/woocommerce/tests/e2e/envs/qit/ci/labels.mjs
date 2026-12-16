@@ -2,6 +2,7 @@
  * Computes the labels CI publishes the QIT test packages under, in publish order.
  *
  * Usage, from anywhere: node labels.mjs <ref> <sha> [<WordPress.org stable version>]
+ * Only release tags read the stable version.
  * Prints one label per line, or exits non-zero with the reason.
  */
 
@@ -26,6 +27,9 @@ const RELEASE_REF = new RegExp(
 const PACKAGE_VERSION = new RegExp(
 	`^${ NUMBER }\\.${ NUMBER }\\.${ NUMBER }(-[0-9A-Za-z.-]+)?$`
 );
+const RELEASE_TAG = new RegExp(
+	`^refs/tags/(${ NUMBER }\\.${ NUMBER }\\.${ NUMBER })$`
+);
 const STABLE_VERSION = new RegExp(
 	`^${ NUMBER }\\.${ NUMBER }(\\.${ NUMBER })?$`
 );
@@ -46,14 +50,14 @@ const isBelow = ( line, floor ) =>
 	( line.major === floor.major && line.minor < floor.minor );
 
 /**
- * The labels to publish, in order: `nightly` for trunk; `x.y-rc-<sha7>`, `x.y`, then `latest` when x.y is the
- * WordPress.org stable line, for `release/x.y`.
+ * The labels to publish, in order: `nightly` for trunk; `x.y-rc-<sha7>` for `release/x.y`; `x.y`, then `latest` when
+ * x.y is the WordPress.org stable line, for the release tag `x.y.z`. Pre-release tags publish nothing.
  *
  * @param {Object} input
  * @param {string} input.ref            The Git ref the run is on.
  * @param {string} input.sha            The commit the packages were built from.
  * @param {string} input.packageVersion The `version` in plugins/woocommerce/package.json.
- * @param {string} input.stableVersion  WooCommerce's stable version on WordPress.org; only release refs read it.
+ * @param {string} input.stableVersion  WooCommerce's stable version on WordPress.org; only release tags read it.
  * @return {string[]} The labels.
  * @throws {Error} When nothing may be published.
  */
@@ -64,9 +68,10 @@ export const computeLabels = ( {
 	stableVersion,
 } ) => {
 	const releaseMatch = RELEASE_REF.exec( ref ?? '' );
-	if ( ref !== 'refs/heads/trunk' && ! releaseMatch ) {
+	const tagMatch = RELEASE_TAG.exec( ref ?? '' );
+	if ( ref !== 'refs/heads/trunk' && ! releaseMatch && ! tagMatch ) {
 		throw new Error(
-			`publishes only from refs/heads/trunk or refs/heads/release/<x.y>, not ref ${ quote( ref ) }.`
+			`publishes only from refs/heads/trunk, refs/heads/release/<x.y> or a release tag refs/tags/<x.y.z>, not ref ${ quote( ref ) }.`
 		);
 	}
 	if ( ! SHA.test( sha ?? '' ) ) {
@@ -91,6 +96,11 @@ export const computeLabels = ( {
 			);
 		}
 	}
+	if ( tagMatch && tagMatch[ 1 ] !== packageVersion ) {
+		throw new Error(
+			`${ ref } does not match the package version ${ packageVersion }.`
+		);
+	}
 
 	const [ floorMajor, floorMinor ] = VERSION_FLOOR.split( '.' );
 	if ( isBelow( line, toLine( floorMajor, floorMinor ) ) ) {
@@ -99,7 +109,10 @@ export const computeLabels = ( {
 		);
 	}
 
-	if ( ! releaseMatch ) {
+	if ( releaseMatch ) {
+		return [ `${ line.name }-rc-${ sha.slice( 0, 7 ) }` ];
+	}
+	if ( ! tagMatch ) {
 		return [ 'nightly' ];
 	}
 
@@ -110,7 +123,7 @@ export const computeLabels = ( {
 		);
 	}
 
-	const labels = [ `${ line.name }-rc-${ sha.slice( 0, 7 ) }`, line.name ];
+	const labels = [ line.name ];
 	if ( isSameLine( line, toLine( stableMatch[ 1 ], stableMatch[ 2 ] ) ) ) {
 		labels.push( 'latest' );
 	}

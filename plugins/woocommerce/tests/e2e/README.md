@@ -185,12 +185,15 @@ node tests/e2e/envs/qit/build-packages.mjs "$(mktemp -d)"
 
 The build fails before copying anything if a list has a blank, repeated or missing entry, or a path outside `tests/`.
 
-The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages and checks their manifests with the QIT CLI's parser on every pull request that touches the files they are built from. On a push to `trunk` or a release branch, or a manual run there, it also publishes them in `woocommerce/woocommerce`: both packages under each label in turn, stopping at the first failure or the first one QIT doesn't list:
+The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages, checks their manifests with the QIT CLI's parser and zips them on every pull request that touches the files they are built from. In `woocommerce/woocommerce` it also publishes them: both zips under each label in turn, then `package:show` must return each zip's checksum, and the run stops at the first failure.
 
-- `trunk` publishes `nightly`.
-- `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, then `x.y`, then `latest` when x.y is the WordPress.org stable version's line.
+- Once a day, `trunk` publishes `nightly`.
+- A push to `release/x.y` publishes only `x.y-rc-<7-character commit SHA>`.
+- Publishing a GitHub release for the tag `x.y.z` moves `x.y`, and `latest` too when x.y is the line of the stable version on WordPress.org. Beta and RC releases publish nothing.
 
-The publish job works out the labels once its `qit-publish` approval is given. Runs on one branch publish in push order, so a late approval still publishes and the newer run follows it; a re-run publishes nothing when its commit is no longer the head of its branch, so it never puts an older build over a newer label.
+A manual run on `trunk`, a release branch or a release tag publishes the same labels. The publish job waits for a `qit-publish` approval, then works out the labels. A tag that is no longer the newest of its line publishes nothing, so a late approval or a re-run never moves `x.y` or `latest` back.
+
+QIT runs a store on 11.5.2 against the `11.5` tests, so they follow the last release tag of the line, not fixes still on the release branch. When a release is published before WordPress.org shows it as stable, `latest` stays on the previous line and the run says so: run the workflow from the tag once WordPress.org has caught up.
 
 CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
 
