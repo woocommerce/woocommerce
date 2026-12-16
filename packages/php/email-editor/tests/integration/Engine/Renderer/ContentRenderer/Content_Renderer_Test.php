@@ -356,6 +356,7 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 		}
 
 		$this->assertSame( 1, $ended, 'The end action should fire even when the render throws.' );
+		$this->assertSame( '', safecss_filter_attr( 'color: rgba(0, 0, 0, 0.5)' ), 'The style engine should refuse color functions again.' );
 	}
 
 	/**
