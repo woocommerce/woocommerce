@@ -52,6 +52,46 @@ class Opaque_Color_Postprocessor_Test extends \Email_Editor_Integration_Test_Cas
 	}
 
 	/**
+	 * A see-through color is blended onto the nearest parent background, which is what other clients show.
+	 *
+	 * @dataProvider nested_html_provider
+	 * @param string $html HTML before.
+	 * @param string $expected HTML after.
+	 */
+	public function testItBlendsOntoParentBackground( string $html, string $expected ): void {
+		$postprocessor = new Opaque_Color_Postprocessor( $this->di_container->get( Theme_Controller::class ) );
+		$this->assertSame( $expected, $postprocessor->postprocess( $html ) );
+	}
+
+	/**
+	 * Nested HTML and the result after the postprocessor.
+	 */
+	public function nested_html_provider(): array {
+		return array(
+			'ghost button in a dark group'      => array(
+				'<div style="background-color:#000000"><td style="background-color:#ffffff80;color:#fff">Buy</td></div>',
+				'<div style="background-color:#000000"><td style="background-color:#808080;color:#fff">Buy</td></div>',
+			),
+			'inline text color in a dark group' => array(
+				'<div style="background-color:#000"><p><mark style="background-color:rgba(0, 0, 0, 0);color:#ffffff">Hi</mark></p></div>',
+				'<div style="background-color:#000"><p><mark style="background-color:transparent;color:#ffffff">Hi</mark></p></div>',
+			),
+			'text on its own background'        => array(
+				'<td style="color:#ffffff80;background-color:#000000">Hi</td>',
+				'<td style="color:#808080;background-color:#000000">Hi</td>',
+			),
+			'after a closed parent and an img'  => array(
+				'<div style="background-color:#000000"></div><img style="background-color:#000000"><p style="color:#00000080">Hi</p>',
+				'<div style="background-color:#000000"></div><img style="background-color:#000000"><p style="color:#7f7f7f">Hi</p>',
+			),
+			'markup only Outlook reads'         => array(
+				'<!--[if mso | IE]><td style="background-color:#00000080"><![endif]-->',
+				'<!--[if mso | IE]><td style="background-color:#7f7f7f"><![endif]-->',
+			),
+		);
+	}
+
+	/**
 	 * A see-through color is blended onto the email background, resolved from the palette when needed.
 	 *
 	 * @dataProvider background_provider

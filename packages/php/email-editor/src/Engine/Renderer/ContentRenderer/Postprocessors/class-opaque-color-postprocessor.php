@@ -11,11 +11,13 @@ namespace Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Pos
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 
 /**
- * Turns rgb(), rgba(), hsl(), hsla() and see-through hex colors into plain 6-digit hex.
+ * Turns colors Outlook on Windows can't read into plain hex.
  *
- * Outlook on Windows drops a color it can't read, so a button with a see-through background shows
- * light text on a white page. A see-through color is blended onto the email background, not onto a
- * parent block's background, which the postprocessor can't see.
+ * Outlook drops rgb(), hsl() and hex with alpha, so a button with a see-through background showed
+ * light text on a white page. A see-through color is blended onto the background behind it: the
+ * nearest parent background, or the email background. A fully transparent color becomes
+ * `transparent`. The result looks the same in every client, so no fallback copy is needed, which
+ * WooCommerce's second CSS inlining pass would merge away.
  */
 class Opaque_Color_Postprocessor implements Postprocessor {
 	/**
@@ -23,6 +25,11 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 	 * Outlook ignores them anyway and other clients would lose the fade.
 	 */
 	private const COLOR_PROPERTIES = 'color|background-color|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?';
+
+	/**
+	 * Colors Outlook can't read.
+	 */
+	private const COLOR_PATTERN = '/(?:rgba?|hsla?)\([^()]*\)|#(?:[0-9a-f]{8}|[0-9a-f]{4})\b/i';
 
 	/**
 	 * Theme controller.
@@ -41,54 +48,119 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 	}
 
 	/**
+	 * Elements that never have a closing tag.
+	 */
+	private const VOID_ELEMENTS = array( 'AREA', 'BASE', 'BR', 'COL', 'EMBED', 'HR', 'IMG', 'INPUT', 'LINK', 'META', 'SOURCE', 'TRACK', 'WBR' );
+
+	/**
 	 * Postprocess the HTML.
 	 *
 	 * @param string $html HTML to postprocess.
 	 * @return string
 	 */
 	public function postprocess( string $html ): string {
-		$background = null;
-		$processor  = new \WP_HTML_Tag_Processor( $html );
+		if ( ! preg_match( self::COLOR_PATTERN, $html ) ) {
+			return $html;
+		}
+		$email_background = $this->get_email_background();
+		// Open elements with the background behind their content, so a color blends onto what is behind it.
+		$open      = array( array( '', $email_background ) );
+		$processor = new \WP_HTML_Tag_Processor( $html );
 
-		while ( $processor->next_tag() ) {
-			$style = $processor->get_attribute( 'style' );
-			if ( ! is_string( $style ) || ! preg_match( '/rgba?\(|hsla?\(|#[0-9a-f]{4}\b|#[0-9a-f]{8}\b/i', $style ) ) {
+		while ( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag = (string) $processor->get_tag();
+			if ( $processor->is_tag_closer() ) {
+				// Close up to the matching element; a stray closer is ignored.
+				for ( $i = count( $open ) - 1; $i > 0; $i-- ) {
+					if ( $open[ $i ][0] === $tag ) {
+						array_splice( $open, $i );
+						break;
+					}
+				}
 				continue;
 			}
-			$background = $background ?? $this->get_email_background();
 
-			// A value runs to the next `;` outside brackets, so url(data:…;base64,…) stays whole.
-			$processed = preg_replace_callback(
-				'/(^|;)(\s*(?:' . self::COLOR_PROPERTIES . ')\s*:)((?:[^;()]|\([^()]*\))*)/i',
-				function ( array $matches ) use ( $background ): string {
-					return $matches[1] . $matches[2] . $this->convert_colors( $matches[3], $background );
-				},
-				$style
-			);
+			$parent_background = $open[ count( $open ) - 1 ][1];
+			$background        = $parent_background;
+			$style             = $processor->get_attribute( 'style' );
+			if ( is_string( $style ) ) {
+				$processed  = $this->process_style( $style, $parent_background, true );
+				$background = $this->get_own_background( $processed ) ?? $parent_background;
+				$processed  = $this->process_style( $processed, $background, false );
+				if ( $processed !== $style ) {
+					$processor->set_attribute( 'style', $processed );
+				}
+			}
 
-			if ( null !== $processed && $processed !== $style ) {
-				$processor->set_attribute( 'style', $processed );
+			if ( ! in_array( $tag, self::VOID_ELEMENTS, true ) && ! $processor->has_self_closing_flag() ) {
+				$open[] = array( $tag, $background );
 			}
 		}
+		$html = $processor->get_updated_html();
 
-		return $processor->get_updated_html();
+		// The tag processor skips comments, so markup only Outlook reads is converted here, onto the email background.
+		return (string) preg_replace_callback(
+			'/<!--\[if [^\]]*mso.*?<!\[endif\]-->/is',
+			function ( array $comment ) use ( $email_background ): string {
+				return (string) preg_replace_callback(
+					'/(\sstyle=")([^"]*)/i',
+					function ( array $attribute ) use ( $email_background ): string {
+						$style = $this->process_style( $attribute[2], $email_background, true );
+						return $attribute[1] . $this->process_style( $style, $email_background, false );
+					},
+					$comment[0]
+				);
+			},
+			$html
+		);
 	}
 
 	/**
-	 * Replaces every convertible color in a declaration value.
+	 * Converts the colors of either the background-color declarations or all other color declarations.
 	 *
-	 * @param string  $value Declaration value.
-	 * @param float[] $background Email background as [ red, green, blue ].
+	 * @param string  $style Style attribute value.
+	 * @param float[] $background Background behind the colors, as [ red, green, blue ].
+	 * @param bool    $background_color Whether to convert background-color, or every other color property.
 	 */
-	private function convert_colors( string $value, array $background ): string {
+	private function process_style( string $style, array $background, bool $background_color ): string {
+		if ( ! preg_match( self::COLOR_PATTERN, $style ) ) {
+			return $style;
+		}
+		// A value runs to the next `;` outside brackets, so url(data:…;base64,…) stays whole.
 		return (string) preg_replace_callback(
-			'/(?:rgba?|hsla?)\([^()]*\)|#(?:[0-9a-f]{8}|[0-9a-f]{4})\b/i',
-			function ( array $matches ) use ( $background ): string {
-				$rgba = self::parse_color( $matches[0] );
-				return null === $rgba ? $matches[0] : self::to_hex( $rgba, $background );
+			'/(^|;)(\s*(' . self::COLOR_PROPERTIES . ')\s*:)((?:[^;()]|\([^()]*\))*)/i',
+			function ( array $matches ) use ( $background, $background_color ): string {
+				if ( ( 'background-color' === strtolower( $matches[3] ) ) !== $background_color ) {
+					return $matches[0];
+				}
+				return $matches[1] . $matches[2] . preg_replace_callback(
+					self::COLOR_PATTERN,
+					function ( array $color ) use ( $background ): string {
+						$rgba = self::parse_color( $color[0] );
+						if ( null === $rgba ) {
+							return $color[0];
+						}
+						return 0.0 === $rgba[3] ? 'transparent' : self::to_hex( $rgba, $background );
+					},
+					$matches[4]
+				);
 			},
-			$value
+			$style
 		);
+	}
+
+	/**
+	 * Returns the background an element's style sets, or null when it sets none that is opaque.
+	 *
+	 * @param string $style Style attribute value, with its background already converted.
+	 * @return float[]|null
+	 */
+	private function get_own_background( string $style ): ?array {
+		if ( ! preg_match_all( '/(?:^|;)\s*background-color\s*:\s*([^;]+)/i', $style, $matches ) ) {
+			return null;
+		}
+		$rgba = self::parse_color( (string) preg_replace( '/\s*!important\s*$/i', '', (string) end( $matches[1] ) ) );
+		return null !== $rgba && 1.0 === $rgba[3] ? array( $rgba[0], $rgba[1], $rgba[2] ) : null;
 	}
 
 	/**
