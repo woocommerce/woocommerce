@@ -230,9 +230,9 @@ class DatabaseUtil {
 	 * @param array  $data Unescaped data to update (in column => value pairs).
 	 * @param array  $format An array of formats to be mapped to each of the values in $data.
 	 *
-	 * @return int Returns the value of DB's  ON DUPLICATE KEY UPDATE clause.
+	 * @return int|false Returns the value of DB's  ON DUPLICATE KEY UPDATE clause, or false when the query fails.
 	 */
-	public function insert_on_duplicate_key_update( $table_name, $data, $format ): int {
+	public function insert_on_duplicate_key_update( $table_name, $data, $format ) {
 		global $wpdb;
 		if ( empty( $data ) ) {
 			return 0;

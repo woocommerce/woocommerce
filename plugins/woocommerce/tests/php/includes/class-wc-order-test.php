@@ -323,6 +323,32 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a status change refused when the HPOS order table write fails.
+	 */
+	public function test_status_change_is_refused_when_the_orders_table_write_fails(): void {
+		global $wpdb;
+		if ( ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'The orders table is written only when HPOS is authoritative.' );
+		}
+		$order     = wc_create_order();
+		$completed = did_action( 'woocommerce_order_status_completed' );
+		$table     = OrdersTableDataStore::get_orders_table_name();
+		add_filter(
+			'query',
+			static function ( $query ) use ( $table ) {
+				return 0 === strpos( ltrim( $query ), "INSERT INTO $table " ) ? 'INSERT INTO wc_missing_table_for_test ( id ) VALUES ( 1 )' : $query;
+			}
+		);
+		$errors = $wpdb->suppress_errors();
+
+		$result = $order->update_status( OrderStatus::COMPLETED );
+
+		$wpdb->suppress_errors( $errors );
+		$this->assertFalse( $result, 'The failed write should be reported' );
+		$this->assertSame( 0, did_action( 'woocommerce_order_status_completed' ) - $completed, 'The status hooks should not fire' );
+	}
+
+	/**
 	 * @testdox Should keep checkout on the order until its payment is stored.
 	 */
 	public function test_payment_complete_clears_the_awaiting_order_after_the_payment_is_stored(): void {
