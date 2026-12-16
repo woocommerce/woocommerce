@@ -28,6 +28,7 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 		secondOrderId: number,
 		orderToCancel: number,
 		doubleClickOrderId: number,
+		incompleteSaveOrderId: number,
 		customerId: number;
 	const username = `big.archie.${ Date.now() }`;
 
@@ -60,6 +61,14 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 			} )
 			.then( ( response: { data: { id: number } } ) => {
 				doubleClickOrderId = response.data.id;
+			} );
+		await restApi
+			.post( `${ WC_API_PATH }/orders`, {
+				status: 'on-hold',
+				fee_lines: [ { name: 'Gift wrapping', total: '10.00' } ],
+			} )
+			.then( ( response: { data: { id: number } } ) => {
+				incompleteSaveOrderId = response.data.id;
 			} );
 		await restApi
 			.post( `${ WC_API_PATH }/customers`, {
@@ -109,6 +118,10 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 		} );
 		await restApi.delete(
 			`${ WC_API_PATH }/orders/${ doubleClickOrderId }`,
+			{ force: true }
+		);
+		await restApi.delete(
+			`${ WC_API_PATH }/orders/${ incompleteSaveOrderId }`,
 			{ force: true }
 		);
 		await restApi.delete( `${ WC_API_PATH }/customers/${ customerId }`, {
@@ -218,6 +231,52 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 		await expect( page.locator( 'input[name=order_date]' ) ).toHaveValue(
 			'2018-12-14'
 		);
+	} );
+
+	test( 'shows a notice when an order is only partly saved', async ( {
+		page,
+	} ) => {
+		const incompleteSaveNotice = page
+			.locator( '#woocommerce_errors' )
+			.filter( {
+				hasText: `Some changes to order #${ incompleteSaveOrderId } weren't saved.`,
+			} );
+		const orderUpdatedNotice = page
+			.locator( 'div.notice-success > p' )
+			.filter( { hasText: 'Order updated.' } );
+		const orderStatus = page.locator( '#order_status' );
+		const feeTotal = page.locator(
+			'#order_fee_line_items input.line_total'
+		);
+
+		await page.goto(
+			`wp-admin/admin.php?page=wc-orders&action=edit&id=${ incompleteSaveOrderId }`
+		);
+
+		await page.locator( '#order_fee_line_items tr.fee' ).hover();
+		await page.locator( '#order_fee_line_items a.edit-order-item' ).click();
+		await feeTotal.fill( '25.00' );
+		await orderStatus.selectOption( 'wc-processing' );
+		await page
+			.locator( 'input[name=order_date_hour]' )
+			.evaluate( ( input ) => input.remove() );
+		await page.locator( 'button.save_order' ).click();
+
+		await expect( incompleteSaveNotice ).toBeVisible();
+		await expect( orderUpdatedNotice ).toHaveCount( 0 );
+		await expect( feeTotal ).toHaveValue( /^25/ );
+		await expect( orderStatus ).toHaveValue( 'wc-on-hold' );
+
+		await page.reload();
+		await expect( orderStatus ).toBeVisible();
+		await expect( incompleteSaveNotice ).toHaveCount( 0 );
+
+		await orderStatus.selectOption( 'wc-processing' );
+		await page.locator( 'button.save_order' ).click();
+
+		await expect( orderUpdatedNotice ).toBeVisible();
+		await expect( incompleteSaveNotice ).toHaveCount( 0 );
+		await expect( orderStatus ).toHaveValue( 'wc-processing' );
 	} );
 
 	test( 'double-clicking Update only submits the order once', async ( {
