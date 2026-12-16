@@ -2461,6 +2461,7 @@ jQuery( function ( $ ) {
 			if ( ! src ) {
 				return;
 			}
+
 			closeLightbox();
 			triggerEl = btn;
 
