@@ -28,11 +28,11 @@ class CustomerUpdate extends ActionableAbility {
 	public const ABILITY_NAME = 'woocommerce/customer-update';
 
 	/**
-	 * Fields that change() changed, as `first_name` or `billing.city`, and each extension field sent, as `extensions.<namespace>.<field>`.
+	 * Each extension field sent, as `extensions.<namespace>.<field>`.
 	 *
 	 * @var array<int, string>
 	 */
-	private array $updated_fields = array();
+	private array $extension_fields = array();
 
 	/**
 	 * Values of the fields this ability writes, as loaded before the change.
@@ -223,19 +223,10 @@ class CustomerUpdate extends ActionableAbility {
 			}
 		}
 
-		$this->updated_fields = array();
-		foreach ( $subject->get_changes() as $key => $value ) {
-			if ( is_array( $value ) ) {
-				foreach ( array_keys( $value ) as $address_field ) {
-					$this->updated_fields[] = "{$key}.{$address_field}";
-				}
-				continue;
-			}
-			$this->updated_fields[] = $key;
-		}
+		$this->extension_fields = array();
 		foreach ( $input['extensions'] ?? array() as $namespace => $fields ) {
 			foreach ( array_keys( $fields ) as $field ) {
-				$this->updated_fields[] = "extensions.{$namespace}.{$field}";
+				$this->extension_fields[] = "extensions.{$namespace}.{$field}";
 			}
 		}
 
@@ -243,7 +234,7 @@ class CustomerUpdate extends ActionableAbility {
 			return $refused;
 		}
 
-		if ( empty( $this->updated_fields ) ) {
+		if ( empty( $subject->get_changes() ) && empty( $this->extension_fields ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_customer_unchanged',
 				__( 'The customer already has every value sent, so nothing was changed.', 'woocommerce' ),
@@ -267,17 +258,10 @@ class CustomerUpdate extends ActionableAbility {
 			return new \WP_Error( 'woocommerce_ability_customer_not_read_back', __( 'The customer was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
-		$updated = array();
-		foreach ( self::get_written_values( $stored ) as $field => $value ) {
-			if ( ( $this->loaded_values[ $field ] ?? '' ) !== $value ) {
-				$updated[] = $field;
-			}
-		}
-		foreach ( $this->updated_fields as $field ) {
-			if ( 0 === strpos( $field, 'extensions.' ) ) {
-				$updated[] = $field;
-			}
-		}
+		$updated = array_merge(
+			array_keys( array_diff_assoc( self::get_written_values( $stored ), $this->loaded_values ) ),
+			$this->extension_fields
+		);
 
 		return array(
 			'customer' => array(
