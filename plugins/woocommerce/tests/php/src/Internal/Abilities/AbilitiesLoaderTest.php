@@ -90,6 +90,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/scheduled-actions-query',
 		'woocommerce/scheduled-action-run',
 		'woocommerce/scheduled-action-cancel',
+		'woocommerce/store-logs-query',
 		'woocommerce/payment-gateway-update',
 		'woocommerce/get-agent-readiness',
 		'woocommerce/run-agent-readiness-check',
@@ -426,6 +427,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'destructive' => false,
 			),
 			'woocommerce/system-status-get'           => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/store-logs-query'            => array(
 				'readonly'    => true,
 				'idempotent'  => true,
 				'destructive' => false,
@@ -1345,6 +1351,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'system-status-get'           => array(
 				'woocommerce/system-status-get',
+				array(),
+			),
+			'store-logs-query'            => array(
+				'woocommerce/store-logs-query',
 				array(),
 			),
 			'customers-query'             => array(
