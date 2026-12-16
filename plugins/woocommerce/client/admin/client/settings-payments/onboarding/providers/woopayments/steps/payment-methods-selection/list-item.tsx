@@ -5,7 +5,8 @@ import { decodeEntities } from '@wordpress/html-entities';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
 import { ToggleControl } from '@wordpress/components';
 import { useRef } from '@wordpress/element';
-import { Notice } from '@wordpress/ui';
+import { __, sprintf } from '@wordpress/i18n';
+import { Notice, Tooltip } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -80,10 +81,35 @@ export const PaymentMethodListItem = ( {
 			: ( shouldRenderInMainListRef.current ?? false );
 
 	const shouldRender = isExpanded || baseVisibility;
+	const isRequired = method.required ?? false;
 
 	if ( ! shouldRender ) {
 		return null;
 	}
+
+	// Both the wrapper's name and the tooltip text. Screen readers reach the
+	// wrapper by Tab, away from the title, so it names the method.
+	const requiredLabel = isRequired
+		? sprintf(
+				/* translators: %s: Payment method name, e.g. "Credit/debit card". */
+				__( '%s is required and can’t be turned off.', 'woocommerce' ),
+				decodeEntities( method.title )
+			)
+		: '';
+
+	const toggle = (
+		<ToggleControl
+			checked={ paymentMethodsState[ method.id ] ?? false }
+			onChange={ ( isChecked: boolean ) => {
+				setPaymentMethodsState( {
+					...paymentMethodsState,
+					[ method.id ]: isChecked,
+				} );
+			} }
+			disabled={ isRequired || isLoading }
+			label=""
+		/>
+	);
 
 	return (
 		<div
@@ -180,21 +206,26 @@ export const PaymentMethodListItem = ( {
 				) }
 				<div className="woocommerce-list__item-after">
 					<div className="woocommerce-list__item-after__actions wc-settings-prevent-change-event">
-						<ToggleControl
-							checked={
-								paymentMethodsState[ method.id ] ?? false
-							}
-							onChange={ ( isChecked: boolean ) => {
-								setPaymentMethodsState( {
-									...paymentMethodsState,
-									[ method.id ]: isChecked,
-								} );
-							} }
-							disabled={
-								( method.required ?? false ) || isLoading
-							}
-							label=""
-						/>
+						{ isRequired ? (
+							<Tooltip.Root>
+								{ /* The disabled toggle can't take hover or focus, so the wrapper does. */ }
+								<Tooltip.Trigger
+									render={
+										<span
+											className="woocommerce-list__item-required-toggle"
+											role="group"
+										/>
+									}
+									tabIndex={ 0 }
+									aria-label={ requiredLabel }
+								>
+									{ toggle }
+								</Tooltip.Trigger>
+								<Tooltip.Popup>{ requiredLabel }</Tooltip.Popup>
+							</Tooltip.Root>
+						) : (
+							toggle
+						) }
 					</div>
 				</div>
 			</div>

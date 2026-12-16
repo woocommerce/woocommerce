@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Product Price block: add border and letter case settings, show a sample price when editing it outside a product, and hide it for products without a price.

@@ -6,8 +6,8 @@ use Automattic\WooCommerce\Utilities\ArrayUtil;
 /**
  * StyleAttributesUtils class used for getting class and style from attributes.
  *
- * Prefer Core Block Supports. For explicit style generation, use wp_style_engine_get_styles().
- * Avoid new uses of this class; migrate existing ones when touched, preserving rendered styles.
+ * Prefer Core Block Supports. For a block that prints its styles on an inner element, use get_manual_serialization_styles().
+ * Avoid new uses of the other methods; migrate existing ones when touched, preserving rendered styles.
  */
 class StyleAttributesUtils {
 
@@ -89,6 +89,108 @@ class StyleAttributesUtils {
 		}
 
 		return $spacing_value;
+	}
+
+	/**
+	 * Get the classes and inline styles a block prints on its inner element.
+	 *
+	 * Returns only the supports the block skips serialization for in block.json. Core prints the rest on the wrapper.
+	 *
+	 * @since 11.5.0
+	 * @param array          $attributes Block attributes.
+	 * @param \WP_Block_Type $block_type Block type.
+	 * @return array{classes: string, styles: string}
+	 */
+	public static function get_manual_serialization_styles( $attributes, \WP_Block_Type $block_type ): array {
+		$style = self::keep_skipped_styles( self::get_style_with_presets( $attributes ), $block_type );
+
+		// As in core, color and font presets become classes, while border, spacing and shadow presets stay CSS variables.
+		$with_classes = wp_style_engine_get_styles(
+			array_intersect_key( $style, array_flip( array( 'color', 'typography' ) ) ),
+			array( 'convert_vars_to_classnames' => true )
+		);
+		$with_vars    = wp_style_engine_get_styles( array_intersect_key( $style, array_flip( array( 'border', 'spacing', 'shadow' ) ) ) );
+
+		$classes = array( $with_classes['classnames'] ?? '', $with_vars['classnames'] ?? '' );
+		// Core's typography support prints the text align class itself, not through the style engine.
+		if ( is_string( $style['typography']['textAlign'] ?? null ) && '' !== $style['typography']['textAlign'] ) {
+			$classes[] = 'has-text-align-' . $style['typography']['textAlign'];
+		}
+		if ( ! empty( $attributes['fontSize'] ) && isset( $style['typography']['fontSize'] ) ) {
+			// Keep the legacy class for themes that target it.
+			$classes[] = 'has-font-size';
+		}
+
+		return array(
+			'classes' => implode( ' ', array_filter( $classes ) ),
+			'styles'  => ( $with_classes['css'] ?? '' ) . ( $with_vars['css'] ?? '' ),
+		);
+	}
+
+	/**
+	 * Get the block's style attribute, with preset attributes such as textColor moved into it.
+	 *
+	 * @param array $attributes Block attributes.
+	 * @return array Style attribute, for example `color.text` set to `var:preset|color|contrast`.
+	 */
+	private static function get_style_with_presets( $attributes ): array {
+		$style   = is_array( $attributes['style'] ?? null ) ? $attributes['style'] : array();
+		$presets = array(
+			'textColor'       => array( 'color', 'text', 'color' ),
+			'backgroundColor' => array( 'color', 'background', 'color' ),
+			'gradient'        => array( 'color', 'gradient', 'gradient' ),
+			'fontSize'        => array( 'typography', 'fontSize', 'font-size' ),
+			'fontFamily'      => array( 'typography', 'fontFamily', 'font-family' ),
+			'borderColor'     => array( 'border', 'color', 'color' ),
+		);
+		foreach ( $presets as $attribute => list( $group, $property, $preset ) ) {
+			if ( ! empty( $attributes[ $attribute ] ) && is_string( $attributes[ $attribute ] ) ) {
+				if ( ! is_array( $style[ $group ] ?? null ) ) {
+					$style[ $group ] = array();
+				}
+				$style[ $group ][ $property ] = 'var:preset|' . $preset . '|' . $attributes[ $attribute ];
+			}
+		}
+		return $style;
+	}
+
+	/**
+	 * Remove the styles core prints on the block wrapper, keeping only the ones the block skips serialization for.
+	 *
+	 * @param array          $style      Style attribute with presets, from get_style_with_presets().
+	 * @param \WP_Block_Type $block_type Block type, read for its skip serialization settings.
+	 * @return array
+	 */
+	private static function keep_skipped_styles( array $style, \WP_Block_Type $block_type ): array {
+		$is_skipped = static function ( string $group, ?string $feature ) use ( $block_type ): bool {
+			// Core reads border supports under both names.
+			return (bool) wp_should_skip_block_supports_serialization( $block_type, $group, $feature )
+				|| ( 'border' === $group && wp_should_skip_block_supports_serialization( $block_type, '__experimentalBorder', $feature ) );
+		};
+
+		foreach ( $style as $group => $properties ) {
+			// Shadow is a single value, not a list of properties.
+			if ( ! is_array( $properties ) ) {
+				if ( ! $is_skipped( $group, null ) ) {
+					unset( $style[ $group ] );
+				}
+				continue;
+			}
+			foreach ( $properties as $property => $value ) {
+				if ( 'border' === $group && is_array( $value ) && in_array( $property, array( 'top', 'right', 'bottom', 'left' ), true ) ) {
+					// A border side, such as top, holds its own color, style and width.
+					$style[ $group ][ $property ] = array_filter(
+						$value,
+						fn( $side_property ) => $is_skipped( $group, (string) $side_property ),
+						ARRAY_FILTER_USE_KEY
+					);
+				} elseif ( ! $is_skipped( $group, 'gradient' === $property ? 'gradients' : (string) $property ) ) {
+					// block.json calls the gradient support "gradients".
+					unset( $style[ $group ][ $property ] );
+				}
+			}
+		}
+		return $style;
 	}
 
 	/**

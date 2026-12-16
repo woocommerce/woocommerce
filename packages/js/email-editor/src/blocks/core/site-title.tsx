@@ -1,9 +1,7 @@
 /**
  * External dependencies
  */
-import clsx from 'clsx';
 import {
-	AlignmentControl,
 	BlockControls,
 	HeadingLevelDropdown,
 	InspectorControls,
@@ -36,7 +34,6 @@ type HeadingLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 type SiteTitleAttributes = {
 	level: HeadingLevel;
 	levelOptions?: HeadingLevel[];
-	textAlign?: string;
 	isLink: boolean;
 	linkTarget: string;
 };
@@ -63,19 +60,12 @@ function ReadOnlySiteTitleEdit( {
 	attributes,
 	setAttributes,
 }: SiteTitleEditProps ) {
-	const { level, levelOptions, textAlign, isLink, linkTarget } = attributes;
+	const { level, levelOptions, isLink, linkTarget } = attributes;
 	const title = useSelect( getSiteTitle, [] );
 	const blockEditingMode = useBlockEditingMode();
-	// From WordPress 7.1 the block has no textAlign attribute; the typography block support adds its own control.
-	const hasTextAlignAttribute =
-		!! getBlockType( 'core/site-title' )?.attributes?.textAlign;
 	const TagName = ( level === 0 ? 'p' : `h${ level }` ) as
 		'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
-	const blockProps = useBlockProps( {
-		className: clsx( {
-			[ `has-text-align-${ textAlign }` ]: textAlign,
-		} ),
-	} );
+	const blockProps = useBlockProps();
 	const text = title || __( 'Site Title placeholder', __i18n_text_domain__ );
 
 	return (
@@ -89,14 +79,6 @@ function ReadOnlySiteTitleEdit( {
 							setAttributes( { level: newLevel } )
 						}
 					/>
-					{ hasTextAlignAttribute && (
-						<AlignmentControl
-							value={ textAlign }
-							onChange={ ( nextAlign?: string ) =>
-								setAttributes( { textAlign: nextAlign } )
-							}
-						/>
-					) }
 				</BlockControls>
 			) }
 			<InspectorControls>
@@ -200,7 +182,6 @@ const headingTransform = {
 	transform: ( {
 		level,
 		levelOptions,
-		textAlign,
 		isLink,
 		linkTarget,
 		...rest
@@ -227,7 +208,6 @@ const headingTransform = {
 			),
 			// Level 0 renders the site title as a paragraph; the heading falls back to its default level.
 			...( level ? { level } : {} ),
-			textAlign,
 		} );
 	},
 };
