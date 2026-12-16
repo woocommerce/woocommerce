@@ -41,7 +41,7 @@ type BadgeIntent = ComponentProps< typeof Badge >[ 'intent' ];
  */
 const getStatusCopy = ( state: PurpleState, failedAction: PurpleAction ) => {
 	const freeTheme = {
-		badge: __( 'Free theme', 'woocommerce' ),
+		badge: __( 'Free', 'woocommerce' ),
 		badgeIntent: 'informational' as BadgeIntent,
 	};
 	const installed = {
@@ -76,18 +76,26 @@ const getStatusCopy = ( state: PurpleState, failedAction: PurpleAction ) => {
 			};
 		case 'active':
 			return {
-				badge: __( 'Active theme', 'woocommerce' ),
+				badge: __( 'Active', 'woocommerce' ),
 				badgeIntent: 'stable' as BadgeIntent,
 				helper: '',
 			};
 		case 'error':
-			return {
-				...( failedAction === 'activate' ? installed : freeTheme ),
-				helper: __(
-					"Purple couldn't be set up. Your store hasn't changed. Try again, or go to Appearance > Themes.",
-					'woocommerce'
-				),
-			};
+			return failedAction === 'activate'
+				? {
+						...installed,
+						helper: __(
+							"We couldn't activate Purple, so your store hasn't changed. Try again or activate it from Appearance > Themes.",
+							'woocommerce'
+						),
+					}
+				: {
+						...freeTheme,
+						helper: __(
+							"We couldn't install Purple, so your store hasn't changed. Try again or install it from Appearance > Themes.",
+							'woocommerce'
+						),
+					};
 		default:
 			return {
 				...freeTheme,
