@@ -72,7 +72,7 @@ const CheckoutExpressPayment = () => {
 		hasRegisteredNotInitializedExpressPaymentMethods
 	);
 	const isRecalculating =
-		isCalculating && !hasRegisteredNotInitializedExpressPaymentMethods;
+		isCalculating && ! hasRegisteredNotInitializedExpressPaymentMethods;
 
 	if (
 		! hasRegisteredExpressPaymentMethods ||
