@@ -105,6 +105,7 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
 | `woocommerce/system-status-get` | Reports store diagnostics such as the WooCommerce version, order storage, enabled features, and installed plugins. | Read |
+| `woocommerce/store-logs-query` | Lists log sources and reads recent entries from WooCommerce's own error and update logs, with personal data masked. | Read |
 | `woocommerce/system-status-tools-query` | Lists WooCommerce maintenance tools and identifies which ones can run through an ability. | Read |
 | `woocommerce/system-status-tool-run` | Runs a supported maintenance tool, such as clearing a cache or rebuilding a lookup table. | Write |
 
