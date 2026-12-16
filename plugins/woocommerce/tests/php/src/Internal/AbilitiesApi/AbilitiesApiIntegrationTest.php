@@ -363,11 +363,11 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Test fetching abilities via REST API.
+	 * @testdox The REST list includes registered abilities on whichever page they land.
 	 *
 	 * @group abilities-api
 	 */
-	public function test_rest_fetch_abilities() {
+	public function test_rest_fetch_abilities(): void {
 		$ability_id_1                 = 'woocommerce-test/rest-fetch-1';
 		$ability_id_2                 = 'woocommerce-test/rest-fetch-2';
 		$this->registered_abilities[] = $ability_id_1;
@@ -433,31 +433,38 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 
-		// Create REST request.
 		$list_endpoint = '/wp-abilities/v1/abilities';
-		$request       = new \WP_REST_Request( 'GET', $list_endpoint );
-		// The test abilities register last, so the default page of 50 can cut them off.
-		$request->set_param( 'per_page', 100 );
 		// Set up authentication for admin user.
 		wp_set_current_user( 1 );
-		$response = $this->server->dispatch( $request );
 
-		$this->assertEquals( 200, $response->get_status(), 'REST API should return 200 status' );
-
-		$data = $response->get_data();
-		$this->assertIsArray( $data, 'Response should be an array' );
-
-		// Find our test abilities in the response.
+		// The test abilities register last, so walk every page rather than depend on how many Core registers.
 		$found_abilities = array();
-		foreach ( $data as $ability_data ) {
-			if ( isset( $ability_data['name'] ) && in_array( $ability_data['name'], array( $ability_id_1, $ability_id_2 ), true ) ) {
-				$found_abilities[] = $ability_data['name'];
+		$page            = 1;
+		do {
+			$request = new \WP_REST_Request( 'GET', $list_endpoint );
+			$request->set_param( 'page', $page );
+			$response = $this->server->dispatch( $request );
 
-				// Verify ability structure.
-				$this->assertArrayHasKey( 'label', $ability_data, 'Ability should have label' );
-				$this->assertArrayHasKey( 'description', $ability_data, 'Ability should have description' );
+			$this->assertEquals( 200, $response->get_status(), 'REST API should return 200 status' );
+
+			$data = $response->get_data();
+			$this->assertIsArray( $data, 'Response should be an array' );
+
+			foreach ( $data as $ability_data ) {
+				if ( isset( $ability_data['name'] ) && in_array( $ability_data['name'], array( $ability_id_1, $ability_id_2 ), true ) ) {
+					$found_abilities[] = $ability_data['name'];
+
+					// Verify ability structure.
+					$this->assertArrayHasKey( 'label', $ability_data, 'Ability should have label' );
+					$this->assertArrayHasKey( 'description', $ability_data, 'Ability should have description' );
+				}
 			}
-		}
+
+			$headers = $response->get_headers();
+			$this->assertArrayHasKey( 'X-WP-TotalPages', $headers, 'Response should report its page count' );
+			$total_pages = (int) $headers['X-WP-TotalPages'];
+			++$page;
+		} while ( $page <= $total_pages );
 
 		$this->assertCount( 2, $found_abilities, 'Should find both test abilities in REST response' );
 		$this->assertContains( $ability_id_1, $found_abilities, 'First test ability should be in REST response' );
