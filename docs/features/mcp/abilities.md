@@ -8,105 +8,105 @@ sidebar_position: 2
 
 This catalog summarizes the abilities that WooCommerce core exposes through the WordPress MCP Adapter. Each ability checks the permissions of the connected WordPress user.
 
-Each table shows the WooCommerce version that added the ability and the [annotations](#tool-annotations-and-client-approval) it declares. **Read-only** abilities only retrieve data. The others can change data or trigger an action such as sending email.
+**Read** abilities only retrieve data. **Write** abilities can change data or trigger an action such as sending email. For the abilities available on your store, their current descriptions, and their input and output schemas, see [Discover WooCommerce Abilities](./mcp-adapter-setup.md#discover-woocommerce-abilities).
 
-The annotations are those of the latest development version, and they can change between releases. For the abilities available on your store, their current descriptions, annotations, and input and output schemas, see [Discover WooCommerce Abilities](./mcp-adapter-setup.md#discover-woocommerce-abilities). The `mcp-adapter-get-ability-info` tool returns an ability's annotations in its `meta`.
+Each ability also declares [annotations](#tool-annotations-and-client-approval) that tell MCP clients whether it is read-only, destructive, or safe to repeat. These can change between releases, so check them on your store: `mcp-adapter-get-ability-info` returns an ability's annotations in its `meta`.
 
 ## Products
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/products-query` | Finds products by ID or catalog filters. | 11.3 | Yes | No | Yes |
-| `woocommerce/product-create` | Creates a product. | 11.3 | No | No | No |
-| `woocommerce/product-update` | Updates an existing product. | 11.3 | No | Yes | No |
-| `woocommerce/product-delete` | Moves a product to the trash or deletes it permanently. | 11.3 | No | Yes | No |
-| `woocommerce/product-attributes-query` | Lists global product attributes and their terms. | 11.4 | Yes | No | Yes |
-| `woocommerce/product-attribute-create` | Creates a global product attribute. | 11.4 | No | No | No |
-| `woocommerce/product-terms-query` | Finds product terms, such as categories or tags. | 11.4 | Yes | No | Yes |
-| `woocommerce/product-term-create` | Creates a product term, such as a category or tag. | 11.4 | No | No | No |
-| `woocommerce/product-term-update` | Updates an existing product term. | 11.4 | No | Yes | No |
-| `woocommerce/product-reviews-query` | Finds product reviews and their ratings and moderation status. | 11.4 | Yes | No | Yes |
-| `woocommerce/product-review-update` | Changes the moderation status of a product review or reply. | 11.4 | No | Yes | No |
-| `woocommerce/product-review-reply` | Publishes a reply to a product review. | 11.4 | No | No | No |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/products-query` | Finds products by ID or catalog filters. | Read |
+| `woocommerce/product-create` | Creates a product. | Write |
+| `woocommerce/product-update` | Updates an existing product. | Write |
+| `woocommerce/product-delete` | Moves a product to the trash or deletes it permanently. | Write |
+| `woocommerce/product-attributes-query` | Lists global product attributes and their terms. | Read |
+| `woocommerce/product-attribute-create` | Creates a global product attribute. | Write |
+| `woocommerce/product-terms-query` | Finds product terms, such as categories or tags. | Read |
+| `woocommerce/product-term-create` | Creates a product term, such as a category or tag. | Write |
+| `woocommerce/product-term-update` | Updates an existing product term. | Write |
+| `woocommerce/product-reviews-query` | Finds product reviews and their ratings and moderation status. | Read |
+| `woocommerce/product-review-update` | Changes the moderation status of a product review or reply. | Write |
+| `woocommerce/product-review-reply` | Publishes a reply to a product review. | Write |
 
 ## Orders
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/orders-query` | Finds orders by ID or order filters. | 11.3 | Yes | No | Yes |
-| `woocommerce/order-create` | Creates an order for a customer or guest. The order status can trigger stock changes and emails. | 11.4 | No | No | No |
-| `woocommerce/order-update` | Updates an order's details or line items. | 11.4 | No | Yes | No |
-| `woocommerce/order-update-status` | Changes an order's status. | 11.3 | No | Yes | No |
-| `woocommerce/order-delete` | Moves an order to the trash or deletes it permanently. | 11.4 | No | Yes | No |
-| `woocommerce/order-notes-query` | Lists an order's notes. | 11.3 | Yes | No | Yes |
-| `woocommerce/order-add-note` | Adds a private or customer-facing note to an order. | 11.3 | No | No | No |
-| `woocommerce/order-send-email` | Resends an order email. | 11.4 | No | No | No |
-| `woocommerce/order-refunds-query` | Lists an order's refunds. | 11.4 | Yes | No | Yes |
-| `woocommerce/order-refund-create` | Creates a refund for an order. It can also return funds through the payment gateway. | 11.4 | No | Yes | No |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/orders-query` | Finds orders by ID or order filters. | Read |
+| `woocommerce/order-create` | Creates an order for a customer or guest. The order status can trigger stock changes and emails. | Write |
+| `woocommerce/order-update` | Updates an order's details or line items. | Write |
+| `woocommerce/order-update-status` | Changes an order's status. | Write |
+| `woocommerce/order-delete` | Moves an order to the trash or deletes it permanently. | Write |
+| `woocommerce/order-notes-query` | Lists an order's notes. | Read |
+| `woocommerce/order-add-note` | Adds a private or customer-facing note to an order. | Write |
+| `woocommerce/order-send-email` | Resends an order email. | Write |
+| `woocommerce/order-refunds-query` | Lists an order's refunds. | Read |
+| `woocommerce/order-refund-create` | Creates a refund for an order. It can also return funds through the payment gateway. | Write |
 
 ## Customers
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/customers-query` | Finds registered and guest customers and summarizes their order activity. | 11.4 | Yes | No | Yes |
-| `woocommerce/customer-update` | Updates a registered customer's details, such as their name or address. | 11.4 | No | Yes | No |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/customers-query` | Finds registered and guest customers and summarizes their order activity. | Read |
+| `woocommerce/customer-update` | Updates a registered customer's details, such as their name or address. | Write |
 
 ## Coupons
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/coupons-query` | Finds coupons by ID, code, or search term. | 11.4 | Yes | No | Yes |
-| `woocommerce/coupon-create` | Creates a coupon. | 11.4 | No | No | No |
-| `woocommerce/coupon-update` | Updates a coupon's details, such as its amount, expiry date, or usage limits. | 11.4 | No | Yes | No |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/coupons-query` | Finds coupons by ID, code, or search term. | Read |
+| `woocommerce/coupon-create` | Creates a coupon. | Write |
+| `woocommerce/coupon-update` | Updates a coupon's details, such as its amount, expiry date, or usage limits. | Write |
 
 ## Shipping
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/shipping-zones-query` | Lists shipping zones with their regions and methods. | 11.4 | Yes | No | Yes |
-| `woocommerce/shipping-zone-create` | Creates a shipping zone for a set of regions. | 11.4 | No | No | No |
-| `woocommerce/shipping-zone-method-create` | Adds a supported shipping method to a zone. | 11.4 | No | No | No |
-| `woocommerce/shipping-zone-method-update` | Changes a shipping method's settings or position in a zone. | 11.4 | No | Yes | Yes |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/shipping-zones-query` | Lists shipping zones with their regions and methods. | Read |
+| `woocommerce/shipping-zone-create` | Creates a shipping zone for a set of regions. | Write |
+| `woocommerce/shipping-zone-method-create` | Adds a supported shipping method to a zone. | Write |
+| `woocommerce/shipping-zone-method-update` | Changes a shipping method's settings or position in a zone. | Write |
 
 ## Taxes
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/tax-rates-query` | Lists tax rates across tax classes. | 11.4 | Yes | No | Yes |
-| `woocommerce/tax-rate-create` | Adds a tax rate to a tax class. | 11.4 | No | No | No |
-| `woocommerce/tax-rate-update` | Updates specified fields of an existing tax rate. | 11.4 | No | Yes | Yes |
-| `woocommerce/tax-rate-delete` | Permanently deletes a tax rate. | 11.4 | No | Yes | Yes |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/tax-rates-query` | Lists tax rates across tax classes. | Read |
+| `woocommerce/tax-rate-create` | Adds a tax rate to a tax class. | Write |
+| `woocommerce/tax-rate-update` | Updates specified fields of an existing tax rate. | Write |
+| `woocommerce/tax-rate-delete` | Permanently deletes a tax rate. | Write |
 
 ## Payments
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/payment-gateways-query` | Lists payment gateways or retrieves a specific gateway. | 11.4 | Yes | No | Yes |
-| `woocommerce/payment-gateway-update` | Changes a gateway's availability or how it appears at checkout. | 11.4 | No | Yes | Yes |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/payment-gateways-query` | Lists payment gateways or retrieves a specific gateway. | Read |
+| `woocommerce/payment-gateway-update` | Changes a gateway's availability or how it appears at checkout. | Write |
 
 ## Store settings
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/store-settings-get` | Summarizes store configuration, such as currency and checkout settings. | 11.4 | Yes | No | Yes |
-| `woocommerce/settings-groups-query` | Lists available settings groups. | 11.4 | Yes | No | Yes |
-| `woocommerce/settings-query` | Reads settings in one group that have been opted into ability reads. | 11.4 | Yes | No | Yes |
-| `woocommerce/settings-update` | Updates settings in one group that have been opted into ability writes. | 11.4 | No | Yes | Yes |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/store-settings-get` | Summarizes store configuration, such as currency and checkout settings. | Read |
+| `woocommerce/settings-groups-query` | Lists available settings groups. | Read |
+| `woocommerce/settings-query` | Reads settings in one group that have been opted into ability reads. | Read |
+| `woocommerce/settings-update` | Updates settings in one group that have been opted into ability writes. | Write |
 
 ## System status and maintenance
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/system-status-get` | Reports store diagnostics such as the WooCommerce version, order storage, enabled features, and installed plugins. | 11.4 | Yes | No | Yes |
-| `woocommerce/system-status-tools-query` | Lists WooCommerce maintenance tools and identifies which ones can run through an ability. | 11.4 | Yes | No | Yes |
-| `woocommerce/system-status-tool-run` | Runs a supported maintenance tool, such as clearing a cache or rebuilding a lookup table. | 11.4 | No | No | Yes |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/system-status-get` | Reports store diagnostics such as the WooCommerce version, order storage, enabled features, and installed plugins. | Read |
+| `woocommerce/system-status-tools-query` | Lists WooCommerce maintenance tools and identifies which ones can run through an ability. | Read |
+| `woocommerce/system-status-tool-run` | Runs a supported maintenance tool, such as clearing a cache or rebuilding a lookup table. | Write |
 
 ## Agent readiness
 
-| Ability ID | What it does | Since | Read-only | Destructive | Idempotent |
-| --- | --- | --- | --- | --- | --- |
-| `woocommerce/get-agent-readiness` | Reads current store checks and the latest saved product checks for AI shopping channels. | 11.4 | Yes | No | Yes |
-| `woocommerce/run-agent-readiness-check` | Starts an agent readiness check for a product or the whole store. | 11.4 | No | No | No |
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/get-agent-readiness` | Reads current store checks and the latest saved product checks for AI shopping channels. | Read |
+| `woocommerce/run-agent-readiness-check` | Starts an agent readiness check for a product or the whole store. | Write |
 
 ## Tool annotations and client approval
 
