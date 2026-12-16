@@ -3,6 +3,8 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -128,6 +130,38 @@ test( 'the stable line matches on major.minor, not as a prefix', () => {
 	);
 } );
 
+test( 'a new major is above the floor though its minor is below 5', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '12.0' ),
+			sha: SHA,
+			packageVersion: '12.0.0',
+			stableVersion: '12.0.0',
+		} ),
+		[ '12.0-rc-0123abc', '12.0', 'latest' ]
+	);
+	assert.deepEqual(
+		computeLabels( {
+			ref: TRUNK,
+			sha: SHA,
+			packageVersion: '12.0.0-dev',
+		} ),
+		[ 'nightly' ]
+	);
+} );
+
+test( 'the stable line matches on the major too', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.6' ),
+			sha: SHA,
+			packageVersion: '11.6.0',
+			stableVersion: '12.6.0',
+		} ),
+		[ '11.6-rc-0123abc', '11.6' ]
+	);
+} );
+
 const refusals = [
 	[
 		'a branch other than trunk or release/x.y',
@@ -182,9 +216,14 @@ const refusals = [
 		/11\.4.*11\.5/,
 	],
 	[
-		'10.99, below the floor though it sorts above as text',
+		'10.99, below the floor though its minor is above 5',
 		{ ref: release( '10.99' ), packageVersion: '10.99.0' },
 		/10\.99.*11\.5/,
+	],
+	[
+		'a release branch of another major',
+		{ ref: release( '12.6' ), packageVersion: '11.6.0' },
+		/release\/12\.6.*11\.6\.0/,
 	],
 	[ 'a sha that is not hex', { sha: 'zzzzzzz123' }, /zzzzzzz123/ ],
 	[ 'a sha shorter than 7', { sha: 'abc1234'.slice( 0, 6 ) }, /abc123/ ],
@@ -230,6 +269,39 @@ test( 'the CLI prints the labels for this branch’s package.json', () => {
 		encoding: 'utf-8',
 	} );
 	assert.equal( output, 'nightly\n' );
+} );
+
+test( 'the CLI prints a release branch’s labels, in order', () => {
+	const { version } = JSON.parse(
+		readFileSync(
+			path.resolve( import.meta.dirname, '../../../../../package.json' ),
+			'utf-8'
+		)
+	);
+	const line = version.split( '.' ).slice( 0, 2 ).join( '.' );
+	const output = execFileSync(
+		process.execPath,
+		[ LABELS_CLI, release( line ), SHA, `${ line }.0` ],
+		{ encoding: 'utf-8' }
+	);
+	assert.equal( output, `${ line }-rc-0123abc\n${ line }\nlatest\n` );
+} );
+
+test( 'the CLI refuses through a symlinked path too', () => {
+	const linkDir = mkdtempSync( path.join( tmpdir(), 'qit-labels-test-' ) );
+	try {
+		const linkPath = path.join( linkDir, 'labels.mjs' );
+		symlinkSync( LABELS_CLI, linkPath );
+		const result = spawnSync(
+			process.execPath,
+			[ linkPath, 'refs/heads/feature/qit', SHA ],
+			{ encoding: 'utf-8' }
+		);
+		assert.equal( result.status, 1 );
+		assert.match( result.stderr, /labels: .*refs\/heads\/feature\/qit/ );
+	} finally {
+		rmSync( linkDir, { recursive: true, force: true } );
+	}
 } );
 
 test( 'the CLI exits non-zero with the reason on a refusal', () => {

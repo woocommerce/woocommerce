@@ -49,7 +49,7 @@ class RunPlaywrightTest extends TestCase {
 	 * @testdox Should not treat an unrelated exit as a timeout, even after the deadline.
 	 */
 	public function test_unrelated_exit_is_not_a_timeout(): void {
-		$this->assertFalse( PlaywrightRunner::is_timeout( 1, self::TIMEOUT_SECONDS, self::TIMEOUT_SECONDS ) );
+		$this->assertFalse( PlaywrightRunner::is_timeout( 1, self::TIMEOUT_SECONDS + 240, self::TIMEOUT_SECONDS ) );
 		$this->assertFalse( PlaywrightRunner::is_timeout( 0, self::TIMEOUT_SECONDS, self::TIMEOUT_SECONDS ) );
 	}
 }

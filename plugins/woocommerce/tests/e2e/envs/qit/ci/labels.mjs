@@ -8,7 +8,7 @@
 /**
  * External dependencies
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 // The oldest WooCommerce line CI publishes for. Raise it when QIT stops running an older line from these packages.
@@ -120,7 +120,11 @@ export const computeLabels = ( {
 const readPackageVersion = () =>
 	JSON.parse( readFileSync( PACKAGE_JSON_PATH, 'utf-8' ) ).version;
 
-if ( process.argv[ 1 ] === import.meta.filename ) {
+// Node resolves symlinks in import.meta.filename but not in argv, so compare real paths or a symlinked run does nothing.
+if (
+	process.argv[ 1 ] &&
+	realpathSync( process.argv[ 1 ] ) === import.meta.filename
+) {
 	const [ ref, sha, stableVersion ] = process.argv.slice( 2 );
 	try {
 		const labels = computeLabels( {

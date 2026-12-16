@@ -21,7 +21,8 @@ on:
             - 'packages/js/e2e-utils-playwright/**'
             - '.github/workflows/qit-test-packages.yml'
 
-# A newer push waits for the running publish instead of racing it, so an older commit never overwrites a label last.
+# Runs on one branch never overlap. The publish job also skips a commit that is no longer the branch head, so a late
+# approval or a re-run can't put an older build over a newer label.
 concurrency:
     group: '${{ github.workflow }}-${{ github.ref }}'
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -43,22 +44,11 @@ jobs:
         timeout-minutes: 30
         permissions:
             contents: read
-        outputs:
-            labels: ${{ steps.labels.outputs.labels }}
         steps:
             - name: 'Checkout'
               uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
               with:
                   persist-credentials: false
-
-            - name: 'Fetch the WordPress.org stable version'
-              id: stable
-              if: ${{ github.event_name != 'pull_request' && startsWith( github.ref, 'refs/heads/release/' ) }}
-              run: |
-                  version=$(curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 \
-                      https://api.wordpress.org/plugins/info/1.0/woocommerce.json | jq -r '.version')
-                  echo "WordPress.org stable version: $version"
-                  echo "version=$version" >> "$GITHUB_OUTPUT"
 
             - name: 'Setup WooCommerce Monorepo'
               uses: ./.github/actions/setup-woocommerce-monorepo
@@ -66,19 +56,6 @@ jobs:
                   install: |
                       @woocommerce/plugin-woocommerce
                       @woocommerce/e2e-utils-playwright...
-
-            - name: 'Compute the labels to publish'
-              id: labels
-              if: ${{ github.event_name != 'pull_request' }}
-              working-directory: plugins/woocommerce
-              env:
-                  REF: ${{ github.ref }}
-                  SHA: ${{ github.sha }}
-                  STABLE_VERSION: ${{ steps.stable.outputs.version }}
-              run: |
-                  labels=$(node tests/e2e/envs/qit/ci/labels.mjs "$REF" "$SHA" "$STABLE_VERSION")
-                  echo "Labels: ${labels//$'\n'/ }"
-                  echo "labels=${labels//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
             - name: 'Checkout the QIT CLI'
               uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -148,7 +125,8 @@ jobs:
                       exit 1
                   fi
 
-            - name: 'Checkout the publish script'
+            # Cone mode also checks out the files of each parent directory, so plugins/woocommerce/package.json too.
+            - name: 'Checkout the publish scripts'
               uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
               with:
                   persist-credentials: false
@@ -169,6 +147,23 @@ jobs:
               with:
                   node-version-file: '.nvmrc'
                   cache: ''
+
+            # After the approval wait, so `latest` follows the stable version at publish time.
+            - name: 'Compute the labels'
+              id: labels
+              env:
+                  REF: ${{ github.ref }}
+                  SHA: ${{ github.sha }}
+              run: |
+                  stable=""
+                  if [[ $REF == refs/heads/release/* ]]; then
+                      stable=$(curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 \
+                          https://api.wordpress.org/plugins/info/1.0/woocommerce.json | jq -r '.version')
+                  fi
+                  labels=$(node plugins/woocommerce/tests/e2e/envs/qit/ci/labels.mjs "$REF" "$SHA" "$stable")
+                  echo "WordPress.org stable version: ${stable:-not read on trunk}"
+                  echo "Labels: ${labels//$'\n'/ }"
+                  echo "labels=${labels//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
             - name: 'Setup PHP'
               uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
@@ -195,9 +190,27 @@ jobs:
                   QIT_TOKEN: ${{ secrets.QIT_TOKEN }}
               run: php qit-cli/qit partner:add --user="$QIT_USER" --qit_token="$QIT_TOKEN"
 
-            - name: 'Publish and confirm each label'
+            - name: 'Check the commit is still the branch head'
+              id: head
               env:
-                  LABELS: ${{ needs.build.outputs.labels }}
+                  REF: ${{ github.ref }}
+                  SHA: ${{ github.sha }}
+              run: |
+                  head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$REF" | awk -v ref="$REF" '$2 == ref { print $1 }')
+                  if [ -z "$head" ]; then
+                      echo "::error::Could not read the head commit of $REF."
+                      exit 1
+                  fi
+                  if [ "$head" = "$SHA" ]; then
+                      echo "current=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "::notice::$REF has moved on to ${head:0:7}, so this run of ${SHA:0:7} publishes nothing; the run for the newer commit publishes instead."
+                  fi
+
+            - name: 'Publish and confirm each label'
+              if: ${{ steps.head.outputs.current == 'true' }}
+              env:
+                  LABELS: ${{ steps.labels.outputs.labels }}
               run: |
                   read -ra labels <<< "$LABELS"
                   node plugins/woocommerce/tests/e2e/envs/qit/ci/publish.mjs qit-cli/qit "$RUNNER_TEMP/qit-packages" "${labels[@]}"

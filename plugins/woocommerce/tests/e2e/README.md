@@ -185,10 +185,12 @@ node tests/e2e/envs/qit/build-packages.mjs "$(mktemp -d)"
 
 The build fails before copying anything if a list has a blank, repeated or missing entry, or a path outside `tests/`.
 
-The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages and checks their manifests with the QIT CLI's parser on every pull request that touches what they contain. On a push to `trunk` or a release branch, or a manual run there, it also publishes them in `woocommerce/woocommerce`: both packages under each label in turn, stopping at the first failure or the first one QIT doesn't list:
+The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages and checks their manifests with the QIT CLI's parser on every pull request that touches the files they are built from. On a push to `trunk` or a release branch, or a manual run there, it also publishes them in `woocommerce/woocommerce`: both packages under each label in turn, stopping at the first failure or the first one QIT doesn't list:
 
 - `trunk` publishes `nightly`.
 - `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, then `x.y`, then `latest` when x.y is the WordPress.org stable version's line.
+
+The publish job works out the labels once its `qit-publish` approval is given, and publishes nothing when the run's commit is no longer the head of its branch, so a late approval or a re-run never puts an older build over a newer label.
 
 CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
 

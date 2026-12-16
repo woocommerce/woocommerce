@@ -131,8 +131,33 @@ test( 'a manifest in another namespace fails the check', { skip }, () => {
 	);
 } );
 
+test( 'a missing manifest fails the check', { skip }, () => {
+	rmSync( path.join( packagesPath, 'core-api-tests', 'qit-test.json' ) );
+
+	const result = validate();
+
+	assert.equal( result.status, 1 );
+	assert.match( result.stderr, /core-api-tests: .*File not found/ );
+	assert.doesNotMatch( result.stderr, /core-e2e-tests/ );
+} );
+
+test( 'only a wrong test type fails the check', { skip }, () => {
+	editManifest( 'core-e2e-tests', ( manifest ) => {
+		manifest.test_type = 'api';
+	} );
+
+	const result = validate();
+
+	assert.equal( result.status, 1 );
+	assert.match(
+		result.stderr,
+		/core-e2e-tests: test type is "api", expected "e2e"/
+	);
+	assert.doesNotMatch( result.stderr, /core-api-tests/ );
+} );
+
 test(
-	'a missing manifest fails the check, and the other is still checked',
+	'a missing manifest does not stop the other from being checked',
 	{ skip },
 	() => {
 		rmSync( path.join( packagesPath, 'core-api-tests', 'qit-test.json' ) );
@@ -151,17 +176,13 @@ test(
 	}
 );
 
-test(
-	'a QIT CLI directory without the parser fails the check',
-	{ skip },
-	() => {
-		const result = spawnSync(
-			'php',
-			[ VALIDATE_SCRIPT, packagesPath, packagesPath ],
-			{ encoding: 'utf-8' }
-		);
+test( 'a QIT CLI directory without the parser fails the check', () => {
+	const result = spawnSync(
+		'php',
+		[ VALIDATE_SCRIPT, packagesPath, packagesPath ],
+		{ encoding: 'utf-8' }
+	);
 
-		assert.equal( result.status, 1 );
-		assert.match( result.stderr, /vendor\/autoload\.php/ );
-	}
-);
+	assert.equal( result.status, 1 );
+	assert.match( result.stderr, /vendor\/autoload\.php/ );
+} );

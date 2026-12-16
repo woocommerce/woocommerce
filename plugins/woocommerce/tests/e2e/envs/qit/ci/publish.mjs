@@ -66,6 +66,7 @@ for ( const label of labels ) {
 			path.join( packagesPath, name ),
 			label,
 		] );
+		console.log( `Uploaded ${ NAMESPACE }/${ name }:${ label }` );
 	}
 	for ( const { name, testType } of PACKAGES ) {
 		const packageId = `${ NAMESPACE }/${ name }:${ label }`;

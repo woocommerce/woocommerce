@@ -145,6 +145,14 @@ test( 'a failed listing stops the run before the next label', () => {
 		result.calls,
 		callsFor( '11.6-rc-0123abc' ).slice( 0, 3 )
 	);
+	assert.match(
+		result.stdout,
+		/Uploaded woocommerce\/core-api-tests:11\.6-rc-0123abc/
+	);
+	assert.match(
+		result.stderr,
+		/qit package:list --namespace=woocommerce --test-type=e2e .*exited with 1/
+	);
 } );
 
 test( 'refuses to run without a label', () => {
