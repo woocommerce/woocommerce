@@ -72,6 +72,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/shipping-zone-create',
 		'woocommerce/shipping-zone-method-create',
 		'woocommerce/shipping-zone-method-update',
+		'woocommerce/shipping-zone-method-delete',
 		'woocommerce/system-status-get',
 		'woocommerce/tax-rates-query',
 		'woocommerce/tax-rate-create',
@@ -455,6 +456,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'destructive' => false,
 			),
 			'woocommerce/shipping-zone-method-update' => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
+			'woocommerce/shipping-zone-method-delete' => array(
 				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => true,
@@ -1310,6 +1316,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'enabled'     => false,
 				),
 			),
+			'shipping-zone-method-delete' => array(
+				'woocommerce/shipping-zone-method-delete',
+				array( 'instance_id' => 1 ),
+			),
 			'tax-rates-query'             => array(
 				'woocommerce/tax-rates-query',
 				array(),
@@ -1411,6 +1421,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'enabled'     => false,
 				),
 			),
+			'shipping-zone-method-delete'    => array( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => 1 ) ),
 			'tax-rates-query'                => array( 'woocommerce/tax-rates-query', array() ),
 			'settings-update'                => array(
 				'woocommerce/settings-update',

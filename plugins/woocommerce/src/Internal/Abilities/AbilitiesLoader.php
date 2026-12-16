@@ -44,6 +44,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZonesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusGet;
@@ -118,6 +119,7 @@ class AbilitiesLoader {
 		ShippingZoneCreate::class,
 		ShippingZoneMethodCreate::class,
 		ShippingZoneMethodUpdate::class,
+		ShippingZoneMethodDelete::class,
 		TaxRatesQuery::class,
 		TaxRateCreate::class,
 		TaxRateUpdate::class,
@@ -301,8 +303,13 @@ class AbilitiesLoader {
 				'object_id_callback'   => static fn( \WC_Shipping_Method $method ): int => (int) $method->get_instance_id(),
 				'object_type_callback' => static fn( \WC_Shipping_Method $method ): string => (string) $method->id,
 				'clean_cache_callback' => static function ( \WC_Shipping_Method $method ): void {
-					$option = $method->get_instance_option_key();
-					if ( array_key_exists( $option, wp_load_alloptions() ) ) {
+					$option     = $method->get_instance_option_key();
+					$notoptions = wp_cache_get( 'notoptions', 'options' );
+					// A rolled back delete leaves the settings marked as missing, though the rollback restored them.
+					if ( is_array( $notoptions ) && isset( $notoptions[ $option ] ) ) {
+						wp_cache_delete( 'notoptions', 'options' );
+						wp_cache_delete( 'alloptions', 'options' );
+					} elseif ( array_key_exists( $option, wp_load_alloptions() ) ) {
 						wp_cache_delete( 'alloptions', 'options' );
 					}
 					wp_cache_delete( $option, 'options' );
