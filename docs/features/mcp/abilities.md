@@ -22,6 +22,7 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | `woocommerce/product-delete` | Moves a product to the trash or deletes it permanently. | Write |
 | `woocommerce/product-attributes-query` | Lists global product attributes and their terms. | Read |
 | `woocommerce/product-attribute-create` | Creates a global product attribute. | Write |
+| `woocommerce/product-attribute-update` | Renames or changes the settings of a global product attribute. | Write |
 | `woocommerce/product-terms-query` | Finds product terms, such as categories or tags. | Read |
 | `woocommerce/product-term-create` | Creates a product term, such as a category or tag. | Write |
 | `woocommerce/product-term-update` | Updates an existing product term. | Write |
