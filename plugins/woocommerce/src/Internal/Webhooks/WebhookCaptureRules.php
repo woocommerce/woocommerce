@@ -61,14 +61,15 @@ final class WebhookCaptureRules {
 	);
 
 	/**
-	 * Check whether the hook can be used as a webhook topic.
+	 * Check whether the hook can be used as a webhook topic. Staged order hooks fire before the change is saved, and the
+	 * change can still be refused, so they are never topics.
 	 *
 	 * @since 11.4.0
 	 * @param string $hook Hook name.
 	 * @return bool Whether webhooks must skip the hook.
 	 */
 	public static function is_blocked_hook( string $hook ): bool {
-		return in_array( $hook, self::BLOCKED_HOOKS, true );
+		return 0 === strpos( $hook, 'woocommerce_staged_' ) || in_array( $hook, self::BLOCKED_HOOKS, true );
 	}
 
 	/**

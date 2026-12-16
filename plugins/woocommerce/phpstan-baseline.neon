@@ -12261,7 +12261,7 @@ parameters:
 		-
 			message: '#^@param tag must not be named \$this\. Choose a descriptive alias, for example \$instance\.$#'
 			identifier: phpDoc.parseError
-			count: 6
+			count: 4
 			path: includes/class-wc-order.php
 
 		-

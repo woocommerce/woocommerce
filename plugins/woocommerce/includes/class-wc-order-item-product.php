@@ -279,14 +279,19 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			// Pass the tax class too, as WC_Order_Item::calculate_taxes() does.
 			$calculate_tax_for['tax_class'] = $this->get_tax_class();
 
-			/**
-			 * Fires after an order item's taxes are calculated.
-			 *
-			 * @since 3.3.0
-			 * @param WC_Order_Item $item              Order item.
-			 * @param array         $calculate_tax_for Location and tax class the taxes were calculated for.
-			 */
-			do_action( 'woocommerce_order_item_after_calculate_taxes', $this, $calculate_tax_for );
+			if ( $this->is_staged() ) {
+				/** This action is documented in includes/class-wc-order-item.php */
+				do_action( 'woocommerce_staged_order_item_after_calculate_taxes', $this, $calculate_tax_for ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+			} else {
+				/**
+				 * Fires after an order item's taxes are calculated.
+				 *
+				 * @since 3.3.0
+				 * @param WC_Order_Item $item              Order item.
+				 * @param array         $calculate_tax_for Location and tax class the taxes were calculated for.
+				 */
+				do_action( 'woocommerce_order_item_after_calculate_taxes', $this, $calculate_tax_for );
+			}
 
 			return true;
 		}

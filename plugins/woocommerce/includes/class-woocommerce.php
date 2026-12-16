@@ -472,6 +472,7 @@ final class WooCommerce {
 		$container->get( Automattic\WooCommerce\Internal\LlmsTxt\LlmsTxt::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ProductsList::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\Telemetry::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\Admin\OrderTaxLookupMigrator::class )->register();
@@ -833,6 +834,7 @@ final class WooCommerce {
 		 * Core traits.
 		 */
 		include_once WC_ABSPATH . 'includes/traits/trait-wc-item-totals.php';
+		include_once WC_ABSPATH . 'includes/traits/trait-wc-order-staged-hooks.php';
 
 		/**
 		 * Abstract classes.
