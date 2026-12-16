@@ -16807,12 +16807,6 @@ parameters:
 			path: includes/data-stores/class-wc-product-data-store-cpt.php
 
 		-
-			message: '#^Cannot access property \$post_status on WP_Post\|null\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/data-stores/class-wc-product-data-store-cpt.php
-
-		-
 			message: '#^Cannot call method getOffsetTimestamp\(\) on WC_DateTime\|null\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -18010,12 +18004,6 @@ parameters:
 			message: '#^Parameter \#1 \$search of function str_replace expects array\<string\>\|string, array\|int\|string given\.$#'
 			identifier: argument.type
 			count: 1
-			path: includes/emails/class-wc-email.php
-
-		-
-			message: '#^Parameter \#1 \$str of function wordwrap expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
 			path: includes/emails/class-wc-email.php
 
 		-
