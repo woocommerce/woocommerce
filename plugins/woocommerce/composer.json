@@ -189,6 +189,7 @@
 				"filename": "../../tools/changelogger/class-legacy-core-formatter.php"
 			},
 			"types": {
+				"security": "Fixes a reported security vulnerability",
 				"fix": "Fixes an existing bug",
 				"add": "Adds functionality",
 				"update": "Update existing functionality",

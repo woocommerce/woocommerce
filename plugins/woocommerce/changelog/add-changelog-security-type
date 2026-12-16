@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Add a Security changelog type, so security fixes are listed as "Security - " in the changelog.

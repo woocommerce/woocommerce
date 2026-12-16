@@ -20,6 +20,10 @@ When a security fix warrants it (CVSS score >=9), WooCommerce will provide secur
 
 For some classes of critical vulnerabilities, we may as a courtesy, backport outside the established policy.
 
+## Changelog
+
+Security fixes use the `security` changelog type, so they're listed as "Security - " in the changelog. Use it only for fixes that went through the private security process, not for general hardening. The entry lands with the release, not on trunk before it. Every release that ships a security fix lists it this way.
+
 ## Reporting
 
 Security vulnerabilities must be reported privately through Automattic's HackerOne program: [https://hackerone.com/automattic/](https://hackerone.com/automattic/). Never report them in public issues.
