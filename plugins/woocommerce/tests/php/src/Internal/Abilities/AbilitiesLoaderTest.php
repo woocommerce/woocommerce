@@ -42,6 +42,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/settings-groups-query',
 		'woocommerce/settings-query',
 		'woocommerce/settings-update',
+		'woocommerce/setup-tasks-query',
+		'woocommerce/setup-task-dismiss',
 		'woocommerce/product-terms-query',
 		'woocommerce/product-term-create',
 		'woocommerce/product-term-update',
@@ -432,6 +434,16 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/system-status-tools-query'   => array(
 				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/setup-tasks-query'           => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/setup-task-dismiss'          => array(
+				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => false,
 			),
@@ -1342,6 +1354,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'status-tools-query'          => array(
 				'woocommerce/system-status-tools-query',
 				array(),
+			),
+			'setup-tasks-query'           => array(
+				'woocommerce/setup-tasks-query',
+				array(),
+			),
+			'setup-task-dismiss'          => array(
+				'woocommerce/setup-task-dismiss',
+				array( 'id' => 'marketing' ),
 			),
 			'status-tool-run'             => array(
 				'woocommerce/system-status-tool-run',
