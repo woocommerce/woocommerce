@@ -404,7 +404,41 @@ describe( 'PaymentMethodListItem', () => {
 	} );
 
 	describe( 'Toggle accessible name', () => {
-		it( 'names the switch after the payment method title', () => {
+		it.each( [
+			[ 'a single method', {}, 'Test Method' ],
+			[
+				'the combined Apple Pay and Google Pay row',
+				{
+					id: 'apple_google',
+					title: 'Apple Pay',
+					extraTitle: 'Google Pay',
+				},
+				'Apple Pay and Google Pay',
+			],
+			[
+				'the combined row with no Google Pay title',
+				{ id: 'apple_google', title: 'Apple Pay', extraTitle: '' },
+				'Apple Pay',
+			],
+			[
+				'another method that has an extra title',
+				{ extraTitle: 'Other Method' },
+				'Test Method',
+			],
+		] )( 'names the switch for %s', ( _case, overrides, expectedName ) => {
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ createMethod( overrides ) }
+				/>
+			);
+
+			expect(
+				screen.getByRole( 'checkbox', { name: expectedName } )
+			).toBeInTheDocument();
+		} );
+
+		it( 'keeps the switch name out of sight', () => {
 			render(
 				<PaymentMethodListItem
 					{ ...defaultProps }
@@ -412,32 +446,10 @@ describe( 'PaymentMethodListItem', () => {
 				/>
 			);
 
-			expect(
-				screen.getByRole( 'checkbox', { name: 'Test Method' } )
-			).toBeInTheDocument();
+			// The role query above also passes with a visible label, so this
+			// is the check that the name stays inside VisuallyHidden.
 			expect( screen.getByTestId( 'visually-hidden' ) ).toHaveTextContent(
 				'Test Method'
-			);
-		} );
-
-		it( 'names the combined Apple Pay and Google Pay switch after both methods', () => {
-			const method = createMethod( {
-				id: 'apple_google',
-				title: 'Apple Pay',
-				extraTitle: 'Google Pay',
-			} );
-
-			render(
-				<PaymentMethodListItem { ...defaultProps } method={ method } />
-			);
-
-			expect(
-				screen.getByRole( 'checkbox', {
-					name: 'Apple Pay and Google Pay',
-				} )
-			).toBeInTheDocument();
-			expect( screen.getByTestId( 'visually-hidden' ) ).toHaveTextContent(
-				'Apple Pay and Google Pay'
 			);
 		} );
 	} );
