@@ -1022,6 +1022,91 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Checkout refuses a field posted as an array with a validation error instead of a fatal error.
+	 *
+	 * @testWith ["billing_country", "billing_country_required"]
+	 *           ["billing_email", "billing_email_required"]
+	 *           ["billing_postcode", "billing_postcode_required"]
+	 *           ["billing_city", "billing_city_required"]
+	 *           ["billing_state", "billing_state_required"]
+	 *           ["payment_method", "payment"]
+	 *
+	 * @param string $field              The field posted as an array.
+	 * @param string $expected_error_key The error expected for it.
+	 */
+	public function test_array_posted_field_is_refused_with_a_validation_error( string $field, string $expected_error_key ): void {
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'virtual'       => true,
+				'regular_price' => 10,
+			)
+		);
+		WC()->cart->add_to_cart( $product->get_id() );
+
+		$posted = array(
+			'woocommerce-process-checkout-nonce' => 'test-nonce',
+			'billing_first_name'                 => 'Test',
+			'billing_last_name'                  => 'Shopper',
+			'billing_address_1'                  => '1 Main Street',
+			'billing_city'                       => 'Springfield',
+			'billing_postcode'                   => '62701',
+			'billing_country'                    => 'US',
+			'billing_state'                      => 'IL',
+			'billing_phone'                      => '5555555555',
+			'billing_email'                      => 'shopper@example.com',
+			'payment_method'                     => WC_Gateway_COD::ID,
+		);
+
+		$posted[ $field ] = array( $posted[ $field ] );
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Restored in the finally block.
+		$_POST         = $posted;
+
+		try {
+			$data = $this->sut->get_posted_data();
+			$this->sut->update_session( $data );
+
+			$errors = new WP_Error();
+			$this->sut->validate_checkout( $data, $errors );
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$this->assertSame( '', $data[ $field ], "A {$field} posted as an array should be treated as not posted." );
+		$this->assertContains( $expected_error_key, $errors->get_error_codes(), "A {$field} posted as an array should be refused with a validation error." );
+	}
+
+	/**
+	 * @testdox 'get_posted_data' keeps the array posted for a multiselect field.
+	 */
+	public function test_get_posted_data_keeps_array_for_multiselect_field(): void {
+		$add_field = function ( $fields ) {
+			$fields['order']['order_colors'] = array(
+				'type'  => 'multiselect',
+				'label' => 'Colors',
+			);
+			return $fields;
+		};
+		add_filter( 'woocommerce_checkout_fields', $add_field );
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Restored in the finally block.
+		$_POST         = array(
+			'woocommerce-process-checkout-nonce' => 'test-nonce',
+			'order_colors'                       => array( 'red', 'blue' ),
+		);
+
+		try {
+			$data = $this->sut->get_posted_data();
+		} finally {
+			$_POST = $original_post;
+			remove_filter( 'woocommerce_checkout_fields', $add_field );
+		}
+
+		$this->assertSame( 'red, blue', $data['order_colors'], 'A multiselect field should still accept an array.' );
+	}
+
+	/**
 	 * @testdox Checkout charges the state shipping zone rate when the state name is posted instead of its code.
 	 *
 	 * @testWith ["HI"]

@@ -1429,6 +1429,18 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Checkout should reject a billing email sent as an array with a validation error.
+	 */
+	public function test_checkout_rejects_array_billing_email() {
+		$address = $this->get_toronto_address();
+
+		$response = $this->dispatch_checkout_with_addresses( array_merge( $address, array( 'email' => array( 'testaccount@test.com' ) ) ), $address );
+
+		$this->assertEquals( 400, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertEquals( 'rest_invalid_param', $response->get_data()['code'] );
+	}
+
+	/**
 	 * @testdox Checkout should format the postcode for the session country when the address leaves out the country.
 	 */
 	public function test_checkout_formats_postcode_when_country_is_omitted() {

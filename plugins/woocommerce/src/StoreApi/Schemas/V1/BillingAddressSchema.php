@@ -73,7 +73,8 @@ class BillingAddressSchema extends AbstractAddressSchema {
 		$address = (array) $address;
 		$errors  = is_wp_error( $errors ) ? $errors : new \WP_Error();
 
-		if ( ! empty( $address['email'] ) && ! is_email( $address['email'] ) ) {
+		// A value that isn't a string is already refused by the parent's schema check.
+		if ( ! empty( $address['email'] ) && is_string( $address['email'] ) && ! is_email( $address['email'] ) ) {
 			$errors->add(
 				'invalid_email',
 				__( 'The provided email address is not valid', 'woocommerce' )
