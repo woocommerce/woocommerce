@@ -126,7 +126,7 @@ describe( 'PaymentMethodListItem', () => {
 	} );
 
 	describe( 'Required payment method', () => {
-		it( 'shows a required method as always on', () => {
+		it( 'locks a required method with an accessible explanation', () => {
 			const method = createMethod( {
 				id: 'card',
 				enabled: true,
