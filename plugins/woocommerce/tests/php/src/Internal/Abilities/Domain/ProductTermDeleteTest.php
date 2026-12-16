@@ -283,7 +283,7 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should restore the category of a product and its child categories when an after-save callback that read them rolls the delete back.
+	 * @testdox Should restore the category of a product and the parent of its child category when an after-save callback that read the product's categories rolls the delete back.
 	 */
 	public function test_rollback_restores_cached_product_terms(): void {
 		$grandparent = self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
