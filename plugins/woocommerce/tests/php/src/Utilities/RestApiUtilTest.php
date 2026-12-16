@@ -170,4 +170,21 @@ class RestApiUtilTest extends \WC_Unit_Test_Case {
 		// Verify that rest_pre_dispatch filter was added.
 		$this->assertTrue( has_filter( 'rest_pre_dispatch' ) );
 	}
+
+	/**
+	 * @testdox `lazy_load_namespace` should not fail when a dispatched request has a null route.
+	 */
+	public function test_lazy_load_namespace_handles_request_with_null_route() {
+		$callback_executed = false;
+		$callback          = function () use ( &$callback_executed ) {
+			$callback_executed = true;
+		};
+
+		$this->rest_api_util->lazy_load_namespace( 'wc/v3', $callback );
+
+		$result = apply_filters( 'rest_pre_dispatch', null, rest_get_server(), new \WP_REST_Request( 'POST', null ) );
+
+		$this->assertNull( $result );
+		$this->assertFalse( $callback_executed );
+	}
 }
