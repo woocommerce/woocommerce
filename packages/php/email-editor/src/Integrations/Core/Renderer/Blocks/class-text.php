@@ -160,7 +160,8 @@ class Text extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Splits an inline style into declarations, ignoring semicolons inside quotes and brackets such as url().
+	 * Splits an inline style into declarations, ignoring semicolons inside quotes and brackets such as url(),
+	 * escaped characters and comments.
 	 *
 	 * @param string $style Inline style.
 	 * @return string[] Trimmed, non-empty declarations.
@@ -173,14 +174,18 @@ class Text extends Abstract_Block_Renderer {
 		$length       = strlen( $style );
 		for ( $i = 0; $i < $length; $i++ ) {
 			$char = $style[ $i ];
+			if ( '\\' === $char && $i + 1 < $length ) {
+				$current .= $char . $style[ ++$i ];
+				continue;
+			}
 			if ( '' !== $quote ) {
-				if ( '\\' === $char && $i + 1 < $length ) {
-					$current .= $char . $style[ ++$i ];
-					continue;
-				}
 				if ( $char === $quote ) {
 					$quote = '';
 				}
+			} elseif ( 0 === $depth && '/' === $char && '*' === ( $style[ $i + 1 ] ?? '' ) ) {
+				$comment_end = strpos( $style, '*/', $i + 2 );
+				$i           = false === $comment_end ? $length : $comment_end + 1;
+				continue;
 			} elseif ( '"' === $char || "'" === $char ) {
 				$quote = $char;
 			} elseif ( '(' === $char ) {

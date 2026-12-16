@@ -467,6 +467,9 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 			'property name in a value'      => array( "--frame:url('https://example.com/background-image:a.jpg');color:#ff0000;", "--frame:url('https://example.com/background-image:a.jpg');color:#ff0000;" ),
 			'semicolon in quoted font name' => array( 'font-family:"Brand;padding:Sans", serif;color:#ff0000;', 'font-family:"Brand;padding:Sans", serif;color:#ff0000;' ),
 			'fluid font size'               => array( 'font-size:clamp(1rem, 2vw, 2rem);color:#ff0000;', 'font-size: inherit;color:#ff0000;' ),
+			'comment before property name'  => array( '/* note */background-image:url(https://example.com/image.jpg);color:#ff0000;', 'color:#ff0000;' ),
+			'escaped bracket in URL'        => array( 'background-image:url(https://example.com/a\\(b.jpg);color:#ff0000;font-style:italic;', 'color:#ff0000;font-style:italic;' ),
+			'comment-like text in a value'  => array( '--frame:url(https://example.com/*a*/.jpg);color:#ff0000;', '--frame:url(https://example.com/*a*/.jpg);color:#ff0000;' ),
 		);
 	}
 }
