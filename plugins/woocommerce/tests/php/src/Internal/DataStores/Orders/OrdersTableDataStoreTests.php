@@ -816,6 +816,41 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	}
 
 	/**
+	 * @testdox Saving an HPOS order stores none of its rows when a later row fails to write.
+	 */
+	public function test_cot_datastore_order_rows_are_written_together() {
+		global $wpdb;
+		$this->toggle_cot_feature_and_usage( true );
+
+		$order = new WC_Order();
+		$order->set_billing_first_name( 'Alice' );
+		$order->save();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->set_billing_first_name( 'Bob' );
+
+		$addresses = $this->sut::get_addresses_table_name();
+		$fail      = static function ( $query ) use ( $addresses ) {
+			return preg_match( "/^\\s*(UPDATE|INSERT INTO) `?$addresses`?\\s/i", $query ) ? 'UPDATE wc_missing_table_for_test SET id = 1' : $query;
+		};
+		add_filter( 'query', $fail );
+		$errors = $wpdb->suppress_errors();
+		try {
+			$this->sut->update( $order );
+			$this->fail( 'The failed address row should stop the save.' );
+		} catch ( \Exception $e ) {
+			$this->assertStringContainsString( $addresses, $e->getMessage() );
+		} finally {
+			$wpdb->suppress_errors( $errors );
+			remove_filter( 'query', $fail );
+		}
+
+		$orders = $this->sut::get_orders_table_name();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name comes from the data store.
+		$status = $wpdb->get_var( $wpdb->prepare( "SELECT status FROM $orders WHERE id = %d", $order->get_id() ) );
+		$this->assertSame( OrderInternalStatus::PENDING, $status, 'The orders row should be rolled back with the failed address row.' );
+	}
+
+	/**
 	 * @testdox After untrash, the WC_Emails transactional dispatch listeners are reinstated.
 	 */
 	public function test_cot_datastore_untrash_restores_email_dispatch_after_save() {

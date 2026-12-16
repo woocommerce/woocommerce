@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Caching\WPCacheEngine;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Internal\Admin\Orders\EditLock;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -2367,7 +2368,7 @@ FROM $order_meta_table
 	 * @param \WC_Abstract_Order $order            The order.
 	 * @param bool               $force_all_fields Force saving all fields to DB and just changed.
 	 *
-	 * @throws \Exception If order data is not valid.
+	 * @throws \Exception If order data is not valid, or a row could not be written.
 	 *
 	 * @since 6.8.0
 	 */
@@ -2389,17 +2390,25 @@ FROM $order_meta_table
 
 		$this->validate_db_row_lengths( $db_updates );
 
-		// Persist changes.
-		foreach ( $db_updates as $update ) {
-			// Make sure 'data' and 'format' entries match before passing to $wpdb.
-			ksort( $update['data'] );
-			ksort( $update['format'] );
+		// Persist changes. The rows are written together, so a failed row leaves none of the others stored.
+		$persisted = DatabaseTransaction::run(
+			function () use ( $db_updates ) {
+				foreach ( $db_updates as $update ) {
+					// Make sure 'data' and 'format' entries match before passing to $wpdb.
+					ksort( $update['data'] );
+					ksort( $update['format'] );
 
-			$result = $this->persist_db_row( $update );
-			if ( false === $result ) {
-				// translators: %s is a table name.
-				throw new \Exception( esc_html( sprintf( __( 'Could not persist order to database table "%s".', 'woocommerce' ), $update['table'] ) ) );
+					$result = $this->persist_db_row( $update );
+					if ( false === $result ) {
+						// translators: %s is a table name.
+						throw new \Exception( esc_html( sprintf( __( 'Could not persist order to database table "%s".', 'woocommerce' ), $update['table'] ) ) );
+					}
+				}
+				return true;
 			}
+		);
+		if ( is_wp_error( $persisted ) ) {
+			throw new \Exception( esc_html( $persisted->get_error_message() ) );
 		}
 
 		$changes = $order->get_changes();
