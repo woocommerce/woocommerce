@@ -353,9 +353,14 @@ trait ProductAbilityTrait {
 				'description' => __( 'Whether to allow backorders. Requires manage_stock. Use notify to allow backorders and notify the customer.', 'woocommerce' ),
 			),
 			'low_stock_amount'   => array(
-				'type'        => 'integer',
-				'minimum'     => -1,
-				'description' => __( 'Low stock notification threshold. Requires manage_stock. Use -1 to clear the product threshold.', 'woocommerce' ),
+				'anyOf'       => array(
+					array(
+						'type'    => 'integer',
+						'minimum' => 0,
+					),
+					array( 'type' => 'null' ),
+				),
+				'description' => __( 'Low stock notification threshold. Requires manage_stock. Use null to clear the product threshold.', 'woocommerce' ),
 			),
 			'stock_quantity'     => array(
 				'type'        => self::get_product_stock_quantity_schema_type(),
@@ -1797,7 +1802,7 @@ trait ProductAbilityTrait {
 				);
 			}
 
-			return -1 === $value ? '' : $value;
+			return $value ?? '';
 		}
 
 		if ( 'tax_class' === $field ) {
