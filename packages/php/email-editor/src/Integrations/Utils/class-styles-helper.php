@@ -307,6 +307,8 @@ class Styles_Helper {
 	 *
 	 * The size defaults to cover, and an image set to contain without a position is centered.
 	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
 	 * @param array $block_styles WP_Style_Engine styles array with 'declarations'.
 	 * @return array The styles with the defaults added, unchanged when there is no background image.
 	 */
