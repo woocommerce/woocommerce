@@ -27,6 +27,11 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 	private const COLOR_PROPERTIES = 'color|background-color|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?';
 
 	/**
+	 * Start of a conditional comment for Outlook, such as `[if mso | IE]>`.
+	 */
+	private const OUTLOOK_CONDITION = '\\[if [^\\]]*mso[^\\]]*\\]>';
+
+	/**
 	 * Colors Outlook can't read.
 	 */
 	private const COLOR_PATTERN = '/(?:rgba?|hsla?)\([^()]*\)|#(?:[0-9a-f]{8}|[0-9a-f]{4})\b/i';
@@ -62,12 +67,27 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 		if ( ! preg_match( self::COLOR_PATTERN, $html ) ) {
 			return $html;
 		}
-		$email_background = $this->get_email_background();
+		// A whole document starts on the white page, where the body's own background is blended; a
+		// fragment, such as the content alone, starts on the email background.
+		$page = false !== stripos( $html, '<body' ) ? array( 255.0, 255.0, 255.0 ) : $this->get_email_background();
 		// Open elements with the background behind their content, so a color blends onto what is behind it.
-		$open      = array( array( '', $email_background ) );
-		$processor = new \WP_HTML_Tag_Processor( $html );
+		$open = array( array( '', $page ) );
+		// Background behind each comment only Outlook reads, in document order.
+		$comment_backgrounds = array();
+		$processor           = new \WP_HTML_Tag_Processor( $html );
 
-		while ( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+		while ( $processor->next_token() ) {
+			$parent_background = $open[ count( $open ) - 1 ][1];
+			if ( '#comment' === $processor->get_token_type() ) {
+				if ( preg_match( '/^' . self::OUTLOOK_CONDITION . '/i', (string) $processor->get_modifiable_text() ) ) {
+					$comment_backgrounds[] = $parent_background;
+				}
+				continue;
+			}
+			if ( '#tag' !== $processor->get_token_type() ) {
+				continue;
+			}
+
 			$tag = (string) $processor->get_tag();
 			if ( $processor->is_tag_closer() ) {
 				// Close up to the matching element; a stray closer is ignored.
@@ -80,13 +100,10 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 				continue;
 			}
 
-			$parent_background = $open[ count( $open ) - 1 ][1];
-			$background        = $parent_background;
-			$style             = $processor->get_attribute( 'style' );
+			$background = $parent_background;
+			$style      = $processor->get_attribute( 'style' );
 			if ( is_string( $style ) ) {
-				$processed  = $this->process_style( $style, $parent_background, true );
-				$background = $this->get_own_background( $processed ) ?? $parent_background;
-				$processed  = $this->process_style( $processed, $background, false );
+				list( $processed, $background ) = $this->convert_style( $style, $parent_background );
 				if ( $processed !== $style ) {
 					$processor->set_attribute( 'style', $processed );
 				}
@@ -98,21 +115,36 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 		}
 		$html = $processor->get_updated_html();
 
-		// The tag processor skips comments, so markup only Outlook reads is converted here, onto the email background.
+		// The tag processor can't change a comment, so markup only Outlook reads is converted here,
+		// onto the background around each comment.
 		return (string) preg_replace_callback(
-			'/<!--\[if [^\]]*mso.*?<!\[endif\]-->/is',
-			function ( array $comment ) use ( $email_background ): string {
+			'/<!--' . self::OUTLOOK_CONDITION . '.*?<!\[endif\]-->/is',
+			function ( array $comment ) use ( &$comment_backgrounds, $page ): string {
+				$parent_background = array_shift( $comment_backgrounds ) ?? $page;
 				return (string) preg_replace_callback(
 					'/(\sstyle=")([^"]*)/i',
-					function ( array $attribute ) use ( $email_background ): string {
-						$style = $this->process_style( $attribute[2], $email_background, true );
-						return $attribute[1] . $this->process_style( $style, $email_background, false );
+					function ( array $attribute ) use ( $parent_background ): string {
+						return $attribute[1] . $this->convert_style( $attribute[2], $parent_background )[0];
 					},
 					$comment[0]
 				);
 			},
 			$html
 		);
+	}
+
+	/**
+	 * Converts the colors in a style: the background onto the parent background, the rest onto the
+	 * element's own background.
+	 *
+	 * @param string  $style Style attribute value.
+	 * @param float[] $parent_background Background behind the element, as [ red, green, blue ].
+	 * @return array{0: string, 1: float[]} The converted style, and the background behind the element's content.
+	 */
+	private function convert_style( string $style, array $parent_background ): array {
+		$style      = $this->process_style( $style, $parent_background, true );
+		$background = $this->get_own_background( $style ) ?? $parent_background;
+		return array( $this->process_style( $style, $background, false ), $background );
 	}
 
 	/**

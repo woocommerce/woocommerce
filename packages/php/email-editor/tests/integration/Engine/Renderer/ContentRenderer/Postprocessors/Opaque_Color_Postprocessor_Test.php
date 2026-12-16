@@ -88,6 +88,14 @@ class Opaque_Color_Postprocessor_Test extends \Email_Editor_Integration_Test_Cas
 				'<!--[if mso | IE]><td style="background-color:#00000080"><![endif]-->',
 				'<!--[if mso | IE]><td style="background-color:#7f7f7f"><![endif]-->',
 			),
+			'Outlook markup in a dark group'    => array(
+				'<div style="background-color:#000000"><!--[if mso | IE]><td style="background-color:#ffffff80;color:#00000080"><![endif]--></div>',
+				'<div style="background-color:#000000"><!--[if mso | IE]><td style="background-color:#808080;color:#404040"><![endif]--></div>',
+			),
+			'markup other clients read'         => array(
+				'<div style="background-color:#000000"></div><!--[if !mso]><!--><p style="color:#00000080">Hi</p><!--<![endif]-->',
+				'<div style="background-color:#000000"></div><!--[if !mso]><!--><p style="color:#7f7f7f">Hi</p><!--<![endif]-->',
+			),
 		);
 	}
 
@@ -116,6 +124,33 @@ class Opaque_Color_Postprocessor_Test extends \Email_Editor_Integration_Test_Cas
 		);
 
 		$this->assertSame( '<td style="color:' . $expected . '">Buy</td>', $this->postprocess( 'color:#ffffff80' ) );
+	}
+
+	/**
+	 * A see-through email background on the body is blended onto the white page once, not twice.
+	 */
+	public function testItBlendsBodyBackgroundOntoWhitePage(): void {
+		add_filter(
+			'woocommerce_email_editor_theme_json',
+			static function ( \WP_Theme_JSON $theme ): \WP_Theme_JSON {
+				$theme->merge(
+					new \WP_Theme_JSON(
+						array(
+							'version' => 3,
+							'styles'  => array( 'color' => array( 'background' => 'rgba(0, 0, 0, 0.5)' ) ),
+						),
+						'custom'
+					)
+				);
+				return $theme;
+			}
+		);
+		$postprocessor = new Opaque_Color_Postprocessor( $this->di_container->get( Theme_Controller::class ) );
+
+		$this->assertSame(
+			'<html><body style="background-color:#808080"><div style="color:#c0c0c0">Hi</div></body></html>',
+			$postprocessor->postprocess( '<html><body style="background-color:rgba(0, 0, 0, 0.5)"><div style="color:#ffffff80">Hi</div></body></html>' )
+		);
 	}
 
 	/**
