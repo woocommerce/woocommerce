@@ -1,0 +1,222 @@
+<?php
+/**
+ * Product attribute delete ability tests.
+ */
+
+declare( strict_types=1 );
+
+namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
+
+use Automattic\WooCommerce\Internal\Abilities\Ability;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeDelete;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
+use WC_Unit_Test_Case;
+
+/**
+ * Tests global attribute deletes through the registered ability.
+ */
+class ProductAttributeDeleteTest extends WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
+
+	/**
+	 * The System Under Test.
+	 *
+	 * @var Ability
+	 */
+	private $sut;
+
+	/**
+	 * Taxonomies registered before the test, so the ones it registers can be removed.
+	 *
+	 * @var string[]
+	 */
+	private array $taxonomies_before;
+
+	/**
+	 * An administrator that every test acts as.
+	 *
+	 * @var int
+	 */
+	private static $administrator_id;
+
+	/**
+	 * Create the fixtures that no test changes beyond its own transaction.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$administrator_id = $factory->user->create( array( 'role' => 'administrator' ) );
+	}
+
+	/**
+	 * Set up the ability and an administrator.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		$this->taxonomies_before = get_taxonomies();
+		$this->isolate_extensible_abilities();
+		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
+		$this->sut = new Ability( ProductAttributeDelete::get_name(), ProductAttributeDelete::get_registration_args() );
+		wp_set_current_user( self::$administrator_id );
+	}
+
+	/**
+	 * Unregister the taxonomies the test registered, which the database rollback leaves behind.
+	 */
+	public function tearDown(): void {
+		global $wc_product_attributes;
+		foreach ( array_diff( get_taxonomies(), $this->taxonomies_before ) as $taxonomy ) {
+			unregister_taxonomy( $taxonomy );
+			unset( $wc_product_attributes[ $taxonomy ] );
+		}
+		parent::tearDown();
+	}
+
+	/**
+	 * @testdox Should delete an attribute that no product uses, with its terms, and return it.
+	 */
+	public function test_deletes_unused_attribute(): void {
+		$id = $this->create_attribute( 'Material', 'material' );
+		wp_insert_term( 'Cotton', 'pa_material' );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'Material', $result['attribute']['name'] );
+		$this->assertSame( 1, $result['attribute']['term_count'] );
+		$this->assertSame( 0, $result['usage']['products'] );
+		$this->assertSame( 0, $result['usage']['variations'] );
+		$this->assertNull( wc_get_attribute( $id ) );
+		$this->assertFalse( taxonomy_exists( 'pa_material' ) );
+		$this->assertSame( 0, $this->count_terms( 'pa_material' ), 'The terms are deleted too.' );
+	}
+
+	/**
+	 * @testdox Should refuse to delete an attribute that products use, report how many, and delete nothing.
+	 */
+	public function test_refuses_attribute_in_use(): void {
+		$id = $this->create_attribute( 'Size', 'size' );
+		$this->create_variable_product( 'pa_size', array( 's', 'm', 'l' ) );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_attribute_in_use', $result->get_error_code() );
+		$this->assertSame( 409, $result->get_error_data()['status'] );
+		$this->assertSame( 1, $result->get_error_data()['usage']['products'] );
+		$this->assertSame( 3, $result->get_error_data()['usage']['variations'] );
+		$this->assertNotNull( wc_get_attribute( $id ) );
+	}
+
+	/**
+	 * @testdox Should delete an attribute in use when the call confirms it, and return not found on a repeat.
+	 */
+	public function test_deletes_confirmed_attribute_in_use(): void {
+		$id = $this->create_attribute( 'Size', 'size' );
+		$this->create_variable_product( 'pa_size', array( 's', 'm' ) );
+		$input = array(
+			'id'             => $id,
+			'confirm_in_use' => true,
+		);
+
+		$result = $this->sut->execute( $input );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 1, $result['usage']['products'] );
+		$this->assertSame( 2, $result['usage']['variations'] );
+		$this->assertNull( wc_get_attribute( $id ) );
+		$this->assertSame( 0, $this->count_terms( 'pa_size' ), 'The terms are deleted too.' );
+
+		$repeat = $this->sut->execute( $input );
+
+		$this->assertWPError( $repeat );
+		$this->assertSame( 'woocommerce_ability_product_attribute_not_found', $repeat->get_error_code() );
+		$this->assertSame( 404, $repeat->get_error_data()['status'] );
+	}
+
+	/**
+	 * @testdox Should let a shop manager delete an attribute and refuse a customer.
+	 */
+	public function test_permissions(): void {
+		$kept    = $this->create_attribute( 'Kept', 'kept' );
+		$deleted = $this->create_attribute( 'Old', 'old' );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
+		$refused = $this->sut->execute( array( 'id' => $kept ) );
+		$this->assertWPError( $refused );
+		$this->assertSame( 'ability_invalid_permissions', $refused->get_error_code() );
+		$this->assertNotNull( wc_get_attribute( $kept ) );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		$this->assertIsArray( $this->sut->execute( array( 'id' => $deleted ) ) );
+		$this->assertNull( wc_get_attribute( $deleted ) );
+	}
+
+	/**
+	 * Count the stored terms of a taxonomy, which may no longer be registered.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return int
+	 */
+	private function count_terms( string $taxonomy ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->term_taxonomy} WHERE taxonomy = %s", $taxonomy ) );
+	}
+
+	/**
+	 * Create a global attribute.
+	 *
+	 * @param string $name Attribute name.
+	 * @param string $slug Slug without the pa_ prefix.
+	 * @return int
+	 */
+	private function create_attribute( string $name, string $slug ): int {
+		$id = wc_create_attribute(
+			array(
+				'name' => $name,
+				'slug' => $slug,
+			)
+		);
+		$this->assertIsInt( $id );
+
+		return $id;
+	}
+
+	/**
+	 * Create a variable product with one variation per term of an attribute.
+	 *
+	 * @param string   $taxonomy Attribute taxonomy.
+	 * @param string[] $slugs    Term slugs.
+	 * @return int Product ID.
+	 */
+	private function create_variable_product( string $taxonomy, array $slugs ): int {
+		$term_ids = array();
+		foreach ( $slugs as $slug ) {
+			$term       = wp_insert_term( strtoupper( $slug ), $taxonomy, array( 'slug' => $slug ) );
+			$term_ids[] = $term['term_id'];
+		}
+
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_id( wc_attribute_taxonomy_id_by_name( $taxonomy ) );
+		$attribute->set_name( $taxonomy );
+		$attribute->set_options( $term_ids );
+		$attribute->set_variation( true );
+
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		foreach ( $slugs as $slug ) {
+			$variation = new \WC_Product_Variation();
+			$variation->set_parent_id( $product->get_id() );
+			$variation->set_attributes( array( $taxonomy => $slug ) );
+			$variation->set_regular_price( '10' );
+			$variation->save();
+		}
+
+		return $product->get_id();
+	}
+}
