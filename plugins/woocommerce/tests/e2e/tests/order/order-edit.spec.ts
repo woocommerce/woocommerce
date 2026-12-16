@@ -264,7 +264,7 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 
 		await expect( incompleteSaveNotice ).toBeVisible();
 		await expect( orderUpdatedNotice ).toHaveCount( 0 );
-		await expect( feeTotal ).toHaveValue( /^25/ );
+		await expect( feeTotal ).toHaveValue( '25.00' );
 		await expect( orderStatus ).toHaveValue( 'wc-on-hold' );
 
 		await page.reload();
