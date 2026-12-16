@@ -1103,6 +1103,92 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test a theme button color with transparency reaches the email as solid hex, since Outlook on Windows drops it otherwise.
+	 */
+	public function testItRendersTransparentThemeButtonColorAsSolidHex(): void {
+		$theme_json_filter = static function ( \WP_Theme_JSON $theme ): \WP_Theme_JSON {
+			$theme->merge(
+				new \WP_Theme_JSON(
+					array(
+						'version'  => 3,
+						'settings' => array(
+							'color' => array(
+								'palette' => array(
+									array(
+										'slug'  => 'contrast',
+										'name'  => 'Contrast',
+										'color' => 'rgba(17, 17, 17, 0.85)',
+									),
+								),
+							),
+						),
+						'styles'   => array(
+							'color'    => array( 'background' => '#ffffff' ),
+							'elements' => array(
+								'button' => array(
+									'color' => array(
+										'background' => 'var:preset|color|contrast',
+										'text'       => '#fbfaf3',
+									),
+								),
+							),
+						),
+					),
+					'custom'
+				)
+			);
+			return $theme;
+		};
+		add_filter( 'woocommerce_email_editor_site_style_sync_enabled', '__return_false' );
+		add_filter( 'woocommerce_email_editor_theme_json', $theme_json_filter );
+
+		$template          = new \WP_Block_Template();
+		$template->id      = 'template-id';
+		$template->content = '<!-- wp:post-content /-->';
+		$email_post        = $this->create_email_post( '<!-- wp:buttons --><div class="wp-block-buttons"><!-- wp:button --><div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://example.com">Buy</a></div><!-- /wp:button --></div><!-- /wp:buttons -->' );
+
+		$core_integration = $this->di_container->get( Core_Initializer::class );
+		$core_integration->initialize();
+		$registry       = \WP_Block_Type_Registry::get_instance();
+		$original_block = $registry->get_registered( 'core/button' );
+		$this->assertInstanceOf( \WP_Block_Type::class, $original_block );
+		$registry->unregister( 'core/button' );
+		register_block_type(
+			'core/button',
+			$core_integration->update_block_settings(
+				array(
+					'title'    => $original_block->title,
+					'name'     => $original_block->name,
+					'category' => $original_block->category,
+					'supports' => $original_block->supports ?? array(),
+				)
+			)
+		);
+
+		try {
+			$rendered = $this->renderer->render( $email_post, $template );
+		} finally {
+			$registry->unregister( 'core/button' );
+			$registry->register( $original_block );
+			remove_filter( 'woocommerce_email_editor_theme_json', $theme_json_filter );
+			remove_filter( 'woocommerce_email_editor_site_style_sync_enabled', '__return_false' );
+		}
+
+		$button_cell = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue(
+			$button_cell->next_tag(
+				array(
+					'tag_name'   => 'td',
+					'class_name' => 'wp-block-button',
+				)
+			)
+		);
+		// rgba(17, 17, 17, 0.85) on the white email background.
+		$this->assertStringContainsString( 'background-color: #353535', (string) $button_cell->get_attribute( 'style' ) );
+		$this->assertStringNotContainsString( 'rgba(', $rendered );
+	}
+
+	/**
 	 * Create an email post with the given content.
 	 *
 	 * @param string $content Post content.

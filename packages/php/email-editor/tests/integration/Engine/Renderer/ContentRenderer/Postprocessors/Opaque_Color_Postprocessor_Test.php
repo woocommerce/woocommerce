@@ -1,0 +1,92 @@
+<?php
+/**
+ * This file is part of the WooCommerce Email Editor package
+ *
+ * @package Automattic\WooCommerce\EmailEditor
+ */
+
+declare(strict_types = 1);
+
+namespace Automattic\WooCommerce\EmailEditor\Tests\Integration\Engine\Renderer\ContentRenderer\Postprocessors;
+
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Opaque_Color_Postprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
+
+/**
+ * Integration test for Opaque_Color_Postprocessor
+ */
+class Opaque_Color_Postprocessor_Test extends \Email_Editor_Integration_Test_Case {
+	/**
+	 * Runs the postprocessor on one element with the given style.
+	 *
+	 * @param string $style Style attribute value.
+	 */
+	private function postprocess( string $style ): string {
+		$postprocessor = new Opaque_Color_Postprocessor( $this->di_container->get( Theme_Controller::class ) );
+		return $postprocessor->postprocess( '<td style="' . $style . '">Buy</td>' );
+	}
+
+	/**
+	 * Colors Outlook can't read become plain hex, blended onto the white email background.
+	 *
+	 * @dataProvider color_provider
+	 * @param string $style Style before.
+	 * @param string $expected Style after.
+	 */
+	public function testItTurnsColorsIntoOpaqueHex( string $style, string $expected ): void {
+		$this->assertSame( '<td style="' . $expected . '">Buy</td>', $this->postprocess( $style ) );
+	}
+
+	/**
+	 * Styles and the result after the postprocessor.
+	 */
+	public function color_provider(): array {
+		return array(
+			'rgba() background' => array( 'color:#fff;background-color:rgba(255, 0, 0, 0.5)', 'color:#fff;background-color:#ff8080' ),
+			'hex in shorthand'  => array( 'border-top:2px solid #cf2e2e80;color: #f008', 'border-top:2px solid #e79696;color: #ff7777' ),
+			'space syntax'      => array( 'background-color: rgb(0 0 0 / 50%)', 'background-color: #808080' ),
+			'hsla()'            => array( 'color:hsla(120, 100%, 25%, 0.5)', 'color:#80bf80' ),
+			'left alone'        => array( 'box-shadow:0 0 4px rgba(0, 0, 0, 0.5);color:rgba(var(--x), 0.5);background-image:linear-gradient(#0008, #fff)', 'box-shadow:0 0 4px rgba(0, 0, 0, 0.5);color:rgba(var(--x), 0.5);background-image:linear-gradient(#0008, #fff)' ),
+			'data URL'          => array( 'background-image:url(data:image/png;base64,QUJD);color:#0008', 'background-image:url(data:image/png;base64,QUJD);color:#777777' ),
+		);
+	}
+
+	/**
+	 * A see-through color is blended onto the email background, resolved from the palette when needed.
+	 *
+	 * @dataProvider background_provider
+	 * @param string $background Email background.
+	 * @param string $expected Blended color.
+	 */
+	public function testItBlendsOntoEmailBackground( string $background, string $expected ): void {
+		add_filter(
+			'woocommerce_email_editor_theme_json',
+			static function ( \WP_Theme_JSON $theme ) use ( $background ): \WP_Theme_JSON {
+				$theme->merge(
+					new \WP_Theme_JSON(
+						array(
+							'version' => 3,
+							'styles'  => array( 'color' => array( 'background' => $background ) ),
+						),
+						'custom'
+					)
+				);
+				return $theme;
+			}
+		);
+
+		$this->assertSame( '<td style="color:' . $expected . '">Buy</td>', $this->postprocess( 'color:#ffffff80' ) );
+	}
+
+	/**
+	 * Email backgrounds and #ffffff80 blended onto them.
+	 */
+	public function background_provider(): array {
+		return array(
+			'short hex'     => array( '#000', '#808080' ),
+			'palette color' => array( 'var:preset|color|black', '#808080' ),
+			'see-through'   => array( 'rgba(0, 0, 0, 0.5)', '#c0c0c0' ),
+			'not a color'   => array( 'url(x)', '#ffffff' ),
+		);
+	}
+}

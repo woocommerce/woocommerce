@@ -9,6 +9,7 @@ declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Highlighting_Postprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Opaque_Color_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Variables_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors\Blocks_Width_Preprocessor;
@@ -41,14 +42,15 @@ class Process_Manager {
 	/**
 	 * Process_Manager constructor.
 	 *
-	 * @param Cleanup_Preprocessor       $cleanup_preprocessor Cleanup preprocessor.
-	 * @param Blocks_Width_Preprocessor  $blocks_width_preprocessor Blocks width preprocessor.
-	 * @param Typography_Preprocessor    $typography_preprocessor Typography preprocessor.
-	 * @param Spacing_Preprocessor       $spacing_preprocessor Spacing preprocessor.
-	 * @param Quote_Preprocessor         $quote_preprocessor Quote preprocessor.
-	 * @param Highlighting_Postprocessor $highlighting_postprocessor Highlighting postprocessor.
-	 * @param Variables_Postprocessor    $variables_postprocessor Variables postprocessor.
-	 * @param Border_Style_Postprocessor $border_style_postprocessor Border style postprocessor.
+	 * @param Cleanup_Preprocessor            $cleanup_preprocessor Cleanup preprocessor.
+	 * @param Blocks_Width_Preprocessor       $blocks_width_preprocessor Blocks width preprocessor.
+	 * @param Typography_Preprocessor         $typography_preprocessor Typography preprocessor.
+	 * @param Spacing_Preprocessor            $spacing_preprocessor Spacing preprocessor.
+	 * @param Quote_Preprocessor              $quote_preprocessor Quote preprocessor.
+	 * @param Highlighting_Postprocessor      $highlighting_postprocessor Highlighting postprocessor.
+	 * @param Variables_Postprocessor         $variables_postprocessor Variables postprocessor.
+	 * @param Border_Style_Postprocessor      $border_style_postprocessor Border style postprocessor.
+	 * @param Opaque_Color_Postprocessor|null $opaque_color_postprocessor Opaque color postprocessor. Optional, so code that builds this class itself keeps working.
 	 */
 	public function __construct(
 		Cleanup_Preprocessor $cleanup_preprocessor,
@@ -58,7 +60,8 @@ class Process_Manager {
 		Quote_Preprocessor $quote_preprocessor,
 		Highlighting_Postprocessor $highlighting_postprocessor,
 		Variables_Postprocessor $variables_postprocessor,
-		Border_Style_Postprocessor $border_style_postprocessor
+		Border_Style_Postprocessor $border_style_postprocessor,
+		?Opaque_Color_Postprocessor $opaque_color_postprocessor = null
 	) {
 		$this->register_preprocessor( $cleanup_preprocessor );
 		// Spacing must run before Width: it sets root-padding-left/right in
@@ -71,6 +74,10 @@ class Process_Manager {
 		$this->register_postprocessor( $highlighting_postprocessor );
 		$this->register_postprocessor( $border_style_postprocessor );
 		$this->register_postprocessor( $variables_postprocessor );
+		// Runs after the variables postprocessor, since a theme color can be a variable.
+		if ( $opaque_color_postprocessor ) {
+			$this->register_postprocessor( $opaque_color_postprocessor );
+		}
 	}
 
 	/**
