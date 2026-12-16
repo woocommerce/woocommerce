@@ -4,6 +4,7 @@ const fs = require( 'node:fs' );
 const os = require( 'node:os' );
 const path = require( 'node:path' );
 const { test } = require( 'node:test' );
+const jsReceiptCases = require( './fixtures/local-ci-js-receipts.json' );
 
 const cli = path.join( __dirname, '../bin/woo-extension-tooling.js' );
 const spelling = 'CI / Spelling / Check for typos';
@@ -216,43 +217,30 @@ for ( const [ form, phpFilter ] of [
 	} );
 }
 
-for ( const [ label, jsTests, jsCoverage, expected ] of [
-	[
-		'docs and frontend lint without unit tests',
-		false,
-		undefined,
-		[ spelling, js ],
-	],
-	[ 'unit tests with unknown coverage', true, undefined, [ spelling ] ],
-	[ 'unit tests with coverage', true, true, [ spelling ] ],
-	[
-		'unit tests with an invalid coverage setting',
-		true,
-		'false',
-		[ spelling ],
-	],
-	[ 'unit tests without coverage', true, false, [ spelling, js ] ],
-] ) {
+for ( const {
+	label,
+	change,
+	jsTests,
+	jsCoverage,
+	expectedJobs,
+} of jsReceiptCases ) {
 	test( `plans local JS work for ${ label }`, ( context ) => {
 		const { directory, base } = plugin( context, {
 			capabilities: { jsTests },
 			jsCoverage,
 		} );
-		write( directory, 'README.md', 'text' );
-		const docs = commit( directory );
-		const docsJobs = plan( directory, base );
-		assert.deepEqual(
-			docsJobs.map( ( job ) => job.name ),
-			[ spelling, js ]
-		);
-		assert.equal( JSON.parse( docsJobs[ 1 ].command ).jsTests, false );
-
-		write( directory, 'font.css', 'text' );
+		write( directory, change === 'docs' ? 'README.md' : 'font.css', '' );
 		commit( directory );
-		assert.deepEqual(
-			plan( directory, docs ).map( ( job ) => job.name ),
-			expected
+		const jsJobs = plan( directory, base ).filter(
+			( job ) => job.type === 'js'
 		);
+		assert.deepEqual(
+			jsJobs.map( ( job ) => job.name ),
+			expectedJobs
+		);
+		if ( change === 'docs' ) {
+			assert.equal( JSON.parse( jsJobs[ 0 ].command ).jsTests, false );
+		}
 	} );
 }
 
@@ -273,6 +261,15 @@ test( 'prepares JavaScript dependencies separately from the planned checks', ( c
 	fs.chmodSync( path.join( bin, 'pnpm' ), 0o755 );
 	const job = plan( directory, base ).find( ( item ) => item.name === js );
 	const env = { PATH: `${ bin }${ path.delimiter }${ process.env.PATH }` };
+	const checked = command(
+		directory,
+		process.execPath,
+		[ cli, 'local-ci-prepare', job.type, '--check-only' ],
+		env
+	);
+	assert.equal( checked.status, 0, checked.stderr );
+	assert.ok( ! fs.existsSync( path.join( directory, 'calls.log' ) ) );
+
 	const prepared = command(
 		directory,
 		process.execPath,

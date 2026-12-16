@@ -169,9 +169,10 @@ function execute( program, args, overrides = {} ) {
 function prepare( args ) {
 	const [ type, phpVersion ] = args;
 	const needsPHP = [ 'php-lint', 'php-isolated', 'phpstan' ].includes( type );
-	if ( args.length !== ( needsPHP ? 2 : 1 ) ) {
+	const checkOnly = type === 'js' && args[ 1 ] === '--check-only';
+	if ( args.length !== ( needsPHP || checkOnly ? 2 : 1 ) ) {
 		throw new Error(
-			'Usage: woo-extension-tooling local-ci-prepare <job type> [PHP version]'
+			'Usage: woo-extension-tooling local-ci-prepare <job type> [PHP version | --check-only]'
 		);
 	}
 	const install = [
@@ -231,11 +232,13 @@ function prepare( args ) {
 			)?.[ 1 ];
 			checkVersion( 'Node.js', process.versions.node, node );
 			checkVersion( 'pnpm', output( 'pnpm', [ '--version' ] ), pnpm );
-			execute( 'pnpm', [
-				'install',
-				'--frozen-lockfile',
-				'--ignore-scripts',
-			] );
+			if ( ! checkOnly ) {
+				execute( 'pnpm', [
+					'install',
+					'--frozen-lockfile',
+					'--ignore-scripts',
+				] );
+			}
 			break;
 		}
 		case 'spelling':

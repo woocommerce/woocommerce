@@ -66,6 +66,7 @@
 						"package.json",
 						"bin/*",
 						"{src,test}/**/*.js",
+						"test/fixtures/local-ci-js-receipts.json",
 						"test/fixtures/**/*.php"
 					],
 					"events": [
