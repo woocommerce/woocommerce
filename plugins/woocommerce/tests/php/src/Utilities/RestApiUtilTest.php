@@ -174,7 +174,7 @@ class RestApiUtilTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox `lazy_load_namespace` should not fail when a dispatched request has a null route.
 	 */
-	public function test_lazy_load_namespace_handles_request_with_null_route() {
+	public function test_lazy_load_namespace_handles_request_with_null_route(): void {
 		$callback_executed = false;
 		$callback          = function () use ( &$callback_executed ) {
 			$callback_executed = true;
