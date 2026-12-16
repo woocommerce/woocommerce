@@ -953,6 +953,7 @@ class WC_Webhook_Test extends WC_Unit_Test_Case {
 	 * @testWith ["woocommerce_login_credentials"]
 	 *           ["woocommerce_paypal_capture_request"]
 	 *           ["woocommerce_paypal_refund_request"]
+	 *           ["woocommerce_staged_order_after_calculate_totals"]
 	 * @param string $hook The blocked hook.
 	 */
 	public function test_worker_skips_previously_allowed_topic( string $hook ): void {

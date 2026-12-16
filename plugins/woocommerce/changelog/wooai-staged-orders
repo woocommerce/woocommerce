@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add staged order hooks and a staged_orders compatibility declaration, which extensions use to support order changes by AI agents.

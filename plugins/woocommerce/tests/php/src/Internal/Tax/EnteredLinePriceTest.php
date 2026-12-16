@@ -389,9 +389,14 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should cap a negative fee against a line's new price before tax when splitting raises it.
+	 * @testdox Should cap a negative fee against a line's new price before tax when splitting raises it, staged: $staged.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $staged Whether the line and totals go through the stage methods instead of the saving ones.
 	 */
-	public function test_caps_a_negative_fee_against_the_split_price(): void {
+	public function test_caps_a_negative_fee_against_the_split_price( bool $staged ): void {
 		add_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
 		WC_Tax::_insert_tax_rate(
 			array(
@@ -409,8 +414,13 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 		$order   = wc_create_order();
 		$order->set_billing_country( 'GB' );
 		$order->save();
-		$order->add_product( $product, 1, array( 'order' => $order ) );
-		$order->calculate_totals( true );
+		if ( $staged ) {
+			$order->stage_product_item( $product, 1, array( 'order' => $order ) );
+			$order->stage_totals( true );
+		} else {
+			$order->add_product( $product, 1, array( 'order' => $order ) );
+			$order->calculate_totals( true );
+		}
 		$order->set_billing_country( 'FR' );
 
 		$fee = new \WC_Order_Item_Fee();
@@ -422,7 +432,11 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 			)
 		);
 		$order->add_item( $fee );
-		$order->calculate_totals( true );
+		if ( $staged ) {
+			$order->stage_totals( true );
+		} else {
+			$order->calculate_totals( true );
+		}
 
 		$this->assertSame( '10.91', wc_format_decimal( $this->get_line( $order )->get_total(), 2 ), 'Entered price split at 10%' );
 		$this->assertSame( '-10.91', wc_format_decimal( current( $order->get_fees() )->get_total(), 2 ), 'Fee capped at the new price before tax' );
