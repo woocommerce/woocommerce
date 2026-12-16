@@ -248,7 +248,8 @@ class ProductReviewReply extends ActionableAbility {
 	 * @return array|\WP_Error
 	 */
 	protected function prepare_response( $subject ) {
-		return self::format_reply( $subject );
+		$stored = self::get_stored_comment( $subject );
+		return is_wp_error( $stored ) ? $stored : self::format_reply( $stored );
 	}
 
 	/**

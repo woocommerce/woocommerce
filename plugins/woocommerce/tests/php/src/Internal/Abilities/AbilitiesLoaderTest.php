@@ -4378,9 +4378,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should retain the saved product response when reloading fails.
+	 * @testdox Should return an error, not the product in memory, when the saved product cannot be read back.
 	 */
-	public function test_saved_product_response_falls_back_when_reload_fails(): void {
+	public function test_saved_product_response_errors_when_reload_fails(): void {
 		$product = \WC_Helper_Product::create_simple_product();
 		$id      = $product->get_id();
 		wp_delete_post( $id, true );
@@ -4394,15 +4394,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		};
 		$result    = $formatter::format( $product );
 
-		$this->assertSame( $id, $result['id'] );
-		$this->assertSame( $product->get_name(), $result['name'] );
-		$this->assertTrue( rest_validate_value_from_schema( $result, wp_get_ability( 'woocommerce/product-create' )->get_output_schema()['properties']['product'] ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_not_read_back', $result->get_error_code() );
 	}
 
 	/**
-	 * @testdox Should retain the saved order response when reloading fails.
+	 * @testdox Should return an error, not the order in memory, when the saved order cannot be read back.
 	 */
-	public function test_saved_order_response_falls_back_when_reload_fails(): void {
+	public function test_saved_order_response_errors_when_reload_fails(): void {
 		$order = \WC_Helper_Order::create_order();
 		$id    = $order->get_id();
 		wc_get_order( $id )->delete( true );
@@ -4416,9 +4415,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		};
 		$result    = $formatter::format( $order );
 
-		$this->assertSame( $id, $result['id'] );
-		$this->assertSame( $order->get_status(), $result['status'] );
-		$this->assertTrue( rest_validate_value_from_schema( $result, wp_get_ability( 'woocommerce/order-add-note' )->get_output_schema()['properties']['order'] ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_order_not_read_back', $result->get_error_code() );
 	}
 
 	/**
