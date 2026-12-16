@@ -123,21 +123,22 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 		$html = $processor->get_updated_html();
 
 		// The tag processor can't change a comment, so markup only Outlook reads is converted here,
-		// onto the background around each comment.
-		return (string) preg_replace_callback(
-			'/<!--' . self::OUTLOOK_CONDITION . '.*?<!\[endif\]-->/is',
+		// onto the background around each comment. The comment ends at the first `-->`, matched without
+		// backtracking. A regex that still fails returns null, and the HTML is kept rather than emptied.
+		return preg_replace_callback(
+			'/<!--' . self::OUTLOOK_CONDITION . '(?:[^-]++|-(?!->))*+-->/i',
 			function ( array $comment ) use ( &$comment_backgrounds, $email_background ): string {
 				$parent_background = array_shift( $comment_backgrounds ) ?? $email_background;
-				return (string) preg_replace_callback(
-					'/(\sstyle=")([^"]*)/i',
+				return preg_replace_callback(
+					'/(\sstyle=")([^"]*+)/i',
 					function ( array $attribute ) use ( $parent_background ): string {
 						return $attribute[1] . $this->convert_style( $attribute[2], $parent_background )[0];
 					},
 					$comment[0]
-				);
+				) ?? $comment[0];
 			},
 			$html
-		);
+		) ?? $html;
 	}
 
 	/**
@@ -166,13 +167,13 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 			return $style;
 		}
 		// A value runs to the next `;` outside brackets, so url(data:…;base64,…) stays whole.
-		return (string) preg_replace_callback(
-			'/(^|;)(\s*(' . self::COLOR_PROPERTIES . ')\s*:)((?:[^;()]|\([^()]*\))*)/i',
+		return preg_replace_callback(
+			'/(^|;)(\s*(' . self::COLOR_PROPERTIES . ')\s*:)((?:[^;()]++|\([^()]*+\))*+)/i',
 			function ( array $matches ) use ( $background, $background_color ): string {
 				if ( ( 'background-color' === strtolower( $matches[3] ) ) !== $background_color ) {
 					return $matches[0];
 				}
-				return $matches[1] . $matches[2] . preg_replace_callback(
+				return $matches[1] . $matches[2] . ( preg_replace_callback(
 					self::COLOR_PATTERN,
 					function ( array $color ) use ( $background, $background_color ): string {
 						$rgba = self::parse_color( $color[0] );
@@ -183,10 +184,10 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 						return $background_color && 0.0 === $rgba[3] ? 'transparent' : self::to_hex( $rgba, $background );
 					},
 					$matches[4]
-				);
+				) ?? $matches[4] );
 			},
 			$style
-		);
+		) ?? $style;
 	}
 
 	/**

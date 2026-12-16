@@ -127,6 +127,39 @@ class Opaque_Color_Postprocessor_Test extends \Email_Editor_Integration_Test_Cas
 	}
 
 	/**
+	 * A large email with an Outlook comment that is never closed keeps its content, and earlier Outlook markup is still converted.
+	 */
+	public function testItKeepsLargeEmailWithUnclosedOutlookComment(): void {
+		$padding = str_repeat( 'a', 1200000 );
+
+		$this->assertSame(
+			'<p style="color:#7f7f7f">Hi</p><!--[if mso]><td style="color:#7f7f7f"><![endif]--><!--[if mso]>' . $padding,
+			$this->postprocess_html( '<p style="color:#00000080">Hi</p><!--[if mso]><td style="color:#00000080"><![endif]--><!--[if mso]>' . $padding )
+		);
+	}
+
+	/**
+	 * When a regular expression fails, the email keeps its content instead of becoming empty.
+	 */
+	public function testItKeepsEmailWhenRegularExpressionFails(): void {
+		$comment = '<!--[if mso]>' . str_repeat( 'a-', 5000 ) . '<![endif]-->';
+		$this->iniSet( 'pcre.jit', '0' );
+		$this->iniSet( 'pcre.backtrack_limit', '1000' );
+
+		$this->assertSame( '<p style="color:#7f7f7f">Hi</p>' . $comment, $this->postprocess_html( '<p style="color:#00000080">Hi</p>' . $comment ) );
+	}
+
+	/**
+	 * Runs the postprocessor on the given HTML.
+	 *
+	 * @param string $html HTML before.
+	 */
+	private function postprocess_html( string $html ): string {
+		$postprocessor = new Opaque_Color_Postprocessor( $this->di_container->get( Theme_Controller::class ) );
+		return $postprocessor->postprocess( $html );
+	}
+
+	/**
 	 * A see-through email background on the body is blended onto the white page once, not twice.
 	 */
 	public function testItBlendsBodyBackgroundOntoWhitePage(): void {
