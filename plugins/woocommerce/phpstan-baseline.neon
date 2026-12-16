@@ -12378,11 +12378,6 @@ parameters:
 			count: 2
 			path: includes/class-wc-order.php
 
-		-
-			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this                     Order object\.\)\: Unexpected token "\$this", expected variable at offset 193 on line 5$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: includes/class-wc-order.php
 
 		-
 			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this                  Order object\.\)\: Unexpected token "\$this", expected variable at offset 151 on line 5$#'
@@ -12396,11 +12391,6 @@ parameters:
 			count: 1
 			path: includes/class-wc-order.php
 
-		-
-			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 197 on line 6$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: includes/class-wc-order.php
 
 		-
 			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this        Order object\.\)\: Unexpected token "\$this", expected variable at offset 133 on line 5$#'
