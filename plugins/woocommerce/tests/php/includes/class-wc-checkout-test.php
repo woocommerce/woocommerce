@@ -1738,6 +1738,60 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox 'get_value' returns an empty value for a single-value field posted as an array, so the form can be printed again.
+	 *
+	 * @testWith ["order_comments"]
+	 *           ["billing_first_name"]
+	 *           ["billing_email"]
+	 *
+	 * @param string $key The posted field that arrives as an array.
+	 */
+	public function test_get_value_returns_empty_for_single_value_field_posted_as_array( string $key ): void {
+		$checkout = WC()->checkout();
+		$checkout->get_checkout_fields();
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve the test request.
+		$_POST         = array( $key => array( 'not-a-string' ) );
+
+		try {
+			$value = $checkout->get_value( $key );
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$this->assertSame( '', $value, "An array posted for {$key} should not be printed back into the form." );
+	}
+
+	/**
+	 * @testdox 'get_value' still returns the posted array for a custom field type that takes one.
+	 */
+	public function test_get_value_keeps_array_for_custom_field_type(): void {
+		add_filter(
+			'woocommerce_checkout_fields',
+			function ( $fields ) {
+				$fields['order']['order_delivery_days'] = array(
+					'type'  => 'checkboxgroup',
+					'label' => 'Delivery days',
+				);
+				return $fields;
+			}
+		);
+		$checkout = WC()->checkout();
+		$checkout->get_checkout_fields();
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve the test request.
+		$_POST         = array( 'order_delivery_days' => array( 'mon', 'tue' ) );
+
+		try {
+			$value = $checkout->get_value( 'order_delivery_days' );
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$this->assertSame( array( 'mon', 'tue' ), $value );
+	}
+
+	/**
 	 * @testdox If the WooCommerce class's customer object is null (like if WC has not been fully initialized yet),
 	 *          calling WC_Checkout::get_value should not throw an error.
 	 */

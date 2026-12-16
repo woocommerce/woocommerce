@@ -2081,6 +2081,27 @@ class WC_Checkout {
 	}
 
 	/**
+	 * Whether a checkout field holds a single value, judged by its type in the already loaded checkout fields.
+	 *
+	 * @param string $key Field key, e.g. order_comments.
+	 * @return bool False when the field is unknown or its fields are not loaded yet.
+	 */
+	private function is_single_value_field( string $key ): bool {
+		if ( ! is_array( $this->fields ) ) {
+			return false;
+		}
+
+		foreach ( $this->fields as $fieldset ) {
+			if ( is_array( $fieldset ) && isset( $fieldset[ $key ] ) ) {
+				$type = sanitize_title( $fieldset[ $key ]['type'] ?? 'text' );
+				return in_array( $type, self::SINGLE_VALUE_FIELD_TYPES, true );
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Gets the value either from POST, or from the customer object. Sets the default values in checkout fields.
 	 *
 	 * @param string $input Name of the input we want to grab data for. e.g. billing_country.
@@ -2089,7 +2110,10 @@ class WC_Checkout {
 	public function get_value( $input ) {
 		// If the form was posted, get the posted value. This will only tend to happen when JavaScript is disabled client side.
 		if ( ! empty( $_POST[ $input ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
-			return wc_clean( wp_unslash( $_POST[ $input ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			$value = wc_clean( wp_unslash( $_POST[ $input ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+
+			// The form is printed again after a failed non-AJAX submission, and single-value fields can't print an array.
+			return is_array( $value ) && $this->is_single_value_field( $input ) ? '' : $value;
 		}
 
 		// Allow 3rd parties to short circuit the logic and return their own default value.
