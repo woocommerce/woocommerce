@@ -1,7 +1,6 @@
 /**
  * External dependencies
  */
-import clsx from 'clsx';
 import { decodeEntities } from '@wordpress/html-entities';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
 import { ToggleControl } from '@wordpress/components';
@@ -88,16 +87,15 @@ export const PaymentMethodListItem = ( {
 		return null;
 	}
 
-	const requiredMessage = __(
-		'This payment method is required and can’t be turned off.',
-		'woocommerce'
-	);
-	// Screen readers reach the wrapper by Tab, away from the title, so name the method.
-	const requiredLabel = sprintf(
-		/* translators: %s: Payment method name, e.g. "Credit/debit card". */
-		__( '%s is required and can’t be turned off.', 'woocommerce' ),
-		decodeEntities( method.title )
-	);
+	// Both the wrapper's name and the tooltip text. Screen readers reach the
+	// wrapper by Tab, away from the title, so it names the method.
+	const requiredLabel = isRequired
+		? sprintf(
+				/* translators: %s: Payment method name, e.g. "Credit/debit card". */
+				__( '%s is required and can’t be turned off.', 'woocommerce' ),
+				decodeEntities( method.title )
+			)
+		: '';
 
 	const toggle = (
 		<ToggleControl
@@ -207,13 +205,7 @@ export const PaymentMethodListItem = ( {
 					</div>
 				) }
 				<div className="woocommerce-list__item-after">
-					<div
-						className={ clsx(
-							'woocommerce-list__item-after__actions',
-							'wc-settings-prevent-change-event',
-							{ 'is-required': isRequired }
-						) }
-					>
+					<div className="woocommerce-list__item-after__actions wc-settings-prevent-change-event">
 						{ isRequired ? (
 							<Tooltip.Root>
 								{ /* The disabled toggle can't take hover or focus, so the wrapper does. */ }
@@ -229,9 +221,7 @@ export const PaymentMethodListItem = ( {
 								>
 									{ toggle }
 								</Tooltip.Trigger>
-								<Tooltip.Popup>
-									{ requiredMessage }
-								</Tooltip.Popup>
+								<Tooltip.Popup>{ requiredLabel }</Tooltip.Popup>
 							</Tooltip.Root>
 						) : (
 							toggle

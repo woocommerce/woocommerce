@@ -97,22 +97,20 @@
 
 					// Required methods are locked on. The core disabled style greys out
 					// the whole toggle, which reads as "off", so keep the checked colours.
-					&.is-required {
-						// The tooltip anchor for the locked toggle.
-						.woocommerce-list__item-required-toggle {
-							display: inline-flex;
-							border-radius: 2px;
+					// The wrapper is also the tooltip anchor for the locked toggle.
+					.woocommerce-list__item-required-toggle {
+						display: inline-flex;
+						border-radius: 2px;
 
-							&:focus-visible {
-								outline: var(--wp-admin-border-width-focus, 2px) solid var(--wp-admin-theme-color, #3858e9);
-								outline-offset: 2px;
-							}
+						&:focus-visible {
+							outline: var(--wp-admin-border-width-focus, 2px) solid var(--wp-admin-theme-color, #3858e9);
+							outline-offset: 2px;
+						}
 
-							// The disabled input covers the toggle and swallows hover,
-							// so let the wrapper receive it.
-							.components-form-toggle__input {
-								pointer-events: none;
-							}
+						// The disabled input covers the toggle and swallows hover,
+						// so let the wrapper receive it.
+						.components-form-toggle__input {
+							pointer-events: none;
 						}
 
 						// High contrast mode keeps core's own disabled toggle, which each

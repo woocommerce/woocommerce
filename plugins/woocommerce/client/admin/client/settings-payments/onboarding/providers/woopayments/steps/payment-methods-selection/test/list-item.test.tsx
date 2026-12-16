@@ -142,7 +142,7 @@ describe( 'PaymentMethodListItem', () => {
 			);
 
 			expect( screen.getByTestId( 'tooltip-popup' ) ).toHaveTextContent(
-				'This payment method is required and can’t be turned off.'
+				'Test Method is required and can’t be turned off.'
 			);
 			const toggle = screen.getByRole( 'checkbox' );
 			expect( toggle ).toBeChecked();
@@ -153,11 +153,11 @@ describe( 'PaymentMethodListItem', () => {
 				name: 'Test Method is required and can’t be turned off.',
 			} );
 			expect( anchor ).toHaveAttribute( 'tabindex', '0' );
+			// The "on" styling for required methods hangs off this wrapper.
+			expect( anchor ).toHaveClass(
+				'woocommerce-list__item-required-toggle'
+			);
 			expect( anchor ).toContainElement( toggle );
-			// The class the "on" styling for required methods hangs off.
-			expect(
-				toggle.closest( '.woocommerce-list__item-after__actions' )
-			).toHaveClass( 'is-required' );
 		} );
 
 		it.each( [
@@ -182,8 +182,8 @@ describe( 'PaymentMethodListItem', () => {
 				const toggle = screen.getByRole( 'checkbox' );
 				expect( toggle.disabled ).toBe( isLoading );
 				expect(
-					toggle.closest( '.woocommerce-list__item-after__actions' )
-				).not.toHaveClass( 'is-required' );
+					toggle.closest( '.woocommerce-list__item-required-toggle' )
+				).toBeNull();
 			}
 		);
 	} );
