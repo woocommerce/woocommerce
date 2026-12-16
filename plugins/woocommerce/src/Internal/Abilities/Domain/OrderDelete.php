@@ -211,7 +211,7 @@ class OrderDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$callbacks_run = ExtensibleAbilities::is_enabled() && $this->is_extensible();
+		$callbacks_run = ExtensibleAbilities::is_enabled();
 
 		if ( ! $this->force ) {
 			$this->trashed = array( clone $subject );

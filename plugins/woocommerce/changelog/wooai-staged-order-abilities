@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Let AI agents create and change orders through the order abilities on stores whose extensions support staged order changes.
