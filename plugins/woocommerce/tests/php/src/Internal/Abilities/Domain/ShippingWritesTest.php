@@ -905,6 +905,110 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report the extension fields of a deleted method, and show validators and after-save callbacks the delete.
+	 */
+	public function test_delete_runs_the_extension_steps(): void {
+		$validated   = array();
+		$after_saved = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$validated, &$after_saved ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'shipping_method',
+						'namespace'     => 'test-ext',
+						'field'         => 'fee',
+						'object_types'  => array( 'include' => array( 'test_carrier' ) ),
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( \WC_Shipping_Method $method ): string => (string) get_option( 'test_fee_' . $method->get_instance_id(), '' ),
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( ValidationContext $context ) use ( &$validated ): void {
+							$validated[] = array( $context->object()->get_instance_id(), $context->deleting() );
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$after_saved ): void {
+							$after_saved[] = array(
+								count( $context->saved() ),
+								array_map( static fn( \WC_Shipping_Method $method ): int => $method->get_instance_id(), $context->deleted() ),
+							);
+						},
+					)
+				);
+			}
+		);
+		$instance_id = $this->add_test_carrier_method();
+		update_option( 'test_fee_' . $instance_id, '4' );
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $instance_id ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( '4', $result['method']['extensions']['test-ext']['fee'] );
+		$this->assertSame( array( array( $instance_id, true ) ), $validated, 'The validator should see the method with deleting set.' );
+		$this->assertSame( array( array( 0, array( $instance_id ) ) ), $after_saved, 'The after-save callback should get the deleted method and nothing saved.' );
+		$this->assertFalse( \WC_Shipping_Zones::get_shipping_method( $instance_id ) );
+	}
+
+	/**
+	 * @testdox Should let a validator refuse a delete, and then keep the method.
+	 */
+	public function test_a_validator_can_refuse_a_delete(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( ValidationContext $context ) => $context->deleting() ? new \WP_Error( 'test_keep', 'Keep it.' ) : null,
+					)
+				);
+			}
+		);
+		$instance_id = $this->add_method( $this->create_germany_zone(), 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $instance_id ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_keep', $result->get_error_code() );
+		$this->assertInstanceOf( \WC_Shipping_Method::class, \WC_Shipping_Zones::get_shipping_method( $instance_id ), 'The method should stay.' );
+	}
+
+	/**
+	 * @testdox Should restore the method and its settings when an after-save callback refuses the delete.
+	 */
+	public function test_refused_delete_rolls_back(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( AfterSaveContext $context ) => array() === $context->deleted() ? null : new \WP_Error( 'test_undo', 'Undo it.' ),
+					)
+				);
+			}
+		);
+		$zone_id     = $this->create_germany_zone();
+		$instance_id = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $instance_id ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_undo', $result->get_error_code() );
+		$this->assertInstanceOf( \WC_Shipping_Method::class, \WC_Shipping_Zones::get_shipping_method( $instance_id ), 'The method should be back.' );
+		$this->assertSame( '5', get_option( 'woocommerce_flat_rate_' . $instance_id . '_settings' )['cost'] ?? null, 'Its settings should be back.' );
+		$this->assertSame( array( 'flat_rate' => '5' ), $this->rates_for_cart_of( 40 ), 'Checkout should offer the method again.' );
+	}
+
+	/**
 	 * @testdox Should refuse to delete a method for a user who may edit shipping settings but not delete them.
 	 */
 	public function test_delete_requires_settings_delete_permission(): void {

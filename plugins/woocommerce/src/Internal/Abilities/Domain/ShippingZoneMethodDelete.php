@@ -7,28 +7,49 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Removes any method from its zone, extension methods included, since a delete needs none of their settings.
+ * Validators of the shipping method resource can refuse the delete, and after-save callbacks get the deleted method.
  */
-class ShippingZoneMethodDelete extends AbstractDomainAbility implements AbilityDefinition {
+class ShippingZoneMethodDelete extends ActionableAbility {
 
 	use ShippingZoneAbilityTrait;
 
+	/** Ability name. */
+	public const ABILITY_NAME = 'woocommerce/shipping-zone-method-delete';
+
 	/**
-	 * Get the ability name.
+	 * Zone the method is deleted from.
 	 *
-	 * @return string
-	 *
-	 * @since 11.5.0
+	 * @var \WC_Shipping_Zone
 	 */
-	public static function get_name(): string {
-		return 'woocommerce/shipping-zone-method-delete';
-	}
+	private \WC_Shipping_Zone $zone;
+
+	/**
+	 * The method as formatted before the delete, since its settings and extension fields can be gone after it.
+	 *
+	 * @var array
+	 */
+	private array $removed = array();
+
+	/**
+	 * Methods the call deletes.
+	 *
+	 * @var \WC_Shipping_Method[]
+	 */
+	private array $deleting = array();
+
+	/**
+	 * Methods save() deleted.
+	 *
+	 * @var \WC_Shipping_Method[]
+	 */
+	private array $deleted = array();
 
 	/**
 	 * Get the ability registration arguments.
@@ -65,7 +86,6 @@ class ShippingZoneMethodDelete extends AbstractDomainAbility implements AbilityD
 				),
 				'additionalProperties' => false,
 			),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_delete_shipping' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -83,14 +103,34 @@ class ShippingZoneMethodDelete extends AbstractDomainAbility implements AbilityD
 	}
 
 	/**
-	 * Remove the method from its zone and report what was removed.
+	 * The resource the ability changes.
+	 *
+	 * @return string
+	 */
+	public function get_resource(): string {
+		return 'shipping_method';
+	}
+
+	/**
+	 * A delete writes no extension fields.
+	 *
+	 * @return bool
+	 */
+	protected function writes_extension_fields(): bool {
+		return false;
+	}
+
+	/**
+	 * Find the method and its zone.
 	 *
 	 * @param array $input Ability input.
-	 * @return array|\WP_Error
-	 *
-	 * @since 11.5.0
+	 * @return \WC_Shipping_Method|\WP_Error
 	 */
-	public static function execute( array $input ) {
+	protected function load( array $input ) {
+		$this->removed  = array();
+		$this->deleting = array();
+		$this->deleted  = array();
+
 		$disabled = self::get_shipping_disabled_error( __( 'Shipping is turned off, so shipping methods cannot be removed.', 'woocommerce' ) );
 		if ( null !== $disabled ) {
 			return $disabled;
@@ -108,17 +148,79 @@ class ShippingZoneMethodDelete extends AbstractDomainAbility implements AbilityD
 			);
 		}
 
-		$removed = self::format_method( $method );
-		$zone->delete_shipping_method( $instance_id );
+		$this->zone = $zone;
+		return $method;
+	}
+
+	/**
+	 * Format the method while its settings and extension fields can still be read. Nothing changes in memory.
+	 *
+	 * @param \WC_Shipping_Method $subject Method to delete.
+	 * @param array               $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	protected function change( $subject, array $input ) {
+		unset( $input );
+
+		$formatted = self::format_method( $subject );
+		if ( is_wp_error( $formatted ) ) {
+			return $formatted;
+		}
+
+		$this->removed  = $formatted;
+		$this->deleting = array( $subject );
+		return null;
+	}
+
+	/**
+	 * Remove the method from its zone, and fail when it is still there afterwards.
+	 *
+	 * @param \WC_Shipping_Method $subject Method to delete.
+	 * @return null|\WP_Error
+	 */
+	protected function save( $subject ) {
+		$instance_id = $subject->get_instance_id();
+		$this->zone->delete_shipping_method( $instance_id );
 
 		if ( \WC_Shipping_Zones::get_shipping_method( $instance_id ) ) {
 			return new \WP_Error( 'woocommerce_ability_shipping_method_delete_failed', __( 'The shipping method could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
+		$this->deleted = array( $subject );
+		return null;
+	}
+
+	/**
+	 * The method the call deletes, for the validators.
+	 *
+	 * @return \WC_Shipping_Method[]
+	 */
+	protected function get_objects_to_delete(): array {
+		return $this->deleting;
+	}
+
+	/**
+	 * The method save() deleted, for the save callbacks.
+	 *
+	 * @return \WC_Shipping_Method[]
+	 */
+	protected function get_deleted_objects(): array {
+		return $this->deleted;
+	}
+
+	/**
+	 * Report the removed method and what is left in its zone.
+	 *
+	 * @param \WC_Shipping_Method $subject Deleted method.
+	 * @return array
+	 */
+	protected function prepare_response( $subject ): array {
+		unset( $subject );
+
 		return array(
-			'method'                    => $removed,
-			'zone_id'                   => $zone->get_id(),
-			'remaining_enabled_methods' => count( ( new \WC_Shipping_Zone( $zone->get_id() ) )->get_shipping_methods( true ) ),
+			'method'                    => $this->removed,
+			'zone_id'                   => $this->zone->get_id(),
+			'remaining_enabled_methods' => count( ( new \WC_Shipping_Zone( $this->zone->get_id() ) )->get_shipping_methods( true ) ),
 		);
 	}
 
