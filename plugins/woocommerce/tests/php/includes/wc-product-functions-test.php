@@ -1332,6 +1332,8 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $free_product->get_id() ),
 			ARRAY_A
 		);
+		$this->assertNotNull( $free_row['min_price'], 'Free product min_price should not be NULL after regeneration.' );
+		$this->assertNotNull( $free_row['max_price'], 'Free product max_price should not be NULL after regeneration.' );
 		$this->assertSame( 0.0, (float) $free_row['min_price'] );
 		$this->assertSame( 0.0, (float) $free_row['max_price'] );
 
@@ -1341,11 +1343,6 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		);
 		$this->assertNull( $unpriced_row['min_price'], 'Unpriced product min_price should be NULL after regeneration.' );
 		$this->assertNull( $unpriced_row['max_price'], 'Unpriced product max_price should be NULL after regeneration.' );
-
-		// Cleanup.
-		$priced_product->delete( true );
-		$free_product->delete( true );
-		$unpriced_product->delete( true );
 	}
 
 	/**

@@ -474,6 +474,8 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $free_product->get_id() ),
 			ARRAY_A
 		);
+		$this->assertNotNull( $free_row['min_price'], 'Free product min_price should not be NULL.' );
+		$this->assertNotNull( $free_row['max_price'], 'Free product max_price should not be NULL.' );
 		$this->assertSame( 0.0, (float) $free_row['min_price'], 'Free product min_price should be 0.0.' );
 		$this->assertSame( 0.0, (float) $free_row['max_price'], 'Free product max_price should be 0.0.' );
 
@@ -489,11 +491,6 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		);
 		$this->assertSame( 15.5, (float) $priced_row['min_price'], 'Priced product min_price should match.' );
 		$this->assertSame( 15.5, (float) $priced_row['max_price'], 'Priced product max_price should match.' );
-
-		// Cleanup.
-		$unpriced_product->delete( true );
-		$free_product->delete( true );
-		$priced_product->delete( true );
 	}
 
 	/**
