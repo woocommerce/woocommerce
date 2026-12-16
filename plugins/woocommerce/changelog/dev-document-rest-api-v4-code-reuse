@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Document that code outside REST API v4 should not use v4 classes; no production change.

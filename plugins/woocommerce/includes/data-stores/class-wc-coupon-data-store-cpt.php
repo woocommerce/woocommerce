@@ -74,6 +74,19 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 	protected $updated_props = array();
 
 	/**
+	 * Drop the cached copies of a coupon, so the next read loads it from the database.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Coupon $coupon Coupon object.
+	 * @return void
+	 */
+	public function clean_object_cache( $coupon ) {
+		parent::clean_object_cache( $coupon );
+		clean_post_cache( $coupon->get_id() );
+	}
+
+	/**
 	 * Method to create a new coupon in the database.
 	 *
 	 * @since 3.0.0

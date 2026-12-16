@@ -1228,7 +1228,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should answer the permission check without an error for a variation ID or a type that is not a string.
 	 */
 	public function test_permission_check_with_a_variation_id_or_a_bad_type(): void {
-		$variable  = WC_Helper_Product::create_variation_product();
+		$variable  = $this->create_single_variation_product();
 		$variation = $variable->get_children()[0];
 		$deny      = static fn( $caps, $cap ) => 'delete_post' === $cap ? array( 'do_not_allow' ) : $caps;
 
@@ -1255,7 +1255,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should require the delete permission for a type change that deletes variations.
 	 */
 	public function test_type_change_that_deletes_variations_requires_the_delete_permission(): void {
-		$variable = WC_Helper_Product::create_variation_product();
+		$variable = $this->create_single_variation_product();
 		$simple   = WC_Helper_Product::create_simple_product();
 		$deny     = static fn( $caps, $cap ) => 'delete_post' === $cap ? array( 'do_not_allow' ) : $caps;
 
@@ -1333,7 +1333,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should refuse a type change of a variation, variations sent with a change that deletes them, and a simple-product price on a variable product.
 	 */
 	public function test_update_refuses_type_changes_that_cannot_work(): void {
-		$variable = WC_Helper_Product::create_variation_product();
+		$variable = $this->create_single_variation_product();
 		$simple   = WC_Helper_Product::create_simple_product();
 		$ability  = wp_get_ability( 'woocommerce/product-update' );
 
@@ -1757,6 +1757,21 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		}
 
 		return $user->ID;
+	}
+
+	/**
+	 * Create a variable product with one variation, for tests that need a variation but not several.
+	 *
+	 * @return \WC_Product_Variable
+	 */
+	private function create_single_variation_product(): \WC_Product_Variable {
+		list( $variable ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Variable product',
+			array( 'pa_size' => 'small' ),
+			array( 'size' => array( 'small' ) )
+		);
+
+		return wc_get_product( $variable->get_id() );
 	}
 
 	/**
