@@ -96,7 +96,7 @@ for ( const label of labels ) {
 			fail(
 				`QIT does not serve the zip just published as ${ packageId }: expected checksum ${ checksum }, got ${
 					shown?.package?.checksum ?? 'none'
-				}.`
+				} under ${ shown?.package?.package_id ?? 'no id' }.`
 			);
 		}
 		console.log( `Published ${ packageId } (sha256 ${ checksum })` );

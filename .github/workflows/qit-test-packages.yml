@@ -7,8 +7,9 @@ on:
     push:
         branches:
             - 'release/[0-9]+.[0-9]+'
+    # `released` skips beta and RC releases, which testers take from their branch's `x.y-rc-<sha>` labels.
     release:
-        types: [published]
+        types: [released]
     workflow_dispatch:
     pull_request:
         paths:
@@ -43,8 +44,6 @@ env:
 jobs:
     build:
         name: 'Build and check the packages'
-        # Beta and RC releases publish nothing: testers use their release branch's `x.y-rc-<sha>` labels.
-        if: ${{ github.event_name != 'release' || ! github.event.release.prerelease }}
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
@@ -178,15 +177,7 @@ jobs:
                   echo "WordPress.org stable version: ${stable:-only read for release tags}"
                   echo "Labels: ${labels//$'\n'/ }"
                   echo "labels=${labels//$'\n'/ }" >> "$GITHUB_OUTPUT"
-                  if [[ $REF == refs/tags/* && $labels != *latest* ]]; then
-                      tag_line=${REF#refs/tags/}; tag_line=${tag_line%.*}
-                      stable_line=$(cut -d. -f1-2 <<< "$stable")
-                      if [ "$(printf '%s\n' "$tag_line" "$stable_line" | sort -V | tail -n 1)" = "$tag_line" ]; then
-                          echo "::notice::WordPress.org's stable version is $stable, so \`latest\` stays where it is. Once ${REF#refs/tags/} is stable there, run this workflow from the tag to move it."
-                      else
-                          echo "::notice::$tag_line is older than the stable line $stable_line, so \`latest\` stays where it is."
-                      fi
-                  fi
+                  echo "stable=$stable" >> "$GITHUB_OUTPUT"
 
             - name: 'Setup PHP'
               uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
@@ -224,9 +215,10 @@ jobs:
                   fi
                   tag=${REF#refs/tags/}
                   line=${tag%.*}
-                  newest=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$line.*" \
-                      | awk '{ sub( "refs/tags/", "", $2 ); print $2 }' \
-                      | grep -E "^${line//./\\.}\.[0-9]+$" | sort -V | tail -n 1) || true
+                  # Read in full first, so a failed read stops the step instead of leaving a shorter list.
+                  tags=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$line.*")
+                  newest=$(awk '{ sub( "refs/tags/", "", $2 ); print $2 }' <<< "$tags" \
+                      | { grep -E "^${line//./\\.}\.[0-9]+$" || true; } | sort -V | tail -n 1)
                   if [ -z "$newest" ]; then
                       echo "::error::Could not read the release tags of $line."
                       exit 1
@@ -240,7 +232,9 @@ jobs:
             - name: 'Publish and confirm each label'
               if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
+                  REF: ${{ github.ref }}
                   LABELS: ${{ steps.labels.outputs.labels }}
+                  STABLE: ${{ steps.labels.outputs.stable }}
               run: |
                   read -ra labels <<< "$LABELS"
                   node plugins/woocommerce/tests/e2e/envs/qit/ci/publish.mjs qit-cli/qit "$RUNNER_TEMP/qit-packages" "${labels[@]}"
@@ -250,3 +244,9 @@ jobs:
                           echo "- \`woocommerce/core-e2e-tests:$label\`, \`woocommerce/core-api-tests:$label\`"
                       done
                   } >> "$GITHUB_STEP_SUMMARY"
+                  tag=${REF#refs/tags/}
+                  stable_line=$(cut -d. -f1-2 <<< "$STABLE")
+                  if [[ $REF == refs/tags/* && $LABELS != *latest* \
+                      && $(printf '%s\n' "${tag%.*}" "$stable_line" | sort -V | tail -n 1) == "${tag%.*}" ]]; then
+                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. Once $tag is stable there, run this workflow from the tag to move it."
+                  fi

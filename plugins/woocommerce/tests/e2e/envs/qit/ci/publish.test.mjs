@@ -187,7 +187,7 @@ test( 'a package shown under another id stops the run', () => {
 	);
 	assert.match(
 		result.stderr,
-		/does not serve the zip just published as woocommerce\/core-e2e-tests:11\.6-rc-0123abc/
+		/does not serve the zip just published as woocommerce\/core-e2e-tests:11\.6-rc-0123abc: .* under woocommerce\/core-e2e-tests:latest/
 	);
 } );
 

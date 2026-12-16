@@ -56,6 +56,17 @@ test( 'a release branch publishes only its candidate, whatever the stable versio
 	}
 } );
 
+test( 'a release branch ignores a prerelease suffix in package.json', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.6' ),
+			sha: SHA,
+			packageVersion: '11.6.0-rc.1',
+		} ),
+		[ '11.6-rc-0123abc' ]
+	);
+} );
+
 test( 'a release tag publishes x.y', () => {
 	assert.deepEqual(
 		computeLabels( {
