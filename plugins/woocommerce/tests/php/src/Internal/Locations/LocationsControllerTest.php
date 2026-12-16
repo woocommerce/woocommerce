@@ -192,16 +192,24 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	 * @testdox set_default_location() throws when the option is not saved, and accepts an unchanged value.
 	 */
 	public function test_set_default_location_throws_when_option_not_saved(): void {
-		$this->sut->set_default_location( 'pos', 7 );
-		$this->sut->set_default_location( 'pos', 7 );
+		$ids = array();
+		foreach ( array( 'First', 'Second' ) as $name ) {
+			$location = new Location();
+			$location->set_name( $name );
+			$location->set_capabilities( array( LocationCapability::POS ) );
+			$location->save();
+			$ids[] = $location->get_id();
+		}
+		$this->sut->set_default_location( LocationCapability::POS, $ids[0] );
+		$this->sut->set_default_location( LocationCapability::POS, $ids[0] );
 
 		$block_write = function ( $value, $old_value ) {
 			return $old_value;
 		};
 		add_filter( 'pre_update_option_' . LocationsController::DEFAULT_LOCATIONS_OPTION, $block_write, 10, 2 );
 		try {
-			$this->expectException( \Exception::class );
-			$this->sut->set_default_location( 'pos', 8 );
+			$this->expectExceptionMessage( 'Could not save the default location' );
+			$this->sut->set_default_location( LocationCapability::POS, $ids[1] );
 		} finally {
 			remove_filter( 'pre_update_option_' . LocationsController::DEFAULT_LOCATIONS_OPTION, $block_write, 10 );
 		}
