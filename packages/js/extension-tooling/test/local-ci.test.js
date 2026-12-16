@@ -206,6 +206,35 @@ test( 'plans PHP jobs without frontend or docs filters', ( context ) => {
 	assert.deepEqual( plan( directory, code ), [] );
 } );
 
+test( 'plans jobs when changed paths exceed the Git output buffer', ( context ) => {
+	const { directory, base } = plugin( context );
+	for ( let index = 0; index < 5_000; index++ ) {
+		write( directory, index + 'x'.repeat( 210 ) + '.txt', '' );
+	}
+	write( directory, 'z-plugin.php', '<?php\n' );
+	commit( directory );
+
+	assert.deepEqual(
+		plan( directory, base ).map( ( job ) => job.name ),
+		[ spelling, lint( '8.4' ), phpstan ]
+	);
+} );
+
+test( 'plans PHPStan with an explicit public Packagist repository', ( context ) => {
+	const { directory } = plugin( context );
+	write(
+		directory,
+		'tools/php-stubs/composer.json',
+		JSON.stringify( {
+			repositories: [
+				{ type: 'composer', url: 'https://repo.packagist.org' },
+			],
+		} )
+	);
+
+	assert.ok( plan( directory ).some( ( job ) => job.name === phpstan ) );
+} );
+
 for ( const [ form, phpFilter ] of [
 	[ 'a status-qualified glob', '  - added|modified: "**/*.php"' ],
 	[ 'a nested list from an alias', '  - *common' ],
@@ -346,7 +375,41 @@ test( 'requires a full Node version pin before preparing JavaScript', ( context 
 	}
 } );
 
-test( 'checks Git history and the PHP toolchain before running the PHP gate', ( context ) => {
+test( 'requires a pnpm pin before checking installed tools', ( context ) => {
+	const { directory } = plugin( context );
+	for ( const packageManager of [ undefined, 'npm@11.0.0', 'pnpm@latest' ] ) {
+		write(
+			directory,
+			'package.json',
+			JSON.stringify( { packageManager } )
+		);
+		const result = command(
+			directory,
+			process.execPath,
+			[ cli, 'local-ci-prepare', 'js', '--check-only' ],
+			{ PATH: directory }
+		);
+		assert.equal( result.status, 1 );
+		assert.match( result.stderr, /Pin a pnpm version in package\.json/ );
+	}
+} );
+
+test( 'rejects --check-only as a PHP version', ( context ) => {
+	const { directory } = plugin( context );
+	const result = command( directory, process.execPath, [
+		cli,
+		'local-ci-prepare',
+		'php-lint',
+		'--check-only',
+	] );
+	assert.equal( result.status, 1 );
+	assert.match(
+		result.stderr,
+		/^Usage: woo-extension-tooling local-ci-prepare/
+	);
+} );
+
+test( 'checks Git history, the PHP toolchain and installs before running the PHP gate', ( context ) => {
 	const { directory, base } = plugin( context );
 	write( directory, 'plugin.php', '<?php\n' );
 	write( directory, 'bin/hooks/php-lint.sh', 'echo hook >> calls.log\n' );
