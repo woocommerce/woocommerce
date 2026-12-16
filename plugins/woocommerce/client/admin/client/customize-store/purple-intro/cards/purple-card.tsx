@@ -17,9 +17,18 @@ import { LinkButton, ThemeCard } from './theme-card';
 
 export const PurpleCard = () => {
 	const benefits = [
-		__( 'Every page designed, from shop to checkout', 'woocommerce' ),
-		__( 'Ready-made colors and fonts', 'woocommerce' ),
-		__( 'Updated by the WooCommerce team', 'woocommerce' ),
+		__(
+			'Ready-made designs for your homepage, products, cart, and checkout',
+			'woocommerce'
+		),
+		__(
+			'Colors, fonts, and layouts you can change without code',
+			'woocommerce'
+		),
+		__(
+			'Tested with popular extensions like WooPayments and WooCommerce Subscriptions',
+			'woocommerce'
+		),
 	];
 
 	return (
@@ -38,20 +47,17 @@ export const PurpleCard = () => {
 			<div className="woocommerce-purple-intro-card__intro">
 				<div className="woocommerce-purple-intro-card__header">
 					<Badge intent="informational">
-						{ __( 'Free theme', 'woocommerce' ) }
+						{ __( 'Free', 'woocommerce' ) }
 					</Badge>
 					<Text variant="heading-xl" render={ <h2 /> }>
-						{ __(
-							'Built by WooCommerce, for your store',
-							'woocommerce'
-						) }
+						{ __( 'Start with Purple', 'woocommerce' ) }
 					</Text>
 					<Text
 						className="woocommerce-purple-intro-card__description"
 						render={ <p /> }
 					>
 						{ __(
-							'A free theme made for stores, so your shop looks polished from day one.',
+							'A modern theme made for selling online, built and updated by the WooCommerce team.',
 							'woocommerce'
 						) }
 					</Text>
@@ -87,7 +93,7 @@ export const PurpleCard = () => {
 							)
 						}
 					>
-						{ __( 'Preview demo', 'woocommerce' ) }
+						{ __( 'View demo', 'woocommerce' ) }
 					</LinkButton>
 				</div>
 				<Text

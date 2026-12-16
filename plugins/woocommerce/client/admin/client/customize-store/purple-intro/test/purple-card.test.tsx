@@ -29,11 +29,11 @@ describe( 'PurpleCard', () => {
 	it( 'shows the badge, title and three benefits', () => {
 		render( <PurpleCard /> );
 
-		expect( screen.getByText( 'Free theme' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Free' ) ).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'heading', {
 				level: 2,
-				name: 'Built by WooCommerce, for your store',
+				name: 'Start with Purple',
 			} )
 		).toBeInTheDocument();
 		expect( screen.getAllByRole( 'listitem' ) ).toHaveLength( 3 );
@@ -55,7 +55,7 @@ describe( 'PurpleCard', () => {
 
 	it( 'opens the theme preview without completing the task', () => {
 		render( <PurpleCard /> );
-		const link = screen.getByRole( 'link', { name: 'Preview demo' } );
+		const link = screen.getByRole( 'link', { name: 'View demo' } );
 
 		expect( link ).toHaveAttribute(
 			'href',

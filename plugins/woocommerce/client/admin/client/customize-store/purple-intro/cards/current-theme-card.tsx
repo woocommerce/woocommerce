@@ -52,7 +52,7 @@ export const CurrentThemeCard = () => {
 			}
 		>
 			<div className="woocommerce-purple-intro-card__header">
-				<Badge>{ __( 'Current theme', 'woocommerce' ) }</Badge>
+				<Badge>{ __( 'Active', 'woocommerce' ) }</Badge>
 				<Text variant="heading-lg" render={ <h2 /> }>
 					{ theme
 						? sprintf(

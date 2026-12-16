@@ -42,7 +42,7 @@ describe( 'PurpleIntro', () => {
 				.getAllByRole( 'heading', { level: 2 } )
 				.map( ( { textContent } ) => textContent )
 		).toEqual( [
-			'Built by WooCommerce, for your store',
+			'Start with Purple',
 			'Browse the Marketplace',
 			'Keep Storefront',
 		] );
