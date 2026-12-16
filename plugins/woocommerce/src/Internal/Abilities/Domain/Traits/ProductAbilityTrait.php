@@ -333,6 +333,16 @@ trait ProductAbilityTrait {
 				'type'        => 'boolean',
 				'description' => __( 'Whether the product tracks its stock quantity. On a variable product, a variation that does not track its own stock uses the stock of the product.', 'woocommerce' ),
 			),
+			'backorders'         => array(
+				'type'        => 'string',
+				'enum'        => array( 'no', 'notify', 'yes' ),
+				'description' => __( 'Whether to allow backorders. Requires manage_stock. Use notify to allow backorders and notify the customer.', 'woocommerce' ),
+			),
+			'low_stock_amount'   => array(
+				'type'        => 'integer',
+				'minimum'     => -1,
+				'description' => __( 'Low stock notification threshold. Requires manage_stock. Use -1 to clear the product threshold.', 'woocommerce' ),
+			),
 			'stock_quantity'     => array(
 				'type'        => self::get_product_stock_quantity_schema_type(),
 				'description' => __( 'Available stock quantity when product-level stock management is used.', 'woocommerce' ),
@@ -492,7 +502,7 @@ trait ProductAbilityTrait {
 	 */
 	protected static function get_variation_config(): array {
 		return array(
-			'fields'        => array( 'sku', 'global_unique_id', 'mpn', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'tax_class', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
+			'fields'        => array( 'sku', 'global_unique_id', 'mpn', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'tax_class', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'backorders', 'low_stock_amount', 'stock_status' ),
 			'product_props' => array(),
 		);
 	}
@@ -525,7 +535,7 @@ trait ProductAbilityTrait {
 		$fields        = self::get_common_product_mutation_fields();
 		$product_props = array();
 		$price_fields  = array( 'regular_price', 'sale_price', 'date_on_sale_from', 'date_on_sale_to', 'tax_status', 'tax_class' );
-		$stock_fields  = array( 'manage_stock', 'stock_quantity', 'stock_status' );
+		$stock_fields  = array( 'manage_stock', 'stock_quantity', 'backorders', 'low_stock_amount', 'stock_status' );
 
 		if ( is_a( $classname, \WC_Product_Variation::class, true ) ) {
 			$fields = self::get_variation_config()['fields'];
@@ -535,7 +545,7 @@ trait ProductAbilityTrait {
 				$fields = array_values( array_diff( $fields, array( 'attributes' ) ) );
 			}
 		} elseif ( is_a( $classname, \WC_Product_Variable::class, true ) ) {
-			$fields        = array_merge( $fields, array( 'attributes', 'variations', 'tax_status', 'tax_class', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity' ) );
+			$fields        = array_merge( $fields, array( 'attributes', 'variations', 'tax_status', 'tax_class', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity', 'backorders', 'low_stock_amount' ) );
 			$product_props = array(
 				'date_on_sale_from' => null,
 				'date_on_sale_to'   => null,
@@ -755,6 +765,8 @@ trait ProductAbilityTrait {
 			'virtual'            => 'set_virtual',
 			'downloadable'       => 'set_downloadable',
 			'manage_stock'       => 'set_manage_stock',
+			'backorders'         => 'set_backorders',
+			'low_stock_amount'   => 'set_low_stock_amount',
 			'stock_quantity'     => 'set_stock_quantity',
 			'stock_status'       => 'set_stock_status',
 			'external_url'       => 'set_product_url',
@@ -1706,6 +1718,23 @@ trait ProductAbilityTrait {
 	private static function prepare_product_field_value( \WC_Product $product, string $field, $value, array $current_image_ids ) {
 		if ( 'attributes' === $field ) {
 			return self::prepare_product_attributes( $product, $value );
+		}
+
+		if ( 'backorders' === $field || 'low_stock_amount' === $field ) {
+			// A variation can use its parent's stock without tracking its own.
+			if ( ! $product->get_manage_stock( 'edit' ) || ! $product->managing_stock() ) {
+				return new \WP_Error(
+					'woocommerce_ability_product_stock_management_required',
+					sprintf(
+						/* translators: %s: product stock field. */
+						__( '%s requires stock management to be enabled in the store and manage_stock to be true on this product or variation.', 'woocommerce' ),
+						$field
+					),
+					array( 'status' => 400 )
+				);
+			}
+
+			return -1 === $value ? '' : $value;
 		}
 
 		if ( 'tax_class' === $field ) {
