@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\StagedOrderChangeTrait;
 use Automattic\WooCommerce\Internal\Email\HeldEmails;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
@@ -28,6 +29,9 @@ class OrderCreate extends ActionableAbility {
 
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
+	use StagedOrderChangeTrait {
+		finish_change as finish_staged_change;
+	}
 	use OrderEditTrait;
 
 	/**
@@ -108,18 +112,9 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability writes no extension fields and runs no validators for now, with the feature on or off.
-	 *
-	 * @return bool
-	 */
-	protected function is_extensible(): bool {
-		return false;
-	}
-
-	/**
 	 * Create the order and hold the transactional emails its save triggers until the order is saved, so a rollback
-	 * drops them. prepare_response() runs only after the save and releases them. Without a transaction nothing rolls
-	 * back, so the emails go out at once.
+	 * drops them. finish_change() releases them once the write is kept, or prepare_response() with the
+	 * extensible_abilities feature off. Without a transaction nothing rolls back, so the emails go out at once.
 	 *
 	 * @param mixed $input Ability input.
 	 * @return mixed The ability output, or a WP_Error.
@@ -234,6 +229,11 @@ class OrderCreate extends ActionableAbility {
 			$this->stage_line_totals( $subject, ! empty( $input['line_items'] ) );
 		}
 
+		// On a staged order, the status is staged, so save() finds it set. Not a manual change, as in REST and wc_create_order().
+		if ( $subject->is_staged() && $subject->get_status() !== $this->status ) {
+			$subject->stage_status( $this->status );
+		}
+
 		return null;
 	}
 
@@ -303,16 +303,40 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
+	 * Run the held status hooks, then release the emails they and the save triggered, once the write is kept. The
+	 * order is final then, so an error in a later step cannot drop its emails.
+	 *
+	 * @param object $subject The order.
+	 * @param bool   $kept    Whether the write was kept.
+	 */
+	protected function finish_change( $subject, bool $kept ): void {
+		try {
+			$this->finish_staged_change( $subject, $kept );
+		} finally {
+			if ( $kept ) {
+				$this->release_held_emails();
+			}
+		}
+	}
+
+	/**
+	 * Send the emails that the call held, once.
+	 */
+	private function release_held_emails(): void {
+		if ( $this->holding_emails ) {
+			$this->holding_emails = false;
+			wc_get_container()->get( HeldEmails::class )->release();
+		}
+	}
+
+	/**
 	 * The ability output for the saved order. It includes the lines, so the client gets their IDs.
 	 *
 	 * @param \WC_Order $subject Saved order.
 	 * @return array|\WP_Error
 	 */
 	public function prepare_response( $subject ) {
-		if ( $this->holding_emails ) {
-			$this->holding_emails = false;
-			wc_get_container()->get( HeldEmails::class )->release();
-		}
+		$this->release_held_emails();
 
 		$order = self::format_saved_order_for_response( $subject, array( 'line_items', 'lines' ) );
 		if ( is_wp_error( $order ) ) {

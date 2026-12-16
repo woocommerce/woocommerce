@@ -17,6 +17,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
@@ -3642,9 +3643,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should accept extension fields in product create, and none in the order write abilities.
+	 * @testdox Should accept extension fields in product create and in the order write abilities.
 	 */
-	public function test_product_create_writes_fields_and_order_abilities_do_not(): void {
+	public function test_product_create_and_order_abilities_accept_extension_fields(): void {
 		$created = $this->run_ability(
 			'woocommerce/product-create',
 			array(
@@ -3655,22 +3656,24 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertSame( 'blue', wc_get_product( $created['product']['id'] )->get_meta( '_test_color' ) );
 		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update', 'woocommerce/order-update-status' ) as $name ) {
-			$this->assertArrayNotHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
+			$this->assertArrayHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
 		}
 	}
 
 	/**
-	 * @testdox Should run no order validator, after-save callback or after-complete callback in order-create, order-update and order-update-status.
+	 * @testdox Should run the order validator, after-save callback and after-complete callback once in each of order-create, order-update and order-update-status.
 	 */
-	public function test_order_write_abilities_run_no_extension_callbacks(): void {
-		$calls = 0;
-		$count = static function () use ( &$calls ) {
-			++$calls;
-			return null;
+	public function test_order_write_abilities_run_extension_callbacks(): void {
+		$calls = array();
+		$count = static function ( string $kind ) use ( &$calls ) {
+			return static function () use ( &$calls, $kind ) {
+				$calls[] = $kind;
+				return null;
+			};
 		};
-		$this->register_validator( 'order', 'test-ext', $count );
-		$this->register_after_save( 'order', 'test-ext', $count );
-		$this->register_after_complete( 'order', 'test-ext', $count );
+		$this->register_validator( 'order', 'test-ext', $count( 'validator' ) );
+		$this->register_after_save( 'order', 'test-ext', $count( 'after_save' ) );
+		$this->register_after_complete( 'order', 'test-ext', $count( 'after_complete' ) );
 		$this->reset_registries();
 		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
@@ -3698,7 +3701,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 200, $created->get_status() );
 		$this->assertSame( 200, $updated->get_status() );
 		$this->assertSame( 200, $status->get_status() );
-		$this->assertSame( 0, $calls );
+		$this->assertSame( array_merge( ...array_fill( 0, 3, array( 'validator', 'after_save', 'after_complete' ) ) ), $calls );
 	}
 
 	/**
@@ -6139,7 +6142,51 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should call WC_Order::update_status() with the feature off and on.
+	 * @testdox Should run the status transition of an order class that overrides it once, after the change is final, as for a subscription.
+	 */
+	public function test_order_update_status_runs_an_overridden_status_transition_after_the_save(): void {
+		$order_class  = get_class(
+			new class() extends \WC_Order {
+				/**
+				 * Whether the order was stored with its new status when status_transition() ran.
+				 *
+				 * @var bool[]
+				 */
+				public static $stored = array();
+
+				/**
+				 * Record what is stored, then run the transition.
+				 */
+				protected function status_transition() {
+					if ( $this->status_transition ) {
+						self::$stored[] = wc_get_order( $this->get_id() )->get_status() === $this->status_transition['to'];
+					}
+					parent::status_transition();
+				}
+			}
+		);
+		$filter_class = static fn() => $order_class;
+		add_filter( 'woocommerce_order_class', $filter_class, 100 );
+		$order        = \WC_Helper_Order::create_order();
+
+		try {
+			$response = $this->run_ability_response(
+				'woocommerce/order-update-status',
+				array(
+					'id'     => $order->get_id(),
+					'status' => 'completed',
+				)
+			);
+		} finally {
+			remove_filter( 'woocommerce_order_class', $filter_class, 100 );
+		}
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( true ), $order_class::$stored, 'The transition should run once, with the new status stored.' );
+	}
+
+	/**
+	 * @testdox Should call WC_Order::update_status() with the feature off, and with it on refuse an order class that overrides update_status() without stage_status().
 	 */
 	public function test_order_update_status_calls_update_status(): void {
 		$calls        = 0;
@@ -6183,6 +6230,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				)
 			);
 
+			if ( $enabled ) {
+				$this->assertSame( 409, $response->get_status() );
+				$this->assertSame( StagedOrdersCompatibility::ERROR_CODE, $response->get_data()['code'] ?? '' );
+				$this->assertSame( 0, $order_class::$calls );
+				$this->assertNotSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
+				continue;
+			}
 			$this->assertSame( 200, $response->get_status() );
 			$this->assertSame( 1, $order_class::$calls );
 			$this->assertSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
@@ -7810,9 +7864,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 
 	/**
-	 * @testdox Should add a product line through add_product() of the order class, and save nothing when a later line is refused.
+	 * @testdox With the feature off, should add a product line through add_product() of the order class, and save nothing when a later line is refused.
 	 */
 	public function test_order_update_adds_lines_with_add_product(): void {
+		$this->set_feature( false );
+		$this->reset_registries();
 		$order = \WC_Helper_Order::create_order();
 		$order->set_status( 'pending' );
 		$order->save();

@@ -755,8 +755,8 @@ class ExtensibleAbilities {
 	 * no extension fields. For example, a validator refuses a product change that
 	 * would break a subscription plan.
 	 *
-	 * Core's product abilities and order-delete run validators. The other order
-	 * abilities of Core run none for now.
+	 * Core's abilities run validators. The order abilities stage the order in memory
+	 * first, so a validator sees the order as it will be saved.
 	 *
 	 * @since 11.3.0
 	 *
