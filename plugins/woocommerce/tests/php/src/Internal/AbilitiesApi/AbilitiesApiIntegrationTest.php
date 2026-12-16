@@ -363,11 +363,11 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Test fetching abilities via REST API.
+	 * @testdox The REST list includes registered abilities on whichever page they land.
 	 *
 	 * @group abilities-api
 	 */
-	public function test_rest_fetch_abilities() {
+	public function test_rest_fetch_abilities(): void {
 		$ability_id_1                 = 'woocommerce-test/rest-fetch-1';
 		$ability_id_2                 = 'woocommerce-test/rest-fetch-2';
 		$this->registered_abilities[] = $ability_id_1;
