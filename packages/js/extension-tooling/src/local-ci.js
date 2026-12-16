@@ -57,8 +57,11 @@ function changedCategories( baseRef ) {
 				.split( '\0' )
 				.filter( Boolean )
 		: [];
-	const matches = ( category ) => {
+	const matches = ( category, optional = false ) => {
 		const globs = filters[ category ];
+		if ( optional && globs === undefined ) {
+			return false;
+		}
 		if (
 			! Array.isArray( globs ) ||
 			globs.some( ( glob ) => typeof glob !== 'string' )
@@ -72,8 +75,8 @@ function changedCategories( baseRef ) {
 	};
 	return {
 		php: matches( 'php' ),
-		frontend: matches( 'frontend' ),
-		docs: matches( 'docs' ),
+		frontend: matches( 'frontend', true ),
+		docs: matches( 'docs', true ),
 		workflows: matches( 'workflows' ) && Boolean( baseRef ),
 	};
 }
@@ -173,6 +176,14 @@ function prepare( args ) {
 	if ( args.length !== ( needsPHP || checkOnly ? 2 : 1 ) ) {
 		throw new Error(
 			'Usage: woo-extension-tooling local-ci-prepare <job type> [PHP version | --check-only]'
+		);
+	}
+	if (
+		type === 'php-lint' &&
+		output( 'git', [ 'rev-parse', '--is-shallow-repository' ] ) === 'true'
+	) {
+		throw new Error(
+			'PHP coding standards require a full Git checkout with the PR base and any lint baseline commits.'
 		);
 	}
 	const install = [

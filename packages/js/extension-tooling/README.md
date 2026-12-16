@@ -68,11 +68,13 @@ The Bash ZIP command works without Node.js when `config.woo.zip.build` is empty 
 
 The shared PR workflows and `gh local-ci` use the same job names. From the extension root, `woo-extension-tooling local-ci-plan --base-ref <merge-base-sha> --base-sha <pr-base-sha>` prints the supported jobs for the committed diff. Omit the ref arguments to list all eligible jobs. The planner uses `.github/paths-filter.yml` and the normalized `config.woo`. Changes in the `workflows` category run entirely in GitHub Actions. Install the tooling before invoking it with `pnpm exec`, or use `pnpm dlx --package=@woocommerce/extension-tooling@<pinned-version> woo-extension-tooling` on a clean checkout.
 
-Use a flat list of glob strings for each of the `php`, `frontend`, `docs`, and `workflows` path filter categories. A YAML alias can stand for a whole list. Nested lists and status-qualified patterns such as `added|modified` leave the checks to GitHub Actions.
+Use a flat list of glob strings for each path filter category. The `php` and `workflows` categories are required. The planner treats omitted `frontend` and `docs` categories as unchanged. A YAML alias can stand for a whole list. Nested lists and status-qualified patterns such as `added|modified` leave the checks to GitHub Actions.
 
 Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `type`, `project`, `path`, and `command`, plus `phpVersion` for jobs that require PHP. Map `phpVersion` to `/phpVersion` in `plan.fields.attributes` and match it in the rules for each PHP runtime.
 
 Put `woo-extension-tooling local-ci-prepare <job-type> [PHP version]` in each rule's `prepare.steps`. For example, the coding standards rule for PHP 8.4 calls `local-ci-prepare php-lint 8.4`. Preparation checks the toolchain and installs dependencies. If it fails, `gh local-ci` lets GitHub Actions run the checks. Set each rule's `run` to an array that passes the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run`.
+
+PHP coding standards need a full checkout with the PR base and any lint baseline commits. The default Docker checkout fetches at depth 1, so leave coding standards to GitHub Actions when using that checkout.
 
 The planner emits `.` for the project path. For a standalone extension, this makes preparation run for every push by default. With a `gh local-ci` version that supports `prepare.inputs`, a standalone JavaScript rule can reuse its pnpm install after a source-only change. Declare the lockfile and every config file pnpm reads as inputs, record `node_modules/.modules.yaml` as an output, and use `local-ci-prepare js --check-only` in `prepare.checks` to verify Node.js and pnpm before running a job with reused dependencies.
 
