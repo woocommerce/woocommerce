@@ -3090,9 +3090,9 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	}
 
 	/**
-	 * @testdox A failed replacement backup post insert doesn't leave a temporary ID on the order, so a retried save gets a fresh ID.
+	 * @testdox A failed replacement backup post insert leaves the order with ID 0, so a retried save gets a fresh ID.
 	 */
-	public function test_failed_replacement_insert_resets_temporary_order_id() {
+	public function test_failed_replacement_insert_leaves_order_without_id() {
 		global $wpdb;
 
 		$this->toggle_cot_feature_and_usage( true );
