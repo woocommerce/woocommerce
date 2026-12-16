@@ -26,6 +26,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\OrdersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewayUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewaysQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
@@ -35,6 +36,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermUpdate;
@@ -82,6 +84,7 @@ class AbilitiesLoader {
 		CouponsQuery::class,
 		CouponCreate::class,
 		CouponUpdate::class,
+		CouponDelete::class,
 		OrderAddNote::class,
 		OrderCreate::class,
 		OrderNotesQuery::class,
@@ -97,6 +100,7 @@ class AbilitiesLoader {
 		ProductTermsQuery::class,
 		ProductTermCreate::class,
 		ProductTermUpdate::class,
+		ProductTermDelete::class,
 		ProductReviewsQuery::class,
 		ProductReviewUpdate::class,
 		ProductReviewReply::class,
@@ -276,8 +280,18 @@ class AbilitiesLoader {
 				'object_type_callback' => static fn( \WP_Term $term ): string => $term->taxonomy,
 				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
 				'clean_cache_callback' => static function ( \WP_Term $term, int $id ): void {
-					clean_term_cache( $id, $term->taxonomy );
+					global $wpdb;
+					// A rolled-back delete restores the term's relationships and its children's parent, which the delete may have cached without it.
+					$child_ids = array_map(
+						'intval',
+						$wpdb->get_col( $wpdb->prepare( "SELECT term_id FROM {$wpdb->term_taxonomy} WHERE parent = %d AND taxonomy = %s", $id, $term->taxonomy ) )
+					);
+					clean_term_cache( array_merge( array( $id ), $child_ids ), $term->taxonomy );
 					wp_cache_delete( $id, 'term_meta' );
+					$object_ids = get_objects_in_term( $id, $term->taxonomy );
+					if ( is_array( $object_ids ) && $object_ids ) {
+						clean_object_term_cache( $object_ids, get_taxonomy( $term->taxonomy )->object_type ?? array() );
+					}
 				},
 			)
 		);

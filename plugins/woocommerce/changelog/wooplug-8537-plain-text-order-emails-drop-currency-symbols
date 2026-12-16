@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep currency symbols such as ¥, ₹ and R$, and other special characters, in plain-text emails instead of removing them.
