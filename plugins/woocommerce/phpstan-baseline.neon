@@ -31480,12 +31480,6 @@ parameters:
 			path: includes/wc-core-functions.php
 
 		-
-			message: '#^Function wc_cache_get_multiple\(\) never returns bool so it can be removed from the return type\.$#'
-			identifier: return.unusedType
-			count: 1
-			path: includes/wc-core-functions.php
-
-		-
 			message: '#^Function wc_get_logger\(\) should return WC_Logger_Interface but returns object\.$#'
 			identifier: return.type
 			count: 2
