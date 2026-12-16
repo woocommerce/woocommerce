@@ -14,10 +14,7 @@ jest.mock( '../tracks', () => ( { trackReadiness: jest.fn() } ) );
 const item = ( id: string, tier: string ): FixFirstItem => ( {
 	id,
 	tier,
-	badge:
-		tier === 'Required for AI shopping'
-			? { intent: 'low', text: 'Required' }
-			: null,
+	badge: tier === 'AI shopping' ? { intent: 'low', text: 'Required' } : null,
 	title: id,
 	why: '',
 	link: null,
@@ -28,17 +25,15 @@ describe( 'FixFirstList', () => {
 		render(
 			<FixFirstList
 				items={ [
-					item( 'payment_method', 'Required for AI shopping' ),
-					item( 'guest_checkout', 'Required for AI shopping' ),
+					item( 'payment_method', 'AI shopping' ),
+					item( 'guest_checkout', 'AI shopping' ),
 					item( 'image', 'Needed to list products' ),
 				] }
 				surface="page"
 			/>
 		);
 
-		expect(
-			screen.getAllByText( 'Required for AI shopping' )
-		).toHaveLength( 1 );
+		expect( screen.getAllByText( 'AI shopping' ) ).toHaveLength( 1 );
 		expect( screen.getAllByText( 'Needed to list products' ) ).toHaveLength(
 			1
 		);
@@ -92,5 +87,38 @@ describe( 'FixFirstCard', () => {
 			'href',
 			'/wp-admin/admin.php?page=wc-settings&tab=advanced&section=features'
 		);
+	} );
+
+	it( 'shows no ranking line when there is nothing to rank', () => {
+		render(
+			<FixFirstCard
+				fixFirst={ {
+					title: 'Fix first',
+					ranking: '',
+					link: null,
+					items: [
+						{
+							...item( 'setup_steps', 'AI shopping' ),
+							title: 'Finish 5 required steps to get your store ready for AI shopping',
+							link: {
+								href: '/wp-admin/admin.php?page=wc-settings&tab=ai-tools&section=shopping',
+								text: 'Continue setup',
+							},
+						},
+					],
+				} }
+			/>
+		);
+
+		expect(
+			document.querySelector( '.wc-sales-readiness__muted' )
+		).toBeNull();
+		expect(
+			screen.getByText(
+				'Finish 5 required steps to get your store ready for AI shopping'
+			)
+		).toBeInTheDocument();
+		expect( screen.getByText( 'AI shopping' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Required' ) ).toBeInTheDocument();
 	} );
 } );

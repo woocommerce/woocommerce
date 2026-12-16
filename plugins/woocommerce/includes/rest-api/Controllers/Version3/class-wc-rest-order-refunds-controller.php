@@ -441,6 +441,9 @@ class WC_REST_Order_Refunds_Controller extends WC_REST_Order_Refunds_V2_Controll
 		);
 
 		if ( is_wp_error( $refund ) ) {
+			if ( 'woocommerce_refund_post_payment_error' === $refund->get_error_code() ) {
+				return $refund;
+			}
 			return new WP_Error( 'woocommerce_rest_cannot_create_order_refund', $refund->get_error_message(), 500 );
 		}
 
@@ -637,6 +640,9 @@ class WC_REST_Order_Refunds_Controller extends WC_REST_Order_Refunds_V2_Controll
 		// Same code and status as the legacy path above so a wc_create_refund
 		// failure looks identical to clients regardless of the compute_totals flag.
 		if ( is_wp_error( $refund ) ) {
+			if ( 'woocommerce_refund_post_payment_error' === $refund->get_error_code() ) {
+				return $refund;
+			}
 			return new WP_Error( 'woocommerce_rest_cannot_create_order_refund', $refund->get_error_message(), array( 'status' => 500 ) );
 		}
 
