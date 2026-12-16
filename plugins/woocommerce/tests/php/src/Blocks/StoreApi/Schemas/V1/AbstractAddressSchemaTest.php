@@ -374,6 +374,18 @@ class AbstractAddressSchemaTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should reject an email sent as an empty array with a validation error.
+	 */
+	public function test_rejects_empty_array_email(): void {
+		$address = $this->make_address( array( 'email' => array() ) );
+
+		$result = $this->sut->validate_callback( $address, new \WP_REST_Request(), 'billing_address' );
+
+		$this->assertWPError( $result, 'An email sent as an empty array must be refused.' );
+		$this->assertContains( 'invalid_email', $result->get_error_codes() );
+	}
+
+	/**
 	 * @testdox Should reject a country of "0".
 	 */
 	public function test_rejects_country_zero(): void {
