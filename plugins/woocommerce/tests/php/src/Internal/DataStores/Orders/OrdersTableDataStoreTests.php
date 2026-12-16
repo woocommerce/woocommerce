@@ -818,10 +818,11 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	/**
 	 * Save the order while every write to the addresses table fails.
 	 *
-	 * @param WC_Order $order The order to save.
-	 * @return void
+	 * @param WC_Order      $order The order to save.
+	 * @param callable|null $save  Saves the order. Defaults to $order->save().
+	 * @return mixed What $save returns.
 	 */
-	private function save_with_failing_address_rows( WC_Order $order ): void {
+	private function save_with_failing_address_rows( WC_Order $order, ?callable $save = null ) {
 		global $wpdb;
 
 		$addresses = $this->sut::get_addresses_table_name();
@@ -832,13 +833,14 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 		add_filter( 'query', $fail );
 		$errors = $wpdb->suppress_errors();
 		try {
-			$order->save();
+			$result = $save ? $save() : $order->save();
 		} finally {
 			$wpdb->suppress_errors( $errors );
 			remove_filter( 'query', $fail );
 		}
 
 		$this->assertStringContainsString( $addresses, $order->get_last_save_error()->getMessage() );
+		return $result;
 	}
 
 	/**
@@ -873,6 +875,29 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name comes from the data store.
 		$this->assertSame( OrderInternalStatus::PROCESSING, $wpdb->get_var( $wpdb->prepare( "SELECT status FROM $orders WHERE id = %d", $order->get_id() ) ) );
 		$this->assertSame( 1, $fired, 'The save that stores the status should fire the status change once.' );
+	}
+
+	/**
+	 * @testdox Completing payment on an HPOS order whose save fails reports the failure and does not fire the payment complete action.
+	 */
+	public function test_cot_datastore_payment_complete_stops_when_save_fails(): void {
+		$this->toggle_cot_feature_and_usage( true );
+
+		$order = new WC_Order();
+		$order->save();
+		$order->set_billing_first_name( 'Bob' );
+
+		$fired = 0;
+		$count = static function () use ( &$fired ) {
+			++$fired;
+		};
+		add_action( 'woocommerce_payment_complete', $count );
+
+		$result = $this->save_with_failing_address_rows( $order, array( $order, 'payment_complete' ) );
+		remove_action( 'woocommerce_payment_complete', $count );
+
+		$this->assertFalse( $result );
+		$this->assertSame( 0, $fired );
 	}
 
 	/**
