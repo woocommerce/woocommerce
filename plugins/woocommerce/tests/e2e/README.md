@@ -190,7 +190,7 @@ The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) bui
 - `trunk` publishes `nightly`.
 - `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, then `x.y`, then `latest` when x.y is the WordPress.org stable version's line.
 
-The publish job works out the labels once its `qit-publish` approval is given, and publishes nothing when the run's commit is no longer the head of its branch, so a late approval or a re-run never puts an older build over a newer label.
+The publish job works out the labels once its `qit-publish` approval is given. Runs on one branch publish in push order, so a late approval still publishes and the newer run follows it; a re-run publishes nothing when its commit is no longer the head of its branch, so it never puts an older build over a newer label.
 
 CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
 

@@ -21,8 +21,8 @@ on:
             - 'packages/js/e2e-utils-playwright/**'
             - '.github/workflows/qit-test-packages.yml'
 
-# Runs on one branch never overlap. The publish job also skips a commit that is no longer the branch head, so a late
-# approval or a re-run can't put an older build over a newer label.
+# Runs on one branch never overlap and start in push order. The publish job also skips a re-run of a commit that is no
+# longer the branch head, so it can't put an older build over a newer label.
 concurrency:
     group: '${{ github.workflow }}-${{ github.ref }}'
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -195,7 +195,14 @@ jobs:
               env:
                   REF: ${{ github.ref }}
                   SHA: ${{ github.sha }}
+                  RUN_ATTEMPT: ${{ github.run_attempt }}
               run: |
+                  # First attempts publish in push order (see concurrency), so a late approval still publishes and the
+                  # pending run follows it. Only a re-run can be older than what is already published.
+                  if [ "$RUN_ATTEMPT" = 1 ]; then
+                      echo "current=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
                   head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$REF" | awk -v ref="$REF" '$2 == ref { print $1 }')
                   if [ -z "$head" ]; then
                       echo "::error::Could not read the head commit of $REF."
@@ -204,7 +211,7 @@ jobs:
                   if [ "$head" = "$SHA" ]; then
                       echo "current=true" >> "$GITHUB_OUTPUT"
                   else
-                      echo "::notice::$REF has moved on to ${head:0:7}, so this run of ${SHA:0:7} publishes nothing; the run for the newer commit publishes instead."
+                      echo "::notice::$REF has moved on to ${head:0:7}, so this re-run of ${SHA:0:7} publishes nothing."
                   fi
 
             - name: 'Publish and confirm each label'
