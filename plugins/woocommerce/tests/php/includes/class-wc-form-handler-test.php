@@ -2219,7 +2219,12 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
 		wp_set_current_user( $customer_id );
 
-		return WC_Helper_Order::create_order( $customer_id );
+		$order = wc_create_order( array( 'customer_id' => $customer_id ) );
+		// A pending order needs payment only when its total is above zero.
+		$order->set_total( 10 );
+		$order->save();
+
+		return $order;
 	}
 
 	/**

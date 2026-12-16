@@ -280,7 +280,7 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 	 * @testdox get_uncached_order() sees a status another request saved after this one cached the order.
 	 */
 	public function test_get_uncached_order_reads_status_saved_by_another_request(): void {
-		$order_id = WC_Helper_Order::create_order()->get_id();
+		$order_id = wc_create_order()->get_id();
 		wc_get_order( $order_id );
 
 		WC_Helper_Order::set_status_behind_cache( $order_id, OrderStatus::PROCESSING );
@@ -293,7 +293,7 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 	 * @testdox get_uncached_order() sees meta another request saved after this one cached the order, such as a gateway's payment reference.
 	 */
 	public function test_get_uncached_order_reads_meta_saved_by_another_request(): void {
-		$order_id = WC_Helper_Order::create_order()->get_id();
+		$order_id = wc_create_order()->get_id();
 		wc_get_order( $order_id )->get_meta( '_proof_intent_id' );
 
 		WC_Helper_Order::add_meta_behind_cache( $order_id, '_proof_intent_id', 'pi_first_request' );
@@ -346,7 +346,7 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 	public function test_get_uncached_order_returns_null_for_order_deleted_by_another_request(): void {
 		global $wpdb;
 
-		$order_id = WC_Helper_Order::create_order()->get_id();
+		$order_id = wc_create_order()->get_id();
 		wc_get_order( $order_id );
 
 		$uses_orders_table = OrderUtil::custom_orders_table_usage_is_enabled();
@@ -366,7 +366,7 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 		update_option( CustomOrdersTableController::HPOS_DATASTORE_CACHING_ENABLED_OPTION, 'yes' );
 
 		try {
-			$order_id = WC_Helper_Order::create_order()->get_id();
+			$order_id = wc_create_order()->get_id();
 			wc_get_order( $order_id )->get_meta( '_proof_intent_id' );
 			// Code that wrote the order directly already cleared the data entry from a persistent cache, so deleting it here returns false.
 			wc_get_container()->get( WPCacheEngine::class )->delete_cached_object( (string) $order_id, 'orders_data' );
