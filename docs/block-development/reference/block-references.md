@@ -378,7 +378,7 @@ Allow customers proceed to Checkout.
 - **Name:** woocommerce/proceed-to-checkout-block
 - **Category:** woocommerce
 - **Parent:** woocommerce/cart-totals-block
-- **Supports:** color (background, gradients, text, ~~link~~), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
+- **Supports:** color (background, gradients, text, ~~link~~), shadow (), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
 - **Attributes:** lock
 
 ## Cart Link - woocommerce/cart-link
@@ -433,7 +433,7 @@ Place order button, with optional Terms and Conditions and Return to Cart links.
 - **Name:** woocommerce/checkout-actions-block
 - **Category:** woocommerce
 - **Parent:** woocommerce/checkout-fields-block
-- **Supports:** color (background, gradients, text, ~~link~~), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
+- **Supports:** color (background, gradients, text, ~~link~~), shadow (), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
 - **Attributes:** cartPageId, className, lock, priceSeparator, showReturnToCart, showTerms, termsCheckbox, termsText
 
 ## Additional information - woocommerce/checkout-additional-information-block
@@ -1125,7 +1125,7 @@ Display the main product image.
 - **Name:** woocommerce/product-image
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** dimensions (aspectRatio), email, interactivity (clientNavigation), spacing (margin, padding), typography (fontSize), ~~html~~
+- **Supports:** dimensions (aspectRatio), email, interactivity (clientNavigation), shadow, spacing (margin, padding), typography (fontSize), ~~html~~
 - **Attributes:** aspectRatio, height, imageSizing, productId, saleBadgeAlign, scale, showProductLink, showSaleBadge, width
 
 ## Product Price - woocommerce/product-price

@@ -68,6 +68,10 @@ plugins/woocommerce/
 - Classes in `plugins/woocommerce/src/` use DI container (`$container->get()`)
 - Dependencies injected via `init()` method
 
+**REST API v4:**
+
+- Don't use code from `plugins/woocommerce/src/Internal/RestApi/Routes/V4/` outside v4: it is experimental and is planned for removal. If you need logic from it, extract it and add it where it makes sense for your implementation. See `plugins/woocommerce/src/Internal/RestApi/README.md`.
+
 **Version Management:**
 
 - Current version in `plugins/woocommerce/includes/class-woocommerce.php` → `$version` property

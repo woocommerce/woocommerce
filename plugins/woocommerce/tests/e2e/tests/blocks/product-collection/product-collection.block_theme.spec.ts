@@ -17,6 +17,7 @@ import ProductCollectionPage, {
 	BLOCK_LABELS,
 	SELECTORS,
 } from './product-collection.page';
+import { locks } from '../../../fixtures/fixtures';
 
 const test = base.extend< { pageObject: ProductCollectionPage } >( {
 	pageObject: async ( { page, admin, editor }, use ) => {
@@ -496,78 +497,86 @@ test.describe( 'Product Collection', () => {
 			slug: 'taxonomy-product_cat-music',
 			frontendPage: '/product-category/music/',
 			legacyBlockName: 'woocommerce/legacy-template',
+			lock: locks.MUSIC_CATEGORY_TEMPLATE,
 		},
 		{
 			templateTitle: 'Product Tag',
 			slug: 'taxonomy-product_tag-recommended',
 			frontendPage: '/product-tag/recommended/',
 			legacyBlockName: 'woocommerce/legacy-template',
+			lock: locks.RECOMMENDED_TAG_TEMPLATE,
 		},
 	];
 
 	templates.forEach(
-		( { templateTitle, slug, frontendPage, legacyBlockName } ) => {
+		( { templateTitle, slug, frontendPage, legacyBlockName, lock } ) => {
 			test.describe( `${ templateTitle } template`, () => {
-				test( 'Product Collection block matches with classic template block', async ( {
-					pageObject,
-					requestUtils,
-					cleanup,
-					admin,
-					editor,
-					page,
-				} ) => {
-					await pageObject.refreshLocators( 'frontend' );
-					await page.goto( frontendPage );
+				test(
+					'Product Collection block matches with classic template block',
+					{ lock },
+					async ( {
+						pageObject,
+						requestUtils,
+						cleanup,
+						admin,
+						editor,
+						page,
+					} ) => {
+						await pageObject.refreshLocators( 'frontend' );
+						await page.goto( frontendPage );
 
-					const productCollectionProductNames =
-						await pageObject.getProductNames();
-					expect(
-						productCollectionProductNames.length
-					).toBeGreaterThan( 0 );
+						const productCollectionProductNames =
+							await pageObject.getProductNames();
+						expect(
+							productCollectionProductNames.length
+						).toBeGreaterThan( 0 );
 
-					const template = await requestUtils.createTemplate(
-						'wp_template',
-						{
-							slug,
-							title: 'classic template test',
-							content: 'placeholder',
-						}
-					);
-
-					cleanup( () =>
-						requestUtils.revertTemplate(
+						const template = await requestUtils.createTemplate(
 							'wp_template',
-							template.id
-						)
-					);
+							{
+								slug,
+								title: 'classic template test',
+								content: 'placeholder',
+							}
+						);
 
-					await admin.visitSiteEditor( {
-						postId: template.id,
-						postType: 'wp_template',
-						canvas: 'edit',
-					} );
-					await expect(
-						editor.getCustomHtmlBlockContentLocator( 'placeholder' )
-					).toBeVisible();
-					await editor.insertBlock( { name: legacyBlockName } );
-					await editor.saveSiteEditorEntities( {
-						isOnlyCurrentEntityDirty: true,
-					} );
+						cleanup( () =>
+							requestUtils.revertTemplate(
+								'wp_template',
+								template.id
+							)
+						);
 
-					await page.goto( frontendPage );
-					const classicProducts = page.locator(
-						'.woocommerce-loop-product__title'
-					);
-					expect( await classicProducts.count() ).toBeGreaterThan(
-						0
-					);
-					const classicProductsNames =
-						await classicProducts.allTextContents();
+						await admin.visitSiteEditor( {
+							postId: template.id,
+							postType: 'wp_template',
+							canvas: 'edit',
+						} );
+						await expect(
+							editor.getCustomHtmlBlockContentLocator(
+								'placeholder'
+							)
+						).toBeVisible();
+						await editor.insertBlock( { name: legacyBlockName } );
+						await editor.saveSiteEditorEntities( {
+							isOnlyCurrentEntityDirty: true,
+						} );
 
-					expect( classicProductsNames ).toEqual(
-						productCollectionProductNames
-					);
-				} );
+						await page.goto( frontendPage );
+						const classicProducts = page.locator(
+							'.woocommerce-loop-product__title'
+						);
+						expect( await classicProducts.count() ).toBeGreaterThan(
+							0
+						);
+						const classicProductsNames =
+							await classicProducts.allTextContents();
+
+						expect( classicProductsNames ).toEqual(
+							productCollectionProductNames
+						);
+					}
+				);
 			} );
 		}
 	);
