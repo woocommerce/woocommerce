@@ -40,6 +40,53 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should set a store tax class and restore standard rates without silently accepting an unknown slug.
+	 */
+	public function test_product_tax_class(): void {
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'      => 'Book',
+				'tax_class' => 'reduced-rate',
+			)
+		)['product'];
+		$this->assertSame( 'reduced-rate', $created['tax_class'] );
+
+		$id    = array( 'id' => $created['id'] );
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute( $id + array( 'tax_class' => 'missing' ) );
+		$this->assertWPError( $error );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertStringContainsString( 'tax_class', $error->get_error_message() );
+		$this->assertSame( 'reduced-rate', $this->query_product( $created['id'] )['tax_class'] );
+
+		$this->execute( 'woocommerce/product-update', $id + array( 'tax_class' => '' ) );
+		$this->assertSame( '', $this->query_product( $created['id'] )['tax_class'] );
+	}
+
+	/**
+	 * @testdox Should identify a field that the product type does not support.
+	 *
+	 * @testWith ["grouped", "tax_class", "reduced-rate"]
+	 *
+	 * @param string $type  Product type.
+	 * @param string $field Input field.
+	 * @param mixed  $value Field value.
+	 */
+	public function test_unsupported_product_field( string $type, string $field, $value ): void {
+		$error = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name' => 'Shirt',
+				'type' => $type,
+				$field => $value,
+			)
+		);
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'woocommerce_product_field_unsupported', $error->get_error_code() );
+		$this->assertStringContainsString( $field, $error->get_error_message() );
+	}
+
+	/**
 	 * @testdox Should read back every catalog field that product-create writes.
 	 */
 	public function test_create_round_trips_catalog_fields(): void {
@@ -551,6 +598,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 				'images'            => array( $image ),
 				'featured'          => true,
 				'tax_status'        => ProductTaxStatus::NONE,
+				'tax_class'         => 'reduced-rate',
 				'sold_individually' => true,
 				'weight'            => '0.3',
 				'shipping_class'    => 'bulky',
@@ -569,6 +617,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 							),
 						),
 						'regular_price' => '10',
+						'tax_class'     => 'parent',
 					),
 				),
 			)
@@ -581,6 +630,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$variation = wc_get_product( $created['variation_ids'][0] );
 
+		$this->assertSame( 'reduced-rate', $variation->get_tax_class() );
 		$this->assertSame( ProductTaxStatus::NONE, $variation->get_tax_status(), 'A variation reads its tax status from the parent.' );
 		$this->assertTrue( $variation->get_sold_individually() );
 		$this->assertSame( '0.3', $variation->get_weight() );

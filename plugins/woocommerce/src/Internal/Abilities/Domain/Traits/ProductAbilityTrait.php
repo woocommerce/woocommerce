@@ -386,6 +386,10 @@ trait ProductAbilityTrait {
 				'type' => 'string',
 				'enum' => array( ProductTaxStatus::TAXABLE, ProductTaxStatus::SHIPPING, ProductTaxStatus::NONE ),
 			),
+			'tax_class'          => array(
+				'type'        => 'string',
+				'description' => __( 'Store tax class slug. Use an empty string for standard rates or "parent" on a variation to inherit its parent’s tax class.', 'woocommerce' ),
+			),
 			'sold_individually'  => array(
 				'type'        => 'boolean',
 				'description' => __( 'Limit to one per order.', 'woocommerce' ),
@@ -488,7 +492,7 @@ trait ProductAbilityTrait {
 	 */
 	protected static function get_variation_config(): array {
 		return array(
-			'fields'        => array( 'sku', 'global_unique_id', 'mpn', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
+			'fields'        => array( 'sku', 'global_unique_id', 'mpn', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'tax_class', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
 			'product_props' => array(),
 		);
 	}
@@ -520,7 +524,7 @@ trait ProductAbilityTrait {
 
 		$fields        = self::get_common_product_mutation_fields();
 		$product_props = array();
-		$price_fields  = array( 'regular_price', 'sale_price', 'date_on_sale_from', 'date_on_sale_to', 'tax_status' );
+		$price_fields  = array( 'regular_price', 'sale_price', 'date_on_sale_from', 'date_on_sale_to', 'tax_status', 'tax_class' );
 		$stock_fields  = array( 'manage_stock', 'stock_quantity', 'stock_status' );
 
 		if ( is_a( $classname, \WC_Product_Variation::class, true ) ) {
@@ -531,7 +535,7 @@ trait ProductAbilityTrait {
 				$fields = array_values( array_diff( $fields, array( 'attributes' ) ) );
 			}
 		} elseif ( is_a( $classname, \WC_Product_Variable::class, true ) ) {
-			$fields        = array_merge( $fields, array( 'attributes', 'variations', 'tax_status', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity' ) );
+			$fields        = array_merge( $fields, array( 'attributes', 'variations', 'tax_status', 'tax_class', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity' ) );
 			$product_props = array(
 				'date_on_sale_from' => null,
 				'date_on_sale_to'   => null,
@@ -767,6 +771,7 @@ trait ProductAbilityTrait {
 			'date_on_sale_from'  => 'set_date_on_sale_from',
 			'date_on_sale_to'    => 'set_date_on_sale_to',
 			'tax_status'         => 'set_tax_status',
+			'tax_class'          => 'set_tax_class',
 			'sold_individually'  => 'set_sold_individually',
 			'weight'             => 'set_weight',
 			'shipping_class'     => 'set_shipping_class_id',
@@ -788,9 +793,7 @@ trait ProductAbilityTrait {
 				continue;
 			}
 
-			$prepared_value = 'attributes' === $field
-				? self::prepare_product_attributes( $product, $input[ $field ] )
-				: self::prepare_product_field_value( $field, $input[ $field ], $current_image_ids );
+			$prepared_value = self::prepare_product_field_value( $product, $field, $input[ $field ], $current_image_ids );
 			if ( is_wp_error( $prepared_value ) ) {
 				$refused->merge_from( $prepared_value );
 				continue;
@@ -1694,12 +1697,29 @@ trait ProductAbilityTrait {
 	/**
 	 * Prepare a product field value before passing it to the product setter.
 	 *
-	 * @param string $field             Field name.
-	 * @param mixed  $value             Field value.
-	 * @param int[]  $current_image_ids Image IDs already assigned to the product.
+	 * @param \WC_Product $product           Product being changed.
+	 * @param string      $field             Field name.
+	 * @param mixed       $value             Field value.
+	 * @param int[]       $current_image_ids Image IDs already assigned to the product.
 	 * @return mixed|\WP_Error
 	 */
-	private static function prepare_product_field_value( string $field, $value, array $current_image_ids ) {
+	private static function prepare_product_field_value( \WC_Product $product, string $field, $value, array $current_image_ids ) {
+		if ( 'attributes' === $field ) {
+			return self::prepare_product_attributes( $product, $value );
+		}
+
+		if ( 'tax_class' === $field ) {
+			if ( '' === $value || 'standard' === $value || ( 'parent' === $value && $product instanceof \WC_Product_Variation ) || in_array( $value, \WC_Tax::get_tax_class_slugs(), true ) ) {
+				return $value;
+			}
+
+			return new \WP_Error(
+				'woocommerce_ability_product_tax_class_not_found',
+				__( 'The tax_class must be an existing tax class slug or an empty string for standard rates.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		if ( in_array( $field, array( 'name', 'description', 'short_description' ), true ) && is_string( $value ) ) {
 			return wp_kses_post( $value );
 		}
