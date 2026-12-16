@@ -1,4 +1,3 @@
 Significance: patch
-Type: update
-
-Update the Jetpack Config package to 4.0.1.
+Type: dev
+Comment: Update the bundled Jetpack Config package to 4.0.1; WooCommerce's connection setup is unchanged.
