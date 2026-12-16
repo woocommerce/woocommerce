@@ -1,4 +1,3 @@
 Significance: patch
-Type: update
-
-Update the Jetpack Autoloader package to 6.0.4 to pick up upstream fixes and hardening.
+Type: dev
+Comment: Update the bundled Jetpack Autoloader to 6.0.4; the generated class and file maps are unchanged.
