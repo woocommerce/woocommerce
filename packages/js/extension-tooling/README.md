@@ -76,7 +76,7 @@ The planner emits `.` for the project path. For a standalone extension, this mak
 
 ```json
 {
-	"inputs": [ ".nvmrc", ".npmrc", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml" ],
+	"inputs": [ ".nvmrc", ".npmrc", ".pnpmfile.cjs", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "patches" ],
 	"outputs": [ "node_modules/.modules.yaml" ],
 	"checks": [ [ "woo-extension-tooling", "local-ci-prepare", "js", "--check-only" ] ],
 	"steps": [ [ "woo-extension-tooling", "local-ci-prepare", "js" ] ]

@@ -256,7 +256,7 @@ test( 'prepares JavaScript dependencies separately from the planned checks', ( c
 	write(
 		directory,
 		'test-bin/pnpm',
-		'#!/bin/sh\nif [ "$1" = --version ]; then echo 10.33.0; exit; fi\nprintf "%s %s\\n" "$CI" "$*" >> calls.log\n'
+		'#!/bin/sh\nif [ "$1" = --version ]; then echo "${PNPM_TEST_VERSION:-10.33.0}"; exit; fi\nprintf "%s %s\\n" "$CI" "$*" >> calls.log\n'
 	);
 	fs.chmodSync( path.join( bin, 'pnpm' ), 0o755 );
 	const job = plan( directory, base ).find( ( item ) => item.name === js );
@@ -268,6 +268,14 @@ test( 'prepares JavaScript dependencies separately from the planned checks', ( c
 		env
 	);
 	assert.equal( checked.status, 0, checked.stderr );
+	const mismatch = command(
+		directory,
+		process.execPath,
+		[ cli, 'local-ci-prepare', job.type, '--check-only' ],
+		{ ...env, PNPM_TEST_VERSION: '10.0.0' }
+	);
+	assert.equal( mismatch.status, 1 );
+	assert.match( mismatch.stderr, /Expected pnpm 10\.33\.0, got 10\.0\.0/ );
 	assert.ok( ! fs.existsSync( path.join( directory, 'calls.log' ) ) );
 
 	const prepared = command(
