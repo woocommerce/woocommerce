@@ -197,14 +197,17 @@ class CustomerDelete extends ActionableAbility {
 		 * @since 9.5.2
 		 */
 		$allowed_roles = (array) apply_filters( 'woocommerce_rest_customer_allowed_roles', array( 'customer', 'subscriber' ) );
-		if ( ! in_array( $customer->get_role(), $allowed_roles, true ) ) {
+		// Every role, not only the first that get_role() returns, so a customer who is also an administrator is refused.
+		$user          = get_userdata( $user_id );
+		$refused_roles = array_diff( $user instanceof \WP_User ? $user->roles : array(), $allowed_roles );
+		if ( $refused_roles ) {
 			return new \WP_Error(
 				'woocommerce_ability_customer_role_not_allowed',
 				sprintf(
-					/* translators: 1: customer ID, 2: role of the user, such as administrator, 3: comma-separated list of roles, such as customer, subscriber. */
+					/* translators: 1: customer ID, 2: comma-separated roles of the user, such as administrator, 3: comma-separated list of roles, such as customer, subscriber. */
 					__( 'Customer %1$d has the %2$s role and was not deleted. Only accounts with these roles can be deleted: %3$s.', 'woocommerce' ),
 					$input['id'],
-					$customer->get_role(),
+					implode( ', ', $refused_roles ),
 					implode( ', ', $allowed_roles )
 				),
 				array( 'status' => rest_authorization_required_code() )
