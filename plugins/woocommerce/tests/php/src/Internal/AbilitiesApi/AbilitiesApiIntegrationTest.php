@@ -460,7 +460,9 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 				}
 			}
 
-			$total_pages = (int) ( $response->get_headers()['X-WP-TotalPages'] ?? 1 );
+			$headers = $response->get_headers();
+			$this->assertArrayHasKey( 'X-WP-TotalPages', $headers, 'Response should report its page count' );
+			$total_pages = (int) $headers['X-WP-TotalPages'];
 			++$page;
 		} while ( $page <= $total_pages );
 
