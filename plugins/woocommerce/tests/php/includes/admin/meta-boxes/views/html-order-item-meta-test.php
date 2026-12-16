@@ -105,4 +105,64 @@ class Html_Order_Item_Meta_Test extends WC_Unit_Test_Case {
 		$this->assertCount( 1, $cart, 'Order again should restore the ordered variation.' );
 		$this->assertSame( 'Black%20White', reset( $cart )['variation']['attribute_finish'], 'Order again must keep the selected custom value.' );
 	}
+
+	/**
+	 * Non-scalar meta values that extensions add back to the formatted meta, keyed by meta ID.
+	 *
+	 * @return array<string, array{0: mixed, 1: string}>
+	 */
+	public function provide_non_scalar_meta_values(): array {
+		return array(
+			'object' => array(
+				(object) array(
+					'zone' => 'EU',
+					'cost' => 5,
+				),
+				'Zone: EU',
+			),
+			'array'  => array( array( 'Mug', 'Box' ), 'Mug, Box' ),
+		);
+	}
+
+	/**
+	 * @testdox Edit fields use the extension's formatted value when the stored meta value is not scalar.
+	 * @dataProvider provide_non_scalar_meta_values
+	 *
+	 * @param mixed  $stored_value    Stored meta value.
+	 * @param string $formatted_value Value the extension shows for it.
+	 */
+	public function test_edit_fields_use_formatted_value_for_non_scalar_meta( $stored_value, string $formatted_value ): void {
+		$order = wc_create_order();
+		$item  = new WC_Order_Item_Shipping();
+		$item->set_method_title( 'Table rate' );
+		$item->add_meta_data( 'rate_details', $stored_value );
+		$order->add_item( $item );
+		$order->save();
+
+		add_filter(
+			'woocommerce_order_item_get_formatted_meta_data',
+			function ( $formatted_meta, $order_item ) use ( $formatted_value ) {
+				foreach ( $order_item->get_meta_data() as $meta ) {
+					if ( 'rate_details' === $meta->key ) {
+						$formatted_meta[ $meta->id ] = (object) array(
+							'key'           => $meta->key,
+							'value'         => $formatted_value,
+							'display_key'   => 'Rate details',
+							'display_value' => $formatted_value,
+						);
+					}
+				}
+				return $formatted_meta;
+			},
+			10,
+			2
+		);
+
+		$item_id = $item->get_id();
+		$meta_id = $item->get_meta_data()[0]->id;
+		$fields  = $this->get_posted_meta_fields( $this->render_item_meta( $item ), $item_id );
+
+		$this->assertSame( 'rate_details', $fields['meta_key'][ $item_id ][ $meta_id ] ?? null, 'The edit field should keep the meta key.' );
+		$this->assertSame( $formatted_value, $fields['meta_value'][ $item_id ][ $meta_id ] ?? null, 'The edit field should hold the formatted value, not a cast of the stored value.' );
+	}
 }

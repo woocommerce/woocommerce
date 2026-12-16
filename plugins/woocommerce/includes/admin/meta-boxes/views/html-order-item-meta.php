@@ -48,8 +48,10 @@ $hidden_order_itemmeta = \Automattic\WooCommerce\Internal\Utilities\OrderItemMet
 						continue;
 					}
 
-					$meta_key   = isset( $raw_meta_data[ $meta_id ] ) ? $raw_meta_data[ $meta_id ]->key : $meta->key;
-					$meta_value = isset( $raw_meta_data[ $meta_id ] ) ? $raw_meta_data[ $meta_id ]->value : $meta->value;
+					// Extensions can add formatted entries for array or object meta; their formatted value is the editable one.
+					$use_raw    = isset( $raw_meta_data[ $meta_id ] ) && is_scalar( $raw_meta_data[ $meta_id ]->value );
+					$meta_key   = $use_raw ? $raw_meta_data[ $meta_id ]->key : $meta->key;
+					$meta_value = $use_raw ? $raw_meta_data[ $meta_id ]->value : $meta->value;
 					?>
 					<tr data-meta_id="<?php echo esc_attr( $meta_id ); ?>">
 						<td>
