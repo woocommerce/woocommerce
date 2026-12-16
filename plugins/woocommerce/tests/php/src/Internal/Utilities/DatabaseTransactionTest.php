@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Utilities;
 
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
+use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use WC_Unit_Test_Case;
 
 /**
@@ -11,9 +12,10 @@ use WC_Unit_Test_Case;
  *
  * The test bootstrap owns the transaction that every test runs in. These tests reset the owned depth to 0,
  * and replace each transaction statement with SELECT 1, so they can read the statements of a request that
- * owns no transaction without ending the test transaction. The autocommit check reads $autocommit instead.
+ * owns no transaction without ending the test transaction. The autocommit check and SET autocommit use $autocommit instead.
  */
 class DatabaseTransactionTest extends WC_Unit_Test_Case {
+	use LoggerSpyTrait;
 
 	/**
 	 * Transaction statements, in order.
@@ -23,9 +25,9 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	private $statements = array();
 
 	/**
-	 * The autocommit value that the connection reports.
+	 * The autocommit value that the connection reports, or NULL for a read that fails.
 	 *
-	 * @var int
+	 * @var int|string
 	 */
 	private $autocommit = 1;
 
@@ -73,6 +75,9 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 		if ( 'SELECT @@autocommit' === $query ) {
 			$this->statements[] = $query;
 			return 'SELECT ' . $this->autocommit;
+		}
+		if ( 0 === strpos( $query, 'SET autocommit = ' ) ) {
+			$this->autocommit = (int) substr( $query, -1 );
 		}
 		foreach ( array( 'START TRANSACTION', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE SAVEPOINT', 'SET autocommit' ) as $prefix ) {
 			if ( 0 === strpos( $query, $prefix ) ) {
@@ -246,21 +251,27 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox run() should roll back its savepoint and return a WP_Error after a deadlock in a transaction that a caller started.
+	 * @testdox run() should roll back its savepoint and return a WP_Error after a deadlock in a transaction that a caller started, also when the callback refuses, because the queries after the deadlock commit one by one.
+	 * @testWith [false, ["START TRANSACTION", "SAVEPOINT wc_1", "ROLLBACK TO SAVEPOINT wc_1"]]
+	 *           [true, ["START TRANSACTION", "SAVEPOINT wc_1", "ROLLBACK TO SAVEPOINT wc_1", "SELECT @@autocommit"]]
+	 *
+	 * @param bool     $refuse     Whether the callback returns a WP_Error.
+	 * @param string[] $statements Expected transaction statements.
 	 */
-	public function test_run_rolls_back_a_caller_transaction_after_a_deadlock(): void {
+	public function test_run_rolls_back_a_caller_transaction_after_a_deadlock( bool $refuse, array $statements ): void {
 		wc_transaction_query( 'start' );
 
 		$result = DatabaseTransaction::run(
-			static function () {
+			static function () use ( $refuse ) {
 				global $wpdb;
 				$wpdb->last_error = 'Deadlock found when trying to get lock; try restarting transaction';
-				return 'done';
+				return $refuse ? new \WP_Error( 'refused', 'Refused.' ) : 'done';
 			}
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( array( 'START TRANSACTION', 'SAVEPOINT wc_1', 'ROLLBACK TO SAVEPOINT wc_1' ), $this->statements );
+		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
+		$this->assertSame( $statements, $this->statements );
 		$this->assertFalse( DatabaseTransaction::is_open() );
 	}
 
@@ -279,6 +290,49 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( array( 'SELECT @@autocommit', 'SET autocommit = 0', 'START TRANSACTION', 'ROLLBACK', 'ROLLBACK', 'SET autocommit = 1' ), $this->statements );
+	}
+
+	/**
+	 * @testdox run() should pass on the callback's WP_Error or exception after a deadlock in the transaction it owns, because nothing after the deadlock is stored.
+	 */
+	public function test_run_keeps_the_refusal_after_a_deadlock_in_its_own_transaction(): void {
+		$deadlock = static function () {
+			global $wpdb;
+			$wpdb->last_error = 'Deadlock found when trying to get lock; try restarting transaction';
+		};
+
+		$result = DatabaseTransaction::run(
+			static function () use ( $deadlock ) {
+				$deadlock();
+				return new \WP_Error( 'refused', 'Refused.' );
+			}
+		);
+		$this->assertSame( 'refused', $result->get_error_code() );
+
+		$this->expectExceptionMessage( 'Disk full.' );
+		DatabaseTransaction::run(
+			static function () use ( $deadlock ) {
+				$deadlock();
+				throw new \RuntimeException( 'Disk full.' );
+			}
+		);
+	}
+
+	/**
+	 * @testdox run() should return its lost-write WP_Error after a deadlock when it cannot read autocommit, because the queries after it might be stored.
+	 */
+	public function test_run_fails_after_a_deadlock_when_autocommit_is_unreadable(): void {
+		$result = DatabaseTransaction::run(
+			function () {
+				global $wpdb;
+				$wpdb->last_error = 'Deadlock found when trying to get lock; try restarting transaction';
+				$this->autocommit = 'NULL';
+				return new \WP_Error( 'refused', 'Refused.' );
+			}
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
 	}
 
 	/**
@@ -361,20 +415,31 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox run() should return a WP_Error when the connection drops and wpdb reconnects during the transaction.
+	 * @testdox run() should return a WP_Error when the connection drops and wpdb reconnects during the transaction, whether the callback returns, refuses or throws, and log what it threw.
+	 * @testWith ["return"]
+	 *           ["refuse"]
+	 *           ["throw"]
+	 *
+	 * @param string $outcome How the callback ends.
 	 */
-	public function test_run_fails_after_a_reconnect_during_the_transaction(): void {
+	public function test_run_fails_after_a_reconnect_during_the_transaction( string $outcome ): void {
 		$result = $this->run_on_connection_that_reconnects_on(
 			'UPDATE wp_posts SET post_title = 1',
-			static function () {
+			static function () use ( $outcome ) {
 				global $wpdb;
 				$wpdb->query( 'UPDATE wp_posts SET post_title = 1' );
-				return 'done';
+				if ( 'throw' === $outcome ) {
+					throw new \RuntimeException( 'Disk full.' );
+				}
+				return 'refuse' === $outcome ? new \WP_Error( 'refused', 'Refused.' ) : 'done';
 			}
 		);
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
+		if ( 'throw' === $outcome ) {
+			$this->assertLogged( 'error', 'Disk full.' );
+		}
 	}
 
 	/**
