@@ -320,7 +320,11 @@ class ProductReviewUpdate extends ActionableAbility {
 			'changed'         => $this->previous_status !== $this->new_status || $this->wrote_fields,
 			'previous_status' => $this->previous_status,
 		);
-		$review = $this->is_reply ? self::format_reply( $subject ) : self::format_review( $subject, true, true );
+		$stored = self::get_stored_comment( $subject );
+		if ( is_wp_error( $stored ) ) {
+			return $stored;
+		}
+		$review = $this->is_reply ? self::format_reply( $stored ) : self::format_review( $stored, true, true );
 		if ( is_wp_error( $review ) ) {
 			return $review;
 		}
