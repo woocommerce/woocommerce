@@ -202,6 +202,46 @@ class WebhookHandlerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should answer the capture webhook with an error when the order cannot store the payment, so PayPal sends it again.
+	 */
+	public function test_process_payment_capture_completed_fails_when_the_payment_is_not_stored(): void {
+		$test_order = \WC_Helper_Order::create_order();
+		$test_order->set_payment_method( 'paypal' );
+		$test_order->update_meta_data( PayPalConstants::PAYPAL_ORDER_META_ADDRESSES_UPDATED, 'yes' );
+		$test_order->save();
+
+		$webhook_data = array(
+			'event_type' => 'PAYMENT.CAPTURE.COMPLETED',
+			'resource'   => array(
+				'id'        => 'CAPTURE_123',
+				'status'    => 'COMPLETED',
+				'custom_id' => wp_json_encode(
+					array(
+						'order_id'  => $test_order->get_id(),
+						'order_key' => $test_order->get_order_key(),
+						'site_url'  => 'https://example.com',
+						'site_id'   => 12345,
+					)
+				),
+			),
+		);
+		$this->mock_request->method( 'get_json_params' )->willReturn( $webhook_data );
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function () {
+				throw new \Exception( 'Disk full.' );
+			}
+		);
+
+		$this->expectException( \Exception::class );
+		try {
+			$this->webhook_handler->process_webhook( $this->mock_request );
+		} finally {
+			$this->assertFalse( wc_get_order( $test_order->get_id() )->is_paid(), 'The order should stay unpaid' );
+		}
+	}
+
+	/**
 	 * Test process_payment_capture_completed skips already processed orders.
 	 *
 	 * @return void
