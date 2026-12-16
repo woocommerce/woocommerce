@@ -641,7 +641,7 @@ class Styles_Helper {
 		if ( $allow_css || ! is_string( $css_test_string ) ) {
 			return $allow_css;
 		}
-		$without_colors = preg_replace( '/\b(?:rgb|hsl)a?\([\d.%\s,\/]*(?:deg)?[\d.%\s,\/]*\)/i', '', $css_test_string );
+		$without_colors = preg_replace( '/\b(?:rgb|hsl)a?\([\d.%\s,\/]*+(?:deg)?+[\d.%\s,\/]*+\)/i', '', $css_test_string );
 		// The same check safecss_filter_attr() runs once its own allowed functions are removed.
 		return is_string( $without_colors ) && ! preg_match( '%[\\\\(&=}]|/\*%', $without_colors );
 	}
