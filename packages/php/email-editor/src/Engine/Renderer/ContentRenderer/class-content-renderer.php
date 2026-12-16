@@ -270,6 +270,8 @@ class Content_Renderer {
 			 * @since 2.9.2
 			 */
 			do_action( 'woocommerce_email_editor_render_start' );
+			// Listeners can change theme filters for the render, after a theme was already cached.
+			$this->theme_controller->clear_render_cache();
 			$rendered_html = get_the_block_template_html();
 		} finally {
 			$this->reset();
@@ -283,6 +285,7 @@ class Content_Renderer {
 			 * @since 2.18.0
 			 */
 			do_action( 'woocommerce_email_editor_render_end' );
+			$this->theme_controller->clear_render_cache();
 		}
 
 		return array(

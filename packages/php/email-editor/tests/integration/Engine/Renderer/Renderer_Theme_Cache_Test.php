@@ -11,10 +11,14 @@ namespace Automattic\WooCommerce\EmailEditor\Engine\Renderer;
 use Automattic\WooCommerce\EmailEditor\Engine\Email_Editor;
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 
+require_once __DIR__ . '/Wires_Core_Block_Renderers.php';
+
 /**
  * Integration test for how often a render builds the email theme.
  */
 class Renderer_Theme_Cache_Test extends \Email_Editor_Integration_Test_Case {
+	use Wires_Core_Block_Renderers;
+
 	/**
 	 * Number of theme builds, counted through the theme filter that runs once per build.
 	 *
@@ -35,6 +39,7 @@ class Renderer_Theme_Cache_Test extends \Email_Editor_Integration_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		$this->di_container->get( Email_Editor::class )->initialize();
+		$this->wire_core_block_renderers();
 		add_filter( 'woocommerce_email_editor_theme_json', array( $this, 'filter_theme' ) );
 	}
 
@@ -43,6 +48,7 @@ class Renderer_Theme_Cache_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function tearDown(): void {
 		remove_filter( 'woocommerce_email_editor_theme_json', array( $this, 'filter_theme' ) );
+		$this->unwire_core_block_renderers();
 		parent::tearDown();
 	}
 
@@ -91,6 +97,47 @@ class Renderer_Theme_Cache_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertStringContainsString( '#c3b2a1', $html );
 		$this->assertStringNotContainsString( '#a1b2c3', $html );
+	}
+
+	/**
+	 * Test theme filters that render_start and render_end listeners add and remove apply, even after another listener read the theme.
+	 */
+	public function testItAppliesThemeFiltersChangedInRenderStartAndEndListeners(): void {
+		$theme_controller = $this->di_container->get( Theme_Controller::class );
+		$narrow_layout    = function ( $theme ) {
+			$theme->merge(
+				new \WP_Theme_JSON(
+					array(
+						'version'  => 3,
+						'settings' => array( 'layout' => array( 'contentSize' => '432px' ) ),
+					),
+					'custom'
+				)
+			);
+			return $theme;
+		};
+		$read_theme       = function () use ( $theme_controller ) {
+			$theme_controller->get_layout_settings();
+		};
+		add_action( 'woocommerce_email_editor_render_start', $read_theme, 5 );
+		add_action(
+			'woocommerce_email_editor_render_start',
+			function () use ( $narrow_layout ) {
+				add_filter( 'woocommerce_email_editor_theme_json', $narrow_layout );
+			}
+		);
+		add_action( 'woocommerce_email_editor_render_end', $read_theme, 5 );
+		add_action(
+			'woocommerce_email_editor_render_end',
+			function () use ( $narrow_layout ) {
+				remove_filter( 'woocommerce_email_editor_theme_json', $narrow_layout );
+			}
+		);
+
+		$html = $this->render( '<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>A</p><!-- /wp:paragraph --></div><!-- /wp:column --><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>B</p><!-- /wp:paragraph --></div><!-- /wp:column --></div><!-- /wp:columns -->' );
+
+		$this->assertStringContainsString( 'email-block-group-content" width="432px"', $html, 'Blocks should be laid out with the filter added in render_start.' );
+		$this->assertStringContainsString( 'width="660px" style="width:660px"', $html, 'The template should be laid out without the filter removed in render_end.' );
 	}
 
 	/**

@@ -120,9 +120,11 @@ class Theme_Controller {
 	}
 
 	/**
-	 * Drops the theme and variables map cached for the render.
+	 * Drops the theme and variables map cached for the render, so the next call builds them again.
+	 *
+	 * @internal Only for this package's renderers; not a public API.
 	 */
-	private function clear_render_cache(): void {
+	public function clear_render_cache(): void {
 		$this->render_theme         = null;
 		$this->render_variables_map = null;
 	}
