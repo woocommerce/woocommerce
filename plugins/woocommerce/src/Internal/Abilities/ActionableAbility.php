@@ -150,16 +150,48 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether the ability runs extension fields and callbacks at all. When it returns false, the ability runs as
-	 * with the feature off: no `extensions` input, no field writes, no validators and no save callbacks.
+	 * Prepare the subject right before change() runs, or refuse the call. Runs only with the extensible_abilities
+	 * feature on. after_change() undoes what this did, before the save.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
-	 * @return bool
+	 * @param object $subject The object from load().
+	 * @return \WP_Error|null The refusal, or null to go ahead.
 	 */
-	protected function is_extensible(): bool {
-		return true;
+	protected function before_change( $subject ): ?\WP_Error {
+		return null;
 	}
+
+	/**
+	 * Undo what before_change() did, once change() and the validators have run, before the save.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The object from load().
+	 */
+	protected function after_change( $subject ): void {}
+
+	/**
+	 * Prepare the subject right before save(), inside the transaction. Runs only with the extensible_abilities
+	 * feature on, and only for a change that goes on to be saved.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The object from load().
+	 */
+	protected function before_save( $subject ): void {}
+
+	/**
+	 * Finish what before_save() started, once the save is over: run what the ability held until the change is
+	 * final, or drop it when the write was rolled back. Without transactions nothing rolls back, so a write that a
+	 * callback refused afterwards is kept. Runs only with the extensible_abilities feature on.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The object from load().
+	 * @param bool   $kept    Whether the write was kept, so it was not rolled back.
+	 */
+	protected function finish_change( $subject, bool $kept ): void {}
 
 	/**
 	 * The objects that save() deleted for good, so the after-save and after-complete callbacks can clean up after
@@ -219,11 +251,18 @@ abstract class ActionableAbility extends Ability {
 		}
 		$this->staged = new \SplObjectStorage();
 
-		$enabled = ExtensibleAbilitiesRuntime::is_enabled() && $this->is_extensible();
+		$enabled = ExtensibleAbilitiesRuntime::is_enabled();
 		$writes  = $enabled && $this->writes_extension_fields();
 		$updates = $writes ? $this->prepare_fields( $input['extensions'] ?? array(), $this->get_resource() ) : array();
 		if ( is_wp_error( $updates ) ) {
 			return $updates;
+		}
+
+		if ( $enabled ) {
+			$before = $this->before_change( $subject );
+			if ( null !== $before ) {
+				return $before;
+			}
 		}
 
 		$refused = new \WP_Error();
@@ -233,6 +272,9 @@ abstract class ActionableAbility extends Ability {
 			$changed = new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
 		} catch ( \Throwable $e ) {
 			$this->log_failure( 'change', $e );
+			if ( $enabled ) {
+				$this->after_change( $subject );
+			}
 			return self::save_failed();
 		}
 		$core_refused = is_wp_error( $changed );
@@ -245,10 +287,16 @@ abstract class ActionableAbility extends Ability {
 		foreach ( (array) $changed as $secondary ) {
 			$resource_name = $secondary[2] ?? $this->get_resource();
 			if ( ! ExtensibleAbilitiesRuntime::is_resource_registered( $resource_name ) ) {
+				if ( $enabled ) {
+					$this->after_change( $subject );
+				}
 				return $this->unknown_resource_error( $resource_name, 'change' );
 			}
 			$fields = $writes ? $this->prepare_fields( $secondary[1], $resource_name ) : array();
 			if ( is_wp_error( $fields ) ) {
+				if ( $enabled ) {
+					$this->after_change( $subject );
+				}
 				return $fields;
 			}
 			$objects[] = array( $secondary[0], $fields, $resource_name );
@@ -274,6 +322,9 @@ abstract class ActionableAbility extends Ability {
 		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name ) ) {
 			$this->validate( $object, $resource_name, $subject, $saving, $deleting, $sent, $refused );
 		}
+		if ( $enabled ) {
+			$this->after_change( $subject );
+		}
 		if ( $core_refused || $refused->has_errors() ) {
 			return self::join_refusals( $refused );
 		}
@@ -282,6 +333,9 @@ abstract class ActionableAbility extends Ability {
 		try {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled ) {
+					if ( $enabled ) {
+						$this->before_save( $subject );
+					}
 					$saved = $this->save( $subject );
 					if ( is_wp_error( $saved ) || ! $enabled ) {
 						return $saved;
@@ -291,16 +345,23 @@ abstract class ActionableAbility extends Ability {
 			);
 		} catch ( \Throwable $e ) {
 			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			if ( $enabled ) {
+				$this->finish_change_after_save( $subject, ! DatabaseTransaction::is_enabled() );
+			}
 			throw $e;
 		}
 		if ( is_wp_error( $saved ) ) {
 			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			if ( $enabled ) {
+				$this->finish_change_after_save( $subject, ! DatabaseTransaction::is_enabled() );
+			}
 			return $saved;
 		}
 		$id = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
 		if ( $enabled ) {
+			$failed             = array_filter( array( $this->finish_change_after_save( $subject, true ) ) );
 			list( $own, $call ) = $this->get_save_context( $objects );
-			$failed             = self::after_complete( $own, $call, $sent );
+			$failed             = array_merge( $failed, self::after_complete( $own, $call, $sent ) );
 			if ( ! empty( $failed ) ) {
 				return ExtensibleAbilitiesRuntime::saved_write_error(
 					new \WP_Error( 'woocommerce_after_complete_failed', implode( ' ', $failed ) ),
@@ -639,7 +700,7 @@ abstract class ActionableAbility extends Ability {
 	 */
 	protected function prepare_properties( array $args ): array {
 		$args['execute_callback'] = array( $this, 'execute_change' );
-		if ( is_array( $args['input_schema'] ?? null ) && ExtensibleAbilitiesRuntime::is_enabled() && $this->is_extensible() && $this->writes_extension_fields() ) {
+		if ( is_array( $args['input_schema'] ?? null ) && ExtensibleAbilitiesRuntime::is_enabled() && $this->writes_extension_fields() ) {
 			$args['input_schema'] = $this->add_extensions_input_schema( $args['input_schema'] );
 		}
 		return parent::prepare_properties( $args );
@@ -886,6 +947,24 @@ abstract class ActionableAbility extends Ability {
 			}
 		}
 		return $schema;
+	}
+
+	/**
+	 * Run finish_change() once the save is over. The write is already committed or rolled back, so a throw is
+	 * logged and reported, and does not replace the result of the save.
+	 *
+	 * @param object $subject The object from load().
+	 * @param bool   $kept    Whether the write was kept.
+	 * @return string|null A message when finish_change() threw.
+	 */
+	private function finish_change_after_save( $subject, bool $kept ): ?string {
+		try {
+			$this->finish_change( $subject, $kept );
+			return null;
+		} catch ( \Throwable $e ) {
+			$this->log_failure( 'finish', $e );
+			return __( 'The work that follows the save failed.', 'woocommerce' );
+		}
 	}
 
 	/**

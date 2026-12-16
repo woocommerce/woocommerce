@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\OrderStatus;
@@ -130,7 +131,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should send no email and queue no email job when a lock wait timeout rolls back a processing order.
+	 * @testdox Should send no email and queue no email job when a lock wait timeout, or with the feature on a refusing after-save callback, rolls back a processing order.
 	 *
 	 * @dataProvider delivery_storage_and_feature
 	 * @param bool $deferred Whether transactional emails are deferred.
@@ -140,14 +141,30 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	public function test_sends_nothing_when_the_order_rolls_back( bool $deferred, bool $hpos, bool $enabled ): void {
 		$this->arrange( $deferred, $hpos, $enabled );
 		$before = $this->get_order_ids();
-		add_action(
-			'woocommerce_order_status_changed',
-			static function (): void {
-				global $wpdb;
-				$wpdb->last_error = 'Lock wait timeout exceeded; try restarting transaction';
-			}
-		);
+		if ( $enabled ) {
+			// With the feature on, the status hooks wait until the change is final, so an after-save callback refuses it.
+			$this->enable_extensible_abilities(
+				static function (): void {
+					ExtensibleAbilities::register_after_save(
+						array(
+							'resource'  => 'order',
+							'namespace' => 'test-ext',
+							'callback'  => static fn() => new \WP_Error( 'test_refused', 'Refused.' ),
+						)
+					);
+				}
+			);
+		} else {
+			add_action(
+				'woocommerce_order_status_changed',
+				static function (): void {
+					global $wpdb;
+					$wpdb->last_error = 'Lock wait timeout exceeded; try restarting transaction';
+				}
+			);
+		}
 		$notified = did_action( 'woocommerce_order_status_pending_to_processing_notification' );
+		$changed  = did_action( 'woocommerce_order_status_changed' );
 
 		$result = wp_get_ability( OrderCreate::ABILITY_NAME )->execute( $this->get_input() );
 
@@ -156,17 +173,21 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 		$this->assertSame( array(), $this->mails, 'No email should be sent.' );
 		$this->assertSame( array(), $this->get_queued_emails(), 'No email job should be queued.' );
 		$this->assertSame( $notified, did_action( 'woocommerce_order_status_pending_to_processing_notification' ) );
+		if ( $enabled ) {
+			$this->assertSame( $changed, did_action( 'woocommerce_order_status_changed' ), 'A refused change should fire no status hook.' );
+		}
 	}
 
 	/**
 	 * @testdox Should deliver the customer email exactly once when the processing order is saved.
 	 *
-	 * @dataProvider delivery_and_storage
+	 * @dataProvider delivery_storage_and_feature
 	 * @param bool $deferred Whether transactional emails are deferred.
 	 * @param bool $hpos     Whether orders are stored in the custom orders table.
+	 * @param bool $enabled  Whether the extensible abilities feature is on.
 	 */
-	public function test_delivers_the_email_once_when_the_order_is_saved( bool $deferred, bool $hpos ): void {
-		$this->arrange( $deferred, $hpos, false );
+	public function test_delivers_the_email_once_when_the_order_is_saved( bool $deferred, bool $hpos, bool $enabled ): void {
+		$this->arrange( $deferred, $hpos, $enabled );
 
 		$result = wp_get_ability( OrderCreate::ABILITY_NAME )->execute( $this->get_input() );
 
@@ -177,6 +198,40 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 		} else {
 			$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get one email.' );
 			$this->assertSame( array(), $this->get_queued_emails() );
+		}
+	}
+
+	/**
+	 * @testdox Should deliver the customer email once when an after-complete callback throws after the order is saved.
+	 *
+	 * @dataProvider delivery_and_storage
+	 * @param bool $deferred Whether transactional emails are deferred.
+	 * @param bool $hpos     Whether orders are stored in the custom orders table.
+	 */
+	public function test_delivers_the_email_when_an_after_complete_callback_throws( bool $deferred, bool $hpos ): void {
+		$this->arrange( $deferred, $hpos, true );
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_complete(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function () {
+							throw new \RuntimeException( 'Callback failed.' );
+						},
+					)
+				);
+			}
+		);
+
+		$result = wp_get_ability( OrderCreate::ABILITY_NAME )->execute( $this->get_input() );
+
+		$this->assertWPError( $result );
+		$this->assertTrue( $result->get_error_data()['saved'] ?? false, 'The order should be saved.' );
+		if ( $deferred ) {
+			$this->assertSame( array( 'woocommerce_order_status_pending_to_processing' ), $this->get_queued_emails() );
+		} else {
+			$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get one email.' );
 		}
 	}
 
