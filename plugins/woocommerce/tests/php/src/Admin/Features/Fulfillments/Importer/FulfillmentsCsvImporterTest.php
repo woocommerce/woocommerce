@@ -1686,9 +1686,10 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 		$reads           = 0;
 		$logger          = new \WC_Logger( array( new \WC_Log_Handler_DB() ) );
 		$previous_logger = wc_get_logger();
+		$use_test_logger = static fn() => $logger;
 
 		try {
-			add_filter( 'woocommerce_logging_class', fn() => $logger );
+			add_filter( 'woocommerce_logging_class', $use_test_logger, PHP_INT_MAX );
 
 			add_filter(
 				'query',
@@ -1714,13 +1715,13 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 				$this->assertStringContainsString( $wpdb->prefix . 'wc_order_fulfillments_missing', $message, 'The importer log includes the database error' );
 			}
 		} finally {
-			remove_all_filters( 'woocommerce_logging_class' );
+			remove_filter( 'woocommerce_logging_class', $use_test_logger, PHP_INT_MAX );
 
 			// The cached test logger also matches the default WC_Logger class.
 			$restore_logger = static fn() => $previous_logger;
-			add_filter( 'woocommerce_logging_class', $restore_logger );
+			add_filter( 'woocommerce_logging_class', $restore_logger, PHP_INT_MAX );
 			wc_get_logger();
-			remove_filter( 'woocommerce_logging_class', $restore_logger );
+			remove_filter( 'woocommerce_logging_class', $restore_logger, PHP_INT_MAX );
 		}
 	}
 
