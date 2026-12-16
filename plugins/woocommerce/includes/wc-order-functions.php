@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Orders\UnpaidOrderTimeoutMarker;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Utilities\StringUtil;
@@ -661,6 +662,9 @@ function wc_create_refund( $args = array() ) {
 				foreach ( $refunded_item->get_meta_data() as $meta ) {
 					$meta->id = 0;
 				}
+
+				// The split snapshot describes the sold line, not the refund.
+				$refunded_item->delete_meta_data( EnteredLinePrice::META_KEY );
 
 				$refunded_item->add_meta_data( '_refunded_item_id', $item_id, true );
 				$refunded_item->set_total( wc_format_refund_total( $refund_total ) );

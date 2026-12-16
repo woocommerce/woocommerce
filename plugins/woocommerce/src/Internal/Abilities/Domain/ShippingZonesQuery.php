@@ -8,6 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -88,11 +89,11 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 	 * List shipping zones.
 	 *
 	 * @param array $input Ability input.
-	 * @return array
+	 * @return array|\WP_Error
 	 *
 	 * @since 11.4.0
 	 */
-	public static function execute( array $input ): array {
+	public static function execute( array $input ) {
 		$zones   = array_values( \WC_Shipping_Zones::get_shipping_zones() );
 		$zones[] = new \WC_Shipping_Zone( 0 );
 
@@ -106,7 +107,20 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 			);
 		}
 
-		return array( 'zones' => array_values( array_map( array( __CLASS__, 'format_zone_for_response' ), $zones ) ) );
+		$zones   = array_values( $zones );
+		$methods = array_map( static fn( \WC_Shipping_Zone $zone ): array => array_values( $zone->get_shipping_methods() ), $zones );
+		ExtensibleAbilities::prime( 'shipping_method', array_merge( array(), ...$methods ) );
+
+		$formatted = array();
+		foreach ( $zones as $index => $zone ) {
+			$data = self::format_zone_for_response( $zone, $methods[ $index ] );
+			if ( is_wp_error( $data ) ) {
+				return $data;
+			}
+			$formatted[] = $data;
+		}
+
+		return array( 'zones' => $formatted );
 	}
 
 	/**

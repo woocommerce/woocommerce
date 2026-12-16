@@ -113,7 +113,7 @@ export default class SessionManager {
 		const encoded = encodeURIComponent( JSON.stringify( sessionData ) );
 		const expires = sessionData.expires || this.getSessionExpirationTime();
 
-		document.cookie = `${ COOKIE_NAME }=${ encoded }; expires=${ expires }; path=/; secure; samesite=strict`;
+		document.cookie = `${ COOKIE_NAME }=${ encoded }; expires=${ expires }; path=/; secure; samesite=lax`;
 
 		const isCookieSet = getCookie( COOKIE_NAME ) === encoded;
 		return isCookieSet;
@@ -195,7 +195,7 @@ export default class SessionManager {
 	 */
 	clearSession() {
 		// Clear cookie
-		document.cookie = `${ COOKIE_NAME }=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; secure; samesite=strict`;
+		document.cookie = `${ COOKIE_NAME }=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; secure; samesite=lax`;
 
 		// Reset session variables
 		this.sessionId = null;

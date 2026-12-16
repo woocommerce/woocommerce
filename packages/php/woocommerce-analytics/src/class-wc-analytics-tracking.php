@@ -763,10 +763,30 @@ class WC_Analytics_Tracking {
 			&& is_ssl() // The cookie is `secure`, like the client's.
 			&& ! headers_sent()
 			&& ! Consent_Manager::is_waiting_for_statistics_consent()
-			// A cross-site link does not send the `SameSite=Strict` cookie, so a live session can look expired.
-			// Write only when the header says the request is not cross-site; one without it may be.
-			&& in_array( sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) ), array( 'same-origin', 'same-site', 'none' ), true )
+			// Where the browser leaves out the cookie, a live session can look expired.
+			&& self::is_session_cookie_sent()
 			&& ! self::is_uuid( self::get_session_details()['session_id'] ?? null );
+	}
+
+	/**
+	 * Whether the browser sends the `SameSite=Lax` session cookie with this request, when it has one: on a
+	 * same-site request, or a GET page load from a link on another site. A request without the header may be cross-site.
+	 *
+	 * @return bool
+	 */
+	private static function is_session_cookie_sent() {
+		$fetch = static function ( $header ) {
+			return sanitize_text_field( wp_unslash( $_SERVER[ $header ] ?? '' ) );
+		};
+		$site  = $fetch( 'HTTP_SEC_FETCH_SITE' );
+
+		if ( in_array( $site, array( 'same-origin', 'same-site', 'none' ), true ) ) {
+			return true;
+		}
+
+		return 'cross-site' === $site
+			&& 'document' === $fetch( 'HTTP_SEC_FETCH_DEST' )
+			&& 'GET' === strtoupper( $fetch( 'REQUEST_METHOD' ) );
 	}
 
 	/**
@@ -786,7 +806,7 @@ class WC_Analytics_Tracking {
 				'expires'  => self::get_session_cookie_expiry(),
 				'path'     => '/',
 				'secure'   => true,
-				'samesite' => 'Strict',
+				'samesite' => 'Lax',
 			)
 		);
 	}

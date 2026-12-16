@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Onboarding;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Admin\Onboarding\OnboardingProfile;
 use Automattic\WooCommerce\Internal\Admin\Onboarding\OnboardingSetupWizard;
 use RuntimeException;
@@ -405,6 +406,54 @@ class OnboardingSetupWizardTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 500, $exception->getCode(), 'A failed persistence postcondition should use HTTP 500.' );
 		$this->assertSame( $profile, get_option( OnboardingProfile::DATA_OPTION ), 'A failed update should leave the profile unchanged.' );
+	}
+
+	/**
+	 * @testdox The activation redirect is postponed under WP-CLI, keeping the transient for the next admin page load.
+	 */
+	public function test_activation_redirect_is_postponed_under_wp_cli(): void {
+		wp_set_current_user( self::$admin_id );
+		set_transient( '_wc_activation_redirect', 1, 30 );
+		Constants::set_constant( 'WP_CLI', true );
+		$redirects = $this->observe_redirects();
+
+		$this->sut->do_admin_redirects();
+
+		$this->assertSame( array(), $redirects->getArrayCopy(), 'No redirect should be attempted under WP-CLI.' );
+		$this->assertNotFalse( get_transient( '_wc_activation_redirect' ), 'The transient should be kept so the redirect happens on the next admin page load.' );
+	}
+
+	/**
+	 * @testdox The activation redirect does not end the request when the redirect is cancelled through the wp_redirect filter.
+	 */
+	public function test_cancelled_activation_redirect_does_not_end_request(): void {
+		wp_set_current_user( self::$admin_id );
+		set_transient( '_wc_activation_redirect', 1, 30 );
+		$redirects = $this->observe_redirects();
+		add_filter( 'wp_redirect', '__return_false', PHP_INT_MAX );
+
+		$this->sut->do_admin_redirects();
+
+		$this->assertSame( array( wc_admin_url() ), $redirects->getArrayCopy(), 'The redirect to WooCommerce Home should be attempted once.' );
+		$this->assertFalse( get_transient( '_wc_activation_redirect' ), 'The transient should be cleared once the redirect was attempted.' );
+	}
+
+	/**
+	 * Record every location passed to wp_redirect() without changing it.
+	 *
+	 * @return \ArrayObject<int, string> The recorded locations.
+	 */
+	private function observe_redirects(): \ArrayObject {
+		$locations = new \ArrayObject();
+		add_filter(
+			'wp_redirect',
+			static function ( $location ) use ( $locations ) {
+				$locations[] = $location;
+				return $location;
+			}
+		);
+
+		return $locations;
 	}
 
 	/**

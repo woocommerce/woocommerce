@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "cb37b22eab56e49e5d7a4dc9af8bea4f",
+    "content-hash": "f98d5dd9e654981e2ed2920839073d85",
     "packages": [
         {
             "name": "automattic/block-delimiter",
