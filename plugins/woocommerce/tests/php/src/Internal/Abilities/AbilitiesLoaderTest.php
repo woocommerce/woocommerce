@@ -70,6 +70,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-reviews-query',
 		'woocommerce/shipping-zones-query',
 		'woocommerce/shipping-zone-create',
+		'woocommerce/shipping-zone-update',
+		'woocommerce/shipping-zone-delete',
 		'woocommerce/shipping-zone-method-create',
 		'woocommerce/shipping-zone-method-update',
 		'woocommerce/shipping-zone-method-delete',
@@ -449,6 +451,16 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'readonly'    => false,
 				'idempotent'  => false,
 				'destructive' => false,
+			),
+			'woocommerce/shipping-zone-update'        => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
+			'woocommerce/shipping-zone-delete'        => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
 			),
 			'woocommerce/shipping-zone-method-create' => array(
 				'readonly'    => false,
@@ -1301,6 +1313,17 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						),
 					),
 				),
+			),
+			'shipping-zone-update'        => array(
+				'woocommerce/shipping-zone-update',
+				array(
+					'id'   => 1,
+					'name' => 'Germany',
+				),
+			),
+			'shipping-zone-delete'        => array(
+				'woocommerce/shipping-zone-delete',
+				array( 'id' => 1 ),
 			),
 			'shipping-zone-method-create' => array(
 				'woocommerce/shipping-zone-method-create',
