@@ -270,8 +270,8 @@ class Html_Processing_Helper {
 		// Remove any whitespace.
 		$color = trim( $color );
 
-		// Check if it's a valid hex color (#fff, #ffffff, #ffffffff).
-		if ( preg_match( '/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $color ) ) {
+		// Check if it's a valid hex color (#fff, #fff8, #ffffff, #ffffffff).
+		if ( preg_match( '/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $color ) ) {
 			return strtolower( $color );
 		}
 

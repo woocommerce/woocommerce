@@ -142,6 +142,7 @@ class Html_Processing_Helper_Test extends \Email_Editor_Unit_Test {
 	public function testSanitizeColorWithValidHexColors(): void {
 		$valid_hex_colors = array(
 			'#fff',
+			'#fff8',
 			'#ffffff',
 			'#ffffffff',
 			'#000',
