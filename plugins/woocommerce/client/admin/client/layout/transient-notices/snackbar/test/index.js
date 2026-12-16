@@ -16,7 +16,10 @@ describe( 'Snackbar', () => {
 
 		const action = screen.getByRole( 'button', { name: 'Undo' } );
 
-		expect( action ).toHaveClass( 'components-snackbar__action', 'is-link' );
+		expect( action ).toHaveClass(
+			'components-snackbar__action',
+			'is-link'
+		);
 		expect( action ).not.toHaveClass( 'is-tertiary' );
 	} );
 } );
