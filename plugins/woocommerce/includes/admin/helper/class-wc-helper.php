@@ -2439,8 +2439,10 @@ class WC_Helper {
 				// Mirrors core's pre-download check (no error code); a malformed value counts as met, as before.
 				$requires_php                            = $updates[ $subscription['product_id'] ]['requires_php'] ?? '';
 				$subscription['update_requires_php_met'] = ! is_scalar( $requires_php ) || is_php_version_compatible( (string) $requires_php );
-				// The WooCommerce version the update needs, when this store runs an older one.
-				$subscription['update_requires_wc'] = WC_Helper_Updater::get_unmet_wc_requirement( $updates[ $subscription['product_id'] ] );
+				// The WooCommerce version the update needs, when this store runs an older one. A copy from WordPress.org isn't held back.
+				if ( ! empty( $subscription['local']['updates_from_wccom'] ) ) {
+					$subscription['update_requires_wc'] = WC_Helper_Updater::get_unmet_wc_requirement( $updates[ $subscription['product_id'] ] );
+				}
 			}
 
 			if ( ! empty( $updates[ $subscription['product_id'] ] ) ) {

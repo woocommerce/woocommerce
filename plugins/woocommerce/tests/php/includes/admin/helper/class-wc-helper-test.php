@@ -1189,16 +1189,18 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 			900202 => array( 'met-wc', '1.0' ),
 			900203 => array( 'malformed-wc', 'latest' ),
 			900204 => array( 'no-wc', null ),
+			900205 => array( 'wporg-copy', '99.0', false ),
 		);
 
 		$plugins       = array();
 		$subscriptions = array();
 		$updates       = array();
-		foreach ( $products as $product_id => list( $slug, $requires_wc ) ) {
+		foreach ( $products as $product_id => $product ) {
+			list( $slug, $requires_wc )   = $product;
 			$plugins[ "$slug/$slug.php" ] = array(
 				'Name'    => $slug,
 				'Version' => '1.0.0',
-				'Woo'     => "$product_id:abc",
+				'Woo'     => ( $product[2] ?? true ) ? "$product_id:abc" : '',
 			);
 			$subscriptions[]              = array(
 				'product_id'   => $product_id,
@@ -1243,6 +1245,7 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( '', $result[900202]['update_requires_wc'], 'A requirement the store meets is not reported.' );
 		$this->assertSame( '', $result[900203]['update_requires_wc'], 'A malformed requirement does not block the update.' );
 		$this->assertSame( '', $result[900204]['update_requires_wc'], 'An update without a requirement is not blocked.' );
+		$this->assertSame( '', $result[900205]['update_requires_wc'], 'A copy without a Woo header updates from WordPress.org and is not blocked.' );
 	}
 
 	/**
