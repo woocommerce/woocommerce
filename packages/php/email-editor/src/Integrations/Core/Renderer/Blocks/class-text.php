@@ -31,13 +31,16 @@ class Text extends Abstract_Block_Renderer {
 			return '';
 		}
 
-		$block_content        = $this->adjustStyleAttribute( $block_content, ! empty( $parsed_block['attrs']['style']['background']['backgroundImage'] ) );
 		$block_attributes     = wp_parse_args(
 			$parsed_block['attrs'] ?? array(),
 			array(
 				'style' => array(),
 			)
 		);
+		$block_styles         = Styles_Helper::add_background_image_defaults(
+			Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'spacing', 'border', 'background', 'background-color', 'color', 'typography' ) )
+		);
+		$block_content        = $this->adjustStyleAttribute( $block_content, ! empty( $block_styles['declarations']['background-image'] ) );
 		$html                 = new \WP_HTML_Tag_Processor( $block_content );
 		$classes              = 'email-text-block';
 		$alignment_from_class = null;
@@ -61,9 +64,6 @@ class Text extends Abstract_Block_Renderer {
 			$block_content = $html->get_updated_html();
 		}
 
-		$block_styles      = Styles_Helper::add_background_image_defaults(
-			Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'spacing', 'border', 'background', 'background-color', 'color', 'typography' ) )
-		);
 		$additional_styles = array(
 			'min-width'  => '100%', // prevent Gmail App from shrinking the table on mobile devices.
 			'word-break' => 'break-word', // prevent long unbreakable words (e.g. URLs) from expanding the table and breaking the email layout.
@@ -127,7 +127,7 @@ class Text extends Abstract_Block_Renderer {
 	 * Removes from the block's inner element the styles that the wrapping table cell renders.
 	 *
 	 * @param string $block_content Block content.
-	 * @param bool   $cell_has_image Whether the wrapping table cell renders a background image from the block attributes.
+	 * @param bool   $cell_has_image Whether the wrapping table cell renders a background image or gradient.
 	 */
 	private function adjustStyleAttribute( string $block_content, bool $cell_has_image ): string {
 		$html = new \WP_HTML_Tag_Processor( $block_content );

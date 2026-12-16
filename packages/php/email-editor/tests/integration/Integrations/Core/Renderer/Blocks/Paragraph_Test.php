@@ -472,4 +472,22 @@ class Paragraph_Test extends \Email_Editor_Integration_Test_Case {
 			'comment-like text in a value'  => array( '--frame:url(https://example.com/*a*/.jpg);color:#ff0000;', '--frame:url(https://example.com/*a*/.jpg);color:#ff0000;' ),
 		);
 	}
+
+	/**
+	 * Test it renders a background gradient once, on the table cell.
+	 */
+	public function testItRendersBackgroundGradientOnTableCellOnly(): void {
+		$gradient                           = 'linear-gradient(135deg,rgba(6,147,227,0.5) 0%,rgba(155,81,224,0.5) 100%)';
+		$parsed_paragraph                   = $this->parsed_paragraph;
+		$parsed_paragraph['attrs']['style'] = array( 'background' => array( 'gradient' => $gradient ) );
+		// The markup WordPress 7.2 renders for the block.
+		$content = '<p class="has-background" style="background-image:' . $gradient . ';">Lorem Ipsum</p>';
+
+		$rendered = $this->paragraph_renderer->render( $content, $parsed_paragraph, $this->rendering_context );
+
+		$this->assertSame( 1, substr_count( $rendered, 'linear-gradient' ) );
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'td' ) ) );
+		$this->assertStringContainsString( "background-image:{$gradient};", (string) $html->get_attribute( 'style' ) );
+	}
 }
