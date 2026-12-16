@@ -174,7 +174,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 
 == Changelog ==
 
-= 11.4.0 2026-XX-XX =
+= 11.4.0 2026-12-16 =
 
 **WooCommerce**
 
@@ -536,6 +536,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Dev - Move the shared refund calculation engine (DataUtils, RefundPreviewSchema) to the version-neutral Internal\RestApi\Refunds namespace. Backward compatibility shims keep the old class names working. [#68733](https://github.com/woocommerce/woocommerce/pull/68733)
 * Dev - Rename test titles, provider keys and helpers to match what each test asserts [#68887](https://github.com/woocommerce/woocommerce/pull/68887)
 * Dev - Split the schema of an extension ability field into `output_schema` and `input_schema`, rename `update_callback` to `set_callback`, and publish both schemas as the extension declares them. [#70442](https://github.com/woocommerce/woocommerce/pull/70442)
+* Dev - Add a Security changelog type, so security fixes are listed as "Security - " in the changelog. [#72301](https://github.com/woocommerce/woocommerce/pull/72301)
 * Tweak - Ability errors for extension fields now say what is wrong and what to do, for every bad field in one message: an unregistered namespace, an unknown field with the writable fields listed, a read-only field, or a bad value. [#70439](https://github.com/woocommerce/woocommerce/pull/70439)
 * Tweak - Ability errors now list every refused value of a product or order write in one message, so AI agents can fix them all in one retry. [#70752](https://github.com/woocommerce/woocommerce/pull/70752)
 * Tweak - Apply remote logging sanitization to tags and additional context, not only to the message and backtrace. [#70868](https://github.com/woocommerce/woocommerce/pull/70868)
