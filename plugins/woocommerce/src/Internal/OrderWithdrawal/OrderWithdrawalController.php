@@ -101,6 +101,7 @@ final class OrderWithdrawalController implements RegisterHooksInterface {
 		add_filter( 'woocommerce_get_query_vars', array( $this, 'add_query_var' ), 10, 1 );
 		add_filter( 'woocommerce_endpoint_' . OrderWithdrawalEndpoint::ENDPOINT_KEY . '_title', array( $this, 'get_endpoint_title' ), 10, 1 );
 		add_filter( 'woocommerce_settings_pages', array( $this, 'add_endpoint_setting' ), 10, 1 );
+		add_filter( 'rewrite_rules_array', array( $this, 'handle_rewrite_rules_array' ) );
 		add_action( 'woocommerce_account_' . OrderWithdrawalEndpoint::ENDPOINT_KEY . '_endpoint', array( $this, 'render_view' ) );
 
 		$this->email_preview->register();
@@ -161,6 +162,44 @@ final class OrderWithdrawalController implements RegisterHooksInterface {
 		}
 
 		return $query_vars;
+	}
+
+	/**
+	 * Restrict order withdrawal rewrite rules to the endpoint URL without a trailing path.
+	 *
+	 * @param array<string,string> $rules Generated rewrite rules.
+	 * @return array<string,string>
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 */
+	public function handle_rewrite_rules_array( $rules ): array {
+		if ( ! is_array( $rules ) ) {
+			return array();
+		}
+
+		$slug = $this->endpoint->get_slug();
+		if ( '' === $slug ) {
+			return $rules;
+		}
+
+		// WordPress appends this suffix to endpoint rules, allowing any trailing path.
+		$endpoint_suffix = $slug . '(/(.*))?/?$';
+		// Match the final query parameter, e.g. &withdraw-order=$matches[3], keeping its name in capture group 1.
+		$query_pattern  = '/(&' . preg_quote( $slug, '/' ) . '=)\$matches\[\d+\]$/';
+		$filtered_rules = array();
+
+		foreach ( $rules as $regex => $query ) {
+			if ( substr( $regex, -strlen( $endpoint_suffix ) ) === $endpoint_suffix && preg_match( $query_pattern, $query, $matches ) ) {
+				$regex = substr( $regex, 0, -strlen( $endpoint_suffix ) ) . $slug . '/?$';
+				// The path capture no longer exists, so keep the endpoint query parameter with an empty value.
+				$query = substr( $query, 0, -strlen( $matches[0] ) ) . $matches[1];
+			}
+
+			$filtered_rules[ $regex ] = $query;
+		}
+
+		return $filtered_rules;
 	}
 
 	/**
