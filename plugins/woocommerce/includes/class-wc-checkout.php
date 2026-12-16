@@ -28,7 +28,15 @@ defined( 'ABSPATH' ) || exit;
  * Checkout class.
  */
 class WC_Checkout {
+
 	use CogsAwareTrait;
+
+	/**
+	 * Core checkout field types that hold a single string value, as rendered by woocommerce_form_field().
+	 *
+	 * @var string[]
+	 */
+	private const SINGLE_VALUE_FIELD_TYPES = array( 'country', 'state', 'textarea', 'text', 'password', 'datetime', 'datetime-local', 'date', 'month', 'time', 'week', 'number', 'email', 'url', 'tel', 'hidden', 'select', 'radio' );
 
 	/**
 	 * Checkout/order-level shipping fields that should not be persisted as generic meta.
@@ -303,7 +311,7 @@ class WC_Checkout {
 	protected function initialize_checkout_fields() {
 		// Fields are based on billing/shipping country. Grab those values but ensure they are valid for the store before using.
 		$billing_country   = $this->get_value( 'billing_country' );
-		$billing_country   = empty( $billing_country ) ? WC()->countries->get_base_country() : $billing_country;
+		$billing_country   = empty( $billing_country ) || ! is_string( $billing_country ) ? WC()->countries->get_base_country() : $billing_country;
 		$allowed_countries = WC()->countries->get_allowed_countries();
 
 		if ( ! array_key_exists( $billing_country, $allowed_countries ) ) {
@@ -311,7 +319,7 @@ class WC_Checkout {
 		}
 
 		$shipping_country  = $this->get_value( 'shipping_country' );
-		$shipping_country  = empty( $shipping_country ) ? WC()->countries->get_base_country() : $shipping_country;
+		$shipping_country  = empty( $shipping_country ) || ! is_string( $shipping_country ) ? WC()->countries->get_base_country() : $shipping_country;
 		$allowed_countries = WC()->countries->get_shipping_countries();
 
 		if ( ! array_key_exists( $shipping_country, $allowed_countries ) ) {
@@ -1144,7 +1152,7 @@ class WC_Checkout {
 			'terms'                              => (int) isset( $_POST['terms'] ),
 			'terms-field'                        => (int) isset( $_POST['terms-field'] ),
 			'createaccount'                      => (int) ( $this->is_registration_enabled() ? ! empty( $_POST['createaccount'] ) : false ),
-			'payment_method'                     => isset( $_POST['payment_method'] ) ? wc_clean( wp_unslash( $_POST['payment_method'] ) ) : '',
+			'payment_method'                     => isset( $_POST['payment_method'] ) && is_string( $_POST['payment_method'] ) ? wc_clean( wp_unslash( $_POST['payment_method'] ) ) : '',
 			'shipping_method'                    => isset( $_POST['shipping_method'] ) ? wc_clean( wp_unslash( $_POST['shipping_method'] ) ) : '',
 			'ship_to_different_address'          => ! empty( $_POST['ship_to_different_address'] ) && ! wc_ship_to_billing_address_only(),
 			'woocommerce_checkout_update_totals' => isset( $_POST['woocommerce_checkout_update_totals'] ),
@@ -1168,6 +1176,11 @@ class WC_Checkout {
 				} elseif ( isset( $field['default'] ) && 'checkbox' !== $type && ! $form_was_shown ) {
 					$value = $field['default'];
 				} else {
+					$value = '';
+				}
+
+				// Core single-value fields can't take an array, so treat one as empty. Custom field types may take arrays.
+				if ( is_array( $value ) && in_array( $type, self::SINGLE_VALUE_FIELD_TYPES, true ) ) {
 					$value = '';
 				}
 

@@ -379,6 +379,18 @@ class AbstractAddressSchemaTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return a validation error, not a TypeError, for an email posted as an array.
+	 */
+	public function test_rejects_email_posted_as_array(): void {
+		$address = $this->make_address( array( 'email' => array( 'jane@example.com' ) ) );
+
+		$result = $this->sut->validate_callback( $address, new \WP_REST_Request(), 'billing_address' );
+
+		$this->assertWPError( $result );
+		$this->assertContains( 'invalid_email', $result->get_error_codes() );
+	}
+
+	/**
 	 * @testdox Should accept a partial address with a blank state and postcode.
 	 */
 	public function test_accepts_blank_state_and_postcode_in_partial_address(): void {
