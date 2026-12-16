@@ -185,6 +185,20 @@ node tests/e2e/envs/qit/build-packages.mjs "$(mktemp -d)"
 
 The build fails before copying anything if a list has a blank, repeated or missing entry, or a path outside `tests/`.
 
+The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages and checks their manifests with the QIT CLI's parser on every pull request that touches what they contain. On a push to `trunk` or a release branch, or a manual run there, it also publishes them in `woocommerce/woocommerce`: both packages under each label in turn, stopping at the first failure or the first one QIT doesn't list:
+
+- `trunk` publishes `nightly`.
+- `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, then `x.y`, then `latest` when x.y is the WordPress.org stable version's line.
+
+CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
+
+Run the packaging tests from `plugins/woocommerce`. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
+
+```bash
+QIT_CLI_SRC=/path/to/qit-cli/src node --test tests/e2e/envs/qit/ci/*.test.mjs
+vendor/bin/phpunit --no-configuration tests/e2e/envs/qit/tests/RunPlaywrightTest.php
+```
+
 ## Writing e2e tests
 
 There are no hard rules for writing tests, but use your common sense when it comes to code duplication and layers of

@@ -1,0 +1,244 @@
+/**
+ * External dependencies
+ */
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { test } from 'node:test';
+
+/**
+ * Internal dependencies
+ */
+import { computeLabels, VERSION_FLOOR } from './labels.mjs';
+
+const SHA = '0123abcdef4567890123abcdef4567890123abcd';
+const TRUNK = 'refs/heads/trunk';
+
+const release = ( version ) => `refs/heads/release/${ version }`;
+
+test( 'the floor is 11.5', () => {
+	assert.equal( VERSION_FLOOR, '11.5' );
+} );
+
+test( 'trunk publishes nightly and ignores the stable version', () => {
+	for ( const stableVersion of [
+		undefined,
+		'',
+		'not a version',
+		'11.5.2',
+	] ) {
+		assert.deepEqual(
+			computeLabels( {
+				ref: TRUNK,
+				sha: SHA,
+				packageVersion: '11.6.0-dev',
+				stableVersion,
+			} ),
+			[ 'nightly' ]
+		);
+	}
+} );
+
+test( 'a release branch at the floor publishes its candidate, then x.y', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.5' ),
+			sha: SHA,
+			packageVersion: '11.5.0',
+			stableVersion: '11.4.3',
+		} ),
+		[ '11.5-rc-0123abc', '11.5' ]
+	);
+} );
+
+test( 'a release branch that is the stable line also publishes latest', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.6' ),
+			sha: SHA,
+			packageVersion: '11.6.2',
+			stableVersion: '11.6.1',
+		} ),
+		[ '11.6-rc-0123abc', '11.6', 'latest' ]
+	);
+} );
+
+test( 'a release branch older than the stable line does not publish latest', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.5' ),
+			sha: SHA,
+			packageVersion: '11.5.1',
+			stableVersion: '11.6.0',
+		} ),
+		[ '11.5-rc-0123abc', '11.5' ]
+	);
+} );
+
+test( 'a release branch newer than the stable line does not publish latest', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.6' ),
+			sha: SHA,
+			packageVersion: '11.6.0-rc.1',
+			stableVersion: '11.5.3',
+		} ),
+		[ '11.6-rc-0123abc', '11.6' ]
+	);
+} );
+
+test( 'versions compare numerically: 11.10 is above 11.9 and the floor', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.10' ),
+			sha: SHA,
+			packageVersion: '11.10.0',
+			stableVersion: '11.9.2',
+		} ),
+		[ '11.10-rc-0123abc', '11.10' ]
+	);
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.10' ),
+			sha: SHA,
+			packageVersion: '11.10.0',
+			stableVersion: '11.10.0',
+		} ),
+		[ '11.10-rc-0123abc', '11.10', 'latest' ]
+	);
+	assert.deepEqual(
+		computeLabels( {
+			ref: TRUNK,
+			sha: SHA,
+			packageVersion: '11.10.0-dev',
+		} ),
+		[ 'nightly' ]
+	);
+} );
+
+test( 'the stable line matches on major.minor, not as a prefix', () => {
+	assert.deepEqual(
+		computeLabels( {
+			ref: release( '11.10' ),
+			sha: SHA,
+			packageVersion: '11.10.0',
+			stableVersion: '11.1.0',
+		} ),
+		[ '11.10-rc-0123abc', '11.10' ]
+	);
+} );
+
+const refusals = [
+	[
+		'a branch other than trunk or release/x.y',
+		{ ref: 'refs/heads/feature/qit' },
+		/refs\/heads\/feature\/qit/,
+	],
+	[ 'a tag', { ref: 'refs/tags/11.6.0' }, /refs\/tags\/11\.6\.0/ ],
+	[ 'a pull request ref', { ref: 'refs/pull/1/merge' }, /refs\/pull/ ],
+	[
+		'a release branch without a minor',
+		{ ref: release( '11' ) },
+		/release\/11/,
+	],
+	[
+		'a release branch with a patch',
+		{ ref: release( '11.6.1' ) },
+		/release\/11\.6\.1/,
+	],
+	[ 'a missing ref', { ref: undefined }, /ref/ ],
+	[
+		'a release branch whose x.y is not package.json’s',
+		{ ref: release( '11.6' ), packageVersion: '11.7.0' },
+		/release\/11\.6.*11\.7\.0/,
+	],
+	[
+		'a missing package version',
+		{ packageVersion: undefined },
+		/package version/,
+	],
+	[
+		'a package version without a patch',
+		{ packageVersion: '11.6' },
+		/11\.6/,
+	],
+	[
+		'a package version that is not a version',
+		{ packageVersion: 'trunk' },
+		/trunk/,
+	],
+	[
+		'trunk below the floor',
+		{ ref: TRUNK, packageVersion: '11.4.0-dev' },
+		/11\.4.*11\.5/,
+	],
+	[
+		'a release branch below the floor',
+		{
+			ref: release( '11.4' ),
+			packageVersion: '11.4.1',
+			stableVersion: '11.5.0',
+		},
+		/11\.4.*11\.5/,
+	],
+	[
+		'10.99, below the floor though it sorts above as text',
+		{ ref: release( '10.99' ), packageVersion: '10.99.0' },
+		/10\.99.*11\.5/,
+	],
+	[ 'a sha that is not hex', { sha: 'zzzzzzz123' }, /zzzzzzz123/ ],
+	[ 'a sha shorter than 7', { sha: 'abc1234'.slice( 0, 6 ) }, /abc123/ ],
+	[ 'a missing sha', { sha: undefined }, /sha/ ],
+	[
+		'a release run without the stable version',
+		{ stableVersion: undefined },
+		/stable version/,
+	],
+	[
+		'a release run with an empty stable version',
+		{ stableVersion: '' },
+		/stable version/,
+	],
+	[
+		'a stable version jq printed as null',
+		{ stableVersion: 'null' },
+		/null/,
+	],
+	[ 'a stable version without a minor', { stableVersion: '11' }, /"11"/ ],
+];
+
+for ( const [ name, input, message ] of refusals ) {
+	test( `refuses ${ name }`, () => {
+		assert.throws(
+			() =>
+				computeLabels( {
+					ref: release( '11.6' ),
+					sha: SHA,
+					packageVersion: '11.6.0',
+					stableVersion: '11.5.2',
+					...input,
+				} ),
+			message
+		);
+	} );
+}
+
+const LABELS_CLI = path.join( import.meta.dirname, 'labels.mjs' );
+
+test( 'the CLI prints the labels for this branch’s package.json', () => {
+	const output = execFileSync( process.execPath, [ LABELS_CLI, TRUNK, SHA ], {
+		encoding: 'utf-8',
+	} );
+	assert.equal( output, 'nightly\n' );
+} );
+
+test( 'the CLI exits non-zero with the reason on a refusal', () => {
+	const result = spawnSync(
+		process.execPath,
+		[ LABELS_CLI, 'refs/heads/feature/qit', SHA ],
+		{ encoding: 'utf-8' }
+	);
+	assert.equal( result.status, 1 );
+	assert.equal( result.stdout, '' );
+	assert.match( result.stderr, /labels: .*refs\/heads\/feature\/qit/ );
+} );
