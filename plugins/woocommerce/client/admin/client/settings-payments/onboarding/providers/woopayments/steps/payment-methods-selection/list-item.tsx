@@ -82,6 +82,7 @@ export const PaymentMethodListItem = ( {
 
 	const shouldRender = isExpanded || baseVisibility;
 	const isRequired = method.required ?? false;
+	const isAppleGoogle = method.id === 'apple_google';
 
 	if ( ! shouldRender ) {
 		return null;
@@ -99,7 +100,7 @@ export const PaymentMethodListItem = ( {
 
 	// The combined Apple Pay and Google Pay row toggles both methods at once.
 	const toggleLabel =
-		method.id === 'apple_google' && method.extraTitle
+		isAppleGoogle && method.extraTitle
 			? sprintf(
 					/* translators: 1: first payment method title, e.g. Apple Pay. 2: second payment method title, e.g. Google Pay. */
 					_x(
@@ -138,7 +139,7 @@ export const PaymentMethodListItem = ( {
 		>
 			<div className="woocommerce-list__item-inner">
 				{ /* Default layout for regular payment methods */ }
-				{ method.id !== 'apple_google' && (
+				{ ! isAppleGoogle && (
 					<>
 						<div className="woocommerce-list__item-before">
 							<img
@@ -169,7 +170,7 @@ export const PaymentMethodListItem = ( {
 					</>
 				) }
 				{ /* Special layout for "apple_google" payment methods */ }
-				{ method.id === 'apple_google' && (
+				{ isAppleGoogle && (
 					<div className="woocommerce-list__item-multi">
 						<div className="woocommerce-list__item-multi-row multi-row-space">
 							<div className="woocommerce-list__item-before">
