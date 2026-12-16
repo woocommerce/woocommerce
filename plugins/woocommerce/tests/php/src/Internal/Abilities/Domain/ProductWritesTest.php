@@ -67,6 +67,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should identify a field that the product type does not support.
 	 *
 	 * @testWith ["grouped", "tax_class", "reduced-rate"]
+	 *           ["external", "backorders", "yes"]
+	 *           ["grouped", "low_stock_amount", 2]
 	 *
 	 * @param string $type  Product type.
 	 * @param string $field Input field.
@@ -1416,6 +1418,60 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should change backorders and the low stock threshold, distinguishing zero from the store default.
+	 */
+	public function test_product_stock_settings(): void {
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'             => 'Shirt',
+				'manage_stock'     => true,
+				'backorders'       => 'notify',
+				'low_stock_amount' => 5,
+			)
+		)['product'];
+		$this->assertSame( 'notify', $created['backorders'] );
+		$this->assertSame( 5, $created['low_stock_amount'] );
+
+		$id = array( 'id' => $created['id'] );
+		$this->execute(
+			'woocommerce/product-update',
+			$id + array(
+				'backorders'       => 'yes',
+				'low_stock_amount' => 0,
+			)
+		);
+		$stored = $this->query_product( $created['id'] );
+		$this->assertSame( 'yes', $stored['backorders'] );
+		$this->assertSame( 0, $stored['low_stock_amount'] );
+
+		$this->execute( 'woocommerce/product-update', $id + array( 'low_stock_amount' => -1 ) );
+		$this->assertArrayNotHasKey( 'low_stock_amount', $this->query_product( $created['id'] ) );
+	}
+
+	/**
+	 * @testdox Should explain which stock field needs stock tracking.
+	 *
+	 * @testWith ["backorders", "notify"]
+	 *           ["low_stock_amount", 5]
+	 *
+	 * @param string $field Stock field.
+	 * @param mixed  $value Field value.
+	 */
+	public function test_stock_settings_require_tracking( string $field, $value ): void {
+		$error = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name' => 'Shirt',
+				$field => $value,
+			)
+		);
+		$this->assertWPError( $error );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertStringContainsString( $field, $error->get_error_message() );
+		$this->assertStringContainsString( 'manage_stock', $error->get_error_message() );
+	}
+
+	/**
 	 * @testdox Should set the stock of a variable product, which its variations use, and refuse a stock status for it.
 	 */
 	public function test_variable_product_stock_fields(): void {
@@ -1462,6 +1518,17 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'outofstock', $updated['stock_status'] );
 		$this->assertSame( 0, $variation->get_stock_quantity(), 'A variation without its own stock uses the stock of the product.' );
 		$this->assertFalse( $variation->is_in_stock() );
+
+		$input = array(
+			'id'         => $variation->get_id(),
+			'backorders' => 'yes',
+		);
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
+		$this->assertWPError( $error );
+		$this->assertStringContainsString( 'manage_stock', $error->get_error_message() );
+
+		$updated = $this->execute( 'woocommerce/product-update', $input + array( 'manage_stock' => true ) );
+		$this->assertSame( 'yes', $updated['product']['backorders'] );
 
 		$status = wp_get_ability( 'woocommerce/product-update' )->execute(
 			array(
