@@ -1511,8 +1511,31 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'yes', $stored['backorders'] );
 		$this->assertSame( 0, $stored['low_stock_amount'] );
 
-		$this->execute( 'woocommerce/product-update', $id + array( 'low_stock_amount' => -1 ) );
+		$this->execute( 'woocommerce/product-update', $id + array( 'low_stock_amount' => null ) );
 		$this->assertArrayNotHasKey( 'low_stock_amount', $this->query_product( $created['id'] ) );
+	}
+
+	/**
+	 * @testdox Should reject negative thresholds without clearing the saved threshold.
+	 */
+	public function test_negative_low_stock_amount_is_invalid(): void {
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'     => true,
+				'low_stock_amount' => 5,
+			)
+		);
+		$error   = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'               => $product->get_id(),
+				'low_stock_amount' => -1,
+			)
+		);
+
+		$this->assertWPError( $error );
+		$this->assertStringContainsString( 'low_stock_amount', $error->get_error_message() );
+		$this->assertSame( 5, $this->query_product( $product->get_id() )['low_stock_amount'] );
 	}
 
 	/**
