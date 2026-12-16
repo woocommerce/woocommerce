@@ -75,12 +75,23 @@ class EditTest extends \WC_Unit_Test_Case {
 			}
 		);
 
+		add_filter(
+			'woocommerce_order_number',
+			function () {
+				return 'A-100';
+			}
+		);
+
 		$redirect = $this->save_order( $hpos, $order, $missing_fields );
 
 		$this->assertSame( $order->get_edit_order_url(), $redirect, 'The merchant should return to the same order, whatever the filter for successful updates returns.' );
 
 		$this->assertCount( 1, \WC_Admin_Meta_Boxes::$meta_box_errors, 'One error notice should be added.' );
-		$this->assertStringContainsString( "Some changes to this order weren't saved.", \WC_Admin_Meta_Boxes::$meta_box_errors[0] );
+		$this->assertStringContainsString(
+			sprintf( 'Some changes to order <a href="%s">#A-100</a> weren\'t saved.', esc_url( $order->get_edit_order_url() ) ),
+			\WC_Admin_Meta_Boxes::$meta_box_errors[0],
+			'The notice should link to the order, because another user may see it on a different page.'
+		);
 
 		$saved_order = wc_get_order( $order->get_id() );
 		$this->assertSame( OrderStatus::ON_HOLD, $saved_order->get_status(), 'The status should not change.' );

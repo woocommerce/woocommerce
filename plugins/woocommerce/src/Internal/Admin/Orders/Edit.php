@@ -356,8 +356,12 @@ class Edit {
 			)
 		);
 
+		$order      = wc_get_order( $order_id );
+		$order_link = $order instanceof \WC_Order ? sprintf( '<a href="%1$s">#%2$s</a>', esc_url( $order->get_edit_order_url() ), esc_html( $order->get_order_number() ) ) : '#' . $order_id;
+
 		\WC_Admin_Meta_Boxes::add_error(
-			'<strong>' . __( "Some changes to this order weren't saved.", 'woocommerce' ) . '</strong> ' .
+			/* translators: %s: order number, linked to the order. */
+			'<strong>' . sprintf( __( "Some changes to order %s weren't saved.", 'woocommerce' ), $order_link ) . '</strong> ' .
 			__( 'Items and totals may have been updated, but the status and other details were not. Review the order and try again.', 'woocommerce' )
 		);
 	}
