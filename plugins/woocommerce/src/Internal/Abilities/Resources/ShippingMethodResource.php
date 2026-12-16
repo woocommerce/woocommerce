@@ -52,11 +52,17 @@ final class ShippingMethodResource extends AbstractResource {
 	 * Drop the cached instance options and the shipping transients.
 	 *
 	 * @param \WC_Shipping_Method $subject The shipping method.
+	 * @param int                 $id      The instance ID of the method.
 	 * @return void
 	 */
-	public static function clean_cache( $subject ): void {
-		$option = $subject->get_instance_option_key();
-		if ( array_key_exists( $option, wp_load_alloptions() ) ) {
+	public static function clean_cache( $subject, int $id ): void {
+		$option     = $subject->get_instance_option_key();
+		$notoptions = wp_cache_get( 'notoptions', 'options' );
+		// A rolled back delete leaves the settings marked as missing, though the rollback restored them.
+		if ( is_array( $notoptions ) && isset( $notoptions[ $option ] ) ) {
+			wp_cache_delete( 'notoptions', 'options' );
+			wp_cache_delete( 'alloptions', 'options' );
+		} elseif ( array_key_exists( $option, wp_load_alloptions() ) ) {
 			wp_cache_delete( 'alloptions', 'options' );
 		}
 		wp_cache_delete( $option, 'options' );

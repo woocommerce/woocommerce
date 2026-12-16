@@ -52,11 +52,22 @@ final class ProductTermResource extends AbstractResource {
 	 * Drop the caches of the term.
 	 *
 	 * @param \WP_Term $subject The term.
+	 * @param int      $id      The term ID.
 	 * @return void
 	 */
-	public static function clean_cache( $subject ): void {
-		clean_term_cache( $subject->term_id, $subject->taxonomy );
-		wp_cache_delete( $subject->term_id, 'term_meta' );
+	public static function clean_cache( $subject, int $id ): void {
+		global $wpdb;
+		// A rolled-back delete restores the term's relationships and its children's parent, which the delete may have cached without it.
+		$child_ids = array_map(
+			'intval',
+			$wpdb->get_col( $wpdb->prepare( "SELECT term_id FROM {$wpdb->term_taxonomy} WHERE parent = %d AND taxonomy = %s", $id, $subject->taxonomy ) )
+		);
+		clean_term_cache( array_merge( array( $id ), $child_ids ), $subject->taxonomy );
+		wp_cache_delete( $id, 'term_meta' );
+		$object_ids = get_objects_in_term( $id, $subject->taxonomy );
+		if ( is_array( $object_ids ) && $object_ids ) {
+			clean_object_term_cache( $object_ids, get_taxonomy( $subject->taxonomy )->object_type ?? array() );
+		}
 	}
 
 	/**

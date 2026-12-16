@@ -43,9 +43,10 @@ abstract class WCDataResource extends AbstractResource {
 	 * only the meta cache dropped.
 	 *
 	 * @param \WC_Data $subject The object.
+	 * @param int      $id      The ID of the object.
 	 * @return void
 	 */
-	public static function clean_cache( $subject ): void {
+	public static function clean_cache( $subject, int $id ): void {
 		$data_store = $subject->get_data_store();
 		if ( $data_store instanceof \WC_Data_Store && $data_store->has_callable( 'clean_object_cache' ) ) {
 			$data_store->clean_object_cache( $subject );

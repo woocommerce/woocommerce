@@ -40,6 +40,15 @@ final class ProductResource extends WCDataResource {
 	}
 
 	/**
+	 * The arguments of the resource, with its parent types.
+	 *
+	 * @return array<string, mixed>
+	 */
+	protected static function get_args(): array {
+		return array_merge( parent::get_args(), array( 'parent_types_callback' => array( self::class, 'get_parent_types' ) ) );
+	}
+
+	/**
 	 * The query clauses the list ability runs.
 	 *
 	 * @return string[]

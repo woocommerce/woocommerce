@@ -53,10 +53,10 @@ final class ProductReviewResource extends AbstractResource {
 	 * the product.
 	 *
 	 * @param \WP_Comment $subject The comment.
+	 * @param int         $id      The comment ID.
 	 * @return void
 	 */
-	public static function clean_cache( $subject ): void {
-		$id         = (int) $subject->comment_ID;
+	public static function clean_cache( $subject, int $id ): void {
 		$product_id = (int) $subject->comment_post_ID;
 		clean_comment_cache( $id );
 		wp_cache_delete( $id, 'comment_meta' );
@@ -64,7 +64,7 @@ final class ProductReviewResource extends AbstractResource {
 		\WC_Comments::delete_products_reviews_pending_moderation_counter();
 		$product = wc_get_product( $product_id );
 		if ( $product instanceof \WC_Product ) {
-			ProductResource::clean_cache( $product );
+			ProductResource::clean_cache( $product, $product_id );
 		} else {
 			clean_post_cache( $product_id );
 		}

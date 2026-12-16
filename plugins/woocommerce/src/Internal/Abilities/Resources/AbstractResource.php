@@ -48,19 +48,10 @@ abstract class AbstractResource {
 	 * Drop the caches of an object after a rollback undid its save.
 	 *
 	 * @param mixed $subject An object of the resource.
+	 * @param int   $id      The ID of the object. A deleted object may no longer carry it.
 	 * @return void
 	 */
-	abstract public static function clean_cache( $subject ): void;
-
-	/**
-	 * The other types an object counts as.
-	 *
-	 * @param mixed $subject An object of the resource.
-	 * @return string[]
-	 */
-	public static function get_parent_types( $subject ): array { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Matches the parent_types_callback signature.
-		return array();
-	}
+	abstract public static function clean_cache( $subject, int $id ): void;
 
 	/**
 	 * The query clauses the list ability of the resource runs, or null when it has none.
@@ -72,23 +63,25 @@ abstract class AbstractResource {
 	}
 
 	/**
+	 * The arguments the resource registers with.
+	 *
+	 * @return array<string, mixed>
+	 */
+	protected static function get_args(): array {
+		return array(
+			'object_id_callback'   => array( static::class, 'get_object_id' ),
+			'object_type_callback' => array( static::class, 'get_object_type' ),
+			'clean_cache_callback' => array( static::class, 'clean_cache' ),
+			'query_clauses'        => static::get_query_clauses(),
+		);
+	}
+
+	/**
 	 * Register the resource with ExtensibleAbilities.
 	 *
 	 * @return void
 	 */
 	public static function register(): void {
-		$args = array(
-			'object_id_callback'    => array( static::class, 'get_object_id' ),
-			'object_type_callback'  => array( static::class, 'get_object_type' ),
-			'parent_types_callback' => array( static::class, 'get_parent_types' ),
-			'clean_cache_callback'  => array( static::class, 'clean_cache' ),
-		);
-
-		$query_clauses = static::get_query_clauses();
-		if ( null !== $query_clauses ) {
-			$args['query_clauses'] = $query_clauses;
-		}
-
-		ExtensibleAbilities::register_resource( static::get_name(), $args );
+		ExtensibleAbilities::register_resource( static::get_name(), static::get_args() );
 	}
 }
