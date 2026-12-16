@@ -120,7 +120,7 @@ final class DatabaseTransaction {
 			}
 			$result = $callback();
 			self::end( $level, ! is_wp_error( $result ) );
-			$lost = self::$lost && ( ! is_wp_error( $result ) || ! self::is_autocommit_off() );
+			$should_report_lost = self::$lost && ( ! is_wp_error( $result ) || ! self::is_autocommit_off() );
 		} catch ( \Throwable $e ) {
 			// Rolling back to a savepoint that was never set is itself a database error.
 			if ( $started ) {
@@ -130,7 +130,7 @@ final class DatabaseTransaction {
 				throw $e;
 			}
 			self::log_replaced_exception( $e );
-			$lost = true;
+			$should_report_lost = true;
 		} finally {
 			if ( $outermost ) {
 				remove_filter( 'query', array( self::class, 'watch' ) );
@@ -144,7 +144,7 @@ final class DatabaseTransaction {
 			self::$depth = $joined ? 0 : $level;
 		}
 
-		if ( $lost ) {
+		if ( $should_report_lost ) {
 			return new \WP_Error(
 				'woocommerce_transaction_rolled_back',
 				__( 'The change might not have been saved. Check it and try again.', 'woocommerce' ),
