@@ -10,6 +10,8 @@ This catalog summarizes the abilities that WooCommerce core exposes through the 
 
 **Read** abilities only retrieve data. **Write** abilities can change data or trigger an action such as sending email. For the abilities available on your store, their current descriptions, and their input and output schemas, see [Discover WooCommerce Abilities](./mcp-adapter-setup.md#discover-woocommerce-abilities).
 
+Each ability also declares [annotations](#tool-annotations-and-client-approval) that tell MCP clients whether it is read-only, destructive, or safe to repeat. These can change between releases, so check what your store reports, as described in [Discover WooCommerce Abilities](./mcp-adapter-setup.md#discover-woocommerce-abilities).
+
 ## Products
 
 | Ability ID | What it does | Effect |
@@ -105,3 +107,24 @@ This catalog summarizes the abilities that WooCommerce core exposes through the 
 | --- | --- | --- |
 | `woocommerce/get-agent-readiness` | Reads current store checks and the latest saved product checks for AI shopping channels. | Read |
 | `woocommerce/run-agent-readiness-check` | Starts an agent readiness check for a product or the whole store. | Write |
+
+## Tool annotations and client approval
+
+Each ability declares how it behaves in the `annotations` of its metadata. An MCP server such as the MCP Adapter passes these to MCP clients as [tool annotations](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-annotations):
+
+| Ability annotation | MCP tool annotation | Meaning when `true` |
+| --- | --- | --- |
+| `readonly` | `readOnlyHint` | The ability does not change the store. |
+| `destructive` | `destructiveHint` | The ability can overwrite or delete existing data. |
+| `idempotent` | `idempotentHint` | Repeating a call with the same input has no further effect. |
+| `open_world` | `openWorldHint` | The ability interacts with systems outside the site. |
+
+MCP clients use these hints to decide when to ask the user for approval. A client may run a read-only tool without asking, ask for confirmation before a destructive one, or retry an idempotent one after a network error. What a client does with each hint is up to the client. The hints are not access control either: an ability's permission callback decides whether it runs, whatever its annotations say.
+
+An annotation that an ability leaves out is not sent, and the client falls back to the MCP defaults: not read-only, destructive, not idempotent, and open world. A client that asks for approval before destructive tools will therefore ask before every tool without annotations, including ones that only read. When you [register an ability](./register-and-extend-abilities.md), set all three of `readonly`, `destructive`, and `idempotent`.
+
+:::note
+
+Clients read annotations from the MCP tools a server lists, not from abilities directly. A server that runs abilities through a shared, generic tool shows clients that tool's annotations instead of each ability's. How abilities are exposed depends on the server and its configuration; see the [MCP Adapter documentation](https://github.com/WordPress/mcp-adapter).
+
+:::
