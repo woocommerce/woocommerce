@@ -319,7 +319,9 @@ class Edit {
 			do_action( 'woocommerce_process_shop_order_meta', $this->order->get_id(), $this->order );
 		} catch ( IncompleteOrderRequestException $e ) {
 			self::report_incomplete_save( $this->order->get_id(), $e );
-			$this->redirect_order( $this->order );
+			// Redirect without the `woocommerce_redirect_order_location` filter, because it is for successful updates.
+			wp_safe_redirect( $this->get_page_controller()->get_edit_url( $this->order->get_id() ) );
+			exit;
 		}
 
 		$this->custom_meta_box->handle_metadata_changes($this->order);

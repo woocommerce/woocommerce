@@ -68,9 +68,16 @@ class EditTest extends \WC_Unit_Test_Case {
 			45
 		);
 
+		add_filter(
+			'woocommerce_redirect_order_location',
+			function () {
+				return 'https://example.com/order-updated';
+			}
+		);
+
 		$redirect = $this->save_order( $hpos, $order, $missing_fields );
 
-		$this->assertSame( $order->get_edit_order_url(), $redirect, 'The merchant should return to the same order, without the "Order updated" message.' );
+		$this->assertSame( $order->get_edit_order_url(), $redirect, 'The merchant should return to the same order, whatever the filter for successful updates returns.' );
 
 		$this->assertCount( 1, \WC_Admin_Meta_Boxes::$meta_box_errors, 'One error notice should be added.' );
 		$this->assertStringContainsString( "Some changes to this order weren't saved.", \WC_Admin_Meta_Boxes::$meta_box_errors[0] );
