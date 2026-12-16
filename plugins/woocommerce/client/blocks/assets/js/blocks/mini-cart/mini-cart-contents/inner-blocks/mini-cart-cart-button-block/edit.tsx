@@ -25,7 +25,7 @@ export const Edit = ( {
 	setAttributes: ( attributes: Record< string, unknown > ) => void;
 } ): JSX.Element => {
 	const blockProps = useBlockProps( {
-		className: 'wc-block-mini-cart__footer-cart',
+		className: 'wp-block-button',
 	} );
 	const buttonStyleProps = useStyleProps( attributes );
 	const styleClassName = getButtonStyleClassName(
@@ -35,37 +35,37 @@ export const Edit = ( {
 	const { cartButtonLabel } = attributes;
 
 	return (
-		<div
-			{ ...blockProps }
-			className={ getButtonWrapperClassName(
-				blockProps.className,
-				buttonStyleProps.className,
-				attributes
-			) }
-			style={ undefined }
+		<ButtonStyleWrapper
+			className={ styleClassName }
+			blockProps={ {
+				...blockProps,
+				className: getButtonWrapperClassName(
+					blockProps.className,
+					buttonStyleProps.className,
+					attributes
+				),
+				style: undefined,
+			} }
 		>
-			<ButtonStyleWrapper className={ styleClassName }>
-				<RichText
-					tagName="a"
-					className={ clsx(
-						'wp-block-button__link wp-element-button wc-block-components-button',
-						'wc-block-mini-cart__footer-cart',
-						buttonStyleProps.className,
-						styleClassName
-					) }
-					multiline={ false }
-					allowedFormats={ [] }
-					value={ cartButtonLabel }
-					placeholder={ defaultCartButtonLabel }
-					onChange={ ( content ) => {
-						setAttributes( {
-							cartButtonLabel: content,
-						} );
-					} }
-					style={ buttonStyleProps.style }
-				/>
-			</ButtonStyleWrapper>
-		</div>
+			<RichText
+				tagName="a"
+				className={ clsx(
+					'wp-block-button__link wp-element-button wc-block-components-button',
+					'wc-block-mini-cart__footer-cart',
+					buttonStyleProps.className
+				) }
+				multiline={ false }
+				allowedFormats={ [] }
+				value={ cartButtonLabel }
+				placeholder={ defaultCartButtonLabel }
+				onChange={ ( content ) => {
+					setAttributes( {
+						cartButtonLabel: content,
+					} );
+				} }
+				style={ buttonStyleProps.style }
+			/>
+		</ButtonStyleWrapper>
 	);
 };
 

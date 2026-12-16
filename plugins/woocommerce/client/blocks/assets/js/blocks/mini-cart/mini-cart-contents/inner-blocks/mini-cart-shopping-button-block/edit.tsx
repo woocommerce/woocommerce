@@ -40,34 +40,33 @@ export const Edit = ( {
 		.join( ' ' );
 
 	return (
-		<div
-			{ ...blockProps }
-			className={ getButtonWrapperClassName(
-				blockProps.className,
-				buttonStyleProps.className,
-				attributes
-			) }
-			style={ undefined }
+		<ButtonStyleWrapper
+			className={ getButtonStyleClassName( blockProps.className ) }
+			blockProps={ {
+				...blockProps,
+				className: getButtonWrapperClassName(
+					blockProps.className,
+					buttonStyleProps.className,
+					attributes
+				),
+				style: undefined,
+			} }
 		>
-			<ButtonStyleWrapper
-				className={ getButtonStyleClassName( blockProps.className ) }
-			>
-				<RichText
-					tagName="a"
-					className={ linkClassName }
-					style={ buttonStyleProps.style }
-					multiline={ false }
-					allowedFormats={ [] }
-					value={ startShoppingButtonLabel }
-					placeholder={ defaultStartShoppingButtonLabel }
-					onChange={ ( content ) => {
-						setAttributes( {
-							startShoppingButtonLabel: content,
-						} );
-					} }
-				/>
-			</ButtonStyleWrapper>
-		</div>
+			<RichText
+				tagName="a"
+				className={ linkClassName }
+				style={ buttonStyleProps.style }
+				multiline={ false }
+				allowedFormats={ [] }
+				value={ startShoppingButtonLabel }
+				placeholder={ defaultStartShoppingButtonLabel }
+				onChange={ ( content ) => {
+					setAttributes( {
+						startShoppingButtonLabel: content,
+					} );
+				} }
+			/>
+		</ButtonStyleWrapper>
 	);
 };
 

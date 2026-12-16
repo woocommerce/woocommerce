@@ -11,7 +11,7 @@ import { useSelect } from '@wordpress/data';
 import { useEffect } from '@wordpress/element';
 import { applyFilters } from '@wordpress/hooks';
 import clsx from 'clsx';
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentType, HTMLAttributes, ReactNode } from 'react';
 
 type StyleWrapperProps = {
 	name: string;
@@ -19,19 +19,26 @@ type StyleWrapperProps = {
 	attributes: { className: string };
 	wrapperProps?: { className?: string };
 	children: ReactNode;
+	blockProps?: HTMLAttributes< HTMLDivElement > | undefined;
 };
 
 // Reuse Core's editor block-support filters to generate the variation class and theme CSS together.
 const CoreButtonStyleWrapper = applyFilters(
 	'editor.BlockListBlock',
-	( { attributes, wrapperProps, children }: StyleWrapperProps ) => (
+	( {
+		attributes,
+		wrapperProps,
+		children,
+		blockProps,
+	}: StyleWrapperProps ) => (
 		<div
+			{ ...blockProps }
 			className={ clsx(
 				'wp-block-button',
+				blockProps?.className,
 				attributes.className,
 				wrapperProps?.className
 			) }
-			style={ { display: 'contents' } }
 		>
 			{ children }
 		</div>
@@ -76,9 +83,11 @@ export const getButtonWrapperClassName = (
 const ButtonStyleWrapper = ( {
 	className,
 	children,
+	blockProps,
 }: {
 	className: string;
 	children: ReactNode;
+	blockProps?: HTMLAttributes< HTMLDivElement > | undefined;
 } ) => {
 	const instanceId = useInstanceId( ButtonStyleWrapper );
 	const { name } = useBlockEditContext();
@@ -109,6 +118,7 @@ const ButtonStyleWrapper = ( {
 			name="core/button"
 			clientId={ `mini-cart-button-style-${ instanceId }` }
 			attributes={ { className } }
+			blockProps={ blockProps }
 		>
 			{ children }
 		</CoreButtonStyleWrapper>

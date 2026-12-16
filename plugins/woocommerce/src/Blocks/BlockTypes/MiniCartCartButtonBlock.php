@@ -2,6 +2,7 @@
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\Utils\MiniCartUtils;
+use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 
 /**
  * MiniCartCartButtonBlock class.
@@ -33,8 +34,7 @@ class MiniCartCartButtonBlock extends AbstractInnerBlock {
 			' ',
 			array_filter(
 				array(
-					'wc-block-components-button',
-					'wp-element-button wp-block-button__link wc-block-mini-cart__footer-cart',
+					'wp-block-button',
 					// Default style class is not added by default, so it needs to be added manually if it doesn't exist.
 					( ! isset( $attributes['className'] ) || strpos( $attributes['className'], 'is-style-' ) === false ) ? 'is-style-outline' : '',
 				)
@@ -42,19 +42,23 @@ class MiniCartCartButtonBlock extends AbstractInnerBlock {
 		);
 		$wrapper_attributes = get_block_wrapper_attributes(
 			array(
-				'href'  => esc_url( $cart_page_url ),
 				'class' => $classes,
 			)
 		);
+		$button_styles      = StyleAttributesUtils::get_manual_serialization_styles( $attributes, $block->block_type );
 
 		ob_start();
 
 		?>
-		<div class="wp-block-button" style="display: contents">
-			<a <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
-				<div class="wc-block-components-button__text">
+		<div <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
+			<a
+				href="<?php echo esc_url( $cart_page_url ); ?>"
+				class="wc-block-components-button wp-element-button wp-block-button__link wc-block-mini-cart__footer-cart <?php echo esc_attr( $button_styles['classes'] ); ?>"
+				style="<?php echo esc_attr( $button_styles['styles'] ); ?>"
+			>
+				<span class="wc-block-components-button__text">
 					<?php echo esc_html( $cart_text ); ?>
-				</div>
+				</span>
 			</a>
 		</div>
 		<?php

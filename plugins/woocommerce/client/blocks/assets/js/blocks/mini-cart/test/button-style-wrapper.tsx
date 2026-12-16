@@ -42,7 +42,14 @@ describe( 'Mini-Cart button style variations', () => {
 			'is-style-outline'
 		);
 		const { container } = render(
-			<ButtonStyleWrapper className={ className }>
+			<ButtonStyleWrapper
+				className={ className }
+				blockProps={ {
+					id: 'mini-cart-button',
+					className:
+						'wp-block-woocommerce-mini-cart-cart-button-block merchant-button',
+				} }
+			>
 				<a className="wp-block-button__link" href="/cart">
 					Cart
 				</a>
@@ -51,6 +58,15 @@ describe( 'Mini-Cart button style variations', () => {
 
 		expect( className ).toBe( 'is-style-theme-button' );
 		expect( container.firstChild ).toHaveClass( 'is-style-theme-button' );
+		expect( container.firstChild ).toHaveClass(
+			'wp-block-woocommerce-mini-cart-cart-button-block merchant-button'
+		);
+		expect( container.firstElementChild ).toHaveAttribute(
+			'id',
+			'mini-cart-button'
+		);
+		expect( container.firstElementChild ).not.toHaveAttribute( 'style' );
+		expect( container.querySelectorAll( 'div' ) ).toHaveLength( 1 );
 		expect( container.firstElementChild?.className ).toMatch(
 			/\bis-style-theme-button-mini-cart-button-style-\d+\b/
 		);

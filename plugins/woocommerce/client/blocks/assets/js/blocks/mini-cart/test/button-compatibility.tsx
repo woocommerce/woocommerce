@@ -20,6 +20,7 @@ import shoppingMetadata from '../mini-cart-contents/inner-blocks/mini-cart-shopp
 import { Save as CartSave } from '../mini-cart-contents/inner-blocks/mini-cart-cart-button-block/edit';
 import { Save as CheckoutSave } from '../mini-cart-contents/inner-blocks/mini-cart-checkout-button-block/edit';
 import { Save as ShoppingSave } from '../mini-cart-contents/inner-blocks/mini-cart-shopping-button-block/edit';
+import getButtonDeprecated from '../mini-cart-contents/inner-blocks/deprecated';
 
 describe.each( [
 	[ cartMetadata, CartSave, 'cartButtonLabel' ],
@@ -39,6 +40,9 @@ describe.each( [
 			attributes:
 				metadata.attributes as BlockConfiguration[ 'attributes' ],
 			save,
+			deprecated: getButtonDeprecated(
+				metadata.attributes as BlockConfiguration[ 'attributes' ]
+			),
 		} );
 	} );
 
@@ -72,7 +76,7 @@ describe.each( [
 		}
 	);
 
-	it( 'preserves previously saved palette colors without a migration', () => {
+	it( 'preserves previously saved palette colors through deprecation', () => {
 		const saved = `<!-- wp:${ metadata.name } {"${ label }":"Custom label","backgroundColor":"base","textColor":"contrast"} -->\n<div class="wp-block-${ metadata.name.replace(
 			'/',
 			'-'
@@ -82,10 +86,12 @@ describe.each( [
 		const blocks = parse( saved );
 
 		expect( blocks[ 0 ].isValid ).toBe( true );
-		expect( serialize( blocks ) ).toBe( saved );
+		expect( blocks[ 0 ].attributes.backgroundColor ).toBe( 'base' );
+		expect( blocks[ 0 ].attributes.textColor ).toBe( 'contrast' );
+		expect( parse( serialize( blocks ) )[ 0 ].isValid ).toBe( true );
 	} );
 
-	it( 'preserves previously saved custom colors without a migration', () => {
+	it( 'preserves previously saved custom colors through deprecation', () => {
 		const saved = `<!-- wp:${ metadata.name } {"${ label }":"Custom label","style":{"color":{"text":"#123456","background":"#abcdef"}}} -->\n<div class="wp-block-${ metadata.name.replace(
 			'/',
 			'-'
@@ -95,6 +101,10 @@ describe.each( [
 		const blocks = parse( saved );
 
 		expect( blocks[ 0 ].isValid ).toBe( true );
-		expect( serialize( blocks ) ).toBe( saved );
+		expect( blocks[ 0 ].attributes.style ).toEqual( {
+			color: { text: '#123456', background: '#abcdef' },
+		} );
+		expect( parse( serialize( blocks ) )[ 0 ].isValid ).toBe( true );
+		expect( console ).toHaveInformed();
 	} );
 } );

@@ -21,7 +21,7 @@ class MiniCartButtonsTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Existing button labels and CSS hooks survive the added Core Button wrapper.
+	 * @testdox Block classes belong to the outer wrapper and button classes belong to the link.
 	 *
 	 * @dataProvider provider_buttons
 	 * @param string $name Block name.
@@ -42,13 +42,67 @@ class MiniCartButtonsTest extends \WC_Unit_Test_Case {
 		$processor  = new \WP_HTML_Tag_Processor( $output );
 
 		$this->assertTrue( $processor->next_tag( array( 'class_name' => 'wp-block-button' ) ) );
+		$this->assertSame( 'DIV', $processor->get_tag() );
+		$this->assertTrue( $processor->has_class( 'wp-block-woocommerce-' . $name ) );
 		$this->assertTrue( $processor->has_class( 'is-style-outline' ), 'Outline styles must be available on the Core Button wrapper.' );
+		$this->assertTrue( $processor->has_class( 'merchant-button' ), 'Merchant CSS classes belong to the block wrapper.' );
+		$this->assertNull( $processor->get_attribute( 'style' ), 'The wrapper must not use display: contents.' );
+		$this->assertNull( $processor->get_attribute( 'href' ) );
 		$this->assertTrue( $processor->next_tag( 'a' ) );
 		$this->assertTrue( $processor->has_class( $button_class ), 'Keep the existing WooCommerce CSS hook on the link.' );
-		$this->assertTrue( $processor->has_class( 'merchant-button' ), 'Keep merchant CSS classes on the link.' );
+		$this->assertFalse( $processor->has_class( 'merchant-button' ) );
+		$this->assertFalse( $processor->has_class( 'wp-block-woocommerce-' . $name ) );
 		$this->assertTrue( $processor->has_class( 'wp-block-button__link' ) );
 		$this->assertStringContainsString( 'My custom button', $output );
 		$this->assertTrue( wp_style_is( 'wp-block-button', 'enqueued' ) );
+	}
+
+	/**
+	 * @testdox Individual colors, typography, borders and padding are applied to the link, not the wrapper.
+	 *
+	 * @dataProvider provider_buttons
+	 * @param string $name Block name.
+	 * @param string $label Label attribute.
+	 * @param string $button_class Existing button class.
+	 */
+	public function test_styles_on_inner_link( string $name, string $label, string $button_class ): void {
+		$attributes = array(
+			$label            => 'Styled button',
+			'backgroundColor' => 'base',
+			'textColor'       => 'contrast',
+			'fontSize'        => 'small',
+			'style'           => array(
+				'border'     => array(
+					'radius' => '12px',
+					'width'  => '3px',
+					'style'  => 'solid',
+					'color'  => '#123456',
+				),
+				'spacing'    => array(
+					'padding' => array(
+						'top'    => '10px',
+						'bottom' => '10px',
+					),
+				),
+				'typography' => array( 'lineHeight' => '1.5' ),
+			),
+		);
+		$output     = do_blocks( '<!-- wp:woocommerce/' . $name . ' ' . wp_json_encode( $attributes ) . ' /-->' );
+		$processor  = new \WP_HTML_Tag_Processor( $output );
+
+		$this->assertTrue( $processor->next_tag() );
+		$this->assertNull( $processor->get_attribute( 'style' ) );
+		$this->assertFalse( $processor->has_class( 'has-background' ) );
+		$this->assertFalse( $processor->has_class( 'has-small-font-size' ) );
+		$this->assertTrue( $processor->next_tag( 'a' ) );
+		$this->assertTrue( $processor->has_class( $button_class ) );
+		$this->assertTrue( $processor->has_class( 'has-base-background-color' ) );
+		$this->assertTrue( $processor->has_class( 'has-contrast-color' ) );
+		$this->assertTrue( $processor->has_class( 'has-small-font-size' ) );
+		$this->assertStringContainsString( 'border-radius:12px', $processor->get_attribute( 'style' ) );
+		$this->assertStringContainsString( 'border-width:3px', $processor->get_attribute( 'style' ) );
+		$this->assertStringContainsString( 'padding-top:10px', $processor->get_attribute( 'style' ) );
+		$this->assertStringContainsString( 'line-height:1.5', $processor->get_attribute( 'style' ) );
 	}
 
 	/**

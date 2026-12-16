@@ -2,6 +2,7 @@
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\Utils\MiniCartUtils;
+use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 
 /**
  * MiniCartCheckoutButtonBlock class.
@@ -31,20 +32,24 @@ class MiniCartCheckoutButtonBlock extends AbstractInnerBlock {
 		$checkout_page_url     = get_permalink( $checkout_page_id );
 		$wrapper_attributes    = get_block_wrapper_attributes(
 			array(
-				'href'                        => esc_url( $checkout_page_url ),
-				'class'                       => 'wc-block-components-button wp-element-button wp-block-button__link wc-block-mini-cart__footer-checkout',
-				'data-wp-bind--aria-disabled' => 'woocommerce/mini-cart::state.isCartUpdating',
-				'data-wp-on--click'           => 'woocommerce/mini-cart::actions.preventCheckoutWhileUpdating',
+				'class' => 'wp-block-button',
 			)
 		);
+		$button_styles         = StyleAttributesUtils::get_manual_serialization_styles( $attributes, $block->block_type );
 
 		ob_start();
 		?>
-		<div class="wp-block-button" style="display: contents">
-			<a <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
-				<div class="wc-block-components-button__text">
+		<div <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
+			<a
+				href="<?php echo esc_url( $checkout_page_url ); ?>"
+				class="wc-block-components-button wp-element-button wp-block-button__link wc-block-mini-cart__footer-checkout <?php echo esc_attr( $button_styles['classes'] ); ?>"
+				style="<?php echo esc_attr( $button_styles['styles'] ); ?>"
+				data-wp-bind--aria-disabled="woocommerce/mini-cart::state.isCartUpdating"
+				data-wp-on--click="woocommerce/mini-cart::actions.preventCheckoutWhileUpdating"
+			>
+				<span class="wc-block-components-button__text">
 					<?php echo esc_html( $checkout_text ); ?>
-				</div>
+				</span>
 			</a>
 		</div>
 		<?php
