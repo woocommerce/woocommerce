@@ -174,6 +174,20 @@ test( 'plans PHPUnit legs using the plugin headers and requested versions', ( co
 		readMatrix( { SCHEDULED: 'true' } ).at( -1 ).script,
 		'test:php'
 	);
+
+	fs.writeFileSync(
+		composer,
+		JSON.stringify( {
+			scripts: {
+				'test:php': 'phpunit',
+				'test:php:unit': [ '@test:php' ],
+			},
+		} )
+	);
+	assert.deepEqual(
+		readMatrix(),
+		legacy.map( ( job ) => ( { ...job, script: 'test:php' } ) )
+	);
 	const [ leg, implicit, coverage ] = readMatrix( { SUITE: 'integration' } );
 	assert.equal( leg.script, 'test:php:integration' );
 	assert.deepEqual( leg.pluginVersions, { 'example-addon': '<2.3.4' } );

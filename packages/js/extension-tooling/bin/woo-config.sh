@@ -200,7 +200,7 @@ phpunit_matrix() {
 	local main_file wp_minimum wc_minimum minimums='{}' slug pattern prefix suffix line version
 	local default_script='test:php:unit'
 	# Only use test:php when the extension explicitly aliases the unit suite to it.
-	if [[ -f composer.json ]] && jq -e '.scripts["test:php:unit"] == "@test:php"' composer.json >/dev/null; then
+	if [[ -f composer.json ]] && jq -e '.scripts["test:php:unit"] | . == "@test:php" or . == ["@test:php"]' composer.json >/dev/null; then
 		default_script='test:php'
 	fi
 	main_file=$(jq -r .mainFile <<< "$config")
