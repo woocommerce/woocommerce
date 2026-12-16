@@ -172,7 +172,7 @@ class WebhookHandler {
 			$requires_address_confirmation = $order->needs_shipping() && 'yes' !== $order->get_meta( PayPalConstants::PAYPAL_ORDER_META_ADDRESSES_UPDATED, true );
 			if ( ! $requires_address_confirmation ) {
 				// Throwing answers the webhook with an error, so PayPal sends it again.
-				if ( ! $order->payment_complete() ) {
+				if ( ! $order->payment_complete() && ! $order->is_paid() ) {
 					throw new \Exception( esc_html( sprintf( 'Could not store the payment of order %d.', $order->get_id() ) ) );
 				}
 			} elseif ( $order->has_status( array( OrderStatus::PENDING, OrderStatus::CHECKOUT_DRAFT, OrderStatus::FAILED ) ) ) {

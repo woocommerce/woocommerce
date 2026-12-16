@@ -483,28 +483,43 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Checkout reports an order whose payment could not be stored instead of showing success.
+	 * @testdox Checkout reports an order whose payment was not stored, and shows the confirmation when $hook throws after the payment was stored.
+	 *
+	 * @testWith ["woocommerce_before_order_object_save", false]
+	 *           ["woocommerce_payment_complete", true]
+	 *
+	 * @param string $hook   The hook whose listener throws.
+	 * @param bool   $stored Whether the payment is stored before that hook throws.
 	 */
-	public function test_process_order_without_payment_reports_a_payment_that_was_not_stored(): void {
+	public function test_process_order_without_payment_reports_only_a_payment_that_was_not_stored( string $hook, bool $stored ): void {
 		$order = wc_create_order();
 		$order->set_total( 10 );
 		$order->set_status( OrderStatus::PENDING );
 		$order->save();
 		add_action(
-			'woocommerce_before_order_object_save',
+			$hook,
 			static function () {
 				throw new Exception( 'Disk full.' );
+			}
+		);
+		add_filter(
+			'woocommerce_checkout_no_payment_needed_redirect',
+			function () {
+				throw new RuntimeException( 'Stop the test before checkout sends its redirect.' );
 			}
 		);
 
 		try {
 			$this->sut->process_order_without_payment( $order->get_id() );
-			$this->fail( 'Checkout should report the order it could not store.' );
+			$this->fail( 'Checkout should either report the order or reach its redirect.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertTrue( $stored, 'Checkout should reach its confirmation only for a stored payment.' );
 		} catch ( Exception $exception ) {
+			$this->assertFalse( $stored, 'Checkout should report only a payment that was not stored.' );
 			$this->assertSame( 'Unable to process this order. Please try again.', $exception->getMessage() );
 		}
 
-		$this->assertFalse( wc_get_order( $order->get_id() )->is_paid(), 'The order should stay unpaid.' );
+		$this->assertSame( $stored, wc_get_order( $order->get_id() )->is_paid(), 'The stored order should match.' );
 	}
 
 	/**
