@@ -124,7 +124,7 @@ class ProductUpdate extends ActionableAbility {
 			);
 		}
 
-		$error = self::check_publish_permission( $product, $input );
+		$error = self::check_publish_permission( $product, $input ) ?? self::check_term_assign_permission( $input, $product );
 		if ( is_wp_error( $error ) ) {
 			return $error;
 		}

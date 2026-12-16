@@ -1745,6 +1745,337 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Term fields of the product abilities, with their taxonomy and whether the value clears the terms.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: bool}>
+	 */
+	public function provide_term_fields(): array {
+		return array(
+			'categories'              => array( 'categories', 'product_cat', false ),
+			'tags'                    => array( 'tags', 'product_tag', false ),
+			'brands'                  => array( 'brands', 'product_brand', false ),
+			'shipping class'          => array( 'shipping_class', 'product_shipping_class', false ),
+			'clearing categories'     => array( 'categories', 'product_cat', true ),
+			'clearing shipping class' => array( 'shipping_class', 'product_shipping_class', true ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse to update a product's terms for a user who may edit it but not assign terms.
+	 * @dataProvider provide_term_fields
+	 *
+	 * @param string $field    Input field.
+	 * @param string $taxonomy Taxonomy of the field.
+	 * @param bool   $clear    Whether the value clears the terms.
+	 */
+	public function test_update_requires_the_assign_terms_permission_for_term_fields( string $field, string $taxonomy, bool $clear ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$term    = get_term( wp_insert_term( 'Assigned', $taxonomy )['term_id'], $taxonomy );
+		wp_set_object_terms( $product->get_id(), array( $term->term_id ), $taxonomy );
+		if ( $clear ) {
+			$value = 'shipping_class' === $field ? '' : array();
+		} else {
+			$other = get_term( wp_insert_term( 'Other', $taxonomy )['term_id'], $taxonomy );
+			$value = 'shipping_class' === $field ? $other->slug : array( $other->term_id );
+		}
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product->get_id(),
+				$field => $value,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( $field ), $result->get_error_data()['fields'], 'The error should name the refused field.' );
+		$this->assertSame( array( $term->term_id ), wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ), 'The product should keep its terms.' );
+	}
+
+	/**
+	 * @testdox Should let a user who may edit a product but not assign terms change its other fields.
+	 */
+	public function test_update_without_term_fields_needs_no_assign_terms_permission(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Renamed',
+			)
+		);
+
+		$this->assertSame( 'Renamed', $result['product']['name'] );
+	}
+
+	/**
+	 * @testdox Should let a user who may edit a product and assign terms update its categories.
+	 */
+	public function test_update_term_fields_with_the_assign_terms_permission(): void {
+		$product  = WC_Helper_Product::create_simple_product();
+		$category = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'assign_product_terms' ) ) );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $category ),
+			)
+		);
+
+		$this->assertSame( array( $category ), wc_get_product( $product->get_id() )->get_category_ids() );
+	}
+
+	/**
+	 * @testdox Should refuse to assign a term that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_update_honours_a_per_term_assign_restriction(): void {
+		$product    = WC_Helper_Product::create_simple_product();
+		$allowed    = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		$restricted = wp_insert_term( 'Clearance', 'product_cat' )['term_id'];
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$refused = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $allowed, $restricted ),
+			)
+		);
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $allowed ),
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $refused->get_error_code() );
+		$this->assertSame( array( $allowed ), wc_get_product( $product->get_id() )->get_category_ids(), 'Only the call without the restricted term should save.' );
+	}
+
+	/**
+	 * @testdox Should refuse to assign a shipping class that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_update_honours_a_per_term_assign_restriction_on_the_shipping_class(): void {
+		$product    = WC_Helper_Product::create_simple_product();
+		$restricted = get_term( wp_insert_term( 'Freight', 'product_shipping_class' )['term_id'], 'product_shipping_class' );
+		$allowed    = get_term( wp_insert_term( 'Bulky', 'product_shipping_class' )['term_id'], 'product_shipping_class' );
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted->term_id === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$refused = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'             => $product->get_id(),
+				'shipping_class' => $restricted->slug,
+			)
+		);
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'             => $product->get_id(),
+				'shipping_class' => $allowed->slug,
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $refused->get_error_code() );
+		$this->assertSame( $allowed->term_id, wc_get_product( $product->get_id() )->get_shipping_class_id(), 'Only the call with the allowed shipping class should save.' );
+	}
+
+	/**
+	 * @testdox Should refuse to create a product with categories for a user who may create products but not assign terms.
+	 */
+	public function test_create_requires_the_assign_terms_permission_for_term_fields(): void {
+		$category = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name'       => 'Hoodie',
+				'categories' => array( $category ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( 0, get_term( $category, 'product_cat' )->count, 'No product should get the category.' );
+	}
+
+	/**
+	 * @testdox Should let a user who may create products but not assign terms send empty term fields, which change nothing on create.
+	 */
+	public function test_create_accepts_empty_term_fields_without_the_assign_terms_permission(): void {
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'           => 'Hoodie',
+				'categories'     => array(),
+				'tags'           => array(),
+				'brands'         => array(),
+				'shipping_class' => '',
+			)
+		)['product'];
+
+		$this->assertSame( array( (int) get_option( 'default_product_cat' ) ), wc_get_product( $created['id'] )->get_category_ids(), 'The product should get the default category, as when categories is left out.' );
+	}
+
+	/**
+	 * @testdox Should refuse a global attribute option that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_create_honours_a_per_term_assign_restriction_on_attribute_options(): void {
+		$color      = WC_Helper_Product::create_attribute( 'color', array( 'red', 'blue' ) );
+		$restricted = get_term_by( 'slug', 'red', 'pa_color' )->term_id;
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name'       => 'Tee',
+				'type'       => 'variable',
+				'attributes' => array(
+					array(
+						'id'      => $color['attribute_id'],
+						'options' => array( 'red', 'blue' ),
+					),
+				),
+				'variations' => array(
+					array(
+						'attributes'    => array(
+							array(
+								'id'     => $color['attribute_id'],
+								'option' => 'blue',
+							),
+						),
+						'regular_price' => '10',
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertSame( 0, get_term( $restricted, 'pa_color' )->count, 'No product should get the restricted term.' );
+	}
+
+	/**
+	 * @testdox Product update reports an unknown term ID as not found, not as a refused clear, for a user who may not assign terms.
+	 */
+	public function test_update_reports_an_unknown_term_id_as_not_found_without_the_assign_terms_permission(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( 999999 ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_term_not_found', $result->get_error_code() );
+	}
+
+	/**
+	 * @testdox Should refuse a global attribute option that the save would create as a term for a user who may not assign terms.
+	 */
+	public function test_update_requires_the_assign_terms_permission_for_a_new_attribute_option(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$color   = WC_Helper_Product::create_attribute( 'color', array( 'red' ) );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'type'       => 'variable',
+				'attributes' => array(
+					array(
+						'id'      => $color['attribute_id'],
+						'options' => array( 'green' ),
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertFalse( get_term_by( 'slug', 'green', 'pa_color' ), 'The option should not become a term.' );
+	}
+
+	/**
+	 * @testdox Product update refuses to drop a global attribute, which clears its terms, without the assign terms permission.
+	 */
+	public function test_update_requires_the_assign_terms_permission_to_drop_a_global_attribute(): void {
+		list( $product, $term_ids ) = $this->create_variable_product_with_color();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertSame( $term_ids, wp_get_object_terms( $product->get_id(), 'pa_color', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update drops a global attribute and clears its terms with the assign terms permission.
+	 */
+	public function test_update_drops_a_global_attribute_with_the_assign_terms_permission(): void {
+		list( $product ) = $this->create_variable_product_with_color();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'assign_product_terms' ) ) );
+
+		$this->execute( 'woocommerce/product-update', $this->get_drop_color_input( $product ) );
+
+		$this->assertSame( array(), wp_get_object_terms( $product->get_id(), 'pa_color', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * A variable product without variations, with the global attribute `pa_color` set to `red`.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and the attribute's term IDs.
+	 */
+	private function create_variable_product_with_color(): array {
+		$color     = WC_Helper_Product::create_attribute( 'color', array( 'red' ) );
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_id( $color['attribute_id'] );
+		$attribute->set_name( 'pa_color' );
+		$attribute->set_options( $color['term_ids'] );
+		$attribute->set_variation( true );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		return array( $product, $color['term_ids'] );
+	}
+
+	/**
+	 * Input that replaces the product's attributes with a local one, dropping `pa_color`.
+	 *
+	 * @param \WC_Product $product Product to update.
+	 * @return array
+	 */
+	private function get_drop_color_input( \WC_Product $product ): array {
+		return array(
+			'id'         => $product->get_id(),
+			'attributes' => array(
+				array(
+					'name'    => 'Material',
+					'options' => array( 'Cotton' ),
+				),
+			),
+		);
+	}
+
+	/**
 	 * Create a user with only the given capabilities.
 	 *
 	 * @param string[] $capabilities Capabilities.
