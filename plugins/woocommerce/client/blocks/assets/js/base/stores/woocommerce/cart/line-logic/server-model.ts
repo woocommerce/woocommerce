@@ -171,6 +171,53 @@ const getStockModes = (
 };
 
 /**
+ * The lines the server's stock check counts for an add: the product's own
+ * lines, and the other variation lines that may share the parent's stock
+ * with it. None of those is sure to, as each may manage its own.
+ *
+ * @param world   The cart.
+ * @param product The added product or variation.
+ * @param context The model's inputs.
+ * @return The own lines and the lines that may share the stock.
+ */
+const getStockLines = (
+	world: World,
+	product: ProductInput,
+	context: Context
+): { own: ModelLine[]; shared: ModelLine[] } => {
+	const { maximum } = product.add_to_cart;
+	const isVariation = product.type === 'variation';
+	const mayUseParentStock = getStockModes(
+		maximum,
+		product.sold_individually,
+		isVariation,
+		isVariation ? context.products.products[ product.parent ] : undefined
+	).includes( 'parent' );
+	return {
+		own: world.lines.filter( ( line ) => line.id === product.id ),
+		shared: mayUseParentStock
+			? world.lines.filter(
+					( line ) =>
+						line.id !== product.id &&
+						line.type === 'variation' &&
+						line.limits.maximum === maximum &&
+						line.soldIndividually === product.sold_individually &&
+						( line.parentId === undefined ||
+							line.parentId === product.parent ) &&
+						getStockModes(
+							line.limits.maximum,
+							line.soldIndividually,
+							true,
+							line.parentId === undefined
+								? undefined
+								: context.products.products[ line.parentId ]
+						).includes( 'parent' )
+				)
+			: [],
+	};
+};
+
+/**
  * Whether the server's stock check passes for an add, as
  * `CartController::validate_add_to_cart` runs it: the quantity of every line
  * that shares the product's stock, plus the added quantity, must not pass the
@@ -199,40 +246,16 @@ const passesStockCheck = (
 		isVariation ? context.products.products[ product.parent ] : undefined
 	);
 	const { remaining } = getStockProfile( maximum, product.sold_individually );
-
-	let ownQuantity = 0;
-	// The quantity of the other variation lines that may share the parent's
-	// stock. None of them is sure to, as each may manage its own.
-	let siblingQuantity = 0;
-	for ( const line of world.lines ) {
-		if ( line.id === product.id ) {
-			ownQuantity += line.quantity;
-		} else if (
-			isVariation &&
-			line.type === 'variation' &&
-			line.limits.maximum === maximum &&
-			line.soldIndividually === product.sold_individually &&
-			( line.parentId === undefined ||
-				line.parentId === product.parent ) &&
-			getStockModes(
-				line.limits.maximum,
-				line.soldIndividually,
-				true,
-				line.parentId === undefined
-					? undefined
-					: context.products.products[ line.parentId ]
-			).includes( 'parent' )
-		) {
-			siblingQuantity += line.quantity;
-		}
-	}
+	const { own, shared } = getStockLines( world, product, context );
+	const sum = ( lines: ModelLine[] ) =>
+		lines.reduce( ( total, line ) => total + line.quantity, 0 );
 
 	const answers = modes.map( ( mode ): CheckResult => {
 		if ( mode === 'unmanaged' ) {
 			return true;
 		}
-		const least = ownQuantity + quantity;
-		const most = least + ( mode === 'parent' ? siblingQuantity : 0 );
+		const least = sum( own ) + quantity;
+		const most = least + ( mode === 'parent' ? sum( shared ) : 0 );
 		if ( remaining.min >= most ) {
 			return true;
 		}
@@ -429,15 +452,16 @@ const setQuantity = (
 };
 
 /**
- * Whether a change the model doesn't cover may have touched the lines or the
- * stock an add of a product reads.
+ * Whether the server may hold lines the model doesn't, of the added product
+ * or of variations that may share its stock, after a change the model
+ * doesn't cover.
  *
  * @param world   The cart.
  * @param product The added product or variation.
  * @param context The model's inputs.
- * @return Whether it may have.
+ * @return Whether it may.
  */
-const isAddAffectedByUnknowns = (
+const mayHoldUnheldLines = (
 	world: World,
 	product: ProductInput,
 	context: Context
@@ -455,22 +479,12 @@ const isAddAffectedByUnknowns = (
 			parentId !== null &&
 			( parentId === undefined || parentId === product.parent ) );
 	const { products, productVariations } = context.products;
-	for ( const id of unknowns.products ) {
-		const parentId =
+	return [ ...unknowns.products ].some( ( id ) =>
+		isRelated(
+			id,
 			productVariations[ id ]?.parent ??
-			( products[ id ] ? null : undefined );
-		if ( isRelated( id, parentId ) ) {
-			return true;
-		}
-	}
-	const quantities = unknowns.quantities;
-	return world.lines.some(
-		( line ) =>
-			( quantities === 'all' || quantities.has( line.key ) ) &&
-			isRelated(
-				line.id,
-				line.type === 'variation' ? line.parentId : null
-			)
+				( products[ id ] ? null : undefined )
+		)
 	);
 };
 
@@ -622,7 +636,7 @@ const applyAdd = (
 		}
 		( { attributes, lineAttributes, earlierMatches } = parsed );
 	}
-	if ( isAddAffectedByUnknowns( world, product, context ) ) {
+	if ( mayHoldUnheldLines( world, product, context ) ) {
 		return applyUnknownAdd( world, product, context );
 	}
 
@@ -649,15 +663,27 @@ const applyAdd = (
 		isServerLine: false,
 	};
 	const grownOrNewLine = existing ?? newLine;
+	// A line an earlier open add would create may be absent, so the add may
+	// create it or grow it.
+	const mayCreate = ! existing || mayBeAbsent( world, key );
+	const ways: ChangeWay[] = [];
+	if ( mayCreate ) {
+		ways.push( {
+			kind: 'add_new',
+			lineKey: null,
+			productTypes: [ product.type ],
+		} );
+	}
+	if ( existing ) {
+		ways.push( {
+			kind: 'add_existing',
+			lineKey: key,
+			productTypes: [ product.type ],
+		} );
+	}
 	const touch: Touch = {
-		ways: [
-			{
-				kind: existing ? 'add_existing' : 'add_new',
-				lineKey: existing ? key : null,
-				productTypes: [ product.type ],
-			},
-		],
-		items: ! existing,
+		ways,
+		items: mayCreate,
 		quantities: getServerKey( context, key ),
 		parents: new Set(),
 		quantityInCart: ( target ) =>
@@ -672,10 +698,16 @@ const applyAdd = (
 	}
 	// The server rejects the add when an earlier matching variation is
 	// available, or the shopper didn't enter the password, and the inputs
-	// show neither.
+	// show neither. Its stock check is open when it counts a line whose
+	// quantity is unknown.
+	const { own, shared } = getStockLines( world, product, context );
 	const checks: CheckResult[] = [
 		earlierMatches.length ? 'open' : true,
-		passesStockCheck( world, product, quantity, context ),
+		[ ...own, ...shared ].some( ( line ) =>
+			isQuantityUnknown( world, line.key )
+		)
+			? 'open'
+			: passesStockCheck( world, product, quantity, context ),
 		product.is_password_protected === false ? true : 'open',
 	];
 	if ( checks.includes( false ) ) {
@@ -685,7 +717,10 @@ const applyAdd = (
 	let accepted: World;
 	if ( existing ) {
 		const quantityAfter = existing.quantity + quantity;
-		if ( ! isValidLineQuantity( quantityAfter, existing.limits ) ) {
+		if (
+			! isQuantityUnknown( world, key ) &&
+			! isValidLineQuantity( quantityAfter, existing.limits )
+		) {
 			return rejected;
 		}
 		accepted = setQuantity( world, existing, quantityAfter );
@@ -704,12 +739,12 @@ const applyAdd = (
 		return { world: accepted, touch };
 	}
 	// Accepted or rejected: only the values both outcomes give stay known.
-	// The line the add would create may be absent.
+	// A line the add may create may be absent.
 	return {
 		world: addUnknowns( accepted, {
 			itemsCount: true,
-			items: ! existing,
-			absent: new Set( existing ? [] : [ key ] ),
+			items: mayCreate,
+			absent: new Set( mayCreate ? [ key ] : [] ),
 			quantities: new Set( [ key ] ),
 		} ),
 		touch,

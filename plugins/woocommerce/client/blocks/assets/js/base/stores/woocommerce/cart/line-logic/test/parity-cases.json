@@ -474,7 +474,7 @@
 						}
 					},
 					"expect": {
-						"items": "stale@2",
+						"items": "optimistic",
 						"items_count": "stale@2",
 						"quantity:cap-line": "stale@1",
 						"quantityInCart:cap": "stale@1",

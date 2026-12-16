@@ -421,4 +421,122 @@ describe( 'replayChanges after an add whose acceptance is open', () => {
 			);
 		}
 	);
+
+	it( 'predicts a later add whose stock check counts no line the open add touches', () => {
+		// Variation 4 (Size: small) has 8 left of its own stock, so the
+		// line of variation 3 the open add may create doesn't share it.
+		const smallVariationKey = getLineKey( 1, 4, [
+			[ 'attribute_size', 'small' ],
+		] );
+		const withOwnStock: ProductData = {
+			products: {
+				1: {
+					...products.products[ 1 ],
+					variations: [
+						...products.products[ 1 ].variations,
+						{
+							id: 4,
+							attributes: [ { name: 'Size', value: 'small' } ],
+						},
+					],
+				},
+			},
+			productVariations: {
+				...products.productVariations,
+				4: getProduct( 4, 8, { type: 'variation', parent: 1 } ),
+			},
+		};
+		const before: ServerCart = {
+			items: [
+				{
+					...cart.items[ 0 ],
+					key: smallVariationKey,
+					id: 4,
+					quantity_limits: {
+						...cart.items[ 0 ].quantity_limits,
+						maximum: 8,
+					},
+				},
+			],
+			items_count: 2,
+		};
+
+		const result = replayChanges(
+			before,
+			withOwnStock,
+			[
+				getAdd( 'large', 2 ),
+				{
+					kind: 'add',
+					input: {
+						id: 4,
+						quantity: 1,
+						variation: [ { attribute: 'Size', value: 'small' } ],
+					},
+				},
+			],
+			allowAll
+		);
+
+		expect( result.quantities[ smallVariationKey ] ).toEqual( {
+			value: 3,
+			status: 'optimistic',
+		} );
+		expect( result.items_count ).toEqual( { value: 2, status: 'stale' } );
+	} );
+
+	it( 'keeps the list of lines known through open adds that can only grow a line', () => {
+		// Each add of the password-protected product grows its line or is
+		// rejected, and the server's list for an add that creates a line
+		// doesn't allow the list of lines.
+		const protectedProducts: ProductData = {
+			products: {
+				5: getProduct( 5, 9999, { is_password_protected: true } ),
+				6: getProduct( 6, 9999 ),
+			},
+			productVariations: {},
+		};
+		const protectedKey = getLineKey( 5, 0, [] );
+		const otherKey = getLineKey( 6, 0, [] );
+		const getLine = ( key: string, id: number ) => ( {
+			...cart.items[ 0 ],
+			key,
+			id,
+			type: 'simple',
+			quantity: 1,
+			variation: [],
+		} );
+		const addProtected: CartChange = {
+			kind: 'add',
+			input: { id: 5, quantity: 1 },
+		};
+
+		const result = replayChanges(
+			{
+				items: [ getLine( protectedKey, 5 ), getLine( otherKey, 6 ) ],
+				items_count: 2,
+			},
+			protectedProducts,
+			[
+				addProtected,
+				addProtected,
+				{ kind: 'remove', input: { key: otherKey } },
+			],
+			{
+				properties: {
+					...allowAll.properties,
+					items: [ 'add_existing', 'update', 'remove' ],
+				},
+			}
+		);
+
+		expect( result.items ).toEqual( {
+			value: [ protectedKey ],
+			status: 'optimistic',
+		} );
+		expect( result.quantities[ protectedKey ] ).toEqual( {
+			value: 1,
+			status: 'stale',
+		} );
+	} );
 } );
