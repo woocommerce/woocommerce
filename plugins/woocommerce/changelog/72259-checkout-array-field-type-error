@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show a validation error instead of a critical error when a checkout field is sent as a list of values.
