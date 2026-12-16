@@ -1967,6 +1967,24 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Product update reports an unknown term ID as not found, not as a refused clear, for a user who may not assign terms.
+	 */
+	public function test_update_reports_an_unknown_term_id_as_not_found_without_the_assign_terms_permission(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( 999999 ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_term_not_found', $result->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should refuse a global attribute option that the save would create as a term for a user who may not assign terms.
 	 */
 	public function test_update_requires_the_assign_terms_permission_for_a_new_attribute_option(): void {

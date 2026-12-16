@@ -910,13 +910,15 @@ trait ProductAbilityTrait {
 			$value = $input[ $field ];
 			if ( array() === $value || '' === $value ) {
 				$terms = null === $product ? array() : array( null );
-			} elseif ( 'shipping_class' === $field ) {
-				$terms = array( get_term_by( 'slug', sanitize_title( $value ), $taxonomy ) );
 			} else {
-				_prime_term_caches( $value );
-				$terms = array_map( static fn( int $term_id ) => get_term( $term_id, $taxonomy ), $value );
+				if ( 'shipping_class' === $field ) {
+					$terms = array( get_term_by( 'slug', sanitize_title( $value ), $taxonomy ) );
+				} else {
+					_prime_term_caches( $value );
+					$terms = array_map( static fn( int $term_id ) => get_term( $term_id, $taxonomy ), $value );
+				}
+				$terms = array_filter( $terms, static fn( $term ) => $term instanceof \WP_Term );
 			}
-			$terms = array_filter( $terms, static fn( $term ) => null === $term || $term instanceof \WP_Term );
 			if ( ! self::can_assign_terms( $taxonomy, $terms ) ) {
 				$refused[] = $field;
 			}
