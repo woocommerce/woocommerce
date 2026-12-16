@@ -2,9 +2,8 @@
 /**
  * Tests that day-precision date queries behave identically on both order storage backends.
  *
- * Parity is scoped to ordinary 24-hour days and to `date_paid`. HPOS is an hour out on DST
- * transition days, tracked in #68060. `date_created` and `date_modified` take the `post_date`
- * branch, which names the day in the site timezone rather than UTC. Both predate this suite.
+ * These tests use `date_paid`. The post storage queries for `date_created` and `date_modified`
+ * use the local post date instead of a UTC timestamp.
  *
  * @package WooCommerce\Tests\DataStores
  */
@@ -71,7 +70,7 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Day-precision `date_paid` queries and whether an order paid at {@see self::PAID_AT} should match.
+	 * Day-precision `date_paid` queries and whether the payment falls within their bounds.
 	 *
 	 * @return array
 	 */
@@ -91,6 +90,16 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 			'a single-day range on the local day'  => array( '2026-07-20...2026-07-20', true ),
 			'an explicit UTC instant on the day'   => array( '2026-07-20T02:00:00Z', true ),
 			'a date the calendar cannot represent' => array( '+8000 years', false ),
+
+			// New York skips an hour in March and repeats one in November.
+			'short day excludes next midnight'     => array( '2026-03-08', false, '2026-03-09 00:00:00' ),
+			'after a short day'                    => array( '>2026-03-08', true, '2026-03-09 00:30:00' ),
+			'through a short day'                  => array( '<=2026-03-08', false, '2026-03-09 00:30:00' ),
+			'range ending on a short day'          => array( '2026-03-07...2026-03-08', false, '2026-03-09 00:30:00' ),
+			'long day includes its last second'    => array( '2026-11-01', true, '2026-11-01 23:59:59' ),
+			'after a long day'                     => array( '>2026-11-01', false, '2026-11-01 23:30:00' ),
+			'through a long day'                   => array( '<=2026-11-01', true, '2026-11-01 23:30:00' ),
+			'range ending on a long day'           => array( '2026-10-31...2026-11-01', true, '2026-11-01 23:30:00' ),
 		);
 	}
 
@@ -139,15 +148,17 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Day-precision date_paid queries should match on the local day the order was paid, and agree across order storage backends on an ordinary 24-hour day.
+	 * @testdox Day-precision date_paid queries should match on the local day the order was paid, and agree across order storage backends even when the clocks change.
 	 *
 	 * @dataProvider date_paid_query_provider
 	 *
 	 * @param string $date_paid_query The date_paid query var.
 	 * @param bool   $should_match    Whether the order is expected to match.
+	 * @param string $paid_at         Optional local payment time.
 	 */
-	public function test_date_paid_day_queries_match_the_local_day( string $date_paid_query, bool $should_match ): void {
-		$results = array();
+	public function test_date_paid_day_queries_match_the_local_day( string $date_paid_query, bool $should_match, string $paid_at = '' ): void {
+		$timestamp = $paid_at ? ( new DateTimeImmutable( $paid_at, wp_timezone() ) )->getTimestamp() : self::PAID_AT;
+		$results   = array();
 
 		$storage_backends = array(
 			'posts' => false,
@@ -164,7 +175,7 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 			);
 
 			$order = new WC_Order();
-			$order->set_date_paid( self::PAID_AT );
+			$order->set_date_paid( $timestamp );
 			$order->save();
 
 			$matched_ids = wc_get_orders(
@@ -188,7 +199,7 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 		$this->assertSame(
 			$should_match,
 			$results['posts'],
-			"Wrong result for 'date_paid' => '{$date_paid_query}' on an order paid at 2026-07-20 21:00 local time"
+			"Wrong result for 'date_paid' => '{$date_paid_query}' on an order paid at timestamp {$timestamp}"
 		);
 	}
 }
