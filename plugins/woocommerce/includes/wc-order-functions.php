@@ -1130,7 +1130,7 @@ function wc_update_coupon_usage_counts( $order_id ) {
 		$invalid_statuses
 	);
 
-	$is_invalid = $order->has_status( $invalid_statuses );
+	$is_invalid = $order->has_status( $invalid_statuses ) || 'woocommerce_before_delete_order' === current_action();
 
 	$stored_coupon_codes = null;
 	if ( $is_invalid && $has_recorded ) {
@@ -1214,6 +1214,7 @@ add_action( 'woocommerce_order_status_on-hold', 'wc_update_coupon_usage_counts' 
 add_action( 'woocommerce_order_status_cancelled', 'wc_update_coupon_usage_counts' );
 add_action( 'woocommerce_order_status_failed', 'wc_update_coupon_usage_counts' );
 add_action( 'woocommerce_trash_order', 'wc_update_coupon_usage_counts' );
+add_action( 'woocommerce_before_delete_order', 'wc_update_coupon_usage_counts' );
 
 /**
  * Cancel all unpaid orders after held duration to prevent stock lock for those products.

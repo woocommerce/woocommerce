@@ -519,6 +519,24 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Coupon usage count is decremented when a draft order with recorded coupon usage is permanently deleted.
+	 */
+	public function test_wc_update_coupon_usage_counts_decrements_when_draft_order_deleted() {
+		$coupon = WC_Helper_Coupon::create_coupon( 'draft-delete-coupon' );
+		$order  = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::AUTO_DRAFT );
+		$order->save();
+
+		$result = $order->apply_coupon( $coupon->get_code() );
+		$this->assertTrue( $result );
+		$this->assertEquals( 1, ( new WC_Coupon( $coupon ) )->get_usage_count() );
+
+		$order->delete( true );
+
+		$this->assertEquals( 0, ( new WC_Coupon( $coupon ) )->get_usage_count() );
+	}
+
+	/**
 	 * Test getting total refunded for an item with and without refunds.
 	 */
 	public function test_get_total_refunded_for_item() {
