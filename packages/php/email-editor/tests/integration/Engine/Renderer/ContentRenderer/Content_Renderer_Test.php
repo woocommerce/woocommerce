@@ -1104,9 +1104,13 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 
 	/**
 	 * Test a theme button color with transparency reaches the email as solid hex, since Outlook on Windows drops it otherwise.
+	 *
+	 * @dataProvider transparent_button_color_provider
+	 * @param string $background Button background in the theme.
+	 * @param string $expected Button background in the email.
 	 */
-	public function testItRendersTransparentThemeButtonColorAsSolidHex(): void {
-		$theme_json_filter = static function ( \WP_Theme_JSON $theme ): \WP_Theme_JSON {
+	public function testItRendersTransparentThemeButtonColorAsSolidHex( string $background, string $expected ): void {
+		$theme_json_filter = static function ( \WP_Theme_JSON $theme ) use ( $background ): \WP_Theme_JSON {
 			$theme->merge(
 				new \WP_Theme_JSON(
 					array(
@@ -1127,7 +1131,7 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 							'elements' => array(
 								'button' => array(
 									'color' => array(
-										'background' => 'var:preset|color|contrast',
+										'background' => $background,
 										'text'       => '#fbfaf3',
 									),
 								),
@@ -1183,9 +1187,22 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 				)
 			)
 		);
-		// rgba(17, 17, 17, 0.85) on the white email background.
-		$this->assertStringContainsString( 'background-color: #353535', (string) $button_cell->get_attribute( 'style' ) );
+		$this->assertStringContainsString( 'background-color: ' . $expected, (string) $button_cell->get_attribute( 'style' ) );
 		$this->assertStringNotContainsString( 'rgba(', $rendered );
+		// The style engine refuses color functions again once the email is rendered.
+		$this->assertSame( '', safecss_filter_attr( 'background-color: rgba(17, 17, 17, 0.85)' ) );
+	}
+
+	/**
+	 * Partly transparent button backgrounds and the same color on the white email background.
+	 */
+	public function transparent_button_color_provider(): array {
+		return array(
+			'palette color'   => array( 'var:preset|color|contrast', '#353535' ),
+			'rgba()'          => array( 'rgba(17, 17, 17, 0.85)', '#353535' ),
+			'hsla()'          => array( 'hsla(0, 0%, 6.7%, 0.85)', '#353535' ),
+			'eight-digit hex' => array( '#111111d9', '#353535' ),
+		);
 	}
 
 	/**

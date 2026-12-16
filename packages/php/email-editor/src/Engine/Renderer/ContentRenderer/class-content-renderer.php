@@ -14,6 +14,7 @@ use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Fallback;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Post_Content;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 use WP_Block_Template;
 use WP_Block_Type_Registry;
@@ -262,6 +263,7 @@ class Content_Renderer {
 
 		$this->set_template_globals( $post, $template );
 		$this->initialize();
+		$allows_color_functions = Styles_Helper::start_allowing_color_functions();
 		try {
 			/**
 			 * Fires when rendering an email's content is about to start.
@@ -284,9 +286,17 @@ class Content_Renderer {
 			do_action( 'woocommerce_email_editor_render_end' );
 		}
 
+		try {
+			$styles = $this->collect_styles( $post );
+		} finally {
+			if ( $allows_color_functions ) {
+				Styles_Helper::stop_allowing_color_functions();
+			}
+		}
+
 		return array(
 			'html'   => $rendered_html,
-			'styles' => $this->collect_styles( $post ),
+			'styles' => $styles,
 		);
 	}
 
