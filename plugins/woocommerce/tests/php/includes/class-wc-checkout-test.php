@@ -483,6 +483,31 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Checkout reports an order whose payment could not be stored instead of showing success.
+	 */
+	public function test_process_order_without_payment_reports_a_payment_that_was_not_stored(): void {
+		$order = wc_create_order();
+		$order->set_total( 10 );
+		$order->set_status( OrderStatus::PENDING );
+		$order->save();
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function () {
+				throw new Exception( 'Disk full.' );
+			}
+		);
+
+		try {
+			$this->sut->process_order_without_payment( $order->get_id() );
+			$this->fail( 'Checkout should report the order it could not store.' );
+		} catch ( Exception $exception ) {
+			$this->assertSame( 'Unable to process this order. Please try again.', $exception->getMessage() );
+		}
+
+		$this->assertFalse( wc_get_order( $order->get_id() )->is_paid(), 'The order should stay unpaid.' );
+	}
+
+	/**
 	 * @testdox A logged in customer's cart stays empty after a zero-total order instead of coming back from the saved cart.
 	 */
 	public function test_process_order_without_payment_clears_logged_in_customers_saved_cart(): void {
