@@ -69,6 +69,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testWith ["grouped", "tax_class", "reduced-rate"]
 	 *           ["external", "backorders", "yes"]
 	 *           ["grouped", "low_stock_amount", 2]
+	 *           ["simple", "default_attributes", []]
 	 *
 	 * @param string $type  Product type.
 	 * @param string $field Input field.
@@ -86,6 +87,71 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $error );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $error->get_error_code() );
 		$this->assertStringContainsString( $field, $error->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should preselect any subset of variation options before variations exist, replace it, and clear it.
+	 */
+	public function test_product_default_attributes(): void {
+		$color   = WC_Helper_Product::create_attribute( 'color', array( 'red', 'blue' ) );
+		$size    = array(
+			'name'   => 'Size',
+			'option' => 'M',
+		);
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'               => 'Shirt',
+				'type'               => 'variable',
+				'default_attributes' => array( $size ),
+				'attributes'         => array(
+					array(
+						'name'    => 'Size',
+						'options' => array( 'S', 'M' ),
+					),
+					array(
+						'id'      => $color['attribute_id'],
+						'options' => array( 'red' ),
+					),
+				),
+			)
+		)['product'];
+
+		$id      = array( 'id' => $created['id'] );
+		$default = $this->query_product( $created['id'] )['default_attributes'][0];
+		$this->assertSame( 0, $default['id'] );
+		$this->assertSame( 'Size', $default['name'] );
+		$this->assertSame( 'M', $default['option'] );
+
+		$pick  = array(
+			'id'     => $color['attribute_id'],
+			'option' => 'blue',
+		);
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute( $id + array( 'default_attributes' => array( $pick ) ) );
+		$this->assertWPError( $error );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertStringContainsString( 'default_attributes', $error->get_error_message() );
+		$this->assertSame( 'M', $this->query_product( $created['id'] )['default_attributes'][0]['option'] );
+
+		$pick['option'] = 'red';
+		$updated        = $this->execute( 'woocommerce/product-update', $id + array( 'default_attributes' => array( $pick ) ) );
+		$defaults       = $updated['product']['default_attributes'];
+		$this->assertCount( 1, $defaults );
+		$this->assertSame( $color['attribute_id'], $defaults[0]['id'] );
+		$this->assertSame( 'red', $defaults[0]['option'] );
+
+		$this->execute(
+			'woocommerce/product-update',
+			$id + array(
+				'default_attributes' => array(),
+				'variations'         => array(
+					array(
+						'attributes' => array( $size, $pick ),
+					),
+				),
+			)
+		);
+		$this->assertSame( array(), $this->query_product( $created['id'] )['default_attributes'] );
 	}
 
 	/**

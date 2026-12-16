@@ -286,7 +286,8 @@ class ProductUpdate extends ActionableAbility {
 			return $error;
 		}
 
-		$error = $this->changes_type ? self::save_product_keeping_variations( $subject ) : self::save_product( $subject, 'woocommerce_product_update_failed' );
+		$defaults = $subject->get_changes()['default_attributes'] ?? null;
+		$error    = $this->changes_type ? self::save_product_keeping_variations( $subject ) : self::save_product( $subject, 'woocommerce_product_update_failed' );
 		if ( is_wp_error( $error ) ) {
 			return $error;
 		}
@@ -314,6 +315,12 @@ class ProductUpdate extends ActionableAbility {
 		}
 
 		if ( $subject instanceof \WC_Product_Variable ) {
+			// WC_Data::apply_changes() merges arrays recursively. Restore the replacement list
+			// before variation sync saves the parent again with any removed keys still in memory.
+			if ( null !== $defaults && $defaults !== $subject->get_default_attributes( 'edit' ) ) {
+				$subject->set_default_attributes( $defaults );
+			}
+
 			$error = self::save_variations( $subject, $this->variations, 'woocommerce_product_update_failed' );
 			if ( null === $error && $this->changes_type && empty( $this->variations['save'] ) && empty( $this->variations['delete'] ) ) {
 				self::sync_variable_parent( $subject );
