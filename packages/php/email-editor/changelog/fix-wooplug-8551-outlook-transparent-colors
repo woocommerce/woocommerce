@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show partly transparent button and block colors in Outlook for Windows, where they were missing and could hide a button.
