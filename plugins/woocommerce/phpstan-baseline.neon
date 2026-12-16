@@ -18007,12 +18007,6 @@ parameters:
 			path: includes/emails/class-wc-email.php
 
 		-
-			message: '#^Parameter \#1 \$str of function wordwrap expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
-			path: includes/emails/class-wc-email.php
-
-		-
 			message: '#^Parameter \#1 \$template_type of method WC_Email\:\:delete_template_action\(\) expects string, array\|string given\.$#'
 			identifier: argument.type
 			count: 1
