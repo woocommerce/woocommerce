@@ -815,6 +815,8 @@ class WC_Template_Functions_Tests extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox The no-JS body class is swapped as soon as the body opens, with the footer as fallback, and the script prints only once.
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_no_js_class_swap_is_hooked_early_with_footer_fallback(): void {
 		remove_action( 'wp_body_open', 'wc_no_js' );
