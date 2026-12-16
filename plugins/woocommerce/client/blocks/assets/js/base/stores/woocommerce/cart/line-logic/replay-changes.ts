@@ -1,7 +1,6 @@
 /**
  * Internal dependencies
  */
-import { getAgreedValue } from './compute-change';
 import { isAllowed, isQuantityInCartAllowed } from './permissions';
 import {
 	getItems,
@@ -27,58 +26,53 @@ import type {
 } from './types';
 
 /**
- * The first change the permissions don't allow for a value in some reading,
- * or the number of changes when they allow every one.
+ * The first change the permissions don't allow for a value, or the number of
+ * changes when they allow every one.
  *
- * @param paths      The readings.
+ * @param path       The carts through the changes.
  * @param allowsWays Whether the permissions allow the value through a change,
- *                   given the ways the server may apply it in one reading.
+ *                   given the ways the server may apply it.
  * @return The change's index.
  */
 const getFirstDisallowed = (
-	paths: readonly Path[],
+	path: Path,
 	allowsWays: ( ways: Touch[ 'ways' ] ) => boolean
 ): number => {
-	const { touches } = paths[ 0 ];
-	const index = touches.findIndex(
-		( _touch, at ) =>
-			! paths.every( ( path ) => allowsWays( path.touches[ at ].ways ) )
+	const index = path.touches.findIndex(
+		( touch ) => ! allowsWays( touch.ways )
 	);
-	return index === -1 ? touches.length : index;
+	return index === -1 ? path.touches.length : index;
 };
 
 /**
  * Follows a value through the changes. It stops at the first change the
  * permissions don't allow for it, whether the change touches it or not. A
- * change that touches it moves it when every reading gives the same value,
- * and stops it otherwise. A value that stops keeps the value it had and is
- * stale.
+ * change that touches it moves it when the model knows its value after the
+ * change, and stops it otherwise. A value that stops keeps the value it had
+ * and is stale.
  *
- * @param paths           The readings.
- * @param read            Reads the value in a reading.
+ * @param path            The carts through the changes.
+ * @param read            Reads the value in a cart.
  * @param isTouched       Whether a change touches the value.
  * @param firstDisallowed The first change the permissions don't allow for it.
  * @return The value and its status.
  */
 const follow = < T >(
-	paths: readonly Path[],
+	path: Path,
 	read: ( world: World ) => Known< T >,
 	isTouched: ( touch: Touch ) => boolean,
 	firstDisallowed: number
 ): Replayed< T > => {
-	let value = read( paths[ 0 ].worlds[ 0 ] ) as T;
+	let value = read( path.worlds[ 0 ] ) as T;
 	let status: Status = 'confirmed';
-	for ( let index = 0; index < paths[ 0 ].touches.length; index++ ) {
+	for ( let index = 0; index < path.touches.length; index++ ) {
 		if ( index === firstDisallowed ) {
 			return { value, status: 'stale' };
 		}
-		if ( ! paths.some( ( path ) => isTouched( path.touches[ index ] ) ) ) {
+		if ( ! isTouched( path.touches[ index ] ) ) {
 			continue;
 		}
-		const next = getAgreedValue(
-			paths.map( ( path ) => path.worlds[ index + 1 ] ),
-			read
-		);
+		const next = read( path.worlds[ index + 1 ] );
 		if ( next === CANT_TELL ) {
 			return { value, status: 'stale' };
 		}
@@ -119,25 +113,25 @@ export function replayChanges(
 ): ReplayedCart {
 	// With no permissions, every value stops at the first change, so the
 	// model needs none.
-	const paths = runChanges(
+	const path = runChanges(
 		cart,
 		products,
 		changes,
 		permissions ?? undefined
 	);
 	const getStop = ( name: PermissionName ) =>
-		getFirstDisallowed( paths, ( ways ) =>
+		getFirstDisallowed( path, ( ways ) =>
 			isAllowed( name, ways, permissions )
 		);
 	// The same for every line and product, so it is decided once.
 	const quantityStop = getStop( 'items.*.quantity' );
 	const parentStop = getStop( 'items.*.parent_item_key' );
-	const quantityInCartStop = getFirstDisallowed( paths, ( ways ) =>
+	const quantityInCartStop = getFirstDisallowed( path, ( ways ) =>
 		isQuantityInCartAllowed( ways, permissions )
 	);
 	return {
 		items: follow(
-			paths,
+			path,
 			getItems,
 			( touch ) => touch.items,
 			getStop( 'items' )
@@ -146,7 +140,7 @@ export function replayChanges(
 			cart.items.map( ( { key } ) => [
 				key,
 				follow(
-					paths,
+					path,
 					( world ) => getQuantity( world, key ),
 					( touch ) =>
 						touch.quantities === 'all' ||
@@ -159,7 +153,7 @@ export function replayChanges(
 			cart.items.map( ( { key } ) => [
 				key,
 				follow(
-					paths,
+					path,
 					( world ) => getParent( world, key ),
 					( touch ) =>
 						touch.parents === 'all' || touch.parents.has( key ),
@@ -168,7 +162,7 @@ export function replayChanges(
 			] )
 		),
 		items_count: follow(
-			paths,
+			path,
 			getItemsCount,
 			() => true,
 			getStop( 'items_count' )
@@ -178,15 +172,13 @@ export function replayChanges(
 			// attributes, which every answer shows again and no permission
 			// names, so it stops at the first change with such a line before
 			// or after it.
-			const shownStop = paths[ 0 ].touches.findIndex( ( _touch, at ) =>
-				paths.some( ( { worlds } ) =>
-					[ worlds[ at ], worlds[ at + 1 ] ].some( ( world ) =>
-						readsShownAttributes( world, target, products )
-					)
+			const shownStop = path.touches.findIndex( ( _touch, at ) =>
+				[ path.worlds[ at ], path.worlds[ at + 1 ] ].some( ( world ) =>
+					readsShownAttributes( world, target, products )
 				)
 			);
 			return follow(
-				paths,
+				path,
 				( world ) => getQuantityInCart( world, target, products ),
 				( touch ) => touch.quantityInCart( target ),
 				shownStop === -1

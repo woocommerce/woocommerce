@@ -21,11 +21,12 @@ import type {
 
 /*
  * A model of what the Store API cart routes do when only WooCommerce's own
- * callbacks run on the cart's hooks. The inputs don't show every fact the
- * server's answer depends on, such as whether a product manages its stock or
- * whether the shopper entered a product's password. The model runs each
- * change once for each value of those facts the inputs admit, and each run is
- * a reading.
+ * callbacks run on the cart's hooks. It follows one cart through the changes,
+ * with each value known or unknown. The inputs don't show every fact the
+ * server's checks on an add read, such as whether a product manages its stock
+ * or whether the shopper entered a product's password. When those facts
+ * decide whether the server accepts an add, the add has two outcomes, accepted
+ * or rejected, and only the values both give stay known.
  */
 
 /** A cart line in the model. */
@@ -52,30 +53,32 @@ export type ModelLine = {
 /** A remaining stock the inputs bound but don't fix. */
 type StockRange = { readonly min: number; readonly max: number };
 
-type FactValue = boolean | string | StockRange;
+/** Whether a check passes, fails, or depends on facts the inputs leave open. */
+type CheckResult = boolean | 'open';
 
 /**
- * What a reading can't follow, after a change the model doesn't cover or a
- * change whose permissions don't allow a value. `quantities` and `parents`
- * hold the keys of the lines whose quantity or parent is unknown, `products`
- * the IDs that may have lines the reading doesn't hold, and `presence`
- * whether the server lines it holds may be gone and those it doesn't may be
- * back.
+ * What the model can't follow, after a change the model doesn't cover, an
+ * add whose acceptance is open, or a change whose permissions don't allow a
+ * value. `quantities` and `parents` hold the keys of the lines whose quantity
+ * or parent is unknown, `absent` those of the lines it holds that may not be
+ * in the cart, `products` the IDs that may have lines it doesn't hold, and
+ * `presence` whether the server lines it holds may be gone and those it
+ * doesn't may be back.
  */
 type Unknowns = {
 	readonly itemsCount: boolean;
 	readonly items: boolean;
 	readonly presence: boolean;
+	readonly absent: ReadonlySet< string >;
 	readonly quantities: ReadonlySet< string > | 'all';
 	readonly parents: ReadonlySet< string > | 'all';
 	readonly products: ReadonlySet< number > | 'all';
 };
 
-/** The cart and the facts of one reading. */
+/** The cart in the model, and what it can't follow. */
 export type World = {
 	readonly lines: readonly ModelLine[];
 	readonly itemsCount: number;
-	readonly facts: Readonly< Record< string, FactValue > >;
 	readonly unknowns: Unknowns | null;
 };
 
@@ -92,7 +95,7 @@ export type Touch = {
 	readonly quantityInCart: ( target: QuantityTarget ) => boolean;
 };
 
-/** A reading after a change, and what the change touches in it. */
+/** The cart after a change, and what the change touches. */
 type Branch = { readonly world: World; readonly touch: Touch };
 
 type Context = {
@@ -112,77 +115,6 @@ type StockMode = 'unmanaged' | 'own' | 'parent';
 const onLine = ( kind: Kind, lineKey: string ): ChangeWay[] => [
 	{ kind, lineKey, productTypes: [] },
 ];
-
-/**
- * The most readings the model keeps. An add that would need more is treated
- * as one it doesn't cover, so the work stays bounded whatever the inputs.
- */
-const MAX_READINGS = 64;
-
-/** Thrown when a reading needs a fact it hasn't fixed yet. */
-class MissingFact {
-	constructor(
-		readonly name: string,
-		readonly values: readonly FactValue[]
-	) {}
-}
-
-const hasOwn = ( object: object, key: string ): boolean =>
-	Object.prototype.hasOwnProperty.call( object, key );
-
-/**
- * Reads a fact of the reading, or asks for a reading per possible value.
- *
- * @param world  The reading.
- * @param name   The fact.
- * @param values The values it can take.
- * @return Its value in this reading.
- */
-const readFact = < T extends FactValue >(
-	world: World,
-	name: string,
-	values: readonly T[]
-): T => {
-	if ( hasOwn( world.facts, name ) ) {
-		return world.facts[ name ] as T;
-	}
-	if ( values.length === 1 ) {
-		return values[ 0 ];
-	}
-	throw new MissingFact( name, values );
-};
-
-/**
- * Whether a stock pool's remaining stock is at least an amount, splitting
- * the reading when the inputs leave both answers open.
- *
- * @param world   The reading.
- * @param pool    The stock pool.
- * @param initial The range the product data admits for it.
- * @param amount  The amount.
- * @return Whether it remains.
- */
-const hasStock = (
-	world: World,
-	pool: string,
-	initial: StockRange,
-	amount: number
-): boolean => {
-	const name = `stock:${ pool }`;
-	const range = hasOwn( world.facts, name )
-		? ( world.facts[ name ] as StockRange )
-		: initial;
-	if ( range.min >= amount ) {
-		return true;
-	}
-	if ( range.max < amount ) {
-		return false;
-	}
-	throw new MissingFact( name, [
-		{ min: range.min, max: amount - 1 },
-		{ min: amount, max: range.max },
-	] );
-};
 
 /**
  * The remaining stock a maximum admits. A sold-individually product shows 1
@@ -239,29 +171,14 @@ const getStockModes = (
 };
 
 /**
- * The values a fact can take in a reading: its value when the reading has
- * fixed it, or every value it can take.
- *
- * @param world  The reading.
- * @param name   The fact.
- * @param values The values it can take.
- * @return The values.
- */
-const getFactValues = < T extends FactValue >(
-	world: World,
-	name: string,
-	values: readonly T[]
-): readonly T[] =>
-	hasOwn( world.facts, name ) ? [ world.facts[ name ] as T ] : values;
-
-/**
  * Whether the server's stock check passes for an add, as
  * `CartController::validate_add_to_cart` runs it: the quantity of every line
  * that shares the product's stock, plus the added quantity, must not pass the
- * remaining stock. When every value of the facts the check reads gives the
- * same answer, the reading isn't split on them.
+ * remaining stock. It is open when the facts the inputs don't show, such as
+ * how the product and the other variation lines manage their stock, give
+ * different answers.
  *
- * @param world    The reading.
+ * @param world    The cart.
  * @param product  The added product or variation.
  * @param quantity The added quantity.
  * @param context  The model's inputs.
@@ -272,32 +189,21 @@ const passesStockCheck = (
 	product: ProductInput,
 	quantity: number,
 	context: Context
-): boolean => {
+): CheckResult => {
 	const { maximum } = product.add_to_cart;
 	const isVariation = product.type === 'variation';
-	const modeFact = `stock-mode:${ product.id }`;
 	const modes = getStockModes(
 		maximum,
 		product.sold_individually,
 		isVariation,
 		isVariation ? context.products.products[ product.parent ] : undefined
 	);
-	const remaining = getStockProfile(
-		maximum,
-		product.sold_individually
-	).remaining;
-	const getPool = ( mode: StockMode ) =>
-		mode === 'parent' ? `parent:${ product.parent }` : `${ product.id }`;
+	const { remaining } = getStockProfile( maximum, product.sold_individually );
 
 	let ownQuantity = 0;
-	// The other variation lines that may share the parent's stock, with the
-	// facts that decide whether they do.
-	const siblings: {
-		quantity: number;
-		parentFact: string | null;
-		modeFact: string;
-		modes: StockMode[];
-	}[] = [];
+	// The quantity of the other variation lines that may share the parent's
+	// stock. None of them is sure to, as each may manage its own.
+	let siblingQuantity = 0;
 	for ( const line of world.lines ) {
 		if ( line.id === product.id ) {
 			ownQuantity += line.quantity;
@@ -306,100 +212,35 @@ const passesStockCheck = (
 			line.type === 'variation' &&
 			line.limits.maximum === maximum &&
 			line.soldIndividually === product.sold_individually &&
-			( line.parentId === undefined || line.parentId === product.parent )
+			( line.parentId === undefined ||
+				line.parentId === product.parent ) &&
+			getStockModes(
+				line.limits.maximum,
+				line.soldIndividually,
+				true,
+				line.parentId === undefined
+					? undefined
+					: context.products.products[ line.parentId ]
+			).includes( 'parent' )
 		) {
-			siblings.push( {
-				quantity: line.quantity,
-				parentFact:
-					line.parentId === undefined
-						? `parent:${ line.id }:${ product.parent }`
-						: null,
-				modeFact: `stock-mode:${ line.id }`,
-				modes: getStockModes(
-					line.limits.maximum,
-					line.soldIndividually,
-					true,
-					line.parentId === undefined
-						? undefined
-						: context.products.products[ line.parentId ]
-				),
-			} );
+			siblingQuantity += line.quantity;
 		}
 	}
 
-	// The answer in a mode, from the facts the reading has fixed, or
-	// `undefined` when the facts it hasn't fixed leave it open.
-	const settle = ( mode: StockMode ): boolean | undefined => {
+	const answers = modes.map( ( mode ): CheckResult => {
 		if ( mode === 'unmanaged' ) {
 			return true;
 		}
-		let least = ownQuantity;
-		let most = ownQuantity;
-		if ( mode === 'parent' ) {
-			for ( const sibling of siblings ) {
-				const isSibling =
-					sibling.parentFact === null
-						? [ true ]
-						: getFactValues( world, sibling.parentFact, [
-								true,
-								false,
-							] );
-				const siblingModes = getFactValues(
-					world,
-					sibling.modeFact,
-					sibling.modes
-				);
-				if (
-					isSibling.includes( true ) &&
-					siblingModes.includes( 'parent' )
-				) {
-					most += sibling.quantity;
-					if (
-						! isSibling.includes( false ) &&
-						siblingModes.length === 1
-					) {
-						least += sibling.quantity;
-					}
-				}
-			}
-		}
-		const [ range ] = getFactValues( world, `stock:${ getPool( mode ) }`, [
-			remaining,
-		] ) as StockRange[];
-		if ( range.min >= most + quantity ) {
+		const least = ownQuantity + quantity;
+		const most = least + ( mode === 'parent' ? siblingQuantity : 0 );
+		if ( remaining.min >= most ) {
 			return true;
 		}
-		return range.max < least + quantity ? false : undefined;
-	};
-	const [ answer, ...otherAnswers ] = getFactValues(
-		world,
-		modeFact,
-		modes
-	).map( settle );
-	if (
-		answer !== undefined &&
-		otherAnswers.every( ( other ) => other === answer )
-	) {
-		return answer;
-	}
-
-	const mode = readFact( world, modeFact, modes );
-	if ( mode === 'unmanaged' ) {
-		return true;
-	}
-	let inCart = ownQuantity;
-	if ( mode === 'parent' ) {
-		for ( const sibling of siblings ) {
-			if (
-				( sibling.parentFact === null ||
-					readFact( world, sibling.parentFact, [ true, false ] ) ) &&
-				readFact( world, sibling.modeFact, sibling.modes ) === 'parent'
-			) {
-				inCart += sibling.quantity;
-			}
-		}
-	}
-	return hasStock( world, getPool( mode ), remaining, inCart + quantity );
+		return remaining.max < least ? false : 'open';
+	} );
+	return answers.every( ( answer ) => answer === answers[ 0 ] )
+		? answers[ 0 ]
+		: 'open';
 };
 
 /**
@@ -493,6 +334,19 @@ const isParentUnknown = ( world: World, key: string ): boolean =>
 	world.unknowns !== null &&
 	( world.unknowns.parents === 'all' || world.unknowns.parents.has( key ) );
 
+/**
+ * Whether the line with a key may be absent from the cart, or present when
+ * the model doesn't hold it: the server answers a change to an absent line's
+ * key with 409.
+ *
+ * @param world The cart.
+ * @param key   The line's key.
+ * @return Whether it may.
+ */
+const mayBeAbsent = ( world: World, key: string ): boolean =>
+	world.unknowns !== null &&
+	( world.unknowns.presence || world.unknowns.absent.has( key ) );
+
 const union = < T >(
 	a: ReadonlySet< T > | 'all',
 	b: ReadonlySet< T > | 'all'
@@ -500,17 +354,18 @@ const union = < T >(
 	a === 'all' || b === 'all' ? 'all' : new Set( [ ...a, ...b ] );
 
 /**
- * Marks what a reading can no longer follow.
+ * Marks what the model can no longer follow.
  *
- * @param world    The reading.
+ * @param world    The cart.
  * @param unknowns What it can no longer follow, besides what it already can't.
- * @return The reading.
+ * @return The cart.
  */
 const addUnknowns = ( world: World, unknowns: Partial< Unknowns > ): World => {
 	const known: Unknowns = world.unknowns ?? {
 		itemsCount: false,
 		items: false,
 		presence: false,
+		absent: new Set(),
 		quantities: new Set(),
 		parents: new Set(),
 		products: new Set(),
@@ -521,6 +376,10 @@ const addUnknowns = ( world: World, unknowns: Partial< Unknowns > ): World => {
 			itemsCount: known.itemsCount || !! unknowns.itemsCount,
 			items: known.items || !! unknowns.items,
 			presence: known.presence || !! unknowns.presence,
+			absent: new Set( [
+				...known.absent,
+				...( unknowns.absent ?? [] ),
+			] ),
 			quantities: union(
 				known.quantities,
 				unknowns.quantities ?? new Set()
@@ -535,10 +394,10 @@ const addUnknowns = ( world: World, unknowns: Partial< Unknowns > ): World => {
  * Sets a line's quantity. When the line's quantity was unknown, so is
  * `items_count` after it.
  *
- * @param world    The reading.
+ * @param world    The cart.
  * @param line     The line.
  * @param quantity Its new quantity.
- * @return The reading after the change.
+ * @return The cart after the change.
  */
 const setQuantity = (
 	world: World,
@@ -573,7 +432,7 @@ const setQuantity = (
  * Whether a change the model doesn't cover may have touched the lines or the
  * stock an add of a product reads.
  *
- * @param world   The reading.
+ * @param world   The cart.
  * @param product The added product or variation.
  * @param context The model's inputs.
  * @return Whether it may have.
@@ -621,10 +480,10 @@ const isAddAffectedByUnknowns = (
  * it may go allow it: creating a line, growing each line it may grow, and
  * adding any product type when its type is unknown.
  *
- * @param world   The reading.
+ * @param world   The cart.
  * @param product The product data of the posted ID, if any.
  * @param context The model's inputs.
- * @return The reading after the add.
+ * @return The cart after the add.
  */
 const applyUnknownAdd = (
 	world: World,
@@ -643,8 +502,8 @@ const applyUnknownAdd = (
 				? [ 'variable', 'variation' ]
 				: [ product.type ];
 	}
-	// It may create a line, or grow a line of its product that the reading
-	// holds. When the server may hold lines the reading doesn't, it may grow
+	// It may create a line, or grow a line of its product that the model
+	// holds. When the server may hold lines the model doesn't, it may grow
 	// one of those too: any line without its own list, or a server line.
 	const isOfProduct = ( id: number ) => ids === 'all' || ids.has( id );
 	const heldKeys = world.lines
@@ -703,10 +562,10 @@ const applyUnknownAdd = (
 /**
  * Runs an add, as `CartController::add_to_cart` does.
  *
- * @param world   The reading.
+ * @param world   The cart.
  * @param input   What was posted.
  * @param context The model's inputs.
- * @return The reading after the add.
+ * @return The cart after the add.
  */
 const applyAdd = (
 	world: World,
@@ -729,13 +588,13 @@ const applyAdd = (
 	let lineAttributes: readonly LineAttribute[] | null = [];
 	let earlierMatches: readonly number[] = [];
 	if ( isVariation ) {
-		const reading = parent
+		const parsed = parent
 			? readVariationAttributes( product, parent, input.variation ?? [] )
 			: { kind: 'unknown' as const };
-		if ( reading.kind === 'unknown' ) {
+		if ( parsed.kind === 'unknown' ) {
 			return applyUnknownAdd( world, product, context );
 		}
-		if ( reading.kind === 'invalid' ) {
+		if ( parsed.kind === 'invalid' ) {
 			return {
 				world,
 				touch: {
@@ -761,7 +620,7 @@ const applyAdd = (
 				},
 			};
 		}
-		( { attributes, lineAttributes, earlierMatches } = reading );
+		( { attributes, lineAttributes, earlierMatches } = parsed );
 	}
 	if ( isAddAffectedByUnknowns( world, product, context ) ) {
 		return applyUnknownAdd( world, product, context );
@@ -808,48 +667,65 @@ const applyAdd = (
 	const rejected: Branch = { world, touch };
 
 	const quantity = product.sold_individually ? 1 : input.quantity;
-	if (
-		! product.is_purchasable ||
-		quantity <= 0 ||
-		! product.is_in_stock ||
-		earlierMatches.some( ( id ) =>
-			readFact( world, `available:${ id }`, [ true, false ] )
-		) ||
-		! passesStockCheck( world, product, quantity, context ) ||
-		( product.is_password_protected !== false &&
-			! readFact( world, `password:${ productId }`, [ true, false ] ) )
-	) {
+	if ( ! product.is_purchasable || quantity <= 0 || ! product.is_in_stock ) {
+		return rejected;
+	}
+	// The server rejects the add when an earlier matching variation is
+	// available, or the shopper didn't enter the password, and the inputs
+	// show neither.
+	const checks: CheckResult[] = [
+		earlierMatches.length ? 'open' : true,
+		passesStockCheck( world, product, quantity, context ),
+		product.is_password_protected === false ? true : 'open',
+	];
+	if ( checks.includes( false ) ) {
 		return rejected;
 	}
 
+	let accepted: World;
 	if ( existing ) {
 		const quantityAfter = existing.quantity + quantity;
-		return isValidLineQuantity( quantityAfter, existing.limits )
-			? { world: setQuantity( world, existing, quantityAfter ), touch }
-			: rejected;
-	}
-
-	const lineQuantity = getNewLineQuantity( quantity, product.add_to_cart );
-	return {
-		world: {
+		if ( ! isValidLineQuantity( quantityAfter, existing.limits ) ) {
+			return rejected;
+		}
+		accepted = setQuantity( world, existing, quantityAfter );
+	} else {
+		const lineQuantity = getNewLineQuantity(
+			quantity,
+			product.add_to_cart
+		);
+		accepted = {
 			...world,
 			lines: [ ...world.lines, { ...newLine, quantity: lineQuantity } ],
 			itemsCount: world.itemsCount + lineQuantity,
-		},
+		};
+	}
+	if ( ! checks.includes( 'open' ) ) {
+		return { world: accepted, touch };
+	}
+	// Accepted or rejected: only the values both outcomes give stay known.
+	// The line the add would create may be absent.
+	return {
+		world: addUnknowns( accepted, {
+			itemsCount: true,
+			items: ! existing,
+			absent: new Set( existing ? [] : [ key ] ),
+			quantities: new Set( [ key ] ),
+		} ),
 		touch,
 	};
 };
 
 /**
- * An update or removal of a key that is neither a line of the reading nor a
+ * An update or removal of a key that is neither a line of the cart nor a
  * server line an earlier change removed: every value it may change is
  * unknown from then on. A removal may drop a line that others name as their
  * parent.
  *
- * @param world The reading.
+ * @param world The cart.
  * @param kind  The kind of change.
  * @param key   The posted key.
- * @return The reading after the change.
+ * @return The cart after the change.
  */
 const applyUnknownLineChange = (
 	world: World,
@@ -899,10 +775,10 @@ const getRemovedLineTouch = (
 /**
  * Runs an update, as `CartController::set_cart_item_quantity` does.
  *
- * @param world   The reading.
+ * @param world   The cart.
  * @param input   What was posted.
  * @param context The model's inputs.
- * @return The reading after the update.
+ * @return The cart after the update.
  */
 const applyUpdate = (
 	world: World,
@@ -926,10 +802,10 @@ const applyUpdate = (
 					false,
 			}
 		: getRemovedLineTouch( 'update', removed as ModelLine, context );
-	// The outcome is unknown when the lines may be gone or back, and for a
+	// The outcome is unknown when the line may be absent, and for a
 	// fractional quantity.
 	if (
-		world.unknowns?.presence ||
+		mayBeAbsent( world, input.key ) ||
 		( line && ! Number.isInteger( input.quantity ) )
 	) {
 		return {
@@ -952,10 +828,10 @@ const applyUpdate = (
  * Runs a removal, as the `cart/remove-item` route does. The lines that named
  * the removed line as their parent name none in the server's answer.
  *
- * @param world   The reading.
+ * @param world   The cart.
  * @param input   What was posted.
  * @param context The model's inputs.
- * @return The reading after the removal.
+ * @return The cart after the removal.
  */
 const applyRemove = (
 	world: World,
@@ -997,8 +873,8 @@ const applyRemove = (
 					),
 			}
 		: getRemovedLineTouch( 'remove', removed as ModelLine, context );
-	// The outcome is unknown when the lines may be gone or back.
-	if ( world.unknowns?.presence ) {
+	// The outcome is unknown when the line may be absent.
+	if ( mayBeAbsent( world, input.key ) ) {
 		const parents = getServerKeysOf( [
 			input.key,
 			...children.map( ( { key } ) => key ),
@@ -1038,15 +914,15 @@ const applyRemove = (
 /**
  * Marks as unknown the values the permissions don't allow for a change, as a
  * hooked callback may change them on its path. The lines may be gone or back
- * only when neither the list nor the quantities are allowed. Lines the reading
+ * only when neither the list nor the quantities are allowed. Lines the model
  * doesn't hold may exist only when the list isn't allowed and `items_count` or
  * the quantities aren't either, since such a line changes one of them. A
  * product's quantity in the cart isn't marked: no change reads it.
  *
- * @param world       The reading after the change.
- * @param touch       The change, in that reading.
+ * @param world       The cart after the change.
+ * @param touch       What the change touches.
  * @param permissions The permissions.
- * @return The reading the next change starts from.
+ * @return The cart the next change starts from.
  */
 const markDisallowed = (
 	world: World,
@@ -1073,11 +949,11 @@ const markDisallowed = (
 };
 
 /**
- * The reading of a server cart before any change.
+ * The model's cart before any change.
  *
  * @param cart     The server cart.
  * @param products The product data.
- * @return The reading.
+ * @return The cart.
  */
 const getInitialWorld = (
 	cart: ServerCart,
@@ -1099,92 +975,54 @@ const getInitialWorld = (
 		isServerLine: true,
 	} ) ),
 	itemsCount: cart.items_count,
-	facts: {},
 	unknowns: null,
 } );
 
 /**
- * Runs a change in a reading, once for each value of the facts it needs
- * that the reading hasn't fixed. Only adds read facts. An add that would need
- * more readings than the budget is treated as one the model doesn't cover.
+ * Runs a change.
  *
- * @param world   The reading.
+ * @param world   The cart before the change.
  * @param change  The change.
  * @param context The model's inputs.
- * @param budget  The most readings the change may leave, at least 1.
- * @return A branch per reading after the change.
+ * @return The cart after the change, and what the change touches.
  */
 const applyChange = (
 	world: World,
 	change: CartChange,
-	context: Context,
-	budget: number
-): Branch[] => {
+	context: Context
+): Branch => {
 	if ( change.kind === 'update' ) {
-		return [ applyUpdate( world, change.input, context ) ];
+		return applyUpdate( world, change.input, context );
 	}
 	if ( change.kind === 'remove' ) {
-		return [ applyRemove( world, change.input, context ) ];
+		return applyRemove( world, change.input, context );
 	}
-	const branches: Branch[] = [];
-	const pending = [ world ];
-	while ( pending.length ) {
-		const current = pending.pop() as World;
-		try {
-			branches.push( applyAdd( current, change.input, context ) );
-		} catch ( error ) {
-			if ( ! ( error instanceof MissingFact ) ) {
-				throw error;
-			}
-			if (
-				branches.length + pending.length + error.values.length >
-				budget
-			) {
-				const { products, productVariations } = context.products;
-				return [
-					applyUnknownAdd(
-						world,
-						products[ change.input.id ] ??
-							productVariations[ change.input.id ],
-						context
-					),
-				];
-			}
-			for ( const value of error.values ) {
-				pending.push( {
-					...current,
-					facts: { ...current.facts, [ error.name ]: value },
-				} );
-			}
-		}
-	}
-	return branches;
+	return applyAdd( world, change.input, context );
 };
 
-/** One reading through the changes: its cart before and after each. */
+/** The cart before and after each change. */
 export type Path = {
 	readonly worlds: readonly World[];
 	readonly touches: readonly Touch[];
 };
 
 /**
- * Runs changes in order from a server cart, under every reading, keeping at
- * most `MAX_READINGS` of them. With permissions, each change starts from a
- * reading where the values the earlier change's list doesn't allow are
- * unknown; the reading after a change is what the model computes for it.
+ * Runs changes in order from a server cart. With permissions, each change
+ * starts from a cart where the values the earlier change's list doesn't allow
+ * are unknown; the cart after a change is what the model computes for it.
  *
  * @param cart        The server cart.
  * @param products    The product data.
  * @param changes     The changes, in the order the server processes them.
  * @param permissions The permissions of a replay, if any.
- * @return One path per reading.
+ * @return The carts and what each change touches.
  */
 export const runChanges = (
 	cart: ServerCart,
 	products: ProductData,
 	changes: readonly CartChange[],
 	permissions?: Permissions
-): Path[] => {
+): Path => {
 	const initial = getInitialWorld( cart, products );
 	const context: Context = {
 		products,
@@ -1192,44 +1030,30 @@ export const runChanges = (
 			initial.lines.map( ( line ) => [ line.key, line ] )
 		),
 	};
-	let paths: Path[] = [ { worlds: [ initial ], touches: [] } ];
+	const worlds: World[] = [ initial ];
+	const touches: Touch[] = [];
 	for ( const change of changes ) {
-		const next: Path[] = [];
-		paths.forEach( ( { worlds, touches }, index ) => {
-			// Each path still to run keeps room for at least one reading.
-			const budget =
-				MAX_READINGS - next.length - ( paths.length - index - 1 );
-			const last = worlds[ worlds.length - 1 ];
-			const start =
-				permissions && touches.length
-					? markDisallowed(
-							last,
-							touches[ touches.length - 1 ],
-							permissions
-						)
-					: last;
-			for ( const { world, touch } of applyChange(
-				start,
-				change,
-				context,
-				budget
-			) ) {
-				next.push( {
-					worlds: [ ...worlds, world ],
-					touches: [ ...touches, touch ],
-				} );
-			}
-		} );
-		paths = next;
+		const last = worlds[ worlds.length - 1 ];
+		const start =
+			permissions && touches.length
+				? markDisallowed(
+						last,
+						touches[ touches.length - 1 ],
+						permissions
+					)
+				: last;
+		const { world, touch } = applyChange( start, change, context );
+		worlds.push( world );
+		touches.push( touch );
 	}
-	return paths;
+	return { worlds, touches };
 };
 
 /**
- * The keys of the server lines a reading holds, in order. A line the server
+ * The keys of the server lines the cart holds, in order. A line the server
  * hasn't returned yet makes the list unknown.
  *
- * @param world The reading.
+ * @param world The cart.
  * @return The keys.
  */
 export const getItems = ( world: World ): Known< readonly string[] > =>
@@ -1238,9 +1062,9 @@ export const getItems = ( world: World ): Known< readonly string[] > =>
 		: world.lines.map( ( line ) => line.key );
 
 /**
- * A server line's quantity in a reading, `null` once removed.
+ * A server line's quantity in the cart, `null` once removed.
  *
- * @param world The reading.
+ * @param world The cart.
  * @param key   The line's key.
  * @return The quantity.
  */
@@ -1254,10 +1078,10 @@ export const getQuantity = (
 			null );
 
 /**
- * The key of the line a server line names as its parent in a reading, `null`
+ * The key of the line a server line names as its parent in the cart, `null`
  * when it names none or once removed.
  *
- * @param world The reading.
+ * @param world The cart.
  * @param key   The line's key.
  * @return The parent's key.
  */
@@ -1271,20 +1095,20 @@ export const getParent = (
 			null );
 
 /**
- * The cart's `items_count` in a reading.
+ * The cart's `items_count` in the model.
  *
- * @param world The reading.
+ * @param world The cart.
  * @return The count.
  */
 export const getItemsCount = ( world: World ): Known< number > =>
 	world.unknowns?.itemsCount ? CANT_TELL : world.itemsCount;
 
 /**
- * Whether a selection's quantity in the cart reads, in a reading, how the
- * server shows a line's attributes: whether the reading holds a line it
- * matches against the selection, or may hold lines of the target it doesn't.
+ * Whether a selection's quantity in the cart reads how the
+ * server shows a line's attributes: whether the cart holds a line it
+ * matches against the selection, or may hold lines of the target the model doesn't.
  *
- * @param world    The reading.
+ * @param world    The cart.
  * @param target   The product or variation, and the selection if any.
  * @param products The product data.
  * @return Whether it does.
@@ -1318,10 +1142,10 @@ export const readsShownAttributes = (
 };
 
 /**
- * A product's quantity in the cart in a reading, as the Product Button
+ * A product's quantity in the cart, as the Product Button
  * counts it, including lines the server hasn't returned yet.
  *
- * @param world    The reading.
+ * @param world    The cart.
  * @param target   The product or variation, and the selection if any.
  * @param products The product data.
  * @return The quantity.

@@ -39,7 +39,7 @@ Each value a change of these kinds can change is `CANT_TELL`, or `stale` in the 
 - An add of a product whose product data isn't given, or of a variation whose parent's product data isn't given. Cases: `add-without-product-data`.
 - An add posted with a variable product's ID. Cases: `add-by-variable-product-id`, `add-by-variable-product-id-and-taxonomy-name`, `add-any-variation-after-disabled-one-by-variable-product-id`, `add-any-variation-with-changed-custom-values`.
 - An update or removal of a key that is no line of the server cart and that no earlier change removed. Cases: `unknown-line-key`.
-- An add whose readings would pass 64. Readings multiply with each fact the inputs leave open, such as whether variation lines share their stock or whether the shopper entered a product's password, so it takes many such lines or pending adds. `work.ts` checks that the work stays bounded.
+- In a replay, a later change that reads a line one of the adds above may have created or grown: an add that grows that line or whose stock check counts it, and an update or removal posted to the key of a line such an add would create, which the server answers with 409 when it rejected that add. `replay-changes.ts` checks this.
 
 ## How the parity tests work
 

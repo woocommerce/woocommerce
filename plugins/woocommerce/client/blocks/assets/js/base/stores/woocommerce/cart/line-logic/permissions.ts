@@ -43,7 +43,7 @@ const getOwnList = (
  * nothing is allowed.
  *
  * @param name        The value's name in the lists.
- * @param ways        The ways the server may apply the change, in one reading.
+ * @param ways        The ways the server may apply the change.
  * @param permissions The permissions.
  * @return Whether it may be predicted.
  */
@@ -89,7 +89,7 @@ export const isAllowed = (
  * the list of lines. For a way that creates a line, `items_count` takes the
  * place of the list, because it counts the line the list doesn't show.
  *
- * @param ways        The ways the server may apply the change, in one reading.
+ * @param ways        The ways the server may apply the change.
  * @param permissions The permissions.
  * @return Whether it may be predicted.
  */
