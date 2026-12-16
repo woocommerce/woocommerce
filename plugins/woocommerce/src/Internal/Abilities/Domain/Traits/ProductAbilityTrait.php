@@ -894,21 +894,22 @@ trait ProductAbilityTrait {
 	 * Refuse the term fields with terms the current user may not assign. An
 	 * existing term needs `assign_term`, as the WordPress REST API checks it,
 	 * so per-term restrictions apply. Clearing a field, or an attribute option
-	 * that the save creates as a term, needs the taxonomy's `assign_terms`.
+	 * that the save creates as a term, needs the taxonomy's `assign_terms`,
+	 * and so does dropping a global attribute, as the save clears its terms.
 	 * On create an empty field changes nothing, and terms that do not exist
 	 * are left to the not-found error.
 	 *
-	 * @param array $input    Ability input.
-	 * @param bool  $creating Whether the input creates a product.
+	 * @param array            $input   Ability input.
+	 * @param \WC_Product|null $product The product to update, null on create.
 	 * @return null|\WP_Error
 	 */
-	protected static function check_term_assign_permission( array $input, bool $creating ): ?\WP_Error {
+	protected static function check_term_assign_permission( array $input, ?\WC_Product $product ): ?\WP_Error {
 		$refused    = array();
 		$taxonomies = self::get_product_term_taxonomies() + array( 'shipping_class' => 'product_shipping_class' );
 		foreach ( array_intersect_key( $taxonomies, $input ) as $field => $taxonomy ) {
 			$value = $input[ $field ];
 			if ( array() === $value || '' === $value ) {
-				$terms = $creating ? array() : array( null );
+				$terms = null === $product ? array() : array( null );
 			} elseif ( 'shipping_class' === $field ) {
 				$terms = array( get_term_by( 'slug', sanitize_title( $value ), $taxonomy ) );
 			} else {
@@ -921,20 +922,32 @@ trait ProductAbilityTrait {
 			}
 		}
 
-		foreach ( $input['attributes'] ?? array() as $item ) {
-			$taxonomy = isset( $item['options'] ) ? self::get_global_attribute_taxonomy( $item ) : '';
-			if ( '' === $taxonomy ) {
-				continue;
+		if ( isset( $input['attributes'] ) ) {
+			$attribute_terms = array();
+			foreach ( $input['attributes'] as $item ) {
+				$taxonomy = isset( $item['options'] ) ? self::get_global_attribute_taxonomy( $item ) : '';
+				if ( '' === $taxonomy ) {
+					continue;
+				}
+				$attribute_terms[ $taxonomy ] = array();
+				foreach ( array_map( 'sanitize_text_field', $item['options'] ) as $option ) {
+					$term                           = get_term_by( 'slug', $option, $taxonomy );
+					$term                           = $term instanceof \WP_Term ? $term : get_term_by( 'name', $option, $taxonomy );
+					$attribute_terms[ $taxonomy ][] = $term instanceof \WP_Term ? $term : null;
+				}
 			}
-			$terms = array();
-			foreach ( array_map( 'sanitize_text_field', $item['options'] ) as $option ) {
-				$term    = get_term_by( 'slug', $option, $taxonomy );
-				$term    = $term instanceof \WP_Term ? $term : get_term_by( 'name', $option, $taxonomy );
-				$terms[] = $term instanceof \WP_Term ? $term : null;
+			if ( null !== $product && ! $product instanceof \WC_Product_Variation ) {
+				foreach ( $product->get_attributes() as $attribute ) {
+					if ( $attribute->is_taxonomy() && ! isset( $attribute_terms[ $attribute->get_name() ] ) ) {
+						$attribute_terms[ $attribute->get_name() ] = array( null );
+					}
+				}
 			}
-			if ( ! self::can_assign_terms( $taxonomy, $terms ) ) {
-				$refused[] = 'attributes';
-				break;
+			foreach ( $attribute_terms as $taxonomy => $terms ) {
+				if ( ! self::can_assign_terms( $taxonomy, $terms ) ) {
+					$refused[] = 'attributes';
+					break;
+				}
 			}
 		}
 

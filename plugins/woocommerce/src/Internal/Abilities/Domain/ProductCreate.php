@@ -113,7 +113,7 @@ class ProductCreate extends ActionableAbility {
 			);
 		}
 
-		$error = self::check_term_assign_permission( $input, true );
+		$error = self::check_term_assign_permission( $input, null );
 		if ( $error ) {
 			return $error;
 		}
