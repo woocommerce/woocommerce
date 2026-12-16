@@ -816,9 +816,35 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	}
 
 	/**
-	 * @testdox Saving an HPOS order stores none of its rows when a later row fails to write.
+	 * Save the order while every write to the addresses table fails.
+	 *
+	 * @param WC_Order $order The order to save.
+	 * @return void
 	 */
-	public function test_cot_datastore_order_rows_are_written_together() {
+	private function save_with_failing_address_rows( WC_Order $order ): void {
+		global $wpdb;
+
+		$addresses = $this->sut::get_addresses_table_name();
+		$fail      = static function ( $query ) use ( $addresses ) {
+			$sql = str_replace( '`', '', ltrim( $query ) );
+			return 0 === stripos( $sql, "UPDATE $addresses " ) || 0 === stripos( $sql, "INSERT INTO $addresses " ) ? 'UPDATE wc_missing_table_for_test SET id = 1' : $query;
+		};
+		add_filter( 'query', $fail );
+		$errors = $wpdb->suppress_errors();
+		try {
+			$order->save();
+		} finally {
+			$wpdb->suppress_errors( $errors );
+			remove_filter( 'query', $fail );
+		}
+
+		$this->assertStringContainsString( $addresses, $order->get_last_save_error()->getMessage() );
+	}
+
+	/**
+	 * @testdox A failed HPOS order save stores none of its rows and fires the status change only on the save that stores it.
+	 */
+	public function test_cot_datastore_order_rows_are_written_together(): void {
 		global $wpdb;
 		$this->toggle_cot_feature_and_usage( true );
 
@@ -828,26 +854,46 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 		$order->set_status( OrderStatus::PROCESSING );
 		$order->set_billing_first_name( 'Bob' );
 
-		$addresses = $this->sut::get_addresses_table_name();
-		$fail      = static function ( $query ) use ( $addresses ) {
-			return preg_match( "/^\\s*(UPDATE|INSERT INTO) `?$addresses`?\\s/i", $query ) ? 'UPDATE wc_missing_table_for_test SET id = 1' : $query;
+		$fired = 0;
+		$count = static function () use ( &$fired ) {
+			++$fired;
 		};
-		add_filter( 'query', $fail );
-		$errors = $wpdb->suppress_errors();
-		try {
-			$this->sut->update( $order );
-			$this->fail( 'The failed address row should stop the save.' );
-		} catch ( \Exception $e ) {
-			$this->assertStringContainsString( $addresses, $e->getMessage() );
-		} finally {
-			$wpdb->suppress_errors( $errors );
-			remove_filter( 'query', $fail );
-		}
+		add_action( 'woocommerce_order_status_processing', $count );
+
+		$this->save_with_failing_address_rows( $order );
 
 		$orders = $this->sut::get_orders_table_name();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name comes from the data store.
-		$status = $wpdb->get_var( $wpdb->prepare( "SELECT status FROM $orders WHERE id = %d", $order->get_id() ) );
-		$this->assertSame( OrderInternalStatus::PENDING, $status, 'The orders row should be rolled back with the failed address row.' );
+		$this->assertSame( OrderInternalStatus::PENDING, $wpdb->get_var( $wpdb->prepare( "SELECT status FROM $orders WHERE id = %d", $order->get_id() ) ), 'The orders row should be rolled back with the failed address row.' );
+		$this->assertSame( 0, $fired, 'A failed save should not fire the status change.' );
+
+		$order->save();
+		remove_action( 'woocommerce_order_status_processing', $count );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name comes from the data store.
+		$this->assertSame( OrderInternalStatus::PROCESSING, $wpdb->get_var( $wpdb->prepare( "SELECT status FROM $orders WHERE id = %d", $order->get_id() ) ) );
+		$this->assertSame( 1, $fired, 'The save that stores the status should fire the status change once.' );
+	}
+
+	/**
+	 * @testdox Retrying a failed HPOS order create stores all of its fields.
+	 */
+	public function test_cot_datastore_create_retry_after_failed_row_stores_all_fields(): void {
+		global $wpdb;
+		$this->toggle_cot_feature_and_usage( true );
+
+		$order = new WC_Order();
+		$order->set_billing_first_name( 'Alice' );
+
+		$this->save_with_failing_address_rows( $order );
+		$this->assertSame( 0, $order->get_id(), 'A rolled-back create should leave the order unsaved.' );
+
+		$order->save();
+
+		$operational = $this->sut::get_operational_data_table_name();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name comes from the data store.
+		$prices_include_tax = $wpdb->get_var( $wpdb->prepare( "SELECT prices_include_tax FROM $operational WHERE order_id = %d", $order->get_id() ) );
+		$this->assertSame( $order->get_prices_include_tax() ? '1' : '0', $prices_include_tax );
 	}
 
 	/**
