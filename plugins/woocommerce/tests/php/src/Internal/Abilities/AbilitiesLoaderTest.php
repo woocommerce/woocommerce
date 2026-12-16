@@ -48,6 +48,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-term-delete',
 		'woocommerce/product-attributes-query',
 		'woocommerce/product-attribute-create',
+		'woocommerce/product-attribute-update',
 		'woocommerce/products-query',
 		'woocommerce/product-create',
 		'woocommerce/product-update',
@@ -318,6 +319,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'woocommerce/product-attribute-create'    => array(
 				'readonly'    => false,
 				'idempotent'  => false,
+				'destructive' => false,
+			),
+			'woocommerce/product-attribute-update'    => array(
+				'readonly'    => false,
+				'idempotent'  => true,
 				'destructive' => false,
 			),
 			'woocommerce/product-term-create'         => array(
@@ -1168,6 +1174,13 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'name' => 'Forbidden',
 				),
 			),
+			'product-attribute-update'    => array(
+				'woocommerce/product-attribute-update',
+				array(
+					'id'   => 1,
+					'name' => 'Forbidden',
+				),
+			),
 			'products-query'              => array(
 				'woocommerce/products-query',
 				array(
@@ -1440,6 +1453,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'tax-rate-delete of missing'     => array( 'woocommerce/tax-rate-delete', $missing_id ),
 			'product-attributes-query'       => array( 'woocommerce/product-attributes-query', array() ),
 			'product-attribute-create'       => array( 'woocommerce/product-attribute-create', array( 'name' => 'Size' ) ),
+			'product-attribute-update'       => array( 'woocommerce/product-attribute-update', $missing_id + array( 'name' => 'Size' ) ),
 			'product-terms-query'            => array( 'woocommerce/product-terms-query', array( 'taxonomy' => 'product_cat' ) ),
 			'product-terms-query of unknown' => array( 'woocommerce/product-terms-query', array( 'taxonomy' => 'pa_missing' ) ),
 			'product-term-create'            => array(

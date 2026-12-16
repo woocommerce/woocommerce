@@ -23,15 +23,6 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 	use ProductAttributeAbilityTrait;
 
 	/**
-	 * Error codes of wc_create_attribute() and the ability codes they map to.
-	 */
-	private const CREATE_ERRORS = array(
-		'invalid_product_attribute_slug_too_long'       => 'woocommerce_ability_product_attribute_slug_too_long',
-		'invalid_product_attribute_slug_reserved_name'  => 'woocommerce_ability_product_attribute_slug_reserved',
-		'invalid_product_attribute_slug_already_exists' => 'woocommerce_ability_product_attribute_slug_exists',
-	);
-
-	/**
 	 * Get the ability name.
 	 *
 	 * @since 11.4.0
@@ -94,52 +85,13 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 			return new \WP_Error( 'woocommerce_ability_product_attribute_name_empty', __( 'The attribute name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
-		$name_slug = wc_attribute_taxonomy_slug( $name );
 		// A slug of only punctuation sanitizes to nothing, and wc_create_attribute() then makes one from the name.
 		$slug = wc_attribute_taxonomy_slug( $input['slug'] ?? '' );
-		$slug = '' === $slug ? $name_slug : $slug;
-		// wc_create_attribute() stores an empty slug as a row that no attribute read returns.
-		if ( '' === $slug ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_slug_empty', __( 'The attribute needs a slug with letters or numbers. Send one, or a name that has some.', 'woocommerce' ), array( 'status' => 400 ) );
-		}
-		$existing_id = wc_attribute_taxonomy_id_by_name( $slug );
-		// Check the attribute table, not only registered taxonomies as wc_create_attribute() does, and report the existing ID.
-		if ( $existing_id > 0 ) {
-			return new \WP_Error(
-				self::CREATE_ERRORS['invalid_product_attribute_slug_already_exists'],
-				/* translators: %s: attribute slug. */
-				sprintf( __( 'Slug "%s" is already in use. Change it, please.', 'woocommerce' ), $slug ),
-				array(
-					'status' => 400,
-					'id'     => $existing_id,
-				)
-			);
-		}
+		$slug = '' === $slug ? wc_attribute_taxonomy_slug( $name ) : $slug;
 
-		// Product writes resolve a name by its sanitized slug first, then by label ignoring case.
-		foreach ( wc_get_attribute_taxonomies() as $attribute ) {
-			if ( 0 === strcasecmp( (string) $attribute->attribute_label, $name ) ) {
-				return new \WP_Error(
-					'woocommerce_ability_product_attribute_name_exists',
-					/* translators: %s: attribute name. */
-					sprintf( __( 'A global attribute named "%s" already exists.', 'woocommerce' ), $attribute->attribute_label ),
-					array(
-						'status' => 400,
-						'id'     => (int) $attribute->attribute_id,
-					)
-				);
-			}
-			if ( wc_attribute_taxonomy_slug( (string) $attribute->attribute_label ) === $slug || $attribute->attribute_name === $name_slug ) {
-				return new \WP_Error(
-					'woocommerce_ability_product_attribute_name_ambiguous',
-					/* translators: 1: attribute name, 2: existing attribute name. */
-					sprintf( __( 'Product writes could not tell "%1$s" apart from the global attribute "%2$s". Choose another name or slug.', 'woocommerce' ), $name, $attribute->attribute_label ),
-					array(
-						'status' => 400,
-						'id'     => (int) $attribute->attribute_id,
-					)
-				);
-			}
+		$error = self::check_product_attribute_slug( $slug, 0 ) ?? self::check_product_attribute_name( $name, $slug, 0 );
+		if ( $error ) {
+			return $error;
 		}
 
 		$id = wc_create_attribute(
@@ -152,8 +104,7 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 			)
 		);
 		if ( is_wp_error( $id ) ) {
-			$code = self::CREATE_ERRORS[ $id->get_error_code() ] ?? 'woocommerce_ability_product_attribute_create_failed';
-			return new \WP_Error( $code, $id->get_error_message(), $id->get_error_data() );
+			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', $id->get_error_message(), $id->get_error_data() );
 		}
 		if ( 0 === $id ) {
 			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', __( 'The attribute could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );

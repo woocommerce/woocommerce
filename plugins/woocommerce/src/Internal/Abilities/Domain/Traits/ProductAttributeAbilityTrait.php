@@ -21,11 +21,156 @@ trait ProductAttributeAbilityTrait {
 	/**
 	 * Check product attribute access, as the REST attribute endpoints do.
 	 *
-	 * @param string $context `read` or `create`.
+	 * @param string $context `read`, `create`, `edit` or `delete`.
 	 * @return bool
 	 */
 	private static function can_manage_product_attributes( string $context ): bool {
 		return (bool) wc_rest_check_manager_permissions( 'attributes', $context );
+	}
+
+	/**
+	 * Get a row of wc_get_attribute_taxonomies() by attribute ID.
+	 *
+	 * @param int $id Attribute ID.
+	 * @return \stdClass|\WP_Error
+	 */
+	private static function get_product_attribute_or_error( int $id ) {
+		$attributes = wc_get_attribute_taxonomies();
+		if ( ! isset( $attributes[ 'id:' . $id ] ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_product_attribute_not_found',
+				/* translators: %d: attribute ID. */
+				sprintf( __( 'No global product attribute has the ID %d.', 'woocommerce' ), $id ),
+				array( 'status' => 404 )
+			);
+		}
+
+		return $attributes[ 'id:' . $id ];
+	}
+
+	/**
+	 * Check a slug before it is stored, so a write fails before it changes anything.
+	 *
+	 * @param string $slug       Slug without the pa_ prefix.
+	 * @param int    $exclude_id Attribute that may already have the slug.
+	 * @return \WP_Error|null
+	 */
+	private static function check_product_attribute_slug( string $slug, int $exclude_id ): ?\WP_Error {
+		// wc_create_attribute() stores an empty slug as a row that no attribute read returns.
+		if ( '' === $slug ) {
+			return new \WP_Error( 'woocommerce_ability_product_attribute_slug_empty', __( 'The attribute needs a slug with letters or numbers. Send one, or a name that has some.', 'woocommerce' ), array( 'status' => 400 ) );
+		}
+
+		$max_length = wc_get_attribute_slug_max_byte_length();
+		if ( strlen( $slug ) > $max_length ) {
+			return new \WP_Error(
+				'woocommerce_ability_product_attribute_slug_too_long',
+				/* translators: 1: attribute slug, 2: most bytes a slug may have. */
+				sprintf( __( 'Slug "%1$s" is too long. Use a slug of at most %2$d bytes.', 'woocommerce' ), $slug, $max_length ),
+				array( 'status' => 400 )
+			);
+		}
+
+		if ( wc_check_if_attribute_name_is_reserved( $slug ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_product_attribute_slug_reserved',
+				/* translators: %s: attribute slug. */
+				sprintf( __( 'Slug "%s" is reserved by WordPress. Choose another one.', 'woocommerce' ), $slug ),
+				array( 'status' => 400 )
+			);
+		}
+
+		// Check the attribute table, not only registered taxonomies as wc_create_attribute() does, and report the existing ID.
+		$existing_id = wc_attribute_taxonomy_id_by_name( $slug );
+		if ( ( $existing_id > 0 && $existing_id !== $exclude_id ) || ( 0 === $existing_id && taxonomy_exists( wc_attribute_taxonomy_name( $slug ) ) ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_product_attribute_slug_exists',
+				/* translators: %s: attribute slug. */
+				sprintf( __( 'Slug "%s" is already in use. Change it, please.', 'woocommerce' ), $slug ),
+				array_filter(
+					array(
+						'status' => 400,
+						'id'     => $existing_id,
+					)
+				)
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Check that product writes can still tell the attribute apart from every other one by name.
+	 * Product writes resolve a name by its sanitized slug first, then by label ignoring case.
+	 *
+	 * @param string $name       Attribute label.
+	 * @param string $slug       Slug without the pa_ prefix.
+	 * @param int    $exclude_id Attribute being written, which is not compared with itself.
+	 * @return \WP_Error|null
+	 */
+	private static function check_product_attribute_name( string $name, string $slug, int $exclude_id ): ?\WP_Error {
+		$name_slug = wc_attribute_taxonomy_slug( $name );
+		foreach ( wc_get_attribute_taxonomies() as $attribute ) {
+			if ( (int) $attribute->attribute_id === $exclude_id ) {
+				continue;
+			}
+			if ( 0 === strcasecmp( (string) $attribute->attribute_label, $name ) ) {
+				return new \WP_Error(
+					'woocommerce_ability_product_attribute_name_exists',
+					/* translators: %s: attribute name. */
+					sprintf( __( 'A global attribute named "%s" already exists.', 'woocommerce' ), $attribute->attribute_label ),
+					array(
+						'status' => 400,
+						'id'     => (int) $attribute->attribute_id,
+					)
+				);
+			}
+			if ( wc_attribute_taxonomy_slug( (string) $attribute->attribute_label ) === $slug || $attribute->attribute_name === $name_slug ) {
+				return new \WP_Error(
+					'woocommerce_ability_product_attribute_name_ambiguous',
+					/* translators: 1: attribute name, 2: existing attribute name. */
+					sprintf( __( 'Product writes could not tell "%1$s" apart from the global attribute "%2$s". Choose another name or slug.', 'woocommerce' ), $name, $attribute->attribute_label ),
+					array(
+						'status' => 400,
+						'id'     => (int) $attribute->attribute_id,
+					)
+				);
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Count the products that have terms of the attribute and the variations that select one.
+	 * Trashed and draft products count, since they lose the attribute too.
+	 *
+	 * @param string $taxonomy Attribute taxonomy, such as pa_color.
+	 * @return array{products: int, variations: int}
+	 */
+	private static function count_product_attribute_usage( string $taxonomy ): array {
+		global $wpdb;
+
+		$products   = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT( DISTINCT tr.object_id )
+				FROM {$wpdb->term_relationships} AS tr
+				INNER JOIN {$wpdb->term_taxonomy} AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+				WHERE tt.taxonomy = %s",
+				$taxonomy
+			)
+		);
+		$variations = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT( DISTINCT post_id ) FROM {$wpdb->postmeta} WHERE meta_key = %s",
+				'attribute_' . sanitize_title( $taxonomy )
+			)
+		);
+
+		return array(
+			'products'   => (int) $products,
+			'variations' => (int) $variations,
+		);
 	}
 
 	/**
