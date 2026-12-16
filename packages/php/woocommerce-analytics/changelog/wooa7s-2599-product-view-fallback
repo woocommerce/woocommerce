@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-Track product views on single product pages whose page builder or theme template skips the WooCommerce product hook.

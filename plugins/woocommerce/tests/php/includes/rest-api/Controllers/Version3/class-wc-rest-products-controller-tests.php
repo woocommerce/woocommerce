@@ -258,6 +258,37 @@ class WC_REST_Products_Controller_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Products can be filtered by a non-Latin tax class given as its name.
+	 *
+	 * The filter is registered only when taxes are enabled, so the server is rebuilt here.
+	 */
+	public function test_products_can_be_filtered_by_a_non_latin_tax_class_name(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->clear_rest_server();
+		$server = $this->create_rest_server_with_routes(
+			array( array( new WC_REST_Products_Controller(), 'register_routes' ) ),
+			true
+		);
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_tax_class( $slug );
+		$product->save();
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/products' );
+		$request->set_query_params( array( 'tax_class' => 'Εσόδων' ) );
+		$response = $server->dispatch( $request );
+
+		$this->assertEquals( 200, $response->get_status(), 'The class name should be accepted as a filter.' );
+		$this->assertSame(
+			array( $product->get_id() ),
+			wp_list_pluck( $response->get_data(), 'id' ),
+			'Only the product in that tax class should be returned.'
+		);
+	}
+
+	/**
 	 * Get all expected fields.
 	 *
 	 * @param bool $with_cogs_enabled True to get the fields expected when the Cost of Goods Sold feature is enabled.
@@ -3522,6 +3553,52 @@ class WC_REST_Products_Controller_Tests extends WC_Unit_Test_Case {
 		$this->assertSame( array( 'Green' ), $saved_product->get_attributes()['probe-color']->get_options(), 'The valid custom attribute should be persisted.' );
 		$this->assertSame( array( $second_term_id ), wc_get_product_terms( $product->get_id(), $attribute['attribute_taxonomy'], array( 'fields' => 'ids' ) ), 'The valid global attribute term ID should be persisted.' );
 		$this->assertSame( 'Updated after invalid item', wc_get_product( $after->get_id() )->get_name() );
+	}
+
+	/**
+	 * @testdox Non-array attributes leave existing attributes unchanged, while an empty array clears them.
+	 * @testWith [null]
+	 *           [false]
+	 *           [true]
+	 *           [42]
+	 *           ["invalid"]
+	 *           [[]]
+	 *
+	 * @param mixed $attributes Attributes payload.
+	 */
+	public function test_batch_update_handles_non_array_attributes( $attributes ): void {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Color' );
+		$attribute->set_options( array( 'Green' ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/batch' );
+		$request->set_body_params(
+			array(
+				'update' => array(
+					array(
+						'id'         => $product->get_id(),
+						'name'       => 'Updated product',
+						'attributes' => $attributes,
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayNotHasKey( 'error', $data['update'][0], 'The attributes payload should not reject the update.' );
+		$saved_product = wc_get_product( $product->get_id() );
+		$this->assertSame( 'Updated product', $saved_product->get_name(), 'Other product fields should still be updated.' );
+		if ( is_array( $attributes ) ) {
+			$this->assertSame( array(), $saved_product->get_attributes(), 'An empty array should still clear attributes.' );
+		} else {
+			$this->assertCount( 1, $saved_product->get_attributes(), 'Non-array input should preserve existing attributes.' );
+			$this->assertSame( array( 'Green' ), $saved_product->get_attributes()['color']->get_options() );
+		}
 	}
 
 	/**

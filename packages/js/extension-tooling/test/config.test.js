@@ -97,6 +97,8 @@ test( 'plans PHPUnit legs using the plugin headers and requested versions', ( co
 					script: 'test:php:integration',
 					plugins: { 'example-addon': 'below-minimum' },
 				},
+				{ php: '8.4' },
+				{ php: '8.4', script: 'test:php', coverage: true },
 			],
 		},
 	} );
@@ -144,7 +146,55 @@ test( 'plans PHPUnit legs using the plugin headers and requested versions', ( co
 			[ '8.5', '7.0', '11.2.0' ],
 		]
 	);
-	const [ leg ] = readMatrix( { SUITE: 'integration' } );
+	const legacy = readMatrix();
+	assert.equal( legacy[ 0 ].script, 'test:php:unit' );
+	const composer = path.join( directory, 'composer.json' );
+	fs.writeFileSync(
+		composer,
+		JSON.stringify( {
+			scripts: {
+				'test:php': [ '@test:php:unit', '@test:php:isolated' ],
+				'test:php:unit': 'phpunit',
+			},
+		} )
+	);
+	assert.deepEqual( readMatrix(), legacy );
+
+	fs.writeFileSync(
+		composer,
+		JSON.stringify( {
+			scripts: { 'test:php': 'phpunit', 'test:php:unit': '@test:php' },
+		} )
+	);
+	assert.deepEqual(
+		readMatrix(),
+		legacy.map( ( job ) => ( { ...job, script: 'test:php' } ) )
+	);
+	assert.equal(
+		readMatrix( { SCHEDULED: 'true' } ).at( -1 ).script,
+		'test:php'
+	);
+
+	fs.writeFileSync(
+		composer,
+		JSON.stringify( {
+			scripts: {
+				'test:php': 'phpunit',
+				'test:php:unit': [ '@test:php' ],
+			},
+		} )
+	);
+	assert.deepEqual(
+		readMatrix(),
+		legacy.map( ( job ) => ( { ...job, script: 'test:php' } ) )
+	);
+	const [ leg, implicit, coverage ] = readMatrix( { SUITE: 'integration' } );
 	assert.equal( leg.script, 'test:php:integration' );
 	assert.deepEqual( leg.pluginVersions, { 'example-addon': '<2.3.4' } );
+	assert.equal( implicit.script, 'test:php' );
+	assert.deepEqual( coverage, {
+		...implicit,
+		coverage: true,
+		label: `${ implicit.label } / test:php`,
+	} );
 } );
