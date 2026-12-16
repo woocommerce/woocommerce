@@ -57,8 +57,11 @@ function changedCategories( baseRef ) {
 				.split( '\0' )
 				.filter( Boolean )
 		: [];
-	const matches = ( category ) => {
+	const matches = ( category, optional = false ) => {
 		const globs = filters[ category ];
+		if ( optional && globs === undefined ) {
+			return false;
+		}
 		if (
 			! Array.isArray( globs ) ||
 			globs.some( ( glob ) => typeof glob !== 'string' )
@@ -72,8 +75,8 @@ function changedCategories( baseRef ) {
 	};
 	return {
 		php: matches( 'php' ),
-		frontend: matches( 'frontend' ),
-		docs: matches( 'docs' ),
+		frontend: matches( 'frontend', true ),
+		docs: matches( 'docs', true ),
 		workflows: matches( 'workflows' ) && Boolean( baseRef ),
 	};
 }

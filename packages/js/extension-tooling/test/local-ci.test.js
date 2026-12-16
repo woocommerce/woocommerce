@@ -186,6 +186,26 @@ test( 'gates private stubs and disabled suites while keeping ordinary PHP matche
 	);
 } );
 
+test( 'plans PHP jobs without frontend or docs filters', ( context ) => {
+	const { directory } = plugin( context, { capabilities: { js: false } } );
+	write(
+		directory,
+		'.github/paths-filter.yml',
+		'php: ["**/*.php"]\nworkflows: [".github/**"]\n'
+	);
+	const base = commit( directory );
+	write( directory, 'plugin.php', '<?php\n' );
+	const code = commit( directory );
+	assert.deepEqual(
+		plan( directory, base ).map( ( job ) => job.name ),
+		[ spelling, lint( '8.4' ), phpstan ]
+	);
+
+	write( directory, '.github/workflows/test.yml', 'name: Test\n' );
+	commit( directory );
+	assert.deepEqual( plan( directory, code ), [] );
+} );
+
 for ( const [ form, phpFilter ] of [
 	[ 'a status-qualified glob', '  - added|modified: "**/*.php"' ],
 	[ 'a nested list from an alias', '  - *common' ],

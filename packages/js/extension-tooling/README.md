@@ -68,7 +68,7 @@ The Bash ZIP command works without Node.js when `config.woo.zip.build` is empty 
 
 The shared PR workflows and `gh local-ci` use the same job names. From the extension root, `woo-extension-tooling local-ci-plan --base-ref <merge-base-sha> --base-sha <pr-base-sha>` prints the supported jobs for the committed diff. Omit the ref arguments to list all eligible jobs. The planner uses `.github/paths-filter.yml` and the normalized `config.woo`. Changes in the `workflows` category run entirely in GitHub Actions. Install the tooling before invoking it with `pnpm exec`, or use `pnpm dlx --package=@woocommerce/extension-tooling@<pinned-version> woo-extension-tooling` on a clean checkout.
 
-Use a flat list of glob strings for each of the `php`, `frontend`, `docs`, and `workflows` path filter categories. A YAML alias can stand for a whole list. Nested lists and status-qualified patterns such as `added|modified` leave the checks to GitHub Actions.
+Use a flat list of glob strings for each path filter category. The `php` and `workflows` categories are required. The planner treats omitted `frontend` and `docs` categories as unchanged. A YAML alias can stand for a whole list. Nested lists and status-qualified patterns such as `added|modified` leave the checks to GitHub Actions.
 
 Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `type`, `project`, `path`, and `command`, plus `phpVersion` for jobs that require PHP. Map `phpVersion` to `/phpVersion` in `plan.fields.attributes` and match it in the rules for each PHP runtime.
 
