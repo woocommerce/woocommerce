@@ -436,6 +436,8 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 		// Create REST request.
 		$list_endpoint = '/wp-abilities/v1/abilities';
 		$request       = new \WP_REST_Request( 'GET', $list_endpoint );
+		// The test abilities register last, so the default page of 50 can cut them off.
+		$request->set_param( 'per_page', 100 );
 		// Set up authentication for admin user.
 		wp_set_current_user( 1 );
 		$response = $this->server->dispatch( $request );
