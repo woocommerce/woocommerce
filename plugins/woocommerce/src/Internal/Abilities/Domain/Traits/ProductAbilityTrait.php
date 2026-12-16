@@ -173,6 +173,19 @@ trait ProductAbilityTrait {
 	}
 
 	/**
+	 * Get the default selections of a variable product.
+	 *
+	 * @return array
+	 */
+	private static function get_default_attributes_schema(): array {
+		$schema                      = self::get_product_attributes_schema( true );
+		$schema['description']       = __( 'Preselected variation options by attribute name or global attribute ID. Use the term slug for a global option. An empty list clears all defaults.', 'woocommerce' );
+		$schema['items']['required'] = array( 'option' );
+
+		return $schema;
+	}
+
+	/**
 	 * Get the schema of the `id` of an attribute.
 	 *
 	 * @return array
@@ -287,6 +300,7 @@ trait ProductAbilityTrait {
 				'minimum'     => 1,
 			),
 			'attributes'         => self::get_product_attributes_schema( $for_variation ),
+			'default_attributes' => self::get_default_attributes_schema(),
 			'variations'         => array( 'type' => 'array' ),
 			'sku'                => array( 'type' => 'string' ),
 			'global_unique_id'   => array(
@@ -540,7 +554,7 @@ trait ProductAbilityTrait {
 				$fields = array_values( array_diff( $fields, array( 'attributes' ) ) );
 			}
 		} elseif ( is_a( $classname, \WC_Product_Variable::class, true ) ) {
-			$fields        = array_merge( $fields, array( 'attributes', 'variations', 'tax_status', 'tax_class', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity', 'backorders', 'low_stock_amount' ) );
+			$fields        = array_merge( $fields, array( 'attributes', 'default_attributes', 'variations', 'tax_status', 'tax_class', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity', 'backorders', 'low_stock_amount' ) );
 			$product_props = array(
 				'date_on_sale_from' => null,
 				'date_on_sale_to'   => null,
@@ -767,6 +781,7 @@ trait ProductAbilityTrait {
 			'button_text'        => 'set_button_text',
 			'grouped_products'   => 'set_children',
 			'attributes'         => 'set_attributes',
+			'default_attributes' => 'set_default_attributes',
 			'categories'         => 'set_category_ids',
 			'tags'               => 'set_tag_ids',
 			'brands'             => 'set_brand_ids',
@@ -1383,6 +1398,50 @@ trait ProductAbilityTrait {
 	}
 
 	/**
+	 * Check defaults against the product's options, including attributes set in this request.
+	 * A default may cover just one attribute and need not match an existing variation.
+	 *
+	 * @param \WC_Product $product Product being changed.
+	 * @param array       $items   Default selections.
+	 * @return array<string, string>|\WP_Error
+	 */
+	private static function prepare_default_attributes( \WC_Product $product, array $items ) {
+		$attributes = $product->get_attributes( 'edit' );
+		$defaults   = array();
+		foreach ( $items as $item ) {
+			$key = empty( $item['id'] ) ? sanitize_title( $item['name'] ?? '' ) : wc_attribute_taxonomy_name_by_id( $item['id'] );
+			if ( ! isset( $attributes[ $key ] ) && empty( $item['id'] ) ) {
+				$key = wc_attribute_taxonomy_name( $key );
+			}
+			$attribute = $attributes[ $key ] ?? null;
+			if ( ! $attribute || ! $attribute->get_variation() || isset( $defaults[ $key ] ) ) {
+				return new \WP_Error(
+					'woocommerce_product_default_attributes_invalid',
+					__( 'Each entry in default_attributes must identify a different variation attribute of this product.', 'woocommerce' ),
+					array( 'status' => 400 )
+				);
+			}
+
+			$option = $attribute->is_taxonomy() ? sanitize_title( $item['option'] ) : wc_clean( $item['option'] );
+			if ( '' === $option || ! in_array( $option, self::get_attribute_option_slugs( $attribute ), true ) ) {
+				return new \WP_Error(
+					'woocommerce_product_default_attributes_invalid',
+					sprintf(
+						/* translators: 1: attribute name, 2: selected option. */
+						__( 'The default_attributes option "%2$s" is not available for "%1$s" on this product.', 'woocommerce' ),
+						$attribute->get_name(),
+						$item['option']
+					),
+					array( 'status' => 400 )
+				);
+			}
+			$defaults[ $key ] = $option;
+		}
+
+		return $defaults;
+	}
+
+	/**
 	 * Check that a variation picks one option of every variation attribute of
 	 * its parent, and nothing else. An attribute name matches the parent's
 	 * local attribute first, then its global attribute. The variation then
@@ -1587,6 +1646,10 @@ trait ProductAbilityTrait {
 	private static function prepare_product_field_value( \WC_Product $product, string $field, $value, array $current_image_ids ) {
 		if ( 'attributes' === $field ) {
 			return self::prepare_product_attributes( $product, $value );
+		}
+
+		if ( 'default_attributes' === $field ) {
+			return self::prepare_default_attributes( $product, $value );
 		}
 
 		if ( 'backorders' === $field || 'low_stock_amount' === $field ) {
@@ -2011,6 +2074,21 @@ trait ProductAbilityTrait {
 			'variation_ids'      => $product instanceof \WC_Product_Variable ? self::read_variation_children( $product, false )['all'] : array(),
 		);
 
+		if ( $product instanceof \WC_Product_Variable ) {
+			$data['default_attributes'] = array();
+			$attributes                 = $product->get_attributes();
+			foreach ( $product->get_default_attributes() as $key => $option ) {
+				if ( ! isset( $attributes[ $key ] ) || '' === $option ) {
+					continue;
+				}
+				$data['default_attributes'][] = array(
+					'id'     => $attributes[ $key ]->get_id(),
+					'name'   => wc_attribute_label( $attributes[ $key ]->get_name(), $product ),
+					'option' => $option,
+				);
+			}
+		}
+
 		if ( false !== $permalink ) {
 			$data['permalink'] = $permalink;
 		}
@@ -2364,6 +2442,7 @@ trait ProductAbilityTrait {
 						'additionalProperties' => false,
 					),
 				),
+				'default_attributes' => self::get_default_attributes_schema(),
 				'categories'         => self::get_product_terms_output_schema(),
 				'tags'               => self::get_product_terms_output_schema(),
 				'brands'             => self::get_product_terms_output_schema(),
