@@ -57,9 +57,10 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 	 */
 	public function test_seed_creates_single_pos_location_from_store_settings(): void {
 		update_option( 'woocommerce_store_address', '123 Test St' );
+		update_option( 'woocommerce_store_address_2', 'Unit 4' );
 		update_option( 'woocommerce_store_city', 'Testville' );
 		update_option( 'woocommerce_store_postcode', 'TS1 1AA' );
-		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_default_country', 'US:CA' );
 		update_option( 'woocommerce_pos_store_name', 'My POS' );
 
 		$this->sut->maybe_seed();
@@ -71,18 +72,28 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 'pos', $location->get_type() );
 		$this->assertEquals( 'My POS', $location->get_name() );
 		$this->assertEquals( '123 Test St', $location->get_address_1() );
+		$this->assertEquals( 'Unit 4', $location->get_address_2() );
 		$this->assertEquals( 'Testville', $location->get_city() );
-		$this->assertEquals( 'GB', $location->get_country() );
+		$this->assertEquals( 'TS1 1AA', $location->get_postcode() );
+		$this->assertEquals( 'US', $location->get_country() );
+		$this->assertEquals( 'CA', $location->get_state() );
 	}
 
 	/**
-	 * @testdox maybe_seed() is idempotent.
+	 * @testdox maybe_seed() is idempotent and keeps the first snapshot when store settings change.
 	 */
 	public function test_seed_is_idempotent(): void {
 		global $wpdb;
 
+		update_option( 'woocommerce_pos_store_name', 'First name' );
 		$this->sut->maybe_seed();
+		$first_id = $this->locations_controller->get_default_location_id( 'pos' );
+
+		update_option( 'woocommerce_pos_store_name', 'Second name' );
 		$this->sut->maybe_seed();
+
+		$this->assertSame( $first_id, $this->locations_controller->get_default_location_id( 'pos' ) );
+		$this->assertSame( 'First name', ( new Location( $first_id ) )->get_name() );
 
 		$count = (int) $wpdb->get_var(
 			$wpdb->prepare( "SELECT COUNT(*) FROM {$this->locations_controller->get_table_name()} WHERE type = %s", 'pos' ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.

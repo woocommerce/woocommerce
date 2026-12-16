@@ -13,7 +13,8 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Base for controllers that own a feature-gated custom table created on-enable
- * (never via WC_Install::get_schema()) and dropped on uninstall.
+ * (never via WC_Install::get_schema()). Uninstall runs without this class loaded, so list the
+ * table in WC_Install::get_tables() as well, or it is not dropped.
  *
  * @internal
  */
@@ -81,19 +82,6 @@ abstract class AbstractFeatureTablesInstaller {
 	}
 
 	/**
-	 * Register the owned table so uninstall drops it.
-	 *
-	 * @param array $tables Table names.
-	 * @return array
-	 */
-	public function add_table_to_install_list( $tables ) {
-		if ( is_array( $tables ) ) {
-			$tables[] = $this->get_table_name();
-		}
-		return $tables;
-	}
-
-	/**
 	 * Create the table (and run any post-create step) if the feature is enabled. Idempotent.
 	 * On failure the latch is left unset so a later call retries.
 	 */
@@ -108,6 +96,7 @@ abstract class AbstractFeatureTablesInstaller {
 		try {
 			if ( ! $tables_exist ) {
 				$this->create_tables();
+				$this->check_tables_created();
 			}
 			$this->after_tables_created();
 		} catch ( \Exception $e ) {
@@ -118,6 +107,17 @@ abstract class AbstractFeatureTablesInstaller {
 			return;
 		}
 		update_option( $this->get_tables_created_option(), 'yes' );
+	}
+
+	/**
+	 * Check that create_tables() made the table. dbDelta() does not report a failed CREATE.
+	 *
+	 * @throws \Exception When the table does not exist.
+	 */
+	private function check_tables_created(): void {
+		if ( ! $this->tables_exist() ) {
+			throw new \Exception( 'Could not create table ' . esc_html( $this->get_table_name() ) );
+		}
 	}
 
 	/**
@@ -136,7 +136,6 @@ abstract class AbstractFeatureTablesInstaller {
 	 * Register hooks. Called once from the bootstrap.
 	 */
 	public function register(): void {
-		add_filter( 'woocommerce_install_get_tables', array( $this, 'add_table_to_install_list' ) );
 		add_action( 'woocommerce_feature_enabled_changed', array( $this, 'on_feature_enabled_changed' ), 10, 2 );
 		add_action( 'woocommerce_installed', array( $this, 'maybe_install' ) );
 		add_action( 'woocommerce_updated', array( $this, 'maybe_install' ) );

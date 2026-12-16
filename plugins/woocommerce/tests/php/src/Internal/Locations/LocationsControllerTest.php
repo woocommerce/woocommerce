@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Locations;
 
 use Automattic\WooCommerce\Internal\Locations\Location;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
+use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController;
 use WC_Unit_Test_Case;
 
 /**
@@ -154,11 +155,55 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox add_table_to_install_list() registers wc_locations for uninstall.
+	 * @testdox set_default_location() throws when the option is not saved, and accepts an unchanged value.
 	 */
-	public function test_add_table_to_install_list(): void {
-		$tables = $this->sut->add_table_to_install_list( array() );
+	public function test_set_default_location_throws_when_option_not_saved(): void {
+		$this->sut->set_default_location( 'pos', 7 );
+		$this->sut->set_default_location( 'pos', 7 );
+
+		$block_write = function ( $value, $old_value ) {
+			return $old_value;
+		};
+		add_filter( 'pre_update_option_' . LocationsController::DEFAULT_LOCATIONS_OPTION, $block_write, 10, 2 );
+		try {
+			$this->expectException( \Exception::class );
+			$this->sut->set_default_location( 'pos', 8 );
+		} finally {
+			remove_filter( 'pre_update_option_' . LocationsController::DEFAULT_LOCATIONS_OPTION, $block_write, 10 );
+		}
+	}
+
+	/**
+	 * @testdox WC_Install::get_tables() lists the feature tables, so uninstall drops them without the controllers loaded.
+	 */
+	public function test_uninstall_table_list_includes_feature_tables(): void {
+		$tables = \WC_Install::get_tables();
 		$this->assertContains( $this->sut->get_table_name(), $tables );
+		$this->assertContains( wc_get_container()->get( ProductInventoryController::class )->get_table_name(), $tables );
+	}
+
+	/**
+	 * @testdox maybe_install() does not announce readiness or set the latch when the table was not created.
+	 */
+	public function test_maybe_install_does_not_latch_when_table_creation_fails(): void {
+		delete_option( LocationsController::TABLES_CREATED_OPTION );
+		$failing   = new class() extends LocationsController {
+			// phpcs:disable Squiz.Commenting.FunctionComment.Missing
+			public function is_enabled(): bool {
+				return true;
+			}
+			public function tables_exist(): bool {
+				return false;
+			}
+			public function create_tables(): void {}
+			// phpcs:enable Squiz.Commenting.FunctionComment.Missing
+		};
+		$announced = did_action( LocationsController::LOCATIONS_READY_ACTION );
+
+		$failing->maybe_install();
+
+		$this->assertSame( $announced, did_action( LocationsController::LOCATIONS_READY_ACTION ), 'Readiness must not be announced.' );
+		$this->assertFalse( get_option( LocationsController::TABLES_CREATED_OPTION ), 'The latch must stay unset so a later call retries.' );
 	}
 
 	/**

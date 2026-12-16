@@ -59,6 +59,14 @@ class ProductInventoryServiceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox increase_stock() inserts a row for a new (product, variation, location) triple.
+	 */
+	public function test_increase_stock_inserts_new_triple(): void {
+		$this->assertEquals( 3.0, $this->sut->increase_stock( 10, 0, 1, 3.0 ) );
+		$this->assertEquals( 3.0, $this->sut->get_stock( 10, 0, 1 ) );
+	}
+
+	/**
 	 * @testdox set_stock() upserts — one row per (product, variation, location) triple.
 	 */
 	public function test_set_stock_upsert_no_duplicate_rows(): void {

@@ -119,11 +119,18 @@ class LocationsController extends \Automattic\WooCommerce\Internal\AbstractFeatu
 	 *
 	 * @param string $type        Location type.
 	 * @param int    $location_id Location id.
+	 * @throws \Exception When the option is not saved. The installer then does not set its latch, so seeding runs again.
 	 */
 	public function set_default_location( string $type, int $location_id ): void {
 		$map          = (array) get_option( self::DEFAULT_LOCATIONS_OPTION, array() );
 		$map[ $type ] = $location_id;
 		update_option( self::DEFAULT_LOCATIONS_OPTION, $map );
+
+		// update_option() returns false both on failure and when nothing changed, so read the value back.
+		$saved = (array) get_option( self::DEFAULT_LOCATIONS_OPTION, array() );
+		if ( (int) ( $saved[ $type ] ?? 0 ) !== $location_id ) {
+			throw new \Exception( 'Could not save the default location for type ' . esc_html( $type ) );
+		}
 	}
 
 	/**

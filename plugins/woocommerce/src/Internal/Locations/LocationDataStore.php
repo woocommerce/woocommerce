@@ -22,6 +22,11 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	public const DELETED_ACTION = 'woocommerce_delete_location';
 
 	/**
+	 * Props stored as string columns of the same name.
+	 */
+	private const STRING_COLUMNS = array( 'name', 'type', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country' );
+
+	/**
 	 * Get the table name.
 	 */
 	private function get_table_name(): string {
@@ -38,7 +43,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	public function create( &$location ): void {
 		global $wpdb;
 
-		if ( ! $location->get_date_created() ) {
+		if ( ! $location->get_date_created( 'edit' ) ) {
 			$location->set_date_created( time() );
 		}
 		$location->set_date_modified( time() );
@@ -46,16 +51,16 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		$inserted = $wpdb->insert(
 			$this->get_table_name(),
 			array(
-				'name'              => $location->get_name(),
-				'type'              => $location->get_type(),
-				'address_1'         => $location->get_address_1(),
-				'address_2'         => $location->get_address_2(),
-				'city'              => $location->get_city(),
-				'state'             => $location->get_state(),
-				'postcode'          => $location->get_postcode(),
-				'country'           => $location->get_country(),
-				'date_created_gmt'  => $this->to_gmt_string( $location->get_date_created() ),
-				'date_modified_gmt' => $this->to_gmt_string( $location->get_date_modified() ),
+				'name'              => $location->get_name( 'edit' ),
+				'type'              => $location->get_type( 'edit' ),
+				'address_1'         => $location->get_address_1( 'edit' ),
+				'address_2'         => $location->get_address_2( 'edit' ),
+				'city'              => $location->get_city( 'edit' ),
+				'state'             => $location->get_state( 'edit' ),
+				'postcode'          => $location->get_postcode( 'edit' ),
+				'country'           => $location->get_country( 'edit' ),
+				'date_created_gmt'  => $this->to_gmt_string( $location->get_date_created( 'edit' ) ),
+				'date_modified_gmt' => $this->to_gmt_string( $location->get_date_modified( 'edit' ) ),
 			),
 			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
 		);
@@ -110,32 +115,40 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	}
 
 	/**
-	 * Update a location row.
+	 * Update a location row. Writes only the columns this object changed, so a save does not
+	 * overwrite values that another request saved after this object was read.
 	 *
 	 * @param Location $location Location object.
+	 * @throws \Exception When the update fails.
 	 */
 	public function update( &$location ): void {
 		global $wpdb;
 
 		$location->set_date_modified( time() );
+		$changes = $location->get_changes();
 
-		$wpdb->update(
+		$data = array();
+		foreach ( self::STRING_COLUMNS as $prop ) {
+			if ( array_key_exists( $prop, $changes ) ) {
+				$data[ $prop ] = $location->{"get_{$prop}"}( 'edit' );
+			}
+		}
+		if ( array_key_exists( 'date_created', $changes ) ) {
+			$data['date_created_gmt'] = $this->to_gmt_string( $location->get_date_created( 'edit' ) );
+		}
+		$data['date_modified_gmt'] = $this->to_gmt_string( $location->get_date_modified( 'edit' ) );
+
+		$updated = $wpdb->update(
 			$this->get_table_name(),
-			array(
-				'name'              => $location->get_name(),
-				'type'              => $location->get_type(),
-				'address_1'         => $location->get_address_1(),
-				'address_2'         => $location->get_address_2(),
-				'city'              => $location->get_city(),
-				'state'             => $location->get_state(),
-				'postcode'          => $location->get_postcode(),
-				'country'           => $location->get_country(),
-				'date_modified_gmt' => $this->to_gmt_string( $location->get_date_modified() ),
-			),
+			$data,
 			array( 'id' => $location->get_id() ),
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ),
+			array_fill( 0, count( $data ), '%s' ),
 			array( '%d' )
 		);
+
+		if ( false === $updated ) {
+			throw new \Exception( esc_html__( 'Failed to update location.', 'woocommerce' ) );
+		}
 
 		$location->apply_changes();
 	}
@@ -147,7 +160,9 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 *
 	 * @param Location $location Location object.
 	 * @param array    $args     Unused; present for interface compatibility.
-	 * @return bool True on success.
+	 * @return bool True when a row was deleted, false when no row has this id.
+	 * @throws \Exception When the delete query fails. WC_Data::delete() ignores the return value, so
+	 *                    only an exception stops it from clearing the id of a location that still exists.
 	 */
 	public function delete( &$location, $args = array() ): bool {
 		global $wpdb;
@@ -158,7 +173,10 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		}
 
 		$deleted = $wpdb->delete( $this->get_table_name(), array( 'id' => $id ), array( '%d' ) );
-		if ( ! $deleted ) {
+		if ( false === $deleted ) {
+			throw new \Exception( esc_html__( 'Failed to delete location.', 'woocommerce' ) );
+		}
+		if ( 0 === $deleted ) {
 			return false;
 		}
 

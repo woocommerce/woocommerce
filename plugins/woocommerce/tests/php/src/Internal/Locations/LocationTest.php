@@ -84,17 +84,149 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Dates round-trip as WC_DateTime objects and date_modified is populated on save.
+	 * @testdox Dates round-trip with their exact saved timestamps.
 	 */
-	public function test_dates_round_trip_as_wc_datetime(): void {
+	public function test_dates_round_trip_exactly(): void {
+		$created = 1700000000;
+
 		$location = new Location();
 		$location->set_name( 'Dated' );
 		$location->set_type( 'pos' );
+		$location->set_date_created( $created );
 		$location->save();
+		$modified = $location->get_date_modified()->getTimestamp();
 
 		$read = new Location( $location->get_id() );
-		$this->assertInstanceOf( \WC_DateTime::class, $read->get_date_created() );
-		$this->assertInstanceOf( \WC_DateTime::class, $read->get_date_modified() );
+		$this->assertSame( $created, $read->get_date_created()->getTimestamp() );
+		$this->assertSame( $modified, $read->get_date_modified()->getTimestamp() );
+	}
+
+	/**
+	 * @testdox Saving a changed date_created writes it to the database.
+	 */
+	public function test_update_saves_changed_date_created(): void {
+		$location = new Location();
+		$location->set_name( 'Backdated' );
+		$location->set_type( 'pos' );
+		$location->save();
+
+		$location->set_date_created( 1600000000 );
+		$location->save();
+
+		$this->assertSame( 1600000000, ( new Location( $location->get_id() ) )->get_date_created()->getTimestamp() );
+	}
+
+	/**
+	 * @testdox The data store saves raw values, not values changed by woocommerce_location_get_* filters.
+	 */
+	public function test_save_ignores_view_filters(): void {
+		$prefix = function ( $value ) {
+			return 'Display ' . $value;
+		};
+		add_filter( 'woocommerce_location_get_name', $prefix );
+		try {
+			$location = new Location();
+			$location->set_name( 'Depot' );
+			$location->set_type( 'pos' );
+			$location->save();
+			$location->set_name( 'Depot 2' );
+			$location->save();
+		} finally {
+			remove_filter( 'woocommerce_location_get_name', $prefix );
+		}
+
+		$this->assertSame( 'Depot 2', ( new Location( $location->get_id() ) )->get_name() );
+	}
+
+	/**
+	 * @testdox update() writes only changed props, so it does not overwrite another object's saved edit.
+	 */
+	public function test_update_does_not_overwrite_unchanged_props(): void {
+		$location = new Location();
+		$location->set_name( 'Old' );
+		$location->set_type( 'pos' );
+		$location->set_city( 'Leeds' );
+		$location->save();
+
+		$first  = new Location( $location->get_id() );
+		$second = new Location( $location->get_id() );
+
+		$first->set_name( 'New' );
+		$first->save();
+		$second->set_city( 'York' );
+		$second->save();
+
+		$read = new Location( $location->get_id() );
+		$this->assertSame( 'New', $read->get_name() );
+		$this->assertSame( 'York', $read->get_city() );
+	}
+
+	/**
+	 * @testdox update() throws when the database update fails.
+	 */
+	public function test_update_throws_on_database_failure(): void {
+		$location = new Location();
+		$location->set_name( 'Stable' );
+		$location->set_type( 'pos' );
+		$location->save();
+
+		$location->set_name( 'Changed' );
+		$this->expectException( \Exception::class );
+		$this->with_failing_queries(
+			'UPDATE',
+			function () use ( $location ) {
+				$location->save();
+			}
+		);
+	}
+
+	/**
+	 * @testdox delete() throws when the database delete fails, and the object keeps its id.
+	 */
+	public function test_delete_throws_on_database_failure(): void {
+		$location = new Location();
+		$location->set_name( 'Sticky' );
+		$location->set_type( 'pos' );
+		$location->save();
+		$id = $location->get_id();
+
+		try {
+			$this->with_failing_queries(
+				'DELETE',
+				function () use ( $location ) {
+					$location->delete();
+				}
+			);
+			$this->fail( 'delete() must throw when the query fails.' );
+		} catch ( \Exception $e ) {
+			$this->assertSame( $id, $location->get_id() );
+			$this->assertTrue( ( new LocationDataStore() )->location_exists( $id ) );
+		}
+	}
+
+	/**
+	 * Run a callback while every wc_locations query of one kind fails.
+	 *
+	 * @param string   $verb     SQL verb to break, such as UPDATE or DELETE.
+	 * @param callable $callback Code to run.
+	 */
+	private function with_failing_queries( string $verb, callable $callback ): void {
+		global $wpdb;
+		$table    = $wpdb->prefix . 'wc_locations';
+		$break    = function ( $query ) use ( $verb, $table ) {
+			if ( 0 === stripos( ltrim( $query ), $verb ) && false !== strpos( $query, $table ) ) {
+				return 'SELECT * FROM wc_table_that_does_not_exist';
+			}
+			return $query;
+		};
+		$suppress = $wpdb->suppress_errors( true );
+		add_filter( 'query', $break );
+		try {
+			$callback();
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $suppress );
+		}
 	}
 
 	/**
