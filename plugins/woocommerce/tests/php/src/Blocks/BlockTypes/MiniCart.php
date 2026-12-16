@@ -566,6 +566,32 @@ class MiniCart extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should link the Mini-Cart template part to the Site Editor for users who can edit it.
+	 */
+	public function test_template_part_edit_uri_points_to_site_editor(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		add_theme_support( 'block-template-parts' );
+		$data                = array();
+		$asset_data_registry = $this->createMock( AssetDataRegistry::class );
+		$asset_data_registry->method( 'add' )->willReturnCallback(
+			function ( $key, $value ) use ( &$data ) {
+				$data[ $key ] = $value;
+			}
+		);
+		$this->mock = $this->replace_block_type( 'woocommerce/mini-cart', static fn () => new MiniCartMock( $asset_data_registry ) );
+
+		try {
+			$this->render_mini_cart_block();
+		} finally {
+			remove_theme_support( 'block-template-parts' );
+		}
+
+		$this->assertArrayHasKey( 'templatePartEditUri', $data, 'The edit URI should be registered.' );
+		$this->assertStringStartsWith( admin_url( 'site-editor.php' ), $data['templatePartEditUri'], 'The edit URI should open the Site Editor.' );
+		$this->assertStringContainsString( 'postType=wp_template_part', $data['templatePartEditUri'], 'The edit URI should target the template part.' );
+	}
+
+	/**
 	 * Assert the markup is the hidden, disabled Mini-Cart button rendered on the cart and checkout pages.
 	 *
 	 * @param string $output Rendered block markup.

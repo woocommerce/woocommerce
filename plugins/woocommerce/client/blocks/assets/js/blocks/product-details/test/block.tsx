@@ -55,11 +55,6 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: jest.fn(),
 } ) );
 
-jest.mock( '@woocommerce/settings', () => ( {
-	...jest.requireActual( '@woocommerce/settings' ),
-	isWpVersion: jest.fn().mockReturnValue( false ),
-} ) );
-
 describe( 'Product Details block', () => {
 	test( 'registers only the approved style supports', () => {
 		expect(

@@ -10,7 +10,6 @@ import { select, dispatch } from '@wordpress/data';
 import {
 	getProductsBlockClientIds,
 	checkIfBlockCanBeInserted,
-	postTemplateHasSupportForGridView,
 } from './migration-utils';
 import type {
 	TransformBlock,
@@ -129,19 +128,14 @@ const mapLayoutPropertiesFromPostTemplateToProductCollection = (
 };
 
 const getLayoutAttribute = (
-	attributes,
 	innerBlocks: BlockInstance[]
 ): ProductCollectionDisplayLayout => {
-	// Starting from GB 16, it's not Query Loop that keeps the layout, but the Post Template block.
-	// We need to account for that and in that case, move the layout properties
-	// from Post Template to Product Collection.
+	// The Post Template block keeps the layout, so move its layout properties to Product Collection.
 	const postTemplate = innerBlocks.find( isPostTemplate );
 	const { layout: postTemplateLayout } = postTemplate?.attributes || {};
-	return postTemplateHasSupportForGridView
-		? mapLayoutPropertiesFromPostTemplateToProductCollection(
-				postTemplateLayout
-			)
-		: attributes.displayLayout;
+	return mapLayoutPropertiesFromPostTemplateToProductCollection(
+		postTemplateLayout
+	);
 };
 
 const mapInnerBlocks = ( innerBlocks: BlockInstance[] ): BlockInstance[] => {
@@ -176,7 +170,7 @@ const replaceProductsBlock = ( clientId: string ) => {
 
 	if ( productsBlock && canBeInserted ) {
 		const { attributes = {}, innerBlocks = [] } = productsBlock;
-		const displayLayout = getLayoutAttribute( attributes, innerBlocks );
+		const displayLayout = getLayoutAttribute( innerBlocks );
 		const adjustedAttributes = mapAttributes( {
 			...attributes,
 			displayLayout,

@@ -352,10 +352,7 @@ class WC_Tracker {
 		// Cart & checkout tech (blocks or shortcodes).
 		$data['cart_checkout'] = self::get_cart_checkout_info();
 
-		// Mini Cart block, which only exists since wp 5.9.
-		if ( version_compare( get_bloginfo( 'version' ), '5.9', '>=' ) ) {
-			$data['mini_cart_block'] = self::get_mini_cart_info();
-		}
+		$data['mini_cart_block'] = self::get_mini_cart_info();
 
 		/**
 		 * Filter whether to disable admin tracking.
@@ -478,12 +475,7 @@ class WC_Tracker {
 			$memory = max( $memory, wp_convert_hr_to_bytes( '-1' === $system_memory ? '32G' : $system_memory ) );
 		}
 
-		// WordPress 5.5+ environment type specification.
-		// 'production' is the default in WP, thus using it as a default here, too.
-		$environment_type = 'production';
-		if ( function_exists( 'wp_get_environment_type' ) ) {
-			$environment_type = wp_get_environment_type();
-		}
+		$environment_type = wp_get_environment_type();
 
 		$wp_data['memory_limit'] = size_format( $memory );
 		$wp_data['debug_mode']   = ( defined( 'WP_DEBUG' ) && WP_DEBUG ) ? 'Yes' : 'No';
