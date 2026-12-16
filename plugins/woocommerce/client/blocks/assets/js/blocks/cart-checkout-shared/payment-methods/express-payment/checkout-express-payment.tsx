@@ -63,10 +63,16 @@ const CheckoutExpressPayment = () => {
 		registeredExpressPaymentMethods,
 	} );
 
-	// The skeleton ends with the totals skeletons, not as soon as the calculation ends.
+	// The skeleton is only for initial load, while registered methods have not yet
+	// initialized. It must not replace the buttons during recalculation (e.g. after
+	// an address change): unmounting them swallows the shopper's first click if they
+	// click while the skeleton is shown, so they stay mounted (dimmed, aria-busy)
+	// while recalculating instead.
 	const isLoading = useDelayedSkeleton(
-		isCalculating || hasRegisteredNotInitializedExpressPaymentMethods
+		hasRegisteredNotInitializedExpressPaymentMethods
 	);
+	const isRecalculating =
+		isCalculating && !hasRegisteredNotInitializedExpressPaymentMethods;
 
 	if (
 		! hasRegisteredExpressPaymentMethods ||
@@ -93,11 +99,9 @@ const CheckoutExpressPayment = () => {
 		( isComplete && ! hasError ) ||
 		isExpressPaymentMethodActive;
 
-	// We show the skeleton when
-	// the express payment method is not active (because they trigger recalculations) and
-	// the checkout is calculating, because it can result in different express payment methods
-	// or when the express payment methods are not initialized
-	const showSkeleton = ! isExpressPaymentMethodActive && isLoading;
+	// We show the skeleton only on initial load, while the express payment
+	// methods are not initialized. During recalculation the buttons stay mounted.
+	const showSkeleton = isLoading;
 
 	return (
 		<>
@@ -106,12 +110,17 @@ const CheckoutExpressPayment = () => {
 					'wc-block-components-express-payment',
 					'wc-block-components-express-payment--checkout',
 					{
+						'wc-block-components-express-payment--recalculating':
+							isRecalculating && ! isAreaDisabled,
 						'wc-block-components-express-payment--disabled':
 							isAreaDisabled,
 					}
 				) }
 				aria-disabled={ isAreaDisabled }
 				aria-live="polite"
+				{ ...( isRecalculating && ! isAreaDisabled && {
+					'aria-busy': true,
+				} ) }
 				{ ...( isAreaDisabled && {
 					'aria-busy': true,
 					'aria-label': __(
