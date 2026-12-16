@@ -53,6 +53,11 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 	}
 
 	/**
+	 * The page behind the email.
+	 */
+	private const WHITE = array( 255.0, 255.0, 255.0 );
+
+	/**
 	 * Elements that never have a closing tag.
 	 */
 	private const VOID_ELEMENTS = array( 'AREA', 'BASE', 'BR', 'COL', 'EMBED', 'HR', 'IMG', 'INPUT', 'LINK', 'META', 'SOURCE', 'TRACK', 'WBR' );
@@ -67,11 +72,9 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 		if ( ! preg_match( self::COLOR_PATTERN, $html ) ) {
 			return $html;
 		}
-		// A whole document starts on the white page, where the body's own background is blended; a
-		// fragment, such as the content alone, starts on the email background.
-		$page = false !== stripos( $html, '<body' ) ? array( 255.0, 255.0, 255.0 ) : $this->get_email_background();
+		$email_background = $this->get_email_background();
 		// Open elements with the background behind their content, so a color blends onto what is behind it.
-		$open = array( array( '', $page ) );
+		$open = array( array( '', $email_background ) );
 		// Background behind each comment only Outlook reads, in document order.
 		$comment_backgrounds = array();
 		$processor           = new \WP_HTML_Tag_Processor( $html );
@@ -102,6 +105,10 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 
 			$background = $parent_background;
 			$style      = $processor->get_attribute( 'style' );
+			// A body with its own background paints the email background onto the white page.
+			if ( 'BODY' === $tag && is_string( $style ) && null !== $this->get_own_background( $this->process_style( $style, self::WHITE, true ) ) ) {
+				$parent_background = self::WHITE;
+			}
 			if ( is_string( $style ) ) {
 				list( $processed, $background ) = $this->convert_style( $style, $parent_background );
 				if ( $processed !== $style ) {
@@ -119,8 +126,8 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 		// onto the background around each comment.
 		return (string) preg_replace_callback(
 			'/<!--' . self::OUTLOOK_CONDITION . '.*?<!\[endif\]-->/is',
-			function ( array $comment ) use ( &$comment_backgrounds, $page ): string {
-				$parent_background = array_shift( $comment_backgrounds ) ?? $page;
+			function ( array $comment ) use ( &$comment_backgrounds, $email_background ): string {
+				$parent_background = array_shift( $comment_backgrounds ) ?? $email_background;
 				return (string) preg_replace_callback(
 					'/(\sstyle=")([^"]*)/i',
 					function ( array $attribute ) use ( $parent_background ): string {
@@ -204,7 +211,7 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 	private function get_email_background(): array {
 		$styles = $this->theme_controller->get_styles();
 		$rgba   = self::parse_color( (string) ( $styles['color']['background'] ?? '' ) ) ?? array( 255.0, 255.0, 255.0, 1.0 );
-		return self::blend( $rgba, array( 255.0, 255.0, 255.0 ) );
+		return self::blend( $rgba, self::WHITE );
 	}
 
 	/**

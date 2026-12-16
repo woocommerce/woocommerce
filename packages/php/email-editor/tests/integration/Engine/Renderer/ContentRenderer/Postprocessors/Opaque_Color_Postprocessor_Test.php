@@ -92,9 +92,9 @@ class Opaque_Color_Postprocessor_Test extends \Email_Editor_Integration_Test_Cas
 				'<div style="background-color:#000000"><!--[if mso | IE]><td style="background-color:#ffffff80;color:#00000080"><![endif]--></div>',
 				'<div style="background-color:#000000"><!--[if mso | IE]><td style="background-color:#808080;color:#404040"><![endif]--></div>',
 			),
-			'markup other clients read'         => array(
-				'<div style="background-color:#000000"></div><!--[if !mso]><!--><p style="color:#00000080">Hi</p><!--<![endif]-->',
-				'<div style="background-color:#000000"></div><!--[if !mso]><!--><p style="color:#7f7f7f">Hi</p><!--<![endif]-->',
+			'markup other clients read first'   => array(
+				'<!--[if !mso]><!--><p>Hi</p><!--<![endif]--><div style="background-color:#000000"><!--[if mso | IE]><td style="background-color:#ffffff80"><![endif]--></div>',
+				'<!--[if !mso]><!--><p>Hi</p><!--<![endif]--><div style="background-color:#000000"><!--[if mso | IE]><td style="background-color:#808080"><![endif]--></div>',
 			),
 		);
 	}
@@ -150,6 +150,33 @@ class Opaque_Color_Postprocessor_Test extends \Email_Editor_Integration_Test_Cas
 		$this->assertSame(
 			'<html><body style="background-color:#808080"><div style="color:#c0c0c0">Hi</div></body></html>',
 			$postprocessor->postprocess( '<html><body style="background-color:rgba(0, 0, 0, 0.5)"><div style="color:#ffffff80">Hi</div></body></html>' )
+		);
+	}
+
+	/**
+	 * A document whose body has no background of its own, as a content-only render gives, starts on the email background.
+	 */
+	public function testItBlendsBodyWithoutBackgroundOntoEmailBackground(): void {
+		add_filter(
+			'woocommerce_email_editor_theme_json',
+			static function ( \WP_Theme_JSON $theme ): \WP_Theme_JSON {
+				$theme->merge(
+					new \WP_Theme_JSON(
+						array(
+							'version' => 3,
+							'styles'  => array( 'color' => array( 'background' => '#000000' ) ),
+						),
+						'custom'
+					)
+				);
+				return $theme;
+			}
+		);
+		$postprocessor = new Opaque_Color_Postprocessor( $this->di_container->get( Theme_Controller::class ) );
+
+		$this->assertSame(
+			'<html><body style="margin:0"><p style="color:#808080">Hi</p></body></html>',
+			$postprocessor->postprocess( '<html><body style="margin:0"><p style="color:#ffffff80">Hi</p></body></html>' )
 		);
 	}
 
