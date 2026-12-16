@@ -100,7 +100,7 @@ class WC_Shipping_Zone_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	/**
 	 * @testdox delete_method() removes the method row and its settings.
 	 */
-	public function test_delete_method_removes_row_and_settings() {
+	public function test_delete_method_removes_row_and_settings(): void {
 		$instance_id = ( new WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
 		update_option( "woocommerce_flat_rate_{$instance_id}_settings", array( 'cost' => '5' ) );
 
@@ -113,7 +113,7 @@ class WC_Shipping_Zone_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	/**
 	 * @testdox delete_method() keeps the settings when the method row cannot be deleted.
 	 */
-	public function test_delete_method_keeps_settings_when_row_delete_fails() {
+	public function test_delete_method_keeps_settings_when_row_delete_fails(): void {
 		global $wpdb;
 
 		$instance_id = ( new WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
