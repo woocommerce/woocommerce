@@ -265,6 +265,25 @@ class Content_Renderer {
 		$this->initialize();
 		$allows_color_functions = Styles_Helper::start_allowing_color_functions();
 		try {
+			$rendered_html = $this->render_template_html();
+			$styles        = $this->collect_styles( $post );
+		} finally {
+			if ( $allows_color_functions ) {
+				Styles_Helper::stop_allowing_color_functions();
+			}
+		}
+
+		return array(
+			'html'   => $rendered_html,
+			'styles' => $styles,
+		);
+	}
+
+	/**
+	 * Renders the block template, firing the render start and end actions around it.
+	 */
+	private function render_template_html(): string {
+		try {
 			/**
 			 * Fires when rendering an email's content is about to start.
 			 *
@@ -286,18 +305,7 @@ class Content_Renderer {
 			do_action( 'woocommerce_email_editor_render_end' );
 		}
 
-		try {
-			$styles = $this->collect_styles( $post );
-		} finally {
-			if ( $allows_color_functions ) {
-				Styles_Helper::stop_allowing_color_functions();
-			}
-		}
-
-		return array(
-			'html'   => $rendered_html,
-			'styles' => $styles,
-		);
+		return $rendered_html;
 	}
 
 	/**
