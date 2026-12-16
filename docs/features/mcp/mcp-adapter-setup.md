@@ -207,6 +207,6 @@ Order and customer operations may expose personally identifiable information (PI
 - Confirm the ability category is registered during `wp_abilities_api_categories_init`
 - Confirm abilities are registered during `wp_abilities_api_init`
 - Verify ability callbacks are accessible
-- Confirm the ability's `meta` sets `mcp.public` to `true`
+- Confirm the ability's `meta` sets `mcp.public` to `true`, or the top-level `public` to `true` when `mcp.public` is not set
 
 Check **WooCommerce → Status → Logs** for entries with source `woocommerce-abilities`.
