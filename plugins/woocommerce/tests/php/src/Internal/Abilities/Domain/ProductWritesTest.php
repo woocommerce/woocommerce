@@ -2038,6 +2038,63 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Product update refuses to drop a local attribute named after a taxonomy, which clears its terms, without the assign terms permission.
+	 */
+	public function test_update_requires_the_assign_terms_permission_to_drop_a_local_attribute_named_after_a_taxonomy(): void {
+		list( $product, $tag_ids ) = $this->create_variable_product_with_local_tag_attribute();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertSame( $tag_ids, wp_get_object_terms( $product->get_id(), 'product_tag', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update keeps a local attribute named after a taxonomy without the assign terms permission.
+	 */
+	public function test_update_keeps_a_local_attribute_named_after_a_taxonomy_without_the_assign_terms_permission(): void {
+		list( $product, $tag_ids ) = $this->create_variable_product_with_local_tag_attribute();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'attributes' => array(
+					array(
+						'name'    => 'product_tag',
+						'options' => array( 'Big' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( $tag_ids, wp_get_object_terms( $product->get_id(), 'product_tag', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * A variable product with a tag and a local attribute whose key, `product_tag`, is also a taxonomy.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and its tag IDs.
+	 */
+	private function create_variable_product_with_local_tag_attribute(): array {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'product_tag' );
+		$attribute->set_options( array( 'Small' ) );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		$tag_ids = array( self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) ) );
+		wp_set_object_terms( $product->get_id(), $tag_ids, 'product_tag' );
+
+		return array( $product, $tag_ids );
+	}
+
+	/**
 	 * A variable product without variations, with the global attribute `pa_color` set to `red`.
 	 *
 	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and the attribute's term IDs.

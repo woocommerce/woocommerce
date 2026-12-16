@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Require the assign product terms permission when the product-update ability removes an attribute named after a taxonomy.
