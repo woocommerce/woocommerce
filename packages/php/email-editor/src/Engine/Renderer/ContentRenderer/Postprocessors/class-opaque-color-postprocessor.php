@@ -15,7 +15,7 @@ use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
  *
  * Outlook drops rgb(), hsl() and hex with alpha, so a button with a see-through background showed
  * light text on a white page. A see-through color is blended onto the background behind it: the
- * nearest parent background, or the email background. A fully transparent color becomes
+ * nearest parent background, or the email background. A fully transparent background becomes
  * `transparent`. The result looks the same in every client, so no fallback copy is needed, which
  * WooCommerce's second CSS inlining pass would merge away.
  */
@@ -135,12 +135,13 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 				}
 				return $matches[1] . $matches[2] . preg_replace_callback(
 					self::COLOR_PATTERN,
-					function ( array $color ) use ( $background ): string {
+					function ( array $color ) use ( $background, $background_color ): string {
 						$rgba = self::parse_color( $color[0] );
 						if ( null === $rgba ) {
 							return $color[0];
 						}
-						return 0.0 === $rgba[3] ? 'transparent' : self::to_hex( $rgba, $background );
+						// Only a background is safe as `transparent`: Outlook draws a transparent border dark.
+						return $background_color && 0.0 === $rgba[3] ? 'transparent' : self::to_hex( $rgba, $background );
 					},
 					$matches[4]
 				);
@@ -216,7 +217,7 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 				(float) hexdec( substr( $hex, 0, 2 ) ),
 				(float) hexdec( substr( $hex, 2, 2 ) ),
 				(float) hexdec( substr( $hex, 4, 2 ) ),
-				8 === strlen( $hex ) ? hexdec( substr( $hex, 6, 2 ) ) / 255 : 1.0,
+				8 === strlen( $hex ) ? (float) hexdec( substr( $hex, 6, 2 ) ) / 255 : 1.0,
 			);
 		}
 
