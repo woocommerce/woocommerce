@@ -943,7 +943,7 @@ trait ProductAbilityTrait {
 				$kept_keys = array();
 				foreach ( $input['attributes'] as $item ) {
 					$taxonomy    = self::get_global_attribute_taxonomy( $item );
-					$kept_keys[] = '' === $taxonomy ? sanitize_title( sanitize_text_field( trim( $item['name'] ?? '' ) ) ) : $taxonomy;
+					$kept_keys[] = sanitize_title( '' === $taxonomy ? sanitize_text_field( trim( $item['name'] ?? '' ) ) : $taxonomy );
 				}
 				foreach ( array_diff( array_keys( $product->get_attributes( 'edit' ) ), $kept_keys ) as $key ) {
 					$taxonomy = taxonomy_exists( $key ) ? $key : urldecode( $key );
