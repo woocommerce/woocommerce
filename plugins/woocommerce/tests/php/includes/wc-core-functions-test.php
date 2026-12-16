@@ -351,6 +351,27 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Shop subpage rules should treat encoded regex characters in a page slug as plain text.
+	 */
+	public function test_wc_fix_rewrite_rules_escapes_regex_characters_in_slugs(): void {
+		$shop_page_id = $this->create_shop_page_tree();
+		$child_id     = self::factory()->post->create(
+			array(
+				'post_parent' => $shop_page_id,
+				'post_type'   => 'page',
+				'post_name'   => 'my-sale%28deal',
+				'post_status' => 'publish',
+			)
+		);
+		$this->assertSame( 'shop/my-sale%28deal', get_page_uri( $child_id ), 'WordPress should keep the encoded character in the slug.' );
+
+		$rules = wc_fix_rewrite_rules( $this->get_rules_before_pages( 'shop/(.+?)/?$' ) );
+
+		$this->assertSame( array( 'pagename' => 'shop/my-sale(deal' ), $this->get_query_vars( $rules, 'shop/my-sale%28deal' ) );
+		$this->assertSame( '2', $this->get_query_vars( $rules, 'shop/my-sale%28deal/page/2' )['paged'] ?? null );
+	}
+
+	/**
 	 * @testdox Shop subpage rules should follow a changed Shop page path.
 	 */
 	public function test_wc_fix_rewrite_rules_follows_shop_page_reparenting(): void {

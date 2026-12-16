@@ -1125,10 +1125,11 @@ function wc_fix_rewrite_rules( $rules ) {
 
 		// WordPress also matches rules against the decoded path, whatever the case of the request's percent-encoding.
 		// The generator reads percent-encoded bytes as rewrite tags such as `%postname%`, so it needs the decoded path too.
-		$decoded_uri = rawurldecode( $uri );
+		// A hyphen is not special here, and leaving it alone keeps the rules readable.
+		$uri_regex = str_replace( '\\-', '-', preg_quote( rawurldecode( $uri ), '#' ) );
 
-		$page_rewrite_rules[ $decoded_uri . '/?$' ] = 'index.php?pagename=' . $uri;
-		$wp_generated_rewrite_rules                 = $wp_rewrite->generate_rewrite_rules( $decoded_uri, EP_PAGES, true, true, false, false );
+		$page_rewrite_rules[ $uri_regex . '/?$' ] = 'index.php?pagename=' . $uri;
+		$wp_generated_rewrite_rules               = $wp_rewrite->generate_rewrite_rules( $uri_regex, EP_PAGES, true, true, false, false );
 		foreach ( $wp_generated_rewrite_rules as $key => $value ) {
 			$wp_generated_rewrite_rules[ $key ] = $value . '&pagename=' . $uri;
 		}
