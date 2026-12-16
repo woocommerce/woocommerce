@@ -1996,32 +1996,65 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Product update refuses to drop a global attribute, which clears its terms, without the assign terms permission.
 	 */
 	public function test_update_requires_the_assign_terms_permission_to_drop_a_global_attribute(): void {
+		list( $product, $term_ids ) = $this->create_variable_product_with_color();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertSame( $term_ids, wp_get_object_terms( $product->get_id(), 'pa_color', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update drops a global attribute and clears its terms with the assign terms permission.
+	 */
+	public function test_update_drops_a_global_attribute_with_the_assign_terms_permission(): void {
+		list( $product ) = $this->create_variable_product_with_color();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'assign_product_terms' ) ) );
+
+		$this->execute( 'woocommerce/product-update', $this->get_drop_color_input( $product ) );
+
+		$this->assertSame( array(), wp_get_object_terms( $product->get_id(), 'pa_color', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * A variable product without variations, with the global attribute `pa_color` set to `red`.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and the attribute's term IDs.
+	 */
+	private function create_variable_product_with_color(): array {
 		$color     = WC_Helper_Product::create_attribute( 'color', array( 'red' ) );
 		$attribute = new \WC_Product_Attribute();
 		$attribute->set_id( $color['attribute_id'] );
 		$attribute->set_name( 'pa_color' );
 		$attribute->set_options( $color['term_ids'] );
-		$product = WC_Helper_Product::create_simple_product();
+		$attribute->set_variation( true );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
 		$product->set_attributes( array( $attribute ) );
 		$product->save();
-		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
 
-		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
-			array(
-				'id'         => $product->get_id(),
-				'attributes' => array(
-					array(
-						'name'    => 'Material',
-						'options' => array( 'Cotton' ),
-					),
+		return array( $product, $color['term_ids'] );
+	}
+
+	/**
+	 * Input that replaces the product's attributes with a local one, dropping `pa_color`.
+	 *
+	 * @param \WC_Product $product Product to update.
+	 * @return array
+	 */
+	private function get_drop_color_input( \WC_Product $product ): array {
+		return array(
+			'id'         => $product->get_id(),
+			'attributes' => array(
+				array(
+					'name'    => 'Material',
+					'options' => array( 'Cotton' ),
 				),
-			)
+			),
 		);
-
-		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
-		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
-		$this->assertSame( $color['term_ids'], wp_get_object_terms( $product->get_id(), 'pa_color', array( 'fields' => 'ids' ) ) );
 	}
 
 	/**
