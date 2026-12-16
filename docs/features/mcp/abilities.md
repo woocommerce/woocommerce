@@ -50,6 +50,7 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | --- | --- | --- |
 | `woocommerce/customers-query` | Finds registered and guest customers and summarizes their order activity. | Read |
 | `woocommerce/customer-update` | Updates a registered customer's details, such as their name or address. | Write |
+| `woocommerce/customer-delete` | Permanently deletes a registered customer's account. Their orders become guest orders. | Write |
 
 ## Coupons
 
