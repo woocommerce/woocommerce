@@ -45,7 +45,7 @@ const getStatusCopy = ( state: PurpleState, failedAction: PurpleAction ) => {
 		badgeIntent: 'informational' as BadgeIntent,
 	};
 	const installed = {
-		badge: __( 'Installed, not active', 'woocommerce' ),
+		badge: __( 'Installed', 'woocommerce' ),
 		badgeIntent: 'stable' as BadgeIntent,
 	};
 
