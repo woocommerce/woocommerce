@@ -382,7 +382,7 @@ describe( 'CheckoutExpressPayment', () => {
 			).toBeInTheDocument();
 		} );
 
-		it( 'should render 1 skeleton button when calculating a partial update if express payment method is not active', () => {
+		it( 'should keep express payment buttons mounted when calculating a partial update if express payment method is not active', () => {
 			mockUseSelect.mockReturnValueOnce( {
 				isCalculating: true,
 				isProcessing: false,
@@ -400,16 +400,21 @@ describe( 'CheckoutExpressPayment', () => {
 				},
 			} );
 
-			render( <CheckoutExpressPayment /> );
-
-			const buttonSkeletons = screen.getAllByLabelText(
-				'Loading express payment method…'
-			);
-
-			expect( buttonSkeletons ).toHaveLength( 1 ); // 1 skeleton buttons
-			expect(
-				screen.queryByTestId( 'express-payment-methods' )
-			).not.toBeInTheDocument();
+			const { container } = render( <CheckoutExpressPayment /> );
+		const buttonSkeletons = screen.queryAllByLabelText(
+			'Loading express payment method…'
+		);
+		expect( buttonSkeletons ).toHaveLength( 0 );
+		expect(
+			screen.getByTestId( 'express-payment-methods' )
+		).toBeInTheDocument();
+		const expressPaymentArea = container.querySelector(
+			'.wc-block-components-express-payment'
+		);
+		expect( expressPaymentArea ).toHaveClass(
+			'wc-block-components-express-payment--recalculating'
+		);
+		expect( expressPaymentArea ).toHaveAttribute( 'aria-busy', 'true' );
 		} );
 
 		it( 'should not render skeleton buttons when calculating a partial update and express payment method is active', () => {
@@ -442,7 +447,7 @@ describe( 'CheckoutExpressPayment', () => {
 			).toBeInTheDocument();
 		} );
 
-		it( 'should render 3 skeleton buttons when 3 buttons are available', () => {
+		it( 'should keep express payment buttons mounted when 3 buttons are available and checkout is calculating', () => {
 			mockUseSelect.mockReturnValueOnce( {
 				isCalculating: true,
 				isProcessing: false,
@@ -466,11 +471,13 @@ describe( 'CheckoutExpressPayment', () => {
 
 			render( <CheckoutExpressPayment /> );
 
-			const buttonSkeletons = screen.getAllByLabelText(
-				'Loading express payment method…'
-			);
-
-			expect( buttonSkeletons ).toHaveLength( 3 ); // 3 skeleton buttons
+			const buttonSkeletons = screen.queryAllByLabelText(
+			'Loading express payment method…'
+		);
+		expect( buttonSkeletons ).toHaveLength( 0 );
+		expect(
+			screen.getByTestId( 'express-payment-methods' )
+		).toBeInTheDocument();
 		} );
 	} );
 } );
