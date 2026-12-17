@@ -14,7 +14,6 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderRefundAbilityTr
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\StagedOrderChangeTrait;
 use Automattic\WooCommerce\Internal\Orders\RefundCreator;
 use Automattic\WooCommerce\Internal\RestApi\Refunds\DataUtils;
-use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -343,21 +342,27 @@ class OrderRefundCreate extends ActionableAbility {
 			return null === $holds ? self::lock_failed_error() : self::lock_lost_error();
 		}
 
-		$error = null;
+		$order_id = $subject->get_parent_id( 'edit' );
+		$hooked   = false;
+		$error    = null;
 		try {
 			$subject->save();
-			$saved = null === $subject->get_last_save_error() ? $this->get_creator()->save() : 0;
-			if ( 0 === $saved || null !== $subject->get_last_save_error() ) {
+			if ( null === $subject->get_last_save_error() ) {
+				$hooked = true;
+				$this->get_creator()->save();
+			}
+			$failed = $subject->get_last_save_error();
+			if ( null !== $failed ) {
 				wc_get_logger()->error(
-					sprintf( 'Ability "%s" failed to save the refund: %s', $this->get_name(), $subject->get_last_save_error() ? $subject->get_last_save_error()->getMessage() : 'no ID' ),
+					sprintf( 'Ability "%s" failed to save the refund: %s', $this->get_name(), $failed->getMessage() ),
 					array( 'source' => 'woocommerce-abilities' )
 				);
-				$error = self::save_failed();
+				$error = $hooked ? self::lost_error( $failed->getMessage(), $order_id ) : self::save_failed();
 			}
 		} catch ( \Exception $e ) {
 			$error = self::declined_error( $e->getMessage() );
 		} catch ( \Throwable $e ) {
-			$error = new \WP_Error(
+			$error = $hooked ? self::lost_error( $e->getMessage(), $order_id ) : new \WP_Error(
 				'woocommerce_ability_order_refund_failed',
 				/* translators: %s: error message. */
 				sprintf( __( 'The refund failed before it was sent to the payment gateway, so no refund was created and no money was returned: %s The same error will likely stop a retry, so ask the merchant to check it before you refund again.', 'woocommerce' ), $e->getMessage() ),
@@ -365,7 +370,8 @@ class OrderRefundCreate extends ActionableAbility {
 			);
 		}
 
-		if ( null !== $error && ! DatabaseTransaction::is_enabled() ) {
+		// Deleted, not only rolled back, for tables without transactions.
+		if ( null !== $error ) {
 			self::discard_refund( $subject );
 		}
 		return $error;
@@ -430,13 +436,13 @@ class OrderRefundCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Delete the refund that a refused call saved without a transaction to roll it back.
+	 * Delete the refund of a refused call that is still stored, because its tables do not roll back.
 	 *
 	 * @param \WC_Order_Refund $subject Refund.
 	 * @param bool             $kept    Whether the write was kept.
 	 */
 	protected function finish_change( $subject, bool $kept ): void {
-		if ( $kept && ! $this->completed ) {
+		if ( ! $this->completed && $subject->get_id() > 0 && wc_get_order( $subject->get_id() ) instanceof \WC_Order_Refund ) {
 			self::discard_refund( $subject );
 		}
 	}
@@ -560,6 +566,18 @@ class OrderRefundCreate extends ActionableAbility {
 			);
 		}
 
+		return self::lost_error( $reason, $order_id );
+	}
+
+	/**
+	 * The error of a refund that failed after woocommerce_create_refund callbacks ran, and was deleted or rolled back.
+	 * An extension may have moved money in one of those callbacks, so the error warns against retrying.
+	 *
+	 * @param string $reason   Error message of the step that failed.
+	 * @param int    $order_id Order ID.
+	 * @return \WP_Error
+	 */
+	private static function lost_error( string $reason, int $order_id ): \WP_Error {
 		wc_get_logger()->error(
 			sprintf( 'A refund of order %1$d was deleted after it was saved: %2$s', $order_id, $reason ),
 			array( 'source' => 'woocommerce-refunds' )

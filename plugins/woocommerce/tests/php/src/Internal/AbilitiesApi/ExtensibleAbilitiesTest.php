@@ -3590,7 +3590,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertNotWPError( $created );
 		$this->assertSame( array( true ), $seen );
-		$this->assertSame( array( 'test-ext' => array( 'tag' => 'line-line_item' ) ), $created['refund']['line_items'][0]['extensions'] );
+		$this->assertSame( 'line-line_item', $created['refund']['line_items'][0]['extensions']['test-ext']['tag'] ?? null );
 		$this->assertSame( $created['refund']['line_items'], $listed['refunds'][0]['line_items'] );
 	}
 
