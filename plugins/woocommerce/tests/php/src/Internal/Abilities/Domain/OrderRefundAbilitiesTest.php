@@ -800,7 +800,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should report an incomplete refund, and say not to refund again, when the save after woocommerce_create_refund fails, as wc_create_refund() goes on to the gateway.
+	 * @testdox Should not call the gateway, and say not to refund again, when the save after woocommerce_create_refund fails.
+	 *
+	 * The refund is saved in the transaction before the gateway, so a failed save is refused before any money moves.
 	 */
 	public function test_reports_incomplete_when_the_save_after_the_create_hook_fails(): void {
 		$order    = $this->create_order_without_lines();
@@ -829,11 +831,11 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_refund_lost', $result->get_error_code() );
 		$this->assertStringContainsString( 'Refund table is read-only.', $result->get_error_message() );
 		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
-		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
-		$this->assertSame( array( '10' ), $this->gateway->refunded );
+		$this->assertSame( array(), $this->gateway->refunded );
+		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
 	/**
@@ -1285,7 +1287,6 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	 * @testdox Should name the refund that is still on the order, and not ask to record it manually, when an extension stops its deletion after a failure.
 	 *
 	 * @testWith ["woocommerce_order_partially_refunded", true]
-	 *           ["woocommerce_after_order_refund_object_save", false]
 	 *
 	 * @param string $hook           Hook that fails.
 	 * @param bool   $refund_payment Whether the call refunds the payment.
@@ -1322,6 +1323,35 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
 		$this->assertStringNotContainsString( 'manually', $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should roll the refund back, even when an extension stops its deletion, when a save hook crashes before the gateway.
+	 *
+	 * The refund is saved in the transaction before the gateway, so a crash in its save rolls it back instead of keeping it.
+	 */
+	public function test_rolls_back_the_refund_when_its_save_crashes_and_deletion_is_stopped(): void {
+		$order = $this->create_order_without_lines();
+		add_filter( 'woocommerce_pre_delete_order_refund', '__return_false' );
+		add_action(
+			'woocommerce_after_order_refund_object_save',
+			static function () {
+				throw new \Error( 'Loyalty points service is down.' );
+			}
+		);
+
+		$result = $this->refund(
+			array(
+				'id'     => $order->get_id(),
+				'amount' => '10',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_order_refund_failed', $result->get_error_code() );
+		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
+		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
+		$this->assertSame( array(), $this->gateway->refunded );
 	}
 
 	/**
@@ -1473,9 +1503,11 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should tag and delete only its own refund, not a gateway refund of the same order that a callback makes during the call, when an Error follows.
+	 * @testdox Should say the payment may have moved, and delete its own refund, when an Error follows a gateway refund that a save callback makes during the call.
+	 *
+	 * The callback's refund is saved in the same transaction as the call's, so the rollback removes it too and only the error can tell the client.
 	 */
-	public function test_crash_keeps_a_gateway_refund_that_a_callback_made_during_the_call(): void {
+	public function test_crash_reports_a_gateway_refund_that_a_callback_made_during_the_call(): void {
 		$order   = $this->create_order_without_lines();
 		$nested  = null;
 		$crashed = false;
@@ -1517,12 +1549,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $crashed );
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_order_refund_lost', $result->get_error_code() );
+		$this->assertStringContainsString( 'an extension may already have refunded the payment', $result->get_error_message() );
 		$this->assertSame( array( '2' ), $this->gateway->refunded );
-		$refunds = wc_get_order( $order->get_id() )->get_refunds();
-		$this->assertCount( 1, $refunds );
-		$this->assertSame( $nested->get_id(), $refunds[0]->get_id() );
-		$this->assertTrue( $refunds[0]->get_refunded_payment() );
-		$this->assertSame( '', (string) $refunds[0]->get_meta( '_woocommerce_ability_refund_fingerprint' ) );
+		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
 	/**
@@ -1593,9 +1622,11 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave a paid refund that it cannot tell for its own alone, and say to check the refunds before a retry, when an Error follows.
+	 * @testdox Should leave alone a paid refund that a callback saves while the refund is built, and delete only its own refund, when an Error follows.
+	 *
+	 * The ability holds its own refund object, so it no longer has to guess which refund of the order is its own.
 	 */
-	public function test_leaves_an_unconfirmed_paid_refund_alone_after_an_error(): void {
+	public function test_leaves_a_paid_refund_of_a_callback_alone_after_an_error(): void {
 		$order = $this->create_order_without_lines();
 		$built = null;
 		add_filter(
@@ -1631,10 +1662,8 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_order_refund_failed', $result->get_error_code() );
-		$this->assertSame( $built->get_id(), $result->get_error_data()['refund_id'] );
-		$this->assertStringContainsString( 'could not confirm that it made it', $result->get_error_message() );
-		$this->assertStringNotContainsString( 'no money was returned', $result->get_error_message() );
 		$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $built->get_id() ) );
+		$this->assertSame( array( $built->get_id() ), array_map( static fn( $refund ) => $refund->get_id(), wc_get_order( $order->get_id() )->get_refunds() ) );
 		$this->assertSame( array(), $this->gateway->refunded );
 	}
 
