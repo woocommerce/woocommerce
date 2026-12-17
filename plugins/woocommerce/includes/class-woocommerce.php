@@ -71,7 +71,7 @@ final class WooCommerce {
 	 *
 	 * @var string
 	 */
-	public $version = '11.4.0';
+	public $version = '11.4.1';
 
 	/**
 	 * WooCommerce Schema version.
