@@ -258,27 +258,15 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 	 * @param WC_Customer $customer Customer object.
 	 */
 	private function update_user_meta( $customer ) {
-		$updated_props = array();
-		$changed_props = $customer->get_changes();
-		$id            = $customer->get_id();
+		$id              = $customer->get_id();
+		$changed_props   = $customer->get_changes();
 
-		$meta_key_to_props = array(
+		$meta_key_to_props      = array(
 			'paying_customer' => 'is_paying_customer',
 			'first_name'      => 'first_name',
 			'last_name'       => 'last_name',
 		);
-
-		$props_updates = array_filter( $meta_key_to_props, static fn( $prop ) => array_key_exists( $prop, $changed_props ) );
-		foreach ( $props_updates as $meta_key => $prop ) {
-			$value = $customer->{"get_$prop"}( 'edit' );
-			$value = is_string( $value ) ? wp_slash( $value ) : $value;
-
-			if ( update_user_meta( $id, $meta_key, $value ) ) {
-				$updated_props[] = $prop;
-			}
-		}
-
-		$billing_address_props = array(
+		$billing_address_props  = array(
 			'billing_first_name' => 'billing_first_name',
 			'billing_last_name'  => 'billing_last_name',
 			'billing_company'    => 'billing_company',
@@ -291,17 +279,6 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'billing_email'      => 'billing_email',
 			'billing_phone'      => 'billing_phone',
 		);
-
-		$billing_changes = $changed_props['billing'] ?? array();
-		$billing_updates = array_filter( $billing_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 8 ), $billing_changes ) );
-		foreach ( $billing_updates as $meta_key => $prop ) {
-			$value = $customer->{"get_$prop"}( 'edit' );
-			$value = is_string( $value ) ? wp_slash( $value ) : $value;
-
-			if ( update_user_meta( $id, $meta_key, $value ) ) {
-				$updated_props[] = $prop;
-			}
-		}
 
 		$shipping_address_props = array(
 			'shipping_first_name' => 'shipping_first_name',
@@ -316,9 +293,13 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'shipping_phone'      => 'shipping_phone',
 		);
 
-		$shipping_changes = $changed_props['shipping'] ?? array();
-		$shipping_updates = array_filter( $shipping_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 9 ), $shipping_changes ) );
-		foreach ( $shipping_updates as $meta_key => $prop ) {
+		$planned_updates = array_merge(
+			array_filter( $meta_key_to_props, static fn( $prop ) => array_key_exists( $prop, $changed_props ) ),
+			array_filter( $billing_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 8 ), $changed_props['billing'] ?? array() ) ),
+			array_filter( $shipping_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 9 ), $changed_props['shipping'] ?? array() ) ),
+		);
+		$updated_props   = array();
+		foreach ( $planned_updates as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
 
