@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { useBlockProps } from '@wordpress/block-editor';
-import type { BlockConfiguration } from '@wordpress/blocks';
 
 /**
  * Checks for color classes that older versions saved on the placeholder.
@@ -32,40 +31,35 @@ export const hasLegacySupportClasses = (
 /**
  * Preserve the shared placeholder markup from before styles moved to the inner link.
  */
-const getButtonDeprecated = (
-	attributes: BlockConfiguration[ 'attributes' ]
-) => [
-	{
-		attributes,
-		supports: {
-			color: { text: true, background: true, gradients: true },
-			typography: {
-				fontSize: true,
-				lineHeight: true,
-				textAlign: true,
-				__experimentalFontFamily: true,
-				__experimentalFontWeight: true,
-				__experimentalFontStyle: true,
-				__experimentalTextTransform: true,
-				__experimentalTextDecoration: true,
-				__experimentalLetterSpacing: true,
-			},
-			__experimentalBorder: {
-				color: true,
-				radius: true,
-				style: true,
-				width: true,
-			},
-			spacing: { padding: true },
+const v1 = {
+	supports: {
+		color: { text: true, background: true, gradients: true },
+		typography: {
+			fontSize: true,
+			lineHeight: true,
+			textAlign: true,
+			__experimentalFontFamily: true,
+			__experimentalFontWeight: true,
+			__experimentalFontStyle: true,
+			__experimentalTextTransform: true,
+			__experimentalTextDecoration: true,
+			__experimentalLetterSpacing: true,
 		},
-		isEligible: (
-			blockAttributes: Record< string, unknown >,
-			_innerBlocks: unknown,
-			{ block }: { block?: { originalContent?: string } } = {}
-		) => hasLegacySupportClasses( blockAttributes, block?.originalContent ),
-		save: () => <div { ...useBlockProps.save() }></div>,
-		apiVersion: 3,
+		__experimentalBorder: {
+			color: true,
+			radius: true,
+			style: true,
+			width: true,
+		},
+		spacing: { padding: true },
 	},
-];
+	isEligible: (
+		blockAttributes: Record< string, unknown >,
+		_innerBlocks: unknown,
+		{ block }: { block?: { originalContent?: string } } = {}
+	) => hasLegacySupportClasses( blockAttributes, block?.originalContent ),
+	save: () => <div { ...useBlockProps.save() }></div>,
+	apiVersion: 3,
+};
 
-export default getButtonDeprecated;
+export default [ v1 ];
