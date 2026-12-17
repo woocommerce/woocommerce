@@ -284,15 +284,19 @@ class Content_Renderer {
 	 */
 	private function render_template_html(): string {
 		try {
+			$this->theme_controller->begin_render_cache();
 			/**
 			 * Fires when rendering an email's content is about to start.
 			 *
 			 * @since 2.9.2
 			 */
 			do_action( 'woocommerce_email_editor_render_start' );
+			// Listeners can change theme filters for the render, after a theme was already cached.
+			$this->theme_controller->clear_render_cache();
 			$rendered_html = get_the_block_template_html();
 		} finally {
 			$this->reset();
+			$this->theme_controller->end_render_cache();
 			/**
 			 * Fires when rendering an email's content has finished, whether it succeeded or threw.
 			 *
@@ -303,6 +307,7 @@ class Content_Renderer {
 			 * @since 2.18.0
 			 */
 			do_action( 'woocommerce_email_editor_render_end' );
+			$this->theme_controller->clear_render_cache();
 		}
 
 		return $rendered_html;

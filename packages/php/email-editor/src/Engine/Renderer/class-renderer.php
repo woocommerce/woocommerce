@@ -121,6 +121,7 @@ class Renderer {
 		$previous_rendering_context = $this->content_renderer->get_current_rendering_context();
 		$allows_color_functions     = Styles_Helper::start_allowing_color_functions();
 		try {
+			$this->theme_controller->begin_render_cache();
 			$rendering_context = $this->content_renderer->create_rendering_context( $language, $post, $template );
 			$this->content_renderer->set_rendering_context( $rendering_context );
 			$email_styles   = $this->theme_controller->get_styles();
@@ -181,6 +182,7 @@ class Renderer {
 				'text' => $this->render_text_version( $rendered_template ),
 			);
 		} finally {
+			$this->theme_controller->end_render_cache();
 			if ( $allows_color_functions ) {
 				Styles_Helper::stop_allowing_color_functions();
 			}
