@@ -800,14 +800,128 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Register an order_item field that adds its value to the line total, and register order-update again so
+	 * @testdox Should write a line field on an order that is not editable when no line cost changes.
+	 */
+	public function test_writes_a_line_field_on_an_order_that_is_not_editable(): void {
+		$this->enable_line_field( array(), false );
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$item  = current( $order->get_items() );
+		$total = $order->get_total();
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '5', $order->get_item( $item->get_id() )->get_meta( '_test_surcharge' ) );
+		$this->assertSame( $total, $order->get_total(), 'The totals of an order that is not editable should stay.' );
+	}
+
+	/**
+	 * @testdox Should refuse a line field that changes what a line costs on an order that is not editable.
+	 */
+	public function test_refuses_a_line_cost_change_on_an_order_that_is_not_editable(): void {
+		$this->enable_line_field( array() );
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$item = current( $order->get_items() );
+
+		$error = $this->execute_error(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'woocommerce_ability_order_not_editable', $error->get_error_code() );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_item( $item->get_id() )->get_meta( '_test_surcharge' ) );
+	}
+
+	/**
+	 * @testdox Should validate and total a line that a stage_callback added to the order.
+	 */
+	public function test_validates_and_totals_a_line_that_a_stage_callback_added(): void {
+		$extra     = WC_Helper_Product::create_simple_product();
+		$validated = array();
+		$this->enable_extensible_abilities(
+			static function () use ( $extra, &$validated ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'add_extra',
+						'input_schema'   => array( 'type' => 'boolean' ),
+						'stage_callback' => static function ( \WC_Order_Item $item ) use ( $extra ) {
+							$line = new \WC_Order_Item_Product();
+							$line->set_product( $extra );
+							$line->set_quantity( 1 );
+							$line->set_subtotal( 7 );
+							$line->set_total( 7 );
+							$item->get_order()->add_item( $line );
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$validated ) {
+							$validated[] = $context->object()->get_product_id();
+							return null;
+						},
+					)
+				);
+			}
+		);
+		$this->register_order_update_again();
+		$order  = WC_Helper_Order::create_order();
+		$item   = current( $order->get_items() );
+		$before = (float) $order->get_total();
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'add_extra' => true ) ),
+					),
+				),
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertContains( $extra->get_id(), $validated, 'The order_item validators should run on the added line.' );
+		$this->assertContains( $extra->get_id(), array_map( static fn( $line ) => $line->get_product_id(), array_values( $order->get_items() ) ) );
+		$this->assertEquals( $before + 7, (float) $order->get_total(), 'The totals should include the added line.' );
+	}
+
+	/**
+	 * Register an order_item field that stores its value and can add it to the line total, and register order-update again so
 	 * its input schema has the field.
 	 *
-	 * @param array $object_types The object_types of the field.
+	 * @param array $object_types  The object_types of the field.
+	 * @param bool  $changes_total Whether the field adds its value to the line total.
 	 */
-	private function enable_line_field( array $object_types ): void {
+	private function enable_line_field( array $object_types, bool $changes_total = true ): void {
 		$this->enable_extensible_abilities(
-			static function () use ( $object_types ): void {
+			static function () use ( $object_types, $changes_total ): void {
 				ExtensibleAbilities::register_field(
 					array_filter(
 						array(
@@ -816,8 +930,10 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 							'field'          => 'surcharge',
 							'object_types'   => $object_types,
 							'input_schema'   => array( 'type' => 'integer' ),
-							'stage_callback' => static function ( \WC_Order_Item_Product $item, int $value ) {
-								$item->set_total( (string) ( (float) $item->get_total() + $value ) );
+							'stage_callback' => static function ( \WC_Order_Item_Product $item, int $value ) use ( $changes_total ) {
+								if ( $changes_total ) {
+									$item->set_total( (string) ( (float) $item->get_total() + $value ) );
+								}
 								$item->update_meta_data( '_test_surcharge', (string) $value );
 							},
 						)

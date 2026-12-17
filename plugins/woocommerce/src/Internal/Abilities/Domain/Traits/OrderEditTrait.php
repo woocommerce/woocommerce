@@ -62,6 +62,28 @@ trait OrderEditTrait {
 	private ?bool $totals_product_added = null;
 
 	/**
+	 * What each line of the order looked like when change() returned, keyed by object, so after_field_writes()
+	 * sees what the field writes added or changed. Null until change() returns.
+	 *
+	 * @var array<int, string>|null
+	 */
+	private ?array $lines_before_fields = null;
+
+	/**
+	 * Whether the order is not editable, so the field writes may not add lines or change what a line costs.
+	 *
+	 * @var bool
+	 */
+	private bool $lines_locked = false;
+
+	/**
+	 * Lines that the field writes added to the order, such as the bundled lines of a bundle.
+	 *
+	 * @var \WC_Order_Item[]
+	 */
+	private array $lines_added_by_fields = array();
+
+	/**
 	 * Forget the line changes of an earlier call, since the ability object is reused.
 	 */
 	private function reset_line_changes(): void {
@@ -70,20 +92,103 @@ trait OrderEditTrait {
 		$this->products_to_add        = array();
 		$this->line_objects           = array();
 		$this->totals_product_added   = null;
+		$this->lines_before_fields    = null;
+		$this->lines_locked           = false;
+		$this->lines_added_by_fields  = array();
 	}
 
 	/**
-	 * Stage the totals once the field writes are applied, when change() changed a line, so the totals include
-	 * a price that the `stage_callback` of an `order_item` field gave a line.
+	 * Remember the lines of the order as change() left them, and return the lines that change() added or
+	 * changed, for the field writes.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
+	 */
+	private function lines_for_field_writes( \WC_Order $order ): array {
+		$this->lines_before_fields = array();
+		foreach ( $order->get_items( array( 'line_item', 'shipping', 'fee', 'coupon' ) ) as $item ) {
+			$this->lines_before_fields[ spl_object_id( $item ) ] = self::line_signature( $item );
+		}
+		return $this->line_objects;
+	}
+
+	/**
+	 * Once the field writes are applied, refuse a non-editable order whose lines they changed, and stage the
+	 * totals when a line changed, so the totals include a price or a line that a `stage_callback` added.
 	 *
 	 * @param object $subject The order.
 	 * @return \WP_Error|null
 	 */
 	protected function after_field_writes( $subject ): ?\WP_Error {
-		if ( null !== $this->totals_product_added && $subject instanceof \WC_Order ) {
-			$this->stage_line_totals( $subject, $this->totals_product_added );
+		if ( ! $subject instanceof \WC_Order || null === $this->lines_before_fields ) {
+			return null;
+		}
+
+		$before         = $this->lines_before_fields;
+		$changed        = false;
+		$product_added  = (bool) $this->totals_product_added;
+		foreach ( $subject->get_items( array( 'line_item', 'shipping', 'fee', 'coupon' ) ) as $item ) {
+			$key = spl_object_id( $item );
+			if ( ! isset( $before[ $key ] ) ) {
+				$this->lines_added_by_fields[] = $item;
+				$product_added                 = $product_added || $item instanceof \WC_Order_Item_Product;
+			} elseif ( self::line_signature( $item ) !== $before[ $key ] ) {
+				$changed = true;
+			}
+			unset( $before[ $key ] );
+		}
+		$changed = $changed || ! empty( $before ) || ! empty( $this->lines_added_by_fields );
+
+		if ( $this->lines_locked ) {
+			return $changed ? self::order_not_editable( $subject ) : null;
+		}
+		if ( null !== $this->totals_product_added || $changed ) {
+			$this->stage_line_totals( $subject, $product_added );
 		}
 		return null;
+	}
+
+	/**
+	 * The lines that the field writes added, so their `order_item` validators and save callbacks run.
+	 *
+	 * @return array<int, array{0: object, 1: string}>
+	 */
+	protected function get_objects_added_by_fields(): array {
+		return array_map( static fn( \WC_Order_Item $item ) => array( $item, 'order_item' ), $this->lines_added_by_fields );
+	}
+
+	/**
+	 * What decides the cost of a line: its type, product, quantity and totals.
+	 *
+	 * @param \WC_Order_Item $item Order line.
+	 * @return string
+	 */
+	private static function line_signature( \WC_Order_Item $item ): string {
+		$data = array( $item->get_type() );
+		foreach ( array( 'get_product_id', 'get_variation_id', 'get_quantity', 'get_subtotal', 'get_subtotal_tax', 'get_total', 'get_total_tax', 'get_discount', 'get_method_id' ) as $getter ) {
+			if ( is_callable( array( $item, $getter ) ) ) {
+				$data[] = $item->{$getter}();
+			}
+		}
+		return (string) wp_json_encode( $data );
+	}
+
+	/**
+	 * The refusal of a change to the lines of an order that is not editable.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return \WP_Error
+	 */
+	private static function order_not_editable( \WC_Order $order ): \WP_Error {
+		return new \WP_Error(
+			'woocommerce_ability_order_not_editable',
+			sprintf(
+				/* translators: %s: order status slug. */
+				__( 'The lines of an order with the "%s" status cannot change. Move the order to an editable status, such as on-hold, with the woocommerce/order-update-status ability, then send the change again.', 'woocommerce' ),
+				$order->get_status()
+			),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**
