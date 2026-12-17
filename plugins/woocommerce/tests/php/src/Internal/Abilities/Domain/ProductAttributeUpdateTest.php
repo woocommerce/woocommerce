@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Internal\Abilities\Ability;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeUpdate;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Unit_Test_Case;
@@ -22,7 +22,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 	/**
 	 * The System Under Test.
 	 *
-	 * @var Ability
+	 * @var ProductAttributeUpdate
 	 */
 	private $sut;
 
@@ -57,7 +57,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 		$this->taxonomies_before = get_taxonomies();
 		$this->isolate_extensible_abilities();
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$this->sut = new Ability( ProductAttributeUpdate::get_name(), ProductAttributeUpdate::get_registration_args() );
+		$this->sut = new ProductAttributeUpdate( ProductAttributeUpdate::ABILITY_NAME, ProductAttributeUpdate::get_registration_args() );
 		wp_set_current_user( self::$administrator_id );
 	}
 
@@ -217,7 +217,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 	 */
 	public function test_accepts_extension_type(): void {
 		add_filter( 'product_attributes_type_selector', array( $this, 'add_color_type' ) );
-		$this->sut = new Ability( ProductAttributeUpdate::get_name(), ProductAttributeUpdate::get_registration_args() );
+		$this->sut = new ProductAttributeUpdate( ProductAttributeUpdate::ABILITY_NAME, ProductAttributeUpdate::get_registration_args() );
 		$id        = $this->create_attribute( 'Color', 'color' );
 
 		$result = $this->sut->execute(
@@ -313,6 +313,82 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should accept a call that sends only extension fields, and write them without changing the attribute.
+	 */
+	public function test_writes_only_extension_fields(): void {
+		$this->register_swatch_field( false );
+		$id  = $this->create_attribute( 'Color', 'color' );
+		$sut = new ProductAttributeUpdate( ProductAttributeUpdate::ABILITY_NAME, ProductAttributeUpdate::get_registration_args() );
+
+		$result = $sut->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'swatch' => 'round' ) ),
+			)
+		);
+
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		$this->assertSame( 'round', $result['attribute']['extensions']['test-ext']['swatch'] );
+		$this->assertSame( 'round', get_option( 'test_swatch_' . $id ) );
+		$this->assertArrayNotHasKey( 'previous', $result );
+	}
+
+	/**
+	 * @testdox Should save a core value that a field's stage callback sets, and report it in previous.
+	 */
+	public function test_saves_a_value_a_stage_callback_sets(): void {
+		$this->register_swatch_field( true );
+		$id  = $this->create_attribute( 'Color', 'color' );
+		$sut = new ProductAttributeUpdate( ProductAttributeUpdate::ABILITY_NAME, ProductAttributeUpdate::get_registration_args() );
+
+		$result = $sut->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'swatch' => 'round' ) ),
+			)
+		);
+
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		$this->assertSame( 'name', wc_get_attribute( $id )->order_by );
+		$this->assertSame( array( 'order_by' => 'menu_order' ), $result['previous'] );
+	}
+
+	/**
+	 * @testdox Should keep the old slug, taxonomy and terms when an after-save callback refuses a slug change.
+	 */
+	public function test_a_refused_after_save_rolls_the_slug_change_back(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product_attribute',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'test_refused', 'Refused.' ),
+					)
+				);
+			}
+		);
+		$id = $this->create_attribute( 'Colour', 'colour' );
+		wp_insert_term( 'Red', 'pa_colour', array( 'slug' => 'red' ) );
+		$sut = new ProductAttributeUpdate( ProductAttributeUpdate::ABILITY_NAME, ProductAttributeUpdate::get_registration_args() );
+
+		$result = $sut->execute(
+			array(
+				'id'                  => $id,
+				'slug'                => 'color',
+				'confirm_slug_change' => true,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_refused', $result->get_error_code() );
+		$this->assertSame( 'pa_colour', wc_get_attribute( $id )->slug );
+		$this->assertTrue( taxonomy_exists( 'pa_colour' ) );
+		$this->assertFalse( taxonomy_exists( 'pa_color' ), 'The rollback drops the taxonomy of the new slug.' );
+		$this->assertInstanceOf( \WP_Term::class, get_term_by( 'slug', 'red', 'pa_colour' ) );
+	}
+
+	/**
 	 * @testdox Should let a shop manager update an attribute and refuse a customer.
 	 */
 	public function test_permissions(): void {
@@ -348,6 +424,37 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 	 */
 	public function add_color_type( $types ): array {
 		return array_merge( (array) $types, array( 'color' => 'Color' ) );
+	}
+
+	/**
+	 * Turn the feature on with a writable `test-ext.swatch` field, kept in an option per attribute.
+	 *
+	 * @param bool $sets_order Whether the stage callback also sorts the terms by name.
+	 */
+	private function register_swatch_field( bool $sets_order ): void {
+		$this->enable_extensible_abilities(
+			static function () use ( $sets_order ): void {
+				$args = array(
+					'resource'            => 'product_attribute',
+					'namespace'           => 'test-ext',
+					'field'               => 'swatch',
+					'input_schema'        => array( 'type' => 'string' ),
+					'output_schema'       => array( 'type' => 'string' ),
+					'after_save_callback' => static function ( \stdClass $attribute, $value ) {
+						update_option( 'test_swatch_' . $attribute->id, $value );
+						return null;
+					},
+					'get_callback'        => static fn( \stdClass $attribute ) => get_option( 'test_swatch_' . $attribute->id, null ),
+				);
+				if ( $sets_order ) {
+					$args['stage_callback'] = static function ( \stdClass $attribute ) {
+						$attribute->order_by = 'name';
+						return null;
+					};
+				}
+				ExtensibleAbilities::register_field( $args );
+			}
+		);
 	}
 
 	/**

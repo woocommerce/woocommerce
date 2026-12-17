@@ -1318,7 +1318,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function provide_list_abilities(): array {
 		return array(
-			'product'        => array(
+			'product'           => array(
 				'product',
 				'woocommerce/products-query',
 				'products',
@@ -1328,7 +1328,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					return array( 'search' => 'Pen' );
 				},
 			),
-			'customer'       => array(
+			'customer'          => array(
 				'customer',
 				'woocommerce/customers-query',
 				'customers',
@@ -1341,7 +1341,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					return array( 'include' => $customer_ids );
 				},
 			),
-			'product_term'   => array(
+			'product_term'      => array(
 				'product_term',
 				'woocommerce/product-terms-query',
 				'terms',
@@ -1353,7 +1353,19 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					);
 				},
 			),
-			'product_review' => array(
+			'product_attribute' => array(
+				'product_attribute',
+				'woocommerce/product-attributes-query',
+				'attributes',
+				static function (): array {
+					$ids = array(
+						wc_create_attribute( array( 'name' => 'Prime one' ) ),
+						wc_create_attribute( array( 'name' => 'Prime two' ) ),
+					);
+					return array( 'include' => $ids );
+				},
+			),
+			'product_review'    => array(
 				'product_review',
 				'woocommerce/product-reviews-query',
 				'reviews',
@@ -1370,7 +1382,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					return array( 'product_ids' => array( $product ) );
 				},
 			),
-			'coupon'         => array(
+			'coupon'            => array(
 				'coupon',
 				'woocommerce/coupons-query',
 				'coupons',
@@ -1384,7 +1396,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					return array( 'include' => $ids );
 				},
 			),
-			'order_refund'   => array(
+			'order_refund'      => array(
 				'order_refund',
 				'woocommerce/order-refunds-query',
 				'refunds',
@@ -1414,7 +1426,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
 		$resources->setAccessible( true );
 
-		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'product_attribute', 'shipping_method' ) );
+		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'shipping_method' ) );
 
 		$this->assertEqualsCanonicalizing( array_keys( $resources->getValue() ), $covered, 'Add the new resource to provide_list_abilities().' );
 	}
@@ -1422,10 +1434,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	/**
 	 * ID of an object a prime callback receives.
 	 *
-	 * @param \WC_Data|\WP_Term|\WP_Comment $data_object Object.
+	 * @param \WC_Data|\WP_Term|\WP_Comment|\stdClass $data_object Object, or an attribute as wc_get_attribute() returns it.
 	 * @return int
 	 */
 	private static function prime_object_id( $data_object ): int {
+		if ( $data_object instanceof \stdClass ) {
+			return $data_object->id;
+		}
 		if ( $data_object instanceof \WP_Term ) {
 			return $data_object->term_id;
 		}

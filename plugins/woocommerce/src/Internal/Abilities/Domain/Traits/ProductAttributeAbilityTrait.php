@@ -29,25 +29,13 @@ trait ProductAttributeAbilityTrait {
 	}
 
 	/**
-	 * Get a row of wc_get_attribute_taxonomies() by attribute ID.
+	 * Get an attribute as wc_get_attribute() returns it, the object of the `product_attribute` resource.
 	 *
 	 * @param int $id Attribute ID.
 	 * @return \stdClass|\WP_Error
 	 */
 	private static function get_product_attribute_or_error( int $id ) {
-		$attributes = wc_get_attribute_taxonomies();
-
-		return $attributes[ 'id:' . $id ] ?? self::product_attribute_not_found( $id );
-	}
-
-	/**
-	 * The error of a call whose attribute ID matches no global attribute.
-	 *
-	 * @param int $id Attribute ID.
-	 * @return \WP_Error
-	 */
-	private static function product_attribute_not_found( int $id ): \WP_Error {
-		return new \WP_Error(
+		return wc_get_attribute( $id ) ?? new \WP_Error(
 			'woocommerce_ability_product_attribute_not_found',
 			/* translators: %d: attribute ID. */
 			sprintf( __( 'No global product attribute has the ID %d.', 'woocommerce' ), $id ),
@@ -192,22 +180,29 @@ trait ProductAttributeAbilityTrait {
 	 * The terms stay `WP_Term` objects until format_product_attribute_terms() formats them.
 	 * An attribute whose terms the user cannot read, as product-terms-query checks it, gets no terms.
 	 *
-	 * @param \stdClass $attribute  Row of wc_get_attribute_taxonomies().
+	 * @param \stdClass $attribute  Attribute as wc_get_attribute() returns it.
 	 * @param int       $term_limit Most terms to return. Zero returns none.
-	 * @return array|\WP_Error
+	 * @return array|\WP_Error The error of an extension field that failed, or of the term count.
 	 */
 	private static function format_product_attribute( \stdClass $attribute, int $term_limit ) {
-		$taxonomy = wc_attribute_taxonomy_name( (string) $attribute->attribute_name );
-		$output   = array(
-			'id'           => (int) $attribute->attribute_id,
-			'name'         => (string) $attribute->attribute_label,
-			'slug'         => $taxonomy,
-			'type'         => (string) $attribute->attribute_type,
-			'order_by'     => (string) $attribute->attribute_orderby,
-			'has_archives' => (bool) $attribute->attribute_public,
-			'term_count'   => 0,
-			'terms'        => array(),
+		$taxonomy = (string) $attribute->slug;
+		$output   = ExtensibleAbilities::add_fields_to_object(
+			array(
+				'id'           => (int) $attribute->id,
+				'name'         => (string) $attribute->name,
+				'slug'         => $taxonomy,
+				'type'         => (string) $attribute->type,
+				'order_by'     => (string) $attribute->order_by,
+				'has_archives' => (bool) $attribute->has_archives,
+				'term_count'   => 0,
+				'terms'        => array(),
+			),
+			'product_attribute',
+			$attribute
 		);
+		if ( is_wp_error( $output ) ) {
+			return $output;
+		}
 
 		// An attribute created in this request has no taxonomy until the next init.
 		if ( ! taxonomy_exists( $taxonomy ) ) {
@@ -273,48 +268,51 @@ trait ProductAttributeAbilityTrait {
 	 * @return array
 	 */
 	private static function get_product_attribute_schema(): array {
-		return array(
-			'type'                 => 'object',
-			'properties'           => array(
-				'id'           => array( 'type' => 'integer' ),
-				'name'         => array(
-					'type'        => 'string',
-					'description' => __( 'Label. Product writes accept it as the name of a global attribute.', 'woocommerce' ),
-				),
-				'slug'         => array(
-					'type'        => 'string',
-					'description' => __( 'Taxonomy of the attribute terms, such as pa_color.', 'woocommerce' ),
-				),
-				'type'         => array( 'type' => 'string' ),
-				'order_by'     => array(
-					'type'        => 'string',
-					'description' => __( 'Default sort order of the terms.', 'woocommerce' ),
-				),
-				'has_archives' => array( 'type' => 'boolean' ),
-				'term_count'   => array(
-					'type'        => 'integer',
-					'description' => __( 'Number of terms. Use product-terms-query with the slug as taxonomy to page through more terms than terms lists.', 'woocommerce' ),
-				),
-				'terms'        => array(
-					'type'  => 'array',
-					'items' => ExtensibleAbilities::add_fields_schema(
-						array(
-							'type'                 => 'object',
-							'properties'           => array(
-								'id'          => array( 'type' => 'integer' ),
-								'name'        => array( 'type' => 'string' ),
-								'slug'        => array( 'type' => 'string' ),
-								'description' => array( 'type' => 'string' ),
-								'menu_order'  => array( 'type' => 'integer' ),
-								'count'       => array( 'type' => 'integer' ),
+		return ExtensibleAbilities::add_fields_schema(
+			array(
+				'type'                 => 'object',
+				'properties'           => array(
+					'id'           => array( 'type' => 'integer' ),
+					'name'         => array(
+						'type'        => 'string',
+						'description' => __( 'Label. Product writes accept it as the name of a global attribute.', 'woocommerce' ),
+					),
+					'slug'         => array(
+						'type'        => 'string',
+						'description' => __( 'Taxonomy of the attribute terms, such as pa_color.', 'woocommerce' ),
+					),
+					'type'         => array( 'type' => 'string' ),
+					'order_by'     => array(
+						'type'        => 'string',
+						'description' => __( 'Default sort order of the terms.', 'woocommerce' ),
+					),
+					'has_archives' => array( 'type' => 'boolean' ),
+					'term_count'   => array(
+						'type'        => 'integer',
+						'description' => __( 'Number of terms. Use product-terms-query with the slug as taxonomy to page through more terms than terms lists.', 'woocommerce' ),
+					),
+					'terms'        => array(
+						'type'  => 'array',
+						'items' => ExtensibleAbilities::add_fields_schema(
+							array(
+								'type'                 => 'object',
+								'properties'           => array(
+									'id'          => array( 'type' => 'integer' ),
+									'name'        => array( 'type' => 'string' ),
+									'slug'        => array( 'type' => 'string' ),
+									'description' => array( 'type' => 'string' ),
+									'menu_order'  => array( 'type' => 'integer' ),
+									'count'       => array( 'type' => 'integer' ),
+								),
+								'additionalProperties' => false,
 							),
-							'additionalProperties' => false,
+							'product_term'
 						),
-						'product_term'
 					),
 				),
+				'additionalProperties' => false,
 			),
-			'additionalProperties' => false,
+			'product_attribute'
 		);
 	}
 }
