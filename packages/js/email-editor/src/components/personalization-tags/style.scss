@@ -26,6 +26,11 @@
 		padding: 0;
 		unicode-bidi: isolate;
 	}
+
+	// The sticky pagination footer stops above the modal's bottom padding, and rows show through that gap.
+	.components-modal__content:has(.dataviews-footer) {
+		padding-block-end: 0;
+	}
 }
 
 .woocommerce-personalization-tag-popover {

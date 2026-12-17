@@ -112,6 +112,33 @@ describe( 'PersonalizationTagsList', () => {
 			within( row ).getByText( '[woocommerce/order-payment-url]' )
 		).toBeInTheDocument();
 		expect( within( row ).getByText( 'Order' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Next page' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'splits more than 100 tags into pages', async () => {
+		const manyTags = Array.from( { length: 101 }, ( _, index ) => {
+			const number = String( index + 1 ).padStart( 3, '0' );
+			return createTag(
+				`Tag ${ number }`,
+				`test/tag-${ number }`,
+				'Customer'
+			);
+		} );
+		renderList( { tagList: manyTags } );
+
+		expect( screen.getAllByRole( 'row' ) ).toHaveLength( 100 );
+		expect( screen.queryByText( 'Tag 101' ) ).not.toBeInTheDocument();
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Next page' } )
+		);
+
+		expect( screen.getAllByRole( 'row' ) ).toHaveLength( 1 );
+		expect( screen.getByText( 'Tag 101' ) ).toBeInTheDocument();
+		expect( recordEvent ).not.toHaveBeenCalled();
+		expect( recordEventOnce ).not.toHaveBeenCalled();
 	} );
 
 	it( 'narrows the list by the search term', async () => {

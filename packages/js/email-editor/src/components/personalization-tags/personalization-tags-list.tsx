@@ -51,6 +51,9 @@ const PersonalizationTagsList = ( {
 		descriptionField: 'valueToInsert',
 		fields: [ 'category' ],
 		layout: { density: 'compact' },
+		// Most sites have far fewer tags, so only very long lists get split into pages.
+		page: 1,
+		perPage: 100,
 	} );
 
 	const { updateBlockAttributes } = useDispatch( blockEditorStore );
@@ -215,6 +218,7 @@ const PersonalizationTagsList = ( {
 				</div>
 				<DataViews.FiltersToggled />
 				<DataViews.Layout />
+				<DataViews.Footer />
 			</DataViews>
 			<Popover.Slot name={ POPOVER_SLOT_NAME } />
 		</Popover.__unstableSlotNameProvider>
