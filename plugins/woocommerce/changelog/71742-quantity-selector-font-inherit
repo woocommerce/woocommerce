@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Make the quantity selector input and buttons inherit the page font instead of falling back to the browser form-control font, and render the quantity number at weight 600 in Cart and Mini-Cart to match the product page.
