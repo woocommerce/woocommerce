@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 
 /**
@@ -18,6 +19,13 @@ trait ExtensibleAbilitiesTestTrait {
 	 * @var array<string, array>|null
 	 */
 	private ?array $extensible_abilities_before = null;
+
+	/**
+	 * Abilities that the test registered again, so their input schemas read the test's fields.
+	 *
+	 * @var string[]
+	 */
+	private array $abilities_registered_again = array();
 
 	/**
 	 * Empty the registries of ExtensibleAbilities, so the test starts with Core's resources and without fields.
@@ -55,7 +63,24 @@ trait ExtensibleAbilitiesTestTrait {
 	}
 
 	/**
-	 * Put the registries back. The test transaction rolls the feature option back.
+	 * Register abilities again, so their input schemas read the fields that the test registered.
+	 *
+	 * @param string ...$names Ability names.
+	 */
+	private function register_abilities_again( string ...$names ): void {
+		foreach ( $names as $name ) {
+			wp_unregister_ability( $name );
+		}
+		$callback = array( AbilitiesLoader::class, 'register_abilities' );
+		add_action( 'wp_abilities_api_init', $callback );
+		do_action( 'wp_abilities_api_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WordPress core action.
+		remove_action( 'wp_abilities_api_init', $callback );
+		$this->abilities_registered_again = array_unique( array_merge( $this->abilities_registered_again, $names ) );
+	}
+
+	/**
+	 * Put the registries back, then register again the abilities that the test registered again, so their
+	 * input schemas lose the test's fields. The test transaction rolls the feature option back.
 	 *
 	 * @after
 	 */
@@ -66,5 +91,12 @@ trait ExtensibleAbilitiesTestTrait {
 			$property->setValue( null, $value );
 		}
 		$this->extensible_abilities_before = null;
+
+		$names                            = $this->abilities_registered_again;
+		$this->abilities_registered_again = array();
+		if ( ! empty( $names ) ) {
+			$this->register_abilities_again( ...$names );
+			$this->abilities_registered_again = array();
+		}
 	}
 }

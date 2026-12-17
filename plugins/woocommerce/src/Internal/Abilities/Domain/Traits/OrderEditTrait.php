@@ -8,6 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
 
 defined( 'ABSPATH' ) || exit;
@@ -24,7 +25,7 @@ trait OrderEditTrait {
 	use PaymentGatewayAbilityTrait;
 
 	/**
-	 * Product lines that change() added or gave a new quantity, for a stock change after the save.
+	 * Product lines that are new or have a new quantity, for a stock change after the save.
 	 *
 	 * @var array<int, \WC_Order_Item_Product>
 	 */
@@ -46,12 +47,242 @@ trait OrderEditTrait {
 	private array $products_to_add = array();
 
 	/**
-	 * Forget the line changes of an earlier call, since the ability object is reused.
+	 * Product and shipping lines that the input names, as secondary objects of the `order_item` resource, with
+	 * their `extensions` input and their name in the input. The save of the order saves them.
+	 *
+	 * @var array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
 	 */
-	private function reset_line_changes(): void {
+	private array $line_objects = array();
+
+	/**
+	 * Whether the input sent lines, so the totals are recalculated as the REST API does.
+	 *
+	 * @var bool
+	 */
+	private bool $lines_sent = false;
+
+	/**
+	 * The lines of the order before change(), keyed by ID, to find the lines that the call removed.
+	 *
+	 * @var array<int, \WC_Order_Item>
+	 */
+	private array $lines_at_start = array();
+
+	/**
+	 * Names of the removed lines in the input, keyed by ID, such as `remove_items[0]`.
+	 *
+	 * @var array<int, string>
+	 */
+	private array $removal_labels = array();
+
+	/**
+	 * Lines that the call removes, from remove_items or from a field write, keyed by ID.
+	 *
+	 * @var array<int, \WC_Order_Item>
+	 */
+	private array $removed_lines = array();
+
+	/**
+	 * Copies of the removed lines as they were before the save deleted them, with their IDs.
+	 *
+	 * @var array<int, \WC_Order_Item>
+	 */
+	private array $deleted_lines = array();
+
+	/**
+	 * Forget the line changes of an earlier call, since the ability object is reused, and remember the lines
+	 * that the order has before this call changes it.
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private function reset_line_changes( \WC_Order $order ): void {
 		$this->changed_product_lines  = array();
 		$this->recalculate_after_save = null;
 		$this->products_to_add        = array();
+		$this->line_objects           = array();
+		$this->lines_sent             = false;
+		$this->lines_at_start         = $order->get_id() ? $order->get_items( self::line_types() ) : array();
+		$this->removal_labels         = array();
+		$this->removed_lines          = array();
+		$this->deleted_lines          = array();
+	}
+
+	/**
+	 * Once the field writes are applied, compare the lines with the lines at the start, whichever of the input,
+	 * an order field or a line field changed them. A line that is new, removed or has new line data, such as a
+	 * price, a quantity or a product, changes the order. Meta data does not. On an order that is not editable,
+	 * such a change is refused. Otherwise the totals are staged, so they include a line or a price that a
+	 * `stage_callback` added.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}> The lines that a field write
+	 *         added, for their validators and save callbacks.
+	 */
+	private function finish_line_changes( \WC_Order $order ) {
+		$lines   = $order->get_items( self::line_types() );
+		$named   = array_column( $this->line_objects, 0 );
+		$added   = array();
+		$changed = ! empty( $this->products_to_add );
+
+		$product_added = $changed;
+		foreach ( $lines as $item ) {
+			$is_product = $item instanceof \WC_Order_Item_Product;
+			if ( ! isset( $this->lines_at_start[ $item->get_id() ] ) ) {
+				$changed       = true;
+				$product_added = $product_added || $is_product;
+				if ( $is_product ) {
+					$this->changed_product_lines[] = $item;
+				}
+				if ( ! in_array( $item, $named, true ) ) {
+					$added[] = array( $item, 'order_item', self::line_label( $item ) );
+				}
+			} elseif ( ! empty( $item->get_changes() ) ) {
+				$changed = true;
+				if ( $is_product && array_key_exists( 'quantity', $item->get_changes() ) ) {
+					$this->changed_product_lines[] = $item;
+				}
+			}
+		}
+		$this->removed_lines = array_diff_key( $this->lines_at_start, $lines );
+		$changed             = $changed || ! empty( $this->removed_lines );
+
+		if ( ! $order->is_editable() ) {
+			return $changed ? self::order_not_editable( $order ) : array();
+		}
+		if ( $changed || $this->lines_sent ) {
+			$this->stage_line_totals( $order, $product_added );
+		}
+		return $added;
+	}
+
+	/**
+	 * The lines that the call removes, for the validators of the `order_item` resource.
+	 *
+	 * @return array<int, array{0: \WC_Order_Item, 1: string, 2: string}>
+	 */
+	protected function get_objects_to_delete(): array {
+		$entries = array();
+		foreach ( $this->removed_lines as $id => $item ) {
+			$entries[] = array( $item, 'order_item', $this->removal_labels[ $id ] ?? self::line_label( $item ) );
+		}
+		return $entries;
+	}
+
+	/**
+	 * The lines that the save removed, for the save callbacks of the `order_item` resource.
+	 *
+	 * @return array<int, array{0: \WC_Order_Item, 1: string}>
+	 */
+	protected function get_deleted_objects(): array {
+		return array_map( static fn( \WC_Order_Item $item ): array => array( $item, 'order_item' ), $this->deleted_lines );
+	}
+
+	/**
+	 * Before the save deletes the removed lines, keep a copy of each with its ID for the save callbacks, and
+	 * give back the stock of the removed product lines, because the save deletes the line that holds the
+	 * reduced amount.
+	 *
+	 * @return string[] The stock changes, for the order note.
+	 */
+	private function prepare_removed_lines(): array {
+		$this->deleted_lines = array_values( array_map( static fn( \WC_Order_Item $item ) => clone $item, $this->removed_lines ) );
+
+		$notes = array();
+		foreach ( $this->removed_lines as $item ) {
+			$changed_stock = $item instanceof \WC_Order_Item_Product ? wc_maybe_adjust_line_item_product_stock( $item, 0 ) : false;
+			if ( is_array( $changed_stock ) ) {
+				$notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
+			}
+		}
+		return $notes;
+	}
+
+	/**
+	 * The types of line that the abilities compare, and that a field write may add or remove.
+	 *
+	 * @return string[]
+	 */
+	private static function line_types(): array {
+		return array( 'line_item', 'shipping', 'fee', 'coupon' );
+	}
+
+	/**
+	 * The name in refusals of a line that the input does not name: its ID, or the name of a new line.
+	 *
+	 * @param \WC_Order_Item $item Order line.
+	 * @return string
+	 */
+	private static function line_label( \WC_Order_Item $item ): string {
+		return $item->get_id() ? 'line ' . $item->get_id() : 'new line "' . $item->get_name() . '"';
+	}
+
+	/**
+	 * The refusal of a change to the lines of an order that is not editable.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return \WP_Error
+	 */
+	private static function order_not_editable( \WC_Order $order ): \WP_Error {
+		return new \WP_Error(
+			'woocommerce_ability_order_not_editable',
+			sprintf(
+				/* translators: %s: order status slug. */
+				__( 'The lines of an order with the "%s" status cannot change. Move the order to an editable status, such as on-hold, with the woocommerce/order-update-status ability, then send the change again.', 'woocommerce' ),
+				$order->get_status()
+			),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
+	 * Add a line to the secondary objects of the call, with the `extensions` of its input.
+	 *
+	 * @param \WC_Order_Item $item  Order line.
+	 * @param array          $line  Line input.
+	 * @param string         $label Name of the line in the input, such as `line_items[0]`.
+	 */
+	private function add_line_object( \WC_Order_Item $item, array $line, string $label ): void {
+		$this->line_objects[] = array( $item, $line['extensions'] ?? array(), 'order_item', $label );
+	}
+
+	/**
+	 * Add the `extensions` input of the `order_item` fields that apply to a type of line, when the feature is on.
+	 *
+	 * @param array<string, array> $properties Properties of one line.
+	 * @param string               $item_type  Order item type of the line, such as `line_item` or `shipping`.
+	 * @return array<string, array>
+	 */
+	private static function add_line_extensions_schema( array $properties, string $item_type ): array {
+		if ( ExtensibleAbilities::is_enabled() ) {
+			$properties['extensions'] = ExtensibleAbilities::get_input_schema( 'order_item', self::order_item_field_filter( array( $item_type ) ) );
+		}
+		return $properties;
+	}
+
+	/**
+	 * Say what is wrong with each bad extension field of the input and of its lines. The message of a line
+	 * starts with the line, as `line_items[0]: `.
+	 *
+	 * @param array $input Ability input that the schema refused.
+	 * @return string[]
+	 */
+	protected function get_field_refusals( array $input ): array {
+		$refusals   = parent::get_field_refusals( $input );
+		$properties = $this->get_input_schema()['properties'] ?? array();
+		foreach ( array(
+			'line_items'     => 'line_item',
+			'shipping_lines' => 'shipping',
+		) as $key => $item_type ) {
+			if ( ! isset( $properties[ $key ]['items']['properties']['extensions'] ) || ! is_array( $input[ $key ] ?? null ) ) {
+				continue;
+			}
+			foreach ( $input[ $key ] as $index => $line ) {
+				foreach ( self::describe_bad_fields( $line['extensions'] ?? null, 'order_item', self::order_item_field_filter( array( $item_type ) ) ) as $message ) {
+					$refusals[] = $key . '[' . $index . ']: ' . $message;
+				}
+			}
+		}
+		return $refusals;
 	}
 
 	/**
@@ -142,9 +373,10 @@ trait OrderEditTrait {
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $line  Shipping line input.
+	 * @param string    $label Name of the line in the input, such as `shipping_lines[0]`.
 	 * @return null|\WP_Error
 	 */
-	private static function set_shipping_line( \WC_Order $order, array $line ): ?\WP_Error {
+	private function set_shipping_line( \WC_Order $order, array $line, string $label ): ?\WP_Error {
 		// wc_format_decimal() drops the exponent of a number such as 1e3, which changes its value.
 		if ( isset( $line['total'] ) && ( ! is_numeric( $line['total'] ) || false !== stripos( (string) $line['total'], 'e' ) || (float) $line['total'] < 0 ) ) {
 			return new \WP_Error(
@@ -188,6 +420,7 @@ trait OrderEditTrait {
 		if ( empty( $line['id'] ) ) {
 			$order->add_item( $item );
 		}
+		$this->add_line_object( $item, $line, $label );
 
 		return null;
 	}
@@ -247,9 +480,10 @@ trait OrderEditTrait {
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $line  Product line input.
+	 * @param string    $label Name of the line in the input, such as `line_items[0]`.
 	 * @return null|\WP_Error
 	 */
-	private function add_product_line( \WC_Order $order, array $line ): ?\WP_Error {
+	private function add_product_line( \WC_Order $order, array $line, string $label ): ?\WP_Error {
 		$product  = wc_get_product( $line['product_id'] );
 		$quantity = $line['quantity'] ?? 1;
 
@@ -278,7 +512,7 @@ trait OrderEditTrait {
 		}
 
 		if ( $order->is_staged() ) {
-			$this->changed_product_lines[] = $order->stage_product_item( $product, $quantity, array( 'order' => $order ) );
+			$this->add_line_object( $order->stage_product_item( $product, $quantity, array( 'order' => $order ) ), $line, $label );
 		} else {
 			$this->products_to_add[] = array( $product, $quantity );
 		}
