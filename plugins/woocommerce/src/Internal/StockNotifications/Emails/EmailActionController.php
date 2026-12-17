@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\StockNotifications\Emails;
 
+use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationCancellationSource;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Factory;
@@ -42,12 +43,18 @@ class EmailActionController {
 	public const ACTION_UNSUBSCRIBE = 'unsubscribe';
 
 	/**
+	 * Meta key prefix the Back In Stock Notifications extension adds to each sign-up it moves, followed by the extension's sign-up id.
+	 */
+	private const LEGACY_ID_META_KEY_PREFIX = '_wc_bis_core_migration_legacy_id_';
+
+	/**
 	 * EmailActionController constructor.
 	 *
 	 * Initializes the controller by adding actions to process verification and unsubscribe actions from requests.
 	 */
 	public function __construct() {
 		add_action( 'template_redirect', array( $this, 'maybe_process_email_action' ) );
+		add_action( 'template_redirect', array( $this, 'maybe_process_legacy_email_action' ), 9 );
 	}
 
 	/**
@@ -77,6 +84,71 @@ class EmailActionController {
 		$action = sanitize_key( wp_unslash( $_GET['email_link_action'] ) );
 
 		$this->validate_and_maybe_process_request( $notification_id, $action_key, $action );
+	}
+
+	/**
+	 * Handles links in emails sent by the Back In Stock Notifications extension, for sign-ups it moved to WooCommerce.
+	 *
+	 * Runs before the extension's own handlers, so WooCommerce acts on moved sign-ups even while the extension is active.
+	 * Links of sign-ups that weren't moved are left to the extension.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 */
+	public function maybe_process_legacy_email_action(): void {
+		$links = array(
+			'bis_ver'   => array( 'bis_ver_id', self::ACTION_VERIFY ),
+			'bis_unsub' => array( 'bis_unsub_id', self::ACTION_UNSUBSCRIBE ),
+		);
+
+		foreach ( $links as $key_arg => list( $id_arg, $action ) ) {
+			// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Email links carry a key, not a nonce.
+			if ( empty( $_GET[ $key_arg ] ) || empty( $_GET[ $id_arg ] ) ) {
+				continue;
+			}
+
+			$notification_id = $this->find_moved_notification_id( absint( wp_unslash( $_GET[ $id_arg ] ) ) );
+			$encoded_key     = sanitize_text_field( wp_unslash( $_GET[ $key_arg ] ) );
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+			if ( ! $notification_id ) {
+				return;
+			}
+
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- The extension's links carry the key base64 encoded.
+			$action_key = base64_decode( $encoded_key, true );
+
+			if ( ! is_string( $action_key ) || '' === $action_key ) {
+				$this->redirect_with_notice( $action, $this->get_invalid_link_notice_text( $action ), 'error' );
+			}
+
+			$this->validate_and_maybe_process_request( $notification_id, $action_key, $action );
+			return;
+		}
+	}
+
+	/**
+	 * Finds the WooCommerce sign-up the Back In Stock Notifications extension moved from one of its own.
+	 *
+	 * @param int $legacy_id The extension's sign-up id.
+	 * @return int The WooCommerce notification id, or 0 when that sign-up wasn't moved.
+	 */
+	private function find_moved_notification_id( int $legacy_id ): int {
+		global $wpdb;
+
+		if ( ! $legacy_id ) {
+			return 0;
+		}
+
+		$meta_table = wc_get_container()->get( StockNotificationsDataStore::class )->get_meta_table_name();
+
+		return (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One indexed lookup per email link click.
+			$wpdb->prepare(
+				"SELECT notification_id FROM {$meta_table} WHERE meta_key = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from the data store.
+				self::LEGACY_ID_META_KEY_PREFIX . $legacy_id
+			)
+		);
 	}
 
 	/**
