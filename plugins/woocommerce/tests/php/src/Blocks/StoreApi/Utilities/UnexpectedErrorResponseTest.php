@@ -116,8 +116,8 @@ class UnexpectedErrorResponseTest extends WC_Unit_Test_Case {
 		$logged = $this->captured_logs[0];
 		$record = wc_get_container()->get( RemoteLogger::class )->get_formatted_log( 'critical', $logged['message'], $logged['context'] );
 		foreach ( array( '378282246310005', '12 / 30', '2440', $customer ) as $secret ) {
-			$this->assertStringNotContainsString( $secret, wp_json_encode( $logged, JSON_UNESCAPED_UNICODE ), 'Local logs must omit call arguments.' );
-			$this->assertStringNotContainsString( $secret, wp_json_encode( $record, JSON_UNESCAPED_UNICODE ), 'Remote logs must omit call arguments.' );
+			$this->assertStringNotContainsString( $secret, wp_json_encode( $logged, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 'Local logs must omit call arguments.' );
+			$this->assertStringNotContainsString( $secret, wp_json_encode( $record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 'Remote logs must omit call arguments.' );
 		}
 		$this->assertStringContainsString( basename( __FILE__ ), $logged['context']['backtrace'][0], 'The trace must retain the call site.' );
 		$this->assertStringStartsWith( '#0 ', $record['trace'], 'Remote logs must retain their existing trace format.' );
