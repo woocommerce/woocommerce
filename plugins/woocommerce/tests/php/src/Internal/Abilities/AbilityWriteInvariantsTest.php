@@ -17,9 +17,9 @@ class AbilityWriteInvariantsTest extends \WC_Unit_Test_Case {
 	 * Writes that do not change store data, matched against the statement, with the reason.
 	 */
 	private const BENIGN_WRITES = array(
-		'/^\s*(INSERT|UPDATE|DELETE)\b.*\b(_site)?_transient_/is' => 'Transients are caches.',
+		'/^\s*(INSERT INTO `\w*options` \(`option_name`,[^)]*\) VALUES \(|(UPDATE|DELETE FROM) `\w*options` .*WHERE `option_name` = )\'(_site)?_transient_/is' => 'Transients are caches.',
 		'/^\s*(INSERT|DELETE)\b.*(`option_name` = |VALUES \()\'[a-z_]+_children\'/is' => 'WordPress rebuilds its cached term hierarchy whenever a term is saved.',
-		'/^\s*(INSERT|UPDATE|DELETE)\b.*actionscheduler_/is' => 'Scheduled background jobs, which make their own writes when they run.',
+		'/^\s*(INSERT( IGNORE)? INTO|UPDATE|DELETE FROM)\s+`?\w*actionscheduler_\w+`?\s/i' => 'Scheduled background jobs, which make their own writes when they run.',
 	);
 
 	/**
@@ -165,14 +165,14 @@ class AbilityWriteInvariantsTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Every delete, and the other non-destructive write abilities with a repeat_*() arrangement; a delete that offers force also with it.
+	 * Every delete and every idempotent non-destructive write, which need a repeat_*() arrangement, and the other non-destructive writes that have one; a delete that offers force also with it.
 	 *
 	 * @return array<string, array{0: string, 1: bool}>
 	 */
 	public function provider_repeatable_abilities(): array {
 		$rows = array();
 		foreach ( self::write_abilities() as $name => $ability ) {
-			if ( ! self::is_delete( $name ) && ( self::is_destructive( $ability ) || ! method_exists( $this, self::arrangement( $name ) ) ) ) {
+			if ( ! self::is_delete( $name ) && ( self::is_destructive( $ability ) || ( ! self::is_idempotent( $ability ) && ! method_exists( $this, self::arrangement( $name ) ) ) ) ) {
 				continue;
 			}
 			$rows[ $name ] = array( $name, false );
@@ -201,6 +201,16 @@ class AbilityWriteInvariantsTest extends \WC_Unit_Test_Case {
 	 */
 	private static function is_destructive( \WP_Ability $ability ): bool {
 		return false !== ( $ability->get_meta()['annotations']['destructive'] ?? null );
+	}
+
+	/**
+	 * Whether the ability is annotated idempotent; a missing annotation means it is not.
+	 *
+	 * @param \WP_Ability $ability Ability.
+	 * @return bool
+	 */
+	private static function is_idempotent( \WP_Ability $ability ): bool {
+		return true === ( $ability->get_meta()['annotations']['idempotent'] ?? null );
 	}
 
 	/**
@@ -258,7 +268,7 @@ class AbilityWriteInvariantsTest extends \WC_Unit_Test_Case {
 			$input['force'] = true;
 		}
 		$ability    = wp_get_ability( $ability_name );
-		$idempotent = true === ( $ability->get_meta()['annotations']['idempotent'] ?? null );
+		$idempotent = self::is_idempotent( $ability );
 
 		$first = $this->run_watching_writes( $ability, $input );
 		$this->assertNotWPError( $first['result'], "The first call of {$ability_name} failed." );
@@ -282,6 +292,17 @@ class AbilityWriteInvariantsTest extends \WC_Unit_Test_Case {
 			'rate' => '5',
 			'name' => 'New',
 		);
+	}
+
+	/**
+	 * Input for system-status-tool-run, with a tool whose first call flags the lookup tables as regenerating.
+	 *
+	 * @return array
+	 */
+	private function repeat_system_status_tool_run(): array {
+		delete_option( 'woocommerce_product_lookup_table_is_generating' );
+
+		return array( 'id' => 'regenerate_product_lookup_tables' );
 	}
 
 	/**
