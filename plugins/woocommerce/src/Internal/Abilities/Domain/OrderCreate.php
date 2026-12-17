@@ -232,7 +232,7 @@ class OrderCreate extends ActionableAbility {
 			$this->totals_product_added = ! empty( $input['line_items'] );
 		}
 
-		return $this->line_objects;
+		return $this->lines_for_field_writes( $subject );
 	}
 
 	/**
@@ -242,7 +242,10 @@ class OrderCreate extends ActionableAbility {
 	 * @return \WP_Error|null
 	 */
 	protected function after_field_writes( $subject ): ?\WP_Error {
-		$this->stage_edited_totals( $subject );
+		$error = $this->stage_edited_totals( $subject );
+		if ( null !== $error ) {
+			return $error;
+		}
 
 		// On a staged order, the status is staged, so save() finds it set. Not a manual change, as in REST and wc_create_order().
 		if ( $subject instanceof \WC_Order && $subject->is_staged() && $subject->get_status() !== $this->status ) {

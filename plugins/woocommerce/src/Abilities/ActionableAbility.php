@@ -255,6 +255,18 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
+	 * Objects that the field writes added, such as order lines that a `stage_callback` added, with the name
+	 * of their resource. Their validators and save callbacks run as for the objects that change() returned.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return array<int, array{0: object, 1: string}>
+	 */
+	protected function get_objects_added_by_fields(): array {
+		return array();
+	}
+
+	/**
 	 * The objects that save() deleted for good, for the save callbacks. An ability that
 	 * deletes objects collects them in save() and returns them here. An object
 	 * belongs to the resource of the ability, which gives its ID, unless it is
@@ -393,6 +405,15 @@ abstract class ActionableAbility extends Ability {
 				$refused->merge_from( $finished );
 				$core_refused = true;
 			}
+		}
+		foreach ( $core_refused ? array() : $this->get_objects_added_by_fields() as list( $object, $resource_name ) ) {
+			if ( ! ExtensibleAbilities::is_resource_registered( $resource_name ) ) {
+				if ( $enabled ) {
+					$this->after_change( $subject );
+				}
+				return $this->unknown_resource_error( $resource_name, 'get_objects_added_by_fields' );
+			}
+			$objects[] = array( $object, array(), $resource_name, '' );
 		}
 
 		$deleting         = $core_refused ? array() : $this->with_resources( $this->get_objects_to_delete() );

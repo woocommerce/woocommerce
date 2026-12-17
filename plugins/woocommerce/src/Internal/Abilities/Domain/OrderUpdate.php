@@ -156,20 +156,17 @@ class OrderUpdate extends ActionableAbility {
 		}
 
 		if ( empty( $input['remove_items'] ) && empty( $input['shipping_lines'] ) && empty( $input['line_items'] ) ) {
-			return $refused->has_errors() ? $refused : null;
+			return $refused->has_errors() ? $refused : $this->lines_for_field_writes( $subject );
 		}
 
+		// A non-editable order still takes extension data on its existing lines. after_field_writes()
+		// refuses the call when the field writes change what a line costs.
 		if ( ! $subject->is_editable() ) {
-			$refused->add(
-				'woocommerce_ability_order_not_editable',
-				sprintf(
-					/* translators: %s: order status slug. */
-					__( 'The lines of an order with the "%s" status cannot change. Move the order to an editable status, such as on-hold, with the woocommerce/order-update-status ability, then send the change again.', 'woocommerce' ),
-					$subject->get_status()
-				),
-				array( 'status' => 400 )
-			);
-			return $refused;
+			if ( ! self::sends_only_line_extensions( $input ) ) {
+				$refused->merge_from( self::order_not_editable( $subject ) );
+				return $refused;
+			}
+			$this->lines_locked = true;
 		}
 
 		$error = $this->change_lines( $subject, $input );
@@ -177,7 +174,27 @@ class OrderUpdate extends ActionableAbility {
 			$refused->merge_from( $error );
 		}
 
-		return $refused->has_errors() ? $refused : $this->line_objects;
+		return $refused->has_errors() ? $refused : $this->lines_for_field_writes( $subject );
+	}
+
+	/**
+	 * Whether the line input only sends `extensions` for existing lines, with no line to add, remove or reprice.
+	 *
+	 * @param array $input Ability input.
+	 * @return bool
+	 */
+	private static function sends_only_line_extensions( array $input ): bool {
+		if ( ! empty( $input['remove_items'] ) ) {
+			return false;
+		}
+		foreach ( array( 'line_items', 'shipping_lines' ) as $key ) {
+			foreach ( $input[ $key ] ?? array() as $line ) {
+				if ( empty( $line['id'] ) || ! empty( array_diff( array_keys( (array) $line ), array( 'id', 'extensions' ) ) ) ) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	/**
