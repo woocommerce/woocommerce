@@ -433,8 +433,6 @@ $scope_name = ProductScopes::get_scope_name( 'hoodie-form', false );
 -   A name for this page only differs on another page: another product, archive, search or page. It stays the same when the shopper pages, sorts or filters, or when the cart refreshes the page.
 -   The form name is used exactly as given, so `Hoodie-form` and `hoodie-form` are two names. Build it from data that is the same on every render.
 
-Every name starts with `wc:` and is never `wc:` itself, so a named scope never shares the record of scopes that declare none.
-
 #### Adding a draft to the cart
 
 Pass the draft's `id`, `quantity` and `variation` to `addCartItem`:

@@ -179,7 +179,7 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 
 		$this->assertCount( count( $names ), array_unique( $names ), 'Every form name and choice should get its own name: ' . wp_json_encode( $names ) );
 		foreach ( $names as $name ) {
-			$this->assertNotSame( 'wc:', $name, 'A name should never be the name of a scope that declares none.' );
+			$this->assertNotSame( 'wc:', $name, 'A name should never be the bare prefix.' );
 			$this->assertStringStartsWith( 'wc:', $name );
 		}
 	}

@@ -18,7 +18,7 @@ use Automattic\WooCommerce\Internal\ProductFilters\Params;
 final class ProductScopes {
 
 	/**
-	 * The prefix of every scope name, shared with the name of a scope that declares none.
+	 * The prefix of every scope name.
 	 */
 	private const PREFIX = 'wc:';
 
