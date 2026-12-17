@@ -14,9 +14,7 @@ use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Exception;
 use WC_Data_Store;
 use WC_Order;
-use WC_Order_Item_Fee;
 use WC_Order_Item_Product;
-use WC_Order_Item_Shipping;
 use WC_Order_Refund;
 use WP_Error;
 
@@ -142,7 +140,7 @@ class RefundCreator {
 			$items = $order->get_items( array( 'line_item', 'fee', 'shipping' ) );
 
 			foreach ( $items as $item_id => $item ) {
-				if ( ! isset( $args['line_items'][ $item_id ] ) || ! ( $item instanceof WC_Order_Item_Product || $item instanceof WC_Order_Item_Fee || $item instanceof WC_Order_Item_Shipping ) ) {
+				if ( ! isset( $args['line_items'][ $item_id ] ) ) {
 					continue;
 				}
 
@@ -177,6 +175,9 @@ class RefundCreator {
 
 				$class         = get_class( $item );
 				$refunded_item = new $class( $item );
+				if ( ! method_exists( $refunded_item, 'set_total' ) || ! method_exists( $refunded_item, 'set_taxes' ) ) {
+					continue;
+				}
 				$refunded_item->set_id( 0 );
 
 				// Copied metadata needs new IDs so refund changes cannot update or delete the original item's metadata.
@@ -402,15 +403,6 @@ class RefundCreator {
 			$refund->delete( true );
 		}
 		return new WP_Error( 'error', $e->getMessage() );
-	}
-
-	/**
-	 * The refund that build() made, or null.
-	 *
-	 * @return WC_Order_Refund|null
-	 */
-	public function get_refund(): ?WC_Order_Refund {
-		return $this->refund;
 	}
 
 	/**
