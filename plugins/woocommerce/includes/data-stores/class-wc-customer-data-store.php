@@ -298,6 +298,7 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			array_filter( $billing_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 8 ), $changed_props['billing'] ?? array() ) ),
 			array_filter( $shipping_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 9 ), $changed_props['shipping'] ?? array() ) ),
 		);
+
 		$updated_props   = array();
 		foreach ( $planned_updates as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
