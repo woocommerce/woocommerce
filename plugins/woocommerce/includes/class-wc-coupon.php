@@ -872,6 +872,22 @@ class WC_Coupon extends WC_Legacy_Coupon {
 	*/
 
 	/**
+	 * Delete the coupon, set its ID to 0, and return result.
+	 *
+	 * @since 11.5.0 Returns false when the coupon has no ID, for example after a previous delete() call.
+	 *
+	 * @param  bool $force_delete Should the coupon be deleted permanently.
+	 * @return bool result
+	 */
+	public function delete( $force_delete = false ) {
+		if ( ! $this->get_id() ) {
+			return false;
+		}
+
+		return parent::delete( $force_delete );
+	}
+
+	/**
 	 * Developers can programmatically return coupons. This function will read those values into our WC_Coupon class.
 	 *
 	 * @since 3.0.0
