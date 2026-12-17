@@ -268,11 +268,8 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'last_name'       => 'last_name',
 		);
 
-		foreach ( $meta_key_to_props as $meta_key => $prop ) {
-			if ( ! array_key_exists( $prop, $changed_props ) ) {
-				continue;
-			}
-
+		$props_updates = array_filter( $meta_key_to_props, static fn( $prop ) => array_key_exists( $prop, $changed_props ) );
+		foreach ( $props_updates as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
 
@@ -295,13 +292,9 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'billing_phone'      => 'billing_phone',
 		);
 
-		foreach ( $billing_address_props as $meta_key => $prop ) {
-			$prop_key = substr( $prop, 8 );
-
-			if ( ! array_key_exists( $prop_key, $changed_props['billing'] ?? array() ) ) {
-				continue;
-			}
-
+		$billing_changes = $changed_props['billing'] ?? array();
+		$billing_updates = array_filter( $billing_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 8 ), $billing_changes ) );
+		foreach ( $billing_updates as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
 
@@ -323,13 +316,9 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'shipping_phone'      => 'shipping_phone',
 		);
 
-		foreach ( $shipping_address_props as $meta_key => $prop ) {
-			$prop_key = substr( $prop, 9 );
-
-			if ( ! array_key_exists( $prop_key, $changed_props['shipping'] ?? array() ) ) {
-				continue;
-			}
-
+		$shipping_changes = $changed_props['shipping'] ?? array();
+		$shipping_updates = array_filter( $shipping_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 9 ), $shipping_changes ) );
+		foreach ( $shipping_updates as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
 
