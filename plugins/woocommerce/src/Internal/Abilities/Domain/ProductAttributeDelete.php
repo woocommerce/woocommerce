@@ -156,33 +156,32 @@ class ProductAttributeDelete extends ActionableAbility {
 		$this->formatted = array();
 		$this->deleted   = false;
 
-		$row = self::get_product_attribute_or_error( $input['id'] );
-		if ( is_wp_error( $row ) ) {
-			return $row;
+		$attribute = self::get_product_attribute_or_error( $input['id'] );
+		if ( is_wp_error( $attribute ) ) {
+			return $attribute;
 		}
 
-		$taxonomy    = wc_attribute_taxonomy_name( (string) $row->attribute_name );
-		$this->usage = self::count_product_attribute_usage( $taxonomy );
+		$this->usage = self::count_product_attribute_usage( $attribute->slug );
 
-		$formatted = self::format_product_attribute( $row, 0 );
+		$formatted = self::format_product_attribute( $attribute, 0 );
 		if ( is_wp_error( $formatted ) ) {
 			return $formatted;
 		}
 		$this->formatted = $formatted;
 
-		if ( taxonomy_exists( $taxonomy ) ) {
+		if ( taxonomy_exists( $attribute->slug ) ) {
 			$terms       = get_terms(
 				array(
-					'taxonomy'   => $taxonomy,
+					'taxonomy'   => $attribute->slug,
 					'hide_empty' => false,
 				)
 			);
 			$this->terms = is_array( $terms ) ? $terms : array();
 		}
 
-		$this->attribute = wc_get_attribute( $input['id'] );
+		$this->attribute = $attribute;
 
-		return $this->attribute ?? self::product_attribute_not_found( $input['id'] );
+		return $attribute;
 	}
 
 	/**

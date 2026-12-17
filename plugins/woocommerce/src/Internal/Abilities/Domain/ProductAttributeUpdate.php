@@ -7,20 +7,25 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeWriteTrait;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Updates a global product attribute through wc_update_attribute(), which moves the terms,
  * product attributes and variation values to a new slug.
- *
- * Not an ActionableAbility: a global attribute is a table row, not a WC_Data object.
  */
-class ProductAttributeUpdate extends AbstractDomainAbility implements AbilityDefinition {
+class ProductAttributeUpdate extends ActionableAbility {
 
 	use ProductAttributeAbilityTrait;
+	use ProductAttributeWriteTrait;
+	use DomainAbilityHelpers;
+
+	/** Ability name. */
+	public const ABILITY_NAME = 'woocommerce/product-attribute-update';
 
 	/**
 	 * Input fields that change the attribute.
@@ -28,14 +33,11 @@ class ProductAttributeUpdate extends AbstractDomainAbility implements AbilityDef
 	private const FIELDS = array( 'name', 'slug', 'type', 'order_by', 'has_archives' );
 
 	/**
-	 * Get the ability name.
+	 * The attribute as stored before the call.
 	 *
-	 * @since 11.5.0
-	 * @return string
+	 * @var \stdClass|null
 	 */
-	public static function get_name(): string {
-		return 'woocommerce/product-attribute-update';
-	}
+	private ?\stdClass $stored = null;
 
 	/**
 	 * Get the ability registration arguments.
@@ -48,9 +50,8 @@ class ProductAttributeUpdate extends AbstractDomainAbility implements AbilityDef
 			'label'               => __( 'Update product attribute', 'woocommerce' ),
 			'description'         => __( 'Change the name, slug, type, term sort order or archives of a global product attribute. A new slug renames its pa_ taxonomy: products and variations keep their values, but saved filter links and term archive URLs with the old slug stop working, so a slug change also needs confirm_slug_change. Returns previous with the stored values of the changed fields; send them back to undo the change.', 'woocommerce' ),
 			'category'            => 'woocommerce',
-			'input_schema'        => self::get_input_schema(),
-			'output_schema'       => self::get_output_schema(),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
+			'input_schema'        => self::build_input_schema(),
+			'output_schema'       => self::build_output_schema(),
 			'permission_callback' => array( __CLASS__, 'can_update_attribute' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -78,31 +79,38 @@ class ProductAttributeUpdate extends AbstractDomainAbility implements AbilityDef
 	}
 
 	/**
-	 * Update a global product attribute. Sending the stored values back changes nothing and succeeds.
+	 * Load the attribute, and keep its stored values for `previous`.
 	 *
-	 * @since 11.5.0
 	 * @param array $input Ability input.
-	 * @return array|\WP_Error
+	 * @return \stdClass|\WP_Error
 	 */
-	public static function execute( array $input ) {
-		if ( ! array_intersect( self::FIELDS, array_keys( $input ) ) ) {
+	protected function load( array $input ) {
+		$this->changed_by_input = false;
+		$this->stored           = null;
+
+		if ( ! array_intersect( array_merge( self::FIELDS, array( 'extensions' ) ), array_keys( $input ) ) ) {
 			return new \WP_Error( 'woocommerce_ability_product_attribute_no_fields', __( 'No change was sent. Send at least one attribute field to change, in addition to the id.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
-		$row = self::get_product_attribute_or_error( $input['id'] );
-		if ( is_wp_error( $row ) ) {
-			return $row;
+		$attribute = self::get_product_attribute_or_error( $input['id'] );
+		if ( is_wp_error( $attribute ) ) {
+			return $attribute;
 		}
+		$this->stored = clone $attribute;
 
-		$stored = array(
-			'name'         => (string) $row->attribute_label,
-			'slug'         => (string) $row->attribute_name,
-			'type'         => (string) $row->attribute_type,
-			'order_by'     => (string) $row->attribute_orderby,
-			'has_archives' => (bool) $row->attribute_public,
-		);
-		$sent   = array_intersect_key( $input, array_flip( self::FIELDS ) );
+		return $attribute;
+	}
 
+	/**
+	 * Check the fields that differ from the stored values, then set them on the attribute.
+	 * Sending the stored values back changes nothing.
+	 *
+	 * @param \stdClass $subject Attribute to change.
+	 * @param array     $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	protected function change( $subject, array $input ) {
+		$sent = array_intersect_key( $input, array_flip( self::FIELDS ) );
 		if ( isset( $sent['name'] ) ) {
 			$sent['name'] = sanitize_text_field( $sent['name'] );
 			if ( '' === $sent['name'] ) {
@@ -110,38 +118,27 @@ class ProductAttributeUpdate extends AbstractDomainAbility implements AbilityDef
 			}
 		}
 		if ( isset( $sent['slug'] ) ) {
-			$sent['slug'] = wc_attribute_taxonomy_slug( $sent['slug'] );
+			$sent['slug'] = wc_attribute_taxonomy_name( wc_attribute_taxonomy_slug( $sent['slug'] ) );
 		}
 
-		$changes = array_diff_assoc( $sent, $stored );
+		$changes = array_diff_assoc( $sent, array_intersect_key( get_object_vars( $subject ), $sent ) );
 		if ( ! $changes ) {
-			return self::get_response( $input['id'], array() );
+			return null;
 		}
 
-		$name = $changes['name'] ?? $stored['name'];
-		$slug = $changes['slug'] ?? $stored['slug'];
-
+		$name = $changes['name'] ?? $subject->name;
+		$slug = wc_attribute_taxonomy_slug( $changes['slug'] ?? $subject->slug );
 		if ( isset( $changes['slug'] ) ) {
-			$error = self::check_product_attribute_slug( $slug, $input['id'] );
+			$error = self::check_product_attribute_slug( $slug, $subject->id );
 			if ( $error ) {
 				return $error;
 			}
 		}
 		if ( isset( $changes['name'] ) || isset( $changes['slug'] ) ) {
-			$error = self::check_product_attribute_name( $name, $slug, $input['id'] );
+			$error = self::check_product_attribute_name( $name, $slug, $subject->id );
 			if ( $error ) {
 				return $error;
 			}
-		}
-
-		// wc_create_attribute() saves a type that no active plugin registers as select, which drops the display it chose.
-		if ( ! isset( $changes['type'] ) && ! array_key_exists( $stored['type'], wc_get_attribute_types() ) ) {
-			return new \WP_Error(
-				'woocommerce_ability_product_attribute_type_unavailable',
-				/* translators: %s: attribute type, such as color. */
-				sprintf( __( 'The attribute has the type "%s", which no active plugin provides. Saving it would change the type to select, and products would lose the way that type shows the terms. Send a type to choose one, or activate the plugin that provides it first.', 'woocommerce' ), $stored['type'] ),
-				array( 'status' => 409 )
-			);
 		}
 
 		if ( isset( $changes['slug'] ) && true !== ( $input['confirm_slug_change'] ?? false ) ) {
@@ -150,50 +147,48 @@ class ProductAttributeUpdate extends AbstractDomainAbility implements AbilityDef
 				sprintf(
 					/* translators: 1: current attribute taxonomy, such as pa_colour, 2: new attribute taxonomy. */
 					__( 'Changing the slug renames the taxonomy %1$s to %2$s. Products and variations keep their values, but saved filter links, term archive URLs and code that use %1$s stop working.', 'woocommerce' ),
-					wc_attribute_taxonomy_name( $stored['slug'] ),
-					wc_attribute_taxonomy_name( $slug )
+					$subject->slug,
+					$changes['slug']
 				) . ' ' . __( 'Ask the merchant, then send the call again with confirm_slug_change set to true.', 'woocommerce' ),
 				array(
 					'status' => 409,
-					'usage'  => self::count_product_attribute_usage( wc_attribute_taxonomy_name( $stored['slug'] ) ),
+					'usage'  => self::count_product_attribute_usage( $subject->slug ),
 				)
 			);
 		}
 
-		$updated = wc_update_attribute( $input['id'], $changes );
-		if ( is_wp_error( $updated ) ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_update_failed', $updated->get_error_message(), array( 'status' => 500 ) );
-		}
+		$this->stage_attribute_fields( $subject, $changes );
 
-		$previous = array_intersect_key( $stored, $changes );
-		if ( isset( $previous['slug'] ) ) {
-			$previous['slug'] = wc_attribute_taxonomy_name( $previous['slug'] );
-		}
-
-		return self::get_response( $input['id'], $previous );
+		return null;
 	}
 
 	/**
-	 * Read the attribute back as stored.
+	 * Return the saved attribute, and the stored values of the fields the call changed.
 	 *
-	 * @param int   $id       Attribute ID.
-	 * @param array $previous Stored values of the changed fields, in the output format.
+	 * @param \stdClass $subject Saved attribute.
 	 * @return array|\WP_Error
 	 */
-	private static function get_response( int $id, array $previous ) {
-		$row = self::get_product_attribute_or_error( $id );
-		if ( is_wp_error( $row ) ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_update_failed', __( 'The attribute was updated but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+	protected function prepare_response( $subject ) {
+		$saved = $this->read_back_attribute( $subject );
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
 		}
-
-		$attribute = self::format_product_attribute( $row, 0 );
+		$attribute = self::format_product_attribute( $saved, 0 );
 		if ( is_wp_error( $attribute ) ) {
 			return $attribute;
 		}
 
 		$response = array( 'attribute' => $attribute );
-		if ( $previous ) {
-			$response['previous'] = $previous;
+		if ( $this->stored ) {
+			$previous = array();
+			foreach ( self::FIELDS as $field ) {
+				if ( $this->stored->$field !== $saved->$field ) {
+					$previous[ $field ] = $this->stored->$field;
+				}
+			}
+			if ( $previous ) {
+				$response['previous'] = $previous;
+			}
 		}
 
 		return $response;
@@ -204,7 +199,7 @@ class ProductAttributeUpdate extends AbstractDomainAbility implements AbilityDef
 	 *
 	 * @return array
 	 */
-	private static function get_input_schema(): array {
+	private static function build_input_schema(): array {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
@@ -252,7 +247,7 @@ class ProductAttributeUpdate extends AbstractDomainAbility implements AbilityDef
 	 *
 	 * @return array
 	 */
-	private static function get_output_schema(): array {
+	private static function build_output_schema(): array {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(

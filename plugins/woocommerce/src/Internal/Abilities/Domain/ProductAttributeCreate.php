@@ -7,30 +7,24 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeWriteTrait;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Creates a global product attribute. Its terms come from the product writes that use it.
- *
- * Not an ActionableAbility: a global attribute is a table row, not a WC_Data object.
  */
-class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDefinition {
+class ProductAttributeCreate extends ActionableAbility {
 
 	use ProductAttributeAbilityTrait;
+	use ProductAttributeWriteTrait;
+	use DomainAbilityHelpers;
 
-	/**
-	 * Get the ability name.
-	 *
-	 * @since 11.4.0
-	 * @return string
-	 */
-	public static function get_name(): string {
-		return 'woocommerce/product-attribute-create';
-	}
+	/** Ability name. */
+	public const ABILITY_NAME = 'woocommerce/product-attribute-create';
 
 	/**
 	 * Get the ability registration arguments.
@@ -43,9 +37,8 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 			'label'               => __( 'Create product attribute', 'woocommerce' ),
 			'description'         => __( 'Create a global product attribute, such as Color or Size. Product writes then use it by ID or name, with global set to true, and create its terms from the options they send.', 'woocommerce' ),
 			'category'            => 'woocommerce',
-			'input_schema'        => self::get_input_schema(),
+			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_entity_output_schema( 'attribute', self::get_product_attribute_schema() ),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_create_attribute' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -73,13 +66,33 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 	}
 
 	/**
-	 * Create a global product attribute.
+	 * A new attribute, with the defaults of wc_create_attribute().
 	 *
-	 * @since 11.4.0
 	 * @param array $input Ability input.
-	 * @return array|\WP_Error
+	 * @return \stdClass
 	 */
-	public static function execute( array $input ) {
+	protected function load( array $input ) {
+		unset( $input );
+		$this->changed_by_input = false;
+
+		return (object) array(
+			'id'           => 0,
+			'name'         => '',
+			'slug'         => '',
+			'type'         => 'select',
+			'order_by'     => 'menu_order',
+			'has_archives' => false,
+		);
+	}
+
+	/**
+	 * Check the name and slug, then set the fields on the new attribute.
+	 *
+	 * @param \stdClass $subject New attribute.
+	 * @param array     $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	protected function change( $subject, array $input ) {
 		$name = sanitize_text_field( $input['name'] );
 		if ( '' === $name ) {
 			return new \WP_Error( 'woocommerce_ability_product_attribute_name_empty', __( 'The attribute name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
@@ -94,37 +107,34 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 			return $error;
 		}
 
-		$id = wc_create_attribute(
+		$this->stage_attribute_fields(
+			$subject,
 			array(
 				'name'         => $name,
-				'slug'         => $slug,
+				'slug'         => wc_attribute_taxonomy_name( $slug ),
 				'type'         => $input['type'] ?? 'select',
 				'order_by'     => $input['order_by'] ?? 'menu_order',
 				'has_archives' => $input['has_archives'] ?? false,
 			)
 		);
-		if ( is_wp_error( $id ) ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', $id->get_error_message(), $id->get_error_data() );
-		}
-		if ( 0 === $id ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', __( 'The attribute could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
-		}
 
-		$attributes = wc_get_attribute_taxonomies();
-		if ( ! isset( $attributes[ 'id:' . $id ] ) ) {
-			return ExtensibleAbilitiesRuntime::saved_write_error(
-				new \WP_Error( 'woocommerce_ability_product_attribute_not_read_back', __( 'The attribute was created but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) ),
-				'product_attribute',
-				$id
-			);
-		}
+		return null;
+	}
 
-		$attribute = self::format_product_attribute( $attributes[ 'id:' . $id ], 0 );
-		if ( is_wp_error( $attribute ) ) {
-			return $attribute;
+	/**
+	 * Return the created attribute.
+	 *
+	 * @param \stdClass $subject Created attribute.
+	 * @return array|\WP_Error
+	 */
+	protected function prepare_response( $subject ) {
+		$stored = $this->read_back_attribute( $subject );
+		if ( is_wp_error( $stored ) ) {
+			return $stored;
 		}
+		$attribute = self::format_product_attribute( $stored, 0 );
 
-		return array( 'attribute' => $attribute );
+		return is_wp_error( $attribute ) ? $attribute : array( 'attribute' => $attribute );
 	}
 
 	/**
@@ -132,7 +142,7 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 	 *
 	 * @return array
 	 */
-	private static function get_input_schema(): array {
+	private static function build_input_schema(): array {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(

@@ -58,7 +58,12 @@ final class ProductAttributeResource extends AbstractResource {
 	 * @return void
 	 */
 	public static function clean_cache( $subject, int $id ): void {
-		unset( $subject );
+		global $wc_product_attributes;
 		\WC_Post_Types::refresh_attribute_taxonomy( $id );
+		// A rolled back create or slug change leaves the taxonomy it registered, which no stored attribute has.
+		if ( taxonomy_exists( $subject->slug ) && 0 === wc_attribute_taxonomy_id_by_name( $subject->slug ) ) {
+			unregister_taxonomy( $subject->slug );
+			unset( $wc_product_attributes[ $subject->slug ] );
+		}
 	}
 }
