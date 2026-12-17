@@ -51,15 +51,14 @@ trait WC_Order_Staged_Hooks {
 	private $finishing_nested_save = false;
 
 	/**
-	 * Mark the order as staged, or remove the mark. Only a WC_Order can be marked: the items of a refund cannot reach
-	 * their refund, so they could not fire the staged hooks.
+	 * Mark the order or the refund as staged, or remove the mark. Its items read the mark from it.
 	 *
-	 * @internal Only the order abilities set the mark.
+	 * @internal Only the order and refund abilities set the mark.
 	 * @since 11.5.0
 	 * @param bool $staged Whether the order holds staged changes that are not saved yet.
 	 */
 	public function set_staged( bool $staged ): void {
-		$this->staged = $staged && $this instanceof WC_Order;
+		$this->staged = $staged && $this instanceof WC_Abstract_Order;
 	}
 
 	/**
