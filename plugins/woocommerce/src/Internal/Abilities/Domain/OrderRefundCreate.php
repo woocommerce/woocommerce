@@ -231,6 +231,13 @@ class OrderRefundCreate extends ActionableAbility {
 		$decimals       = wc_get_price_decimals();
 		$refund_payment = $input['refund_payment'] ?? false;
 
+		// The refund engine takes whole units as integers and refuses a fraction.
+		foreach ( $input['line_items'] ?? array() as $index => $line ) {
+			if ( isset( $line['quantity'] ) && floor( $line['quantity'] ) === (float) $line['quantity'] ) {
+				$input['line_items'][ $index ]['quantity'] = (int) $line['quantity'];
+			}
+		}
+
 		$allowed_id    = $input['allow_duplicate_of'] ?? 0;
 		$allowed_found = false;
 		$recent        = self::find_recent_refunds( $order );
@@ -1054,8 +1061,9 @@ class OrderRefundCreate extends ActionableAbility {
 								'minimum'     => 1,
 							),
 							'quantity'     => array(
-								'type'    => 'integer',
-								'minimum' => 1,
+								'type'        => 'number',
+								'description' => __( 'Whole units to refund, at least 1.', 'woocommerce' ),
+								'minimum'     => 1,
 							),
 							'refund_total' => array(
 								'type'        => 'number',
