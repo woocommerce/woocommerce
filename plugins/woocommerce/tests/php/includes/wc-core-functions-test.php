@@ -309,7 +309,6 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	 *           ["product_brand", "shop", true]
 	 *           ["pa_color", "shop/color", true]
 	 *           ["pa_color", "color", false]
-	 *           ["extension_vendor", "shop", true]
 	 *
 	 * @param string $name     Post type or taxonomy whose base is set.
 	 * @param string $base     Registered permalink base.
@@ -334,6 +333,41 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 			$this->assertSame( 'index.php?pagename=shop/sale', $rules['shop/sale/?$'] );
 		} else {
 			$this->assertSame( $original_rules, $rules, 'Unrelated permalink bases should not add Shop child rules.' );
+		}
+	}
+
+	/**
+	 * @testdox Shop subpage rules should follow bases that an extension registers, whatever the saved settings say.
+	 *
+	 * @testWith ["extension_vendor", "shop", true]
+	 *           ["extension_vendor", "shop/vendor", true]
+	 *           ["extension_vendor", "vendor", false]
+	 *           ["product_cat", "shop", true]
+	 *
+	 * @param string $taxonomy Taxonomy the extension adds or changes.
+	 * @param string $base     Base the extension registers.
+	 * @param bool   $expected Whether the Shop child rule should be added.
+	 */
+	public function test_wc_fix_rewrite_rules_follows_bases_registered_by_extensions( string $taxonomy, string $base, bool $expected ): void {
+		$this->create_shop_page_tree();
+		update_option(
+			'woocommerce_permalinks',
+			array(
+				'product_base'  => '/product',
+				'category_base' => 'product-category',
+				'tag_base'      => 'product-tag',
+			)
+		);
+		$this->set_registered_base( $taxonomy, $base );
+
+		$extension_rules = array( $base . '/(.+?)/?$' => 'index.php?' . $taxonomy . '=$matches[1]' );
+		$rules           = wc_fix_rewrite_rules( $extension_rules );
+
+		if ( $expected ) {
+			$this->assertSame( 'shop/sale/?$', array_key_first( $rules ), 'The Shop child rule should take priority over the extension rule.' );
+			$this->assertSame( 'index.php?pagename=shop/sale', $rules['shop/sale/?$'] );
+		} else {
+			$this->assertSame( $extension_rules, $rules, 'An extension base outside the Shop path should not add Shop child rules.' );
 		}
 	}
 
