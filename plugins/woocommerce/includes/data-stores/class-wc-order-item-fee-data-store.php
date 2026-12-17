@@ -62,10 +62,17 @@ class WC_Order_Item_Fee_Data_Store extends Abstract_WC_Order_Item_Type_Data_Stor
 			'_line_tax'      => 'total_tax',
 			'_line_tax_data' => 'taxes',
 		);
-		$props_to_update   = $this->get_props_to_update( $item, $meta_key_to_props, 'order_item' );
 
-		foreach ( $props_to_update as $meta_key => $prop ) {
+		$props_to_update = $this->get_props_to_update( $item, $meta_key_to_props, 'order_item' );
+
+		// Performance note: update_metadata/add_metadata in the exact order - to keep meta-cache repopulation attempts rate lowest possible.
+		$updated = array_filter( $props_to_update, static fn( $meta_key ) => metadata_exists( 'order_item', $id, $meta_key ), ARRAY_FILTER_USE_KEY );
+		foreach ( $updated as $meta_key => $prop ) {
 			update_metadata( 'order_item', $id, $meta_key, $item->{"get_$prop"}( 'edit' ) );
+		}
+		$added = array_diff_key( $props_to_update, $updated );
+		foreach ( $added as $meta_key => $prop ) {
+			add_metadata( 'order_item', $id, $meta_key, $item->{"get_$prop"}( 'edit' ) );
 		}
 	}
 }
