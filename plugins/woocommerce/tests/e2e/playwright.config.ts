@@ -228,8 +228,8 @@ const blocksSerialSpecs = [
 
 	// Saves the Single Product template and the Add to Cart + Options template
 	// part for variable products, creates visible products and a global
-	// attribute, activates two test plugins, turns on the wishlist, and turns
-	// off AJAX add to cart and turns on the redirect to the cart.
+	// attribute, turns on the wishlist, and turns off AJAX add to cart and turns
+	// on the redirect to the cart.
 	'**/tests/blocks/add-to-cart-with-options/add-to-cart-with-options.block_theme.spec.ts',
 	// Sets the option to false and saves the Product Catalog template, to check
 	// the Filter by Attribute block with the classic template on `/shop`.

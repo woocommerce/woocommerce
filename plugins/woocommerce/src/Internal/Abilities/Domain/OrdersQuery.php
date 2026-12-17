@@ -9,7 +9,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrderSearchQuery;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -224,7 +224,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		if ( $hpos ) {
 			$args = array_merge_recursive( $args, $extension_args );
 		} else {
-			$args[ AbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
+			$args[ ExtensibleAbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
 		}
 
 		$results = wc_get_orders( $args );

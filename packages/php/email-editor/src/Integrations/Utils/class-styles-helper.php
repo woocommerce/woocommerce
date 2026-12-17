@@ -303,6 +303,34 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Adds the background size and position WordPress uses for a background image.
+	 *
+	 * The size defaults to cover, and an image set to contain without a position is centered.
+	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
+	 * @param array $block_styles WP_Style_Engine styles array with 'declarations'.
+	 * @return array The styles with the defaults added, unchanged when there is no background image.
+	 */
+	public static function add_background_image_defaults( array $block_styles ): array {
+		$declarations = $block_styles['declarations'] ?? array();
+		if ( empty( $declarations['background-image'] ) ) {
+			return $block_styles;
+		}
+
+		$size = $declarations['background-size'] ?? 'cover';
+		return self::extend_block_styles(
+			$block_styles,
+			array_filter(
+				array(
+					'background-size'     => $size,
+					'background-position' => 'contain' === $size && '' === ( $declarations['background-position'] ?? '' ) ? '50% 50%' : null,
+				)
+			)
+		);
+	}
+
+	/**
 	 * Get block styles.
 	 *
 	 * @param array             $block_attributes   Block attributes.
@@ -576,5 +604,45 @@ class Styles_Helper {
 		}
 
 		return $total;
+	}
+
+	/**
+	 * Lets the WordPress style engine keep rgb() and hsl() colors, which it drops by default.
+	 *
+	 * Without this a theme color written that way vanishes from the email. The opaque color
+	 * postprocessor later turns these colors into hex that every email client reads.
+	 *
+	 * @return bool Whether this call added the filter, so the caller removes it. A nested render
+	 *              leaves it to the outer one.
+	 */
+	public static function start_allowing_color_functions(): bool {
+		if ( has_filter( 'safecss_filter_attr_allow_css', array( self::class, 'allow_color_functions' ) ) ) {
+			return false;
+		}
+		add_filter( 'safecss_filter_attr_allow_css', array( self::class, 'allow_color_functions' ), 10, 2 );
+		return true;
+	}
+
+	/**
+	 * Removes the filter added by start_allowing_color_functions().
+	 */
+	public static function stop_allowing_color_functions(): void {
+		remove_filter( 'safecss_filter_attr_allow_css', array( self::class, 'allow_color_functions' ), 10 );
+	}
+
+	/**
+	 * Allows a CSS declaration whose only functions are rgb(), rgba(), hsl() or hsla() with plain numbers.
+	 *
+	 * @param mixed $allow_css Whether the declaration is allowed so far.
+	 * @param mixed $css_test_string The declaration being checked.
+	 * @return mixed
+	 */
+	public static function allow_color_functions( $allow_css, $css_test_string ) {
+		if ( $allow_css || ! is_string( $css_test_string ) ) {
+			return $allow_css;
+		}
+		$without_colors = preg_replace( '/\b(?:rgb|hsl)a?\([\d.%\s,\/]*+(?:deg)?+[\d.%\s,\/]*+\)/i', '', $css_test_string );
+		// The same check safecss_filter_attr() runs once its own allowed functions are removed.
+		return is_string( $without_colors ) && ! preg_match( '%[\\\\(&=}]|/\*%', $without_colors );
 	}
 }
