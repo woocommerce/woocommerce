@@ -1114,8 +1114,8 @@ Display a call to action button which either adds the product to the cart, or li
 - **Name:** woocommerce/product-button
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, core/post-template, woocommerce/product-template
-- **Supports:** align (full, wide), color (background, gradients, text, ~~link~~), email, interactivity, shadow (), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** productId, textAlign, width
+- **Supports:** align (full, wide), color (background, gradients, text, ~~link~~), email, interactivity, layout (default, ~~allowInheriting~~, ~~allowOrientation~~, ~~allowSizingOnChildren~~, ~~allowSwitching~~, ~~allowVerticalAlignment~~), shadow (), spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
+- **Attributes:** productId, width
 
 ## Product Image - woocommerce/product-image
 

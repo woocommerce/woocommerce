@@ -305,6 +305,10 @@ export const Block = ( props: BlockAttributes ): JSX.Element => {
 		marginBottom,
 		marginLeft,
 	};
+	// Match the class the store adds for core's text align, which the button's CSS reads.
+	const buttonClassName = clsx( styleProps.className, {
+		[ `has-text-align-${ buttonStyle.textAlign }` ]: buttonStyle.textAlign,
+	} );
 	const { parentClassName } = useInnerBlockLayoutContext();
 	const { product, isLoading } = useProductDataContext( {
 		product: props.product,
@@ -330,7 +334,7 @@ export const Block = ( props: BlockAttributes ): JSX.Element => {
 		>
 			{ isLoading ? (
 				<LoadingAddToCartButton
-					className={ styleProps.className }
+					className={ buttonClassName }
 					style={ buttonStyle }
 				/>
 			) : (
@@ -351,7 +355,7 @@ export const Block = ( props: BlockAttributes ): JSX.Element => {
 							<AddToCartButton
 								product={ product }
 								style={ buttonStyle }
-								className={ styleProps.className }
+								className={ buttonClassName }
 								isAdmin={ props.isAdmin }
 								isDescendantOfAddToCartWithOptions={
 									props[
@@ -365,7 +369,7 @@ export const Block = ( props: BlockAttributes ): JSX.Element => {
 						) : (
 							<AddToCartButtonPlaceholder
 								style={ buttonStyle }
-								className={ styleProps.className }
+								className={ buttonClassName }
 								isLoading={ isLoading ?? false }
 								blockClientId={ blockClientId }
 								collection={ collection }

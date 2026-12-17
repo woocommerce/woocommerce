@@ -13,6 +13,7 @@ interface WithStyle {
 
 export interface BlockAttributes {
 	className?: string | undefined;
+	// Only All Products still passes it, from its saved layout.
 	textAlign?: string | undefined;
 	width?: number | undefined;
 	// eslint-disable-next-line @typescript-eslint/naming-convention
