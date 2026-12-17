@@ -302,16 +302,14 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 		$updated       = array_filter( $planned_updates, static fn( $meta_key ) => metadata_exists( 'user', $id, $meta_key ), ARRAY_FILTER_USE_KEY );
 		foreach ( $updated as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
-			$value = is_string( $value ) ? wp_slash( $value ) : $value;
-			if ( update_user_meta( $id, $meta_key, $value ) ) {
+			if ( update_user_meta( $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
 				$updated_props[] = $prop;
 			}
 		}
 		$added = array_diff_key( $planned_updates, $updated );
 		foreach ( $added as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
-			$value = is_string( $value ) ? wp_slash( $value ) : $value;
-			if ( add_user_meta( $id, $meta_key, $value, true ) ) {
+			if ( add_user_meta( $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
 				$updated_props[] = $prop;
 			}
 		}
