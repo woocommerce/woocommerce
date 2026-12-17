@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep discounts that plugins add to the cart as coupons when coupon codes are disabled.
