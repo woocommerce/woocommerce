@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\StockNotifications\Emails;
 
 use Automattic\WooCommerce\Internal\StockNotifications\Config;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
+use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailTemplatesController;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoint;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
@@ -474,12 +475,91 @@ class EmailManagerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Build a persisted notification for an in-stock simple product.
+	 * @testdox Should include the product name, attributes, price and product link in the plain-text back in stock email for a $_dataName.
+	 * @dataProvider provide_product_types
 	 *
+	 * @param bool $on_sale_variation Whether to notify about a variation on sale instead of a simple product.
+	 */
+	public function test_plain_stock_notification_email_includes_product_details( bool $on_sale_variation ): void {
+		( new EmailTemplatesController() )->register_template_hooks();
+		$product = null;
+		if ( $on_sale_variation ) {
+			$product = wc_get_product( \WC_Helper_Product::create_variation_product()->get_children()[0] );
+			$product->set_sale_price( '5' );
+			$product->save();
+		}
+		$notification = $this->build_notification( $product );
+		$product      = $notification->get_product();
+		$sut          = WC()->mailer()->get_emails()['WC_Email_Customer_Stock_Notification'];
+		$sut->prepare_email( $notification );
+		$sut->email_type = 'plain';
+
+		$content = $sut->get_content();
+
+		$this->assertMatchesRegularExpression( '/^' . preg_quote( $product->get_name(), '/' ) . '$/m', $content );
+		$this->assertSame( 1, substr_count( $content, $this->get_plain_price( $product->get_regular_price() ) ), 'The regular price must appear once.' );
+		if ( $on_sale_variation ) {
+			$this->assertSame( 1, substr_count( $content, $this->get_plain_price( $product->get_sale_price() ) ), 'The sale price must appear once.' );
+			$this->assertStringContainsString( $notification->get_product_formatted_variation_list( true ), $content );
+		}
+		$product_links = $this->get_links( $content, '#^' . preg_quote( $product->get_permalink(), '#' ) . '#' );
+		$this->assertCount( 1, $product_links, 'The email must link to the product once.' );
+	}
+
+	/**
+	 * Data provider for the plain-text product details test.
+	 *
+	 * @return array<string,array{bool}>
+	 */
+	public function provide_product_types(): array {
+		return array(
+			'simple product'    => array( false ),
+			'variation on sale' => array( true ),
+		);
+	}
+
+	/**
+	 * @testdox Should keep text added through the price HTML filter in the plain-text back in stock email for a product on sale.
+	 */
+	public function test_plain_stock_notification_email_keeps_filtered_sale_price_text(): void {
+		( new EmailTemplatesController() )->register_template_hooks();
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_sale_price( '5' );
+		$product->save();
+		add_filter(
+			'woocommerce_get_price_html',
+			function ( $price_html ) {
+				return $price_html . ' / month';
+			}
+		);
+		$sut = WC()->mailer()->get_emails()['WC_Email_Customer_Stock_Notification'];
+		$sut->prepare_email( $this->build_notification( $product ) );
+		$sut->email_type = 'plain';
+
+		$content = $sut->get_content();
+
+		$this->assertStringContainsString( ' / month', $content );
+		$this->assertSame( 1, substr_count( $content, $this->get_plain_price( $product->get_sale_price() ) ), 'The sale price must appear once.' );
+	}
+
+	/**
+	 * Format a price as it appears in a plain-text email.
+	 *
+	 * @param string $price The raw price.
+	 * @return string
+	 */
+	private function get_plain_price( string $price ): string {
+		return wp_strip_all_tags( html_entity_decode( wc_price( $price ), ENT_QUOTES ) );
+	}
+
+	/**
+	 * Build a persisted notification for the given product, or a new in-stock simple product.
+	 *
+	 * @param \WC_Product|null $product Product to notify about.
 	 * @return Notification
 	 */
-	private function build_notification(): Notification {
-		$product = WC_Helper_Product::create_simple_product();
+	private function build_notification( ?\WC_Product $product = null ): Notification {
+		$product = $product ?? WC_Helper_Product::create_simple_product();
 
 		$notification = new Notification();
 		$notification->set_product_id( $product->get_id() );
