@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Internal\Admin\Orders\ListTable;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\Utilities\OrderUtil;
+use WC_Order;
 
 /**
  * Tests related to order list table in admin.
@@ -649,6 +650,29 @@ class ListTableTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 1, $changed, 'Only the order that ends up in the trash should be counted' );
 		$this->assertFalse( wc_get_order( $deleted_id ), 'The callback should have deleted the first order' );
 		$this->assertSame( OrderStatus::TRASH, wc_get_order( $valid_id )->get_status(), 'The next order should still be trashed' );
+	}
+
+	/**
+	 * @testdox Bulk delete does not count an order whose deletion a callback blocks.
+	 */
+	public function test_bulk_delete_skips_order_kept_by_callback(): void {
+		$kept_id    = wc_create_order()->get_id();
+		$deleted_id = wc_create_order()->get_id();
+
+		add_filter(
+			'woocommerce_pre_delete_order',
+			function ( $check, $order ) use ( $kept_id ) {
+				return $kept_id === $order->get_id() ? false : $check;
+			},
+			10,
+			2
+		);
+
+		$changed = $this->run_bulk_action( 'delete', array( $kept_id, $deleted_id ) );
+
+		$this->assertSame( 1, $changed, 'Only the order that was deleted should be counted' );
+		$this->assertInstanceOf( WC_Order::class, wc_get_order( $kept_id ), 'The callback should have kept the first order' );
+		$this->assertFalse( wc_get_order( $deleted_id ), 'The second order should be deleted' );
 	}
 
 	/**
