@@ -374,12 +374,12 @@ trait ProductAbilityTrait {
 			'featured'           => array( 'type' => 'boolean' ),
 			'date_on_sale_from'  => array(
 				'type'        => 'string',
-				'description' => __( 'Store time, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS. Empty removes it.', 'woocommerce' ),
+				'description' => __( 'Store time, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS, or a date-time with a UTC offset as products-query returns it. Empty removes it.', 'woocommerce' ),
 				'pattern'     => self::get_product_date_input_pattern(),
 			),
 			'date_on_sale_to'    => array(
 				'type'        => 'string',
-				'description' => __( 'Store time, YYYY-MM-DD to end with that day or YYYY-MM-DDTHH:MM:SS. Empty removes it.', 'woocommerce' ),
+				'description' => __( 'Store time, YYYY-MM-DD to end with that day or YYYY-MM-DDTHH:MM:SS, or a date-time with a UTC offset as products-query returns it. Empty removes it.', 'woocommerce' ),
 				'pattern'     => self::get_product_date_input_pattern(),
 			),
 			'tax_status'         => array(
@@ -1810,11 +1810,11 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * A sale date in store time. A date-only end keeps the sale running until the end of that day.
+	 * A sale date in store time, or a timestamp when it has a UTC offset. A date-only end keeps the sale running until the end of that day.
 	 *
 	 * @param string $field Input field.
 	 * @param string $value Date string, or empty to remove the date.
-	 * @return string|\WP_Error
+	 * @return string|int|\WP_Error
 	 */
 	private static function prepare_product_sale_date( string $field, string $value ) {
 		$is_real_date = checkdate( (int) substr( $value, 5, 2 ), (int) substr( $value, 8, 2 ), (int) substr( $value, 0, 4 ) );
@@ -1831,6 +1831,11 @@ trait ProductAbilityTrait {
 			return $value . ' 23:59:59';
 		}
 
+		// WC_Data reads an offset only on a time with seconds, so the offset is resolved here.
+		if ( 1 === preg_match( '/(?:Z|[+-][0-9]{2}:[0-9]{2})$/', $value ) ) {
+			return ( new \DateTimeImmutable( $value ) )->getTimestamp();
+		}
+
 		return $value;
 	}
 
@@ -1840,7 +1845,7 @@ trait ProductAbilityTrait {
 	 * @return string
 	 */
 	private static function get_product_date_input_pattern(): string {
-		return '^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?)?)?$';
+		return '^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?)?$';
 	}
 
 	/**
