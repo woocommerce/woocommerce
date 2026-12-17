@@ -274,12 +274,13 @@ class ProductImage extends AbstractBlock {
 			$attr['loading'] = $loading_attr;
 		}
 
-		// Lazy images get `sizes="auto"` from core. Eager ones need a size that fits the grid, or the browser downloads the largest file.
-		if ( 'eager' === $loading_attr ) {
-			$grid_sizes = $this->get_grid_image_sizes( $context['displayLayout'] ?? array() );
-			if ( '' !== $grid_sizes ) {
-				$attr['sizes'] = $grid_sizes;
-			}
+		// Eager images don't get core's `sizes="auto"`, so give the widest a column can be.
+		// A responsive grid column (150px minimum) stays under about 320px.
+		$columns = $this->get_grid_columns( $context['displayLayout'] ?? array() );
+		if ( 'eager' === $loading_attr && $columns > 1 ) {
+			$attr['sizes'] = empty( $context['displayLayout']['shrinkColumns'] )
+				? sprintf( '(max-width: 599px) 100vw, calc(100vw / %d)', $columns )
+				: sprintf( 'min(100vw, max(320px, calc(100vw / %d)))', $columns );
 		}
 
 		$srcset_aspect_ratio = $aspect_ratio;
@@ -354,9 +355,8 @@ class ProductImage extends AbstractBlock {
 	 * Get the default loading attribute for a product image.
 	 *
 	 * Images in a Product Collection that shows the main query (shop, category pages) are counted with core's
-	 * content media counter, so the first row loads eagerly. Core then adds `fetchpriority="high"` to the first
-	 * eligible one. The collection loops over a copy of the main query, so core's own `in_the_loop()` check
-	 * never matches it.
+	 * content media counter: a grid loads its first row eagerly, other layouts use core's threshold.
+	 * Core's own check never matches, because the collection loops over a copy of the main query.
 	 *
 	 * @param array $context Block context.
 	 * @return string 'eager' or 'lazy'.
@@ -366,42 +366,10 @@ class ProductImage extends AbstractBlock {
 			return 'lazy';
 		}
 
-		$is_within_threshold = wp_increase_content_media_count( 0 ) < $this->get_eager_image_count( $context['displayLayout'] ?? array() );
-		wp_increase_content_media_count();
+		$columns     = $this->get_grid_columns( $context['displayLayout'] ?? array() );
+		$eager_count = $columns > 0 ? $columns : wp_omit_loading_attr_threshold();
 
-		return $is_within_threshold ? 'eager' : 'lazy';
-	}
-
-	/**
-	 * Get how many images of a main query Product Collection load eagerly.
-	 *
-	 * A grid loads its first row. Other layouts, such as lists and carousels, use core's threshold.
-	 *
-	 * @param mixed $display_layout The `displayLayout` block context.
-	 * @return int Number of images to load eagerly.
-	 */
-	private function get_eager_image_count( $display_layout ) {
-		$columns = $this->get_grid_columns( $display_layout );
-
-		return $columns > 0 ? $columns : wp_omit_loading_attr_threshold();
-	}
-
-	/**
-	 * Get a `sizes` value matching the Product Template grid.
-	 *
-	 * The grid shows one column below 600px and the chosen number of columns above it.
-	 * `calc( 100vw / columns )` is an upper bound, so the chosen file is never too small.
-	 *
-	 * @param mixed $display_layout The `displayLayout` block context.
-	 * @return string The sizes value, or an empty string when the layout is not a multi-column grid.
-	 */
-	private function get_grid_image_sizes( $display_layout ) {
-		$columns = $this->get_grid_columns( $display_layout );
-		if ( $columns < 2 ) {
-			return '';
-		}
-
-		return sprintf( '(max-width: 599px) 100vw, calc(100vw / %d)', $columns );
+		return wp_increase_content_media_count() <= $eager_count ? 'eager' : 'lazy';
 	}
 
 	/**
@@ -411,7 +379,7 @@ class ProductImage extends AbstractBlock {
 	 * @return int Number of columns from 1 to 6, or 0 when the layout is not a grid.
 	 */
 	private function get_grid_columns( $display_layout ) {
-		if ( ! is_array( $display_layout ) || 'flex' !== ( $display_layout['type'] ?? '' ) ) {
+		if ( 'flex' !== ( $display_layout['type'] ?? '' ) ) {
 			return 0;
 		}
 

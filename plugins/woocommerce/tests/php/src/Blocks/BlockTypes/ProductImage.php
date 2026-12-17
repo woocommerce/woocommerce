@@ -555,10 +555,21 @@ class ProductImage extends \WP_UnitTestCase {
 		}
 		$this->set_product_archive_main_query();
 
-		$images = $this->get_product_image_loading_attributes( $this->render_product_collection( true ) );
+		// The default Product Catalog template uses the responsive grid.
+		$images = $this->get_product_image_loading_attributes(
+			$this->render_product_collection(
+				true,
+				array(
+					'type'          => 'flex',
+					'columns'       => 3,
+					'shrinkColumns' => true,
+				)
+			)
+		);
 
 		$this->assertCount( 4, $images, 'All four products should render an image' );
 		$this->assertSame( 'eager', $images[0]['loading'], 'First image should load eagerly' );
+		$this->assertSame( 'min(100vw, max(320px, calc(100vw / 3)))', $images[0]['sizes'], 'A responsive grid should not claim the full width on phones' );
 		$this->assertSame( 'high', $images[0]['fetchpriority'], 'First image should get high fetch priority' );
 		$this->assertSame( 'eager', $images[1]['loading'], 'Second image should load eagerly' );
 		$this->assertNull( $images[1]['fetchpriority'], 'Only one image should get high fetch priority' );
