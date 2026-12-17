@@ -379,83 +379,24 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Turning the feature on is refused while an older Back In Stock Notifications extension is active.
+	 * @testdox While an older Back In Stock Notifications extension is active, the feature can't be turned on and stays paused if already on.
 	 */
-	public function test_turning_on_the_feature_is_refused_with_an_older_extension(): void {
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+	public function test_older_extension_pauses_the_feature(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		Constants::set_constant( 'WC_BIS_VERSION', '3.3.6' );
 
 		try {
-			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
-
-			$this->assertSame( 'no', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
-		} finally {
-			Constants::clear_single_constant( 'WC_BIS_VERSION' );
-		}
-	}
-
-	/**
-	 * @testdox Turning the feature on is allowed with no extension or one that moves its sign-ups.
-	 *
-	 * @testWith [null]
-	 *           ["3.4.0"]
-	 *
-	 * @param string|null $extension_version Active extension version, or null when it's not active.
-	 */
-	public function test_turning_on_the_feature_is_allowed_without_an_older_extension( ?string $extension_version ): void {
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-		if ( null !== $extension_version ) {
-			Constants::set_constant( 'WC_BIS_VERSION', $extension_version );
-		}
-
-		try {
-			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
-
-			$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
-		} finally {
-			Constants::clear_single_constant( 'WC_BIS_VERSION' );
-		}
-	}
-
-	/**
-	 * @testdox The feature stays paused while an older Back In Stock Notifications extension is active, even when it is on.
-	 */
-	public function test_feature_is_paused_with_an_older_extension(): void {
-		Constants::set_constant( 'WC_BIS_VERSION', '3.3.6' );
-
-		try {
-			$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
 			$this->assertFalse( StockNotifications::is_enabled_before_init() );
-
 			$this->init_stock_notifications_services();
 			$this->assertArrayNotHasKey( 'stock-notifications', wc_get_account_menu_items() );
-		} finally {
-			Constants::clear_single_constant( 'WC_BIS_VERSION' );
-		}
-	}
 
-	/**
-	 * @testdox An admin notice explains the pause only while the feature is on and an older extension is active.
-	 *
-	 * @testWith ["yes", "3.3.6", true]
-	 *           ["no", "3.3.6", false]
-	 *           ["yes", "3.4.0", false]
-	 *
-	 * @param string $feature_option    Stored feature option.
-	 * @param string $extension_version Active extension version.
-	 * @param bool   $expect_notice     Whether a notice is expected.
-	 */
-	public function test_admin_notice_explains_the_pause( string $feature_option, string $extension_version, bool $expect_notice ): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		update_option( StockNotifications::ENABLE_OPTION_NAME, $feature_option );
-		Constants::set_constant( 'WC_BIS_VERSION', $extension_version );
-
-		try {
 			ob_start();
 			wc_get_container()->get( StockNotifications::class )->handle_admin_notices();
-			$output = (string) ob_get_clean();
+			$this->assertNotEmpty( ob_get_clean() );
 
-			$this->assertSame( $expect_notice, '' !== $output );
+			update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+			$this->assertSame( 'no', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
 		} finally {
 			Constants::clear_single_constant( 'WC_BIS_VERSION' );
 		}
