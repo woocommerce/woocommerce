@@ -1006,4 +1006,23 @@ class Styles_Helper_Test extends \Email_Editor_Unit_Test {
 			'not a percentage' => array( '5px', null ),
 		);
 	}
+
+	/**
+	 * Test it keeps a background position the block sets, including zero.
+	 */
+	public function testItKeepsBackgroundPositionSetByBlock(): void {
+		$block_styles = array(
+			'declarations' => array(
+				'background-image'    => "url('https://example.com/image.jpg')",
+				'background-size'     => 'contain',
+				'background-position' => '0',
+			),
+			'css'          => '',
+			'classnames'   => '',
+		);
+
+		$result = Styles_Helper::add_background_image_defaults( $block_styles );
+
+		$this->assertSame( '0', $result['declarations']['background-position'] );
+	}
 }
