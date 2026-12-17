@@ -22,6 +22,14 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	);
 
 	/**
+	 * Create and update abilities that have no query to compare with, and why.
+	 */
+	private const WRITES_WITHOUT_QUERY = array(
+		'woocommerce/shipping-zone-method-create' => 'Methods are nested in shipping-zones-query and their settings are free-form.',
+		'woocommerce/shipping-zone-method-update' => 'Methods are nested in shipping-zones-query and their settings are free-form.',
+	);
+
+	/**
 	 * One row for each registered WooCommerce ability.
 	 *
 	 * @return array<string, array{0: string}>
@@ -43,17 +51,38 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 		$names = self::get_ability_names();
 		$rows  = array();
 		foreach ( $names as $name ) {
-			if ( ! preg_match( '/^(.+)-(create|update)$/', $name, $matches ) ) {
-				continue;
-			}
-			foreach ( array( $matches[1] . 's-query', $matches[1] . '-query' ) as $query ) {
-				if ( in_array( $query, $names, true ) ) {
-					$rows[ $name ] = array( $name, $query );
-					break;
-				}
+			$query = self::find_query( $name, $names );
+			if ( null !== $query ) {
+				$rows[ $name ] = array( $name, $query );
 			}
 		}
 		return $rows;
+	}
+
+	/**
+	 * @testdox Should pair every create and update ability with a query, unless it is listed as a write without one.
+	 */
+	public function test_writes_have_a_query(): void {
+		$names      = self::get_ability_names();
+		$violations = array();
+		foreach ( $names as $name ) {
+			if ( preg_match( '/-(create|update)$/', $name ) && null === self::find_query( $name, $names ) && ! isset( self::WRITES_WITHOUT_QUERY[ $name ] ) ) {
+				$violations[ $name ] = 'has no query to compare its input with';
+			}
+		}
+		foreach ( array_keys( self::WRITES_WITHOUT_QUERY ) as $name ) {
+			if ( ! in_array( $name, $names, true ) ) {
+				$violations[ $name ] = 'is listed as a write without a query but is not registered';
+			} elseif ( null !== self::find_query( $name, $names ) ) {
+				$violations[ $name ] = 'is listed as a write without a query but has one';
+			}
+		}
+
+		$lines = array();
+		foreach ( $violations as $name => $violation ) {
+			$lines[] = "{$name} {$violation}";
+		}
+		$this->assertSame( array(), $violations, "Add a query for each write, or list the write in WRITES_WITHOUT_QUERY with a reason.\n" . implode( "\n", $lines ) );
 	}
 
 	/**
@@ -112,7 +141,7 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should declare no nullable output type and a format on every date output of $ability_name.
+	 * @testdox Should declare no nullable output type and a format or pattern on every date output of $ability_name.
 	 * @dataProvider provider_abilities
 	 *
 	 * @param string $ability_name Ability to check.
@@ -127,13 +156,13 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 				if ( in_array( 'null', $types, true ) ) {
 					$violations[ $path ] = 'allows null';
 				}
-				if ( null !== $name && in_array( 'string', $types, true ) && preg_match( '/^date_|_date$|_at$/', $name ) && ! preg_match( '/_format$/', $name ) && ! isset( $schema['format'] ) ) {
+				if ( null !== $name && in_array( 'string', $types, true ) && preg_match( '/^date_|_date$|_at$|_day$/', $name ) && ! preg_match( '/_format$/', $name ) && ! isset( $schema['format'] ) && ! isset( $schema['pattern'] ) ) {
 					$violations[ $path ] = 'is a date without a format';
 				}
 			}
 		);
 
-		$this->assert_rule( $ability_name, $violations, 'Omit a missing value instead of returning null, and declare a format, such as date-time, on dates.' );
+		$this->assert_rule( $ability_name, $violations, 'Omit a missing value instead of returning null, and declare a format, such as date-time, or a pattern on dates.' );
 	}
 
 	/**
@@ -182,6 +211,25 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 		}
 		sort( $names );
 		return $names;
+	}
+
+	/**
+	 * The query of the resource a create or update ability writes, by its plural or singular name.
+	 *
+	 * @param string   $write_name Ability name, which is not a write when it does not end in -create or -update.
+	 * @param string[] $names      Registered ability names.
+	 * @return string|null
+	 */
+	private static function find_query( string $write_name, array $names ): ?string {
+		if ( ! preg_match( '/^(.+)-(create|update)$/', $write_name, $matches ) ) {
+			return null;
+		}
+		foreach ( array( $matches[1] . 's-query', $matches[1] . '-query' ) as $query ) {
+			if ( in_array( $query, $names, true ) ) {
+				return $query;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -274,6 +322,7 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	/**
 	 * Records why the input schema would reject a scalar value the output schema allows.
 	 * An object the input takes as an ID, such as a term or an image, is left out by design.
+	 * Enum values are not compared, because outputs report internal states, such as trash or auto-draft, and extension types that writes don't take.
 	 *
 	 * @param array                 $output     Schema of the returned value.
 	 * @param array                 $input      Schema of the accepted value.
