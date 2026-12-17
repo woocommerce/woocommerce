@@ -16,6 +16,7 @@ class Authentication {
 	public function init() {
 		// Core's /batch/v1 also reaches Store API routes, so this runs for every REST request.
 		add_filter( 'rest_request_before_callbacks', array( $this, 'sanitize_batch_request' ), 10, 3 );
+		add_filter( 'rest_request_before_callbacks', array( $this, 'rate_limit_checkout_request' ), 10, 3 );
 
 		// UCP routes get rate limiting only: the other filters below assume a browser client with a nonce.
 		if ( 0 === stripos( $GLOBALS['wp']->query_vars['rest_route'] ?? '', '/wc/ucp/' ) ) {
@@ -275,19 +276,61 @@ class Authentication {
 			&& $is_checkout
 			&& $this->is_only_post_request()
 		) {
-			add_filter(
-				'woocommerce_store_api_rate_limit_options',
-				function ( $options ) {
-					$options['enabled'] = true;
-					$options['limit']   = 3;
-					$options['seconds'] = 60;
-					return $options;
-				},
-				1,
-				1
-			);
+			add_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ), 1, 1 );
 		}
 		return $result;
+	}
+
+	/**
+	 * Set the rate limit options used for requests that place an order.
+	 *
+	 * @since 11.5.0
+	 * @param array|mixed $options Rate limit options.
+	 * @return array
+	 */
+	public function get_checkout_rate_limit_options( $options ) {
+		$options            = is_array( $options ) ? $options : array();
+		$options['enabled'] = true;
+		$options['limit']   = 3;
+		$options['seconds'] = 60;
+
+		return $options;
+	}
+
+	/**
+	 * Apply the checkout rate limit to a checkout request that opt_in_checkout_endpoint() did not see.
+	 *
+	 * That method reads the requested URL, which for a batch is the batch route, so checkout requests inside a batch
+	 * were never counted. Each one now counts against the same limit as a checkout request sent on its own.
+	 *
+	 * @since 11.5.0
+	 * @param mixed            $result  Response to replace the requested version with.
+	 * @param array            $handler Route handler used for the request.
+	 * @param \WP_REST_Request $request Request used to generate the response.
+	 * @phpstan-param mixed            $handler
+	 * @phpstan-param mixed            $request
+	 * @return mixed
+	 */
+	public function rate_limit_checkout_request( $result, $handler, $request ) {
+		$callback = is_array( $handler ) ? ( $handler['callback'] ?? null ) : null;
+		$route    = is_array( $callback ) ? ( $callback[0] ?? null ) : null;
+
+		if (
+			! $request instanceof \WP_REST_Request
+			|| 'POST' !== $request->get_method()
+			|| ! ( $route instanceof Routes\V1\Checkout || $route instanceof Routes\V1\CheckoutOrder )
+			|| ! FeaturesUtil::feature_is_enabled( 'rate_limit_checkout' )
+			|| current_user_can( 'edit_posts' )
+			|| has_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ) )
+		) {
+			return $result;
+		}
+
+		add_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ), 1, 1 );
+		$limited = $this->apply_rate_limiting( $result );
+		remove_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ), 1 );
+
+		return $limited;
 	}
 	/**
 	 * Applies Rate Limiting to the request, and passes through any errors from other authentication methods used before this one.
