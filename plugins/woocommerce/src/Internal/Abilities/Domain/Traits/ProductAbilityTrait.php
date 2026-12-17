@@ -1558,7 +1558,7 @@ trait ProductAbilityTrait {
 				);
 			}
 
-			$option = $attribute->is_taxonomy() ? sanitize_title( $item['option'] ) : wc_clean( $item['option'] );
+			$option = $attribute->is_taxonomy() ? sanitize_title( $item['option'] ) : $item['option'];
 			if ( '' === $option || ! in_array( $option, self::get_attribute_option_slugs( $attribute ), true ) ) {
 				return new \WP_Error(
 					'woocommerce_product_default_attributes_invalid',
