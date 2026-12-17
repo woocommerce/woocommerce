@@ -323,8 +323,8 @@ class Authentication {
 			|| ! $this->is_store_api_checkout_route( $request->get_route() )
 			|| ! FeaturesUtil::feature_is_enabled( 'rate_limit_checkout' )
 			|| current_user_can( 'edit_posts' )
-			// Still hooked means opt_in_checkout_endpoint() matched the URL, so the request was already counted.
-			|| false !== has_filter( 'woocommerce_store_api_rate_limit_options', $options_callback )
+			// Already on means opt_in_checkout_endpoint() matched the URL, so the request was already counted.
+			|| $this->is_checkout_rate_limit_on()
 		) {
 			return $result;
 		}
@@ -346,6 +346,16 @@ class Authentication {
 	private function is_store_api_checkout_route( $route ): bool {
 		return is_string( $route ) && 0 === stripos( $route, '/wc/store/' ) && 1 === preg_match( '#/wc/store(?:/v\d+)?/checkout#i', $route );
 	}
+
+	/**
+	 * Check if the checkout rate limit options are applied to the request being rate limited.
+	 *
+	 * @return bool
+	 */
+	private function is_checkout_rate_limit_on(): bool {
+		return false !== has_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ) );
+	}
+
 	/**
 	 * Applies Rate Limiting to the request, and passes through any errors from other authentication methods used before this one.
 	 *
@@ -356,7 +366,9 @@ class Authentication {
 		$rate_limiting_options = RateLimits::get_options();
 
 		if ( $rate_limiting_options->enabled ) {
-			$action_id = 'store_api_request_' . self::get_rate_limiting_id( $rate_limiting_options->proxy_support );
+			// The checkout limit has its own counter. In a shared one, whichever limit started the window would apply to both.
+			$action_id  = $this->is_checkout_rate_limit_on() ? 'store_api_checkout_' : 'store_api_request_';
+			$action_id .= self::get_rate_limiting_id( $rate_limiting_options->proxy_support );
 
 			$retry  = RateLimits::is_exceeded_retry_after( $action_id );
 			$server = rest_get_server();

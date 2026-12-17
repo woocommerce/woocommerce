@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Apply the checkout rate limit to checkout requests sent through the Store API batch endpoint.
+Apply the checkout rate limit to batched checkout requests, and keep it when the general Store API rate limit is also on.

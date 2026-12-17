@@ -181,6 +181,37 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The checkout rate limit and the general rate limit are counted separately.
+	 */
+	public function test_checkout_rate_limit_is_counted_separately(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		add_filter(
+			'woocommerce_store_api_rate_limit_options',
+			function ( $options ) {
+				return array_merge( (array) $options, array( 'enabled' => true ) );
+			}
+		);
+		$sut = new Authentication();
+
+		$this->assertTrue( $sut->check_authentication( null ), 'A Store API request should be allowed before any checkout request.' );
+
+		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/checkout';
+		$_SERVER['REQUEST_METHOD']               = 'POST';
+		$sut->opt_in_checkout_endpoint( null );
+
+		$checkout_results = array();
+		for ( $i = 0; $i < 4; $i++ ) {
+			$checkout_results[] = $sut->check_authentication( null );
+		}
+		remove_filter( 'woocommerce_store_api_rate_limit_options', array( $sut, 'get_checkout_rate_limit_options' ), 1 );
+
+		$this->assertSame( array( true, true, true ), array_slice( $checkout_results, 0, 3 ), 'The first three checkout requests should be allowed.' );
+		$this->assertWPError( $checkout_results[3], 'A fourth checkout request should be refused.' );
+		$this->assertSame( 'rate_limit_exceeded', $checkout_results[3]->get_error_code() );
+		$this->assertTrue( $sut->check_authentication( null ), 'The checkout limit should not use up the general limit.' );
+	}
+
+	/**
 	 * Tests that get_ip_address() correctly selects the $_SERVER var, parses and return the IP whether
 	 * behind a proxy or not.
 	 *

@@ -571,22 +571,32 @@ class Batch extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Should keep the checkout limit for batched checkout requests when the general rate limit is also on.
+	 */
+	public function test_batch_checkout_requests_are_rate_limited_with_general_limit_on(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		add_filter(
+			'woocommerce_store_api_rate_limit_options',
+			function ( $options ) {
+				return array_merge( (array) $options, array( 'enabled' => true ) );
+			}
+		);
+
+		// The batch request itself is counted against the general limit before its sub-requests run.
+		StoreApi::container()->get( Authentication::class )->check_authentication( null );
+		$statuses = $this->get_batched_statuses( 'POST', '/wc/store/v1/checkout', 5 );
+
+		$this->assertNotContains( 429, array_slice( $statuses, 0, 3 ), 'The first three checkout requests should be allowed.' );
+		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
+	}
+
+	/**
 	 * @testdox Should not count a checkout request again when the limit was already applied from its URL.
 	 */
 	public function test_direct_checkout_request_is_not_rate_limited_twice(): void {
 		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
-		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/checkout';
-		$_SERVER['REQUEST_METHOD']               = 'POST';
 
-		try {
-			StoreApi::container()->get( Authentication::class )->opt_in_checkout_endpoint( null );
-
-			$statuses = $this->get_checkout_statuses( 5 );
-		} finally {
-			unset( $GLOBALS['wp']->query_vars['rest_route'], $_SERVER['REQUEST_METHOD'] );
-		}
-
-		$this->assertNotContains( 429, $statuses );
+		$this->assertNotContains( 429, $this->get_direct_checkout_statuses( 'POST', 5 ) );
 	}
 
 	/**
@@ -594,16 +604,8 @@ class Batch extends ControllerTestCase {
 	 */
 	public function test_checkout_request_with_method_override_is_rate_limited(): void {
 		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
-		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/checkout';
-		$_SERVER['REQUEST_METHOD']               = 'GET';
 
-		try {
-			StoreApi::container()->get( Authentication::class )->opt_in_checkout_endpoint( null );
-
-			$statuses = $this->get_checkout_statuses( 5 );
-		} finally {
-			unset( $GLOBALS['wp']->query_vars['rest_route'], $_SERVER['REQUEST_METHOD'] );
-		}
+		$statuses = $this->get_direct_checkout_statuses( 'GET', 5 );
 
 		$this->assertNotContains( 429, array_slice( $statuses, 0, 3 ), 'The first three checkout requests should be allowed.' );
 		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
@@ -616,6 +618,28 @@ class Batch extends ControllerTestCase {
 		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
 
 		$this->assertNotContains( 429, $this->get_checkout_statuses( 5 ) );
+	}
+
+	/**
+	 * Dispatch checkout requests as a request to the checkout URL would, and return the status of each one.
+	 *
+	 * @param string $sent_method Method the client sent. The dispatched requests are always POST.
+	 * @param int    $count       Number of checkout requests.
+	 * @return int[]
+	 */
+	private function get_direct_checkout_statuses( string $sent_method, int $count ): array {
+		$original_server                         = $_SERVER;
+		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/checkout';
+		$_SERVER['REQUEST_METHOD']               = $sent_method;
+
+		try {
+			StoreApi::container()->get( Authentication::class )->opt_in_checkout_endpoint( null );
+
+			return $this->get_checkout_statuses( $count );
+		} finally {
+			unset( $GLOBALS['wp']->query_vars['rest_route'] );
+			$_SERVER = $original_server;
+		}
 	}
 
 	/**
