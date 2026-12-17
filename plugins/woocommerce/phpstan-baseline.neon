@@ -15805,12 +15805,6 @@ parameters:
 			path: includes/customizer/class-wc-shop-customizer.php
 
 		-
-			message: '#^Cannot access offset non\-falsy\-string on array\|bool\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: includes/data-stores/abstract-wc-order-data-store-cpt.php
-
-		-
 			message: '#^Cannot call method getOffsetTimestamp\(\) on WC_DateTime\|null\.$#'
 			identifier: method.nonObject
 			count: 5
@@ -16341,12 +16335,6 @@ parameters:
 		-
 			message: '#^Access to an undefined property object\:\:\$post_excerpt\.$#'
 			identifier: property.notFound
-			count: 1
-			path: includes/data-stores/class-wc-order-data-store-cpt.php
-
-		-
-			message: '#^Cannot access offset string on array\|bool\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
 			count: 1
 			path: includes/data-stores/class-wc-order-data-store-cpt.php
 
@@ -31464,12 +31452,6 @@ parameters:
 		-
 			message: '#^Function wc_add_number_precision_deep\(\) should return array\|int but returns float\|int\.$#'
 			identifier: return.type
-			count: 1
-			path: includes/wc-core-functions.php
-
-		-
-			message: '#^Function wc_cache_get_multiple\(\) never returns bool so it can be removed from the return type\.$#'
-			identifier: return.unusedType
 			count: 1
 			path: includes/wc-core-functions.php
 
@@ -47548,12 +47530,6 @@ parameters:
 			path: src/Blocks/BlockTypes/ProductBestSellers.php
 
 		-
-			message: '#^Access to property \$context on an unknown class Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
-			identifier: class.notFound
-			count: 4
-			path: src/Blocks/BlockTypes/ProductButton.php
-
-		-
 			message: '#^Expected 3 @param tags, found 1\.$#'
 			identifier: paramTag.count
 			count: 1
@@ -47585,12 +47561,6 @@ parameters:
 
 		-
 			message: '#^Parameter \$block of method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductButton\:\:enqueue_assets\(\) has invalid type Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
-			identifier: class.notFound
-			count: 1
-			path: src/Blocks/BlockTypes/ProductButton.php
-
-		-
-			message: '#^Parameter \$block of method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductButton\:\:render\(\) has invalid type Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
 			identifier: class.notFound
 			count: 1
 			path: src/Blocks/BlockTypes/ProductButton.php
