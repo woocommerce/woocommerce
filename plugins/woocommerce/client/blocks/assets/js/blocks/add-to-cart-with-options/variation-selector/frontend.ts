@@ -548,14 +548,9 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 				const matchedVariation =
 					result && result.id !== product.id ? result : null;
 
-				const { errorMessages } = getConfig();
-
 				if ( ! matchedVariation?.id ) {
 					actions.addError( {
 						code: 'variableProductMissingAttributes',
-						message:
-							errorMessages?.variableProductMissingAttributes ||
-							'',
 						group: 'variable-product',
 					} );
 					return;
@@ -573,7 +568,6 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 				if ( ! variationData.is_in_stock ) {
 					actions.addError( {
 						code: 'variableProductOutOfStock',
-						message: errorMessages?.variableProductOutOfStock || '',
 						group: 'variable-product',
 					} );
 				}
@@ -587,11 +581,6 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 					return;
 				}
 
-				// Let's not do anything if the user is typing in the input.
-				if ( ref === ref.ownerDocument.activeElement ) {
-					return;
-				}
-
 				const { productVariationInContext: variation } = productsState;
 
 				if ( ! variation ) {
@@ -602,6 +591,13 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 
 				const { quantity } = getContext< Context >();
 				const currentValue = quantity[ variation.id ];
+
+				// Let's not do anything if the user is typing in the input.
+				// Check this after reading the state above: a run that reads no
+				// state has no dependencies, so the watcher would never run again.
+				if ( ref === ref.ownerDocument.activeElement ) {
+					return;
+				}
 
 				let newValue = currentValue;
 				if ( currentValue < minimum ) {

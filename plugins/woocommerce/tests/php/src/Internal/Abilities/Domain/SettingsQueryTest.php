@@ -15,13 +15,29 @@ use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 class SettingsQueryTest extends \WC_Unit_Test_Case {
 
 	/**
+	 * A shop manager, who may read the settings.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'shop_manager' ) );
+	}
+
+	/**
 	 * Register abilities and authenticate a manager.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		add_action( 'wp_abilities_api_init', array( AbilitiesLoader::class, 'register_abilities' ) );
 		do_action( 'wp_abilities_api_init' );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 	}
 
 	/**

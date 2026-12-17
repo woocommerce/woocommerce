@@ -26,7 +26,7 @@ In addition to the software shared above, you'll also want to have some way of s
 
 ### WordPress Studio - Recommended Approach
 
-For easy local development environments, we recommend [WordPress Studio](https://developer.wordpress.com/studio/), the local development environment supported by the [WordPress.com](https://developer.wordpress.com) team. Studio includes the ability to manage multiple local website environments, as well as integrations with your code editor and terminal. Studio also features a WordPress-specific AI Assistant, easy imports from WordPress backups, Blueprint support, free public preview sites, and two-way sync with sites hosted on WordPress.com or Pressable.
+For easy local development environments, we recommend [WordPress Studio](https://wordpress.studio/), the local development environment supported by the WordPress.com team. WordPress Studio includes the ability to manage multiple local website environments, as well as integrations with your code editor and terminal. WordPress Studio also features a built-in AI agent, easy imports from WordPress backups, Blueprint support, free public preview sites, and two-way sync with sites hosted on WordPress.com or Pressable.
 
 ### wp-env
 

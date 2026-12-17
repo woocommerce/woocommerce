@@ -8,6 +8,7 @@
 namespace Automattic\Woocommerce_Analytics;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonRequestHandler;
 use WC_Order;
 use WC_Product;
 
@@ -19,6 +20,13 @@ class Universal {
 	 * Trait to handle common analytics functions.
 	 */
 	use Woo_Analytics_Trait;
+
+	/**
+	 * Products the template hook queued a product_view for in this request.
+	 *
+	 * @var int[]
+	 */
+	private $viewed_product_ids = array();
 
 	/**
 	 * Constructor.
@@ -58,6 +66,7 @@ class Universal {
 
 		// single product page view.
 		add_action( 'woocommerce_after_single_product', array( $this, 'capture_product_view' ) );
+		add_action( 'wp_footer', array( $this, 'capture_product_page_view' ), 11 );
 
 		// order confirmed page view
 		add_action( 'woocommerce_thankyou', array( $this, 'capture_order_confirmation_view' ), 10, 1 );
@@ -122,8 +131,6 @@ class Universal {
 
 				// Read in the browser even before a delayed consent API script loads.
 				wcAnalytics.statisticsConsentCookie = <?php echo wp_json_encode( Consent_Manager::get_statistics_consent_cookie_name(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
-
-				wcAnalytics.breadcrumbs = <?php echo wp_json_encode( $this->get_breadcrumb_titles(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
 				// Printed even without ClickHouse, so withdrawing consent can still remove the recent pages cookie under this path.
 				wcAnalytics.cookiePath = <?php echo wp_json_encode( $this->get_cookie_path(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
@@ -195,8 +202,9 @@ class Universal {
 			'remove_from_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi' => (int) $item['product_id'],
-					'pq' => (int) $item['quantity'],
+					'pi'           => (int) $item['product_id'],
+					'pq'           => (int) $item['quantity'],
+					'cart_trigger' => $this->get_cart_trigger( false ),
 				)
 			)
 		);
@@ -250,8 +258,9 @@ class Universal {
 				'add_to_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi' => $product_id,
-						'pq' => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
+						'pi'           => $product_id,
+						'pq'           => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
+						'cart_trigger' => $this->get_cart_trigger(),
 					) + Found_From::cart_item_props( $cart, $cart_item_key )
 				)
 			);
@@ -264,8 +273,9 @@ class Universal {
 				'remove_from_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi' => $product_id,
-						'pq' => round( $old_quantity - $quantity, WC_ROUNDING_PRECISION ),
+						'pi'           => $product_id,
+						'pq'           => round( $old_quantity - $quantity, WC_ROUNDING_PRECISION ),
+						'cart_trigger' => $this->get_cart_trigger( false ),
 					)
 				)
 			);
@@ -379,6 +389,7 @@ class Universal {
 			}
 
 			$data['pq'] = $cart_item['quantity'];
+			$data       = array_merge( $data, $this->get_rendered_checkout_type() );
 			$this->enqueue_event( 'product_checkout', $this->get_cart_checkout_event_properties( $data ), $product->get_id() );
 		}
 	}
@@ -515,11 +526,44 @@ class Universal {
 			'add_to_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi' => $product_id,
-					'pq' => $quantity,
+					'pi'           => $product_id,
+					'pq'           => $quantity,
+					'cart_trigger' => $this->get_cart_trigger(),
 				) + Found_From::cart_item_props( WC()->cart, $cart_item_key )
 			)
 		);
+	}
+
+	/**
+	 * Which entry point changed the cart in this request: `store_api`, `ajax`, `form` (POST),
+	 * `link` (a non-POST `?add-to-cart=` request, HEAD included) or `other`. Shoppers also follow
+	 * `link`s; a crawler is a `link` with an `ip_hash` visitor id.
+	 *
+	 * @param bool $is_add False for a removal, which an add-to-cart link never causes, even when a remove URL carries `add-to-cart`.
+	 *
+	 * @return string
+	 */
+	private function get_cart_trigger( $is_add = true ) {
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+			$route = isset( $GLOBALS['wp']->query_vars['rest_route'] ) ? (string) $GLOBALS['wp']->query_vars['rest_route'] : '';
+			return 0 === strpos( ltrim( $route, '/' ), 'wc/store/' ) ? 'store_api' : 'other';
+		}
+
+		if ( wp_doing_ajax() ) {
+			return 'ajax';
+		}
+
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : '';
+		if ( 'POST' === $method ) {
+			return 'form';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only checks whether an add-to-cart link was followed; nothing is read or acted on.
+		if ( $is_add && isset( $_GET['add-to-cart'] ) ) {
+			return 'link';
+		}
+
+		return 'other';
 	}
 
 	/**
@@ -673,11 +717,54 @@ class Universal {
 			return;
 		}
 
+		$this->viewed_product_ids[] = $product->get_id();
+
 		$this->enqueue_event(
 			'product_view',
 			array(),
 			$product->get_id()
 		);
+	}
+
+	/**
+	 * Track a single product page view whose template never ran woocommerce_after_single_product,
+	 * as page builder templates often do not.
+	 */
+	public function capture_product_page_view() {
+		if ( ! is_product() ) {
+			return;
+		}
+
+		if ( $this->is_showing_coming_soon() ) {
+			return;
+		}
+
+		// The global $product may point at the last related or upsell product by now.
+		$product_id = get_queried_object_id();
+		if ( ! $product_id || in_array( $product_id, $this->viewed_product_ids, true ) ) {
+			return;
+		}
+
+		// The classic template shows only the password form, and runs no hook, for a protected product.
+		if ( post_password_required( $product_id ) ) {
+			return;
+		}
+
+		$this->enqueue_event( 'product_view', array(), $product_id );
+	}
+
+	/**
+	 * Whether this request shows the coming soon page, which keeps the product query but hides the product.
+	 *
+	 * @return bool
+	 */
+	private function is_showing_coming_soon() {
+		// WooCommerce 11.4+ decides per request, so admins and private link visitors still see the product.
+		if ( method_exists( ComingSoonRequestHandler::class, 'is_showing_coming_soon' ) ) {
+			return ComingSoonRequestHandler::is_showing_coming_soon();
+		}
+
+		return 'yes' === get_option( 'woocommerce_coming_soon' );
 	}
 
 	/**
@@ -769,19 +856,12 @@ class Universal {
 			return;
 		}
 
-		$is_in_checkout_page                       = isset( $post->ID ) && $checkout_page_id === $post->ID ? 'Yes' : 'No';
-		$checkout_page_contains_checkout_block     = '0';
-		$checkout_page_contains_checkout_shortcode = '1';
+		$is_in_checkout_page = isset( $post->ID ) && $checkout_page_id === $post->ID ? 'Yes' : 'No';
 
 		$session = WC()->session;
 		if ( is_object( $session ) ) {
 			$session->set( 'checkout_page_used', true );
 			$session->save_data();
-			$draft_order_id = $session->get( 'store_api_draft_order', 0 );
-			if ( $draft_order_id ) {
-				$checkout_page_contains_checkout_block     = '1';
-				$checkout_page_contains_checkout_shortcode = '0';
-			}
 		}
 
 		// Order received page is also a checkout page, so we need to bail out if we are on that page.
@@ -794,13 +874,40 @@ class Universal {
 			$this->get_cart_checkout_event_properties(
 				array_merge(
 					$this->get_cart_checkout_shared_data(),
-					array(
-						'from_checkout' => $is_in_checkout_page,
-						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
-						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					)
+					array( 'from_checkout' => $is_in_checkout_page ),
+					$this->get_rendered_checkout_type()
 				)
 			)
+		);
+	}
+
+	/**
+	 * Gets the checkout type props for the checkout this request rendered.
+	 * The classic checkout checks its earlier hooks too, since it stops before its end hook on an empty cart, a cart error or a required login.
+	 * Order-pay always shows the classic pay form, even when the Checkout block fired its hook first.
+	 *
+	 * @return array The props, or an empty array to keep the checkout page content's values.
+	 */
+	private function get_rendered_checkout_type() {
+		if ( is_checkout_pay_page() ) {
+			return array(
+				'checkout_page_contains_checkout_block' => '0',
+				'checkout_page_contains_checkout_shortcode' => '1',
+			);
+		}
+
+		$block     = did_action( 'woocommerce_blocks_enqueue_checkout_block_scripts_after' ) > 0;
+		$shortcode = did_action( 'woocommerce_before_checkout_form_cart_notices' ) > 0
+			|| did_action( 'woocommerce_before_checkout_form' ) > 0
+			|| did_action( 'woocommerce_after_checkout_form' ) > 0;
+
+		if ( ! $block && ! $shortcode ) {
+			return array();
+		}
+
+		return array(
+			'checkout_page_contains_checkout_block'     => $block ? '1' : '0',
+			'checkout_page_contains_checkout_shortcode' => $shortcode ? '1' : '0',
 		);
 	}
 }

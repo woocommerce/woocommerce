@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop the order refund ability from repeating a refund when an extension filters the refund's details, such as its paid flag or creation date.

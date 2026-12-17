@@ -76,6 +76,96 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * @testdox checkout_view and product_checkout report the checkout that rendered, else the checkout page content.
+	 *
+	 * @param string   $content   Checkout page content.
+	 * @param string[] $rendered  Checkout render hooks fired on the request.
+	 * @param bool     $pay_page  Whether the request is the order-pay page.
+	 * @param string[] $events    Expected event names, in queue order.
+	 * @param string   $block     Expected checkout_page_contains_checkout_block.
+	 * @param string   $shortcode Expected checkout_page_contains_checkout_shortcode.
+	 *
+	 * @testWith ["<!-- wp:woocommerce/checkout /-->", [], false, ["checkout_view"], "1", "0"]
+	 *           ["<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->", [], false, ["checkout_view"], "0", "1"]
+	 *           ["<!-- wp:woocommerce/classic-shortcode {\"shortcode\":\"checkout\"} /-->", [], false, ["checkout_view"], "0", "1"]
+	 *           ["[woocommerce_checkout]", ["woocommerce_blocks_enqueue_checkout_block_scripts_after"], false, ["product_checkout", "checkout_view"], "1", "0"]
+	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_before_checkout_form_cart_notices", "woocommerce_before_checkout_form", "woocommerce_after_checkout_form"], false, ["product_checkout", "checkout_view"], "0", "1"]
+	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_before_checkout_form_cart_notices", "woocommerce_before_checkout_form"], false, ["checkout_view"], "0", "1"]
+	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_before_checkout_form_cart_notices"], false, ["checkout_view"], "0", "1"]
+	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_after_checkout_form"], false, ["product_checkout", "checkout_view"], "0", "1"]
+	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_blocks_enqueue_checkout_block_scripts_after"], true, ["product_checkout", "checkout_view"], "0", "1"]
+	 *           ["<!-- wp:woocommerce/classic-shortcode {\"shortcode\":\"checkout\",\"align\":\"full\"} /-->", [], true, ["checkout_view"], "0", "1"]
+	 */
+	public function test_checkout_events_report_the_checkout_type( string $content, array $rendered, bool $pay_page, array $events, string $block, string $shortcode ): void {
+		global $post, $wc_cart_mock, $wc_products_mock, $wc_is_checkout_pay_page;
+		$wc_is_checkout_pay_page = $pay_page;
+		$post         = new \WP_Post( (object) array( 'ID' => 7 ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wc_cart_mock = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'data'     => new \WC_Product( 5 ),
+				'quantity' => 1,
+			),
+		);
+		$wc_products_mock = array( 5 => new \WC_Product( 5 ) );
+		add_filter( 'woocommerce_is_checkout', '__return_true' );
+
+		$sut = new class( $content ) extends Universal {
+			/**
+			 * Set the checkout page content.
+			 *
+			 * @param string $content Checkout page content.
+			 */
+			public function __construct( string $content ) {
+				$this->checkout_content_source = $content;
+			}
+
+			/**
+			 * Skip the payment gateway lookup, which the WooCommerce mocks do not provide.
+			 *
+			 * @return array
+			 */
+			protected function get_cart_checkout_shared_data() {
+				return array();
+			}
+
+			/**
+			 * Skip the product lookups, which the product mock does not provide.
+			 *
+			 * @param \WC_Product $product Product.
+			 * @return array
+			 */
+			public function get_product_details( $product ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+				return array();
+			}
+		};
+
+		add_action( 'woocommerce_after_checkout_form', array( $sut, 'checkout_process' ) );
+		add_action( 'woocommerce_blocks_enqueue_checkout_block_scripts_after', array( $sut, 'checkout_process' ) );
+
+		try {
+			array_map( 'do_action', $rendered );
+			$sut->capture_checkout_view();
+			$queue = WC_Analytics_Tracking::get_event_queue();
+		} finally {
+			$post                    = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$wc_cart_mock            = null;
+			$wc_products_mock        = array();
+			$wc_is_checkout_pay_page = false;
+			$reflection       = new \ReflectionClass( WC_Analytics_Tracking::class );
+			$property         = $reflection->getProperty( 'event_queue' );
+			$property->setAccessible( true );
+			$property->setValue( null, array() );
+		}
+
+		$this->assertSame( $events, array_column( $queue, 'eventName' ) );
+		foreach ( $queue as $event ) {
+			$this->assertSame( $block, $event['props']['checkout_page_contains_checkout_block'], $event['eventName'] );
+			$this->assertSame( $shortcode, $event['props']['checkout_page_contains_checkout_shortcode'], $event['eventName'] );
+		}
+	}
+
+	/**
 	 * Test that order_process calls wc_get_order with an integer order ID.
 	 */
 	public function test_order_process_handles_integer_order_id(): void {
@@ -912,6 +1002,28 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Under proxy tracking a checkout without `tk_ai` has an IP-hash visitor id, but still sends no event and writes no reference.
+	 */
+	public function test_order_process_writes_no_reference_without_cookie_under_proxy_tracking(): void {
+		$this->reset_pixel_batch_queue();
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+		$server                 = $_SERVER;
+		$_SERVER['REMOTE_ADDR'] = '8.8.8.8';
+		$order                  = $this->two_item_order();
+
+		try {
+			( new Universal() )->order_process( 77 );
+		} finally {
+			$_SERVER = $server;
+			remove_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+		}
+
+		$this->assertSame( array(), $this->get_pixel_batch_queue() );
+		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
+		$this->assertSame( 0, $order->meta_saves );
+	}
+
+	/**
 	 * A shopper who denied statistics gets no event and no reference on their order.
 	 *
 	 * @runInSeparateProcess
@@ -929,6 +1041,93 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Each cart event names the entry point that changed the cart. A separate process per row,
+	 * because REST_REQUEST cannot be undefined once a row defines it.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider provide_cart_trigger_requests
+	 *
+	 * @param string      $method     Request method.
+	 * @param array       $get        Query args.
+	 * @param string|null $rest_route REST route, or null for a non-REST request.
+	 * @param bool        $ajax       Whether the request is an AJAX request.
+	 * @param string      $expected   Expected `cart_trigger`.
+	 * @param string|null $expected_removal Expected `cart_trigger` on removals, when it differs.
+	 */
+	public function test_cart_events_carry_the_trigger( string $method, array $get, ?string $rest_route, bool $ajax, string $expected, ?string $expected_removal = null ): void {
+		$_COOKIE['tk_ai']          = 'test-visitor-id-1234567890ab';
+		$_SERVER['REQUEST_METHOD'] = $method;
+		$_GET                      = $get;
+		if ( null !== $rest_route ) {
+			define( 'REST_REQUEST', true );
+			$GLOBALS['wp']->query_vars['rest_route'] = $rest_route;
+		}
+		if ( $ajax ) {
+			add_filter( 'wp_doing_ajax', '__return_true' );
+		}
+		$this->reset_pixel_batch_queue();
+
+		$cart                        = new \stdClass();
+		$cart->cart_contents         = array( 'key' => array( 'product_id' => 5 ) );
+		$cart->removed_cart_contents = array(
+			'gone' => array(
+				'product_id' => 6,
+				'quantity'   => 1,
+			),
+		);
+
+		$universal = new Universal();
+		$universal->capture_add_to_cart( 'key', 5, 1, 0, array(), array() );
+		$universal->capture_remove_from_cart( 'gone', $cart );
+		$universal->capture_cart_quantity_update( 'key', 1, 3, $cart );
+		$universal->capture_cart_quantity_update( 'key', 4, 1, $cart );
+		$props = $this->queued_pixel_props();
+
+		$this->assertSame(
+			array(
+				'woocommerceanalytics_add_to_cart',
+				'woocommerceanalytics_remove_from_cart',
+				'woocommerceanalytics_remove_from_cart',
+				'woocommerceanalytics_add_to_cart',
+			),
+			array_column( $props, '_en' )
+		);
+		$expected_removal = $expected_removal ?? $expected;
+		$this->assertSame( array( $expected, $expected_removal, $expected_removal, $expected ), array_column( $props, 'cart_trigger' ) );
+	}
+
+	/**
+	 * Request shapes for test_cart_events_carry_the_trigger().
+	 *
+	 * @return array[]
+	 */
+	public function provide_cart_trigger_requests(): array {
+		return array(
+			'add-to-cart link'        => array( 'GET', array( 'add-to-cart' => '5' ), null, false, 'link', 'other' ),
+			'add-to-cart link (HEAD)' => array( 'HEAD', array( 'add-to-cart' => '5' ), null, false, 'link', 'other' ),
+			'classic cart remove'     => array( 'GET', array( 'remove_item' => 'gone' ), null, false, 'other' ),
+			'remove URL with add-to-cart' => array(
+				'GET',
+				array(
+					'remove_item' => 'gone',
+					'add-to-cart' => '5',
+				),
+				null,
+				false,
+				'link',
+				'other',
+			),
+			'add-to-cart form'        => array( 'POST', array(), null, false, 'form' ),
+			'wc-ajax add to cart'     => array( 'POST', array( 'wc-ajax' => 'add_to_cart' ), null, true, 'ajax' ),
+			'Store API add item'      => array( 'POST', array(), '/wc/store/v1/cart/add-item', false, 'store_api' ),
+			'Store API batch'         => array( 'POST', array(), '/wc/store/v1/batch', false, 'store_api' ),
+			'other REST route'        => array( 'POST', array(), '/wc/v3/orders', false, 'other' ),
+			'GET without a cart link' => array( 'GET', array(), null, false, 'other' ),
+		);
+	}
+
+	/**
 	 * Reset the WC_Analytics_Tracking::$pixel_batch_queue static so each
 	 * test starts from a known-empty state, along with the cached visitor id.
 	 */
@@ -941,6 +1140,10 @@ class Universal_Test extends BaseTestCase {
 		$visitor = $reflection->getProperty( 'cached_visitor_id' );
 		$visitor->setAccessible( true );
 		$visitor->setValue( null, null );
+
+		$ip = $reflection->getProperty( 'cached_ip' );
+		$ip->setAccessible( true );
+		$ip->setValue( null, null );
 	}
 
 	/**

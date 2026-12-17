@@ -68,6 +68,10 @@ plugins/woocommerce/
 - Classes in `plugins/woocommerce/src/` use DI container (`$container->get()`)
 - Dependencies injected via `init()` method
 
+**REST API v4:**
+
+- Don't use code from `plugins/woocommerce/src/Internal/RestApi/Routes/V4/` outside v4: it is experimental and is planned for removal. If you need logic from it, extract it and add it where it makes sense for your implementation. See `plugins/woocommerce/src/Internal/RestApi/README.md`.
+
 **Version Management:**
 
 - Current version in `plugins/woocommerce/includes/class-woocommerce.php` → `$version` property
@@ -300,7 +304,7 @@ Before adding or changing motion (transitions, animations, layout changes) in bl
 
 ### Block Styling
 
-Prefer Core Block Supports. For explicit style generation, use `wp_style_engine_get_styles()`. Avoid new `StyleAttributesUtils` usages; migrate existing ones when touched, preserving rendered styles.
+Prefer Core Block Supports. When a block prints its styles on an inner element, use `StyleAttributesUtils::get_manual_serialization_styles()`, which builds them with the core style engine. Avoid new uses of the other `StyleAttributesUtils` methods; migrate existing ones when touched, preserving rendered styles.
 
 In `block.json`, declare styling options such as `fontSize`, `borderColor`, and `textColor` only under `supports`.
 

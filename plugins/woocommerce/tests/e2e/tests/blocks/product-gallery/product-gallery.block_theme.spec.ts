@@ -279,9 +279,13 @@ test.describe( `${ blockData.name }`, () => {
 			} );
 
 			await expect( page.locator( 'dialog' ) ).toBeHidden();
-
 			await viewerBlock.click();
+			await expect( page.locator( 'dialog' ) ).toBeVisible();
 
+			await page.getByRole( 'button', { name: 'Close dialog' } ).click();
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
+
+			await viewerBlock.getByLabel( 'Product gallery' ).press( 'Space' );
 			await expect( page.locator( 'dialog' ) ).toBeVisible();
 		} );
 
@@ -300,14 +304,15 @@ test.describe( `${ blockData.name }`, () => {
 
 			await page.goto( beanieTemplate.productUrl );
 
-			await expect( page.locator( 'dialog' ) ).toBeHidden();
-
 			const viewerBlock = await pageObject.getViewerBlock( {
 				page: 'frontend',
 			} );
 
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
 			await viewerBlock.click();
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
 
+			await viewerBlock.getByLabel( 'Product gallery' ).press( 'Space' );
 			await expect( page.locator( 'dialog' ) ).toBeHidden();
 		} );
 	} );
@@ -369,19 +374,21 @@ test.describe( `${ blockData.name }`, () => {
 			isOnlyCurrentEntityDirty: true,
 		} );
 
-		// Switch to the Index template.
-		await page.getByLabel( 'Open Navigation' ).click();
-		await page.getByRole( 'button', { name: 'Index' } ).first().click();
+		// The template list has pages, so search for a template rather than
+		// expect it on the first page.
+		const openTemplate = async ( name: string ) => {
+			await page.getByLabel( 'Open Navigation' ).click();
+			await page
+				.getByRole( 'searchbox', { name: 'Search' } )
+				.fill( name );
+			await page
+				.getByRole( 'button', { name, exact: true } )
+				.first()
+				.click();
+		};
 
-		// Go back to the Custom Single Product template.
-		await page.getByLabel( 'Open Navigation' ).click();
-
-		await page
-			.getByRole( 'button', {
-				name: beanieTemplate.template.title.rendered,
-			} )
-			.first()
-			.click();
+		await openTemplate( 'Index' );
+		await openTemplate( beanieTemplate.template.title.rendered );
 
 		const productGalleryBlock = editor.canvas.getByLabel(
 			'Block: Product Gallery'

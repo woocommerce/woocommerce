@@ -51,12 +51,106 @@ class WC_CLI_Runner {
 	private static $target_rest_version = 'v2';
 
 	/**
+	 * Whether the REST-backed commands have been registered in this process.
+	 *
+	 * @var bool
+	 */
+	private static $rest_commands_registered = false;
+
+	/**
+	 * Registers the REST-backed commands if the command being run can use them, and otherwise
+	 * defers them until a later command in the same process needs them.
+	 *
+	 * Building these commands means creating a REST server, firing rest_api_init for every plugin
+	 * and dispatching the full REST index with schemas. Doing that on every WP-CLI call made
+	 * unrelated commands such as `wp option get` pay for it.
+	 *
+	 * Commands run later in the same process (WP_CLI::runcommand() with 'launch' => false, from
+	 * `wp eval`, `wp eval-file` or `wp shell`) go through Runner::run_command(), which fires
+	 * before_run_command first, so the commands are registered just in time.
+	 *
+	 * @since 11.5.0
+	 */
+	public static function maybe_register_rest_commands(): void {
+		if ( self::command_needs_rest_commands( WP_CLI::get_runner()->arguments ) ) {
+			self::register_rest_commands();
+			return;
+		}
+
+		// WP_CLI::add_hook() also calls this right away with the arguments of a before_run_command
+		// that already fired (early-invoked commands such as `wp eval`); the check handles that.
+		WP_CLI::add_hook( 'before_run_command', array( __CLASS__, 'register_rest_commands_for_command' ) );
+	}
+
+	/**
+	 * Registers the REST-backed commands just before a command that needs them runs.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $args Positional arguments of the command about to run.
+	 */
+	public static function register_rest_commands_for_command( $args = array() ): void {
+		if ( self::$rest_commands_registered || ! self::command_needs_rest_commands( (array) $args ) ) {
+			return;
+		}
+
+		self::register_rest_commands();
+
+		// The commands are added before their parents exist, so WP-CLI defers them and adds them in
+		// its own before_run_command callback. That callback was registered at bootstrap and has
+		// already run for this command, so add the deferred commands now, the same way it does.
+		foreach ( WP_CLI::get_deferred_additions() as $name => $addition ) {
+			WP_CLI::add_command( $name, $addition['callable'], $addition['args'] );
+		}
+	}
+
+	/**
+	 * Registers the REST-backed commands once: the generated `wp wc <resource>` commands and
+	 * `wp wc tool`, which dispatches through the REST server built here.
+	 *
+	 * @since 11.5.0
+	 */
+	public static function register_rest_commands(): void {
+		if ( self::$rest_commands_registered ) {
+			return;
+		}
+		self::$rest_commands_registered = true;
+
+		self::after_wp_load();
+		WC_CLI_Tool_Command::register_commands();
+	}
+
+	/**
+	 * Whether a command can use the REST-backed commands: `wc ...`, plus `help ...` and `cli ...`
+	 * (help listings, has-command, cmd-dump, completions) and bare `wp`, which prints help.
+	 *
+	 * @param array $args Positional arguments, command name first.
+	 * @return bool
+	 */
+	private static function command_needs_rest_commands( $args ) {
+		$command = isset( $args[0] ) ? $args[0] : null;
+		$needs   = null === $command || in_array( $command, array( 'wc', 'help', 'cli' ), true );
+
+		/**
+		 * Filters whether WooCommerce builds its REST-backed WP-CLI commands for a command.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param bool  $needs Whether to build them.
+		 * @param array $args  Positional arguments of the command, command name first.
+		 */
+		return (bool) apply_filters( 'woocommerce_cli_register_rest_commands', $needs, $args );
+	}
+
+	/**
 	 * Register's all endpoints as commands once WP and WC have all loaded.
+	 *
+	 * Called through register_rest_commands(); call that instead, so the commands are built once.
 	 */
 	public static function after_wp_load() {
-		global $wp_rest_server;
-		$wp_rest_server = new WP_REST_Server();
-		do_action( 'rest_api_init', $wp_rest_server );
+		// Reuse a server that code run earlier in the process (such as `wp eval`) already built, so
+		// routes it registered stay available.
+		$wp_rest_server = rest_get_server();
 
 		$request = new WP_REST_Request( 'GET', '/' );
 		$request->set_param( 'context', 'help' );

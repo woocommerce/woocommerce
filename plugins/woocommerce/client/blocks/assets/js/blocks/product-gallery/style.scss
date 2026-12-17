@@ -376,6 +376,7 @@ $dialog-padding: 20px;
 		max-width: 1600px;
 		width: 100%;
 		height: auto;
+		flex-shrink: 0;
 
 		&:last-child {
 			margin-bottom: 50px;

@@ -3,10 +3,11 @@
  * Cycle - one period in a chain `(contract_id, kind)`, where a chain is the pair
  * `(contract_id, kind)` with counters derived from its rows (not a stored entity).
  *
- * An immutable billing record frozen at billing (snapshot references, period
- * boundaries, `expected_total`). Only the repository's compare-and-set tools change a
- * stored cycle's `status`, `order_id` and `reason` afterwards. The `count` is the chargeable number and idempotency anchor, nullable
- * for non-counting cycles (e.g. a future trial). Money is a decimal-safe string;
+ * A billing record: period boundaries, plan snapshot link and `count` never change once
+ * stored. Only the repository's compare-and-set tool changes a stored cycle's `status`,
+ * `order_id`, `reason`, `expected_total` and `items_snapshot_id`. The `count` is the
+ * chargeable number and idempotency anchor, nullable for non-counting cycles (e.g. a
+ * future trial). Money is a decimal-safe string;
  * timestamps are GMT strings (`Y-m-d H:i:s`).
  *
  * @package Automattic\WooCommerce\SubscriptionsEngine\Core\Entity
@@ -21,8 +22,6 @@ use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\MoneyScale;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\Coercion;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\PlanSnapshot;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\ItemsSnapshot;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -115,14 +114,14 @@ final class Cycle {
 	private $currency;
 
 	/**
-	 * Plan snapshot row id, or null until the snapshot is stored.
+	 * Id of the linked plan snapshot, or null.
 	 *
 	 * @var int|null
 	 */
 	private $plan_snapshot_id;
 
 	/**
-	 * Items snapshot row id, or null until the snapshot is stored.
+	 * Id of the linked items snapshot, or null.
 	 *
 	 * @var int|null
 	 */
@@ -150,20 +149,6 @@ final class Cycle {
 	 * @var string|null
 	 */
 	private $retry_at_gmt;
-
-	/**
-	 * Typed plan snapshot attached on read from `plan_snapshot_id`, or null.
-	 *
-	 * @var PlanSnapshot|null
-	 */
-	private $plan_snapshot;
-
-	/**
-	 * Typed items snapshot attached on read from `items_snapshot_id`, or null.
-	 *
-	 * @var ItemsSnapshot|null
-	 */
-	private $items_snapshot;
 
 	/**
 	 * Use {@see self::create()} or {@see self::from_storage()}. Coerces each attribute
@@ -197,9 +182,8 @@ final class Cycle {
 	 * `currency`. Optional: `sequence_no` (absent or null: the append assigns the chain's
 	 * next position), `count` (absent or null for a non-counting cycle; the caller owns
 	 * the numbering), `status` (defaults to `pending`), `kind` (defaults to billing), `reason`,
-	 * `order_id`, `extension_slug`, `plan_snapshot_id`, `items_snapshot_id`. Snapshot value
-	 * objects are attached only when a stored cycle is read. Every invalid attribute is
-	 * reported in one exception.
+	 * `order_id`, `extension_slug`, `plan_snapshot_id`, `items_snapshot_id`. Every invalid
+	 * attribute is reported in one exception.
 	 *
 	 * @param array<string, mixed> $args Cycle attributes.
 	 * @throws InvalidInputException If the attributes are not valid.
@@ -372,14 +356,14 @@ final class Cycle {
 	}
 
 	/**
-	 * Plan snapshot row id, or null.
+	 * Id of the linked plan snapshot, or null.
 	 */
 	public function get_plan_snapshot_id(): ?int {
 		return $this->plan_snapshot_id;
 	}
 
 	/**
-	 * Items snapshot row id, or null.
+	 * Id of the linked items snapshot, or null.
 	 */
 	public function get_items_snapshot_id(): ?int {
 		return $this->items_snapshot_id;
@@ -404,48 +388,6 @@ final class Cycle {
 	 */
 	public function get_retry_at_gmt(): ?string {
 		return $this->retry_at_gmt;
-	}
-
-	/**
-	 * Typed plan snapshot held in memory, or null.
-	 */
-	public function get_plan_snapshot(): ?PlanSnapshot {
-		return $this->plan_snapshot;
-	}
-
-	/**
-	 * Attach the typed plan snapshot value object once. Write-once: only fills an
-	 * unset value object, never swaps the frozen snapshot.
-	 *
-	 * @param PlanSnapshot $plan_snapshot Snapshot value object.
-	 * @throws LogicException If a plan snapshot value object is already attached.
-	 */
-	public function set_plan_snapshot( PlanSnapshot $plan_snapshot ): void {
-		if ( null !== $this->plan_snapshot ) {
-			throw new LogicException( 'Cycle: the plan snapshot is frozen and cannot be replaced.' );
-		}
-		$this->plan_snapshot = $plan_snapshot;
-	}
-
-	/**
-	 * Typed items snapshot held in memory, or null.
-	 */
-	public function get_items_snapshot(): ?ItemsSnapshot {
-		return $this->items_snapshot;
-	}
-
-	/**
-	 * Attach the typed items snapshot value object once. Write-once companion to
-	 * {@see self::set_plan_snapshot()}.
-	 *
-	 * @param ItemsSnapshot $items_snapshot Snapshot value object.
-	 * @throws LogicException If an items snapshot value object is already attached.
-	 */
-	public function set_items_snapshot( ItemsSnapshot $items_snapshot ): void {
-		if ( null !== $this->items_snapshot ) {
-			throw new LogicException( 'Cycle: the items snapshot is frozen and cannot be replaced.' );
-		}
-		$this->items_snapshot = $items_snapshot;
 	}
 
 	/**
