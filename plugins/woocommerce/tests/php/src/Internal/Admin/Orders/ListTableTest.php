@@ -561,4 +561,109 @@ class ListTableTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 'date ID', $this->get_order_query_args()['orderby'] );
 	}
+
+	/**
+	 * @testdox Bulk trash, delete and restore skip orders that no longer exist and process the rest.
+	 * @dataProvider provider_bulk_actions_with_missing_orders
+	 *
+	 * @param string   $action           Bulk action to run: 'trash', 'delete' or 'untrash'.
+	 * @param string[] $selection        'missing' or 'valid' for each selected order, in processing order.
+	 * @param int      $expected_changed Number of orders the action should report as changed.
+	 */
+	public function test_bulk_actions_skip_missing_orders( string $action, array $selection, int $expected_changed ): void {
+		$ids       = array();
+		$valid_ids = array();
+
+		foreach ( $selection as $type ) {
+			$order = wc_create_order( array( 'status' => OrderStatus::PROCESSING ) );
+			$id    = $order->get_id();
+			$ids[] = $id;
+
+			if ( 'trash' !== $action ) {
+				$order->delete( false );
+			}
+
+			if ( 'missing' === $type ) {
+				wc_get_order( $id )->delete( true );
+			} else {
+				$valid_ids[] = $id;
+			}
+		}
+
+		$changed = $this->run_bulk_action( $action, $ids );
+
+		$this->assertSame( $expected_changed, $changed, 'Only the orders that still exist should be counted' );
+
+		foreach ( $valid_ids as $id ) {
+			$order = wc_get_order( $id );
+
+			if ( 'delete' === $action ) {
+				$this->assertFalse( $order, 'Every existing order should be permanently deleted' );
+			} else {
+				$expected_status = 'trash' === $action ? OrderStatus::TRASH : OrderStatus::PROCESSING;
+				$this->assertSame( $expected_status, $order->get_status(), 'Every existing order should get the new status' );
+			}
+		}
+	}
+
+	/**
+	 * Data provider for test_bulk_actions_skip_missing_orders.
+	 *
+	 * @return array
+	 */
+	public function provider_bulk_actions_with_missing_orders(): array {
+		$selections = array(
+			'missing only'              => array( array( 'missing' ), 0 ),
+			'missing between two valid' => array( array( 'valid', 'missing', 'valid' ), 2 ),
+			'all valid'                 => array( array( 'valid', 'valid' ), 2 ),
+		);
+
+		$cases = array();
+		foreach ( array( 'trash', 'delete', 'untrash' ) as $action ) {
+			foreach ( $selections as $name => $selection ) {
+				$cases[ "$action, $name" ] = array_merge( array( $action ), $selection );
+			}
+		}
+
+		return $cases;
+	}
+
+	/**
+	 * @testdox Bulk trash does not count an order that a callback permanently deletes while it is being trashed.
+	 */
+	public function test_bulk_trash_handles_order_deleted_by_trash_callback(): void {
+		$deleted_id = wc_create_order()->get_id();
+		$valid_id   = wc_create_order()->get_id();
+
+		add_action(
+			'woocommerce_trash_order',
+			function ( $order_id ) use ( $deleted_id ) {
+				if ( $deleted_id === $order_id ) {
+					wc_get_order( $order_id )->delete( true );
+				}
+			}
+		);
+
+		$changed = $this->run_bulk_action( 'trash', array( $deleted_id, $valid_id ) );
+
+		$this->assertSame( 1, $changed, 'Only the order that ends up in the trash should be counted' );
+		$this->assertFalse( wc_get_order( $deleted_id ), 'The callback should have deleted the first order' );
+		$this->assertSame( OrderStatus::TRASH, wc_get_order( $valid_id )->get_status(), 'The next order should still be trashed' );
+	}
+
+	/**
+	 * Helper to run the private handlers of the trash, delete and untrash bulk actions.
+	 *
+	 * @param string $action Bulk action to run: 'trash', 'delete' or 'untrash'.
+	 * @param int[]  $ids    Order IDs, in processing order.
+	 *
+	 * @return int Number of orders changed.
+	 */
+	private function run_bulk_action( string $action, array $ids ): int {
+		$runner = function () use ( $action, $ids ) {
+			return 'untrash' === $action ? $this->do_untrash( $ids ) : $this->do_delete( $ids, 'delete' === $action );
+		};
+
+		return $runner->call( $this->sut );
+	}
 }
