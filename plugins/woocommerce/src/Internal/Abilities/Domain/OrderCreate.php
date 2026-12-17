@@ -32,9 +32,7 @@ class OrderCreate extends ActionableAbility {
 	use StagedOrderChangeTrait {
 		finish_change as finish_staged_change;
 	}
-	use OrderEditTrait {
-		after_field_writes as stage_edited_totals;
-	}
+	use OrderEditTrait;
 
 	/**
 	 * Ability name.
@@ -173,7 +171,7 @@ class OrderCreate extends ActionableAbility {
 	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
 	 */
 	public function change( $subject, array $input ) {
-		$this->reset_line_changes();
+		$this->reset_line_changes( $subject );
 		$this->status = $input['status'] ?? $subject->get_status();
 		// Start at pending without recording a transition, so a filtered default such as on-hold still runs its status hooks.
 		$subject->set_object_read( false );
@@ -228,31 +226,29 @@ class OrderCreate extends ActionableAbility {
 			return $refused;
 		}
 
-		if ( ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] ) ) {
-			$this->totals_product_added = ! empty( $input['line_items'] );
-		}
+		$this->lines_sent = ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] );
 
-		return $this->lines_for_field_writes( $subject );
+		return $this->line_objects;
 	}
 
 	/**
 	 * Stage the totals once the field writes are applied, then the status.
 	 *
-	 * @param object $subject New order.
-	 * @return \WP_Error|null
+	 * @param \WC_Order $subject New order.
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}>
 	 */
-	protected function after_field_writes( $subject ): ?\WP_Error {
-		$error = $this->stage_edited_totals( $subject );
-		if ( null !== $error ) {
-			return $error;
+	protected function after_field_writes( $subject ) {
+		$added = $this->finish_line_changes( $subject );
+		if ( is_wp_error( $added ) ) {
+			return $added;
 		}
 
 		// On a staged order, the status is staged, so save() finds it set. Not a manual change, as in REST and wc_create_order().
-		if ( $subject instanceof \WC_Order && $subject->is_staged() && $subject->get_status() !== $this->status ) {
+		if ( $subject->is_staged() && $subject->get_status() !== $this->status ) {
 			$subject->stage_status( $this->status );
 		}
 
-		return null;
+		return $added;
 	}
 
 	/**
