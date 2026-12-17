@@ -5988,7 +5988,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_after_complete_failed', $response->get_data()['code'] );
+		$this->assertSame( 'woocommerce_ability_after_complete_failed', $response->get_data()['code'] );
 		$this->assertStringContainsString( '"test-ext" for "product" failed.', $response->get_data()['message'] );
 		$this->assertStringNotContainsString( 'Charge failed.', $response->get_data()['message'] );
 		$this->assertSame( 1, $fired );
@@ -5998,7 +5998,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$response = $this->run_ability_response( 'woocommerce/product-delete', array( 'id' => $product->get_id() ) );
 
-		$this->assertSame( 'woocommerce_after_complete_failed', $response->get_data()['code'] );
+		$this->assertSame( 'woocommerce_ability_after_complete_failed', $response->get_data()['code'] );
 		$this->assertSame( $product->get_id(), $response->get_data()['data']['id'] );
 	}
 
