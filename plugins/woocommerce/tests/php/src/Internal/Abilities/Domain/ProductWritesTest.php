@@ -3,9 +3,13 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\AfterCompleteContext;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductUpdate;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -13,6 +17,8 @@ use WC_Unit_Test_Case;
  * Tests for the catalog fields of the product-create and product-update abilities.
  */
 class ProductWritesTest extends WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * An administrator that every test acts as.
@@ -261,6 +267,112 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Color', $response['default_attributes'][0]['name'] );
 		$this->assertSame( 'Blue', $response['default_attributes'][0]['option'] );
 		$this->assertSame( $input['name'] ?? 'Shirt', wc_get_product( $created['id'] )->get_name() );
+	}
+
+	/**
+	 * @testdox Should give extension callbacks replacement defaults after every parent sync path.
+	 *
+	 * @testWith [false, false, false]
+	 *           [false, false, true]
+	 *           [false, true, false]
+	 *           [false, true, true]
+	 *           [true, false, false]
+	 *           [true, false, true]
+	 *           [true, true, false]
+	 *           [true, true, true]
+	 *
+	 * @param bool $changes_type Whether the product changes from simple to variable.
+	 * @param bool $saves_variation Whether a nested variation is created.
+	 * @param bool $keeps_size Whether one default remains instead of clearing all.
+	 */
+	public function test_replacement_defaults_in_callbacks( bool $changes_type, bool $saves_variation, bool $keeps_size ): void {
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'       => 'Shirt',
+				'type'       => 'variable',
+				'attributes' => array(
+					array(
+						'name'    => 'Size',
+						'options' => array( 'M' ),
+					),
+					array(
+						'name'    => 'Color',
+						'options' => array( 'Red' ),
+					),
+				),
+			)
+		)['product'];
+		$product = $changes_type ? new \WC_Product_Simple( $created['id'] ) : wc_get_product( $created['id'] );
+		$product->set_default_attributes(
+			array(
+				'size'  => 'M',
+				'color' => 'Red',
+			)
+		);
+		$product->save();
+		$seen = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$seen ) {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$seen ) {
+							$seen['save'] = $context->primary()->get_default_attributes( 'edit' );
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_complete(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterCompleteContext $context ) use ( &$seen ) {
+							$seen['complete'] = $context->primary()->get_default_attributes( 'edit' );
+						},
+					)
+				);
+			}
+		);
+		$input = array(
+			'id'                 => $created['id'],
+			'type'               => 'variable',
+			'default_attributes' => $keeps_size ? array(
+				array(
+					'name'   => 'Size',
+					'option' => 'M',
+				),
+			) : array(),
+		);
+		if ( $saves_variation ) {
+			$input['variations'] = array(
+				array(
+					'attributes' => array(
+						array(
+							'name'   => 'Size',
+							'option' => 'M',
+						),
+						array(
+							'name'   => 'Color',
+							'option' => 'Red',
+						),
+					),
+				),
+			);
+		}
+		$updated  = $this->execute( 'woocommerce/product-update', $input );
+		$expected = $keeps_size ? array( 'size' => 'M' ) : array();
+
+		$this->assertSame( $expected, wc_get_product( $created['id'] )->get_default_attributes( 'edit' ) );
+		$this->assertCount( $keeps_size ? 1 : 0, $updated['product']['default_attributes'] );
+		$this->assertSame(
+			array(
+				'save'     => $expected,
+				'complete' => $expected,
+			),
+			$seen
+		);
 	}
 
 	/**

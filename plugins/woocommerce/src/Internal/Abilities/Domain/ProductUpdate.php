@@ -325,6 +325,10 @@ class ProductUpdate extends ActionableAbility {
 			if ( null === $error && $this->changes_type && empty( $this->variations['save'] ) && empty( $this->variations['delete'] ) ) {
 				self::sync_variable_parent( $subject );
 			}
+			// Sync saves merge removed defaults back into memory; callbacks need the replacement list.
+			if ( null === $error && null !== $defaults && $defaults !== $subject->get_default_attributes( 'edit' ) ) {
+				$subject->set_default_attributes( $defaults );
+			}
 			return $error;
 		}
 
