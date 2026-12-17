@@ -375,7 +375,7 @@ jobs:
             exit 0
           fi
           gh workflow run qit-test-packages.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
-          echo "✅ Started [QIT test packages](https://github.com/$GITHUB_REPOSITORY/actions/workflows/qit-test-packages.yml) from $TAG, the newest release of the $VERSION line: its publish waits for approval in the \`qit-publish\` environment." >> "$GITHUB_STEP_SUMMARY"
+          echo "✅ Started [QIT test packages](https://github.com/$GITHUB_REPOSITORY/actions/workflows/qit-test-packages.yml) from $TAG, the newest release of the stable line $VERSION is on: its publish waits for approval in the \`qit-publish\` environment." >> "$GITHUB_STEP_SUMMARY"
 
   notify-release:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
