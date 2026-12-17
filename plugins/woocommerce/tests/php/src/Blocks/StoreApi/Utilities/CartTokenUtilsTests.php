@@ -129,4 +129,36 @@ class CartTokenUtilsTests extends TestCase {
 		$this->assertSame( '', CartTokenUtils::get_cart_link_customer_id( 'invalid.token.value' ), 'Malformed tokens should be rejected.' );
 		$this->assertFalse( CartTokenUtils::validate_cart_token( $other ), 'Tokens from other issuers should not validate as cart tokens.' );
 	}
+
+	/**
+	 * @testdox A token with a valid header and a payload that is not a JSON object ($payload) is rejected.
+	 * @dataProvider non_object_payload_provider
+	 *
+	 * @param string $payload Raw payload, before base64url encoding.
+	 */
+	public function test_token_with_non_object_payload_is_rejected( string $payload ) {
+		$encode = static function ( string $value ): string {
+			return rtrim( strtr( base64_encode( $value ), '+/', '-_' ), '=' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+		};
+		$token  = $encode( '{"alg":"HS256","typ":"JWT"}' ) . '.' . $encode( $payload ) . '.signature';
+
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $token ), 'The token should not validate as a cart token.' );
+		$this->assertSame( '', CartTokenUtils::get_cart_link_customer_id( $token ), 'The token should not name a session.' );
+	}
+
+	/**
+	 * Payloads that decode to something other than an object.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function non_object_payload_provider(): array {
+		return array(
+			'empty array' => array( '[]' ),
+			'list'        => array( '[1,2]' ),
+			'number'      => array( '1' ),
+			'string'      => array( '"exp"' ),
+			'null'        => array( 'null' ),
+			'not JSON'    => array( 'not json' ),
+		);
+	}
 }
