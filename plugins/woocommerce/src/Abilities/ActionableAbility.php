@@ -350,7 +350,7 @@ abstract class ActionableAbility extends Ability {
 			$failed             = self::after_complete( $own, $call, $sent );
 			if ( ! empty( $failed ) ) {
 				return ExtensibleAbilities::saved_write_error(
-					new \WP_Error( 'woocommerce_after_complete_failed', implode( ' ', $failed ) ),
+					new \WP_Error( 'woocommerce_ability_after_complete_failed', implode( ' ', $failed ) ),
 					$this->get_resource(),
 					$id
 				);

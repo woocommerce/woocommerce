@@ -861,7 +861,7 @@ class ExtensibleAbilities {
 	 *                               an after-save callback. Core ignores the return value, so it cannot refuse the
 	 *                               change. It may save, send email and make HTTP requests. A write commits on its own, as on a normal save.
 	 *                               When it throws, Core logs the exception and runs the next callback. The
-	 *                               change stays saved, and the ability returns a `woocommerce_after_complete_failed`
+	 *                               change stays saved, and the ability returns a `woocommerce_ability_after_complete_failed`
 	 *                               error that names each failed namespace, with `saved` set to true and the ID
 	 *                               of the object.
 	 * }
