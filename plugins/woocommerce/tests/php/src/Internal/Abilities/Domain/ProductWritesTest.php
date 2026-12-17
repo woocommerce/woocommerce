@@ -906,7 +906,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 							),
 						),
 						'regular_price' => '10',
-						'tax_class'     => 'parent',
+						'tax_class'     => 'zero-rate',
 					),
 				),
 			)
@@ -919,6 +919,42 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$variation = wc_get_product( $created['variation_ids'][0] );
 
+		$this->assertSame( 'zero-rate', $variation->get_tax_class( 'edit' ) );
+		$this->assertSame( 'zero-rate', $variation->get_tax_class() );
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['id'],
+				'variations' => array(
+					array(
+						'id'        => $variation->get_id(),
+						'tax_class' => 'parent',
+					),
+				),
+			)
+		);
+		$variation = wc_get_product( $variation->get_id() );
+		$this->assertSame( 'parent', $variation->get_tax_class( 'edit' ) );
+		$this->assertSame( 'reduced-rate', $variation->get_tax_class() );
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'        => $variation->get_id(),
+				'tax_class' => 'zero-rate',
+			)
+		);
+		$variation = wc_get_product( $variation->get_id() );
+		$this->assertSame( 'zero-rate', $variation->get_tax_class( 'edit' ) );
+		$this->assertSame( 'zero-rate', $variation->get_tax_class() );
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'        => $variation->get_id(),
+				'tax_class' => 'parent',
+			)
+		);
+		$variation = wc_get_product( $variation->get_id() );
+		$this->assertSame( 'parent', $variation->get_tax_class( 'edit' ) );
 		$this->assertSame( 'reduced-rate', $variation->get_tax_class() );
 		$this->assertSame( ProductTaxStatus::NONE, $variation->get_tax_status(), 'A variation reads its tax status from the parent.' );
 		$this->assertTrue( $variation->get_sold_individually() );
