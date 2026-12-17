@@ -95,7 +95,7 @@ trait ProductAttributeWriteTrait {
 		if ( is_wp_error( $id ) ) {
 			return $creating
 				? new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', $id->get_error_message(), $id->get_error_data() )
-				: new \WP_Error( 'woocommerce_ability_product_attribute_update_failed', $id->get_error_message(), array( 'status' => 500 ) );
+				: new \WP_Error( 'woocommerce_ability_product_attribute_update_failed', $id->get_error_message(), $id->get_error_data() );
 		}
 		if ( 0 === $id ) {
 			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', __( 'The attribute could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );

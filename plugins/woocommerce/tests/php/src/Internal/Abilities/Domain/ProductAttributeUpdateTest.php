@@ -94,6 +94,24 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should rename an attribute whose slug another attribute's label already matches.
+	 */
+	public function test_renames_despite_an_existing_clash(): void {
+		$id = $this->create_attribute( 'Color', 'colour' );
+		$this->create_attribute( 'Colour', 'colour-2' );
+
+		$result = $this->sut->execute(
+			array(
+				'id'   => $id,
+				'name' => 'Hue',
+			)
+		);
+
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_code() : '' );
+		$this->assertSame( 'Hue', wc_get_attribute( $id )->name );
+	}
+
+	/**
 	 * @testdox Should change the type, sort order and archives, and return only the fields that changed.
 	 */
 	public function test_updates_settings(): void {

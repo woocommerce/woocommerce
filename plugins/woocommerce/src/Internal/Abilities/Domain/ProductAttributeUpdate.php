@@ -135,7 +135,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 			}
 		}
 		if ( isset( $changes['name'] ) || isset( $changes['slug'] ) ) {
-			$error = self::check_product_attribute_name( $name, $slug, $subject->id );
+			$error = self::check_product_attribute_name( $name, $slug, $subject->id, isset( $changes['name'] ), isset( $changes['slug'] ) );
 			if ( $error ) {
 				return $error;
 			}
