@@ -377,4 +377,43 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 
 		$this->assertSame( \Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore::class, $store->get_current_class_name() );
 	}
+
+	/**
+	 * @testdox Turning the feature on is refused while an older Back In Stock Notifications extension is active.
+	 */
+	public function test_turning_on_the_feature_is_refused_with_an_older_extension(): void {
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		Constants::set_constant( 'WC_BIS_VERSION', '3.3.6' );
+
+		try {
+			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+
+			$this->assertSame( 'no', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		} finally {
+			Constants::clear_single_constant( 'WC_BIS_VERSION' );
+		}
+	}
+
+	/**
+	 * @testdox Turning the feature on is allowed with no extension or one that moves its sign-ups.
+	 *
+	 * @testWith [null]
+	 *           ["3.4.0"]
+	 *
+	 * @param string|null $extension_version Active extension version, or null when it's not active.
+	 */
+	public function test_turning_on_the_feature_is_allowed_without_an_older_extension( ?string $extension_version ): void {
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		if ( null !== $extension_version ) {
+			Constants::set_constant( 'WC_BIS_VERSION', $extension_version );
+		}
+
+		try {
+			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+
+			$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		} finally {
+			Constants::clear_single_constant( 'WC_BIS_VERSION' );
+		}
+	}
 }

@@ -40,6 +40,11 @@ class StockNotifications implements RegisterHooksInterface {
 	public const ENABLE_OPTION_NAME = 'woocommerce_feature_customer_stock_notifications_enabled';
 
 	/**
+	 * The first Back In Stock Notifications extension version that moves its sign-ups to WooCommerce.
+	 */
+	public const MIN_BIS_EXTENSION_VERSION = '3.4.0';
+
+	/**
 	 * Register the hooks that must exist regardless of the feature's state.
 	 *
 	 * The services are wired up in `maybe_init_services()`, behind the feature check.
@@ -53,6 +58,7 @@ class StockNotifications implements RegisterHooksInterface {
 		add_action( 'woocommerce_installed', array( $this, 'on_install_or_update' ) );
 		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'on_feature_enabled_changed' ), 10, 2 );
 		add_filter( 'woocommerce_inventory_settings', array( $this, 'add_inventory_settings' ) );
+		add_filter( 'sanitize_option_' . self::ENABLE_OPTION_NAME, array( $this, 'handle_sanitize_option_feature' ) );
 	}
 
 	/**
@@ -72,6 +78,39 @@ class StockNotifications implements RegisterHooksInterface {
 		}
 
 		return array_merge( $settings, SettingsController::get_inventory_settings() );
+	}
+
+	/**
+	 * Keep the feature off while an older Back In Stock Notifications extension is active.
+	 *
+	 * Older versions can't move their sign-ups, so turning the feature on would run two sign-up forms
+	 * and two senders side by side. Newer versions handle the switch themselves.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed $value The value about to be saved.
+	 * @return mixed
+	 */
+	public function handle_sanitize_option_feature( $value ) {
+		$extension_version = Constants::get_constant( 'WC_BIS_VERSION' );
+
+		if ( 'yes' !== $value || 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || ! is_string( $extension_version ) || version_compare( $extension_version, self::MIN_BIS_EXTENSION_VERSION, '>=' ) ) {
+			return $value;
+		}
+
+		$message = sprintf(
+			/* translators: %s: Back In Stock Notifications extension version, e.g. 3.4.0 */
+			__( 'To turn on WooCommerce\'s stock notifications, first update Back In Stock Notifications to version %s or later. The update moves your sign-ups to WooCommerce.', 'woocommerce' ),
+			self::MIN_BIS_EXTENSION_VERSION
+		);
+
+		if ( class_exists( 'WC_Admin_Settings' ) ) {
+			\WC_Admin_Settings::add_error( $message );
+		}
+
+		return 'no';
 	}
 
 	/**
