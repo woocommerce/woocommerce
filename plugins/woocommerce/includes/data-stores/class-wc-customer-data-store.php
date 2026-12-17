@@ -279,7 +279,6 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'billing_email'      => 'billing_email',
 			'billing_phone'      => 'billing_phone',
 		);
-
 		$shipping_address_props = array(
 			'shipping_first_name' => 'shipping_first_name',
 			'shipping_last_name'  => 'shipping_last_name',
