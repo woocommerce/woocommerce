@@ -438,7 +438,12 @@ class MiniCart extends AbstractBlock {
 					</span>
 					<?php endif; ?>
 					<?php if ( 'icon_only' !== $display_style ) : ?>
-						<span class="wc-block-mini-cart__label"><?php esc_html_e( 'Cart', 'woocommerce' ); ?></span>
+						<span class="wc-block-mini-cart__label">
+							<?php esc_html_e( 'Cart', 'woocommerce' ); ?>
+							<?php if ( 'text_only' === $display_style && 'never' !== $product_count_visibility ) : ?>
+								<span class="wc-block-mini-cart__label-count" data-wp-bind--hidden="!state.badgeIsVisible">(<span data-wp-text="state.totalItemsInCart"></span>)</span>
+							<?php endif; ?>
+						</span>
 					<?php endif; ?>
 					<?php if ( $cart_always_shows_price ) : ?>
 						<span data-wp-text="state.formattedSubtotal" class="wc-block-mini-cart__amount" translate="no" style="<?php echo 'color:' . esc_attr( $price_color ); ?>">
