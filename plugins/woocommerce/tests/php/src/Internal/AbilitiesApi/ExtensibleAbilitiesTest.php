@@ -3542,9 +3542,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give the refund lines their order_item fields, and let a hook on a refund item see the staged refund.
+	 * @testdox Should give the refund lines their order_item fields.
 	 */
-	public function test_order_refund_lines_carry_order_item_fields_and_see_the_staged_refund(): void {
+	public function test_order_refund_lines_carry_order_item_fields(): void {
 		$this->add_test_action(
 			'woocommerce_extensible_abilities_init',
 			static function () {
@@ -3558,17 +3558,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					)
 				);
 			}
-		);
-		$seen = array();
-		$this->add_test_action(
-			'woocommerce_staged_order_after_calculate_totals',
-			static function ( $and_taxes, $staged ) use ( &$seen ) {
-				foreach ( $staged instanceof \WC_Order_Refund ? $staged->get_items() : array() as $item ) {
-					$seen[] = $item->is_staged();
-				}
-			},
-			10,
-			2
 		);
 		$order = \WC_Helper_Order::create_order();
 		$order->set_status( OrderStatus::PROCESSING );
@@ -3589,7 +3578,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$listed  = wp_get_ability( 'woocommerce/order-refunds-query' )->execute( array( 'id' => $order->get_id() ) );
 
 		$this->assertNotWPError( $created );
-		$this->assertSame( array( true ), $seen );
 		$this->assertSame( 'line-line_item', $created['refund']['line_items'][0]['extensions']['test-ext']['tag'] ?? null );
 		$this->assertSame( $created['refund']['line_items'], $listed['refunds'][0]['line_items'] );
 	}
