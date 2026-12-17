@@ -183,11 +183,6 @@ class Segmenter extends ReportsSegmenter {
 
 		$product_segmenting_table = $wpdb->prefix . 'wc_order_product_lookup';
 
-		// LIMIT offset, rowcount needs to be updated to LIMIT offset, rowcount * max number of segments.
-		$limit_parts      = explode( ',', $intervals_query['limit'] );
-		$orig_rowcount    = intval( $limit_parts[1] );
-		$segmenting_limit = $limit_parts[0] . ',' . $orig_rowcount * count( $this->get_all_segments() );
-
 		// Can't get all the numbers from one query, so split it into one query for product-level numbers and one for order-level numbers (which first need to have orders uniqued).
 		// Product-level numbers.
 		$segments_products = $wpdb->get_results(
@@ -205,8 +200,7 @@ class Segmenter extends ReportsSegmenter {
 						{$intervals_query['where_clause']}
 						$segmenting_where
 					GROUP BY
-						time_interval, $segmenting_groupby
-					$segmenting_limit",
+						time_interval, $segmenting_groupby",
 			ARRAY_A
 		); // phpcs:ignore cache ok, DB call ok, unprepared SQL ok.
 
@@ -241,8 +235,7 @@ class Segmenter extends ReportsSegmenter {
 				        time_interval, $product_segmenting_table.order_id, $segmenting_groupby
 				) AS $unique_orders_table
 				GROUP BY
-				    time_interval, $unique_orders_table.$segmenting_dimension_name
-				$segmenting_limit",
+				    time_interval, $unique_orders_table.$segmenting_dimension_name",
 			ARRAY_A
 		); // phpcs:ignore cache ok, DB call ok, unprepared SQL ok.
 
@@ -302,13 +295,6 @@ class Segmenter extends ReportsSegmenter {
 	 */
 	protected function get_order_related_intervals_segments( $segmenting_select, $segmenting_from, $segmenting_where, $segmenting_groupby, $table_name, $intervals_query ) {
 		global $wpdb;
-		$segmenting_limit = '';
-		$limit_parts      = explode( ',', $intervals_query['limit'] );
-		if ( 2 === count( $limit_parts ) ) {
-			$orig_rowcount    = intval( $limit_parts[1] );
-			$segmenting_limit = $limit_parts[0] . ',' . $orig_rowcount * count( $this->get_all_segments() );
-		}
-
 		$intervals_segments = $wpdb->get_results(
 			"SELECT
 						MAX($table_name.date_created) AS datetime_anchor,
@@ -325,8 +311,7 @@ class Segmenter extends ReportsSegmenter {
 						{$intervals_query['where_clause']}
 						$segmenting_where
 					GROUP BY
-						time_interval, $segmenting_groupby
-					$segmenting_limit",
+						time_interval, $segmenting_groupby",
 			ARRAY_A
 		); // phpcs:ignore cache ok, DB call ok, unprepared SQL ok.
 

@@ -689,6 +689,10 @@ class Segmenter {
 	/**
 	 * Assign segments to time intervals by updating original $intervals array.
 	 *
+	 * The segment queries are not paged. A segment with no sales in an interval has no row, so a LIMIT
+	 * cannot tell where a page starts. They return every interval in the range, and only the intervals
+	 * on this page keep theirs.
+	 *
 	 * @param array $intervals Result array from intervals SQL query.
 	 * @param array $intervals_segments Result array from interval segments SQL query.
 	 */

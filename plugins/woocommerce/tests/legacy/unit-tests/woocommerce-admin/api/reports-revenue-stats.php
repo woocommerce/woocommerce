@@ -182,4 +182,60 @@ class WC_Admin_Tests_API_Reports_Revenue_Stats extends WC_REST_Unit_Test_Case {
 			$this->assertEquals( 2, count( $data ) );
 		}
 	}
+
+	/**
+	 * @testdox Should return the product segments of the intervals on a later page.
+	 *
+	 * The segment query pages over interval and product rows, so its offset has to skip the rows of every
+	 * product in the earlier intervals, not one row per interval.
+	 */
+	public function test_get_reports_segments_on_a_later_page() {
+		WC_Helper_Reports::reset_stats_dbs();
+		wp_set_current_user( $this->user );
+
+		$product_a = WC_Helper_Product::create_simple_product();
+		$product_b = WC_Helper_Product::create_simple_product();
+		$day_one   = strtotime( 'midnight -10 days' );
+
+		// Both products sell on each of four days.
+		for ( $day = 0; $day < 4; $day++ ) {
+			foreach ( array( $product_a, $product_b ) as $product ) {
+				$order = WC_Helper_Order::create_order( 1, $product );
+				$date  = $day_one + $day * DAY_IN_SECONDS + HOUR_IN_SECONDS;
+				$order->set_date_created( $date );
+				$order->set_date_paid( $date );
+				$order->set_date_completed( $date );
+				$order->set_status( Automattic\WooCommerce\Enums\OrderStatus::COMPLETED );
+				$order->save();
+			}
+		}
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$request = new WP_REST_Request( 'GET', $this->endpoint );
+		$request->set_query_params(
+			array(
+				'after'     => gmdate( 'Y-m-d 00:00:00', $day_one ),
+				'before'    => gmdate( 'Y-m-d 23:59:59', $day_one + 3 * DAY_IN_SECONDS ),
+				'interval'  => 'day',
+				'order'     => 'asc',
+				'per_page'  => 2,
+				'page'      => 2,
+				'segmentby' => 'product',
+			)
+		);
+
+		$response = $this->server->dispatch( $request );
+		$reports  = $response->get_data();
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertCount( 2, $reports['intervals'] );
+
+		foreach ( $reports['intervals'] as $interval ) {
+			$segments = wp_list_pluck( $interval['subtotals']->segments, 'subtotals', 'segment_id' );
+
+			$this->assertEquals( 1, $segments[ $product_a->get_id() ]['orders_count'], "Product A had one order on {$interval['interval']}." );
+			$this->assertEquals( 1, $segments[ $product_b->get_id() ]['orders_count'], "Product B had one order on {$interval['interval']}." );
+		}
+	}
 }

@@ -282,6 +282,64 @@ class WC_Admin_Tests_API_Reports_Products_Stats extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return every product segment on a later page when a product has no sales in some intervals.
+	 *
+	 * The interval query pages through every interval in the range, but the segment query has one row only
+	 * for each interval a product sold in. Paging it by a multiple of the segment count skips rows once a
+	 * product misses an interval, and those intervals report zero for products that sold in them.
+	 */
+	public function test_get_reports_segments_on_a_later_page_when_a_product_misses_an_interval() {
+		WC_Helper_Reports::reset_stats_dbs();
+		wp_set_current_user( $this->user );
+
+		$product_a = WC_Helper_Product::create_simple_product();
+		$product_b = WC_Helper_Product::create_simple_product();
+		$day_one   = strtotime( 'midnight -10 days' );
+
+		// Product A sells on each of four days, product B only on the first.
+		for ( $day = 0; $day < 4; $day++ ) {
+			$products = 0 === $day ? array( $product_a, $product_b ) : array( $product_a );
+			foreach ( $products as $product ) {
+				$order = WC_Helper_Order::create_order( 1, $product );
+				$date  = $day_one + $day * DAY_IN_SECONDS + HOUR_IN_SECONDS;
+				$order->set_date_created( $date );
+				$order->set_date_paid( $date );
+				$order->set_date_completed( $date );
+				$order->set_status( OrderStatus::COMPLETED );
+				$order->save();
+			}
+		}
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$request = new WP_REST_Request( 'GET', $this->endpoint );
+		$request->set_query_params(
+			array(
+				'after'     => gmdate( 'Y-m-d 00:00:00', $day_one ),
+				'before'    => gmdate( 'Y-m-d 23:59:59', $day_one + 3 * DAY_IN_SECONDS ),
+				'interval'  => 'day',
+				'order'     => 'asc',
+				'per_page'  => 2,
+				'page'      => 2,
+				'segmentby' => 'product',
+			)
+		);
+
+		$response = $this->server->dispatch( $request );
+		$reports  = $response->get_data();
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertCount( 2, $reports['intervals'] );
+
+		foreach ( $reports['intervals'] as $interval ) {
+			$segments = wp_list_pluck( $interval['subtotals']->segments, 'subtotals', 'segment_id' );
+
+			$this->assertEquals( 4, $segments[ $product_a->get_id() ]['items_sold'], "Product A sold four units on {$interval['interval']}." );
+			$this->assertEquals( 0, $segments[ $product_b->get_id() ]['items_sold'], "Product B sold nothing on {$interval['interval']}." );
+		}
+	}
+
+	/**
 	 * @testdox Should segment by the products the `search` param matches inside the category.
 	 *
 	 * This is the Categories report's single category view, which segments by product. The term and
