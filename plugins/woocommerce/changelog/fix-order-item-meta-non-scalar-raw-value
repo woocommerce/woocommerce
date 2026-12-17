@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix the order edit screen crashing or showing "Array" for item details that some extensions add, which could overwrite them on update.
