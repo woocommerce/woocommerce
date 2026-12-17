@@ -1060,76 +1060,55 @@ function wc_fix_rewrite_rules( $rules ) {
 		}
 	}
 
-	// Multilingual extensions can filter the Shop page for the current request, while the rules are stored for the whole site.
+	$shop_page_id = wc_get_page_id( 'shop' );
+	$parent_ids   = array();
+
+	// WordPress checks product and taxonomy rules before page rules, so a base under the Shop path also matches Shop subpage URLs.
+	// Read the registered bases, because extensions can change them or add their own product taxonomies.
+	$permalink_bases = array();
+	foreach ( array_merge( array( get_post_type_object( 'product' ) ), get_object_taxonomies( 'product', 'objects' ) ) as $registered ) {
+		$permalink_bases[] = trim( rawurldecode( (string) ( $registered->rewrite['slug'] ?? '' ) ), '/' ) . '/';
+	}
+
+	// The permalink bases are site-wide, while multilingual extensions can filter the Shop page for the current request.
 	// Read the stored ID directly too: get_option() can already return a translated Shop page.
-	$shop_page_id        = wc_get_page_id( 'shop' );
 	$stored_shop_page_id = absint( $wpdb->get_var( "SELECT option_value FROM {$wpdb->options} WHERE option_name = 'woocommerce_shop_page_id'" ) );
-	$shop_uris           = array();
-	foreach ( array_unique( array( $shop_page_id, absint( get_option( 'woocommerce_shop_page_id' ) ), $stored_shop_page_id ) ) as $candidate_shop_page_id ) {
+	$shop_page_ids       = array_unique( array( absint( get_option( 'woocommerce_shop_page_id' ) ), $shop_page_id, $stored_shop_page_id ) );
+	foreach ( $shop_page_ids as $candidate_shop_page_id ) {
 		$shop_page = $candidate_shop_page_id > 0 ? get_post( $candidate_shop_page_id ) : null;
-		$shop_uri  = $shop_page instanceof WP_Post && 'page' === $shop_page->post_type ? (string) get_page_uri( $shop_page ) : '';
-		if ( '' !== $shop_uri ) {
-			$shop_uris[ $candidate_shop_page_id ] = $shop_uri;
+		$shop_base = $shop_page instanceof WP_Post && 'page' === $shop_page->post_type ? trim( rawurldecode( (string) get_page_uri( $candidate_shop_page_id ) ), '/' ) : '';
+
+		$bases_under_shop = array_filter( $permalink_bases, static fn( $base ) => 0 === strpos( $base, $shop_base . '/' ) );
+		if ( '' !== $shop_base && $bases_under_shop ) {
+			$parent_ids[] = $candidate_shop_page_id;
 		}
 	}
 
-	// Read descendants directly so query filters cannot change which pages get persisted rules, one level per query.
-	$statuses      = get_post_stati( array( 'exclude_from_search' => false ) );
-	$status_format = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
-	$subpages      = array();
-	$parent_ids    = array_keys( $shop_uris );
+	if ( empty( $parent_ids ) ) {
+		return $rules;
+	}
+
+	// Read descendants directly so query filters cannot change which pages get persisted rules.
+	$statuses           = get_post_stati( array( 'exclude_from_search' => false ) );
+	$status_format      = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
+	$page_rewrite_rules = array();
+	$subpages           = array();
+
+	// Start from the filtered Shop page and every root matching a registered permalink base, one level per query.
+	$parent_ids = array_filter( array_unique( array_merge( array( $shop_page_id ), $parent_ids ) ), static fn( $page_id ) => $page_id > 0 );
 	while ( $parent_ids ) {
 		$parent_format = implode( ', ', array_fill( 0, count( $parent_ids ), '%d' ) );
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The interpolated values are placeholder lists.
-		$page_ids   = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'page' AND post_name <> '' AND post_parent IN ( {$parent_format} ) AND post_status IN ( {$status_format} )", array_merge( $parent_ids, $statuses ) ) );
+		$page_ids   = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'page' AND post_parent IN ( {$parent_format} ) AND post_status IN ( {$status_format} )", array_merge( $parent_ids, $statuses ) ) );
 		$parent_ids = array_diff( array_map( 'absint', $page_ids ), $subpages );
 		$subpages   = array_merge( $subpages, $parent_ids );
 	}
-	_prime_post_caches( $subpages, false, false );
 
-	// WordPress uses the first rule that matches the path, either as requested or decoded.
-	$resolves_to_page = static function ( $path ) use ( $rules ) {
-		foreach ( $rules as $regex => $query ) {
-			if ( preg_match( "#^{$regex}#", $path ) || preg_match( "#^{$regex}#", rawurldecode( $path ) ) ) {
-				return false !== strpos( $query, 'pagename=' );
-			}
-		}
-		return true;
-	};
-
-	// Product and taxonomy rules come before page rules, so a subpage whose URL they match needs its own rules at the top.
-	$page_rewrite_rules = array();
-	$filtered_shop_uri  = $shop_uris[ $shop_page_id ] ?? '';
+	// Subpage rules.
 	foreach ( $subpages as $subpage ) {
-		$uri   = (string) get_page_uri( $subpage );
-		$paths = array( $uri );
-
-		// Multilingual extensions can translate the stored rules to the filtered Shop path later, so check the other Shop paths as well.
-		if ( '' !== $filtered_shop_uri && 0 === strpos( $uri, $filtered_shop_uri . '/' ) ) {
-			foreach ( $shop_uris as $shop_uri ) {
-				$paths[] = $shop_uri . substr( $uri, strlen( $filtered_shop_uri ) );
-			}
-		}
-
-		$needs_rules = false;
-		foreach ( array_unique( $paths ) as $path ) {
-			// A rule can match only what follows the page path. The feed and the second page stand in for URLs with one and two more segments.
-			if ( ! $resolves_to_page( $path ) || ! $resolves_to_page( "{$path}/{$wp_rewrite->feed_base}" ) || ! $resolves_to_page( "{$path}/{$wp_rewrite->pagination_base}/2" ) ) {
-				$needs_rules = true;
-				break;
-			}
-		}
-		if ( ! $needs_rules ) {
-			continue;
-		}
-
-		// WordPress also matches rules against the decoded path, whatever the case of the request's percent-encoding.
-		// The generator reads percent-encoded bytes as rewrite tags such as `%postname%`, so it needs the decoded path too.
-		// A hyphen is not special here, and leaving it alone keeps the rules readable.
-		$uri_regex = str_replace( '\\-', '-', preg_quote( rawurldecode( $uri ), '#' ) );
-
-		$page_rewrite_rules[ $uri_regex . '/?$' ] = 'index.php?pagename=' . $uri;
-		$wp_generated_rewrite_rules               = $wp_rewrite->generate_rewrite_rules( $uri_regex, EP_PAGES, true, true, false, false );
+		$uri                                = get_page_uri( $subpage );
+		$page_rewrite_rules[ $uri . '/?$' ] = 'index.php?pagename=' . $uri;
+		$wp_generated_rewrite_rules         = $wp_rewrite->generate_rewrite_rules( $uri, EP_PAGES, true, true, false, false );
 		foreach ( $wp_generated_rewrite_rules as $key => $value ) {
 			$wp_generated_rewrite_rules[ $key ] = $value . '&pagename=' . $uri;
 		}
@@ -2220,8 +2199,8 @@ function wc_list_pluck( $list, $callback_or_field, $index_key = null ) {
  * This is more inline with WP core behavior which does not localize slugs.
  *
  * The `use_verbose_page_rules` key is kept for backward compatibility only. WooCommerce no longer
- * writes or reads it - wc_fix_rewrite_rules() adds Shop subpage rules when another rule takes the
- * subpage URL instead - so its stored value is whatever the last save left behind.
+ * writes or reads it - wc_fix_rewrite_rules() derives Shop subpage rules from the registered permalink
+ * bases and Shop page path instead - so its stored value is whatever the last save left behind.
  *
  * @since  3.0.0
  * @return array
