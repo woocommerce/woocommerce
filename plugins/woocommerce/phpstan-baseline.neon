@@ -47548,12 +47548,6 @@ parameters:
 			path: src/Blocks/BlockTypes/ProductBestSellers.php
 
 		-
-			message: '#^Access to property \$context on an unknown class Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
-			identifier: class.notFound
-			count: 4
-			path: src/Blocks/BlockTypes/ProductButton.php
-
-		-
 			message: '#^Expected 3 @param tags, found 1\.$#'
 			identifier: paramTag.count
 			count: 1
@@ -47585,12 +47579,6 @@ parameters:
 
 		-
 			message: '#^Parameter \$block of method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductButton\:\:enqueue_assets\(\) has invalid type Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
-			identifier: class.notFound
-			count: 1
-			path: src/Blocks/BlockTypes/ProductButton.php
-
-		-
-			message: '#^Parameter \$block of method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductButton\:\:render\(\) has invalid type Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
 			identifier: class.notFound
 			count: 1
 			path: src/Blocks/BlockTypes/ProductButton.php
