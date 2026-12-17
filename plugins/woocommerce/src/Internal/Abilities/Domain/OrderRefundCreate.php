@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderRefundAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\OrderRefundLock;
 use Automattic\WooCommerce\Internal\RestApi\Refunds\DataUtils;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
@@ -46,20 +47,10 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	private const PAYMENT_REQUESTED_META_KEY = '_woocommerce_ability_refund_payment_requested';
 
 	/**
-	 * Option that locks the refunds of one order, followed by the order ID.
-	 */
-	private const LOCK_OPTION_PREFIX = 'woocommerce_ability_order_refund_lock_';
-
-	/**
 	 * Key of the wc_create_refund() argument that carries a value unique to the call, which woocommerce_create_refund
 	 * passes on with the refund, so a refund that a callback makes during the call is not taken for the call's own.
 	 */
 	public const CALL_ARG = 'woocommerce_ability_call';
-
-	/**
-	 * Seconds after which a lock is stale, longer than a gateway call takes, so a crashed request cannot block the order.
-	 */
-	private const LOCK_TTL = 5 * MINUTE_IN_SECONDS;
 
 	/**
 	 * Ability error code suffixes for the codes of the refund engine, so a new or renamed engine code does not change them.
@@ -148,7 +139,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		$order_id = $input['id'];
-		$lock     = self::lock_order( $order_id );
+		$lock     = wc_get_container()->get( OrderRefundLock::class )->lock( $order_id );
 		if ( false === $lock ) {
 			return self::lock_failed_error();
 		}
@@ -168,7 +159,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 
 			return self::refund( $order, $input, $lock );
 		} finally {
-			self::unlock_order( $order_id, $lock );
+			wc_get_container()->get( OrderRefundLock::class )->unlock( $order_id, $lock );
 		}
 	}
 
@@ -276,7 +267,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 				return;
 			}
 			$tagged = $refund;
-			$holds  = self::holds_lock( $order_id, $lock );
+			$holds  = wc_get_container()->get( OrderRefundLock::class )->holds( $order_id, $lock );
 			if ( true !== $holds ) {
 				$lock_error = null === $holds ? self::lock_failed_error() : self::lock_lost_error();
 				throw new \Exception( 'The refund lock of the order could not be confirmed.' );
@@ -686,54 +677,6 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
-	 * Lock the refunds of an order with an option row, as WC_Install::create_lock() does, taking over a stale lock.
-	 *
-	 * @param int $order_id Order ID.
-	 * @return string|false|null The lock value to release it with, null when another call holds the lock, or false on a database error.
-	 */
-	private static function lock_order( int $order_id ) {
-		global $wpdb;
-
-		$name    = self::LOCK_OPTION_PREFIX . $order_id;
-		$expires = time() + self::LOCK_TTL;
-
-		// INSERT IGNORE affects no rows while another call holds the lock, so contention is not logged as a DB error.
-		$locked = $wpdb->query(
-			$wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %d, 'no')", $name, $expires )
-		);
-		if ( 0 === $locked ) {
-			$locked = $wpdb->query(
-				$wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %d WHERE option_name = %s AND option_value < %d", $expires, $name, time() )
-			);
-		}
-		if ( false === $locked ) {
-			return false;
-		}
-
-		return $locked ? (string) $expires : null;
-	}
-
-	/**
-	 * Whether the lock row of the order still holds the value of this call.
-	 *
-	 * @param int    $order_id Order ID.
-	 * @param string $lock     Value that lock_order() returned.
-	 * @return bool|null Null on a database error.
-	 */
-	private static function holds_lock( int $order_id, string $lock ): ?bool {
-		global $wpdb;
-
-		$value = $wpdb->get_var(
-			$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK_OPTION_PREFIX . $order_id )
-		);
-		if ( null === $value && '' !== $wpdb->last_error ) {
-			return null;
-		}
-
-		return $value === $lock;
-	}
-
-	/**
 	 * The error when the order lock cannot be taken or checked. The refund is declined before the gateway runs.
 	 *
 	 * @return \WP_Error
@@ -756,20 +699,6 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			'woocommerce_ability_order_refund_lock_lost',
 			__( 'This refund took too long, and another refund of the order may have started, so no refund was created. List the refunds of the order with woocommerce/order-refunds-query before you refund it again.', 'woocommerce' ),
 			array( 'status' => 409 )
-		);
-	}
-
-	/**
-	 * Release the lock of an order, unless another call took it over as stale.
-	 *
-	 * @param int    $order_id Order ID.
-	 * @param string $lock     Value that lock_order() returned.
-	 */
-	private static function unlock_order( int $order_id, string $lock ): void {
-		global $wpdb;
-
-		$wpdb->query(
-			$wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK_OPTION_PREFIX . $order_id, $lock )
 		);
 	}
 
