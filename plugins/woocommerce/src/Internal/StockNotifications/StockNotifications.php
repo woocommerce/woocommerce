@@ -58,6 +58,7 @@ class StockNotifications implements RegisterHooksInterface {
 		add_action( 'woocommerce_installed', array( $this, 'on_install_or_update' ) );
 		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'on_feature_enabled_changed' ), 10, 2 );
 		add_filter( 'sanitize_option_' . self::ENABLE_OPTION_NAME, array( $this, 'handle_sanitize_option_feature' ) );
+		add_action( 'admin_notices', array( $this, 'handle_admin_notices' ) );
 	}
 
 	/**
@@ -74,9 +75,7 @@ class StockNotifications implements RegisterHooksInterface {
 	 * @return mixed
 	 */
 	public function handle_sanitize_option_feature( $value ) {
-		$extension_version = Constants::get_constant( 'WC_BIS_VERSION' );
-
-		if ( 'yes' !== $value || 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || ! is_string( $extension_version ) || version_compare( $extension_version, self::MIN_BIS_EXTENSION_VERSION, '>=' ) ) {
+		if ( 'yes' !== $value || 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || ! self::is_older_extension_active() ) {
 			return $value;
 		}
 
@@ -91,6 +90,41 @@ class StockNotifications implements RegisterHooksInterface {
 		}
 
 		return 'no';
+	}
+
+	/**
+	 * Tell the merchant why stock notifications are paused while an older Back In Stock Notifications extension is active.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 */
+	public function handle_admin_notices(): void {
+		if ( 'yes' !== get_option( self::ENABLE_OPTION_NAME, 'no' ) || ! self::is_older_extension_active() || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
+		printf(
+			'<div class="notice notice-warning"><p>%s</p></div>',
+			esc_html(
+				sprintf(
+					/* translators: %s: Back In Stock Notifications extension version, e.g. 3.4.0 */
+					__( 'WooCommerce\'s stock notifications are paused so shoppers don\'t get emailed twice. Update Back In Stock Notifications to version %s or later to move your sign-ups to WooCommerce, or deactivate it.', 'woocommerce' ),
+					self::MIN_BIS_EXTENSION_VERSION
+				)
+			)
+		);
+	}
+
+	/**
+	 * Check whether a Back In Stock Notifications extension too old to move its sign-ups is active.
+	 *
+	 * @return bool
+	 */
+	private static function is_older_extension_active(): bool {
+		$extension_version = Constants::get_constant( 'WC_BIS_VERSION' );
+
+		return is_string( $extension_version ) && version_compare( $extension_version, self::MIN_BIS_EXTENSION_VERSION, '<' );
 	}
 
 	/**
@@ -233,12 +267,13 @@ class StockNotifications implements RegisterHooksInterface {
 	 * Check whether the feature is enabled.
 	 *
 	 * Must not run before `init`: feature_is_enabled() builds the translated feature
-	 * definitions on first use. Every caller is hooked at `init` or later.
+	 * definitions on first use. Every caller is hooked at `init` or later. Off while an
+	 * older Back In Stock Notifications extension is active, so shoppers aren't emailed twice.
 	 *
 	 * @return bool
 	 */
 	private static function is_enabled(): bool {
-		return FeaturesUtil::feature_is_enabled( self::FEATURE_NAME ) || self::is_alpha_enabled();
+		return ( FeaturesUtil::feature_is_enabled( self::FEATURE_NAME ) || self::is_alpha_enabled() ) && ! self::is_older_extension_active();
 	}
 
 	/**
@@ -248,13 +283,13 @@ class StockNotifications implements RegisterHooksInterface {
 	 * `init`, such as `woocommerce_data_stores`: feature_is_enabled() would build the
 	 * translated feature definitions too early. Also honours the alpha constant, so it is
 	 * the single gate for code outside this class, such as the Analytics report routes,
-	 * menu item and data stores.
+	 * menu item and data stores. Off while an older Back In Stock Notifications extension is active.
 	 *
 	 * @internal
 	 * @return bool
 	 */
 	public static function is_enabled_before_init(): bool {
-		return 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || self::is_alpha_enabled();
+		return ( 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || self::is_alpha_enabled() ) && ! self::is_older_extension_active();
 	}
 
 	/**
