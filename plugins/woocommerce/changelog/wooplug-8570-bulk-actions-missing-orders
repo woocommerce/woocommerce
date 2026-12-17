@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent a critical error when bulk trashing, deleting or restoring orders and one of them no longer exists.
