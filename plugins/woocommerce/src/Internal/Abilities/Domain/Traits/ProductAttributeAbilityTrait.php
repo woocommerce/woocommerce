@@ -142,7 +142,8 @@ trait ProductAttributeAbilityTrait {
 	}
 
 	/**
-	 * Count the products that have terms of the attribute and the variations that select one.
+	 * Count the products that have the attribute and the variations that select one of its terms.
+	 * A product can list the attribute without terms, so the attribute meta counts as well as the terms.
 	 * Trashed and draft products count, since they lose the attribute too.
 	 *
 	 * @param string $taxonomy Attribute taxonomy, such as pa_color.
@@ -153,11 +154,17 @@ trait ProductAttributeAbilityTrait {
 
 		$products   = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT( DISTINCT tr.object_id )
-				FROM {$wpdb->term_relationships} AS tr
-				INNER JOIN {$wpdb->term_taxonomy} AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
-				WHERE tt.taxonomy = %s",
-				$taxonomy
+				"SELECT COUNT(*) FROM (
+					SELECT tr.object_id AS product_id
+					FROM {$wpdb->term_relationships} AS tr
+					INNER JOIN {$wpdb->term_taxonomy} AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+					WHERE tt.taxonomy = %s
+					UNION
+					SELECT post_id AS product_id FROM {$wpdb->postmeta}
+					WHERE meta_key = '_product_attributes' AND meta_value LIKE %s
+				) AS products",
+				$taxonomy,
+				'%' . $wpdb->esc_like( '"' . sanitize_title( $taxonomy ) . '"' ) . '%'
 			)
 		);
 		$variations = $wpdb->get_var(

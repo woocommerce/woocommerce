@@ -110,12 +110,36 @@ class ProductAttributeDeleteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should count a product that lists the attribute without terms as using it.
+	 */
+	public function test_refuses_attribute_listed_without_terms(): void {
+		$id = $this->create_attribute( 'Fit', 'fit' );
+		wp_insert_term( 'Slim', 'pa_fit' );
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_id( $id );
+		$attribute->set_name( 'pa_fit' );
+		$attribute->set_options( array() );
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'Jeans' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		$this->assertArrayHasKey( 'pa_fit', get_post_meta( $product->get_id(), '_product_attributes', true ) );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_attribute_in_use', $result->get_error_code() );
+		$this->assertSame( 1, $result->get_error_data()['usage']['products'] );
+		$this->assertSame( 0, $result->get_error_data()['usage']['variations'] );
+	}
+
+	/**
 	 * @testdox Should delete an attribute in use when the call confirms it, and return not found on a repeat.
 	 */
 	public function test_deletes_confirmed_attribute_in_use(): void {
-		$id = $this->create_attribute( 'Size', 'size' );
-		$this->create_variable_product( 'pa_size', array( 's', 'm' ) );
-		$input = array(
+		$id         = $this->create_attribute( 'Size', 'size' );
+		$product_id = $this->create_variable_product( 'pa_size', array( 's', 'm' ) );
+		$input      = array(
 			'id'             => $id,
 			'confirm_in_use' => true,
 		);
@@ -133,6 +157,11 @@ class ProductAttributeDeleteTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $repeat );
 		$this->assertSame( 'woocommerce_ability_product_attribute_not_found', $repeat->get_error_code() );
 		$this->assertSame( 404, $repeat->get_error_data()['status'] );
+
+		$this->create_attribute( 'Size', 'size' );
+		$attributes = wc_get_product( $product_id )->get_attributes();
+		$this->assertArrayHasKey( 'pa_size', $attributes, 'A new attribute with the same slug shows up on the product again, as the description says.' );
+		$this->assertSame( array(), $attributes['pa_size']->get_options() );
 	}
 
 	/**
