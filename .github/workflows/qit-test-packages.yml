@@ -1,13 +1,14 @@
 name: 'QIT test packages'
 
 on:
-    # Trunk publishes `nightly` once a day, so each publish needs only one approval.
+    # Trunk publishes `nightly` once a weekday, so each publish needs only one approval.
     schedule:
-        - cron: '23 5 * * *'
+        - cron: '23 5 * * 1-5'
     push:
         branches:
             - 'release/[0-9]+.[0-9]+'
-    # `released` skips beta and RC releases, which testers take from their branch's `x.y-rc-<sha>` labels.
+    # `released` skips beta and RC releases: their branch's pushes already publish `x.y-rc-<sha>`, and `x.y` until
+    # the line's first final tag. Release: Update stable tag starts a run from the tag when the stable line changes.
     release:
         types: [released]
     workflow_dispatch:
@@ -161,19 +162,53 @@ jobs:
                   node-version-file: '.nvmrc'
                   cache: ''
 
+            # Read on every attempt, after the approval wait: a re-run, or a late approval, of an older patch release must
+            # not move `x.y` and `latest` back, and a release branch stops moving `x.y` once its line has a final tag.
+            - name: 'Read the newest release of the line'
+              id: newest
+              env:
+                  REF: ${{ github.ref }}
+              run: |
+                  if [[ $REF == refs/heads/trunk ]]; then
+                      echo "publish=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  if [[ $REF == refs/tags/* ]]; then
+                      tag=${REF#refs/tags/}
+                      line=${tag%.*}
+                  else
+                      line=${REF#refs/heads/release/}
+                  fi
+                  # Read in full first, so a failed read stops the step instead of leaving a shorter list.
+                  tags=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$line.*")
+                  newest=$(awk '{ sub( "refs/tags/", "", $2 ); print $2 }' <<< "$tags" \
+                      | { grep -E "^${line//./\\.}\.[0-9]+$" || true; } | sort -V | tail -n 1)
+                  echo "newest=$newest" >> "$GITHUB_OUTPUT"
+                  echo "Newest release of $line: ${newest:-none yet}"
+                  if [[ $REF != refs/tags/* || $newest == "$tag" ]]; then
+                      echo "publish=true" >> "$GITHUB_OUTPUT"
+                  elif [ -z "$newest" ]; then
+                      echo "::error::Could not read the release tags of $line."
+                      exit 1
+                  else
+                      echo "::notice::$newest is newer than $tag, so this run publishes nothing."
+                  fi
+
             # After the approval wait, so `latest` follows the stable version at publish time.
             - name: 'Compute the labels'
               id: labels
+              if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
                   REF: ${{ github.ref }}
                   SHA: ${{ github.sha }}
+                  NEWEST: ${{ steps.newest.outputs.newest }}
               run: |
                   stable=""
                   if [[ $REF == refs/tags/* ]]; then
                       stable=$(curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 \
                           https://api.wordpress.org/plugins/info/1.0/woocommerce.json | jq -r '.version')
                   fi
-                  labels=$(node plugins/woocommerce/tests/e2e/envs/qit/ci/labels.mjs "$REF" "$SHA" "$stable")
+                  labels=$(node plugins/woocommerce/tests/e2e/envs/qit/ci/labels.mjs "$REF" "$SHA" "$stable" "$NEWEST")
                   echo "WordPress.org stable version: ${stable:-only read for release tags}"
                   echo "Labels: ${labels//$'\n'/ }"
                   echo "labels=${labels//$'\n'/ }" >> "$GITHUB_OUTPUT"
@@ -202,33 +237,6 @@ jobs:
                   export QIT_HOME="$RUNNER_TEMP/qit-home"
                   php qit-cli/qit partner:add --user="$QIT_USER" --qit_token="$QIT_TOKEN"
 
-            # Checked on every attempt: a re-run, or a late approval, of an older patch release must not move `x.y`
-            # and `latest` back. Trunk's `nightly` and release branches' unique candidate labels need no check.
-            - name: 'Check the tag is the newest release of its line'
-              id: newest
-              env:
-                  REF: ${{ github.ref }}
-              run: |
-                  if [[ $REF != refs/tags/* ]]; then
-                      echo "publish=true" >> "$GITHUB_OUTPUT"
-                      exit 0
-                  fi
-                  tag=${REF#refs/tags/}
-                  line=${tag%.*}
-                  # Read in full first, so a failed read stops the step instead of leaving a shorter list.
-                  tags=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$line.*")
-                  newest=$(awk '{ sub( "refs/tags/", "", $2 ); print $2 }' <<< "$tags" \
-                      | { grep -E "^${line//./\\.}\.[0-9]+$" || true; } | sort -V | tail -n 1)
-                  if [ -z "$newest" ]; then
-                      echo "::error::Could not read the release tags of $line."
-                      exit 1
-                  fi
-                  if [ "$newest" = "$tag" ]; then
-                      echo "publish=true" >> "$GITHUB_OUTPUT"
-                  else
-                      echo "::notice::$newest is newer than $tag, so this run publishes nothing."
-                  fi
-
             - name: 'Publish and confirm each label'
               if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
@@ -248,5 +256,5 @@ jobs:
                   stable_line=$(cut -d. -f1-2 <<< "$STABLE")
                   if [[ $REF == refs/tags/* && $LABELS != *latest* \
                       && $(printf '%s\n' "${tag%.*}" "$stable_line" | sort -V | tail -n 1) == "${tag%.*}" ]]; then
-                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. Once $tag is stable there, run this workflow from the tag to move it."
+                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. Release: Update stable tag starts a run from the tag that moves it once $tag is stable there."
                   fi

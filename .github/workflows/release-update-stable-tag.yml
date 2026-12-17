@@ -35,6 +35,7 @@ jobs:
       version: ${{ steps.extract-version.outputs.version }}
       branch: ${{ steps.extract-version.outputs.branch }}
       target-branches: ${{ steps.get-branches.outputs.branches }}
+      current-stable: ${{ steps.current-stable.outputs.current-stable }}
     steps:
       - name: Check confirmation
         run: |
@@ -307,6 +308,56 @@ jobs:
             # Write PR to summary.
             echo "✅ PR targeting \`$BRANCH_NAME\` [created](${pr_url})." >> $GITHUB_STEP_SUMMARY
           fi
+
+  # QIT's `latest` test packages follow the WordPress.org stable line. A patch on the same line already moved `x.y`
+  # from its own tag, so only a new line needs a run, started from the tag so it publishes that tag's build.
+  start-qit-test-packages:
+    name: 'Start QIT test packages for a new stable line'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [validate-release, update-wporg-stable-tag]
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout the tag's QIT scripts
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ needs.validate-release.outputs.version }}
+          persist-credentials: false
+          sparse-checkout: plugins/woocommerce/tests/e2e/envs/qit/ci
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: ''
+
+      - name: Start the QIT test packages run from the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          PREVIOUS_STABLE: ${{ needs.validate-release.outputs.current-stable }}
+        run: |
+          if [ "${PREVIOUS_STABLE%.*}" = "${VERSION%.*}" ]; then
+            echo "::notice::The stable line stays ${VERSION%.*}, so QIT's \`latest\` test packages need no new run."
+            exit 0
+          fi
+          script=plugins/woocommerce/tests/e2e/envs/qit/ci/labels.mjs
+          if [ ! -f "$script" ]; then
+            echo "::notice::$VERSION predates the QIT test packages, so QIT's \`latest\` stays where it is."
+            exit 0
+          fi
+          if ! labels=$(node "$script" "refs/tags/$VERSION" "$(git rev-parse HEAD)" "$VERSION" 2>&1); then
+            echo "::warning::$VERSION publishes no QIT test packages, so QIT's \`latest\` stays where it is: $labels"
+            exit 0
+          fi
+          if ! grep -qx latest <<< "$labels"; then
+            echo "::warning::$VERSION would publish ${labels//$'\n'/ } but not \`latest\`, so this workflow starts no QIT run."
+            exit 0
+          fi
+          gh workflow run qit-test-packages.yml --repo "$GITHUB_REPOSITORY" --ref "$VERSION"
+          echo "✅ Started [QIT test packages](https://github.com/$GITHUB_REPOSITORY/actions/workflows/qit-test-packages.yml) from $VERSION: its publish waits for approval in the \`qit-publish\` environment." >> "$GITHUB_STEP_SUMMARY"
 
   notify-release:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}

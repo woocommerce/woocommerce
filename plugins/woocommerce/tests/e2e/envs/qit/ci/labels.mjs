@@ -1,8 +1,8 @@
 /**
  * Computes the labels CI publishes the QIT test packages under, in publish order.
  *
- * Usage, from anywhere: node labels.mjs <ref> <sha> [<WordPress.org stable version>]
- * Only release tags read the stable version.
+ * Usage, from anywhere: node labels.mjs <ref> <sha> [<WordPress.org stable version>] [<newest final tag of the line>]
+ * Only release tags read the stable version, and only release branches the newest final tag (empty when none).
  * Prints one label per line, or exits non-zero with the reason.
  */
 
@@ -30,6 +30,7 @@ const PACKAGE_VERSION = new RegExp(
 const RELEASE_TAG = new RegExp(
 	`^refs/tags/${ NUMBER }\\.${ NUMBER }\\.${ NUMBER }$`
 );
+const RELEASE_VERSION = new RegExp( `^${ NUMBER }\\.${ NUMBER }\\.${ NUMBER }$` );
 const STABLE_VERSION = new RegExp(
 	`^${ NUMBER }\\.${ NUMBER }(\\.${ NUMBER })?$`
 );
@@ -50,14 +51,17 @@ const isBelow = ( line, floor ) =>
 	( line.major === floor.major && line.minor < floor.minor );
 
 /**
- * The labels to publish, in order: `nightly` for trunk; `x.y-rc-<sha7>` for `release/x.y`; `x.y`, then `latest` when
- * x.y is the WordPress.org stable line, for the release tag `x.y.z`. Pre-release tags publish nothing.
+ * The labels to publish, in order: `nightly` for trunk; `x.y-rc-<sha7>` for `release/x.y`, then `x.y` until the line
+ * has a final tag; `x.y`, then `latest` when x.y is the WordPress.org stable line, for the release tag `x.y.z`.
+ * Pre-release tags publish nothing.
  *
  * @param {Object} input
  * @param {string} input.ref            The Git ref the run is on.
  * @param {string} input.sha            The commit the packages were built from.
  * @param {string} input.packageVersion The `version` in plugins/woocommerce/package.json.
  * @param {string} input.stableVersion  WooCommerce's stable version on WordPress.org; only release tags read it.
+ * @param {string} input.lineRelease    The newest final `x.y.z` tag of the branch's line, or empty when it has none;
+ *                                      only release branches read it.
  * @return {string[]} The labels.
  * @throws {Error} When nothing may be published.
  */
@@ -66,6 +70,7 @@ export const computeLabels = ( {
 	sha,
 	packageVersion,
 	stableVersion,
+	lineRelease,
 } ) => {
 	const releaseMatch = RELEASE_REF.exec( ref ?? '' );
 	const tagMatch = RELEASE_TAG.exec( ref ?? '' );
@@ -107,7 +112,23 @@ export const computeLabels = ( {
 	}
 
 	if ( releaseMatch ) {
-		return [ `${ line.name }-rc-${ sha.slice( 0, 7 ) }` ];
+		const candidate = `${ line.name }-rc-${ sha.slice( 0, 7 ) }`;
+		if ( ! lineRelease ) {
+			return [ candidate, line.name ];
+		}
+		const lineReleaseMatch = RELEASE_VERSION.exec( lineRelease );
+		if (
+			! lineReleaseMatch ||
+			! isSameLine(
+				toLine( lineReleaseMatch[ 1 ], lineReleaseMatch[ 2 ] ),
+				line
+			)
+		) {
+			throw new Error(
+				`the line's newest release ${ quote( lineRelease ) } is not a final ${ line.name }.Z tag.`
+			);
+		}
+		return [ candidate ];
 	}
 	if ( ! tagMatch ) {
 		return [ 'nightly' ];
@@ -135,13 +156,14 @@ if (
 	process.argv[ 1 ] &&
 	realpathSync( process.argv[ 1 ] ) === import.meta.filename
 ) {
-	const [ ref, sha, stableVersion ] = process.argv.slice( 2 );
+	const [ ref, sha, stableVersion, lineRelease ] = process.argv.slice( 2 );
 	try {
 		const labels = computeLabels( {
 			ref,
 			sha,
 			packageVersion: readPackageVersion(),
 			stableVersion,
+			lineRelease,
 		} );
 		process.stdout.write( `${ labels.join( '\n' ) }\n` );
 	} catch ( error ) {
