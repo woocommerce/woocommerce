@@ -417,6 +417,22 @@ The product is one of those fields. The first write to a scope puts the product 
 
 The store never clears a record: not after an add to the cart, and not on navigation. Each block decides when its draft goes.
 
+#### Naming a scope in PHP
+
+`ProductScopes::get_scope_name()` (`src/Blocks/SharedStores/ProductScopes.php`) turns a form name into a `scopeName`. Like the store, it is internal, and no block calls it yet.
+
+```php
+// For this page only: the same on every render of the page, including after paging, sorting or filtering.
+$scope_name = ProductScopes::get_scope_name( 'hoodie-form' );
+
+// For every page: the same on every page.
+$scope_name = ProductScopes::get_scope_name( 'hoodie-form', false );
+```
+
+-   Calls with the same form name and the same choice get the same name, wherever on the page they are made, so two surfaces that give one form name share one record. To keep two scopes apart, such as two copies of one block, give them different form names.
+-   A name for this page only differs on another page: another product, archive, search or page. It stays the same when the shopper pages, sorts or filters, or when the cart refreshes the page.
+-   The form name is used exactly as given, so `Hoodie-form` and `hoodie-form` are two names. Build it from data that is the same on every render.
+
 #### Adding a draft to the cart
 
 Pass the draft's `id`, `quantity` and `variation` to `addCartItem`:
