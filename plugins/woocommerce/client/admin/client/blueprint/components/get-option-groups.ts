@@ -62,7 +62,6 @@ const OPTIONS_GROUPS = {
 	woocommerce_enable_delayed_account_creation: 'Accounts',
 	woocommerce_enable_signup_and_login_from_checkout: 'Accounts',
 	woocommerce_enable_myaccount_registration: 'Accounts',
-	woocommerce_registration_generate_password: 'Accounts',
 	woocommerce_erasure_request_removes_order_data: 'Accounts',
 	woocommerce_erasure_request_removes_download_data: 'Accounts',
 	woocommerce_allow_bulk_remove_personal_data: 'Accounts',
