@@ -64,7 +64,7 @@ Clients read the annotations to decide whether to ask the merchant first and whe
 
 - Set `'readonly' => true` on every ability that does not write. `Ability::validate_output()` adds a hint to an invalid output error that the ability may already have saved changes. It leaves out the hint only when `readonly` is `true`.
 - Set `destructive: true` when a call can overwrite or delete existing data, and `false` when it only adds. A create can be destructive: an order created as processing reduces the stock of existing products.
-- Set `idempotent: true` when repeating a call with the same input changes nothing more, even when the repeat returns an error such as "already trashed".
+- Set `idempotent: true` when repeating a call with the same input changes nothing more, even when the repeat returns an error such as "already trashed". The REST run endpoint of the Abilities API then expects DELETE instead of POST for a destructive ability, so leave an existing destructive update non-idempotent: `CustomerUpdate` does.
 
 Do not use `destructive: false` to mean read-only. An email send only adds, so it is not destructive, but it still changes the store.
 
