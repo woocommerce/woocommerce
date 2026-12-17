@@ -96,24 +96,32 @@ class ItemStockValidator {
 			}
 		}
 
-		$available = array();
-		$errors    = array();
+		$stock_quantities = array();
+		$held_quantities  = array();
+		$errors           = array();
+
 		foreach ( $pending as $item_id => $product ) {
 			$stock_id = $product->get_stock_managed_by_id();
-			if ( ! array_key_exists( $stock_id, $available ) ) {
-				$stock_product          = $stock_id === $product->get_id() ? $product : wc_get_product( $stock_id );
-				$available[ $stock_id ] = $stock_product instanceof WC_Product && $product->managing_stock()
-					? max( 0.0, (float) $stock_product->get_stock_quantity() - wc_get_held_stock_quantity( $stock_product, $order->get_id() ) )
-					: null;
+			if ( ! array_key_exists( $stock_id, $stock_quantities ) ) {
+				$stock_product                = $stock_id === $product->get_id() ? $product : wc_get_product( $stock_id );
+				$stock_quantities[ $stock_id ] = null;
+				$held_quantities[ $stock_id ]  = 0.0;
+				if ( $stock_product instanceof WC_Product && $product->managing_stock() ) {
+					$stock_quantities[ $stock_id ] = (float) $stock_product->get_stock_quantity();
+					$held_quantities[ $stock_id ]  = (float) wc_get_held_stock_quantity( $stock_product, $order->get_id() );
+				}
 			}
 
-			$stock = $available[ $stock_id ];
-			if ( $product->is_in_stock() && ( null === $stock || $quantities[ $stock_id ] <= $stock ) ) {
+			$stock  = $stock_quantities[ $stock_id ];
+			$demand = $held_quantities[ $stock_id ] + $quantities[ $stock_id ];
+			// Allow only floating-point noise, not a meaningful fractional stock shortage.
+			if ( $product->is_in_stock() && ( null === $stock || $demand <= $stock || abs( $demand - $stock ) < 1e-10 ) ) {
 				continue;
 			}
 
-			$name = wp_strip_all_tags( $product->get_formatted_name() );
-			if ( ! $product->is_in_stock() || 0.0 === $stock ) {
+			$available = null === $stock ? null : max( 0.0, $stock - $held_quantities[ $stock_id ] );
+			$name      = wp_strip_all_tags( $product->get_formatted_name() );
+			if ( ! $product->is_in_stock() || 0.0 === $available ) {
 				/* translators: %s: Product name, including SKU or ID and variation attributes. */
 				$errors[ $item_id ] = sprintf( __( '“%s” is out of stock. Remove this item from the order or replenish its stock, then try again.', 'woocommerce' ), $name );
 			} else {
@@ -122,7 +130,7 @@ class ItemStockValidator {
 					__( '“%1$s” has insufficient stock (required: %2$s, available: %3$s). Reduce the quantity, remove this item from the order, or replenish its stock, then try again.', 'woocommerce' ),
 					$name,
 					wc_format_localized_decimal( wc_format_decimal( $quantities[ $stock_id ] ) ),
-					wc_format_localized_decimal( wc_format_decimal( $stock ?? 0 ) )
+					wc_format_localized_decimal( wc_format_decimal( $available ?? 0 ) )
 				);
 			}
 		}
