@@ -50,23 +50,23 @@ Core ability output types are never nullable. Omit an unavailable field instead 
 
 ## Keep the contract the same across abilities
 
-Agents learn one rule and apply it to every ability. Follow the rules the other abilities follow:
+Agents learn one rule and apply it to every ability. Some existing abilities do not follow these rules yet. Follow them in new code, but change an existing ability's error codes, input or annotations only when the task asks for it, because clients may depend on them.
 
 - Name error codes `woocommerce_ability_<resource>_<reason>`, also for not-found errors.
-- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress function refuses the input, keep its error code and message.
+- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress function refuses the input, return its message under an ability error code.
 - Accept in a write every value the matching query returns, in the same format, so an agent can send back what it read.
 - Give every list a `maxItems` and every free-text string a `maxLength`, and state the limit in the field description. Use the limit that similar fields in other abilities use.
-- Give a query that returns a list `include`, paging and a `total`. An empty `include` means no filter.
+- Give a query that returns a list `include` and a `total`, and paging when the list can grow large. An empty `include` means no filter.
 
 ## Set the annotations by what a call changes
 
 Clients read the annotations to decide whether to ask the merchant first and whether to retry.
 
 - Set `'readonly' => true` on every ability that does not write. `Ability::validate_output()` adds a hint to an invalid output error that the ability may already have saved changes. It leaves out the hint only when `readonly` is `true`.
-- Set `destructive: true` when a call changes something that deleting its result cannot undo. A create can be destructive: an order created as processing reduces stock and emails the customer.
+- Set `destructive: true` when a call can overwrite or delete existing data, and `false` when it only adds. A create can be destructive: an order created as processing reduces the stock of existing products.
 - Set `idempotent: true` when repeating a call with the same input changes nothing more, even when the repeat returns an error such as "already trashed".
 
-Do not use `destructive: false` to mean read-only. A create or an email send can be non-destructive and still change the store.
+Do not use `destructive: false` to mean read-only. An email send only adds, so it is not destructive, but it still changes the store.
 
 ## Suggested next steps in ability errors
 
