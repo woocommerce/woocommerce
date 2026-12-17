@@ -241,6 +241,51 @@ class Html_Order_Item_Meta_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Stored meta values for which an extension returns a formatted value that can't be shown as text.
+	 *
+	 * @return array<string, array{0: mixed, 1: mixed, 2: string|null}>
+	 */
+	public function provide_formatted_values_that_are_not_text(): array {
+		return array(
+			'stored text, formatted array'    => array( '["A1","B2"]', array( 'A1', 'B2' ), '["A1","B2"]' ),
+			'stored text, formatted object'   => array( '{"zone":"EU"}', (object) array( 'zone' => 'EU' ), '{"zone":"EU"}' ),
+			'stored array, formatted array'   => array( array( 'A1', 'B2' ), array( 'A1', 'B2' ), null ),
+			'stored object, formatted object' => array( (object) array( 'zone' => 'EU' ), (object) array( 'zone' => 'EU' ), null ),
+		);
+	}
+
+	/**
+	 * @testdox Updating an order keeps the stored value when an extension's formatted value is not text.
+	 * @dataProvider provide_formatted_values_that_are_not_text
+	 *
+	 * @param mixed       $stored_value    Stored meta value.
+	 * @param mixed       $formatted_value Value the extension returns for editing.
+	 * @param string|null $expected_field  Expected edit field value, or null when there should be no field.
+	 */
+	public function test_admin_update_keeps_stored_value_when_formatted_value_is_not_text( $stored_value, $formatted_value, ?string $expected_field ): void {
+		$item    = $this->create_item_with_meta( array( 'foo' => $stored_value ) );
+		$meta_id = $item->get_meta_data()[0]->id;
+
+		add_filter(
+			'woocommerce_order_item_get_formatted_meta_data',
+			function ( $formatted_meta ) use ( $meta_id, $formatted_value ) {
+				$formatted_meta[ $meta_id ] = (object) array(
+					'key'           => 'foo',
+					'value'         => $formatted_value,
+					'display_key'   => 'Foo',
+					'display_value' => 'Shown to the merchant',
+				);
+				return $formatted_meta;
+			}
+		);
+
+		$fields = $this->get_posted_meta_fields( $this->render_item_meta( $item ), $item->get_id() );
+
+		$this->assertSame( $expected_field, $fields['meta_value'][ $item->get_id() ][ $meta_id ] ?? null, 'Only a value that can be shown as text should be editable.' );
+		$this->assertEquals( array( 'foo' => $stored_value ), $this->update_item_in_admin( $item ), 'Update should not change the stored value.' );
+	}
+
+	/**
 	 * Create an order with one product line item holding the given meta.
 	 *
 	 * @param array<string, mixed> $meta Meta values by key.

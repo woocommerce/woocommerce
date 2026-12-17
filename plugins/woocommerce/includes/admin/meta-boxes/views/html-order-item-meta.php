@@ -48,10 +48,15 @@ $hidden_order_itemmeta = \Automattic\WooCommerce\Internal\Utilities\OrderItemMet
 						continue;
 					}
 
-					// Extensions can filter the formatted entries. Use the stored key or value only when the formatted one is its decoded copy.
+					// Extensions can filter the formatted entries. Use the stored key or value when the formatted one is its decoded copy or isn't scalar.
 					$raw_meta   = $raw_meta_data[ $meta_id ] ?? null;
-					$meta_key   = $raw_meta && rawurldecode( (string) $raw_meta->key ) === (string) $meta->key ? $raw_meta->key : $meta->key;
-					$meta_value = $raw_meta && is_scalar( $raw_meta->value ) && rawurldecode( (string) $raw_meta->value ) === (string) $meta->value ? $raw_meta->value : $meta->value;
+					$meta_key   = $raw_meta && ( ! is_scalar( $meta->key ) || rawurldecode( (string) $raw_meta->key ) === (string) $meta->key ) ? $raw_meta->key : $meta->key;
+					$meta_value = $raw_meta && is_scalar( $raw_meta->value ) && ( ! is_scalar( $meta->value ) || rawurldecode( (string) $raw_meta->value ) === (string) $meta->value ) ? $raw_meta->value : $meta->value;
+
+					// A value that can't be shown as text gets no edit row, so saving the form leaves the stored value alone.
+					if ( is_array( $meta_value ) || ( is_object( $meta_value ) && ! method_exists( $meta_value, '__toString' ) ) ) {
+						continue;
+					}
 					?>
 					<tr data-meta_id="<?php echo esc_attr( $meta_id ); ?>">
 						<td>
