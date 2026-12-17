@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
-Comment: Document REST parity, permissions and extensibility rules for Core abilities; no production change.
+Comment: Document REST parity, permissions, extensibility and shared contract rules for Core abilities; no production change.
 

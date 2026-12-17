@@ -6,7 +6,7 @@ The Core abilities live in `Domain/`. `AbilitiesLoader` registers them with `Abi
 
 An ability does what a merchant can already do in wp-admin or through the `wc/v3` REST API. Before you write one, read the REST controller and the admin screen for the same task. Match their validation and side effects. For example, `ProductTermDelete` gives products left without a category the default one, as the REST route does.
 
-When the ability has to behave differently, decide that on purpose and say why in the pull request. The Store API (`wc/store/v1`) is the reference only for actions a shopper takes, such as cart and checkout. It checks what a shopper may do, not what a merchant may do.
+When the ability has to behave differently, decide that on purpose and say why in the pull request. Do not copy a bug: when REST or wp-admin is wrong, say so in the pull request. The Store API (`wc/store/v1`) is the reference only for actions a shopper takes, such as cart and checkout. It checks what a shopper may do, not what a merchant may do.
 
 ## Check permissions as the REST API does
 
@@ -21,7 +21,7 @@ Use the same check as the matching REST route, usually one of the `wc_rest_check
 Extensions react to the writes that wp-admin and REST make. An ability must make the same writes, so those extensions still run.
 
 - Write through the `WC_Data` objects and WooCommerce functions that REST uses, so the `woocommerce_new_*`, `woocommerce_update_*` and status change actions fire. Do not write post meta, options or tables directly when an object or function owns the data.
-- Apply the filters REST applies, with the same arguments, such as `woocommerce_*_object_trashable` before a delete.
+- Fire the hooks and apply the filters REST does, under the same conditions and with the same arguments. For example, fire a status change hook only when the status changes, and apply `woocommerce_*_object_trashable` before a delete.
 - Build a write ability on `ActionableAbility`, add its resource as a subclass of `Resources/AbstractResource` if it has none yet, and let `save()` write the object. `ActionableAbility` then runs the fields, validators and after-save callbacks that extensions register.
 - Add a new filter only when extensions need a choice that no existing hook offers. Prefix it with `woocommerce_ability_`.
 
@@ -48,11 +48,25 @@ Keep:
 
 Core ability output types are never nullable. Omit an unavailable field instead of returning `null`. Declare date fields as `string` with the `date-time` format.
 
-## Mark abilities that do not write as read-only
+## Keep the contract the same across abilities
 
-Set `'readonly' => true` in the `annotations` meta of every ability that does not write. `Ability::validate_output()` adds a hint to an invalid output error that the ability may already have saved changes. It leaves out the hint only when `readonly` is `true`.
+Agents learn one rule and apply it to every ability. Follow the rules the other abilities follow:
 
-Do not use `destructive` for this. An ability with `destructive: false`, such as a create or an email send, still changes the store.
+- Name error codes `woocommerce_ability_<resource>_<reason>`, also for not-found errors.
+- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress function refuses the input, keep its error code and message.
+- Accept in a write every value the matching query returns, in the same format, so an agent can send back what it read.
+- Give every list a `maxItems` and every free-text string a `maxLength`, and state the limit in the field description. Use the limit that similar fields in other abilities use.
+- Give a query that returns a list `include`, paging and a `total`. An empty `include` means no filter.
+
+## Set the annotations by what a call changes
+
+Clients read the annotations to decide whether to ask the merchant first and whether to retry.
+
+- Set `'readonly' => true` on every ability that does not write. `Ability::validate_output()` adds a hint to an invalid output error that the ability may already have saved changes. It leaves out the hint only when `readonly` is `true`.
+- Set `destructive: true` when a call changes something that deleting its result cannot undo. A create can be destructive: an order created as processing reduces stock and emails the customer.
+- Set `idempotent: true` when repeating a call with the same input changes nothing more, even when the repeat returns an error such as "already trashed".
+
+Do not use `destructive: false` to mean read-only. A create or an email send can be non-destructive and still change the store.
 
 ## Suggested next steps in ability errors
 
