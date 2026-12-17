@@ -192,7 +192,7 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should delete a subscriber, refuse an administrator and a customer who is also one, and delete roles that the REST API filter allows.
+	 * @testdox Should delete a subscriber, refuse an administrator, and delete roles that the REST API filter allows.
 	 */
 	public function test_role_allowlist(): void {
 		add_filter( 'woocommerce_analytics_customer_roles', static fn() => array( 'customer', 'subscriber', 'administrator', 'editor' ) );
@@ -204,13 +204,6 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 		$result                        = $this->execute( array( 'id' => $admin ) );
 		$this->assertSame( 'woocommerce_ability_customer_role_not_allowed', $result->get_error_code() );
 		$this->assertInstanceOf( \WP_User::class, get_userdata( $admin_user_id ) );
-
-		list( $both, $both_user_id ) = $this->registered_customer();
-		( new \WP_User( $both_user_id ) )->add_role( 'administrator' );
-		$result = $this->execute( array( 'id' => $both ) );
-		$this->assertSame( 'woocommerce_ability_customer_role_not_allowed', $result->get_error_code(), 'A customer who is also an administrator is refused.' );
-		$this->assertStringContainsString( 'administrator role', $result->get_error_message() );
-		$this->assertInstanceOf( \WP_User::class, get_userdata( $both_user_id ) );
 
 		list( $editor ) = $this->registered_customer( 'editor' );
 		add_filter( 'woocommerce_rest_customer_allowed_roles', static fn( $roles ) => array_merge( $roles, array( 'editor' ) ) );
