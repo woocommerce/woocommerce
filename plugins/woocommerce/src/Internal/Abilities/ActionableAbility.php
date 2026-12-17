@@ -16,58 +16,15 @@ use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * An ability that changes a primary object, and optionally secondary objects,
- * and saves them in one call. Register it with a subclass as the
- * `ability_class`. The execute callback loads the primary object, checks the
- * `extensions` input against the field input schemas, changes the objects in memory,
- * runs the `validate_callback` and then the `stage_callback` of each field, runs the
- * validators that ExtensibleAbilities::register_validator() adds, saves, runs the
- * `after_save_callback` of each field, and then prepares the response. A rejection before the save saves nothing. When prepare_response()
- * returns a WP_Error or throws, the change is already saved, so the error message names
- * the saved object, and the error data gets `saved` set to true and the `id`
- * of the object.
+ * Base class of Core's write abilities. It saves one call's changes as a whole, and runs what extensions
+ * register with ExtensibleAbilities around that save.
  *
- * The input schema gets the `extensions` property of the resource, so the
- * ability accepts the fields with no extra code.
- *
- * With the feature off, the input schema gets no `extensions` property and the
- * input is ignored. An ability whose own input schema sets
- * `additionalProperties` to false rejects it instead.
- *
- * Each ability saves its own object in save(). The ID and the type of an object
- * come from the callbacks of its resource, so the resource must be registered
- * with ExtensibleAbilitiesRuntime::register_resource(). The default save() saves a
- * `WC_Data` object. An ability for another object, such as a `WP_Term` or a
- * `WP_Comment`, sets its new values on the object in memory in change(), so the
- * validators see them. Its own save() writes the whole object when the input
- * changed it or when has_staged_fields() says a field's `stage_callback` ran on
- * it, so what the callback set is saved in the same write as Core's values.
- *
- * The object that load() returns is the primary object. An ability that saves
- * more objects returns them from change(). These are the secondary objects. The field
- * writes of every object run first, then the validators of each object's own
- * resource, before the first save. The objects that get_objects_to_delete() lists get the
- * validators too.
- *
- * Only save() saves, inside a database transaction. A WP_Error or an exception
- * from save() rolls back every row it wrote, so an ability that saves secondary
- * objects leaves nothing behind when a later save fails. After the last save,
- * still inside the transaction, the `after_save_callback` of each field writes the
- * value Core does not save with the object, such as a row in a table of the
- * extension. Then the callbacks that ExtensibleAbilities::register_after_save()
- * adds write what the saved objects imply elsewhere, such as the price range a
- * variable parent derives from its variations. They also see the objects the
- * call deleted and the field values the call sent. A refusal in either step rolls
- * the call back too. Once the change is final, the callbacks that
- * ExtensibleAbilities::register_after_complete() adds run, before prepare_response().
- * They may send email and make HTTP requests. When a query hits a
- * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
- * back and fails with a WP_Error instead of reporting the write. A rollback drops the
- * object caches of the objects the call saved or deleted. It does nothing when
- * WC_USE_TRANSACTIONS is false or on a table engine without transactions. The other
- * steps must not save, send email or make HTTP requests.
- *
- * The API is experimental while the `extensible_abilities` feature exists.
+ * A subclass loads the primary object in load(), changes it and returns any secondary objects in change(),
+ * saves in save() and builds the output in prepare_response(). Around those steps, the base class writes the
+ * extension fields, runs the validators, and runs the after-save callbacks inside the transaction of the save,
+ * then the after-complete callbacks once the change is final. A refusal before the save saves nothing, and a
+ * failure inside the transaction rolls every write of the call back. An error after the save says the change
+ * is saved, so the client does not send it again.
  *
  * @internal
  *

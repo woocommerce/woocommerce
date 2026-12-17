@@ -14,8 +14,8 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Holds what extensions register with ExtensibleAbilities, and the helpers that Core's abilities use to read and
- * write extension fields, run filters and call the registered callbacks. It also registers the resources, which
- * stays private to Core.
+ * write extension fields, run filters and call the registered callbacks. It also registers the resources. Only
+ * Core registers resources.
  *
  * @internal
  *
@@ -79,9 +79,9 @@ class ExtensibleAbilitiesRuntime {
 	private static array $primed = array();
 
 	/**
-	 * Whether the store enabled the experimental feature.
+	 * Whether the store turned on the experimental `extensible_abilities` feature.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @return bool
 	 */
@@ -102,40 +102,32 @@ class ExtensibleAbilitiesRuntime {
 	private const JSON_TYPES = array( 'array', 'boolean', 'integer', 'null', 'number', 'object', 'string' );
 
 	/**
-	 * Register a resource that abilities format, so extensions can register fields on it.
+	 * Register a kind of object that abilities read and write, so extensions can add fields, filters and callbacks to it.
 	 *
-	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`,
-	 * `coupon` and `shipping_method` there. An extension registers a resource that its own abilities format, and then calls
-	 * `add_fields_to_object()` and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
+	 * Core registers its resources before `woocommerce_extensible_abilities_init` fires, each through a subclass of
+	 * Resources\AbstractResource. An extension's registration for a resource that is not registered is refused.
 	 * Registering the same resource again does nothing.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
-	 * @param string $resource_name Slug of the resource, such as `ticket`.
+	 * @param string $resource_name Slug of the resource: an ExtensibleAbilitiesResource constant.
 	 * @param array  $args          {
-	 *     Arguments of the resource. The ID and type callbacks are required.
+	 *     Resource arguments.
 	 *
-	 *     @type callable $object_id_callback   Receives an object of the resource and returns its ID as an integer,
-	 *                                          or zero when the object is not saved yet. Core's `product` returns
-	 *                                          `get_id()` and its `product_term` returns the term ID.
-	 *     @type callable $object_type_callback Receives an object of the resource and returns its type as a string,
-	 *                                          which the `object_types` of a field are compared with. Core's `product`
-	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
-	 *                                          discount type, its `customer` the user role, its `product_review`
-	 *                                          the comment type and its `shipping_method` the method ID, such as
-	 *                                          `flat_rate`. A reply to a review is a `product_review` too, with the
-	 *                                          type `comment`, like an older review that has a rating.
-	 *     @type callable $parent_types_callback Optional. Receives an object of the resource and returns the other
-	 *                                          types it counts as, so a field that lists one of them also applies to
-	 *                                          the object unless the field is `exact`. Core's `product` returns
-	 *                                          `variation` for every variation, such as a `subscription_variation`.
-	 *     @type string[] $query_clauses        Optional. Clauses that the list ability of the resource runs, such as
-	 *                                          `meta_query`, `tax_query`, `include_ids` and `exclude_ids`. A query
-	 *                                          filter can return only these. Without it, a filter can return any clause.
-	 *     @type callable $clean_cache_callback Optional. Receives an object of the resource and its ID, and drops the
-	 *                                          caches of the object. Core calls it when it rolls back a call that saved
-	 *                                          or deleted the object, so a later read in the same request does not see
-	 *                                          the rolled back rows.
+	 *     @type callable $object_id_callback    `function( object $object ): int`. Required. Returns the ID of the
+	 *                                           object, or zero when it is not saved yet. Prime callbacks key their
+	 *                                           entries by this ID.
+	 *     @type callable $object_type_callback  `function( object $object ): string`. Required. Returns the type of
+	 *                                           the object, which the `object_types` of a field are compared with.
+	 *     @type callable $parent_types_callback `function( object $object ): string[]`. Optional. Returns the other
+	 *                                           types the object counts as, so a field scoped to one of them also
+	 *                                           applies to the object, unless the field is `exact`.
+	 *     @type string[] $query_clauses         Optional. The clauses that the list ability of the resource runs. A
+	 *                                           query filter that returns another clause fails the call. Without it, a
+	 *                                           filter can return any clause.
+	 *     @type callable $clean_cache_callback  `function( object $object, int $id ): void`. Optional. Drops the
+	 *                                           caches of the object after a rollback, so a read in the same request
+	 *                                           does not see the rolled back data.
 	 * }
 	 */
 	public static function register_resource( string $resource_name, array $args = array() ): void {
@@ -169,121 +161,11 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Register a field that the abilities of a resource return under `extensions.<namespace>.<field>`.
+	 * Store a field. ExtensibleAbilities::register_field() documents the arguments.
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. A call after that action is refused.
-	 * The resource must be registered with `register_resource()`.
-	 * A field declares `get_callback` and `output_schema` to be readable, and `input_schema` to be writable.
-	 * A writable field can have three callbacks, which run in this order: `validate_callback` checks the
-	 * value, `stage_callback` puts it on the object in memory, and `after_save_callback` writes it after
-	 * the save. Each one is optional, and each one is refused without `input_schema`.
+	 * @since 11.5.0
 	 *
-	 * A field kept on the object, such as a meta value of a `WC_Data` object or a property of another
-	 * object, such as a `WP_Term`, has a `stage_callback`, and Core saves the value with the object. A field
-	 * kept elsewhere, such as a row in a table of the extension or the meta of a term, has an
-	 * `after_save_callback`, which gets the saved object and its ID.
-	 *
-	 * When a `stage_callback` runs on an object that is not `WC_Data`, Core writes the whole object, even
-	 * if the value did not change, so hooks such as `edited_term` fire.
-	 *
-	 * @since 11.3.0
-	 *
-	 * @param array $args {
-	 *     Field arguments.
-	 *
-	 *     @type string   $resource     Resource that an ability formats, for example `product`, `order` or `order_item`.
-	 *     @type string   $namespace    Slug of the extension that owns the field, such as `subscriptions`.
-	 *     @type string   $field        Field name inside the namespace, such as `trial_length`.
-	 *     @type array    $output_schema Optional. JSON schema of the value that `get_callback` returns. Required
-	 *                                  with `get_callback`. It needs one `type` other than null, because clients
-	 *                                  expect one type for each field. Core publishes it as declared. Its
-	 *                                  `title` is the label clients show. Leave a nested property out when it has
-	 *                                  no value. Where a nested value must be null, such as an item of a list,
-	 *                                  declare it with an `anyOf` that has a `{"type":"null"}` branch. A list of
-	 *                                  types is refused in every nested schema under `properties`,
-	 *                                  `patternProperties`, `additionalProperties`, `items`, `anyOf` and `oneOf`,
-	 *                                  which are the keywords with a nested schema that WordPress supports (see
-	 *                                  `rest_get_allowed_schema_keywords()`), and under `allOf`, which
-	 *                                  WooCommerce also reads, because some clients refuse it.
-	 *     @type array    $object_types Optional. The object types the field applies to, as the `object_type_callback` of
-	 *                                  the resource returns them, such as `simple` and `subscription` for a product,
-	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item or `product_brand`
-	 *                                  for a term. It takes one of two forms:
-	 *                                  - `array( 'include' => array( 'simple', 'subscription' ) )`: only these types.
-	 *                                  - `array( 'exclude' => array( 'variation' ) )`: every type except these,
-	 *                                    also the types that other extensions register later.
-	 *                                  A field with both `include` and `exclude` is refused. A listed type also
-	 *                                  matches the objects that count as it, as the `parent_types_callback` of the
-	 *                                  resource returns them: a product field that excludes `variation` also leaves
-	 *                                  out every subscription variation. Add `'exact' => true` to match the type of
-	 *                                  the object only. The abilities leave the field out of the objects it does not
-	 *                                  apply to, and an ability that writes the resource refuses a write to them. The
-	 *                                  write is checked against the type after Core's changes and before any field is
-	 *                                  staged, so a type that a `stage_callback` sets does not count. A rule about the
-	 *                                  final type goes in a validator. Omit it for every type: an `order_item` field
-	 *                                  without it is then read on product, shipping, fee and coupon lines and on the
-	 *                                  items of the types that extensions register, such as `gift_card`, so its
-	 *                                  `get_callback` must accept each of them.
-	 *     @type callable $get_callback Optional. Receives the object and the entry that the prime callback of the
-	 *                                  same namespace returned for it, and returns the value. The entry is null
-	 *                                  when no list was loaded for the object, or when the prime callback failed
-	 *                                  or returned no array. The callback then loads the data of that one
-	 *                                  object itself. A user-defined function, method or closure that needs no
-	 *                                  entry can take only the object. A PHP built-in function with a fixed
-	 *                                  number of parameters, such as `get_class`, fails on the extra argument,
-	 *                                  so wrap it in a closure. A second parameter always receives the entry, so the callback must not
-	 *                                  use it for another value with a default. A field without it
-	 *                                  is not in the output. Required with `output_schema`. Return null when the
-	 *                                  object has no value, and the field is left out with no error. Any other
-	 *                                  value that `output_schema` does not allow fails the call with
-	 *                                  `woocommerce_ability_field_output_invalid`. A callback that throws fails
-	 *                                  the call with `woocommerce_ability_extension_failed`. It reads the object
-	 *                                  it is given, not the database, because an ability can format an object
-	 *                                  before it is saved. An empty array for an `object` is sent as `{}`. The
-	 *                                  callback must not return a list for an `object` or a `date-time` without
-	 *                                  a UTC offset: the schema check accepts them, and a strict client refuses
-	 *                                  the whole result.
-	 *     @type array    $input_schema Optional. JSON schema of the value that the client sends. It makes the
-	 *                                  field writable. It needs
-	 *                                  one `type` name, or an `anyOf` where each branch has one `type` name. A
-	 *                                  list of types is refused, at the top level and in every nested schema under
-	 *                                  the keywords listed for `output_schema`, because some clients refuse it: a
-	 *                                  nullable value uses `[{"type":"string"},{"type":"null"}]` as its `anyOf`.
-	 *                                  Core publishes it as declared. A value can be null only where it declares
-	 *                                  null.
-	 *     @type callable $validate_callback Optional. Receives the object and the value, before any field is
-	 *                                  staged and before the validators of the resource, when an ability
-	 *                                  creates or updates the object. It returns a WP_Error to refuse the
-	 *                                  value, and then nothing is saved and the field's other callbacks do not
-	 *                                  run. It holds every rule on the value of the field. It only reads: it
-	 *                                  does not change the object, save, send email or make HTTP requests.
-	 *     @type callable $stage_callback Optional. Receives the object and the value, and changes the object in
-	 *                                  memory, after the `validate_callback` of every field. It also runs after
-	 *                                  Core refuses another value of the primary object. It can return a
-	 *                                  WP_Error to refuse the value, but a rule on the value belongs in
-	 *                                  `validate_callback`. Without a `stage_callback` or an `after_save_callback`,
-	 *                                  Core only checks the value against `input_schema`, and validators and save callbacks
-	 *                                  read it with the `sent()` method of their context. Rules:
-	 *                                  1. It only sets values in memory. It does not save, send email
-	 *                                     or make HTTP requests.
-	 *                                  2. A null value, where `input_schema` declares null, deletes the value
-	 *                                     of the field.
-	 *                                  3. It writes one object: the one it receives. Data that a
-	 *                                     write must keep on another object, such as a price range
-	 *                                     that a variable parent derives from its variations, is
-	 *                                     written by a callback that register_after_save() adds.
-	 *     @type callable $after_save_callback Optional. Receives the saved object and the value, after every
-	 *                                  object of the call is saved, inside the transaction of the ability and
-	 *                                  before the callbacks that register_after_save() adds. The object has its ID, also on a create. It writes the
-	 *                                  value where Core does not save it with the object. It does not validate,
-	 *                                  because the save hooks have already fired. A WP_Error or a thrown
-	 *                                  exception rolls back every save of the call, so it is for a failed
-	 *                                  write, such as a database error. It must not send email or make HTTP
-	 *                                  requests, because a rollback does not reach outside the database. It
-	 *                                  does not run for an object that the call deleted or trashed.
-	 *
-	 *                                  Every callback receives the value already cast to `input_schema`.
-	 * }
+	 * @param array $args Field arguments.
 	 */
 	public static function register_field( array $args ): void {
 		if ( did_action( 'woocommerce_extensible_abilities_init' ) && ! doing_action( 'woocommerce_extensible_abilities_init' ) ) {
@@ -456,33 +338,11 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Register a filter that the list ability of a resource accepts under `filters.extensions.<namespace>.<filter>`.
+	 * Store a query filter. ExtensibleAbilities::register_query_filter() documents the arguments.
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. A call after that action is refused.
-	 * The resource must be registered with `register_resource()`.
+	 * @since 11.5.0
 	 *
-	 * @since 11.3.0
-	 *
-	 * @param array $args {
-	 *     Filter arguments.
-	 *
-	 *     @type string   $resource  Resource whose list ability applies the filters. The list ability calls
-	 *                               `get_query_args()` and `add_query_filters_schema()`. The resource can name
-	 *                               the clauses its list ability runs.
-	 *     @type string   $namespace Slug of the extension that owns the filter, such as `subscriptions`.
-	 *     @type string   $filter    Filter name inside the namespace, such as `subscribable`.
-	 *     @type array    $schema    JSON schema of the value. Its `description` tells agents how to use the filter.
-	 *     @type callable $callback  Receives the value, sanitized with the schema, and returns query clauses,
-	 *                               such as a `meta_query`, `include_ids` or `exclude_ids`. The list ability adds
-	 *                               each one to the query with AND. Return a WP_Error to refuse the value. A clause
-	 *                               that the resource does not accept, or a value that is not an array of
-	 *                               clause arrays, fails the call and is logged.
-	 *                               `include_ids` and `exclude_ids` are lists of object IDs. Use them for
-	 *                               data that is not meta, such as order items or a table of the extension:
-	 *                               query that data and return the IDs that match. Core keeps the IDs that
-	 *                               every `include_ids` filter returns, then drops the IDs that any
-	 *                               `exclude_ids` filter returns. An empty `include_ids` matches nothing.
-	 * }
+	 * @param array $args Filter arguments.
 	 */
 	public static function register_query_filter( array $args ): void {
 		if ( did_action( 'woocommerce_extensible_abilities_init' ) && ! doing_action( 'woocommerce_extensible_abilities_init' ) ) {
@@ -539,12 +399,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Add the `filters.extensions` property to the input schema of a list
-	 * ability, when the feature is on and the resource has filters. It does
-	 * not allow other filters, because a filter that the query ignores
-	 * returns wrong results.
+	 * Add the extension filters of a resource to the input schema of its list ability.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @param array<string, mixed> $schema        Input schema.
 	 * @param string               $resource_name Resource.
@@ -582,13 +439,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Get the query clauses of the filters in the input of a list ability, which maps them to its backend.
-	 * Each clause key holds one clause for each filter, to add to the query with AND. `include_ids` holds the
-	 * IDs that every `include_ids` filter returned, without the IDs that any `exclude_ids` filter returned, or
-	 * `0` when none remain, so a backend that ignores an empty list still matches nothing. Without
-	 * `include_ids`, `exclude_ids` holds the excluded IDs.
+	 * Turn the extension filters in the input of a list ability into query clauses for its backend.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @param string               $resource_name Resource.
 	 * @param array<string, mixed> $input         Ability input.
@@ -706,10 +559,7 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * The error of a list ability that could not apply the clauses of the filters in its input, with the
-	 * same code, message and log as a filter that failed.
-	 *
-	 * @internal
+	 * The error of a list ability that could not apply the clauses of the extension filters in its input.
 	 *
 	 * @since 11.5.0
 	 *
@@ -733,48 +583,11 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Register a validator that can refuse a change to an object of a resource.
+	 * Store a validator. ExtensibleAbilities::register_validator() documents the arguments.
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. Validators
-	 * run only when the `extensible_abilities` feature is on.
+	 * @since 11.5.0
 	 *
-	 * Use a field `validate_callback` to refuse a bad value of one field. It runs
-	 * only when the input sends that field. Use a validator to refuse a change as
-	 * a whole. It runs on every change of the resource, also when the input sends
-	 * no extension fields. For example, a validator refuses a product change that
-	 * would break a subscription plan.
-	 *
-	 * Core's product abilities and order-delete run validators. The other order
-	 * abilities of Core run none for now.
-	 *
-	 * @since 11.3.0
-	 *
-	 * @param array $args {
-	 *     Validator arguments.
-	 *
-	 *     @type string   $resource  Resource that an ActionableAbility changes, such as `product`.
-	 *     @type string   $namespace Slug of the extension that owns the validator, such as `subscriptions`.
-	 *     @type callable $callback  Receives a ValidationContext, after Core's changes and the field callbacks,
-	 *                               before the one save. The context gives the changed object, the call it
-	 *                               belongs to and the fields the call sent. A validator checks the final state of
-	 *                               the object, also when the call sent none of its fields. It returns a WP_Error
-	 *                               to refuse the change, and then nothing is saved. The other validators still
-	 *                               run, and the client gets every refusal in one error. The client sees the code prefixed with the namespace, as
-	 *                               `<namespace>:<code>`. A code that another validator in the same namespace
-	 *                               already used gets a numeric suffix, as `<namespace>:<code>:2`. The error
-	 *                               gets the namespace in its data, and the 400 status when it has no status.
-	 *                               Its message can name the ability or screen to use instead. Validators also
-	 *                               run after a field callback or Core refuses a value, so the client gets every
-	 *                               refusal together, with all messages in the first one. After a Core refusal
-	 *                               they run on the primary object only, which keeps the values Core refused at
-	 *                               their old values. Rules:
-	 *                               1. It only reads. It does not change the object, save, send email or
-	 *                                  make HTTP requests.
-	 *                               2. It sees the object before the save. A listener that changes the object
-	 *                                  during the save, such as one on `woocommerce_before_product_object_save`,
-	 *                                  is outside its check. A register_after_save() callback sees the stored
-	 *                                  object and can still refuse the change.
-	 * }
+	 * @param array $args Validator arguments.
 	 */
 	public static function register_validator( array $args ): void {
 		if ( ! self::check_callback_args( $args, ExtensibleAbilities::class . '::register_validator', 'validator', '11.3.0' ) ) {
@@ -785,41 +598,11 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Register a callback that adds more data after an ability call saves its
-	 * objects, still inside the save. It runs once per call, after every object
-	 * of the call is saved and has an ID, and writes what the saved objects imply
-	 * elsewhere, such as the price range a variable parent derives from its
-	 * variations. A value of one field kept outside the object goes in the
-	 * `after_save_callback` of the field instead. "Save" means the save of
-	 * the whole call, not of one object. Its writes are part of the save, and the
-	 * callback can refuse the change. The writes roll back with the change only
-	 * when WC_USE_TRANSACTIONS is not false and the tables they touch support
-	 * transactions. For email, HTTP requests and charges, use register_after_complete().
-	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action.
-	 * After-save callbacks run only when the `extensible_abilities` feature is on.
-	 *
-	 * An after-save callback registered for a resource runs only when an object
-	 * of that resource was saved, deleted or trashed in the call. It runs once per
-	 * call, not once per object. It can run with no saved objects when a call only
-	 * deletes, and then it reads the deleted objects from the context.
+	 * Store an after-save callback. ExtensibleAbilities::register_after_save() documents the arguments.
 	 *
 	 * @since 11.5.0
 	 *
-	 * @param array $args {
-	 *     After-save callback arguments.
-	 *
-	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
-	 *     @type string   $namespace Slug of the extension that owns the callback, such as `subscriptions`.
-	 *     @type callable $callback  Receives an AfterSaveContext: the saved objects of the callback's own
-	 *                               resource, the call they belong to and the fields the call sent. A callback
-	 *                               writes the data kept outside the object from AfterSaveContext::sent(), for
-	 *                               every saved object and not only the first. It returns a WP_Error to refuse,
-	 *                               and then every save of the call is undone. A thrown exception refuses it too. The error gets the namespace in its data, and the 400
-	 *                               status when it has no status, as a validator's error does. It must not
-	 *                               send email or make HTTP requests, because an undo does not reach outside
-	 *                               the database. An undo does not drop the caches that the callback fills.
-	 * }
+	 * @param array $args After-save callback arguments.
 	 */
 	public static function register_after_save( array $args ): void {
 		if ( ! self::check_callback_args( $args, ExtensibleAbilities::class . '::register_after_save', 'after-save callback', '11.5.0' ) ) {
@@ -830,30 +613,11 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Register a callback that dispatches a side effect after the save of an
-	 * ability call, such as an email, an HTTP request or a charge. It runs once
-	 * per call, after the save succeeds, and before the ability prepares its
-	 * response. "Save" means the save of the whole call, not of one object.
-	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action.
-	 * After-complete callbacks run only when the `extensible_abilities` feature is on,
-	 * on the same calls as after-save callbacks.
+	 * Store an after-complete callback. ExtensibleAbilities::register_after_complete() documents the arguments.
 	 *
 	 * @since 11.5.0
 	 *
-	 * @param array $args {
-	 *     After-complete callback arguments.
-	 *
-	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
-	 *     @type string   $namespace Slug of the extension that owns the callback, such as `subscriptions`.
-	 *     @type callable $callback  Receives an AfterCompleteContext, with the same data as the AfterSaveContext of
-	 *                               an after-save callback. Core ignores the return value, so it cannot refuse the
-	 *                               change. It may save, send email and make HTTP requests. A write commits on its own, as on a normal save.
-	 *                               When it throws, Core logs the exception and runs the next callback. The
-	 *                               change stays saved, and the ability returns a `woocommerce_after_complete_failed`
-	 *                               error that names each failed namespace, with `saved` set to true and the ID
-	 *                               of the object.
-	 * }
+	 * @param array $args After-complete callback arguments.
 	 */
 	public static function register_after_complete( array $args ): void {
 		if ( ! self::check_callback_args( $args, ExtensibleAbilities::class . '::register_after_complete', 'after-complete callback', '11.5.0' ) ) {
@@ -864,40 +628,11 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Register a prime callback on a resource. Before an ability formats a list
-	 * of objects of the resource, Core calls every prime callback of the
-	 * resource once, with the full list. An extension loads the data of its
-	 * fields for the whole list in one query and returns it. Core passes the
-	 * entry of each object to the get_callbacks of the same namespace. Data in
-	 * the meta of a product or an order needs no prime callback: WooCommerce
-	 * loads that meta with the object, and clears it when the object is saved.
+	 * Store a prime callback. ExtensibleAbilities::register_prime() documents the arguments.
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. A namespace
-	 * has one prime callback per resource, and a second one is refused. Prime
-	 * callbacks run only when the `extensible_abilities` feature is on, in the
-	 * order they were registered.
+	 * @since 11.5.0
 	 *
-	 * @since 11.4.0
-	 *
-	 * @param array $args {
-	 *     Prime arguments.
-	 *
-	 *     @type string   $resource  Resource that an ability formats, such as `product`.
-	 *     @type string   $namespace Slug of the extension that owns the callback, such as `google`.
-	 *     @type callable $callback  Receives `object[] $objects`, every object the ability formats, and
-	 *                               returns an array keyed by object ID, with only the objects that have
-	 *                               data. Each object of the list gets its entry, and an object the array
-	 *                               leaves out gets an empty array. Data that the whole list shares goes
-	 *                               in the entry of each object. Core reads the ID with the
-	 *                               `object_id_callback` of the resource. When the callback
-	 *                               throws, Core logs the error, and the get_callbacks get null. They
-	 *                               also get null when it returns no array, which Core reports with
-	 *                               wc_doing_it_wrong(). Core keeps an entry until the get_callbacks of
-	 *                               its object have read it, until the next list of the resource, or
-	 *                               until an ActionableAbility starts a write, so such a write never
-	 *                               gets an old entry. Core calls prime callbacks only on reads, not on
-	 *                               writes.
-	 * }
+	 * @param array $args Prime arguments.
 	 */
 	public static function register_prime( array $args ): void {
 		if ( ! self::check_callback_args( $args, ExtensibleAbilities::class . '::register_prime', 'prime callback', '11.4.0' ) ) {
@@ -912,17 +647,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Call every prime callback of a resource with the objects that an ability
-	 * is about to format, and keep the entries they return for add_fields_to_object().
-	 * The entries replace those of the last list of the resource, also when a
-	 * get_callback lists the same resource while the first list is formatted. The
-	 * objects of the first list that are not formatted yet then get null, and each
-	 * get_callback loads the data of its object itself. A callback that
-	 * throws is logged, and the next one runs. An extension that registers its own
-	 * resource calls it from its list abilities before add_fields_to_object(), as
-	 * Core's abilities do.
+	 * Let the prime callbacks of a resource load their data for a list of objects before an ability formats it.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param string   $resource_name Resource.
 	 * @param object[] $objects       Objects to format.
@@ -960,10 +687,7 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Drop the entries of every resource. ActionableAbility calls it when a write starts,
-	 * so the write does not format an object with an entry from before the write.
-	 *
-	 * @internal
+	 * Drop the data that prime callbacks loaded, so a write never formats an object with data from before it.
 	 *
 	 * @since 11.5.0
 	 */
@@ -972,10 +696,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Log an error from an extension callback. A logger that throws does not
-	 * stop the ability.
+	 * Log an error from an extension callback to the `extensible-abilities` source.
 	 *
-	 * @internal
+	 * @since 11.5.0
 	 *
 	 * @param string $message Message to log.
 	 */
@@ -1020,17 +743,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Add the field values of an object to its formatted output, under
-	 * `extensions.<namespace>.<field>`. A value is cast to its schema type, so
-	 * `'12'` becomes `12` for an integer field. A field that returns null is
-	 * left out. Any other value that its output schema
-	 * does not allow returns a `woocommerce_ability_field_output_invalid` error,
-	 * and a get_callback that throws returns a `woocommerce_ability_extension_failed`
-	 * error. The ability returns the error. A namespace with no
-	 * values is left out, and `extensions` is left out when no namespace has
-	 * values or the feature is off.
+	 * Add the extension field values of an object to its formatted output.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @param array<string, mixed> $output   Formatted object.
 	 * @param string               $resource_name Resource.
@@ -1081,7 +796,7 @@ class ExtensibleAbilitiesRuntime {
 	/**
 	 * Whether a field applies to an object, from the `object_types` of the field.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param array<string, mixed> $args    Field arguments from `register_field()`.
 	 * @param mixed                $subject The object.
@@ -1099,9 +814,7 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Whether a field applies to an object type, from the `include` or `exclude` list of its `object_types`.
-	 *
-	 * @internal
+	 * Whether a field applies to an object type, from the `object_types` of the field.
 	 *
 	 * @since 11.5.0
 	 *
@@ -1142,10 +855,7 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * The sentence that tells a client which object types a field applies to, or an empty string for a field
-	 * without `object_types`.
-	 *
-	 * @internal
+	 * The sentence that tells a client which object types a field applies to. Empty for a field without `object_types`.
 	 *
 	 * @since 11.5.0
 	 *
@@ -1165,9 +875,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * The type of an object, from the `object_type_callback` of its resource.
+	 * The type of an object, which the `object_types` of a field are compared with.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param mixed  $subject       The object.
 	 * @param string $resource_name Resource of the object.
@@ -1179,8 +889,7 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Drop the caches of an object with the `clean_cache_callback` of its resource. Does nothing when the
-	 * resource has no such callback.
+	 * Drop the caches of an object, so a read after a rolled back write does not see the rolled back rows.
 	 *
 	 * @since 11.5.0
 	 *
@@ -1197,7 +906,7 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * The ID of an object, from the `object_id_callback` of its resource.
+	 * The ID of an object of a resource.
 	 *
 	 * @since 11.5.0
 	 *
@@ -1225,12 +934,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Add the `extensions` property to an object schema when the feature is on.
-	 * It lists each namespace with its fields. Call it after the
-	 * `woocommerce_extensible_abilities_init` action, when the ability builds its
-	 * schema. The schema stays unchanged when the resource has no readable field.
+	 * Add the extension fields of a resource to the output schema of an ability.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @param array<string, mixed> $schema        Object schema.
 	 * @param string               $resource_name Resource.
@@ -1279,13 +985,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * The schema of the `extensions` input of a resource. It lists the fields
-	 * that have an input schema, each as declared, and says
-	 * which object types a field with `object_types` applies to. ActionableAbility adds it to the input schema of every
-	 * ability that takes extensions. An ability that writes other objects of the resource in the same
-	 * call, such as the variations of a product, adds it to their input too.
+	 * The schema of the `extensions` input of an ability that writes a resource.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param string        $resource_name Resource.
 	 * @param callable|null $field_filter  Optional. Gets the arguments of a field and returns whether the schema lists it.
@@ -1329,9 +1031,7 @@ class ExtensibleAbilitiesRuntime {
 	/**
 	 * Fields of a resource, keyed by namespace, then field.
 	 *
-	 * @internal
-	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @param string $resource_name Resource.
 	 * @return array<string, array<string, array<string, mixed>>>
@@ -1343,7 +1043,7 @@ class ExtensibleAbilitiesRuntime {
 	/**
 	 * Validators of a resource.
 	 *
-	 * @internal
+	 * @since 11.5.0
 	 *
 	 * @param string $resource_name Resource.
 	 * @return array<int, array<string, mixed>>
@@ -1355,9 +1055,7 @@ class ExtensibleAbilitiesRuntime {
 	/**
 	 * Whether a resource is registered.
 	 *
-	 * @internal
-	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param string $resource_name Resource.
 	 * @return bool
@@ -1369,7 +1067,7 @@ class ExtensibleAbilitiesRuntime {
 	/**
 	 * After-save callbacks of a resource.
 	 *
-	 * @internal
+	 * @since 11.5.0
 	 *
 	 * @param string $resource_name Resource.
 	 * @return array<int, array<string, mixed>>
@@ -1381,7 +1079,7 @@ class ExtensibleAbilitiesRuntime {
 	/**
 	 * After-complete callbacks of a resource.
 	 *
-	 * @internal
+	 * @since 11.5.0
 	 *
 	 * @param string $resource_name Resource.
 	 * @return array<int, array<string, mixed>>
@@ -1391,11 +1089,9 @@ class ExtensibleAbilitiesRuntime {
 	}
 
 	/**
-	 * Mark an error from a write that saved before it failed. The message names
-	 * the saved object, because MCP clients get the message and not the data.
-	 * The data gets `saved` set to true and the `id` of the object.
+	 * Turn an error that came after the save into one that says the change is saved, so a client does not send it again.
 	 *
-	 * @internal
+	 * @since 11.5.0
 	 *
 	 * @param \WP_Error            $error         Error after the save.
 	 * @param string               $resource_name Resource, such as product.
