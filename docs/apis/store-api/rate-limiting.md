@@ -23,7 +23,7 @@ You can enable rate limiting for Checkout place order and `POST /checkout` endpo
 
 When enabled via the UI, the rate limiting will only be applied to the `POST /checkout` and Place Order flow for Checkout block. The limit will be a maximum of 3 requests per 60 seconds.
 
-Checkout requests are counted on their own, separately from the general limit described below, so both can be enabled at the same time. Checkout requests sent inside a `POST /batch` request are counted too, one by one.
+The checkout limit has its own counter, separate from the general limit described below, so both can be enabled at the same time. Checkout requests sent inside a `POST /batch` request are counted too, one by one.
 
 ## Limit information
 
