@@ -429,7 +429,8 @@ class AgentReadinessTest extends WC_Unit_Test_Case {
 
 			$error = RunCheckAbility::execute( array( 'product_id' => $product->get_id() ) );
 			$this->assertInstanceOf( \WP_Error::class, $error );
-			$this->assertSame( 'woocommerce_agent_readiness_check_failed', $error->get_error_code() );
+			$this->assertSame( 'woocommerce_ability_agent_readiness_check_failed', $error->get_error_code() );
+			$this->assertSame( 500, $error->get_error_data()['status'] );
 
 			$this->expectException( \RuntimeException::class );
 			$this->sut->check_product( $product );

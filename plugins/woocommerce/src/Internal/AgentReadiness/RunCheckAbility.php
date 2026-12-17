@@ -93,15 +93,15 @@ class RunCheckAbility implements AbilityDefinition {
 		$readiness = wc_get_container()->get( AgentReadiness::class );
 		$product   = wc_get_product( $product_id );
 		if ( ! $product instanceof \WC_Product ) {
-			return new \WP_Error( 'woocommerce_agent_readiness_product_not_found', __( 'Product not found.', 'woocommerce' ), array( 'status' => 404 ) );
+			return new \WP_Error( 'woocommerce_ability_agent_readiness_product_not_found', __( 'Product not found.', 'woocommerce' ), array( 'status' => 404 ) );
 		}
 		try {
 			$result = $readiness->check_product( $product );
 		} catch ( \RuntimeException $exception ) {
-			return new \WP_Error( 'woocommerce_agent_readiness_check_failed', __( 'The product could not be checked. Try again.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_ability_agent_readiness_check_failed', __( 'The product could not be checked. Try again.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 		if ( null === $result ) {
-			return new \WP_Error( 'woocommerce_agent_readiness_product_not_checked', __( 'Only published simple and variable products not set to Hidden are checked.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_ability_agent_readiness_product_not_eligible', __( 'Only published simple and variable products not set to Hidden are checked.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		$rules  = $readiness->get_default_rules();
