@@ -201,6 +201,72 @@ class WC_Discounts_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Add a 10% off virtual coupon, through the woocommerce_get_shop_coupon_data filter.
+	 *
+	 * @param string $added_code Code of the coupon to add.
+	 */
+	private function add_virtual_coupon( string $added_code ): void {
+		add_filter(
+			'woocommerce_get_shop_coupon_data',
+			function ( $data, $code ) use ( $added_code ) {
+				return $added_code === $code ? array(
+					'discount_type' => 'percent',
+					'amount'        => 10,
+				) : $data;
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * @testdox is_coupon_valid accepts a virtual coupon while coupons are disabled.
+	 */
+	public function test_is_coupon_valid_accepts_virtual_coupon_when_coupons_are_disabled(): void {
+		$this->apply_percent_coupon_to_cart();
+		$this->add_virtual_coupon( 'bulk discount' );
+
+		update_option( 'woocommerce_enable_coupons', 'no' );
+
+		$this->assertTrue( ( new WC_Discounts( WC()->cart ) )->is_coupon_valid( new WC_Coupon( 'bulk discount' ) ), 'The setting should not apply to a virtual coupon.' );
+	}
+
+	/**
+	 * @testdox A virtual coupon keeps discounting the cart while coupons are disabled, and a stored coupon next to it is removed.
+	 */
+	public function test_cart_keeps_only_virtual_coupon_when_coupons_are_disabled(): void {
+		$stored_coupon = $this->apply_percent_coupon_to_cart();
+		$this->add_virtual_coupon( 'bulk discount' );
+		WC()->cart->set_applied_coupons( array( $stored_coupon->get_code(), 'bulk discount' ) );
+
+		update_option( 'woocommerce_enable_coupons', 'no' );
+		wc_clear_notices();
+		WC()->cart->check_cart_coupons();
+		WC()->cart->calculate_totals();
+
+		$this->assertSame( array( 'bulk discount' ), array_values( WC()->cart->get_applied_coupons() ), 'Only the stored coupon should be removed.' );
+		$this->assertCount( 1, wc_get_notices( 'error' ), 'Only the stored coupon should be reported as removed.' );
+		$this->assertEquals( 1, WC()->cart->get_discount_total(), 'Only the virtual coupon should discount the cart.' );
+		$this->assertEquals( 9, WC()->cart->get_total( 'edit' ), 'The cart total should include that discount.' );
+	}
+
+	/**
+	 * @testdox is_coupon_valid rejects a stored coupon once coupons are disabled, even when the filter returns data for it.
+	 */
+	public function test_is_coupon_valid_rejects_stored_coupon_with_filter_data_when_coupons_are_disabled(): void {
+		$code = $this->apply_percent_coupon_to_cart()->get_code();
+		$this->add_virtual_coupon( $code );
+		$coupon = new WC_Coupon( $code );
+		$this->assertTrue( $coupon->get_virtual(), 'The filter should make the stored coupon virtual.' );
+
+		update_option( 'woocommerce_enable_coupons', 'no' );
+
+		$result = ( new WC_Discounts( WC()->cart ) )->is_coupon_valid( $coupon );
+		$this->assertWPError( $result, 'A code that exists as a stored coupon should be invalid while coupons are disabled.' );
+		$this->assertSame( 'Coupons are disabled.', $result->get_error_message(), 'The error should say coupons are disabled.' );
+	}
+
+	/**
 	 * @testdox is_coupon_valid for an order is unaffected by the coupons setting.
 	 */
 	public function test_is_coupon_valid_for_order_ignores_coupons_setting(): void {

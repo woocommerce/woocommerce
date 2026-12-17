@@ -619,6 +619,20 @@ class WC_Discounts {
 	}
 
 	/**
+	 * Check if a coupon is virtual: added via the `woocommerce_get_shop_coupon_data` filter and not stored in the database.
+	 *
+	 * The "Enable the use of coupon codes" setting doesn't apply to virtual coupons. It still applies to a stored
+	 * coupon when the filter returns data for its code, even though `get_virtual()` is true for it.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Coupon $coupon Coupon data.
+	 * @return bool
+	 */
+	private function is_virtual_coupon( $coupon ) {
+		return $coupon->get_virtual( 'edit' ) && ! wc_get_coupon_id_by_code( $coupon->get_code( 'edit' ) );
+	}
+
+	/**
 	 * Ensure coupon exists or throw exception.
 	 *
 	 * A coupon is also considered to no longer exist if it has been placed in the trash, even if the trash has not yet
@@ -1272,7 +1286,12 @@ class WC_Discounts {
 	 */
 	public function is_coupon_valid( $coupon ) {
 		try {
-			$this->validate_coupons_enabled();
+			$is_setting_enabled = 'yes' === get_option( 'woocommerce_enable_coupons' );
+
+			if ( $is_setting_enabled || ! $this->is_virtual_coupon( $coupon ) ) {
+				$this->validate_coupons_enabled();
+			}
+
 			$this->validate_coupon_exists( $coupon );
 			$this->validate_coupon_usage_limit( $coupon );
 			$this->validate_coupon_user_usage_limit( $coupon );
