@@ -97,19 +97,22 @@ trait ProductAttributeAbilityTrait {
 	/**
 	 * Check that product writes can still tell the attribute apart from every other one by name.
 	 * Product writes resolve a name by its sanitized slug first, then by label ignoring case.
+	 * Only a changed name or slug is compared, so a clash that already exists does not block other changes.
 	 *
-	 * @param string $name       Attribute label.
-	 * @param string $slug       Slug without the pa_ prefix.
-	 * @param int    $exclude_id Attribute being written, which is not compared with itself.
+	 * @param string $name         Attribute label.
+	 * @param string $slug         Slug without the pa_ prefix.
+	 * @param int    $exclude_id   Attribute being written, which is not compared with itself.
+	 * @param bool   $name_changed Whether the write sets the name.
+	 * @param bool   $slug_changed Whether the write sets the slug.
 	 * @return \WP_Error|null
 	 */
-	private static function check_product_attribute_name( string $name, string $slug, int $exclude_id ): ?\WP_Error {
+	private static function check_product_attribute_name( string $name, string $slug, int $exclude_id, bool $name_changed = true, bool $slug_changed = true ): ?\WP_Error {
 		$name_slug = wc_attribute_taxonomy_slug( $name );
 		foreach ( wc_get_attribute_taxonomies() as $attribute ) {
 			if ( (int) $attribute->attribute_id === $exclude_id ) {
 				continue;
 			}
-			if ( 0 === strcasecmp( (string) $attribute->attribute_label, $name ) ) {
+			if ( $name_changed && 0 === strcasecmp( (string) $attribute->attribute_label, $name ) ) {
 				return new \WP_Error(
 					'woocommerce_ability_product_attribute_name_exists',
 					/* translators: %s: attribute name. */
@@ -120,7 +123,7 @@ trait ProductAttributeAbilityTrait {
 					)
 				);
 			}
-			if ( wc_attribute_taxonomy_slug( (string) $attribute->attribute_label ) === $slug || $attribute->attribute_name === $name_slug ) {
+			if ( ( $slug_changed && wc_attribute_taxonomy_slug( (string) $attribute->attribute_label ) === $slug ) || ( $name_changed && $attribute->attribute_name === $name_slug ) ) {
 				return new \WP_Error(
 					'woocommerce_ability_product_attribute_name_ambiguous',
 					/* translators: 1: attribute name, 2: existing attribute name. */

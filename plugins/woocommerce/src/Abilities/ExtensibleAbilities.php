@@ -196,7 +196,9 @@ class ExtensibleAbilities {
 	 * `after_save_callback`, which gets the saved object and its ID.
 	 *
 	 * When a `stage_callback` runs on an object that is not `WC_Data`, Core writes the whole object, even
-	 * if the value did not change, so hooks such as `edited_term` fire.
+	 * if the value did not change, so hooks such as `edited_term` fire. The checks an ability runs on its input
+	 * come before the `stage_callback`, so a core value it sets is checked only by the save. A product attribute
+	 * slug it changes skips the confirmation that a slug change asks the caller for.
 	 *
 	 * @since 11.3.0
 	 *
