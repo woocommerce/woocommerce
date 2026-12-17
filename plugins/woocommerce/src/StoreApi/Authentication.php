@@ -268,7 +268,7 @@ class Authentication {
 		$route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
 
 		// Of the UCP checkout routes only complete places an order, so only it is matched.
-		$is_checkout = ( $this->is_request_to_store_api() && preg_match( '#/wc/store(?:/v\d+)?/checkout#i', $route ) )
+		$is_checkout = $this->is_store_api_checkout_route( $route )
 			|| preg_match( '#^/wc/ucp/v\d+/checkout-sessions/[^/]+/complete/?$#i', $route );
 
 		if (
@@ -284,6 +284,7 @@ class Authentication {
 	/**
 	 * Set the rate limit options used for requests that place an order.
 	 *
+	 * @internal
 	 * @since 11.5.0
 	 * @param array|mixed $options Rate limit options.
 	 * @return array
@@ -303,6 +304,7 @@ class Authentication {
 	 * That method reads the requested URL, which for a batch is the batch route, so checkout requests inside a batch
 	 * were never counted. Each one now counts against the same limit as a checkout request sent on its own.
 	 *
+	 * @internal
 	 * @since 11.5.0
 	 * @param mixed            $result  Response to replace the requested version with.
 	 * @param array            $handler Route handler used for the request.
@@ -312,25 +314,37 @@ class Authentication {
 	 * @return mixed
 	 */
 	public function rate_limit_checkout_request( $result, $handler, $request ) {
-		$callback = is_array( $handler ) ? ( $handler['callback'] ?? null ) : null;
-		$route    = is_array( $callback ) ? ( $callback[0] ?? null ) : null;
+		$options_callback = array( $this, 'get_checkout_rate_limit_options' );
 
 		if (
 			! $request instanceof \WP_REST_Request
 			|| 'POST' !== $request->get_method()
-			|| ! ( $route instanceof Routes\V1\Checkout || $route instanceof Routes\V1\CheckoutOrder )
+			|| ! $this->is_request_to_store_api()
+			|| ! $this->is_store_api_checkout_route( $request->get_route() )
 			|| ! FeaturesUtil::feature_is_enabled( 'rate_limit_checkout' )
 			|| current_user_can( 'edit_posts' )
-			|| has_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ) )
+			// Still hooked means opt_in_checkout_endpoint() matched the URL, so the request was already counted.
+			|| false !== has_filter( 'woocommerce_store_api_rate_limit_options', $options_callback )
 		) {
 			return $result;
 		}
 
-		add_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ), 1, 1 );
-		$limited = $this->apply_rate_limiting( $result );
-		remove_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ), 1 );
+		add_filter( 'woocommerce_store_api_rate_limit_options', $options_callback, 1, 1 );
+		try {
+			return $this->apply_rate_limiting( $result );
+		} finally {
+			remove_filter( 'woocommerce_store_api_rate_limit_options', $options_callback, 1 );
+		}
+	}
 
-		return $limited;
+	/**
+	 * Check if a REST route is a Store API checkout route.
+	 *
+	 * @param string|mixed $route REST route.
+	 * @return bool
+	 */
+	private function is_store_api_checkout_route( $route ): bool {
+		return is_string( $route ) && 0 === stripos( $route, '/wc/store/' ) && 1 === preg_match( '#/wc/store(?:/v\d+)?/checkout#i', $route );
 	}
 	/**
 	 * Applies Rate Limiting to the request, and passes through any errors from other authentication methods used before this one.
