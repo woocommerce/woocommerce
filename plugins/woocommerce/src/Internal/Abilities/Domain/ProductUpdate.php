@@ -118,7 +118,7 @@ class ProductUpdate extends ActionableAbility {
 
 		if ( empty( array_diff( array_keys( $input ), array( 'id' ) ) ) ) {
 			return new \WP_Error(
-				'woocommerce_product_update_no_fields',
+				'woocommerce_ability_product_update_no_fields',
 				__( 'At least one product field is required to update a product.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -133,7 +133,7 @@ class ProductUpdate extends ActionableAbility {
 			$target_class = \WC_Product_Factory::get_product_classname( $product->get_id(), $input['type'] );
 			if ( $product instanceof \WC_Product_Variation || is_a( $target_class, \WC_Product_Variation::class, true ) ) {
 				return new \WP_Error(
-					'woocommerce_product_type_unsupported',
+					'woocommerce_ability_product_type_unsupported',
 					__( 'A variation cannot change its type, and a product cannot become a variation.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
@@ -141,7 +141,7 @@ class ProductUpdate extends ActionableAbility {
 			$this->variable_old = $product instanceof \WC_Product_Variable ? $product->get_type() : '';
 			if ( $this->type_deletes && isset( $input['variations'] ) ) {
 				return new \WP_Error(
-					'woocommerce_product_type_unsupported',
+					'woocommerce_ability_product_type_unsupported',
 					__( 'This type change deletes every variation of the product, so the call cannot also send variations.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
@@ -152,7 +152,7 @@ class ProductUpdate extends ActionableAbility {
 				$this->variations['delete'] = array_values( array_filter( array_map( 'wc_get_product', $children ), static fn( $child ) => $child instanceof \WC_Product_Variation ) );
 				if ( count( $this->variations['delete'] ) !== count( $children ) ) {
 					return new \WP_Error(
-						'woocommerce_product_type_unsupported',
+						'woocommerce_ability_product_type_unsupported',
 						__( 'A variation of this product cannot be loaded, so the ability cannot check it before it deletes it.', 'woocommerce' ),
 						array( 'status' => 400 )
 					);
@@ -275,7 +275,7 @@ class ProductUpdate extends ActionableAbility {
 
 		if ( '' !== $this->variable_old && $subject instanceof \WC_Product_Variable && self::filter_deletes_variations( $subject, $this->variable_old ) !== $this->type_deletes ) {
 			return new \WP_Error(
-				'woocommerce_product_type_unsupported',
+				'woocommerce_ability_product_type_unsupported',
 				__( 'The other fields of this call change whether the type change deletes the variations. Change the type in a call of its own.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -286,7 +286,7 @@ class ProductUpdate extends ActionableAbility {
 			return $error;
 		}
 
-		$error = $this->changes_type ? self::save_product_keeping_variations( $subject ) : self::save_product( $subject, 'woocommerce_product_update_failed' );
+		$error = $this->changes_type ? self::save_product_keeping_variations( $subject ) : self::save_product( $subject, 'woocommerce_ability_product_update_failed' );
 		if ( is_wp_error( $error ) ) {
 			return $error;
 		}
@@ -299,7 +299,7 @@ class ProductUpdate extends ActionableAbility {
 			foreach ( $this->variations['delete'] as $variation ) {
 				$variation_id = $variation->get_id();
 				if ( ! $variation->delete( true ) || null !== get_post( $variation_id ) ) {
-					return new \WP_Error( 'woocommerce_product_update_failed', __( 'Failed to delete a variation.', 'woocommerce' ), array( 'status' => 500 ) );
+					return new \WP_Error( 'woocommerce_ability_product_update_failed', __( 'Failed to delete a variation.', 'woocommerce' ), array( 'status' => 500 ) );
 				}
 			}
 			$this->variations['delete'] = array();
@@ -314,7 +314,7 @@ class ProductUpdate extends ActionableAbility {
 		}
 
 		if ( $subject instanceof \WC_Product_Variable ) {
-			$error = self::save_variations( $subject, $this->variations, 'woocommerce_product_update_failed' );
+			$error = self::save_variations( $subject, $this->variations, 'woocommerce_ability_product_update_failed' );
 			if ( null === $error && $this->changes_type && empty( $this->variations['save'] ) && empty( $this->variations['delete'] ) ) {
 				self::sync_variable_parent( $subject );
 			}
@@ -347,7 +347,7 @@ class ProductUpdate extends ActionableAbility {
 			return null;
 		}
 
-		return new \WP_Error( 'woocommerce_product_update_conflict', __( 'The variations of the product changed during the call. Try again.', 'woocommerce' ), array( 'status' => 409 ) );
+		return new \WP_Error( 'woocommerce_ability_product_update_conflict', __( 'The variations of the product changed during the call. Try again.', 'woocommerce' ), array( 'status' => 409 ) );
 	}
 
 	/**
@@ -364,7 +364,7 @@ class ProductUpdate extends ActionableAbility {
 			remove_action( 'woocommerce_product_type_changed', $handler, $priority );
 		}
 		try {
-			return self::save_product( $product, 'woocommerce_product_update_failed' );
+			return self::save_product( $product, 'woocommerce_ability_product_update_failed' );
 		} finally {
 			if ( false !== $priority ) {
 				add_action( 'woocommerce_product_type_changed', $handler, $priority, 3 );

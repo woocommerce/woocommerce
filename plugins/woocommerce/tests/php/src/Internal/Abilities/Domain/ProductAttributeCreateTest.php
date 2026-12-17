@@ -416,6 +416,6 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_attributes_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_attributes_invalid', $result->get_error_code() );
 	}
 }

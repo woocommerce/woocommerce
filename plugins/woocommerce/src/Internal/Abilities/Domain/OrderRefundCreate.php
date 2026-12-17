@@ -319,7 +319,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			// wc_create_refund() catches only exceptions, so delete the half-made refund as it would. It saves the refund before woocommerce_create_refund, so the refund can exist untagged.
 			// A paid refund stays as the record of the money, so a retry finds it, and an untagged one was paid by another call.
 			$crashed = true;
-			$result  = new \WP_Error( 'error', $e->getMessage() );
+			$result  = new \WP_Error( 'woocommerce_ability_order_refund_callback_failed', $e->getMessage() );
 			$made    = $tagged ?? $candidate;
 			if ( null !== $made && $made->get_id() > 0 && ! $made->get_refunded_payment( 'edit' ) ) {
 				$made->delete( true );

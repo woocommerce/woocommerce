@@ -45,7 +45,7 @@ trait ProductAbilityTrait {
 	 * The schema is one flat object with the fields of every supported product
 	 * type. The description of `type` lists the fields that each type takes,
 	 * and the ability refuses a field that the type does not take with
-	 * `woocommerce_product_field_unsupported`, naming the fields it takes.
+	 * `woocommerce_ability_product_field_unsupported`, naming the fields it takes.
 	 *
 	 * @param bool $creating Whether the schema is for product-create.
 	 * @return array
@@ -590,7 +590,7 @@ trait ProductAbilityTrait {
 	 */
 	private static function get_unsupported_product_type_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_product_type_unsupported',
+			'woocommerce_ability_product_type_unsupported',
 			__( 'Product type is not supported by this ability.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -603,7 +603,7 @@ trait ProductAbilityTrait {
 	 */
 	private static function get_invalid_product_type_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_invalid_product_type',
+			'woocommerce_ability_product_type_invalid',
 			__( 'Invalid product type.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -709,7 +709,7 @@ trait ProductAbilityTrait {
 
 		if ( ! $product ) {
 			return new \WP_Error(
-				'woocommerce_product_not_found',
+				'woocommerce_ability_product_not_found',
 				__( 'Product not found.', 'woocommerce' ),
 				array( 'status' => 404 )
 			);
@@ -825,7 +825,7 @@ trait ProductAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_product_publish_forbidden',
+			'woocommerce_ability_product_publish_forbidden',
 			__( 'You are not allowed to publish products.', 'woocommerce' ),
 			array( 'status' => rest_authorization_required_code() )
 		);
@@ -959,7 +959,7 @@ trait ProductAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_product_term_assign_forbidden',
+			'woocommerce_ability_product_term_assign_forbidden',
 			sprintf(
 				/* translators: %s: comma-separated input fields, such as categories. */
 				__( 'You are not allowed to assign the terms in these fields: %s.', 'woocommerce' ),
@@ -1137,7 +1137,7 @@ trait ProductAbilityTrait {
 
 			if ( $delete && ( $id <= 0 || count( $item ) > 2 ) ) {
 				return new \WP_Error(
-					'woocommerce_product_variation_invalid',
+					'woocommerce_ability_product_variation_invalid',
 					/* translators: %d: variation position. */
 					sprintf( __( 'Variation %d: an item with delete takes an id and nothing else.', 'woocommerce' ), $position ),
 					array( 'status' => 400 )
@@ -1148,7 +1148,7 @@ trait ProductAbilityTrait {
 				$variation = wc_get_product( $id );
 				if ( ! $variation instanceof \WC_Product_Variation || $variation->get_parent_id() !== $parent_product->get_id() ) {
 					return new \WP_Error(
-						'woocommerce_product_variation_not_found',
+						'woocommerce_ability_product_variation_not_found',
 						/* translators: %d: variation position. */
 						sprintf( __( 'Variation %d is not a variation of this product.', 'woocommerce' ), $position ),
 						array( 'status' => 404 )
@@ -1156,7 +1156,7 @@ trait ProductAbilityTrait {
 				}
 				if ( isset( $named[ $id ] ) ) {
 					return new \WP_Error(
-						'woocommerce_product_variation_invalid',
+						'woocommerce_ability_product_variation_invalid',
 						/* translators: %d: variation position. */
 						sprintf( __( 'Variation %d names a variation that an earlier item already names.', 'woocommerce' ), $position ),
 						array( 'status' => 400 )
@@ -1261,7 +1261,7 @@ trait ProductAbilityTrait {
 			$combination = self::get_variation_combination( $variation );
 			if ( isset( $combinations[ $combination ] ) ) {
 				return new \WP_Error(
-					'woocommerce_product_variation_duplicate',
+					'woocommerce_ability_product_variation_duplicate',
 					/* translators: %d: variation position. */
 					sprintf( __( 'Variation %d picks the same options as another variation.', 'woocommerce' ), $position ),
 					array( 'status' => 400 )
@@ -1272,7 +1272,7 @@ trait ProductAbilityTrait {
 			$sku = $variation->get_sku( 'edit' );
 			if ( '' !== $sku && isset( $skus[ $sku ] ) ) {
 				return new \WP_Error(
-					'woocommerce_product_variation_sku_duplicate',
+					'woocommerce_ability_product_variation_sku_duplicate',
 					/* translators: %d: variation position. */
 					sprintf( __( 'Variation %d repeats the SKU of the product or of another variation. Give each one its own SKU.', 'woocommerce' ), $position ),
 					array( 'status' => 400 )
@@ -1283,7 +1283,7 @@ trait ProductAbilityTrait {
 			$gtin = strtoupper( $variation->get_global_unique_id( 'edit' ) );
 			if ( '' !== $gtin && isset( $gtins[ $gtin ] ) ) {
 				return new \WP_Error(
-					'woocommerce_product_variation_global_unique_id_duplicate',
+					'woocommerce_ability_product_variation_global_unique_id_duplicate',
 					/* translators: %d: variation position. */
 					sprintf( __( 'Variation %d repeats the GTIN of the product or of another variation. Give each one its own GTIN.', 'woocommerce' ), $position ),
 					array( 'status' => 400 )
@@ -1392,7 +1392,7 @@ trait ProductAbilityTrait {
 			$name     = '' === $taxonomy ? sanitize_text_field( trim( $item['name'] ?? '' ) ) : $taxonomy;
 			if ( '' === $taxonomy && ( ! empty( $item['id'] ) || ( $item['global'] ?? false ) ) ) {
 				return new \WP_Error(
-					'woocommerce_product_attributes_invalid',
+					'woocommerce_ability_product_attributes_invalid',
 					sprintf(
 						/* translators: %s: attribute name or id. */
 						__( 'There is no global attribute "%s".', 'woocommerce' ),
@@ -1424,7 +1424,7 @@ trait ProductAbilityTrait {
 
 		if ( count( $attributes ) !== count( $value ) ) {
 			return new \WP_Error(
-				'woocommerce_product_attributes_invalid',
+				'woocommerce_ability_product_attributes_invalid',
 				__( 'Two attributes have the same name.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -1517,7 +1517,7 @@ trait ProductAbilityTrait {
 		$missing = array_diff_key( $options, $attributes );
 		if ( empty( $options ) || ! empty( $missing ) || count( $attributes ) !== count( $options ) ) {
 			return new \WP_Error(
-				'woocommerce_product_variation_attributes_invalid',
+				'woocommerce_ability_product_variation_attributes_invalid',
 				sprintf(
 					/* translators: 1: "Variation N" or "The variation", 2: comma-separated attribute names. */
 					__( '%1$s must pick one option of each of these attributes: %2$s.', 'woocommerce' ),
@@ -1534,7 +1534,7 @@ trait ProductAbilityTrait {
 			}
 			if ( ! in_array( sanitize_title( $option ), $options[ $slug ], true ) ) {
 				return new \WP_Error(
-					'woocommerce_product_variation_attributes_invalid',
+					'woocommerce_ability_product_variation_attributes_invalid',
 					sprintf(
 						/* translators: 1: "Variation N" or "The variation", 2: attribute name, 3: option. */
 						__( '%1$s picks the option "%3$s" that the attribute "%2$s" does not have.', 'woocommerce' ),
@@ -1571,7 +1571,7 @@ trait ProductAbilityTrait {
 	 */
 	private static function get_invalid_product_attributes_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_product_attributes_invalid',
+			'woocommerce_ability_product_attributes_invalid',
 			__( 'Each attribute needs a name and, on a parent product, at least one option. On a variation, the option is a single value, and no option matches any option.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -1659,7 +1659,7 @@ trait ProductAbilityTrait {
 		/* translators: Suggested next steps for the caller, usually an agent acting on behalf of the merchant, when omitting a field would change the requested result. */
 		$message .= ' ' . __( 'If you can fulfill the request another way, do so. If you can do only part and the merchant’s conditions allow it, explain what they would need to do and ask whether they want you to do your part. Wait for their agreement.', 'woocommerce' );
 
-		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
+		return new \WP_Error( 'woocommerce_ability_product_field_unsupported', $message, array( 'status' => 400 ) );
 	}
 
 	/**
