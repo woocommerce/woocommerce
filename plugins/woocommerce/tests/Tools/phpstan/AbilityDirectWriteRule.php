@@ -76,7 +76,7 @@ final class AbilityDirectWriteRule implements Rule {
 	 * @return array
 	 */
 	public function processNode( Node $node, Scope $scope ): array {
-		if ( ! self::is_in_domain( $scope ) ) {
+		if ( ! self::is_ability_write_code( $scope ) ) {
 			return array();
 		}
 

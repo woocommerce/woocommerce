@@ -67,9 +67,33 @@ final class AbilityDirectWriteRuleTest extends RuleTestCase {
 	}
 
 	/**
-	 * @testdox Code outside src/Internal/Abilities/Domain is not checked.
+	 * @testdox The src/Abilities framework and the agent readiness ability classes are checked.
+	 */
+	public function test_reports_writes_in_the_framework_and_readiness_abilities(): void {
+		$message = 'Ability writes with update_post_meta(). Write through the WC_Data object or WooCommerce function that owns the data, so its hooks fire.';
+
+		$this->analyse(
+			array(
+				__DIR__ . '/data/src/Abilities/FrameworkRules.php',
+				__DIR__ . '/data/src/Internal/AgentReadiness/ReadinessRulesAbility.php',
+			),
+			array(
+				array( $message, 8 ),
+				array( $message, 8 ),
+			)
+		);
+	}
+
+	/**
+	 * @testdox Code outside ability write code, including agent readiness classes that are not abilities, is not checked.
 	 */
 	public function test_ignores_code_outside_domain(): void {
-		$this->analyse( array( __DIR__ . '/data/outside/ability-rules.php' ), array() );
+		$this->analyse(
+			array(
+				__DIR__ . '/data/outside/ability-rules.php',
+				__DIR__ . '/data/src/Internal/AgentReadiness/ReadinessRulesController.php',
+			),
+			array()
+		);
 	}
 }

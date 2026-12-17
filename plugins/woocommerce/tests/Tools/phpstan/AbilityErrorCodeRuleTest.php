@@ -50,9 +50,33 @@ final class AbilityErrorCodeRuleTest extends RuleTestCase {
 	}
 
 	/**
-	 * @testdox Code outside src/Internal/Abilities is not checked.
+	 * @testdox The src/Abilities framework and the agent readiness ability classes are checked.
+	 */
+	public function test_reports_codes_in_the_framework_and_readiness_abilities(): void {
+		$message = 'Ability error code "%s" does not start with woocommerce_ability_. Name it woocommerce_ability_<resource>_<reason>.';
+
+		$this->analyse(
+			array(
+				__DIR__ . '/data/src/Abilities/FrameworkRules.php',
+				__DIR__ . '/data/src/Internal/AgentReadiness/ReadinessRulesAbility.php',
+			),
+			array(
+				array( sprintf( $message, 'woocommerce_after_complete_failed' ), 7 ),
+				array( sprintf( $message, 'woocommerce_agent_readiness_product_not_found' ), 7 ),
+			)
+		);
+	}
+
+	/**
+	 * @testdox Code outside ability code, including agent readiness classes that are not abilities, is not checked.
 	 */
 	public function test_ignores_code_outside_abilities(): void {
-		$this->analyse( array( __DIR__ . '/data/outside/ability-rules.php' ), array() );
+		$this->analyse(
+			array(
+				__DIR__ . '/data/outside/ability-rules.php',
+				__DIR__ . '/data/src/Internal/AgentReadiness/ReadinessRulesController.php',
+			),
+			array()
+		);
 	}
 }
