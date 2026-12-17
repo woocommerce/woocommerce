@@ -433,7 +433,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 	/**
 	 * @testdox A successful checkout fires each checkout hook once, in order.
 	 */
-	public function test_successful_checkout_fires_checkout_hooks_in_order() {
+	public function test_successful_checkout_fires_checkout_hooks_in_order(): void {
 		$fired = $this->record_checkout_step_hooks();
 
 		$response = $this->place_order_with_fallback_addresses();
@@ -445,7 +445,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 	/**
 	 * @testdox An order that needs payment is refused without a payment method, before order_processed fires.
 	 */
-	public function test_checkout_without_payment_method_is_refused_before_order_processed() {
+	public function test_checkout_without_payment_method_is_refused_before_order_processed(): void {
 		$fired = $this->record_checkout_step_hooks();
 
 		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
@@ -456,7 +456,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 	/**
 	 * @testdox A billing address without an email is refused before order_processed fires.
 	 */
-	public function test_checkout_without_billing_email_is_refused_before_order_processed() {
+	public function test_checkout_without_billing_email_is_refused_before_order_processed(): void {
 		$fired           = $this->record_checkout_step_hooks();
 		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
 
