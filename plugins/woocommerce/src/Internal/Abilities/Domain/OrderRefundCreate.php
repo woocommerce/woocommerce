@@ -7,23 +7,38 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderRefundAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\StagedOrderChangeTrait;
+use Automattic\WooCommerce\Internal\Orders\RefundCreator;
 use Automattic\WooCommerce\Internal\RestApi\Refunds\DataUtils;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Refunds an order with wc_create_refund(), as the admin screen and the REST API do, after checking that the
- * call does not repeat a recent refund.
+ * Refunds an order in the steps of wc_create_refund(), after checking that the call does not repeat a recent refund.
+ *
+ * The refund is built and its totals staged in memory, so the extension fields and validators of `order_refund` run
+ * before anything is saved. The refund is saved in the transaction with the after-save callbacks, and the payment
+ * gateway runs only once that transaction is committed, because a rollback cannot undo a payment refund. A refusal
+ * up to the commit saves nothing and does not call the gateway. The after-complete callbacks see the refund after
+ * the gateway refunded it and the order was updated.
  */
-class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefinition {
+class OrderRefundCreate extends ActionableAbility {
 
+	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
 	use OrderRefundAbilityTrait;
+	use StagedOrderChangeTrait;
+
+	/**
+	 * Ability name.
+	 */
+	public const ABILITY_NAME = 'woocommerce/order-refund-create';
 
 	/**
 	 * Seconds for which a refund blocks the same refund of the order, so a call retried after a timeout cannot refund twice.
@@ -51,8 +66,8 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	private const LOCK_OPTION_PREFIX = 'woocommerce_ability_order_refund_lock_';
 
 	/**
-	 * Key of the wc_create_refund() argument that carries a value unique to the call, which woocommerce_create_refund
-	 * passes on with the refund, so a refund that a callback makes during the call is not taken for the call's own.
+	 * Key of the refund argument that carries a value unique to the call. The refund hooks get it with the other
+	 * arguments of wc_create_refund(), so a callback can tell the refunds of this ability apart.
 	 */
 	public const CALL_ARG = 'woocommerce_ability_call';
 
@@ -85,15 +100,32 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	);
 
 	/**
-	 * Get the ability name.
+	 * Creator of the refund of the current call.
 	 *
-	 * @return string
-	 *
-	 * @since 11.4.0
+	 * @var RefundCreator|null
 	 */
-	public static function get_name(): string {
-		return 'woocommerce/order-refund-create';
-	}
+	private ?RefundCreator $creator = null;
+
+	/**
+	 * Lock value of the current call.
+	 *
+	 * @var string
+	 */
+	private string $lock = '';
+
+	/**
+	 * Whether the current call asked the gateway to refund the payment.
+	 *
+	 * @var bool
+	 */
+	private bool $refund_payment = false;
+
+	/**
+	 * Whether complete_change() ran, so the refund is no longer the call's to discard.
+	 *
+	 * @var bool
+	 */
+	private bool $completed = false;
 
 	/**
 	 * Get the ability registration arguments.
@@ -112,7 +144,6 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::build_output_schema(),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_refund_order' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -130,15 +161,25 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
+	 * Resource that the ability changes.
+	 *
+	 * @return string
+	 */
+	public function get_resource(): string {
+		return 'order_refund';
+	}
+
+	/**
 	 * Refund the order while holding its lock, so a second call cannot pass the duplicate and amount checks
 	 * before the first refund is saved.
 	 *
-	 * @param array $input Ability input.
-	 * @return array|\WP_Error
+	 * @internal
 	 *
-	 * @since 11.4.0
+	 * @param mixed $input Ability input.
+	 * @return array|\WP_Error
 	 */
-	public static function execute( array $input ) {
+	public function execute_change( $input = null ) {
+		$input = is_array( $input ) ? $input : array();
 		if ( ! isset( $input['amount'] ) && ! isset( $input['line_items'] ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_order_refund_missing_amount',
@@ -147,7 +188,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			);
 		}
 
-		$order_id = $input['id'];
+		$order_id = (int) ( $input['id'] ?? 0 );
 		$lock     = self::lock_order( $order_id );
 		if ( false === $lock ) {
 			return self::lock_failed_error();
@@ -160,29 +201,34 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			);
 		}
 
-		try {
-			$order = self::get_order_from_input( $input );
-			if ( is_wp_error( $order ) ) {
-				return $order;
-			}
+		$outer = array( $this->creator, $this->lock, $this->refund_payment, $this->completed );
 
-			return self::refund( $order, $input, $lock );
+		$this->creator        = null;
+		$this->lock           = $lock;
+		$this->refund_payment = (bool) ( $input['refund_payment'] ?? false );
+		$this->completed      = false;
+		try {
+			return parent::execute_change( $input );
 		} finally {
 			self::unlock_order( $order_id, $lock );
+			list( $this->creator, $this->lock, $this->refund_payment, $this->completed ) = $outer;
 		}
 	}
 
 	/**
-	 * Check the call against recent refunds and the gateway, then create the refund.
+	 * Check the call against recent refunds and the gateway, then build the refund in memory with its fingerprints.
 	 *
-	 * @param \WC_Order $order Order.
-	 * @param array     $input Ability input.
-	 * @param string    $lock  Lock value of the call.
-	 * @return array|\WP_Error
+	 * @param array $input Ability input.
+	 * @return \WC_Order_Refund|\WP_Error
 	 */
-	private static function refund( \WC_Order $order, array $input, string $lock ) {
+	protected function load( array $input ) {
+		$order = self::get_order_from_input( $input );
+		if ( is_wp_error( $order ) ) {
+			return $order;
+		}
+
 		$decimals       = wc_get_price_decimals();
-		$refund_payment = $input['refund_payment'] ?? false;
+		$refund_payment = $this->refund_payment;
 
 		$allowed_id    = $input['allow_duplicate_of'] ?? 0;
 		$allowed_found = false;
@@ -245,143 +291,208 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			);
 		}
 
-		$order_id   = $order->get_id();
-		$tagged     = null;
-		$saved      = false;
-		$paid       = false;
-		$lock_error = null;
-
-		/**
-		 * The refund of the order that saved first during the call and has not reached woocommerce_create_refund as
-		 * another call's, so the call's own until then. $watch_paid sets it, which PHPStan does not follow into $tag.
-		 *
-		 * @var \WC_Order_Refund|null $candidate
-		 */
-		$candidate = null;
-		$marker    = wp_generate_uuid4();
-		$reason    = isset( $input['reason'] ) ? sanitize_textarea_field( $input['reason'] ) : null;
-
-		// First, so the meta is on the refund before callbacks that move money see it, and a lost lock declines it before they run.
-		$tag = static function ( $refund, $args ) use ( $order_id, $lock, $marker, $fingerprint, $resolved_fingerprint, $refund_payment, &$candidate, &$tagged, &$lock_error ): void {
-			if ( ! $refund instanceof \WC_Order_Refund || $refund->get_parent_id( 'edit' ) !== $order_id ) {
-				return;
-			}
-			if ( ! is_array( $args ) || ( $args[ self::CALL_ARG ] ?? null ) !== $marker ) {
-				if ( $refund === $candidate ) {
-					$candidate = null;
-				}
-				return;
-			}
-			if ( null !== $tagged ) {
-				return;
-			}
-			$tagged = $refund;
-			$holds  = self::holds_lock( $order_id, $lock );
-			if ( true !== $holds ) {
-				$lock_error = null === $holds ? self::lock_failed_error() : self::lock_lost_error();
-				throw new \Exception( 'The refund lock of the order could not be confirmed.' );
-			}
-			self::add_fingerprints( $refund, $fingerprint, $resolved_fingerprint, $refund_payment );
-		};
-		// wc_create_refund() sets the paid flag only after the gateway refunded, so a save that carries it means the money moved.
-		$watch_paid = static function ( $refund ) use ( $order_id, &$candidate, &$tagged, &$paid ): void {
-			if ( null === $candidate && $refund instanceof \WC_Order_Refund && 0 === $refund->get_id() && $refund->get_parent_id( 'edit' ) === $order_id ) {
-				$candidate = $refund;
-			}
-			$paid = $paid || ( null !== $tagged && $refund === $tagged && $refund->get_refunded_payment( 'edit' ) );
-		};
-		$watch_save = static function ( $refund ) use ( &$tagged, &$saved ): void {
-			$saved = $saved || ( null !== $tagged && $refund === $tagged );
-		};
-
-		add_action( 'woocommerce_create_refund', $tag, PHP_INT_MIN, 2 );
-		add_action( 'woocommerce_before_order_refund_object_save', $watch_paid, PHP_INT_MIN );
-		add_action( 'woocommerce_after_order_refund_object_save', $watch_save, PHP_INT_MIN );
-		/**
-		 * Whether a callback threw an Error. Set in the catch, which PHPStan takes for dead.
-		 *
-		 * @var bool $crashed
-		 */
-		$crashed = false;
+		$this->creator = new RefundCreator();
 		try {
-			$result = wc_create_refund(
+			$refund = $this->creator->build(
 				array(
 					'amount'         => $amount,
-					'reason'         => $reason,
-					'order_id'       => $order_id,
+					'reason'         => isset( $input['reason'] ) ? sanitize_textarea_field( $input['reason'] ) : null,
+					'order_id'       => $order->get_id(),
 					'line_items'     => $prepared['line_items'],
 					'refund_payment' => $refund_payment,
 					'restock_items'  => $input['restock_items'] ?? false,
-					self::CALL_ARG   => $marker,
+					self::CALL_ARG   => wp_generate_uuid4(),
 				)
 			);
-		} catch ( \Error $e ) { // @phpstan-ignore catch.neverThrown (Callbacks that wc_create_refund() runs can throw an Error, which its @throws does not list.)
-			// wc_create_refund() catches only exceptions, so delete the half-made refund as it would. It saves the refund before woocommerce_create_refund, so the refund can exist untagged.
-			// A paid refund stays as the record of the money, so a retry finds it, and an untagged one was paid by another call.
-			$crashed = true;
-			$result  = new \WP_Error( 'error', $e->getMessage() );
-			$made    = $tagged ?? $candidate;
-			if ( null !== $made && $made->get_id() > 0 && ! $made->get_refunded_payment( 'edit' ) ) {
-				$made->delete( true );
-			}
-		} finally {
-			remove_action( 'woocommerce_create_refund', $tag, PHP_INT_MIN );
-			remove_action( 'woocommerce_before_order_refund_object_save', $watch_paid, PHP_INT_MIN );
-			remove_action( 'woocommerce_after_order_refund_object_save', $watch_save, PHP_INT_MIN );
+		} catch ( \Exception $e ) {
+			return self::declined_error( $e->getMessage() );
+		}
+		self::add_fingerprints( $refund, $fingerprint, $resolved_fingerprint, $refund_payment );
+
+		return $refund;
+	}
+
+	/**
+	 * Add the tax lines and totals to the refund in memory. A staged refund fires the staged order hooks.
+	 *
+	 * @param \WC_Order_Refund $subject Refund.
+	 * @param array            $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	protected function change( $subject, array $input ) {
+		try {
+			$this->get_creator()->stage();
+		} catch ( \WC_Data_Exception $e ) {
+			return new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
+		} catch ( \Exception $e ) {
+			return self::declined_error( $e->getMessage() );
+		}
+		return null;
+	}
+
+	/**
+	 * Check the order lock, then save the refund and fire woocommerce_create_refund in between, as wc_create_refund()
+	 * does, so its callbacks get a refund that has its ID. Runs in the transaction, before the payment gateway.
+	 *
+	 * @param \WC_Order_Refund $subject Refund.
+	 * @return null|\WP_Error
+	 */
+	protected function save( $subject ) {
+		$holds = self::holds_lock( $subject->get_parent_id( 'edit' ), $this->lock );
+		if ( true !== $holds ) {
+			return null === $holds ? self::lock_failed_error() : self::lock_lost_error();
 		}
 
-		if ( $result instanceof \WC_Order_Refund ) {
-			// An order save stores its exception instead of throwing, so wc_create_refund() goes on after a failed save.
-			$save_error = $result->get_last_save_error();
-			if ( null !== $save_error ) {
-				/* translators: 1: refund ID, 2: error message. */
-				$message = __( 'Refund %1$d was created, but it could not be saved in full: %2$s Do not refund again. Check the order instead.', 'woocommerce' );
-				if ( $paid ) {
-					/* translators: 1: refund ID, 2: error message. */
-					$message = __( 'The payment gateway refunded the payment and refund %1$d was created, but it could not be saved in full: %2$s Do not refund again. Check the order instead.', 'woocommerce' );
-				}
-
-				return new \WP_Error(
-					'woocommerce_ability_order_refund_incomplete',
-					sprintf( $message, $result->get_id(), $save_error->getMessage() ),
-					array(
-						'status'           => 500,
-						'refund_id'        => $result->get_id(),
-						'refunded_payment' => $paid,
-					)
+		$error = null;
+		try {
+			$subject->save();
+			$saved = null === $subject->get_last_save_error() ? $this->get_creator()->save() : 0;
+			if ( 0 === $saved || null !== $subject->get_last_save_error() ) {
+				wc_get_logger()->error(
+					sprintf( 'Ability "%s" failed to save the refund: %s', $this->get_name(), $subject->get_last_save_error() ? $subject->get_last_save_error()->getMessage() : 'no ID' ),
+					array( 'source' => 'woocommerce-abilities' )
 				);
+				$error = self::save_failed();
 			}
-
-			$formatted = self::format_saved_refund_for_response( $result );
-			if ( is_wp_error( $formatted ) ) {
-				return ExtensibleAbilities::saved_write_error( $formatted, 'order_refund', $result->get_id(), array( 'refunded_payment' => $paid ) );
-			}
-
-			return array( 'refund' => $formatted );
-		}
-
-		if ( is_wp_error( $result ) && 'woocommerce_refund_post_payment_error' === $result->get_error_code() ) {
-			return new \WP_Error( 'woocommerce_ability_order_refund_incomplete', $result->get_error_message(), $result->get_error_data() );
-		}
-
-		$made = $tagged ?? $candidate;
-		if ( null !== $made && $made->get_id() > 0 && wc_get_order( $made->get_id() ) instanceof \WC_Order_Refund ) {
-			if ( null === $tagged && $made->get_refunded_payment( 'edit' ) ) {
-				return self::unconfirmed_refund_error( $made->get_id(), $result );
-			}
-			return self::kept_refund_error( $made->get_id(), $result, $paid );
-		}
-
-		if ( $crashed && null === $tagged ) {
-			return new \WP_Error(
+		} catch ( \Exception $e ) {
+			$error = self::declined_error( $e->getMessage() );
+		} catch ( \Throwable $e ) {
+			$error = new \WP_Error(
 				'woocommerce_ability_order_refund_failed',
 				/* translators: %s: error message. */
-				sprintf( __( 'The refund failed before it was sent to the payment gateway, so no refund was created and no money was returned: %s The same error will likely stop a retry, so ask the merchant to check it before you refund again.', 'woocommerce' ), $result->get_error_message() ),
+				sprintf( __( 'The refund failed before it was sent to the payment gateway, so no refund was created and no money was returned: %s The same error will likely stop a retry, so ask the merchant to check it before you refund again.', 'woocommerce' ), $e->getMessage() ),
 				array( 'status' => 500 )
 			);
 		}
 
-		return self::create_error( $result, $order_id, $lock_error, $saved || $crashed, $paid, $refund_payment && ! $crashed );
+		if ( null !== $error && ! DatabaseTransaction::is_enabled() ) {
+			self::discard_refund( $subject );
+		}
+		return $error;
+	}
+
+	/**
+	 * Refund the payment when asked, restock and update the order, once the refund is committed. The refund is
+	 * deleted when the gateway declines, and kept, with an error that says not to refund again, once the gateway
+	 * refunded the payment.
+	 *
+	 * @param \WC_Order_Refund $subject Saved refund.
+	 * @return \WP_Error|null
+	 */
+	protected function complete_change( $subject ): ?\WP_Error {
+		$this->completed = true;
+		$creator         = $this->get_creator();
+		$order_id        = $subject->get_parent_id( 'edit' );
+		$refund_id       = $subject->get_id();
+		try {
+			$result = $creator->complete( true );
+		} catch ( \Exception $e ) {
+			$result = $creator->fail( $e );
+		} catch ( \Throwable $e ) {
+			$result = new \WP_Error( 'error', $e->getMessage() );
+			if ( ! $creator->is_payment_refunded() ) {
+				self::discard_refund( $subject );
+			}
+		}
+		$paid = $creator->is_payment_refunded();
+
+		if ( $result instanceof \WC_Order_Refund ) {
+			$save_error = $result->get_last_save_error();
+			if ( null === $save_error ) {
+				return null;
+			}
+			/* translators: 1: refund ID, 2: error message. */
+			$message = __( 'Refund %1$d was created, but it could not be saved in full: %2$s Do not refund again. Check the order instead.', 'woocommerce' );
+			if ( $paid ) {
+				/* translators: 1: refund ID, 2: error message. */
+				$message = __( 'The payment gateway refunded the payment and refund %1$d was created, but it could not be saved in full: %2$s Do not refund again. Check the order instead.', 'woocommerce' );
+			}
+			return new \WP_Error(
+				'woocommerce_ability_order_refund_incomplete',
+				sprintf( $message, $result->get_id(), $save_error->getMessage() ),
+				array(
+					'status'           => 500,
+					'refund_id'        => $result->get_id(),
+					'refunded_payment' => $paid,
+				)
+			);
+		}
+
+		if ( 'woocommerce_refund_post_payment_error' === $result->get_error_code() ) {
+			return new \WP_Error( 'woocommerce_ability_order_refund_incomplete', $result->get_error_message(), $result->get_error_data() );
+		}
+
+		if ( $paid || wc_get_order( $refund_id ) instanceof \WC_Order_Refund ) {
+			return self::kept_refund_error( $refund_id, $result, $paid );
+		}
+
+		return self::create_error( $result, $order_id, $this->refund_payment );
+	}
+
+	/**
+	 * Delete the refund that a refused call saved without a transaction to roll it back.
+	 *
+	 * @param \WC_Order_Refund $subject Refund.
+	 * @param bool             $kept    Whether the write was kept.
+	 */
+	protected function finish_change( $subject, bool $kept ): void {
+		if ( $kept && ! $this->completed ) {
+			self::discard_refund( $subject );
+		}
+	}
+
+	/**
+	 * The ability output for the refund, as it is stored.
+	 *
+	 * @param \WC_Order_Refund $subject Refund.
+	 * @return array|\WP_Error
+	 */
+	protected function prepare_response( $subject ) {
+		$formatted = self::format_saved_refund_for_response( $subject );
+		if ( is_wp_error( $formatted ) ) {
+			$data = $formatted->get_error_data();
+			return new \WP_Error(
+				$formatted->get_error_code(),
+				$formatted->get_error_message(),
+				array_merge( is_array( $data ) ? $data : array(), array( 'refunded_payment' => $this->get_creator()->is_payment_refunded() ) )
+			);
+		}
+
+		return array( 'refund' => $formatted );
+	}
+
+	/**
+	 * The creator of the refund of the current call.
+	 *
+	 * @return RefundCreator
+	 * @throws \LogicException When load() did not build a refund.
+	 */
+	private function get_creator(): RefundCreator {
+		if ( null === $this->creator ) {
+			throw new \LogicException( 'The refund is not built.' );
+		}
+		return $this->creator;
+	}
+
+	/**
+	 * Delete a saved refund for good.
+	 *
+	 * @param \WC_Order_Refund $refund Refund.
+	 */
+	private static function discard_refund( \WC_Order_Refund $refund ): void {
+		if ( $refund->get_id() > 0 ) {
+			$refund->delete( true );
+		}
+	}
+
+	/**
+	 * The error of a refund that WooCommerce or an extension declined before the payment gateway ran.
+	 *
+	 * @param string $message Error message.
+	 * @return \WP_Error
+	 */
+	private static function declined_error( string $message ): \WP_Error {
+		return new \WP_Error( 'woocommerce_ability_order_refund_declined', $message, array( 'status' => 400 ) );
 	}
 
 	/**
@@ -401,34 +512,11 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
-	 * The error of a call that failed before its refund reached the payment gateway, while a paid refund of the order
-	 * that it cannot tell for its own was saved during the call. That refund is left as it is.
-	 *
-	 * @param int   $refund_id ID of the paid refund.
-	 * @param mixed $result    Result of wc_create_refund().
-	 * @return \WP_Error
-	 */
-	private static function unconfirmed_refund_error( int $refund_id, $result ): \WP_Error {
-		return new \WP_Error(
-			'woocommerce_ability_order_refund_failed',
-			sprintf(
-				/* translators: 1: error message, 2: refund ID. */
-				__( 'The refund failed before it was sent to the payment gateway: %1$s Refund %2$d of this order, which the payment gateway refunded, was saved during the call, but the call could not confirm that it made it. Check the refunds of the order with the merchant before you retry.', 'woocommerce' ),
-				is_wp_error( $result ) ? $result->get_error_message() : __( 'The refund could not be created.', 'woocommerce' ),
-				$refund_id
-			),
-			array(
-				'status'    => 500,
-				'refund_id' => $refund_id,
-			)
-		);
-	}
-
-	/**
-	 * The error of a failed call whose refund is still on the order, because an extension stopped its deletion.
+	 * The error of a refund still on the order after a later step failed: the gateway refunded the payment, or an
+	 * extension stopped the deletion of the refund.
 	 *
 	 * @param int   $refund_id Refund ID.
-	 * @param mixed $result    Result of wc_create_refund().
+	 * @param mixed $result    Result of the step that failed.
 	 * @param bool  $paid      Whether the gateway refunded the payment.
 	 * @return \WP_Error
 	 */
@@ -437,7 +525,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		$message = __( 'Refund %1$d is still on the order, though a later step failed and WooCommerce could not delete it: %2$s Do not refund again. Check the order, and the payment with the merchant, instead.', 'woocommerce' );
 		if ( $paid ) {
 			/* translators: 1: refund ID, 2: error message. */
-			$message = __( 'Refund %1$d is still on the order and the payment gateway refunded the payment, though a later step failed and WooCommerce could not delete the refund: %2$s Do not refund again. Check the order instead.', 'woocommerce' );
+			$message = __( 'Refund %1$d is still on the order and the payment gateway refunded the payment, though a later step failed: %2$s Do not refund again. Check the order instead.', 'woocommerce' );
 		}
 
 		return new \WP_Error(
@@ -452,29 +540,18 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
-	 * The error of a failed wc_create_refund() call that did not retain its refund.
-	 * An extension may have moved money in a callback, so the error warns against retrying.
+	 * The error of a refund that failed after its save and was deleted. woocommerce_create_refund callbacks ran,
+	 * and an extension may have moved money in one, so the error warns against retrying.
 	 *
-	 * @param mixed          $result        Result of wc_create_refund().
-	 * @param int            $order_id       Order ID.
-	 * @param \WP_Error|null $lock_error     Error of the lock check that declined the refund, if it did.
-	 * @param bool           $saved          Whether the refund was saved after woocommerce_create_refund, or a callback crashed.
-	 * @param bool           $paid           Whether the gateway refunded the payment.
-	 * @param bool           $refund_payment Whether the call asked the gateway to refund the payment.
+	 * @param \WP_Error $result         Error of the step that failed.
+	 * @param int       $order_id       Order ID.
+	 * @param bool      $refund_payment Whether the call asked the gateway to refund the payment.
 	 * @return \WP_Error
 	 */
-	private static function create_error( $result, int $order_id, ?\WP_Error $lock_error, bool $saved, bool $paid, bool $refund_payment ): \WP_Error {
-		$reason = is_wp_error( $result ) ? $result->get_error_message() : __( 'The refund could not be created.', 'woocommerce' );
+	private static function create_error( \WP_Error $result, int $order_id, bool $refund_payment ): \WP_Error {
+		$reason = $result->get_error_message();
 
-		if ( null !== $lock_error ) {
-			return $lock_error;
-		}
-
-		if ( ! $saved ) {
-			return new \WP_Error( 'woocommerce_ability_order_refund_declined', $reason, array( 'status' => 400 ) );
-		}
-
-		if ( $refund_payment && ! $paid ) {
+		if ( $refund_payment ) {
 			return new \WP_Error(
 				'woocommerce_ability_order_refund_gateway_failed',
 				/* translators: %s: error message of the payment gateway. */
@@ -488,16 +565,10 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			array( 'source' => 'woocommerce-refunds' )
 		);
 
-		/* translators: %s: error message. */
-		$message = __( 'The refund failed after extensions ran their refund callbacks, so it may not have been recorded, and an extension may already have refunded the payment: %s Do not refund again. Check with the merchant and the payment gateway whether the money was returned, and record the refund manually if it was.', 'woocommerce' );
-		if ( $paid ) {
-			/* translators: %s: error message. */
-			$message = __( 'The payment gateway refunded the payment, but a later step failed and WooCommerce deleted the refund, so the order does not show it: %s Do not refund again. Record the refund manually.', 'woocommerce' );
-		}
-
 		return new \WP_Error(
 			'woocommerce_ability_order_refund_lost',
-			sprintf( $message, $reason ),
+			/* translators: %s: error message. */
+			sprintf( __( 'The refund failed after extensions ran their refund callbacks, so it may not have been recorded, and an extension may already have refunded the payment: %s Do not refund again. Check with the merchant and the payment gateway whether the money was returned, and record the refund manually if it was.', 'woocommerce' ), $reason ),
 			array(
 				'status'   => 500,
 				'order_id' => $order_id,

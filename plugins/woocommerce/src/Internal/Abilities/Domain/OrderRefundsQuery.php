@@ -118,6 +118,11 @@ class OrderRefundsQuery extends AbstractDomainAbility implements AbilityDefiniti
 
 		$refunds = array_values( $refunds );
 		ExtensibleAbilities::prime( 'order_refund', $refunds );
+		$lines = array();
+		foreach ( $refunds as $refund ) {
+			array_push( $lines, ...array_values( $refund->get_items( array( 'line_item', 'fee', 'shipping' ) ) ) );
+		}
+		ExtensibleAbilities::prime( 'order_item', $lines );
 
 		$items = array();
 		foreach ( $refunds as $refund ) {
