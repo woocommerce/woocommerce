@@ -62,6 +62,10 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 			}
 		);
 
+		remove_all_filters( 'woocommerce_product_data_tabs' );
+		WC_Marketplace_Suggestions::init();
+
+		$this->assertNotFalse( has_filter( 'woocommerce_product_data_tabs', array( WC_Marketplace_Suggestions::class, 'product_data_tabs' ) ) );
 		$this->assertTrue( WC_Marketplace_Suggestions::show_suggestions_for_screen( 'product' ) );
 		$this->assertSame( $english_only, WC_Marketplace_Suggestions::allow_suggestions() );
 	}
