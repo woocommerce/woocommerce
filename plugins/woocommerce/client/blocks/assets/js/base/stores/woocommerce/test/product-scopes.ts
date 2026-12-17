@@ -141,21 +141,49 @@ describe( 'woocommerce store – product scopes', () => {
 			expect( state.productScopes ).toEqual( {} );
 		} );
 
-		it( 'uses the wc: name when the context declares none', () => {
-			mockContext = { productId: BEANIE };
+		it( 'reads only what its context declares when it has no name', () => {
+			state.cart.items = [ blueHoodieLine ];
+			state.productScopes = {
+				'wc:': {
+					draftCartItem: {
+						id: BEANIE,
+						quantity: 4,
+						'wc-gift-demo/message': 'Hi',
+					},
+				},
+				form: { draftCartItem: { id: BEANIE, quantity: 5 } },
+			};
+			mockContext = { productId: HOODIE, variation: blueWithLogo };
 
-			expect( state.productScope.scopeName ).toBe( 'wc:' );
+			const scope = state.productScope;
+
+			expect( scope.scopeName ).toBeNull();
+			expect( scope.productId ).toBe( HOODIE );
+			expect( scope.product ).toBe( blueHoodie );
+			expect( scope.cartItem ).toBe( blueHoodieLine );
+			expect( { ...scope.draftCartItem } ).toEqual( {
+				id: HOODIE,
+				variation: blueWithLogo,
+				quantity: 1,
+			} );
+		} );
+
+		it( 'reads and writes the record of the name it inherits', () => {
+			state.productScopes = {
+				outer: { draftCartItem: { id: BEANIE, quantity: 5 } },
+			};
+			// The runtime reads a prop the element's context lacks from the
+			// enclosing one.
+			mockContext = Object.create( { scopeName: 'outer' } );
+
+			expect( state.productScope.scopeName ).toBe( 'outer' );
+			expect( state.productScope.draftCartItem.quantity ).toBe( 5 );
 
 			state.productScope.draftCartItem.quantity = 2;
 
-			expect( state.productScopes ).toEqual( {
-				'wc:': { draftCartItem: { id: BEANIE, quantity: 2 } },
+			expect( state.productScopes.outer ).toEqual( {
+				draftCartItem: { id: BEANIE, quantity: 2 },
 			} );
-
-			// A scope that declares the name shares the record.
-			mockContext = { productId: BEANIE, scopeName: 'wc:' };
-
-			expect( state.productScope.draftCartItem.quantity ).toBe( 2 );
 		} );
 
 		it( 'reads the record first, then the context, then the template', () => {
@@ -329,10 +357,12 @@ describe( 'woocommerce store – product scopes', () => {
 		} );
 
 		it( 'leaves the product out of the record of a scope that has none yet', () => {
+			mockContext = { scopeName: 'page' };
+
 			state.productScope.draftCartItem.quantity = 2;
 
 			expect( state.productScopes ).toEqual( {
-				'wc:': { draftCartItem: { quantity: 2 } },
+				page: { draftCartItem: { quantity: 2 } },
 			} );
 
 			// The scope takes the product of the next page's template.
@@ -346,15 +376,47 @@ describe( 'woocommerce store – product scopes', () => {
 			} );
 		} );
 
-		it( 'writes the record only when the element has no context', () => {
-			mockServerState = { template: { productId: HOODIE } };
+		it( 'throws on every write through a scope that has no name', () => {
+			const beanieContext = { productId: BEANIE };
+			const hoodieContext = { productId: HOODIE };
+			mockContext = beanieContext;
+			const { draftCartItem } = state.productScope;
 
-			state.productScope.variation = blueWithLogo;
-
-			expect( state.productScopes ).toEqual( {
-				'wc:': {
-					draftCartItem: { id: HOODIE, variation: blueWithLogo },
+			const writes = [
+				() => {
+					state.productScope.productId = HOODIE;
 				},
+				() => {
+					state.productScope.variation = blue;
+				},
+				() => {
+					draftCartItem.quantity = 2;
+				},
+				() => {
+					draftCartItem[ 'wc-gift-demo/message' ] = 'Hi';
+				},
+				() => {
+					delete draftCartItem.quantity;
+				},
+			];
+			writes.forEach( ( write ) => {
+				expect( write ).toThrow( TypeError );
+				expect( write ).toThrow( /scopeName/ );
+			} );
+
+			expect( state.productScopes ).toEqual( {} );
+			expect( beanieContext ).toEqual( { productId: BEANIE } );
+			expect( hoodieContext ).toEqual( { productId: HOODIE } );
+			expect( { ...state.productScope.draftCartItem } ).toEqual( {
+				id: BEANIE,
+				variation: null,
+				quantity: 1,
+			} );
+			mockContext = hoodieContext;
+			expect( { ...state.productScope.draftCartItem } ).toEqual( {
+				id: HOODIE,
+				variation: null,
+				quantity: 1,
 			} );
 		} );
 	} );
