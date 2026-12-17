@@ -40,3 +40,14 @@ class ErrorHelpers {
 		update_option( 'woocommerce_some_option', 'value' );
 	}
 }
+
+class ErrorCodeConstants {
+	private const NOT_FOUND = 'woocommerce_product_not_found';
+
+	public function build( string $suffix ): void {
+		new WP_Error( self::NOT_FOUND );
+		new WP_Error( 'woocommerce_' . 'concatenated' );
+		new WP_Error( 'woocommerce_ability_' . $suffix );
+		new WP_Error( 'woocommerce_' . $suffix );
+	}
+}
