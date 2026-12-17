@@ -1962,7 +1962,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 * @covers WC_Form_Handler::is_request_for_product_page()
 	 *
 	 * @param string $permalink_structure Permalink structure for the store.
-	 * @param string $requested_page      Page the request is for: 'own', 'own-with-args', 'own-unslashed', 'own-draft', 'other', 'home', or 'none' for no request URI.
+	 * @param string $requested_page      Page the request is for: 'own', 'own-with-args', 'own-unslashed', 'own-draft', 'own-non-ascii', 'other', 'home', or 'none' for no request URI.
 	 * @param bool   $expect_link         Whether the notice should link to the product.
 	 */
 	public function test_variable_product_notice_links_to_the_product_unless_on_its_page( string $permalink_structure, string $requested_page, bool $expect_link ): void {
@@ -1977,11 +1977,15 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 				wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 				$product->set_status( ProductStatus::DRAFT );
 				$product->save();
+			} elseif ( 'own-non-ascii' === $requested_page ) {
+				// WordPress stores the slug percent-encoded, and the product page's form posts to that permalink.
+				$product->set_slug( 'пальто' );
+				$product->save();
 			}
 
 			$product_url = get_permalink( $product->get_id() );
 
-			if ( 'own' === $requested_page || 'own-draft' === $requested_page ) {
+			if ( 'own' === $requested_page || 'own-draft' === $requested_page || 'own-non-ascii' === $requested_page ) {
 				$_SERVER['REQUEST_URI'] = wp_make_link_relative( $product_url );
 			} elseif ( 'own-with-args' === $requested_page ) {
 				// The form request carries add-to-cart, and shared links often carry tracking args.
@@ -2032,9 +2036,11 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 			'plain permalinks, own product page'      => array( '', 'own', false ),
 			'plain permalinks, own page, extra args'  => array( '', 'own-with-args', false ),
 			'plain permalinks, own draft page'        => array( '', 'own-draft', false ),
+			'plain permalinks, own non-ASCII page'    => array( '', 'own-non-ascii', false ),
 			'plain permalinks, another product page'  => array( '', 'other', true ),
 			'plain permalinks, home page'             => array( '', 'home', true ),
 			'pretty permalinks, own product page'     => array( '/%postname%/', 'own', false ),
+			'pretty permalinks, own non-ASCII page'   => array( '/%postname%/', 'own-non-ascii', false ),
 			'pretty permalinks, another product page' => array( '/%postname%/', 'other', true ),
 			'pretty permalinks, own page, no slash'   => array( '/%postname%/', 'own-unslashed', false ),
 			'no request URI'                          => array( '/%postname%/', 'none', true ),

@@ -1557,17 +1557,14 @@ class WC_Form_Handler {
 	 * Whether the current request is for the given product's page.
 	 *
 	 * Plain permalinks put every product on the home URL's path, so the permalink's query vars must match too.
+	 * The request is read through get_requested_path(), which keeps the percent-encoded octets of non-ASCII slugs.
 	 *
 	 * @since 11.5.0
 	 * @param int $product_id Product ID.
 	 * @return bool
 	 */
 	private static function is_request_for_product_page( $product_id ): bool {
-		if ( empty( $_SERVER['REQUEST_URI'] ) ) {
-			return false;
-		}
-
-		$request_url = wp_parse_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) );
+		$request_url = wp_parse_url( self::get_requested_path() );
 		$product_url = wp_parse_url( (string) get_permalink( $product_id ) );
 
 		if ( empty( $request_url['path'] ) || empty( $product_url['path'] ) || untrailingslashit( $request_url['path'] ) !== untrailingslashit( $product_url['path'] ) ) {
