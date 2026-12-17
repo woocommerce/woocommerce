@@ -90,7 +90,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && ! empty( $input['filters'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_filters_with_id',
+				'woocommerce_ability_order_filters_with_id',
 				__( 'Send either an id or filters, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
