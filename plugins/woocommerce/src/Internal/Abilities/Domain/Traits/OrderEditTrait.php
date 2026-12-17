@@ -112,7 +112,7 @@ trait OrderEditTrait {
 					array( 'source' => 'woocommerce-abilities' )
 				);
 				return new \WP_Error(
-					'woocommerce_ability_save_failed',
+					'woocommerce_ability_order_save_failed',
 					__( 'The change could not be saved.', 'woocommerce' ),
 					array( 'status' => 500 )
 				);
