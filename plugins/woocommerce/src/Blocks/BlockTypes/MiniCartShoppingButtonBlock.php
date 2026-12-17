@@ -38,8 +38,8 @@ class MiniCartShoppingButtonBlock extends AbstractInnerBlock {
 		<div <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
 			<a
 				href="<?php echo esc_url( $shop_url ); ?>"
-				class="wp-block-button__link wp-element-button wc-block-mini-cart__shopping-button <?php echo esc_attr( $button_styles['classes'] ); ?>"
-				style="<?php echo esc_attr( $button_styles['styles'] ); ?>"
+				class="<?php echo esc_attr( trim( 'wp-block-button__link wp-element-button wc-block-mini-cart__shopping-button ' . $button_styles['classes'] ) ); ?>"
+				<?php echo $button_styles['styles'] ? 'style="' . esc_attr( $button_styles['styles'] ) . '"' : ''; ?>
 			><?php echo esc_html( $start_shopping_label ); ?></a>
 		</div>
 		<?php

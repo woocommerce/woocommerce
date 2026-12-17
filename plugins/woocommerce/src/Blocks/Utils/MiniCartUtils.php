@@ -8,6 +8,7 @@ class MiniCartUtils {
 	/**
 	 * Render Mini-Cart button markup through Core Button's styling pipeline.
 	 *
+	 * @internal For use by the Mini-Cart button blocks only. It may change without notice.
 	 * @since 11.5.0
 	 * @param string $content    Button markup, including its wp-block-button wrapper.
 	 * @param string $class_name Button classes, including the selected style variation.
