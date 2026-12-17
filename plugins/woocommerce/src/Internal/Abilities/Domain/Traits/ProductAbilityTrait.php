@@ -583,19 +583,6 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * The error for a product type that the ability does not support.
-	 *
-	 * @return \WP_Error
-	 */
-	private static function get_unsupported_product_type_error(): \WP_Error {
-		return new \WP_Error(
-			'woocommerce_ability_product_type_unsupported',
-			__( 'Product type is not supported by this ability.', 'woocommerce' ),
-			array( 'status' => 400 )
-		);
-	}
-
-	/**
 	 * The error for a product type without a class.
 	 *
 	 * @return \WP_Error
