@@ -526,6 +526,223 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Changing a line's quantity with amounts scaled from the response keeps the entered tax-inclusive price.
+	 */
+	public function test_orders_update_quantity_with_scaled_amounts_keeps_tax_inclusive_price(): void {
+		$product = $this->create_tax_inclusive_order_product();
+
+		$order_id = $this->create_order_with_product( $product );
+
+		foreach ( array( 2, 3, 2 ) as $quantity ) {
+			$line = $this->get_order_line_response( $order_id );
+			// As the mobile apps do: the unit price from the response, multiplied by the new quantity.
+			$amount = (string) ( (float) $line['subtotal'] / $line['quantity'] * $quantity );
+
+			$order = $this->update_order_line( $order_id, $line['id'], $quantity, $amount );
+
+			$this->assertEquals( 9.99 * $quantity, (float) $order->get_total(), "The order total should be the entered price times $quantity." );
+		}
+
+		$item = current( $order->get_items() );
+		$this->assertSame( '16.65', $item->get_subtotal(), 'The line price should be split from 19.98, the entered price times 2.' );
+		$this->assertSame( '3.33', $item->get_subtotal_tax(), 'The line tax should be split from 19.98, the entered price times 2.' );
+	}
+
+	/**
+	 * @testdox Changing a line's quantity with an amount that is not scaled from the line keeps the posted price.
+	 */
+	public function test_orders_update_quantity_with_other_amount_keeps_posted_price(): void {
+		$product = $this->create_tax_inclusive_order_product();
+
+		$order_id = $this->create_order_with_product( $product );
+		$line     = $this->get_order_line_response( $order_id );
+
+		$order = $this->update_order_line( $order_id, $line['id'], 2, '16.62' );
+
+		$item = current( $order->get_items() );
+		$this->assertSame( '16.62', $item->get_subtotal(), 'The line should keep the posted price before tax.' );
+		$this->assertEquals( 19.94, (float) $order->get_total(), 'The order total should be the posted price plus 20% tax.' );
+	}
+
+	/**
+	 * @testdox Changing a discounted line's quantity with the discount removed from the posted total keeps the entered price.
+	 */
+	public function test_orders_update_quantity_with_discount_removed_keeps_tax_inclusive_price(): void {
+		$order_id = $this->create_order_with_coupon( $this->create_tax_inclusive_order_product(), 'percent', '10' );
+		$this->assertEquals( 8.99, (float) wc_get_order( $order_id )->get_total(), 'The order total should be 9.99 less 10%.' );
+		$line = $this->get_order_line_response( $order_id );
+
+		// As the mobile apps do on a discounted line: subtotal and total both set to the unit subtotal times the new quantity.
+		$order = $this->update_order_line( $order_id, $line['id'], 2, (string) ( (float) $line['subtotal'] * 2 ) );
+
+		$item = current( $order->get_items() );
+		$this->assertSame( $item->get_subtotal(), $item->get_total(), 'The line should have no discount, as the request removed it.' );
+		$this->assertEquals( 19.98, (float) $order->get_total(), 'The order total should be the entered price times 2.' );
+	}
+
+	/**
+	 * @testdox Changing a discounted line's quantity with the discount kept as a fixed amount keeps the entered price ($_dataName).
+	 * @dataProvider fixed_discount_quantity_cases
+	 *
+	 * @param string $discount_type  Coupon type.
+	 * @param string $coupon_amount  Coupon amount.
+	 * @param int    $start_quantity Quantity the order is created with.
+	 * @param int[]  $quantities     Quantities to change the line to, in order.
+	 * @param float  $discount       Discount including tax, which the line should keep.
+	 */
+	public function test_orders_update_quantity_with_fixed_discount_keeps_tax_inclusive_price( string $discount_type, string $coupon_amount, int $start_quantity, array $quantities, float $discount ): void {
+		$order_id = $this->create_order_with_coupon( $this->create_tax_inclusive_order_product(), $discount_type, $coupon_amount, $start_quantity );
+
+		foreach ( $quantities as $quantity ) {
+			$line = $this->get_order_line_response( $order_id );
+			// As the Android app does: the new subtotal less the line's current discount.
+			$subtotal = (float) $line['subtotal'] / $line['quantity'] * $quantity;
+			$total    = $subtotal - ( (float) $line['subtotal'] - (float) $line['total'] );
+
+			$order = $this->update_order_line( $order_id, $line['id'], $quantity, (string) $subtotal, (string) $total );
+
+			$this->assertEqualsWithDelta( 9.99 * $quantity - $discount, (float) $order->get_total(), 0.0001, "The order total should be the entered price times $quantity, less the $discount discount." );
+		}
+	}
+
+	/**
+	 * Cases for the fixed discount test. A small discount also nearly matches the discount scaled with the quantity.
+	 *
+	 * @return array
+	 */
+	public function fixed_discount_quantity_cases(): array {
+		return array(
+			'10% coupon'                => array( 'percent', '10', 1, array( 2, 3 ), 1.0 ),
+			'0.05 coupon on 10 or more' => array( 'fixed_cart', '0.05', 10, array( 11, 12 ), 0.05 ),
+		);
+	}
+
+	/**
+	 * Set up a GB store with prices including 20% tax, and create a 9.99 product.
+	 *
+	 * @return WC_Product
+	 */
+	private function create_tax_inclusive_order_product(): WC_Product {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_tax_based_on', 'base' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => 1,
+				'tax_rate_class'    => '',
+			)
+		);
+
+		return WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '9.99',
+				'price'         => '9.99',
+			)
+		);
+	}
+
+	/**
+	 * Create an order for a product through the REST API.
+	 *
+	 * @param WC_Product $product      Product.
+	 * @param int        $quantity     Quantity.
+	 * @param array      $extra_params Other order params to send.
+	 * @return int Order ID.
+	 */
+	private function create_order_with_product( WC_Product $product, int $quantity = 1, array $extra_params = array() ): int {
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders' );
+		$request->set_query_params( array( 'dp' => 8 ) );
+		$request->set_body_params(
+			array(
+				'line_items' => array(
+					array(
+						'product_id' => $product->get_id(),
+						'quantity'   => $quantity,
+					),
+				),
+			) + $extra_params
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 201, $response->get_status(), 'Creating the order should return HTTP 201.' );
+
+		return (int) $response->get_data()['id'];
+	}
+
+	/**
+	 * Create an order for a product with a coupon through the REST API.
+	 *
+	 * @param WC_Product $product       Product.
+	 * @param string     $discount_type Coupon type.
+	 * @param string     $amount        Coupon amount.
+	 * @param int        $quantity      Quantity.
+	 * @return int Order ID.
+	 */
+	private function create_order_with_coupon( WC_Product $product, string $discount_type, string $amount, int $quantity = 1 ): int {
+		$coupon = WC_Helper_Coupon::create_coupon(
+			'rest-quantity-coupon',
+			array(
+				'discount_type' => $discount_type,
+				'coupon_amount' => $amount,
+			)
+		);
+
+		return $this->create_order_with_product( $product, $quantity, array( 'coupon_lines' => array( array( 'code' => $coupon->get_code() ) ) ) );
+	}
+
+	/**
+	 * Get an order's first line as the REST API returns it.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return array
+	 */
+	private function get_order_line_response( int $order_id ): array {
+		$request = new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order_id );
+		$request->set_query_params( array( 'dp' => 8 ) );
+
+		return $this->server->dispatch( $request )->get_data()['line_items'][0];
+	}
+
+	/**
+	 * Set a line's quantity, subtotal and total through the REST API.
+	 *
+	 * @param int         $order_id Order ID.
+	 * @param int         $item_id  Line ID.
+	 * @param int         $quantity New quantity.
+	 * @param string      $amount   New subtotal, and total unless $total is given.
+	 * @param string|null $total    New total.
+	 * @return WC_Order The updated order.
+	 */
+	private function update_order_line( int $order_id, int $item_id, int $quantity, string $amount, ?string $total = null ): WC_Order {
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order_id );
+		$request->set_query_params( array( 'dp' => 8 ) );
+		$request->set_body_params(
+			array(
+				'line_items' => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => $quantity,
+						'subtotal' => $amount,
+						'total'    => $total ?? $amount,
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status(), 'Updating the order should return HTTP 200.' );
+
+		return wc_get_order( $order_id );
+	}
+
+	/**
 	 * Order statuses accepted when creating through the V3 route.
 	 *
 	 * @return array<string, array{string|null, string}>

@@ -518,4 +518,70 @@ class WC_REST_Orders_V1_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( 'shipping', WC_Data_Store::load( 'order-item' )->get_order_item_type( $item_ids['shipping_lines'] ), 'The stored item type should be left untouched.' );
 		$this->assertSame( $serialized, wc_get_order_item_meta( $item_ids['shipping_lines'], '_line_tax_data' ), 'The meta should be left untouched.' );
 	}
+
+	/**
+	 * @testdox Changing a line's quantity with amounts scaled from the response keeps the entered tax-inclusive price.
+	 */
+	public function test_update_quantity_with_scaled_amounts_keeps_tax_inclusive_price(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_tax_based_on', 'base' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => 1,
+				'tax_rate_class'    => '',
+			)
+		);
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '9.99',
+				'price'         => '9.99',
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/wc/v1/orders' );
+		$request->set_query_params( array( 'dp' => 8 ) );
+		$request->set_body_params(
+			array(
+				'line_items' => array(
+					array(
+						'product_id' => $product->get_id(),
+						'quantity'   => 1,
+					),
+				),
+			)
+		);
+		$order_id = $this->server->dispatch( $request )->get_data()['id'];
+
+		foreach ( array( 2, 3 ) as $quantity ) {
+			$request = new WP_REST_Request( 'GET', '/wc/v1/orders/' . $order_id );
+			$request->set_query_params( array( 'dp' => 8 ) );
+			$line = $this->server->dispatch( $request )->get_data()['line_items'][0];
+			// As the mobile apps do: the unit price from the response, multiplied by the new quantity.
+			$amount = (string) ( (float) $line['subtotal'] / $line['quantity'] * $quantity );
+
+			$request = new WP_REST_Request( 'PUT', '/wc/v1/orders/' . $order_id );
+			$request->set_body_params(
+				array(
+					'line_items' => array(
+						array(
+							'id'       => $line['id'],
+							'quantity' => $quantity,
+							'subtotal' => $amount,
+							'total'    => $amount,
+						),
+					),
+				)
+			);
+			$this->assertSame( 200, $this->server->dispatch( $request )->get_status(), 'Updating the order should return HTTP 200.' );
+
+			$this->assertEquals( 9.99 * $quantity, (float) wc_get_order( $order_id )->get_total(), "The order total should be the entered price times $quantity." );
+		}
+	}
 }
