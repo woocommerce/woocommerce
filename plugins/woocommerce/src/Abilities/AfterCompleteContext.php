@@ -43,14 +43,14 @@ final class AfterCompleteContext {
 	private array $saved;
 
 	/**
-	 * Objects the call deleted for good.
+	 * Objects of the callback's own resource that the call deleted for good.
 	 *
 	 * @var object[]
 	 */
 	private array $deleted;
 
 	/**
-	 * Objects the call moved to the trash.
+	 * Objects of the callback's own resource that the call moved to the trash.
 	 *
 	 * @var object[]
 	 */
@@ -71,8 +71,8 @@ final class AfterCompleteContext {
 	 * @param string            $ability Name of the ability.
 	 * @param object            $primary Primary object of the call.
 	 * @param object[]          $saved   Saved objects of the callback's own resource.
-	 * @param object[]          $deleted Objects the call deleted for good.
-	 * @param object[]          $trashed Objects the call moved to the trash.
+	 * @param object[]          $deleted Objects of the callback's own resource that the call deleted for good.
+	 * @param object[]          $trashed Objects of the callback's own resource that the call moved to the trash.
 	 * @param \SplObjectStorage $sent    Sent fields of the callback's namespace, keyed by object.
 	 * @phpstan-param \SplObjectStorage<object, array<string, mixed>> $sent
 	 */
@@ -114,7 +114,7 @@ final class AfterCompleteContext {
 	}
 
 	/**
-	 * Every object the call deleted for good, as it was before the delete, with its ID.
+	 * Every object of the callback's own resource that the call deleted for good, as it was before the delete, with its ID.
 	 *
 	 * @return object[]
 	 */
@@ -123,7 +123,7 @@ final class AfterCompleteContext {
 	}
 
 	/**
-	 * Every object the call moved to the trash. It can be restored, so a callback keeps what a restore needs.
+	 * Every object of the callback's own resource that the call moved to the trash. It can be restored, so a callback keeps what a restore needs.
 	 *
 	 * @return object[]
 	 */
