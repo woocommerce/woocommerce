@@ -258,9 +258,6 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 	 * @param WC_Customer $customer Customer object.
 	 */
 	private function update_user_meta( $customer ) {
-		$id              = $customer->get_id();
-		$changed_props   = $customer->get_changes();
-
 		$meta_key_to_props      = array(
 			'paying_customer' => 'is_paying_customer',
 			'first_name'      => 'first_name',
@@ -292,6 +289,8 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'shipping_phone'      => 'shipping_phone',
 		);
 
+		$id              = $customer->get_id();
+		$changed_props   = $customer->get_changes();
 		$planned_updates = array_merge(
 			array_filter( $meta_key_to_props, static fn( $prop ) => array_key_exists( $prop, $changed_props ) ),
 			array_filter( $billing_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 8 ), $changed_props['billing'] ?? array() ) ),
