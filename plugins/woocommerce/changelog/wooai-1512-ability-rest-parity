@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Add a test comparing Core product abilities with the REST API; tests only, no production change.
+
