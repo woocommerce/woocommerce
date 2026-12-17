@@ -25,18 +25,22 @@ jest.mock( '@wordpress/components', () => ( {
 		checked?: boolean;
 		disabled?: boolean;
 		label?: ReactNode;
-	} ) => (
-		<>
-			<input
-				id="mock-toggle"
-				type="checkbox"
-				checked={ checked }
-				disabled={ disabled }
-				readOnly
-			/>
-			<label htmlFor="mock-toggle">{ label }</label>
-		</>
-	),
+	} ) => {
+		// Unique per render, so a test with several items gets no duplicate ids.
+		const id = jest.requireActual( 'react' ).useId();
+		return (
+			<>
+				<input
+					id={ id }
+					type="checkbox"
+					checked={ checked }
+					disabled={ disabled }
+					readOnly
+				/>
+				<label htmlFor={ id }>{ label }</label>
+			</>
+		);
+	},
 } ) );
 
 jest.mock( '@wordpress/ui', () => ( {
