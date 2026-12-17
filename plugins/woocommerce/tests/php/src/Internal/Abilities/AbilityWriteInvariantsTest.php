@@ -19,6 +19,7 @@ class AbilityWriteInvariantsTest extends \WC_Unit_Test_Case {
 	private const BENIGN_WRITES = array(
 		'/^\s*(INSERT INTO `\w*options` \(`option_name`,[^)]*\) VALUES \(|(UPDATE|DELETE FROM) `\w*options` .*WHERE `option_name` = )\'(_site)?_transient_/is' => 'Transients are caches.',
 		'/^\s*(INSERT|DELETE)\b.*(`option_name` = |VALUES \()\'[a-z_]+_children\'/is' => 'WordPress rebuilds its cached term hierarchy whenever a term is saved.',
+		'/^\s*(INSERT INTO `\w*options` \(`option_name`,[^)]*\) VALUES \(|UPDATE `\w*options` .*WHERE `option_name` = )\'woocommerce_custom_orders_table_created\'/is' => 'The first read caches whether the order tables exist.',
 		'/^\s*(INSERT( IGNORE)? INTO|UPDATE|DELETE FROM)\s+`?\w*actionscheduler_\w+`?\s/i' => 'Scheduled background jobs, which make their own writes when they run.',
 	);
 
