@@ -40,7 +40,7 @@ trait OrderEditTrait {
 	 * Product lines that wait for the save. order-update adds them with WC_Order::add_product(), and order-create
 	 * attaches them to the new order.
 	 *
-	 * @var array<int, array{0: \WC_Product, 1: int}>
+	 * @var array<int, array{0: \WC_Product, 1: int|float}>
 	 */
 	private array $products_to_add = array();
 
@@ -255,6 +255,12 @@ trait OrderEditTrait {
 			);
 		}
 
+		$quantity_error = self::check_line_item_quantity( $quantity );
+		if ( null !== $quantity_error ) {
+			return $quantity_error;
+		}
+		$quantity = wc_stock_amount( $quantity );
+
 		try {
 			wc_get_container()->get( ItemQuantityLimits::class )->validate_new_item_quantity( $quantity, $product );
 		} catch ( \Exception $exception ) {
@@ -277,6 +283,39 @@ trait OrderEditTrait {
 			'woocommerce_ability_order_line_not_found',
 			/* translators: %d: order item ID. */
 			sprintf( __( 'Item %d is not a line of this order that this ability can change. Use the woocommerce/orders-query ability with include_line_items and include_lines to read the IDs of the product and shipping lines.', 'woocommerce' ), $item_id ),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
+	 * A number, since a woocommerce_stock_amount filter can let the store keep fractional quantities.
+	 *
+	 * @return array
+	 */
+	private static function get_line_item_quantity_input_schema(): array {
+		return array(
+			'type'        => 'number',
+			'description' => __( 'Greater than 0. A whole number unless the store sells fractional quantities.', 'woocommerce' ),
+			'minimum'     => 0,
+		);
+	}
+
+	/**
+	 * Refuse a quantity of 0 or below, or one the store would round, such as 1.5 where the stock amount filter keeps whole units.
+	 *
+	 * @param int|float $quantity Quantity sent by the client.
+	 * @return null|\WP_Error
+	 */
+	private static function check_line_item_quantity( $quantity ): ?\WP_Error {
+		if ( $quantity > 0 && (float) wc_stock_amount( $quantity ) === (float) $quantity ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'woocommerce_ability_order_line_item_quantity_invalid',
+			wc_is_stock_amount_integer()
+				? __( 'Quantity must be a whole number greater than 0.', 'woocommerce' )
+				: __( 'Quantity must be greater than 0.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
 	}
