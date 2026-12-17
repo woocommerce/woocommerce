@@ -291,7 +291,7 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 
 		$id              = $customer->get_id();
 		$changed_props   = $customer->get_changes();
-		$planned_updates = array_merge(
+		$planned_updates = empty( $changed_props ) ? array() : array_merge(
 			array_filter( $meta_key_to_props, static fn( $prop ) => array_key_exists( $prop, $changed_props ) ),
 			array_filter( $billing_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 8 ), $changed_props['billing'] ?? array() ) ),
 			array_filter( $shipping_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 9 ), $changed_props['shipping'] ?? array() ) ),
