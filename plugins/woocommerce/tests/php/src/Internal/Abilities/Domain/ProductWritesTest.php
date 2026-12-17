@@ -155,6 +155,52 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should accept a stored encoded local option as a default without changing it.
+	 */
+	public function test_encoded_default_attribute(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Size' );
+		$attribute->set_options( array( 'M%20Tall' ) );
+		$attribute->set_variation( true );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$read    = $this->query_product( $product->get_id() );
+		$option  = $read['attributes'][0]['options'][0];
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                 => $product->get_id(),
+				'default_attributes' => array(
+					array(
+						'name'   => 'Size',
+						'option' => $option,
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'M%20Tall', $updated['product']['default_attributes'][0]['option'] );
+		$this->assertSame( 'M%20Tall', wc_get_product( $product->get_id() )->get_default_attributes( 'edit' )['size'] );
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'                 => $product->get_id(),
+				'default_attributes' => array(
+					array(
+						'name'   => 'Size',
+						'option' => 'M%20Unknown',
+					),
+				),
+			)
+		);
+		$this->assertWPError( $error );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertStringContainsString( 'default_attributes', $error->get_error_message() );
+	}
+
+	/**
 	 * @testdox Should read back every catalog field that product-create writes.
 	 */
 	public function test_create_round_trips_catalog_fields(): void {
