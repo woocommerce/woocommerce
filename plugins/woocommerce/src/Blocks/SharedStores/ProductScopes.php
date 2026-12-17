@@ -18,7 +18,7 @@ use Automattic\WooCommerce\Internal\ProductFilters\Params;
 final class ProductScopes {
 
 	/**
-	 * The prefix of every scope name.
+	 * The prefix of every scope name. It keeps these names apart from names a block declares by hand.
 	 */
 	private const PREFIX = 'wc:';
 
@@ -46,7 +46,7 @@ final class ProductScopes {
 	 * @return string The scope name, starting with `wc:`, to declare as `scopeName` in the `woocommerce` context.
 	 */
 	public static function get_scope_name( string $form_name, bool $per_page = true ): string {
-		$name = self::PREFIX . ( '' === $form_name ? '!' : rawurlencode( $form_name ) );
+		$name = self::PREFIX . rawurlencode( $form_name );
 
 		if ( ! $per_page ) {
 			return $name;

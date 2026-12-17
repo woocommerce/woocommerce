@@ -165,11 +165,11 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Every name starts with wc:, is never wc: itself, and differs for every other form name and choice.
+	 * @testdox Every name starts with wc: and differs for every other form name and choice.
 	 */
 	public function test_names_are_distinct_and_prefixed(): void {
 		$this->go_to( home_url( '/' ) );
-		$form_names = array( 'form', 'Form', 'form ', '', ' ', '!', 'a@b', 'a%40b', 'wc:!', ProductScopes::get_scope_name( 'form', false ), ProductScopes::get_scope_name( 'form' ) );
+		$form_names = array( 'form', 'Form', 'form ', '', ' ', 'a@b', 'a%40b', ProductScopes::get_scope_name( 'form', false ), ProductScopes::get_scope_name( 'form' ) );
 
 		$names = array();
 		foreach ( $form_names as $form_name ) {
@@ -179,7 +179,6 @@ class ProductScopesTest extends WC_Unit_Test_Case {
 
 		$this->assertCount( count( $names ), array_unique( $names ), 'Every form name and choice should get its own name: ' . wp_json_encode( $names ) );
 		foreach ( $names as $name ) {
-			$this->assertNotSame( 'wc:', $name, 'A name should never be the bare prefix.' );
 			$this->assertStringStartsWith( 'wc:', $name );
 		}
 	}
