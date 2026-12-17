@@ -14,7 +14,6 @@ import {
  */
 import ButtonStyleWrapper, {
 	getButtonStyleClassName,
-	getButtonWrapperClassName,
 } from '../mini-cart-contents/inner-blocks/button-style-wrapper';
 
 describe( 'Mini-Cart button style variations', () => {
@@ -70,32 +69,5 @@ describe( 'Mini-Cart button style variations', () => {
 		expect( container.firstElementChild?.className ).toMatch(
 			/\bis-style-theme-button-mini-cart-button-style-\d+\b/
 		);
-	} );
-
-	it( 'removes support classes without removing editor or merchant classes', () => {
-		const className = getButtonWrapperClassName(
-			'wp-block-woocommerce-mini-cart-cart-button-block is-selected has-block-overlay has-merchant-flag is-style-outline has-border-color has-accent-1-border-color has-background has-accent-1-background-color has-small-font-size',
-			'has-border-color has-accent-1-border-color has-background has-accent-1-background-color',
-			{
-				fontSize: 'small',
-				className: 'has-merchant-flag is-style-outline',
-			}
-		);
-
-		expect( className ).toBe(
-			'wp-block-woocommerce-mini-cart-cart-button-block is-selected has-block-overlay has-merchant-flag is-style-outline'
-		);
-	} );
-
-	it( 'preserves explicitly supplied classes even when support generates the same class', () => {
-		expect(
-			getButtonWrapperClassName(
-				'has-background has-accent-1-background-color',
-				'has-background has-accent-1-background-color',
-				{
-					className: 'has-background',
-				}
-			)
-		).toBe( 'has-background' );
 	} );
 } );

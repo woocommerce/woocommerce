@@ -12,7 +12,6 @@ import type { JSX } from 'react';
 import { defaultCartButtonLabel } from './constants';
 import ButtonStyleWrapper, {
 	getButtonStyleClassName,
-	getButtonWrapperClassName,
 } from '../button-style-wrapper';
 
 export const Edit = ( {
@@ -37,15 +36,7 @@ export const Edit = ( {
 	return (
 		<ButtonStyleWrapper
 			className={ styleClassName }
-			blockProps={ {
-				...blockProps,
-				className: getButtonWrapperClassName(
-					blockProps.className,
-					buttonStyleProps.className,
-					attributes
-				),
-				style: undefined,
-			} }
+			blockProps={ blockProps }
 		>
 			<RichText
 				tagName="a"

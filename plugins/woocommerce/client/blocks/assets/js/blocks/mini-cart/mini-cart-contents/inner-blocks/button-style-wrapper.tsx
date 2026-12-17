@@ -2,10 +2,7 @@
  * External dependencies
  */
 import { useInstanceId } from '@wordpress/compose';
-import {
-	useBlockEditContext,
-	getTypographyClassesAndStyles,
-} from '@wordpress/block-editor';
+import { useBlockEditContext } from '@wordpress/block-editor';
 import { store as blocksStore, registerBlockStyle } from '@wordpress/blocks';
 import { useSelect } from '@wordpress/data';
 import { useEffect } from '@wordpress/element';
@@ -53,32 +50,6 @@ export const getButtonStyleClassName = (
 		.split( /\s+/ )
 		.filter( ( name ) => name.startsWith( 'is-style-' ) )
 		.join( ' ' ) || defaultStyle;
-
-export const getButtonWrapperClassName = (
-	className: string,
-	buttonStyleClassName: string,
-	attributes: Record< string, unknown >
-): string => {
-	const supportClasses = new Set(
-		clsx(
-			buttonStyleClassName,
-			getTypographyClassesAndStyles( attributes, {} ).className
-		).split( /\s+/ )
-	);
-	const customClasses = new Set(
-		typeof attributes.className === 'string'
-			? attributes.className.split( /\s+/ )
-			: []
-	);
-
-	return className
-		.split( /\s+/ )
-		.filter(
-			( name ) =>
-				! supportClasses.has( name ) || customClasses.has( name )
-		)
-		.join( ' ' );
-};
 
 const ButtonStyleWrapper = ( {
 	className,
