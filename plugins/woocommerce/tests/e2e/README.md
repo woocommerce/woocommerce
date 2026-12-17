@@ -288,7 +288,7 @@ To run the full suite (the PR-tier plus nightly-only scenarios):
 pnpm test:e2e:email-update-propagation:nightly
 ```
 
-In CI, the full suite runs as part of the existing "Core e2e tests" job — no separate workflow entry is required.
+In CI, the full suite runs as part of the existing "E2E tests: parallel" jobs — no separate workflow entry is required.
 
 ## Test reports
 
