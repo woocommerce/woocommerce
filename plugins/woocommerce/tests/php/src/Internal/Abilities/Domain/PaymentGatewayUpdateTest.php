@@ -477,6 +477,19 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should list only the included gateways in checkout order, and every gateway for an empty include.
+	 */
+	public function test_query_filters_by_include(): void {
+		$all      = $this->run_ability( 'woocommerce/payment-gateways-query', array( 'include' => array() ) );
+		$filtered = $this->run_ability( 'woocommerce/payment-gateways-query', array( 'include' => array( 'cod', 'bacs', 'unknown' ) ) );
+
+		$this->assertSame( array_keys( WC()->payment_gateways()->payment_gateways() ), array_column( $all['gateways'], 'id' ) );
+		$this->assertSame( count( $all['gateways'] ), $all['total'] );
+		$this->assertSame( array( 'bacs', 'cod' ), array_column( $filtered['gateways'], 'id' ) );
+		$this->assertSame( 2, $filtered['total'] );
+	}
+
+	/**
 	 * @testdox Should return a not-found error for an unknown gateway ID.
 	 */
 	public function test_returns_not_found_for_an_unknown_gateway(): void {

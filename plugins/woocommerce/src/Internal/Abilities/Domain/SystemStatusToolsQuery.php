@@ -65,6 +65,10 @@ class SystemStatusToolsQuery extends AbstractDomainAbility implements AbilityDef
 						'type'  => 'array',
 						'items' => self::get_tool_output_schema(),
 					),
+					'total' => array(
+						'type'        => 'integer',
+						'description' => __( 'Number of matching tools.', 'woocommerce' ),
+					),
 				),
 				'additionalProperties' => false,
 			),
@@ -112,7 +116,10 @@ class SystemStatusToolsQuery extends AbstractDomainAbility implements AbilityDef
 			);
 		}
 
-		return array( 'tools' => $items );
+		return array(
+			'tools' => $items,
+			'total' => count( $items ),
+		);
 	}
 
 	/**

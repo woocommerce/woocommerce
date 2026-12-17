@@ -125,6 +125,7 @@ class ShippingAndTaxAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$by_id = array_column( $result['zones'], null, 'id' );
 		$this->assertArrayHasKey( 0, $by_id, 'The catch-all zone should be listed.' );
+		$this->assertSame( count( $result['zones'] ), $result['total'] );
 		$item = $by_id[ $zone->get_id() ];
 		$this->assertSame(
 			array(
