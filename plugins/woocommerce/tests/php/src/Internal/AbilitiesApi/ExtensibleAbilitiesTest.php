@@ -4008,7 +4008,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'test-ext',
 			static function ( AfterSaveContext $context ) use ( &$calls ) {
 				$saved   = $context->saved();
-				$calls[] = array( $context->ability(), array_map( 'get_class', $saved ), array_map( static fn( \WC_Data $saved_object ) => $saved_object->get_id(), $saved ) );
+				$calls[] = array( array_map( 'get_class', $saved ), array_map( static fn( \WC_Data $saved_object ) => $saved_object->get_id(), $saved ) );
 				$prices  = array();
 				foreach ( $saved as $object ) {
 					if ( $object instanceof \WC_Product_Variation ) {
@@ -4026,9 +4026,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$created = $this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
 
 		$this->assertCount( 1, $calls );
-		$this->assertSame( 'woocommerce/product-create', $calls[0][0] );
-		$this->assertSame( array( 'WC_Product_Variable', 'WC_Product_Variation', 'WC_Product_Variation' ), $calls[0][1] );
-		$this->assertSame( array_merge( array( $created['product']['id'] ), $created['product']['variation_ids'] ), $calls[0][2] );
+		$this->assertSame( array( 'WC_Product_Variable', 'WC_Product_Variation', 'WC_Product_Variation' ), $calls[0][0] );
+		$this->assertSame( array_merge( array( $created['product']['id'] ), $created['product']['variation_ids'] ), $calls[0][1] );
 		$this->assertSame( '10', wc_get_product( $created['product']['id'] )->get_meta( '_test_min_price' ) );
 	}
 

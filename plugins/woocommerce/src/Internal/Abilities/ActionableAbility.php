@@ -428,7 +428,7 @@ abstract class ActionableAbility extends Ability {
 		list( $own, $call ) = $this->get_save_context( $objects );
 		foreach ( $own as $resource_name => $resource_saved ) {
 			foreach ( ExtensibleAbilitiesRuntime::get_after_save( $resource_name ) as $args ) {
-				$context  = new AfterSaveContext( $call['ability'], $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) );
+				$context  = new AfterSaveContext( $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) );
 				$rejected = self::run_callback( $args['callback'], array( $context ), array( 'namespace' => $args['namespace'] ) );
 				if ( null !== $rejected ) {
 					return $rejected;
@@ -454,7 +454,7 @@ abstract class ActionableAbility extends Ability {
 		foreach ( $own as $resource_name => $resource_saved ) {
 			foreach ( ExtensibleAbilitiesRuntime::get_after_complete( $resource_name ) as $args ) {
 				try {
-					call_user_func( $args['callback'], new AfterCompleteContext( $call['ability'], $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) ) );
+					call_user_func( $args['callback'], new AfterCompleteContext( $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) ) );
 				} catch ( \Throwable $e ) {
 					ExtensibleAbilitiesRuntime::log_error( sprintf( 'After-complete callback of "%s" for "%s" failed: %s', $args['namespace'], $resource_name, $e->getMessage() ) );
 					$failed[] = sprintf(
@@ -471,8 +471,8 @@ abstract class ActionableAbility extends Ability {
 
 	/**
 	 * The saved objects of each resource that the call saved or deleted, and
-	 * the name of the ability, the primary object and the deleted and trashed
-	 * objects for the save contexts. A deleted or trashed object is not in the
+	 * the primary object and the deleted and trashed objects for the save
+	 * contexts. A deleted or trashed object is not in the
 	 * saved list, even when it was the primary object.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their resources.
@@ -488,7 +488,6 @@ abstract class ActionableAbility extends Ability {
 			}
 		}
 		$call = array(
-			'ability' => $this->get_name(),
 			'primary' => $objects[0][0],
 			'deleted' => array_values( $this->get_deleted_objects() ),
 			'trashed' => array_values( $this->get_trashed_objects() ),
