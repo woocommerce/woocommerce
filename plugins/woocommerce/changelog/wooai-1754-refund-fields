@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Let extensions check and store their own refund data when an agent refunds an order, before the payment gateway is called.

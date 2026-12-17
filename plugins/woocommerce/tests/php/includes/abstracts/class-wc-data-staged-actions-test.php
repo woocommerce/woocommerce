@@ -552,13 +552,23 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A refund cannot be marked as staged, because its items could not fire the staged hooks.
+	 * @testdox A refund marked as staged fires the staged calculate totals hooks.
 	 */
-	public function test_refund_cannot_be_marked_staged(): void {
+	public function test_staged_refund_fires_the_staged_hooks(): void {
 		$refund = new WC_Order_Refund();
-		$refund->set_staged( true );
+		$fired  = 0;
+		$count  = static function () use ( &$fired ): void {
+			++$fired;
+		};
+		add_action( 'woocommerce_staged_order_after_calculate_totals', $count );
+		try {
+			$refund->set_staged( true );
+			$refund->stage_totals( false );
+		} finally {
+			remove_action( 'woocommerce_staged_order_after_calculate_totals', $count );
+		}
 
-		$this->assertFalse( $refund->is_staged() );
+		$this->assertSame( 1, $fired );
 	}
 
 	/**

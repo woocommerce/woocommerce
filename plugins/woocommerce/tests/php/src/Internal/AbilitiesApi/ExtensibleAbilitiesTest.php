@@ -3447,6 +3447,142 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should write a refund field, and refuse a refund that a field or validator refuses before anything is saved or the gateway runs.
+	 */
+	public function test_order_refund_create_writes_fields_and_refuses_before_the_gateway(): void {
+		$after_save = array();
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'          => 'order_refund',
+						'namespace'         => 'test-ext',
+						'field'             => 'note',
+						'input_schema'      => array( 'type' => 'string' ),
+						'output_schema'     => array( 'type' => 'string' ),
+						'get_callback'      => static fn( \WC_Order_Refund $refund ) => $refund->get_meta( '_test_note' ) ? $refund->get_meta( '_test_note' ) : null,
+						'validate_callback' => static fn( $refund, $value ) => 'bad' === $value ? new \WP_Error( 'test_bad_note', 'Bad note.' ) : null,
+						'stage_callback'    => static fn( \WC_Order_Refund $refund, $value ) => $refund->update_meta_data( '_test_note', $value ),
+					)
+				);
+			}
+		);
+		$this->register_validator( 'order_refund', 'test-ext', static fn( ValidationContext $context ) => 'veto' === $context->object()->get_meta( '_test_note' ) ? new \WP_Error( 'test_veto', 'Vetoed.' ) : null );
+		$this->register_after_save(
+			'order_refund',
+			'test-ext',
+			static function ( AfterSaveContext $context ) use ( &$after_save ) {
+				$after_save[] = array( $context->saved()[0]->get_id(), $context->saved()[0]->get_refunded_payment() );
+				return null;
+			}
+		);
+		$gateway           = new class() extends \WC_Payment_Gateway {
+			/**
+			 * Number of process_refund() calls.
+			 *
+			 * @var int
+			 */
+			public $calls = 0;
+
+			/**
+			 * Set the ID and the refund support.
+			 */
+			public function __construct() {
+				$this->id       = 'field_test_gateway';
+				$this->enabled  = 'yes';
+				$this->supports = array( 'products', 'refunds' );
+			}
+
+			/**
+			 * Count the refund.
+			 *
+			 * @param int        $order_id Order ID.
+			 * @param float|null $amount   Amount.
+			 * @param string     $reason   Reason.
+			 * @return bool
+			 */
+			public function process_refund( $order_id, $amount = null, $reason = '' ) {
+				unset( $order_id, $amount, $reason );
+				++$this->calls;
+				return true;
+			}
+		};
+		$gateways          = WC()->payment_gateways();
+		$original_gateways = $gateways->payment_gateways;
+		$gateways->payment_gateways['field_test_gateway'] = $gateway;
+		$order = self::create_order_with_total();
+		$order->set_payment_method( 'field_test_gateway' );
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$refund = static fn( string $note ) => wp_get_ability( 'woocommerce/order-refund-create' )->execute(
+			array(
+				'id'             => $order->get_id(),
+				'amount'         => '5',
+				'refund_payment' => true,
+				'extensions'     => array( 'test-ext' => array( 'note' => $note ) ),
+			)
+		);
+
+		try {
+			$bad    = $refund( 'bad' );
+			$vetoed = $refund( 'veto' );
+			$saved  = $refund( 'kept' );
+		} finally {
+			$gateways->payment_gateways = $original_gateways;
+		}
+
+		$this->assertSame( 'test-ext:test_bad_note', $bad->get_error_code() );
+		$this->assertSame( 'test-ext:test_veto', $vetoed->get_error_code() );
+		$this->assertNotWPError( $saved );
+		$this->assertSame( 'kept', $saved['refund']['extensions']['test-ext']['note'] );
+		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
+		$this->assertSame( 1, $gateway->calls, 'Only the accepted refund reaches the gateway.' );
+		$this->assertSame( array( array( $saved['refund']['id'], false ) ), $after_save, 'The after-save callback runs before the gateway.' );
+	}
+
+	/**
+	 * @testdox Should give the refund lines their order_item fields.
+	 */
+	public function test_order_refund_lines_carry_order_item_fields(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'order_item',
+						'namespace'     => 'test-ext',
+						'field'         => 'tag',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( \WC_Order_Item $item ) => 'line-' . $item->get_type(),
+					)
+				);
+			}
+		);
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$line = current( $order->get_items() );
+
+		$created = wp_get_ability( 'woocommerce/order-refund-create' )->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'line_item_id' => $line->get_id(),
+						'quantity'     => 1,
+					),
+				),
+			)
+		);
+		$listed  = wp_get_ability( 'woocommerce/order-refunds-query' )->execute( array( 'id' => $order->get_id() ) );
+
+		$this->assertNotWPError( $created );
+		$this->assertSame( 'line-line_item', $created['refund']['line_items'][0]['extensions']['test-ext']['tag'] ?? null );
+		$this->assertSame( $created['refund']['line_items'], $listed['refunds'][0]['line_items'] );
+	}
+
+	/**
 	 * @testdox Should name the saved order in the error when order-update-status saves and an order field value then fails its schema.
 	 */
 	public function test_an_order_status_that_saves_before_a_field_fails_names_the_saved_order(): void {
