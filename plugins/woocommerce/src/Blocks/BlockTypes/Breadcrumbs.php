@@ -96,7 +96,7 @@ class Breadcrumbs extends AbstractBlock {
 
 		if ( is_string( $explicit_font_size ) && '' !== $explicit_font_size ) {
 			return array(
-				'class' => sprintf( 'has-font-size has-%s-font-size', $explicit_font_size ),
+				'class' => sprintf( 'has-%s-font-size', $explicit_font_size ),
 				'style' => null,
 			);
 		}
@@ -111,7 +111,7 @@ class Breadcrumbs extends AbstractBlock {
 
 		if ( $font_size ) {
 			return array(
-				'class' => sprintf( 'has-font-size has-%s-font-size', $font_size ),
+				'class' => sprintf( 'has-%s-font-size', $font_size ),
 				'style' => null,
 			);
 		}
@@ -143,7 +143,7 @@ class Breadcrumbs extends AbstractBlock {
 			$slug = rtrim( substr( $theme_font_size, strlen( $preset_prefix ) ), ')' );
 
 			return array(
-				'class' => sprintf( 'has-font-size has-%s-font-size', $slug ),
+				'class' => sprintf( 'has-%s-font-size', $slug ),
 				'style' => null,
 			);
 		}
