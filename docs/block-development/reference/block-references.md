@@ -1134,8 +1134,8 @@ Display the price of a product.
 - **Name:** woocommerce/product-price
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/featured-product, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, text, ~~link~~), email, interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** productId, textAlign
+- **Supports:** color (background, text, ~~link~~), email, interactivity, spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
+- **Attributes:** productId
 
 ## Product Image Gallery - woocommerce/product-image-gallery
 

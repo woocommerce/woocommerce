@@ -102,10 +102,14 @@ class Product_Renderers_Rtl_Test extends \Email_Editor_Integration_Test_Case {
 		$rtl                         = $renderer->render( '', $block, $this->rtl_context );
 		$block['attrs']['textAlign'] = 'left';
 		$explicit_left               = $renderer->render( '', $block, $this->rtl_context );
+		unset( $block['attrs']['textAlign'] );
+		$block['attrs']['style']['typography']['textAlign'] = 'center';
+		$core_center                                        = $renderer->render( '', $block, $this->rtl_context );
 
 		$this->assertStringContainsString( 'text-align:left', $ltr );
 		$this->assertStringContainsString( 'text-align:right', $rtl );
 		$this->assertStringContainsString( 'text-align:left', $explicit_left );
+		$this->assertStringContainsString( 'text-align:center', $core_center );
 	}
 
 	/**

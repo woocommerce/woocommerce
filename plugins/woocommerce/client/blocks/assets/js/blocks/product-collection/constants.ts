@@ -172,8 +172,8 @@ export const INNER_BLOCKS_PRODUCT_TEMPLATE: InnerBlockTemplate = [
 		[
 			'woocommerce/product-price',
 			{
-				textAlign: 'center',
 				fontSize: 'small',
+				style: { typography: { textAlign: 'center' } },
 			},
 		],
 		[
