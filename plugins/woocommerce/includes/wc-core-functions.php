@@ -1065,9 +1065,12 @@ function wc_fix_rewrite_rules( $rules ) {
 
 	// WordPress checks product and taxonomy rules before page rules, so a base under the Shop path also matches Shop subpage URLs.
 	// Read the registered bases, because extensions can change them or add their own product taxonomies.
-	$permalink_bases = array();
-	foreach ( array_merge( array( get_post_type_object( 'product' ) ), get_object_taxonomies( 'product', 'objects' ) ) as $registered ) {
-		$permalink_bases[] = trim( rawurldecode( (string) ( $registered->rewrite['slug'] ?? '' ) ), '/' ) . '/';
+	$product_post_type  = get_post_type_object( 'product' );
+	$product_taxonomies = get_object_taxonomies( 'product', 'objects' );
+	$permalink_bases    = array();
+	foreach ( array_merge( array( $product_post_type ), $product_taxonomies ) as $registered_object ) {
+		$registered_base   = (string) ( $registered_object->rewrite['slug'] ?? '' );
+		$permalink_bases[] = trim( rawurldecode( $registered_base ), '/' ) . '/';
 	}
 
 	// The permalink bases are site-wide, while multilingual extensions can filter the Shop page for the current request.
