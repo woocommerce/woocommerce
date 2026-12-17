@@ -14,7 +14,7 @@ import {
 import metadata from '../mini-cart-contents/inner-blocks/mini-cart-checkout-button-block/block.json';
 import attributes from '../mini-cart-contents/inner-blocks/mini-cart-checkout-button-block/attributes';
 import { Save } from '../mini-cart-contents/inner-blocks/mini-cart-checkout-button-block/edit';
-import getButtonDeprecated from '../mini-cart-contents/inner-blocks/deprecated';
+import deprecated from '../mini-cart-contents/inner-blocks/deprecated';
 
 const blockName = 'woocommerce/mini-cart-checkout-button-block';
 
@@ -28,7 +28,10 @@ describe( 'Mini-Cart button deprecation', () => {
 			category: 'widgets',
 			attributes: { ...metadata.attributes, ...attributes },
 			save: Save,
-			deprecated: getButtonDeprecated( attributes ),
+			deprecated: deprecated.map( ( version ) => ( {
+				...version,
+				attributes,
+			} ) ),
 		} );
 	} );
 
