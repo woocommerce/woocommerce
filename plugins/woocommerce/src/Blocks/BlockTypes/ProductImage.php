@@ -246,7 +246,7 @@ class ProductImage extends AbstractBlock {
 		 * @since 10.6.0
 		 * @since 11.5.0 Defaults to 'eager' for the first row of images in a Product Collection that shows the main query.
 		 *
-		 * @param string $loading_attr The loading attribute. Default 'lazy'.
+		 * @param string $loading_attr The loading attribute. Default 'eager' for the first row of a Product Collection that shows the main query, 'lazy' otherwise.
 		 * @param int    $image_id     Target image ID.
 		 */
 		$loading_attr = apply_filters(
