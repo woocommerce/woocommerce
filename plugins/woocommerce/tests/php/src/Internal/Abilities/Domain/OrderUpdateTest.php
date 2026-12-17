@@ -5,7 +5,6 @@ namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -29,13 +28,6 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	private static $administrator_id;
 
 	/**
-	 * Whether a test registered order-update again, with its fields in the input schema.
-	 *
-	 * @var bool
-	 */
-	private bool $registered_again = false;
-
-	/**
 	 * The user outlives each test's rollback; WordPress deletes it after the class.
 	 *
 	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
@@ -55,16 +47,10 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Register order-update again when a test gave it fields, and reload the gateways, whose instances and
-	 * cached settings outlive the rolled-back gateway settings.
+	 * Reload the gateways, whose instances and cached settings outlive the rolled-back gateway settings.
 	 */
 	public function tearDown(): void {
 		parent::tearDown();
-
-		if ( $this->registered_again ) {
-			$this->register_order_update_again();
-			$this->registered_again = false;
-		}
 
 		wp_cache_flush();
 		WC()->payment_gateways()->payment_gateways = array();
@@ -768,15 +754,26 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 * @testdox Should give the order_item after-save callbacks a removed line as a deleted order item.
 	 */
 	public function test_removed_line_reaches_the_after_save_callbacks_as_a_deleted_order_item(): void {
-		$deleted = null;
+		$deleted       = null;
+		$order_deleted = null;
 		$this->enable_extensible_abilities(
-			static function () use ( &$deleted ): void {
+			static function () use ( &$deleted, &$order_deleted ): void {
 				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'order_item',
 						'namespace' => 'test-ext',
 						'callback'  => static function ( $context ) use ( &$deleted ) {
 							$deleted = $context->deleted();
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$order_deleted ) {
+							$order_deleted = $context->deleted();
 							return null;
 						},
 					)
@@ -797,6 +794,122 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		$this->assertCount( 1, $deleted );
 		$this->assertInstanceOf( \WC_Order_Item_Product::class, $deleted[0] );
 		$this->assertSame( $item->get_id(), $deleted[0]->get_id() );
+		$this->assertSame( array(), $order_deleted, 'The order callbacks should not get the deleted order items.' );
+	}
+
+	/**
+	 * @testdox Should treat a line that a field write removed as a removed line: validated, deleted and its stock given back.
+	 */
+	public function test_removes_a_line_that_a_stage_callback_removed(): void {
+		$deleting = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$deleting ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'drop_line',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static fn( \WC_Order $order, int $item_id ) => $order->remove_item( $item_id ),
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$deleting ) {
+							if ( $context->deleting() ) {
+								$deleting[] = $context->object()->get_id();
+							}
+							return null;
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+		$order = WC_Helper_Order::create_order();
+		$order->add_product( $product, 2 );
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		wc_reduce_stock_levels( $order->get_id() );
+		$line = current( array_filter( $order->get_items(), static fn( $item ) => $item->get_product_id() === $product->get_id() ) );
+		$this->assertSame( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'extensions' => array( 'test-ext' => array( 'drop_line' => $line->get_id() ) ),
+			)
+		);
+
+		$this->assertSame( array( $line->get_id() ), $deleting, 'The order_item validators should check the removed line as deleted.' );
+		$this->assertFalse( wc_get_order( $order->get_id() )->get_item( $line->get_id() ) );
+		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock of the removed line should come back.' );
+	}
+
+	/**
+	 * @testdox Should start the refusal of each line with its place in the input, or with its name when a field write added it.
+	 */
+	public function test_names_each_refused_line(): void {
+		$extra = WC_Helper_Product::create_simple_product();
+		$extra->set_name( 'Bundled extra' );
+		$extra->save();
+		$this->enable_extensible_abilities(
+			static function () use ( $extra ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'add_extra',
+						'input_schema'   => array( 'type' => 'boolean' ),
+						'stage_callback' => static function ( \WC_Order $order ) use ( $extra ) {
+							$line = new \WC_Order_Item_Product();
+							$line->set_product( $extra );
+							$order->add_item( $line );
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'refused', 'Refused.' ),
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$order    = WC_Helper_Order::create_order();
+		$item     = current( $order->get_items() );
+		$shipping = current( $order->get_items( 'shipping' ) );
+		$removed  = $order->get_item( $order->add_product( $extra, 1 ) );
+		$order->save();
+
+		$error = $this->execute_error(
+			array(
+				'id'             => $order->get_id(),
+				'line_items'     => array(
+					array( 'product_id' => $extra->get_id() ),
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 2,
+					),
+				),
+				'shipping_lines' => array( array( 'id' => $shipping->get_id() ) ),
+				'remove_items'   => array( $removed->get_id() ),
+				'extensions'     => array( 'test-ext' => array( 'add_extra' => true ) ),
+			)
+		);
+
+		$message = $error->get_error_message();
+		foreach ( array( 'line_items[0]: ', 'line_items[1]: ', 'shipping_lines[0]: ', 'remove_items[0]: ', 'new line "Bundled extra": ' ) as $label ) {
+			$this->assertStringContainsString( $label . 'Refused.', $message );
+		}
 	}
 
 	/**
@@ -828,29 +941,103 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse a line field that changes what a line costs on an order that is not editable.
+	 * Changes to the lines of an order, by the input or by a field write.
+	 *
+	 * @return array<string, array{0: string}>
 	 */
-	public function test_refuses_a_line_cost_change_on_an_order_that_is_not_editable(): void {
-		$this->enable_line_field( array() );
+	public function line_changes(): array {
+		return array(
+			'new quantity'                      => array( 'quantity' ),
+			'removed line'                      => array( 'remove' ),
+			'new product line'                  => array( 'product' ),
+			'new shipping line'                 => array( 'shipping' ),
+			'line field that changes the price' => array( 'line_field' ),
+			'order field that adds a line'      => array( 'order_field' ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse to change the lines of an order that is not editable, and change nothing, for a $change.
+	 *
+	 * @dataProvider line_changes
+	 * @param string $change What changes the lines.
+	 */
+	public function test_refuses_a_line_change_on_an_order_that_is_not_editable( string $change ): void {
+		$extra = WC_Helper_Product::create_simple_product();
+		$this->enable_extensible_abilities(
+			static function () use ( $extra ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'surcharge',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WC_Order_Item_Product $item, int $value ) {
+							$item->set_total( (string) ( (float) $item->get_total() + $value ) );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'add_extra',
+						'input_schema'   => array( 'type' => 'boolean' ),
+						'stage_callback' => static function ( \WC_Order $order ) use ( $extra ) {
+							$line = new \WC_Order_Item_Product();
+							$line->set_product( $extra );
+							$line->set_quantity( 1 );
+							$line->set_subtotal( 7 );
+							$line->set_total( 7 );
+							$order->add_item( $line );
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
 		$order = WC_Helper_Order::create_order();
 		$order->set_status( OrderStatus::PROCESSING );
 		$order->save();
-		$item = current( $order->get_items() );
-
-		$error = $this->execute_error(
-			array(
-				'id'         => $order->get_id(),
+		$item   = current( $order->get_items() );
+		$total  = $order->get_total();
+		$inputs = array(
+			'quantity'    => array(
+				'line_items' => array(
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 1,
+					),
+				),
+			),
+			'remove'      => array( 'remove_items' => array( $item->get_id() ) ),
+			'product'     => array( 'line_items' => array( array( 'product_id' => $extra->get_id() ) ) ),
+			'shipping'    => array(
+				'shipping_lines' => array(
+					array(
+						'method_title' => 'Courier',
+						'total'        => '5',
+					),
+				),
+			),
+			'line_field'  => array(
 				'line_items' => array(
 					array(
 						'id'         => $item->get_id(),
 						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
 					),
 				),
-			)
+			),
+			'order_field' => array( 'extensions' => array( 'test-ext' => array( 'add_extra' => true ) ) ),
 		);
 
+		$error = $this->execute_error( array( 'id' => $order->get_id() ) + $inputs[ $change ] );
+
 		$this->assertSame( 'woocommerce_ability_order_not_editable', $error->get_error_code() );
-		$this->assertSame( '', wc_get_order( $order->get_id() )->get_item( $item->get_id() )->get_meta( '_test_surcharge' ) );
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( $total, $order->get_total() );
+		$this->assertSame( array( $item->get_id() ), array_keys( $order->get_items() ) );
+		$this->assertSame( 4, $order->get_item( $item->get_id() )->get_quantity() );
 	}
 
 	/**
@@ -892,7 +1079,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 				);
 			}
 		);
-		$this->register_order_update_again();
+		$this->register_abilities_again( 'woocommerce/order-update' );
 		$order = WC_Helper_Order::create_order();
 		$order->set_status( OrderStatus::ON_HOLD );
 		$order->save();
@@ -947,19 +1134,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 				);
 			}
 		);
-		$this->register_order_update_again();
-	}
-
-	/**
-	 * Register order-update again, so its input schema reads the registered fields.
-	 */
-	private function register_order_update_again(): void {
-		wp_unregister_ability( 'woocommerce/order-update' );
-		$callback = array( AbilitiesLoader::class, 'register_abilities' );
-		add_action( 'wp_abilities_api_init', $callback );
-		do_action( 'wp_abilities_api_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WordPress core action.
-		remove_action( 'wp_abilities_api_init', $callback );
-		$this->registered_again = true;
+		$this->register_abilities_again( 'woocommerce/order-update' );
 	}
 
 	/**

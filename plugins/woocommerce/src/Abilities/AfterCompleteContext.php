@@ -96,7 +96,7 @@ final class AfterCompleteContext {
 	}
 
 	/**
-	 * Every object the call deleted for good, as it was before the delete, with its ID.
+	 * Every object of the callback's own resource that the call deleted for good, as it was before the delete, with its ID.
 	 *
 	 * @return object[]
 	 */
@@ -105,7 +105,7 @@ final class AfterCompleteContext {
 	}
 
 	/**
-	 * Every object the call moved to the trash. It can be restored, so a callback keeps what a restore needs.
+	 * Every object of the callback's own resource that the call moved to the trash. It can be restored, so a callback keeps what a restore needs.
 	 *
 	 * @return object[]
 	 */
