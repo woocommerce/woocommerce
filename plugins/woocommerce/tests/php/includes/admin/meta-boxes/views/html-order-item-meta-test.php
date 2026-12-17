@@ -165,4 +165,111 @@ class Html_Order_Item_Meta_Test extends WC_Unit_Test_Case {
 		$this->assertSame( 'rate_details', $fields['meta_key'][ $item_id ][ $meta_id ] ?? null, 'The edit field should keep the meta key.' );
 		$this->assertSame( $formatted_value, $fields['meta_value'][ $item_id ][ $meta_id ] ?? null, 'The edit field should hold the formatted value, not a cast of the stored value.' );
 	}
+
+	/**
+	 * @testdox Updating an order saves the keys an extension changed for both scalar and array meta, and leaves unchanged values as stored.
+	 */
+	public function test_admin_update_saves_filtered_keys_for_scalar_and_array_meta(): void {
+		$item = $this->create_item_with_meta(
+			array(
+				'foo' => 'Black%20White',
+				'bar' => array( 'A1', 'B2' ),
+			)
+		);
+
+		add_filter(
+			'woocommerce_order_item_get_formatted_meta_data',
+			function ( $formatted_meta, $order_item ) {
+				foreach ( $order_item->get_meta_data() as $meta ) {
+					if ( 'foo' === $meta->key ) {
+						$formatted_meta[ $meta->id ]->key = 'Foo';
+					} elseif ( 'bar' === $meta->key ) {
+						$formatted_meta[ $meta->id ] = (object) array(
+							'key'           => 'Bar',
+							'value'         => implode( ', ', $meta->value ),
+							'display_key'   => 'Bar',
+							'display_value' => implode( ', ', $meta->value ),
+						);
+					}
+				}
+				return $formatted_meta;
+			},
+			10,
+			2
+		);
+
+		$this->assertSame(
+			array(
+				'Foo' => 'Black%20White',
+				'Bar' => 'A1, B2',
+			),
+			$this->update_item_in_admin( $item ),
+			'Both keys should be renamed, and the value the extension left alone should keep its percent escape.'
+		);
+	}
+
+	/**
+	 * @testdox Updating an order posts back the text an extension shows for a scalar value, so the extension can convert it before saving.
+	 */
+	public function test_admin_update_posts_filtered_value_for_scalar_meta(): void {
+		$stored_value = '{"my_json_key":"my_json_value"}';
+		$item         = $this->create_item_with_meta( array( 'foo' => $stored_value ) );
+
+		add_filter(
+			'woocommerce_order_item_get_formatted_meta_data',
+			function ( $formatted_meta ) {
+				foreach ( $formatted_meta as $meta ) {
+					$meta->value = 'Value: ' . json_decode( $meta->value, true )['my_json_key'];
+				}
+				return $formatted_meta;
+			}
+		);
+
+		$posted_value = null;
+		add_action(
+			'woocommerce_before_save_order_item',
+			function ( $order_item ) use ( &$posted_value ) {
+				$posted_value = $order_item->get_meta( 'foo' );
+				$order_item->update_meta_data( 'foo', wp_json_encode( array( 'my_json_key' => str_replace( 'Value: ', '', $posted_value ) ) ) );
+			}
+		);
+
+		$saved_meta = $this->update_item_in_admin( $item );
+
+		$this->assertSame( 'Value: my_json_value', $posted_value, 'The extension should get back the text it supplied for editing.' );
+		$this->assertSame( array( 'foo' => $stored_value ), $saved_meta, 'An unedited value should survive Update.' );
+	}
+
+	/**
+	 * Create an order with one product line item holding the given meta.
+	 *
+	 * @param array<string, mixed> $meta Meta values by key.
+	 * @return WC_Order_Item_Product The saved line item.
+	 */
+	private function create_item_with_meta( array $meta ): WC_Order_Item_Product {
+		$order = wc_create_order();
+		$item  = new WC_Order_Item_Product();
+		$item->set_name( 'Mug' );
+		foreach ( $meta as $key => $value ) {
+			$item->add_meta_data( $key, $value );
+		}
+		$order->add_item( $item );
+		$order->save();
+
+		return $item;
+	}
+
+	/**
+	 * Render the edit fields for an item and post them back unchanged, like clicking Update.
+	 *
+	 * @param WC_Order_Item_Product $item Order item.
+	 * @return array<string, mixed> Meta values by key, as stored after the save.
+	 */
+	private function update_item_in_admin( WC_Order_Item_Product $item ): array {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		wc_save_order_items( $item->get_order_id(), $this->get_posted_meta_fields( $this->render_item_meta( $item ), $item->get_id() ) );
+
+		return wp_list_pluck( ( new WC_Order_Item_Product( $item->get_id() ) )->get_meta_data(), 'value', 'key' );
+	}
 }
