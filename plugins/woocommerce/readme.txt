@@ -174,6 +174,11 @@ WooCommerce comes with some sample data you can use to see how products look; im
 
 == Changelog ==
 
-= 11.4.1 2026-XX-XX =
+= 11.4.1 2026-12-17 =
+
+**WooCommerce**
+
+* Fix - Fix the order edit screen crashing or showing "Array" for item details that some extensions add, which could overwrite them on update. [#72374](https://github.com/woocommerce/woocommerce/pull/72374)
+
 
 [See changelog for all versions](https://raw.githubusercontent.com/woocommerce/woocommerce/trunk/changelog.txt).
