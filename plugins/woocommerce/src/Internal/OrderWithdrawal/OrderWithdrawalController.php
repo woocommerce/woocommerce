@@ -143,8 +143,14 @@ final class OrderWithdrawalController implements RegisterHooksInterface {
 			return;
 		}
 
-		$slug = $this->endpoint->get_slug();
-		if ( '' === $slug ) {
+		$query = WC()->query;
+		if ( ! $query instanceof \WC_Query ) {
+			return;
+		}
+
+		$query_vars = $query->get_query_vars();
+		$slug       = is_array( $query_vars ) ? ( $query_vars[ OrderWithdrawalEndpoint::ENDPOINT_KEY ] ?? null ) : null;
+		if ( ! is_string( $slug ) || '' === $slug ) {
 			return;
 		}
 
