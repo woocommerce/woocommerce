@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Update the bundled DOMPurify library to 3.5.1, which includes upstream security fixes.
