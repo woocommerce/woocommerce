@@ -92,6 +92,21 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test that the Button width control is on, with the presets that WordPress core saves.
+	 *
+	 * Core turns them on too, but the email theme can miss core's block settings, so the test checks only the integration's settings.
+	 */
+	public function testItTurnsOnButtonWidthWithCorePresets(): void {
+		$settings = $this->initializer->add_block_settings( new \WP_Theme_JSON() )->get_settings();
+
+		$this->assertTrue( $settings['blocks']['core/button']['dimensions']['width'] );
+		$this->assertSame(
+			array( '25', '50', '75', '100' ),
+			array_column( $settings['blocks']['core/button']['dimensions']['dimensionSizes']['default'], 'slug' )
+		);
+	}
+
+	/**
 	 * Test that the button color is off in container blocks and stays on for the Styles sidebar.
 	 */
 	public function testItTurnsOffButtonColorOnlyInContainerBlocks(): void {
