@@ -141,9 +141,10 @@ class Renderer_Theme_Cache_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test the theme is built on every call outside a render.
+	 * Test the theme is built on every call outside a render, including after a render has finished.
 	 */
 	public function testItDoesNotCacheTheThemeOutsideARender(): void {
+		$this->render( '<!-- wp:paragraph --><p>Hello!</p><!-- /wp:paragraph -->' );
 		$theme_controller = $this->di_container->get( Theme_Controller::class );
 		$theme_controller->get_theme();
 

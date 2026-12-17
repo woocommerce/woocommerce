@@ -275,6 +275,7 @@ class Content_Renderer {
 			$rendered_html = get_the_block_template_html();
 		} finally {
 			$this->reset();
+			$this->theme_controller->end_render_cache();
 			/**
 			 * Fires when rendering an email's content has finished, whether it succeeded or threw.
 			 *
@@ -597,7 +598,6 @@ class Content_Renderer {
 		$this->post_content_width = null;
 		$this->container_padding  = array();
 		$this->rendering_context  = null;
-		$this->theme_controller->end_render_cache();
 
 		// Restore the original core/post-content render callback.
 		// Note: We always restore it, even if it was null originally.
