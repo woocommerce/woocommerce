@@ -807,7 +807,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_order_status_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_status_invalid', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] ?? null );
 		$this->assertSame( $status_before, wc_get_order( $order->get_id() )->get_status() );
 	}
@@ -1564,7 +1564,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				$result = wp_get_ability( $ability_id )->execute( $input );
 
 				$this->assertWPError( $result, "{$ability_id} should refuse ID {$id}." );
-				$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code(), "{$ability_id} should name missing order {$id}, not refuse permission." );
+				$this->assertSame( 'woocommerce_ability_order_not_found', $result->get_error_code(), "{$ability_id} should name missing order {$id}, not refuse permission." );
 				$this->assertStringContainsString( (string) $id, $result->get_error_message() );
 			}
 		}
@@ -1824,7 +1824,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result, "A user without publish_products should not be able to set status {$status}." );
-		$this->assertSame( 'woocommerce_product_publish_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_publish_forbidden', $result->get_error_code() );
 	}
 
 	/**
@@ -2738,7 +2738,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'test-subscription', $subscription['product']['type'] );
 		$this->assertSame( '9.00', $subscription['product']['regular_price'] );
 		$this->assertWPError( $bundle_price );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $bundle_price->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $bundle_price->get_error_code() );
 		$this->assertStringStartsWith( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class. No product changes were saved.', $bundle_price->get_error_message() );
 	}
 
@@ -2900,7 +2900,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_create_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_create_failed', $result->get_error_code() );
 		$this->assertContains( 'SAVEPOINT wc_1', $queries );
 		$this->assertContains( 'ROLLBACK TO SAVEPOINT wc_1', $queries );
 		$this->assertNotContains( 'RELEASE SAVEPOINT wc_1', $queries );
@@ -2937,14 +2937,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$same_sku                             = $ability->execute_change( $input );
 
 		$this->assertWPError( $duplicate );
-		$this->assertSame( 'woocommerce_product_variation_duplicate', $duplicate->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_duplicate', $duplicate->get_error_code() );
 		$this->assertWPError( $unknown_option );
-		$this->assertSame( 'woocommerce_product_variation_attributes_invalid', $unknown_option->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_attributes_invalid', $unknown_option->get_error_code() );
 		$this->assertStringContainsString( 'Variation 2', $unknown_option->get_error_message() );
 		$this->assertWPError( $missing );
-		$this->assertSame( 'woocommerce_product_variation_attributes_invalid', $missing->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_attributes_invalid', $missing->get_error_code() );
 		$this->assertWPError( $same_sku );
-		$this->assertSame( 'woocommerce_product_variation_sku_duplicate', $same_sku->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_sku_duplicate', $same_sku->get_error_code() );
 		$this->assertSame( 0, wc_get_product_id_by_sku( 'shirt-s' ) );
 	}
 
@@ -2996,7 +2996,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $same_options );
-		$this->assertSame( 'woocommerce_product_variation_duplicate', $same_options->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_duplicate', $same_options->get_error_code() );
 		$this->assertWPError( $same_sku );
 		$this->assertSame( 'product_invalid_sku', $same_sku->get_error_code() );
 		$this->assertCount( 2, wc_get_product( $parent_id )->get_children() );
@@ -3035,7 +3035,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			remove_filter( 'woocommerce_ability_product_type_fields', $no_attributes, 10 );
 		}
 		$this->assertWPError( $through_parent );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $through_parent->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $through_parent->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $through_parent->get_error_message(), 'The parent route does not point at itself.' );
 
 		$no_variations = static fn( $fields, $type ) => 'variable' === $type ? array_values( array_diff( $fields, array( 'variations' ) ) ) : $fields;
@@ -3051,7 +3051,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			remove_filter( 'woocommerce_ability_product_type_fields', $no_variations, 10 );
 		}
 		$this->assertWPError( $closed_parent );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $closed_parent->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $closed_parent->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $closed_parent->get_error_message(), 'A parent that does not take variations is no route.' );
 
 		wp_update_post(
@@ -3070,7 +3070,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $orphan );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $orphan->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $orphan->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $orphan->get_error_message(), 'An orphan variation has no parent to name.' );
 	}
 
@@ -3117,7 +3117,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $direct_options );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $direct_options->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $direct_options->get_error_code() );
 		$this->assertStringContainsString( 'attributes', $direct_options->get_error_message() );
 		$this->assertStringContainsString( "update its parent product {$parent_id} and send the variation in the variations input", $direct_options->get_error_message(), 'The refusal names the parent route.' );
 
@@ -3163,7 +3163,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $orphan );
-		$this->assertSame( 'woocommerce_product_parent_invalid', $orphan->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_parent_invalid', $orphan->get_error_code() );
 
 		$listed = wp_get_ability( 'woocommerce/products-query' )->execute( array( 'parent_id' => $parent_id ) );
 		$this->assertNotWPError( $listed );
@@ -3197,7 +3197,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $taken );
-		$this->assertSame( 'woocommerce_product_variation_duplicate', $taken->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_duplicate', $taken->get_error_code() );
 
 		$reslotted = wp_get_ability( 'woocommerce/product-update' )->execute(
 			array(
@@ -3287,7 +3287,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $foreign );
-		$this->assertSame( 'woocommerce_product_variation_not_found', $foreign->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_not_found', $foreign->get_error_code() );
 
 		$duplicate = wp_get_ability( 'woocommerce/product-update' )->execute_change(
 			array(
@@ -3305,7 +3305,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $duplicate );
-		$this->assertSame( 'woocommerce_product_variation_duplicate', $duplicate->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_duplicate', $duplicate->get_error_code() );
 
 		$simple       = \WC_Helper_Product::create_simple_product();
 		$not_variable = wp_get_ability( 'woocommerce/product-update' )->execute(
@@ -3315,7 +3315,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $not_variable );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $not_variable->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $not_variable->get_error_code() );
 	}
 
 	/**
@@ -3366,7 +3366,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_update_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_update_failed', $result->get_error_code() );
 		$this->assertSame( 'Shirt', get_post( $created['product']['id'] )->post_title );
 		$this->assertSame( '10.00', get_post_meta( $small_id, '_regular_price', true ) );
 		$this->assertSame( 0, wc_get_product_id_by_sku( 'shirt-l' ) );
@@ -3469,7 +3469,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_publish_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_publish_forbidden', $result->get_error_code() );
 		$this->assertSame( 'private', get_post_status( $variation_id ) );
 	}
 
@@ -3526,7 +3526,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_publish_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_publish_forbidden', $result->get_error_code() );
 		$this->assertSame( array( $created['product']['variation_ids'][0] ), wc_get_product( $created['product']['id'] )->get_children() );
 	}
 
@@ -3668,7 +3668,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_update_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_update_failed', $result->get_error_code() );
 		$this->assertNotNull( get_post( $variation_id ) );
 	}
 
@@ -3683,7 +3683,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/product-create' )->execute_change( $input );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_variation_sku_duplicate', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_sku_duplicate', $result->get_error_code() );
 		$this->assertStringContainsString( 'Variation 2', $result->get_error_message() );
 		$this->assertSame( 0, wc_get_product_id_by_sku( 'shirt' ) );
 	}
@@ -3721,9 +3721,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $nested );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $nested->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $nested->get_error_code() );
 		$this->assertWPError( $direct );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $direct->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $direct->get_error_code() );
 		$this->assertSame( '10.00', wc_get_product( $variation_id )->get_regular_price() );
 	}
 
@@ -3743,7 +3743,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 0, $local['product']['attributes'][0]['id'] );
 		$this->assertArrayHasKey( 'size', wc_get_product( $local['product']['id'] )->get_attributes() );
 		$this->assertWPError( $unknown );
-		$this->assertSame( 'woocommerce_product_attributes_invalid', $unknown->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_attributes_invalid', $unknown->get_error_code() );
 		$this->assertSame( 'There is no global attribute "Color".', $unknown->get_error_message() );
 	}
 
@@ -3857,7 +3857,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $duplicate );
-		$this->assertSame( 'woocommerce_product_variation_duplicate', $duplicate->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_duplicate', $duplicate->get_error_code() );
 		$this->assertNotWPError( $read );
 		$this->assertSame( $created['product']['variation_ids'], $read['products'][0]['variation_ids'] );
 	}
@@ -3895,7 +3895,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result    = wp_get_ability( 'woocommerce/product-create' )->execute_change( $this->get_global_size_shirt_input( $attribute['attribute_id'], 'xl' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_variation_attributes_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_variation_attributes_invalid', $result->get_error_code() );
 		$this->assertFalse( get_term_by( 'slug', 'xl', 'pa_size' ) );
 	}
 
@@ -4108,7 +4108,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $result->get_error_code() );
 		$this->assertStringStartsWith( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products. No product changes were saved.', $result->get_error_message() );
 	}
 
@@ -4129,7 +4129,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_create_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_create_failed', $result->get_error_code() );
 	}
 
 	/**
@@ -4656,7 +4656,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_field_unsupported', $result->get_error_code() );
 		$this->assertSame( '', wc_get_product( $product->get_id() )->get_regular_price() );
 	}
 
@@ -4682,7 +4682,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					static function ( $context ) use ( $product ): bool {
 						return is_array( $context )
 							&& 'woocommerce-abilities' === ( $context['source'] ?? null )
-							&& 'woocommerce_product_update_failed' === ( $context['failure_code'] ?? null )
+							&& 'woocommerce_ability_product_update_failed' === ( $context['failure_code'] ?? null )
 							&& $product->get_id() === ( $context['product_id'] ?? null )
 							&& \Exception::class === ( $context['exception'] ?? null )
 							&& 'Generic product save failure.' === ( $context['error_message'] ?? null );
@@ -4706,7 +4706,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_update_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_update_failed', $result->get_error_code() );
 		$this->assertSame( 'Failed to save product.', $result->get_error_message() );
 		$this->assertSame( 500, $result->get_error_data()['status'] );
 	}
@@ -4782,7 +4782,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_update_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_update_no_fields', $result->get_error_code() );
 	}
 
 	/**
@@ -4858,7 +4858,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_trash_not_supported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_trash_not_supported', $result->get_error_code() );
 		$this->assertNotSame( 'trash', get_post_status( $product->get_id() ) );
 	}
 
@@ -4885,7 +4885,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_delete_failed', $result->get_error_code() );
 		$this->assertNotSame( 'trash', get_post_status( $product->get_id() ) );
 	}
 
@@ -4896,7 +4896,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/products-query' )->execute( array( 'id' => 999999 ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -4979,7 +4979,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'id'   => 999999,
 					'name' => 'Unknown Product',
 				),
-				'woocommerce_product_not_found',
+				'woocommerce_ability_product_not_found',
 			),
 			'product-update variation delete' => array(
 				'woocommerce/product-update',
@@ -4992,14 +4992,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						),
 					),
 				),
-				'woocommerce_product_not_found',
+				'woocommerce_ability_product_not_found',
 			),
 			'product-delete'                  => array(
 				'woocommerce/product-delete',
 				array(
 					'id' => 999999,
 				),
-				'woocommerce_product_not_found',
+				'woocommerce_ability_product_not_found',
 			),
 			'product-create variation'        => array(
 				'woocommerce/product-create',
@@ -5007,7 +5007,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'type'      => 'variation',
 					'parent_id' => 999999,
 				),
-				'woocommerce_product_parent_invalid',
+				'woocommerce_ability_product_parent_invalid',
 			),
 		);
 	}
@@ -5145,7 +5145,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/orders-query' )->execute( array( 'id' => 999999 ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -5731,7 +5731,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/order-notes-query' )->execute( array( 'id' => 999999 ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -6115,7 +6115,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_order_status_unchanged', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_status_unchanged', $result->get_error_code() );
 		$this->assertStringContainsString( 'woocommerce/order-add-note', $result->get_error_message() );
 		$this->assertSame(
 			$note_count_before,
@@ -6221,7 +6221,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_order_note_required', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_note_required', $result->get_error_code() );
 	}
 
 	/**
@@ -6495,7 +6495,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/payment-gateways-query' )->execute( array( 'id' => 'no-such-gateway' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_payment_gateway_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_payment_gateway_not_found', $result->get_error_code() );
 	}
 
 	/**

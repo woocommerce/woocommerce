@@ -376,7 +376,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_order_status_update_failed', $error->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_status_update_failed', $error->get_error_code() );
 		$this->assertEqualsCanonicalizing( $before, $this->get_order_ids() );
 	}
 

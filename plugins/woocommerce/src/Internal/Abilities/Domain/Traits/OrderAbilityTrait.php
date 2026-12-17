@@ -371,7 +371,7 @@ trait OrderAbilityTrait {
 
 		if ( $order instanceof \WC_Order_Refund ) {
 			return new \WP_Error(
-				'woocommerce_order_not_found',
+				'woocommerce_ability_order_not_found',
 				/* translators: 1: refund ID, 2: ID of the refunded order. */
 				sprintf( __( '%1$d is the ID of a refund of order %2$d, not of an order. Use order ID %2$d.', 'woocommerce' ), $input['id'], $order->get_parent_id() ),
 				array( 'status' => 404 )
@@ -380,7 +380,7 @@ trait OrderAbilityTrait {
 
 		if ( ! $order instanceof \WC_Order ) {
 			return new \WP_Error(
-				'woocommerce_order_not_found',
+				'woocommerce_ability_order_not_found',
 				/* translators: %d: order ID. */
 				sprintf( __( 'Order %d does not exist. Use the woocommerce/orders-query ability to find the order ID.', 'woocommerce' ), $input['id'] ),
 				array( 'status' => 404 )

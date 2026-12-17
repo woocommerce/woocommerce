@@ -1828,7 +1828,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$result = wp_get_ability( $ability_name )->execute( array( 'id' => $refund->get_id() ) + $input );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_not_found', $result->get_error_code() );
 		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
 		$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $refund->get_id() ) );
