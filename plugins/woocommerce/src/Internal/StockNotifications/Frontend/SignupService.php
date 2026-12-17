@@ -137,6 +137,11 @@ class SignupService {
 			return new \WP_Error( self::ERROR_INVALID_PRODUCT );
 		}
 
+		// Sign-up emails show the product's name, price and image, so they need the same access as its page.
+		if ( post_password_required( $product->get_id() ) || ( $product->get_parent_id() && post_password_required( $product->get_parent_id() ) ) ) {
+			return new \WP_Error( self::ERROR_INVALID_PRODUCT );
+		}
+
 		if ( ! $this->eligibility_service->is_product_eligible( $product ) ) {
 			return new \WP_Error( self::ERROR_INVALID_PRODUCT );
 		}
@@ -562,7 +567,15 @@ class SignupService {
 				break;
 
 			case self::SIGNUP_ALREADY_JOINED_DOUBLE_OPT_IN:
-				$notice_text     = esc_html__( 'You have already joined this waitlist. Please complete the sign-up process by following the verification link sent to your e-mail.', 'woocommerce' );
+				$notice_text = esc_html__( 'You have already joined this waitlist. Please complete the sign-up process by following the verification link sent to your e-mail.', 'woocommerce' );
+
+				// Only the account owner can resend for a sign-up linked to an account, so don't offer the link to anyone else.
+				$owner_id = (int) $notification->get_user_id();
+				if ( $owner_id > 0 && get_current_user_id() !== $owner_id ) {
+					$message = $notice_text;
+					break;
+				}
+
 				$url             = $this->notification_management_service->get_resend_verification_email_url( $notification );
 				$button_class    = wc_wp_theme_get_element_class_name( 'button' );
 				$wp_button_class = $button_class ? ' ' . $button_class : '';
