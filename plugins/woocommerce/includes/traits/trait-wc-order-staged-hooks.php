@@ -51,7 +51,8 @@ trait WC_Order_Staged_Hooks {
 	private $finishing_nested_save = false;
 
 	/**
-	 * Mark the order or the refund as staged, or remove the mark. Its items read the mark from it.
+	 * Mark the order or the refund as staged, or remove the mark. The items of a refund do not see its mark. A refund
+	 * never calculates item taxes, the only step where an item reads the mark.
 	 *
 	 * @internal Only the order and refund abilities set the mark.
 	 * @since 11.5.0

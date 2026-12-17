@@ -92,13 +92,6 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $order;
 
 	/**
-	 * The refund that holds the item, only so that is_staged() can read its staged mark. get_order() does not return it.
-	 *
-	 * @var null|\WeakReference<\WC_Order_Refund>
-	 */
-	private $refund;
-
-	/**
 	 * Constructor.
 	 *
 	 * @param int|object|array $item ID to load from the DB, or WC_Order_Item object.
@@ -217,14 +210,14 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	}
 
 	/**
-	 * Whether the order or refund that holds this item is marked as staged. An item with no link to that instance is not.
+	 * Whether the order that holds this item is marked as staged. An item with no link to its order instance is not.
 	 *
 	 * @internal Not a contract for extensions.
 	 * @since 11.5.0
 	 * @return bool
 	 */
 	public function is_staged(): bool {
-		$order = $this->order ? $this->order->get() : ( $this->refund ? $this->refund->get() : null );
+		$order = $this->order ? $this->order->get() : null;
 		return $order instanceof WC_Abstract_Order && $order->is_staged();
 	}
 
@@ -247,10 +240,6 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		if ( null !== $order && $order->get_id() !== $order_id ) {
 			$this->order = null;
 		}
-		$refund = $this->refund ? $this->refund->get() : null;
-		if ( null !== $refund && $refund->get_id() !== $order_id ) {
-			$this->refund = null;
-		}
 	}
 
 	/**
@@ -268,8 +257,6 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		// Don't inject the refund object: get_order() declares a WC_Order return type; WC_Order_Refund would violate that contract.
 		if ( $order instanceof \WC_Order ) {
 			$this->order = \WeakReference::create( $order );
-		} elseif ( $order instanceof \WC_Order_Refund ) {
-			$this->refund = \WeakReference::create( $order );
 		}
 	}
 
