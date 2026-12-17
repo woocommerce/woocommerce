@@ -69,7 +69,7 @@ Describe the failure and, when known, what was saved. Include suggested next ste
 
 Write the guidance for the caller, which is usually an agent acting on the merchant’s behalf. Append the suggested next steps as a separate translatable sentence or paragraph in the error message. Keep the guidance short and specific to the failure. Name an equivalent supported operation when one exists. If a partial write would change the result, ask for agreement before making it.
 
-Use a translator comment when the intended reader or the reason for the suggestion would otherwise be unclear. Clients identify the failure by its error code.
+Clients identify the failure by its error code.
 
 ## Use `ExtensibleAbilitiesTestTrait` in tests
 
@@ -78,8 +78,6 @@ A test that needs the `extensible_abilities` feature on uses `Automattic\WooComm
 - Call `enable_extensible_abilities()` to turn the feature on with Core's resources registered. Pass a callback to register the fields, validators, after-save or after-complete callbacks, or filters of the test.
 - Call `isolate_extensible_abilities()` when the feature is off. It empties the registries and registers Core's resources, because a write ability refuses a call when its resource is not registered, also with the feature off.
 - Do not restore anything by hand. The trait restores the registries after each test.
-
-Turning only the option on is not enough. When an earlier test built the abilities registry while the feature was off, `woocommerce_extensible_abilities_init` did not fire, so the fields, validators, save callbacks and filters of the test are not registered.
 
 ## Call the ability through MCP before you finish
 
