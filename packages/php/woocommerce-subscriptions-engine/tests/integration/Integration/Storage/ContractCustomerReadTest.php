@@ -75,7 +75,7 @@ class ContractCustomerReadTest extends EngineIntegrationTestCase {
 
 	public function test_returns_only_the_requested_customers_contracts(): void {
 		$mine_a = $this->seed( 10, ContractStatus::ACTIVE );
-		$mine_b = $this->seed( 10, ContractStatus::ON_HOLD );
+		$mine_b = $this->seed( 10, ContractStatus::SUSPENDED );
 		$theirs = $this->seed( 20, ContractStatus::ACTIVE );
 
 		$ids = $this->ids( $this->sut->find_by_customer_id( 10 ) );
@@ -98,13 +98,27 @@ class ContractCustomerReadTest extends EngineIntegrationTestCase {
 
 	public function test_honours_a_status_filter(): void {
 		$this->seed( 12, ContractStatus::ACTIVE );
-		$held = $this->seed( 12, ContractStatus::ON_HOLD );
+		$suspended = $this->seed( 12, ContractStatus::SUSPENDED );
 
-		$results = $this->sut->find_by_customer_id( 12, array( 'status' => ContractStatus::ON_HOLD ) );
+		$results = $this->sut->find_by_customer_id( 12, array( 'status' => ContractStatus::SUSPENDED ) );
 
 		$this->assertCount( 1, $results );
-		$this->assertSame( $held, (int) $results[0]->get_id() );
-		$this->assertSame( ContractStatus::ON_HOLD, $results[0]->get_status() );
+		$this->assertSame( $suspended, (int) $results[0]->get_id() );
+		$this->assertSame( ContractStatus::SUSPENDED, $results[0]->get_status() );
+	}
+
+	public function test_customer_status_lists_ignore_unknown_members_and_empty_filters(): void {
+		$active = $this->seed( 12, ContractStatus::ACTIVE );
+		$debt   = $this->seed( 12, ContractStatus::PAST_DUE );
+		$this->seed( 13, ContractStatus::PAST_DUE );
+
+		$args = array( 'status' => array( ContractStatus::PAST_DUE, 'unknown', ContractStatus::PAST_DUE ) );
+		$this->assertSame( array( $debt ), $this->ids( $this->sut->find_by_customer_id( 12, $args ) ) );
+
+		foreach ( array( array(), array( 'unknown' ) ) as $statuses ) {
+			$results = $this->sut->find_by_customer_id( 12, array( 'status' => $statuses ) );
+			$this->assertSame( array( $debt, $active ), $this->ids( $results ) );
+		}
 	}
 
 	public function test_paging_with_limit_and_offset(): void {
@@ -143,18 +157,18 @@ class ContractCustomerReadTest extends EngineIntegrationTestCase {
 
 	public function test_combines_the_extension_slug_and_status_filters(): void {
 		$this->seed( 17, ContractStatus::ACTIVE );
-		$held = $this->seed( 17, ContractStatus::ON_HOLD );
-		$this->seed( 17, ContractStatus::ON_HOLD, 'other-extension' );
+		$suspended = $this->seed( 17, ContractStatus::SUSPENDED );
+		$this->seed( 17, ContractStatus::SUSPENDED, 'other-extension' );
 
 		$results = $this->sut->find_by_customer_id(
 			17,
 			array(
-				'status'         => ContractStatus::ON_HOLD,
+				'status'         => ContractStatus::SUSPENDED,
 				'extension_slug' => 'engine-tests',
 			)
 		);
 
-		$this->assertSame( array( $held ), $this->ids( $results ) );
+		$this->assertSame( array( $suspended ), $this->ids( $results ) );
 	}
 
 	public function test_pages_after_the_extension_slug_filter(): void {
