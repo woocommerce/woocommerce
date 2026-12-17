@@ -26,6 +26,13 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	private array $action_counts = array();
 
 	/**
+	 * Abilities of this class that were registered before the test, which later tests rely on.
+	 *
+	 * @var string[]
+	 */
+	private array $registered_before = array();
+
+	/**
 	 * Register the abilities with the feature on, as an administrator.
 	 */
 	public function setUp(): void {
@@ -50,17 +57,18 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 			remove_action( 'wp_abilities_api_categories_init', $category );
 		}
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->registered_before = array_values( array_filter( array( ReportAbility::NAME, RunCheckAbility::NAME ), 'wp_has_ability' ) );
 		$this->register();
 	}
 
 	/**
-	 * Unregister the abilities and restore the action counts, which live outside the rollback.
+	 * Unregister the abilities that were not registered before and restore the action counts, which live outside the rollback.
 	 */
 	public function tearDown(): void {
 		global $wp_actions;
 		try {
 			foreach ( array( ReportAbility::NAME, RunCheckAbility::NAME ) as $name ) {
-				if ( wp_has_ability( $name ) ) {
+				if ( wp_has_ability( $name ) && ! in_array( $name, $this->registered_before, true ) ) {
 					wp_unregister_ability( $name );
 				}
 			}
