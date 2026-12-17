@@ -473,17 +473,19 @@ trait OrderAbilityTrait {
 	}
 
 	/**
-	 * Format an order after a save, retaining the saved object if reloading fails.
-	 * The reload picks up what the after-save callbacks wrote to storage, which the saved object does not reflect.
+	 * Format an order as it is stored after a save, so the response shows what hooks and after-save callbacks wrote.
 	 *
 	 * @param \WC_Order $order    Saved order object.
 	 * @param string[]  $includes Optional parts, as for format_order_for_response().
-	 * @return array|\WP_Error
+	 * @return array|\WP_Error A WP_Error when the order cannot be read back.
 	 */
 	protected static function format_saved_order_for_response( \WC_Order $order, array $includes = array() ) {
 		$stored = wc_get_order( $order->get_id() );
+		if ( ! $stored instanceof \WC_Order ) {
+			return new \WP_Error( 'woocommerce_ability_order_not_read_back', __( 'The order was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
-		return self::format_order_for_response( $stored instanceof \WC_Order ? $stored : $order, $includes );
+		return self::format_order_for_response( $stored, $includes );
 	}
 
 	/**

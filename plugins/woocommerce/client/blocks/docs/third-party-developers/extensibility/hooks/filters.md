@@ -1517,7 +1517,7 @@ Allowed values are 'lazy', 'eager', and 'auto'. Any other value will result in d
 
 | Argument | Type | Description |
 | -------- | ---- | ----------- |
-| $loading_attr | string | The loading attribute. Default 'lazy'. |
+| $loading_attr | string | The loading attribute. Default 'eager' for the first row of a Product Collection that shows the main query, 'lazy' otherwise. |
 | $image_id | int | Target image ID. |
 
 ### Source

@@ -12415,13 +12415,13 @@ parameters:
 			path: includes/class-wc-order.php
 
 		-
-			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 197 on line 6$#'
+			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 192 on line 6$#'
 			identifier: phpDoc.parseError
 			count: 1
 			path: includes/class-wc-order.php
 
 		-
-			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 192 on line 6$#'
+			message: '#^PHPDoc tag @param has invalid value \(WC_Order \$this          Order object\.\)\: Unexpected token "\$this", expected variable at offset 197 on line 6$#'
 			identifier: phpDoc.parseError
 			count: 1
 			path: includes/class-wc-order.php
@@ -12467,7 +12467,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: includes/class-wc-order.php
-
 
 		-
 			message: '#^Parameter \#2 \$transition of method WC_Order\:\:add_status_transition_note\(\) expects bool, array given\.$#'
@@ -12560,20 +12559,8 @@ parameters:
 			path: includes/class-wc-post-data.php
 
 		-
-			message: '#^Expected 4 @param tags, found 3\.$#'
-			identifier: paramTag.count
-			count: 1
-			path: includes/class-wc-post-data.php
-
-		-
 			message: '#^Offset ''attribute_name'' does not exist on string\.$#'
 			identifier: offsetAccess.notFound
-			count: 1
-			path: includes/class-wc-post-data.php
-
-		-
-			message: '#^PHPDoc tag @param has invalid value \(bool       A boolean value of true will delete the variations\.\)\: Unexpected token "A", expected variable at offset 181 on line 6$#'
-			identifier: phpDoc.parseError
 			count: 1
 			path: includes/class-wc-post-data.php
 
@@ -15818,12 +15805,6 @@ parameters:
 			path: includes/customizer/class-wc-shop-customizer.php
 
 		-
-			message: '#^Cannot access offset non\-falsy\-string on array\|bool\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: includes/data-stores/abstract-wc-order-data-store-cpt.php
-
-		-
 			message: '#^Cannot call method getOffsetTimestamp\(\) on WC_DateTime\|null\.$#'
 			identifier: method.nonObject
 			count: 5
@@ -16358,12 +16339,6 @@ parameters:
 			path: includes/data-stores/class-wc-order-data-store-cpt.php
 
 		-
-			message: '#^Cannot access offset string on array\|bool\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: includes/data-stores/class-wc-order-data-store-cpt.php
-
-		-
 			message: '#^Cannot assign offset ''value'' to array\|string\.$#'
 			identifier: offsetAssign.dimType
 			count: 2
@@ -16816,12 +16791,6 @@ parameters:
 		-
 			message: '#^Argument of an invalid type list\<string\>\|false supplied for foreach, only iterables are supported\.$#'
 			identifier: foreach.nonIterable
-			count: 1
-			path: includes/data-stores/class-wc-product-data-store-cpt.php
-
-		-
-			message: '#^Cannot access property \$post_status on WP_Post\|null\.$#'
-			identifier: property.nonObject
 			count: 1
 			path: includes/data-stores/class-wc-product-data-store-cpt.php
 
@@ -18023,12 +17992,6 @@ parameters:
 			message: '#^Parameter \#1 \$search of function str_replace expects array\<string\>\|string, array\|int\|string given\.$#'
 			identifier: argument.type
 			count: 1
-			path: includes/emails/class-wc-email.php
-
-		-
-			message: '#^Parameter \#1 \$str of function wordwrap expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
 			path: includes/emails/class-wc-email.php
 
 		-
@@ -24913,7 +24876,6 @@ parameters:
 			count: 1
 			path: includes/rest-api/Controllers/Version2/class-wc-rest-orders-v2-controller.php
 
-
 		-
 			message: '#^Property WC_REST_Orders_V2_Controller\:\:\$request \(array\) does not accept WP_REST_Request\.$#'
 			identifier: assign.propertyType
@@ -31494,12 +31456,6 @@ parameters:
 			path: includes/wc-core-functions.php
 
 		-
-			message: '#^Function wc_cache_get_multiple\(\) never returns bool so it can be removed from the return type\.$#'
-			identifier: return.unusedType
-			count: 1
-			path: includes/wc-core-functions.php
-
-		-
 			message: '#^Function wc_get_logger\(\) should return WC_Logger_Interface but returns object\.$#'
 			identifier: return.type
 			count: 2
@@ -33059,7 +33015,6 @@ parameters:
 			count: 1
 			path: includes/wc-order-functions.php
 
-
 		-
 			message: '#^Parameter \#2 \$value of method WC_Data\:\:update_meta_data\(\) expects array\|string, \(float\|int\) given\.$#'
 			identifier: argument.type
@@ -33527,7 +33482,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: includes/wc-stock-functions.php
-
 
 		-
 			message: '#^Parameter \#2 \$stock_quantity of function wc_update_product_stock expects int\|null, float\|int given\.$#'
@@ -47521,7 +47475,6 @@ parameters:
 			count: 1
 			path: src/Blocks/BlockTypes/PaymentMethodIcons.php
 
-
 		-
 			message: '#^Parameter \#1 \$array_arg of function usort contains unresolvable type\.$#'
 			identifier: argument.unresolvableType
@@ -47577,12 +47530,6 @@ parameters:
 			path: src/Blocks/BlockTypes/ProductBestSellers.php
 
 		-
-			message: '#^Access to property \$context on an unknown class Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
-			identifier: class.notFound
-			count: 4
-			path: src/Blocks/BlockTypes/ProductButton.php
-
-		-
 			message: '#^Expected 3 @param tags, found 1\.$#'
 			identifier: paramTag.count
 			count: 1
@@ -47614,12 +47561,6 @@ parameters:
 
 		-
 			message: '#^Parameter \$block of method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductButton\:\:enqueue_assets\(\) has invalid type Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
-			identifier: class.notFound
-			count: 1
-			path: src/Blocks/BlockTypes/ProductButton.php
-
-		-
-			message: '#^Parameter \$block of method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductButton\:\:render\(\) has invalid type Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
 			identifier: class.notFound
 			count: 1
 			path: src/Blocks/BlockTypes/ProductButton.php
@@ -48377,7 +48318,7 @@ parameters:
 		-
 			message: '#^Access to property \$context on an unknown class Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
 			identifier: class.notFound
-			count: 4
+			count: 1
 			path: src/Blocks/BlockTypes/ProductImage.php
 
 		-
@@ -48465,12 +48406,6 @@ parameters:
 			path: src/Blocks/BlockTypes/ProductOnSale.php
 
 		-
-			message: '#^Access to property \$context on an unknown class Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
-			identifier: class.notFound
-			count: 4
-			path: src/Blocks/BlockTypes/ProductPrice.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductPrice\:\:get_block_type_uses_context\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -48485,12 +48420,6 @@ parameters:
 		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductPrice\:\:render\(\) should return string but return statement is missing\.$#'
 			identifier: return.missing
-			count: 1
-			path: src/Blocks/BlockTypes/ProductPrice.php
-
-		-
-			message: '#^Parameter \$block of method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductPrice\:\:render\(\) has invalid type Automattic\\WooCommerce\\Blocks\\BlockTypes\\WP_Block\.$#'
-			identifier: class.notFound
 			count: 1
 			path: src/Blocks/BlockTypes/ProductPrice.php
 
@@ -50169,12 +50098,6 @@ parameters:
 			path: src/Blocks/Templates/ProductAttributeTemplate.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ProductAttributeTemplate\:\:template_hierarchy\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/Templates/ProductAttributeTemplate.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ProductBrandTemplate\:\:render_block_template\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -50659,7 +50582,6 @@ parameters:
 			identifier: missingType.return
 			count: 1
 			path: src/Checkout/Helpers/ReserveStock.php
-
 
 		-
 			message: '#^Parameter \#2 \$stock_quantity of method Automattic\\WooCommerce\\Checkout\\Helpers\\ReserveStock\:\:reserve_stock_for_product\(\) expects int, float\|int given\.$#'
@@ -60012,7 +59934,6 @@ parameters:
 			count: 1
 			path: src/Internal/RestApi/Routes/V4/Orders/ActionController.php
 
-
 		-
 			message: '#^Cannot access property \$max_num_pages on array\|object\.$#'
 			identifier: property.nonObject
@@ -60528,7 +60449,6 @@ parameters:
 			identifier: argument.type
 			count: 4
 			path: src/Internal/RestApi/Routes/V4/Orders/UpdateUtils.php
-
 
 		-
 			message: '#^Parameter \$item of method Automattic\\WooCommerce\\Internal\\RestApi\\Routes\\V4\\Orders\\UpdateUtils\:\:maybe_set_item_meta_data\(\) has invalid type Automattic\\WooCommerce\\Internal\\RestApi\\Routes\\V4\\Orders\\WC_Order_Item\.$#'

@@ -311,6 +311,22 @@ trait CouponAbilityTrait {
 	}
 
 	/**
+	 * Format a coupon as it is stored after a save, so the response shows what hooks and after-save callbacks wrote.
+	 *
+	 * @param \WC_Coupon $coupon Saved coupon.
+	 * @return array|\WP_Error A WP_Error when the coupon cannot be read back.
+	 */
+	protected static function format_saved_coupon_for_response( \WC_Coupon $coupon ) {
+		try {
+			$stored = new \WC_Coupon( $coupon );
+		} catch ( \Exception $e ) {
+			return new \WP_Error( 'woocommerce_ability_coupon_not_read_back', __( 'The coupon was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
+
+		return self::format_coupon_for_response( $stored );
+	}
+
+	/**
 	 * Format a coupon for ability output.
 	 *
 	 * @param \WC_Coupon $coupon Coupon object.
