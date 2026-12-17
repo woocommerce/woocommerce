@@ -27,7 +27,7 @@ use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\ObjectType;
 
 /**
- * Reports a literal error code under src/Internal/Abilities that does not start with woocommerce_ability_: the code
+ * Reports a literal error code in Core ability code that does not start with woocommerce_ability_: the code
  * of a new WP_Error, or a literal passed to a `$code` or `*_code` parameter of a call that can return a WP_Error.
  *
  * @implements Rule<CallLike>
@@ -82,7 +82,7 @@ final class AbilityErrorCodeRule implements Rule {
 	 * @return array
 	 */
 	public function processNode( Node $node, Scope $scope ): array {
-		if ( ! $node instanceof CallLike || $node->isFirstClassCallable() || null === self::abilities_path( $scope ) ) {
+		if ( ! $node instanceof CallLike || $node->isFirstClassCallable() || ! self::is_ability_code( $scope ) ) {
 			return array();
 		}
 
