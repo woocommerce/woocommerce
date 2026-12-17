@@ -349,6 +349,31 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should check the capabilities of a taxonomy an extension adds, not the store manager ones.
+	 */
+	public function test_checks_capabilities_of_taxonomy_an_extension_adds(): void {
+		register_taxonomy(
+			'test_vendor',
+			'product',
+			array( 'capabilities' => array( 'edit_terms' => 'edit_test_vendors' ) )
+		);
+		add_filter( 'woocommerce_ability_product_term_taxonomies', static fn( $taxonomies ) => array_merge( $taxonomies, array( 'test_vendor' ) ) );
+		$input = array(
+			'taxonomy' => 'test_vendor',
+			'name'     => 'Acme',
+		);
+
+		$without_cap = $this->create( $input );
+		wp_get_current_user()->add_cap( 'edit_test_vendors' );
+		$with_cap = $this->create( $input );
+
+		$this->assertWPError( $without_cap );
+		$this->assertSame( 'ability_invalid_permissions', $without_cap->get_error_code() );
+		$this->assertIsArray( $with_cap );
+		$this->assertSame( 'Acme', get_term( $with_cap['term']['id'], 'test_vendor' )->name );
+	}
+
+	/**
 	 * @testdox Should refuse to write a pa_ taxonomy that is not a global attribute, and leave its terms alone.
 	 */
 	public function test_refuses_pa_taxonomy_that_is_not_an_attribute(): void {

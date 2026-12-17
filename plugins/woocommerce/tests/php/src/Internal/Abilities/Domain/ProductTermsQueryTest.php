@@ -525,6 +525,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 	 * @testWith ["product_cat"]
 	 *           ["product_tag"]
 	 *           ["product_brand"]
+	 *           ["product_shipping_class"]
 	 * @param string $taxonomy Taxonomy.
 	 */
 	public function test_extension_fields( string $taxonomy ): void {

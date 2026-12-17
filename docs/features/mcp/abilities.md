@@ -29,6 +29,8 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | `woocommerce/product-review-update` | Changes the moderation status of a product review or reply. | Write |
 | `woocommerce/product-review-reply` | Publishes a reply to a product review. | Write |
 
+The product term abilities accept categories, tags, brands, shipping classes and global attributes. An extension adds a taxonomy it registers for products with the `woocommerce_ability_product_term_taxonomies` filter. The abilities then check access with that taxonomy's own capabilities.
+
 ## Orders
 
 | Ability ID | What it does | Effect |
