@@ -468,6 +468,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$coupon = new \WC_Coupon( $result['coupon']['id'] );
 		$this->assertSame( $timestamp, $coupon->get_date_expires()->getTimestamp() );
+		$this->assertSame( $timestamp, rest_parse_date( $result['coupon']['expiry']['expires_at'] ), 'The expiry should be returned as a date-time.' );
 	}
 
 	/**
