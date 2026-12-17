@@ -416,7 +416,7 @@ trait ProcessCheckoutTrait {
 	 * @param \WP_REST_Request $request Full details about the request.
 	 * @throws RouteException On error.
 	 */
-	private function create_or_update_draft_order( \WP_REST_Request $request ) {
+	private function create_or_update_draft_order( \WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Unused since before the move to this trait; kept so callers stay unchanged.
 		// Reuse the failed/pending order from the customer's session if one exists; otherwise the POST flow would orphan it by creating a fresh order on every retry.
 		$this->order = $this->get_draft_order();
 
