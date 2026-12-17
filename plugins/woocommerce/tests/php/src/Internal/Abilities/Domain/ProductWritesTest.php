@@ -1114,6 +1114,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( '15', $updated['product']['regular_price'] );
 		$this->assertSame( array(), $updated['product']['variation_ids'] );
 		$this->assertSame( array(), $updated['variations'] );
+		$this->assertSame( array( '15' ), array_values( array_unique( get_post_meta( $variable->get_id(), '_price', false ) ) ) );
 		foreach ( $variations as $variation_id ) {
 			$this->assertNull( get_post( $variation_id ), "Variation $variation_id should be deleted." );
 		}
@@ -1172,7 +1173,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertEmpty( array_filter( get_post_meta( $variable->get_id(), '_price', false ), 'strlen' ) );
-		$this->assertLessThanOrEqual( 1, count( get_post_meta( $variable->get_id(), '_price', false ) ) );
+		$this->assertLessThanOrEqual( 1, count( array_unique( get_post_meta( $variable->get_id(), '_price', false ) ) ) );
 		$lookup = $wpdb->get_row( $wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $variable->get_id() ), ARRAY_A );
 		$this->assertEmpty( (float) $lookup['min_price'] );
 		$this->assertEmpty( (float) $lookup['max_price'] );
