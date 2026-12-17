@@ -298,24 +298,24 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 		);
 
 		// Performance note: update_user_meta/add_user_meta in the exact order - to keep meta-cache repopulation attempts rate lowest possible.
-		$processed_updates = array();
-		$update            = array_filter( $planned_updates, static fn( $meta_key ) => metadata_exists( 'user', $id, $meta_key ), ARRAY_FILTER_USE_KEY );
+		$processed = array();
+		$update    = array_filter( $planned_updates, static fn( $meta_key ) => metadata_exists( 'user', $id, $meta_key ), ARRAY_FILTER_USE_KEY );
 		foreach ( $update as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
 			if ( update_user_meta( $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
-				$processed_updates[] = $prop;
+				$processed[] = $prop;
 			}
 		}
 		$add = array_diff_key( $planned_updates, $update );
 		foreach ( $add as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
 			if ( add_user_meta( $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
-				$processed_updates[] = $prop;
+				$processed[] = $prop;
 			}
 		}
 
 		// Dispatch into the action updates in their originally planned sequence (for backward compatibility).
-		$updated_props = array_values( array_filter( $planned_updates, static fn( $prop ) => in_array( $prop, $processed_updates, true ) ) );
+		$updated_props = array_values( array_filter( $planned_updates, static fn( $prop ) => in_array( $prop, $processed, true ) ) );
 		do_action( 'woocommerce_customer_object_updated_props', $customer, $updated_props );
 	}
 
