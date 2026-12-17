@@ -226,6 +226,20 @@ abstract class ActionableAbility extends Ability {
 	protected function before_save( $subject ): void {}
 
 	/**
+	 * Do the work that cannot be rolled back, such as a payment gateway call, once the save is committed. Runs before
+	 * finish_change() and the after-complete callbacks, also with the extensible_abilities feature off.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The saved object.
+	 * @return \WP_Error|null A WP_Error fails the call as it is, and the after-complete callbacks do not run.
+	 */
+	protected function complete_change( $subject ): ?\WP_Error {
+		return null;
+	}
+
+	/**
 	 * Finish what before_save() started, once the save is over: run what the ability held until the change is
 	 * final, or drop it when the write was rolled back. Without transactions nothing rolls back, so a write that a
 	 * callback refused afterwards is kept. Runs only with the extensible_abilities feature on.
@@ -406,7 +420,14 @@ abstract class ActionableAbility extends Ability {
 			}
 			return $saved;
 		}
-		$id = max( ExtensibleAbilities::get_object_id( $subject, $this->get_resource() ), $id_before );
+		$id        = max( ExtensibleAbilities::get_object_id( $subject, $this->get_resource() ), $id_before );
+		$completed = $this->complete_change( $subject );
+		if ( null !== $completed ) {
+			if ( $enabled ) {
+				$this->finish_change_after_save( $subject, true );
+			}
+			return $completed;
+		}
 		if ( $enabled ) {
 			$failed             = array_filter( array( $this->finish_change_after_save( $subject, true ) ) );
 			list( $own, $call ) = $this->get_save_context( $objects );
