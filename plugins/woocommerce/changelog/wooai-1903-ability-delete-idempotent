@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Abilities REST API: run the product, order, and coupon delete abilities with DELETE, and the settings, payment gateway, shipping method, and tax rate update abilities with POST.
