@@ -314,10 +314,10 @@ namespace Automattic\WooCommerce\Tests\Internal\Admin\Orders {
 		public function test_setup_returns_403_for_user_without_order_capabilities(): void {
 			global $pagenow, $plugin_page;
 
-			$had_pagenow     = isset( $GLOBALS['pagenow'] );
+			$had_pagenow      = isset( $GLOBALS['pagenow'] );
 			$previous_pagenow = $had_pagenow ? $pagenow : null;
-			$had_plugin_page = isset( $GLOBALS['plugin_page'] );
-			$previous_page   = $had_plugin_page ? $plugin_page : null;
+			$had_plugin_page  = isset( $GLOBALS['plugin_page'] );
+			$previous_page    = $had_plugin_page ? $plugin_page : null;
 
 			$this->toggle_cot_feature_and_usage( true );
 
@@ -333,7 +333,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Admin\Orders {
 				return static function ( $message, $title = '', $args = array() ) use ( &$captured_message, &$captured_args ) {
 					$captured_message = $message;
 					$captured_args    = is_array( $args ) ? $args : array();
-					throw new \WPDieException( $message );
+					throw new \WPDieException();
 				};
 			};
 			add_filter( 'wp_die_handler', $die_handler );
