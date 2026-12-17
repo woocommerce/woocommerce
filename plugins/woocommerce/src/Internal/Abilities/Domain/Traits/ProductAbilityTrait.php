@@ -2214,7 +2214,7 @@ trait ProductAbilityTrait {
 			$data['default_attributes'] = array();
 			$attributes                 = $product->get_attributes();
 			foreach ( $product->get_default_attributes() as $key => $option ) {
-				if ( ! isset( $attributes[ $key ] ) || '' === $option ) {
+				if ( ! ( ( $attributes[ $key ] ?? null ) instanceof \WC_Product_Attribute ) || '' === $option ) {
 					continue;
 				}
 				$data['default_attributes'][] = array(

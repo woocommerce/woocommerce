@@ -201,6 +201,69 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should skip a scalar attribute when formatting defaults while preserving other filtered selections.
+	 * @testWith ["woocommerce/products-query"]
+	 *           ["woocommerce/product-update"]
+	 * @param string $ability Ability to call.
+	 */
+	public function test_filtered_default_attributes( string $ability ): void {
+		$size    = WC_Helper_Product::create_attribute( 'size', array( 's', 'm' ) );
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'               => 'Shirt',
+				'type'               => 'variable',
+				'attributes'         => array(
+					array(
+						'id'      => $size['attribute_id'],
+						'options' => array( 's', 'm' ),
+					),
+					array(
+						'name'    => 'Color',
+						'options' => array( 'Red', 'Blue' ),
+					),
+				),
+				'default_attributes' => array(
+					array(
+						'id'     => $size['attribute_id'],
+						'option' => 'm',
+					),
+					array(
+						'name'   => 'Color',
+						'option' => 'Red',
+					),
+				),
+			)
+		)['product'];
+		add_filter(
+			'woocommerce_product_get_attributes',
+			static function ( $attributes ) {
+				$attributes['pa_size'] = 'm';
+				return $attributes;
+			}
+		);
+		add_filter(
+			'woocommerce_product_get_default_attributes',
+			static function ( $defaults ) {
+				$defaults['color'] = 'Blue';
+				return $defaults;
+			}
+		);
+
+		$input = array( 'id' => $created['id'] );
+		if ( 'woocommerce/product-update' === $ability ) {
+			$input['name'] = 'Updated shirt';
+		}
+		$result   = $this->execute( $ability, $input );
+		$response = $result['product'] ?? $result['products'][0];
+
+		$this->assertCount( 1, $response['default_attributes'] );
+		$this->assertSame( 'Color', $response['default_attributes'][0]['name'] );
+		$this->assertSame( 'Blue', $response['default_attributes'][0]['option'] );
+		$this->assertSame( $input['name'] ?? 'Shirt', wc_get_product( $created['id'] )->get_name() );
+	}
+
+	/**
 	 * @testdox Should read back every catalog field that product-create writes.
 	 */
 	public function test_create_round_trips_catalog_fields(): void {
