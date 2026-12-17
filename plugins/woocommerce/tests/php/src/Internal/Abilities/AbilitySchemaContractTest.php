@@ -141,6 +141,22 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse an empty include in $ability_name when it queries a list.
+	 * @dataProvider provider_abilities
+	 *
+	 * @param string $ability_name Ability to check.
+	 */
+	public function test_list_queries_refuse_an_empty_include( string $ability_name ): void {
+		$include    = self::get_ability( $ability_name )->get_input_schema()['properties']['include'] ?? null;
+		$violations = array();
+		if ( str_ends_with( $ability_name, '-query' ) && is_array( $include ) && 1 !== ( $include['minItems'] ?? null ) ) {
+			$violations['input.include.minItems'] = 'is not 1';
+		}
+
+		$this->assert_rule( $ability_name, $violations, 'An empty include would read as every item to one caller and as none to another.' );
+	}
+
+	/**
 	 * @testdox Should declare no nullable output type and a format or pattern on every date output of $ability_name.
 	 * @dataProvider provider_abilities
 	 *
