@@ -87,7 +87,10 @@ trait CouponAbilityTrait {
 							'type'   => 'string',
 							'format' => 'date-time',
 						),
-						'last_valid_day' => array( 'type' => 'string' ),
+						'last_valid_day' => array(
+							'type'    => 'string',
+							'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2}$',
+						),
 						'timezone'       => array( 'type' => 'string' ),
 					),
 					'additionalProperties' => false,
