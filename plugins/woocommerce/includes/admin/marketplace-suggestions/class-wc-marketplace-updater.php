@@ -38,7 +38,7 @@ class WC_Marketplace_Updater {
 	 *
 	 * @since 11.5.0
 	 */
-	public static function expire_marketplace_suggestions() {
+	public static function expire_marketplace_suggestions(): void {
 		$data = get_option( 'woocommerce_marketplace_suggestions' );
 		if ( ! empty( $data['updated'] ) ) {
 			$data['updated'] = 0;
