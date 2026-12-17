@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the "Get more options" product tab and the orders and products list suggestions in every site language, and request them from WooCommerce.com in the site language.

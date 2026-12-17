@@ -19,7 +19,7 @@ class WC_Marketplace_Suggestions {
 	 * Initialise.
 	 */
 	public static function init() {
-		if ( ! self::allow_suggestions() ) {
+		if ( ! self::allow_feed_suggestions() ) {
 			return;
 		}
 
@@ -145,7 +145,7 @@ class WC_Marketplace_Suggestions {
 			return false;
 		}
 
-		return self::allow_suggestions();
+		return self::allow_feed_suggestions();
 	}
 
 	/**
@@ -155,13 +155,13 @@ class WC_Marketplace_Suggestions {
 		$screen    = get_current_screen();
 		$screen_id = $screen ? $screen->id : '';
 
-		if ( 'woocommerce_page_wc-admin' === $screen_id && self::allow_suggestions() ) {
+		if ( 'woocommerce_page_wc-admin' === $screen_id && self::allow_feed_suggestions() ) {
 			self::get_suggestions_api_data();
 		}
 	}
 
 	/**
-	 * Should suggestions be displayed?
+	 * Should suggestions be displayed? Used by the Marketing recommendations and the order attribution banner, which are English only.
 	 *
 	 * @return bool
 	 */
@@ -180,6 +180,17 @@ class WC_Marketplace_Suggestions {
 			return false;
 		}
 
+		return self::allow_feed_suggestions();
+	}
+
+	/**
+	 * Should the feed suggestions (product tab, orders and products list empty states) be displayed? The feed follows the site language.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool
+	 */
+	public static function allow_feed_suggestions() {
 		// Suggestions are only displayed if user can install plugins.
 		if ( ! current_user_can( 'install_plugins' ) ) {
 			return false;

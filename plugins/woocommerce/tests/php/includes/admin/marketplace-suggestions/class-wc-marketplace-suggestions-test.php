@@ -2,7 +2,7 @@
 declare( strict_types = 1 );
 
 /**
- * Tests for WC_Marketplace_Suggestions feed filtering and the products list empty state setting.
+ * Tests for WC_Marketplace_Suggestions feed filtering, the products list empty state setting and the feed's site language.
  */
 class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 
@@ -43,6 +43,68 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		$_GET = $this->original_get;
 		parent::tearDown();
+	}
+
+	/**
+	 * @testdox Should show the product tab and list empty states in any site language, and the English-only surfaces in English only.
+	 *
+	 * @testWith ["en_US", true]
+	 *           ["pt_PT", false]
+	 *
+	 * @param string $locale       Site language.
+	 * @param bool   $english_only Whether allow_suggestions() should allow it.
+	 */
+	public function test_feed_suggestions_follow_any_site_language( string $locale, bool $english_only ): void {
+		add_filter(
+			'locale',
+			function () use ( $locale ) {
+				return $locale;
+			}
+		);
+
+		$this->assertTrue( WC_Marketplace_Suggestions::show_suggestions_for_screen( 'product' ) );
+		$this->assertSame( $english_only, WC_Marketplace_Suggestions::allow_suggestions() );
+	}
+
+	/**
+	 * @testdox Should request suggestions in the site language.
+	 */
+	public function test_requests_suggestions_in_site_language(): void {
+		$this->set_site_language( 'pt_PT' );
+		$requested_url = '';
+		add_filter(
+			'pre_http_request',
+			function ( $response, $args, $url ) use ( &$requested_url ) {
+				$requested_url = $url;
+				return new WP_Error( 'http_request_failed' );
+			},
+			10,
+			3
+		);
+
+		WC_Marketplace_Updater::update_marketplace_suggestions();
+
+		parse_str( (string) wp_parse_url( $requested_url, PHP_URL_QUERY ), $query );
+		$this->assertSame( array( 'locale' => 'pt_PT' ), $query );
+	}
+
+	/**
+	 * @testdox Should queue an update of fresh suggestions only after the site language changes.
+	 *
+	 * @testWith [false, false]
+	 *           [true, true]
+	 *
+	 * @param bool $switch_language Whether the site language changes.
+	 * @param bool $queued          Whether an update should be queued.
+	 */
+	public function test_queues_update_after_site_language_change( bool $switch_language, bool $queued ): void {
+		if ( $switch_language ) {
+			$this->set_site_language( 'pt_PT' );
+		}
+
+		WC_Marketplace_Suggestions::get_suggestions_api_data();
+
+		$this->assertSame( $queued, (bool) WC()->queue()->get_next( 'woocommerce_update_marketplace_suggestions' ) );
 	}
 
 	/**
@@ -143,6 +205,23 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 				'updated'     => time(),
 			)
 		);
+	}
+
+	/**
+	 * Change the site language, allowing locales without an installed language pack.
+	 *
+	 * @param string $locale Locale.
+	 */
+	private function set_site_language( string $locale ): void {
+		add_filter(
+			'sanitize_option_WPLANG',
+			function ( $value, $option, $original_value ) {
+				return $original_value;
+			},
+			10,
+			3
+		);
+		update_option( 'WPLANG', $locale );
 	}
 
 	/**
