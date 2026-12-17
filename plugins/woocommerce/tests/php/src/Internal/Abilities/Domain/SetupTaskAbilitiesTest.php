@@ -143,6 +143,35 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should let an extension name the ability for a task, and drop a name that is not a registered ability.
+	 */
+	public function test_query_completed_by_is_filterable(): void {
+		$this->assertTrue( wp_has_ability( 'woocommerce/tax-rate-create' ), 'The test needs a registered ability to point to.' );
+		add_filter(
+			'woocommerce_ability_setup_task_completed_by',
+			static function ( $ability, $task ) {
+				switch ( $task->get_id() ) {
+					case 'marketing':
+						return 'woocommerce/tax-rate-create';
+					case 'tax':
+						return 'woocommerce/not-registered';
+					case 'shipping':
+						return array( 'woocommerce/shipping-zone-create' );
+				}
+				return $ability;
+			},
+			10,
+			2
+		);
+
+		$tasks = array_column( $this->query->execute( array( 'status' => 'all' ) )['tasks'], null, 'id' );
+
+		$this->assertSame( 'woocommerce/tax-rate-create', $tasks['marketing']['completed_by'] ?? null );
+		$this->assertArrayNotHasKey( 'completed_by', $tasks['tax'], 'An ability that is not registered is dropped.' );
+		$this->assertArrayNotHasKey( 'completed_by', $tasks['shipping'], 'A value that is not a string is dropped.' );
+	}
+
+	/**
 	 * @testdox Should leave out the tasks of a list the merchant hid.
 	 */
 	public function test_query_skips_hidden_list(): void {

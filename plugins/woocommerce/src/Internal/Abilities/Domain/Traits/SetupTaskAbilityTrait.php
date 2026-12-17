@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 trait SetupTaskAbilityTrait {
 
 	/**
-	 * The ability that does the work of each task. An ability that completes a setup task adds itself here.
+	 * The Core ability that does the work of each Core task. Extensions use the woocommerce_ability_setup_task_completed_by filter instead.
 	 *
 	 * @var array<string, string>
 	 */
@@ -94,8 +94,17 @@ trait SetupTaskAbilityTrait {
 			'dismissable' => (bool) $task->is_dismissable(),
 		);
 
-		$ability = self::$completed_by[ $task->get_id() ] ?? '';
-		if ( '' !== $ability && wp_has_ability( $ability ) ) {
+		/**
+		 * Filters the ability that does the work of a WooCommerce Home setup task, so an extension can name its own ability for its own task.
+		 * The ability is returned only when it is registered.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string $ability Ability name, or an empty string when no ability does the work.
+		 * @param Task   $task    The setup task.
+		 */
+		$ability = apply_filters( 'woocommerce_ability_setup_task_completed_by', self::$completed_by[ $task->get_id() ] ?? '', $task );
+		if ( is_string( $ability ) && '' !== $ability && wp_has_ability( $ability ) ) {
 			$item['completed_by'] = $ability;
 		}
 
