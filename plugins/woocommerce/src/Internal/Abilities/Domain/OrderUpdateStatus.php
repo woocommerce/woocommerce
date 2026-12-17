@@ -146,7 +146,7 @@ class OrderUpdateStatus extends ActionableAbility {
 			$updated = $order->update_status( $status, $note, true );
 		} catch ( \Exception $e ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_status_update_failed',
+				'woocommerce_ability_order_status_refused',
 				$e->getMessage(),
 				array( 'status' => 400 )
 			);

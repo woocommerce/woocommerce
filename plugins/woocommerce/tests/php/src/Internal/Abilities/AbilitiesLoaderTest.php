@@ -6225,6 +6225,33 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return a 500 order status update error when the order does not save the new status.
+	 */
+	public function test_order_update_status_returns_update_failed_when_the_save_fails(): void {
+		$order = wc_create_order();
+		$throw = static function (): void {
+			throw new \Exception( 'Forced status save failure' );
+		};
+		add_action( 'woocommerce_before_order_object_save', $throw );
+
+		try {
+			$result = wp_get_ability( 'woocommerce/order-update-status' )->execute(
+				array(
+					'id'     => $order->get_id(),
+					'status' => 'processing',
+				)
+			);
+		} finally {
+			remove_action( 'woocommerce_before_order_object_save', $throw );
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_order_status_update_failed', $result->get_error_code() );
+		$this->assertSame( 500, $result->get_error_data()['status'] );
+		$this->assertSame( 'pending', wc_get_order( $order->get_id() )->get_status() );
+	}
+
+	/**
 	 * @testdox Should attribute order notes to the acting user.
 	 */
 	public function test_order_add_note_attributes_to_acting_user(): void {
