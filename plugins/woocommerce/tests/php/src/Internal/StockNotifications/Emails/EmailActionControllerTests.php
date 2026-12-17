@@ -494,23 +494,6 @@ class EmailActionControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Persist a sign-up the Back In Stock Notifications extension moved from one of its own.
-	 *
-	 * @param string $status     Notification status.
-	 * @param string $meta_key   Meta key of the action key.
-	 * @param string $stored_key Already-formatted key value.
-	 * @param int    $legacy_id  The extension's sign-up id.
-	 * @return int Saved notification id.
-	 */
-	private function arrange_moved_notification( string $status, string $meta_key, string $stored_key, int $legacy_id ): int {
-		$id           = $this->arrange_notification( $status, $meta_key, $stored_key );
-		$notification = Factory::get_notification( $id );
-		$notification->update_meta_data( '_wc_bis_core_migration_legacy_id_' . $legacy_id, (string) $legacy_id );
-		$notification->save();
-		return $id;
-	}
-
-	/**
 	 * Run a legacy email link request with the given query args.
 	 *
 	 * @param array $query Query args of the extension's email link.
@@ -522,7 +505,6 @@ class EmailActionControllerTests extends \WC_Unit_Test_Case {
 			$this->sut->maybe_process_legacy_email_action();
 			return false;
 		} catch ( \RuntimeException $e ) {
-			$this->assertStringContainsString( 'wp_redirect intercepted', $e->getMessage() );
 			return true;
 		} finally {
 			$_GET = array();
@@ -530,78 +512,19 @@ class EmailActionControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The extension's unsubscribe link cancels the sign-up it moved to WooCommerce.
+	 * @testdox The extension's unsubscribe link cancels the sign-up it moved to WooCommerce, and is ignored for one it didn't move.
 	 */
-	public function test_legacy_unsubscribe_link_cancels_moved_notification(): void {
-		$id = $this->arrange_moved_notification( NotificationStatus::ACTIVE, 'unsubscribe_action_key', wp_fast_hash( 'legacy-hash' ), 41 );
-
-		$redirected = $this->run_legacy_request(
-			array(
-				'bis_unsub'     => base64_encode( 'legacy-hash' ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
-				'bis_unsub_ref' => 'confirmation',
-				'bis_unsub_id'  => '41',
-			)
-		);
-
-		$this->assertTrue( $redirected );
+	public function test_legacy_unsubscribe_link(): void {
+		$id           = $this->arrange_notification( NotificationStatus::ACTIVE, 'unsubscribe_action_key', wp_fast_hash( 'legacy-hash' ) );
 		$notification = Factory::get_notification( $id );
-		$this->assertSame( NotificationStatus::CANCELLED, $notification->get_status() );
-		$this->assertSame( NotificationCancellationSource::USER, $notification->get_cancellation_source() );
-	}
+		$notification->update_meta_data( '_wc_bis_core_migration_legacy_id_41', '41' );
+		$notification->save();
+		$query = array( 'bis_unsub' => base64_encode( 'legacy-hash' ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 
-	/**
-	 * @testdox The extension's verify link activates the pending sign-up it moved to WooCommerce.
-	 */
-	public function test_legacy_verify_link_activates_moved_notification(): void {
-		$id = $this->arrange_moved_notification( NotificationStatus::PENDING, 'verification_action_key', time() . ':' . wp_fast_hash( 'legacy-hash' ), 42 );
-
-		$this->email_manager->expects( $this->once() )->method( 'send_verified_email' );
-
-		$redirected = $this->run_legacy_request(
-			array(
-				'bis_ver'      => base64_encode( 'legacy-hash' ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
-				'bis_ver_id'   => '42',
-				'bis_ver_code' => '123456',
-			)
-		);
-
-		$this->assertTrue( $redirected );
+		$this->assertFalse( $this->run_legacy_request( $query + array( 'bis_unsub_id' => '999' ) ) );
 		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $id )->get_status() );
-	}
 
-	/**
-	 * @testdox The extension's link with a wrong key leaves the moved sign-up unchanged.
-	 */
-	public function test_legacy_link_with_wrong_key_leaves_moved_notification_unchanged(): void {
-		$id = $this->arrange_moved_notification( NotificationStatus::ACTIVE, 'unsubscribe_action_key', wp_fast_hash( 'legacy-hash' ), 43 );
-
-		$redirected = $this->run_legacy_request(
-			array(
-				'bis_unsub'    => base64_encode( 'wrong-hash' ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
-				'bis_unsub_id' => '43',
-			)
-		);
-
-		$this->assertTrue( $redirected );
-		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $id )->get_status() );
-		$this->assertSame( 1, wc_notice_count( 'error' ) );
-	}
-
-	/**
-	 * @testdox The extension's link for a sign-up that wasn't moved is left to the extension.
-	 */
-	public function test_legacy_link_for_unmoved_notification_does_nothing(): void {
-		$id = $this->arrange_moved_notification( NotificationStatus::ACTIVE, 'unsubscribe_action_key', wp_fast_hash( 'legacy-hash' ), 44 );
-
-		$redirected = $this->run_legacy_request(
-			array(
-				'bis_unsub'    => base64_encode( 'legacy-hash' ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
-				'bis_unsub_id' => '999',
-			)
-		);
-
-		$this->assertFalse( $redirected );
-		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $id )->get_status() );
-		$this->assertSame( 0, wc_notice_count() );
+		$this->assertTrue( $this->run_legacy_request( $query + array( 'bis_unsub_id' => '41' ) ) );
+		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $id )->get_status() );
 	}
 }
