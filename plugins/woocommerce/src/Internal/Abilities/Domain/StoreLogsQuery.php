@@ -42,6 +42,11 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	private const MAX_FILES_PER_SOURCE = 30;
 
 	/**
+	 * Files are read newest first until a source has used this much, so a fast-growing log cannot stall the call.
+	 */
+	private const MAX_BYTES_PER_SOURCE = 10 * MB_IN_BYTES;
+
+	/**
 	 * Bounds the work of one call on the database handler.
 	 */
 	private const MAX_DB_ROWS = 10000;
@@ -135,7 +140,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			'after'    => isset( $input['after'] ) ? (int) strtotime( $input['after'] ) : 0,
 			'before'   => isset( $input['before'] ) ? (int) strtotime( $input['before'] ) : 0,
 		);
-		$search   = isset( $input['search'] ) ? wc_clean( $input['search'] ) : '';
+		$search   = $input['search'] ?? '';
 		$per_page = $input['per_page'] ?? 20;
 
 		$entries = array();
@@ -182,10 +187,10 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Group the log files by source without reading them.
 	 *
-	 * @param string[]|null $include Source names to keep, or null for all.
+	 * @param string[]|null $source_names Source names to keep, or null for all.
 	 * @return array<int, array<string, mixed>>|\WP_Error
 	 */
-	private static function get_file_sources_metadata( ?array $include ) {
+	private static function get_file_sources_metadata( ?array $source_names ) {
 		$files = wc_get_container()->get( FileController::class )->get_files( array( 'per_page' => PHP_INT_MAX ) );
 		if ( ! is_array( $files ) ) {
 			return self::get_unavailable_error();
@@ -194,7 +199,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		$sources = array();
 		foreach ( $files as $file ) {
 			$source = $file->get_source();
-			if ( null !== $include && ! in_array( $source, $include, true ) ) {
+			if ( null !== $source_names && ! in_array( $source, $source_names, true ) ) {
 				continue;
 			}
 			$sources[ $source ] = $sources[ $source ] ?? array(
@@ -225,15 +230,15 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Count database log entries by source and level, without reading them.
 	 *
-	 * @param string[]|null $include Source names to keep, or null for all.
+	 * @param string[]|null $source_names Source names to keep, or null for all.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function get_db_sources_metadata( ?array $include ): array {
+	private static function get_db_sources_metadata( ?array $source_names ): array {
 		global $wpdb;
 
 		$where = '';
-		if ( null !== $include ) {
-			$where = $wpdb->prepare( 'WHERE source IN (' . implode( ',', array_fill( 0, count( $include ), '%s' ) ) . ')', $include ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per included source.
+		if ( null !== $source_names ) {
+			$where = $wpdb->prepare( 'WHERE source IN (' . implode( ',', array_fill( 0, count( $source_names ), '%s' ) ) . ')', $source_names ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per included source.
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The WHERE clause is prepared above; the log has no read API.
 		$rows = $wpdb->get_results( "SELECT source, level, COUNT(*) AS entries, MIN(timestamp) AS first, MAX(timestamp) AS last FROM {$wpdb->prefix}woocommerce_log {$where} GROUP BY source, level", ARRAY_A );
@@ -250,6 +255,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				'last'            => (string) $row['last'],
 				'counts'          => array(),
 			);
+
 			$sources[ $source ]['first'] = min( $sources[ $source ]['first'], (string) $row['first'] );
 			$sources[ $source ]['last']  = max( $sources[ $source ]['last'], (string) $row['last'] );
 			if ( false !== $level ) {
@@ -292,7 +298,11 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				continue;
 			}
 
+			$bytes_read = 0;
 			foreach ( $files as $file ) {
+				if ( $bytes_read >= self::MAX_BYTES_PER_SOURCE ) {
+					break;
+				}
 				if ( $filters['after'] && (int) $file->get_modified_timestamp() < $filters['after'] ) {
 					continue;
 				}
@@ -300,6 +310,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				if ( $filters['before'] && $file->get_created_timestamp() > $filters['before'] ) {
 					continue;
 				}
+				$bytes_read += (int) $file->get_file_size();
 				foreach ( self::parse_file( $file, $source ) as $entry ) {
 					if ( self::matches( $entry, $filters ) ) {
 						yield $entry;
@@ -324,7 +335,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		}
 
 		$entry = null;
-		while ( false !== ( $line = fgets( $stream ) ) ) { // phpcs:ignore WordPress.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
+		for ( $line = fgets( $stream ); false !== $line; $line = fgets( $stream ) ) {
 			$line = rtrim( $line, "\r\n" );
 			if ( preg_match( '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}) ([A-Z]+) (.*)$/s', $line, $matches ) && WC_Log_Levels::is_valid_level( strtolower( $matches[2] ) ) ) {
 				if ( null !== $entry ) {
@@ -374,14 +385,14 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 
 		$batch = 500;
 		for ( $offset = 0; $offset < self::MAX_DB_ROWS; $offset += $batch ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders are built above; the log has no read API.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders are built above; the log has no read API.
 			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT timestamp, level, source, message FROM {$wpdb->prefix}woocommerce_log WHERE {$where} ORDER BY timestamp DESC, log_id DESC LIMIT %d OFFSET %d", array_merge( $values, array( $batch, $offset ) ) ), ARRAY_A );
 			if ( empty( $rows ) ) {
 				return;
 			}
 			foreach ( $rows as $row ) {
 				$level = WC_Log_Levels::get_severity_level( (int) $row['level'] );
-				if ( false === $level ) {
+				if ( ! is_string( $level ) ) {
 					continue;
 				}
 				yield array(
@@ -411,8 +422,8 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	}
 
 	/**
-	 * Drop the context and mask what can identify a person or the server. Over-masking is accepted:
-	 * an apostrophe in prose can hide the words after it.
+	 * Drop the context and mask what can identify a person or the server. A quote right after a letter
+	 * is read as an apostrophe; numbers in the YYYY-MM-DD shape stay, so entries keep their dates.
 	 *
 	 * @param string $message Raw entry text.
 	 * @return string
@@ -431,9 +442,9 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		$message = (string) preg_replace(
 			array(
 				'/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i',
-				'/\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"/s',
+				'/(?<![A-Za-z])\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"/',
 				'/\b\d{1,3}(?:\.\d{1,3}){3}\b/',
-				'/\d(?:[\d \-]{6,}\d)/',
+				'/(?<![\w+-])\+?(?!\d{4}-\d{2}-\d{2}(?!\d))\d(?:[ \-]?(?!\d{4}-\d{2}-\d{2}(?!\d))\d){6,}/',
 			),
 			array( '[redacted]', '\'[redacted]\'', '[redacted]', '[redacted]' ),
 			$message
@@ -589,7 +600,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				),
 				'total'   => array(
 					'type'        => 'integer',
-					'description' => __( 'Number of matching entries, of which entries holds the newest.', 'woocommerce' ),
+					'description' => __( 'Number of matching entries in the most recent logs, of which entries holds the newest. Older entries beyond the read limit are not counted.', 'woocommerce' ),
 				),
 			),
 			'additionalProperties' => false,

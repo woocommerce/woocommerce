@@ -225,6 +225,23 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep apostrophes and dates readable while masking the quoted values and phone numbers around them.
+	 */
+	public function test_keeps_apostrophes_and_dates(): void {
+		self::log_to_file(
+			'woocommerce-scheduled-actions',
+			'error',
+			"Can't run the action scheduled for 2026-12-17 13:16:28 for 'jane' at 555-123-4567",
+			time()
+		);
+
+		$this->assertSame(
+			"Can't run the action scheduled for 2026-12-17 13:16:28 for '[redacted]' at [redacted]",
+			$this->query()['entries'][0]['message']
+		);
+	}
+
+	/**
 	 * @testdox Should join continuation lines to their entry and skip lines that do not parse.
 	 */
 	public function test_parses_multiline_entries_and_skips_unparsed_lines(): void {
@@ -302,7 +319,15 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}woocommerce_log" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$handler = new WC_Log_Handler_DB();
 		$now     = time();
-		$handler->handle( $now - 60, 'critical', 'Uncaught Error for jane.doe@example.com', array( 'source' => 'fatal-errors', 'secret' => 'context-value' ) );
+		$handler->handle(
+			$now - 60,
+			'critical',
+			'Uncaught Error for jane.doe@example.com',
+			array(
+				'source' => 'fatal-errors',
+				'secret' => 'context-value',
+			)
+		);
 		$handler->handle( $now - 30, 'notice', 'Could not find wc_update_1150 callback', array( 'source' => 'wc_db_updates' ) );
 		$handler->handle( $now - 10, 'error', 'Declined for jane.doe@example.com', array( 'source' => 'my-gateway' ) );
 
