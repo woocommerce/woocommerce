@@ -3,6 +3,9 @@
 	"title": "Mini-Cart View Cart Button",
 	"description": "Block that displays the cart button when the Mini-Cart has products.",
 	"category": "woocommerce",
+	"selectors": {
+		"root": ".wp-block-woocommerce-mini-cart-cart-button-block .wp-block-button__link"
+	},
 	"supports": {
 		"align": false,
 		"html": false,

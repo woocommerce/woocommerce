@@ -3,6 +3,9 @@
 	"title": "Mini-Cart Shopping Button",
 	"description": "Block that displays the shopping button when the Mini-Cart is empty.",
 	"category": "woocommerce",
+	"selectors": {
+		"root": ".wp-block-woocommerce-mini-cart-shopping-button-block .wp-block-button__link"
+	},
 	"supports": {
 		"align": false,
 		"html": false,
