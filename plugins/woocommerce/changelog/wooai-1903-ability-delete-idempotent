@@ -1,4 +1,4 @@
 Significance: patch
-Type: update
+Type: fix
 
-Abilities REST API: run the product, order, and coupon delete abilities with DELETE, and the settings, payment gateway, shipping method, and tax rate update abilities with POST.
+Let AI assistants update settings, payment methods, shipping methods and tax rates through the WordPress abilities REST API.
