@@ -111,8 +111,8 @@ class ExtensibleAbilities {
 	 * Register a resource that abilities format, so extensions can register fields on it.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_resources_init` action. A call after that action is refused.
-	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`,
-	 * `coupon` and `shipping_method` there. An extension registers a resource that its own abilities format, and then calls
+	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_attribute`, `product_review`,
+	 * `customer`, `coupon` and `shipping_method` there. An extension registers a resource that its own abilities format, and then calls
 	 * `add_fields_to_object()` and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
 	 * Registering the same resource again does nothing.
 	 *
@@ -127,7 +127,8 @@ class ExtensibleAbilities {
 	 *                                          `get_id()` and its `product_term` returns the term ID.
 	 *     @type callable $object_type_callback Receives an object of the resource and returns its type as a string,
 	 *                                          which the `object_types` of a field are compared with. Core's `product`
-	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
+	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `product_attribute`
+	 *                                          the attribute type, such as `select`, its `coupon` the
 	 *                                          discount type, its `customer` the user role, its `product_review`
 	 *                                          the comment type and its `shipping_method` the method ID, such as
 	 *                                          `flat_rate`. A reply to a review is a `product_review` too, with the

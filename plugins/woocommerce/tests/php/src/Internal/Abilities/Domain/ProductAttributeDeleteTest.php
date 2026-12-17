@@ -7,7 +7,10 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Internal\Abilities\Ability;
+use Automattic\WooCommerce\Abilities\AfterCompleteContext;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeDelete;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Unit_Test_Case;
@@ -22,7 +25,7 @@ class ProductAttributeDeleteTest extends WC_Unit_Test_Case {
 	/**
 	 * The System Under Test.
 	 *
-	 * @var Ability
+	 * @var \WP_Ability
 	 */
 	private $sut;
 
@@ -57,7 +60,7 @@ class ProductAttributeDeleteTest extends WC_Unit_Test_Case {
 		$this->taxonomies_before = get_taxonomies();
 		$this->isolate_extensible_abilities();
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$this->sut = new Ability( ProductAttributeDelete::get_name(), ProductAttributeDelete::get_registration_args() );
+		$this->sut = wp_get_ability( ProductAttributeDelete::ABILITY_NAME );
 		wp_set_current_user( self::$administrator_id );
 	}
 
@@ -162,6 +165,117 @@ class ProductAttributeDeleteTest extends WC_Unit_Test_Case {
 		$attributes = wc_get_product( $product_id )->get_attributes();
 		$this->assertArrayHasKey( 'pa_size', $attributes, 'A new attribute with the same slug shows up on the product again, as the description says.' );
 		$this->assertSame( array(), $attributes['pa_size']->get_options() );
+	}
+
+	/**
+	 * @testdox Should let a product term validator refuse the delete of a term that goes with its attribute, and delete nothing.
+	 */
+	public function test_a_term_validator_can_refuse_the_delete(): void {
+		$checked = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$checked ): void {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'product_term',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( ValidationContext $context ) use ( &$checked ) {
+							$checked[] = $context->object()->slug;
+							return $context->deleting() && 'keep' === $context->object()->slug ? new \WP_Error( 'test_keep', 'Keep it.' ) : null;
+						},
+					)
+				);
+			}
+		);
+		$id = $this->create_attribute( 'Material', 'material' );
+		wp_insert_term( 'Cotton', 'pa_material', array( 'slug' => 'cotton' ) );
+		wp_insert_term( 'Keep', 'pa_material', array( 'slug' => 'keep' ) );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_keep', $result->get_error_code() );
+		$this->assertEqualsCanonicalizing( array( 'cotton', 'keep' ), $checked );
+		$this->assertNotNull( wc_get_attribute( $id ) );
+		$this->assertSame( 2, $this->count_terms( 'pa_material' ) );
+	}
+
+	/**
+	 * @testdox Should give the attribute to the product attribute callbacks and its terms to the product term callbacks.
+	 */
+	public function test_save_callbacks_get_the_attribute_and_its_terms(): void {
+		$seen = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$seen ): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product_attribute',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$seen ) {
+							$seen['attribute'] = array_column( $context->deleted(), 'id' );
+							$seen['primary']   = $context->primary()->id;
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product_term',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$seen ) {
+							$seen['terms'] = array_column( $context->deleted(), 'slug' );
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_complete(
+					array(
+						'resource'  => 'product_term',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterCompleteContext $context ) use ( &$seen ) {
+							$seen['completed'] = array_column( $context->deleted(), 'slug' );
+						},
+					)
+				);
+			}
+		);
+		$id = $this->create_attribute( 'Material', 'material' );
+		wp_insert_term( 'Cotton', 'pa_material', array( 'slug' => 'cotton' ) );
+		wp_insert_term( 'Linen', 'pa_material', array( 'slug' => 'linen' ) );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( array( $id ), $seen['attribute'] );
+		$this->assertSame( $id, $seen['primary'] );
+		$this->assertEqualsCanonicalizing( array( 'cotton', 'linen' ), $seen['terms'] );
+		$this->assertEqualsCanonicalizing( array( 'cotton', 'linen' ), $seen['completed'] );
+	}
+
+	/**
+	 * @testdox Should restore the attribute, its taxonomy and its terms when a product term after-save callback refuses the delete.
+	 */
+	public function test_a_refused_after_save_rolls_the_delete_back(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product_term',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'test_refused', 'Refused.' ),
+					)
+				);
+			}
+		);
+		$id = $this->create_attribute( 'Material', 'material' );
+		wp_insert_term( 'Cotton', 'pa_material', array( 'slug' => 'cotton' ) );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_refused', $result->get_error_code() );
+		$this->assertNotNull( wc_get_attribute( $id ) );
+		$this->assertTrue( taxonomy_exists( 'pa_material' ), 'The rollback registers the taxonomy again.' );
+		$this->assertInstanceOf( \WP_Term::class, get_term_by( 'slug', 'cotton', 'pa_material' ) );
 	}
 
 	/**
