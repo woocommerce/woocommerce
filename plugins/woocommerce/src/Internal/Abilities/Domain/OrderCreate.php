@@ -32,7 +32,9 @@ class OrderCreate extends ActionableAbility {
 	use StagedOrderChangeTrait {
 		finish_change as finish_staged_change;
 	}
-	use OrderEditTrait;
+	use OrderEditTrait {
+		after_field_writes as stage_edited_totals;
+	}
 
 	/**
 	 * Ability name.
@@ -164,10 +166,11 @@ class OrderCreate extends ActionableAbility {
 
 	/**
 	 * Set the customer, addresses, payment method and lines in memory. save() sets the status. Every refusal comes back in one error.
+	 * The product and shipping lines are the secondary objects, of the `order_item` resource.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @param array     $input   Ability input.
-	 * @return null|\WP_Error
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
 	 */
 	public function change( $subject, array $input ) {
 		$this->reset_line_changes();
@@ -207,15 +210,15 @@ class OrderCreate extends ActionableAbility {
 			$refused->merge_from( $error );
 		}
 
-		foreach ( $input['shipping_lines'] ?? array() as $line ) {
-			$error = self::set_shipping_line( $subject, $line );
+		foreach ( $input['shipping_lines'] ?? array() as $index => $line ) {
+			$error = $this->set_shipping_line( $subject, $line, 'shipping_lines[' . $index . ']' );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
 		}
 
-		foreach ( $input['line_items'] ?? array() as $line ) {
-			$error = $this->add_product_line( $subject, $line );
+		foreach ( $input['line_items'] ?? array() as $index => $line ) {
+			$error = $this->add_product_line( $subject, $line, 'line_items[' . $index . ']' );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
@@ -226,11 +229,23 @@ class OrderCreate extends ActionableAbility {
 		}
 
 		if ( ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] ) ) {
-			$this->stage_line_totals( $subject, ! empty( $input['line_items'] ) );
+			$this->totals_product_added = ! empty( $input['line_items'] );
 		}
 
+		return $this->line_objects;
+	}
+
+	/**
+	 * Stage the totals once the field writes are applied, then the status.
+	 *
+	 * @param object $subject New order.
+	 * @return \WP_Error|null
+	 */
+	protected function after_field_writes( $subject ): ?\WP_Error {
+		$this->stage_edited_totals( $subject );
+
 		// On a staged order, the status is staged, so save() finds it set. Not a manual change, as in REST and wc_create_order().
-		if ( $subject->is_staged() && $subject->get_status() !== $this->status ) {
+		if ( $subject instanceof \WC_Order && $subject->is_staged() && $subject->get_status() !== $this->status ) {
 			$subject->stage_status( $this->status );
 		}
 
@@ -374,15 +389,18 @@ class OrderCreate extends ActionableAbility {
 					'minItems'    => 1,
 					'items'       => array(
 						'type'                 => 'object',
-						'properties'           => array(
-							'product_id' => array(
-								'type'    => 'integer',
-								'minimum' => 1,
+						'properties'           => self::add_line_extensions_schema(
+							array(
+								'product_id' => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
+								'quantity'   => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
 							),
-							'quantity'   => array(
-								'type'    => 'integer',
-								'minimum' => 1,
-							),
+							'line_item'
 						),
 						'required'             => array( 'product_id' ),
 						'additionalProperties' => false,
@@ -393,10 +411,13 @@ class OrderCreate extends ActionableAbility {
 					'minItems' => 1,
 					'items'    => array(
 						'type'                 => 'object',
-						'properties'           => array(
-							'method_id'    => array( 'type' => 'string' ),
-							'method_title' => array( 'type' => 'string' ),
-							'total'        => array( 'type' => 'string' ),
+						'properties'           => self::add_line_extensions_schema(
+							array(
+								'method_id'    => array( 'type' => 'string' ),
+								'method_title' => array( 'type' => 'string' ),
+								'total'        => array( 'type' => 'string' ),
+							),
+							'shipping'
 						),
 						'required'             => array( 'method_title' ),
 						'additionalProperties' => false,
