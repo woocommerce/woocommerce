@@ -6,7 +6,9 @@
  * @version  2.4.0
  */
 
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Utilities\OrderItemMetaUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -335,6 +337,9 @@ function wc_save_order_items( $order_id, $items ) {
 	$qty_change_order_notes = array();
 	$order                  = wc_get_order( $order_id );
 
+	$preserve_cogs = OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null )
+		&& wc_get_container()->get( CostOfGoodsSoldController::class )->feature_is_enabled();
+
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
 		$data_keys = array(
@@ -360,6 +365,7 @@ function wc_save_order_items( $order_id, $items ) {
 			}
 
 			if ( '0' === $item_data['order_item_qty'] ) {
+				$preserve_cogs = false;
 				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
 				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
@@ -388,6 +394,7 @@ function wc_save_order_items( $order_id, $items ) {
 
 			if ( isset( $items['meta_key'][ $item_id ], $items['meta_value'][ $item_id ] ) ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
+				$stored_meta        = $preserve_cogs ? array_column( $item->get_meta_data(), null, 'id' ) : array();
 
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
 					$meta_key   = substr( wp_unslash( $meta_key ), 0, 255 );
@@ -400,11 +407,21 @@ function wc_save_order_items( $order_id, $items ) {
 
 					if ( '' === $meta_key && '' === $meta_value ) {
 						if ( ! strstr( $meta_id, 'new-' ) ) {
+							$preserve_cogs = false;
 							$item->delete_meta_data_by_mid( $meta_id );
 						}
 					} elseif ( strstr( $meta_id, 'new-' ) ) {
+						$preserve_cogs = false;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
+						// Extensions can base costs on metadata. Browsers submit CRLF even for unchanged textareas.
+						if ( $preserve_cogs ) {
+							$meta          = $stored_meta[ $meta_id ] ?? null;
+							$line_endings  = array( "\r\n", "\r" );
+							$preserve_cogs = $meta && $meta->key === $meta_key
+								&& is_scalar( $meta->value ) && is_scalar( $meta_value )
+								&& str_replace( $line_endings, "\n", (string) $meta->value ) === str_replace( $line_endings, "\n", (string) $meta_value );
+						}
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
 				}
@@ -414,6 +431,11 @@ function wc_save_order_items( $order_id, $items ) {
 			/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */
 			do_action( 'woocommerce_before_save_order_item', $item );
 			/* phpcs: enable */
+
+			if ( $preserve_cogs ) {
+				$changes       = $item->get_changes();
+				$preserve_cogs = ! isset( $changes['quantity'] ) && ! isset( $changes['product_id'] ) && ! isset( $changes['variation_id'] );
+			}
 
 			$item->save();
 
@@ -516,7 +538,13 @@ function wc_save_order_items( $order_id, $items ) {
 	}
 
 	$order->update_taxes();
-	$order->calculate_totals( false );
+
+	// The items meta box runs before the status change, so also check the stored status.
+	if ( $preserve_cogs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
+		wc_get_container()->get( CostOfGoodsSoldController::class )->calculate_totals_preserving_costs( $order );
+	} else {
+		$order->calculate_totals( false );
+	}
 
 	// Inform other plugins that the items have been saved.
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */

@@ -50,6 +50,11 @@ $hidden_order_itemmeta = \Automattic\WooCommerce\Internal\Utilities\OrderItemMet
 
 					$meta_key   = isset( $raw_meta_data[ $meta_id ] ) ? $raw_meta_data[ $meta_id ]->key : $meta->key;
 					$meta_value = isset( $raw_meta_data[ $meta_id ] ) ? $raw_meta_data[ $meta_id ]->value : $meta->value;
+
+					// Browsers discard the first newline after a textarea's opening tag.
+					if ( is_string( $meta_value ) && strspn( $meta_value, "\r\n" ) ) {
+						$meta_value = "\n" . $meta_value;
+					}
 					?>
 					<tr data-meta_id="<?php echo esc_attr( $meta_id ); ?>">
 						<td>
