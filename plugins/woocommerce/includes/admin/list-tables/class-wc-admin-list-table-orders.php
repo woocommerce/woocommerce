@@ -7,6 +7,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Orders\CustomerNameFormatter;
 use Automattic\WooCommerce\Internal\Admin\Orders\ListTable;
 use Automattic\WooCommerce\Internal\Utilities\OrderItemMetaUtil;
 
@@ -429,8 +430,9 @@ class WC_Admin_List_Table_Orders extends WC_Admin_List_Table {
 			}
 		}
 
-		$billing_address  = $order->get_formatted_billing_address();
-		$shipping_address = $order->get_formatted_shipping_address();
+		$name_formatter   = wc_get_container()->get( CustomerNameFormatter::class );
+		$billing_address  = $name_formatter->with_admin_name_format( array( $order, 'get_formatted_billing_address' ) );
+		$shipping_address = $name_formatter->with_admin_name_format( array( $order, 'get_formatted_shipping_address' ) );
 
 		$wp_post_type = get_post_type_object( $order->get_type() ) ?? get_post_type_object( 'shop_order' );
 		$is_editable  = current_user_can( $wp_post_type->cap->edit_post, $order->get_id() );

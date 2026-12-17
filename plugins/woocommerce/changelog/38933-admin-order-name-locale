@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show customer names on admin order screens in the order set by the address's country, instead of the admin's profile language.
