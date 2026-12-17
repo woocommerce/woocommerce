@@ -80,6 +80,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 * @testWith ["product_cat"]
 	 *           ["product_tag"]
 	 *           ["product_brand"]
+	 *           ["product_shipping_class"]
 	 * @param string $taxonomy Taxonomy.
 	 */
 	public function test_creates_term( string $taxonomy ): void {
@@ -315,6 +316,36 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 			$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
 			$this->assertSame( 404, $result->get_error_data()['status'] );
 		}
+	}
+
+	/**
+	 * @testdox Should write a product taxonomy only once an extension adds it, and name the accepted taxonomies when it refuses one.
+	 */
+	public function test_writes_taxonomy_an_extension_adds(): void {
+		register_taxonomy( 'test_vendor', 'product' );
+		$input = array(
+			'taxonomy' => 'test_vendor',
+			'name'     => 'Acme',
+		);
+
+		$before = $this->create( $input );
+		add_filter( 'woocommerce_ability_product_term_taxonomies', static fn( $taxonomies ) => array_merge( $taxonomies, array( 'test_vendor', 'category' ) ) );
+		$after     = $this->create( $input );
+		$not_found = $this->create(
+			array(
+				'taxonomy' => 'category',
+				'name'     => 'Acme',
+			)
+		);
+
+		$this->assertWPError( $before );
+		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $before->get_error_code() );
+		$this->assertStringContainsString( 'product_cat, product_tag, product_brand, product_shipping_class,', $before->get_error_message() );
+		$this->assertIsArray( $after );
+		$this->assertSame( 'Acme', get_term( $after['term']['id'], 'test_vendor' )->name );
+		$this->assertWPError( $not_found, 'A taxonomy that is not registered for products stays refused.' );
+		$this->assertStringContainsString( 'product_shipping_class, test_vendor,', $not_found->get_error_message() );
+		$this->assertFalse( get_term_by( 'name', 'Acme', 'category' ) );
 	}
 
 	/**

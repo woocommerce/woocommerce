@@ -15,7 +15,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductTermWriteTrai
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Creates a product category, tag, brand or global attribute term.
+ * Creates a term of a product taxonomy, such as a category, tag, brand, shipping class or global attribute term.
  */
 class ProductTermCreate extends ActionableAbility {
 
@@ -35,7 +35,7 @@ class ProductTermCreate extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Create product term', 'woocommerce' ),
-			'description'         => __( 'Create a product category, tag, brand or a term of a global attribute, such as pa_color. Product writes then assign it by ID.', 'woocommerce' ),
+			'description'         => __( 'Create a term of a product taxonomy, such as a category, tag, brand, shipping class or a term of a global attribute like pa_color. Product writes then assign it by ID.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_entity_output_schema( 'term', self::get_written_term_output_schema() ),
@@ -74,8 +74,8 @@ class ProductTermCreate extends ActionableAbility {
 	 */
 	protected function load( array $input ) {
 		$this->changed_by_input = false;
-		if ( ! self::is_writable_product_taxonomy( $input['taxonomy'] ) ) {
-			return self::get_unknown_taxonomy_error( $input['taxonomy'] );
+		if ( ! self::is_available_product_taxonomy( $input['taxonomy'] ) ) {
+			return self::get_unavailable_taxonomy_error( $input['taxonomy'] );
 		}
 
 		return new \WP_Term(
@@ -127,7 +127,7 @@ class ProductTermCreate extends ActionableAbility {
 			'type'                 => 'object',
 			'properties'           => array_merge(
 				array(
-					'taxonomy' => self::get_taxonomy_input_schema( __( 'Product taxonomy: product_cat, product_tag, product_brand, or the slug of a global attribute from product-attributes-query.', 'woocommerce' ) ),
+					'taxonomy' => self::get_taxonomy_input_schema(),
 				),
 				$properties
 			),
