@@ -86,7 +86,7 @@ Each row is imported on its own. A row that fails does not stop the other rows.
 
 1. The order number, tracking number, and carrier / provider must not be blank. A tracking URL, when given, must be valid.
 2. The importer finds the order.
-3. When an earlier row of the same file has the same order and tracking number and did not fail, the row is skipped as a duplicate. The comparison ignores case.
+3. When an earlier row of the same file has the same order and tracking number and created or updated a fulfillment, or was skipped as unchanged, the row is skipped as a duplicate. The comparison ignores case.
 4. The importer looks for a fulfillment on the order with the same tracking number, ignoring case.
 5. An items cell that is not blank is checked. A bad items cell fails the row, even when the row would be skipped in step 7.
 6. If no fulfillment is found, the importer creates a fulfilled fulfillment.
