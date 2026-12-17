@@ -7,7 +7,8 @@ namespace Automattic\WooCommerce\Internal\Customers;
  * Tells shoppers their new account was created and how to set its password.
  *
  * Shown on the order received page after an account was created at checkout or with the order confirmation
- * "Create account" block, and on My Account after registering there, so the message reads the same everywhere.
+ * "Create account" block, and on the My Account login form after registering there or while this browser has a new
+ * account, so the message reads the same everywhere.
  *
  * @since 11.5.0
  */
@@ -38,11 +39,18 @@ class AccountCreatedConfirmation {
 	private NewAccountEmailWarning $new_account_email;
 
 	/**
+	 * Finds the new account this browser created.
+	 *
+	 * @var NewAccountSession
+	 */
+	private NewAccountSession $new_account_session;
+
+	/**
 	 * Register hooks.
 	 */
 	public function __construct() {
 		add_action( 'woocommerce_before_thankyou', array( $this, 'output_on_order_received' ) );
-		add_action( 'woocommerce_before_customer_login_form', array( $this, 'output_after_registration' ) );
+		add_action( 'woocommerce_before_customer_login_form', array( $this, 'output_on_login_form' ) );
 	}
 
 	/**
@@ -50,12 +58,14 @@ class AccountCreatedConfirmation {
 	 *
 	 * @internal
 	 *
-	 * @param NewAccounts            $new_accounts Tracks new accounts.
+	 * @param NewAccounts            $new_accounts        Tracks new accounts.
 	 * @param NewAccountEmailWarning $new_account_email   Checks whether the store sends the New account email.
+	 * @param NewAccountSession      $new_account_session Finds the new account this browser created.
 	 */
-	final public function init( NewAccounts $new_accounts, NewAccountEmailWarning $new_account_email ): void {
-		$this->new_accounts      = $new_accounts;
-		$this->new_account_email = $new_account_email;
+	final public function init( NewAccounts $new_accounts, NewAccountEmailWarning $new_account_email, NewAccountSession $new_account_session ): void {
+		$this->new_accounts        = $new_accounts;
+		$this->new_account_email   = $new_account_email;
+		$this->new_account_session = $new_account_session;
 	}
 
 	/**
@@ -85,27 +95,37 @@ class AccountCreatedConfirmation {
 	}
 
 	/**
-	 * Output the confirmation above the My Account login and registration forms.
+	 * Output the confirmation above the My Account login and registration forms, after the shopper registers there, or
+	 * while this browser has a new account from checkout. A shopper who comes back to log in then knows a link is waiting.
 	 *
 	 * @internal
 	 */
-	public function output_after_registration(): void {
+	public function output_on_login_form(): void {
+		if ( $this->take_registered_without_password() || $this->new_account_session->has_new_account() ) {
+			$this->output();
+		}
+	}
+
+	/**
+	 * Whether the shopper just registered from My Account and has not set the password yet. Clears the note, so the
+	 * confirmation shows once.
+	 *
+	 * @return bool
+	 */
+	private function take_registered_without_password(): bool {
 		$session = WC()->session;
 		$email   = $session instanceof \WC_Session ? (string) $session->get( self::SESSION_KEY, '' ) : '';
 
 		if ( '' === $email ) {
-			return;
+			return false;
 		}
 
 		$session->set( self::SESSION_KEY, null );
 
 		// The shopper may have set the password from the email before this page loaded.
 		$customer = get_user_by( 'email', $email );
-		if ( $customer && ! get_user_option( 'default_password_nag', $customer->ID ) ) {
-			return;
-		}
 
-		$this->output();
+		return ! $customer || (bool) get_user_option( 'default_password_nag', $customer->ID );
 	}
 
 	/**
