@@ -153,16 +153,29 @@ class OrderWithdrawalRoutingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox POST parameters cannot hide an invalid withdrawal path.
+	 * @testdox POST parameters cannot hide an invalid withdrawal path or supply an invalid endpoint value.
+	 *
+	 * @testWith ["/my-account/test-route/invalid/", ""]
+	 *           ["/my-account/test-route/", "invalid"]
+	 *
+	 * @param string $path  Request path.
+	 * @param string $value POST endpoint value.
 	 */
-	public function test_post_override_cannot_hide_trailing_path(): void {
+	public function test_post_override_cannot_hide_trailing_path( string $path, string $value ): void {
 		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		try {
-			$_POST['test-route'] = '';
-			$this->go_to( home_url( '/my-account/test-route/invalid/' ) );
+		$set_post      = static function ( $do_parse_request ) use ( $value ) {
+			$_POST['test-route'] = $value;
+			return $do_parse_request;
+		};
+		add_filter( 'do_parse_request', $set_post );
 
-			$this->assertTrue( is_404(), 'An empty POST endpoint value must not hide a trailing path.' );
+		try {
+			$this->go_to( home_url( $path ) );
+
+			$this->assertSame( $value, $_POST['test-route'] ?? null, 'The POST endpoint value should be present during request parsing.' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- Assert the raw test input is preserved.
+			$this->assertTrue( is_404(), 'An invalid withdrawal path or POST endpoint value must produce a 404.' );
 		} finally {
+			remove_filter( 'do_parse_request', $set_post );
 			$_POST = $original_post;
 		}
 	}
