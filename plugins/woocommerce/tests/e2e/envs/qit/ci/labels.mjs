@@ -30,7 +30,9 @@ const PACKAGE_VERSION = new RegExp(
 const RELEASE_TAG = new RegExp(
 	`^refs/tags/${ NUMBER }\\.${ NUMBER }\\.${ NUMBER }$`
 );
-const RELEASE_VERSION = new RegExp( `^${ NUMBER }\\.${ NUMBER }\\.${ NUMBER }$` );
+const RELEASE_VERSION = new RegExp(
+	`^${ NUMBER }\\.${ NUMBER }\\.${ NUMBER }$`
+);
 const STABLE_VERSION = new RegExp(
 	`^${ NUMBER }\\.${ NUMBER }(\\.${ NUMBER })?$`
 );

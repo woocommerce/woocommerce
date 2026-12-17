@@ -342,6 +342,11 @@ const refusals = [
 		/11\.5\.2.*11\.6/,
 	],
 	[
+		'a line release of another major',
+		{ lineRelease: '12.6.0' },
+		/12\.6\.0.*11\.6/,
+	],
+	[
 		'a line release of another line with the same prefix',
 		{ lineRelease: '11.60.0' },
 		/11\.60\.0/,

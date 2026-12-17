@@ -8,7 +8,7 @@ on:
         branches:
             - 'release/[0-9]+.[0-9]+'
     # `released` skips beta and RC releases: their branch's pushes already publish `x.y-rc-<sha>`, and `x.y` until
-    # the line's first final tag. Release: Update stable tag starts a run from the tag when the stable line changes.
+    # the line's first final tag. Release: Update stable tag starts a run when the stable line moves to a published tag.
     release:
         types: [released]
     workflow_dispatch:
@@ -168,6 +168,7 @@ jobs:
               id: newest
               env:
                   REF: ${{ github.ref }}
+                  SHA: ${{ github.sha }}
               run: |
                   if [[ $REF == refs/heads/trunk ]]; then
                       echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -175,9 +176,23 @@ jobs:
                   fi
                   if [[ $REF == refs/tags/* ]]; then
                       tag=${REF#refs/tags/}
+                      if [[ ! $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                          echo "::error::$tag is not a final release tag (x.y.z), so this run publishes nothing."
+                          exit 1
+                      fi
                       line=${tag%.*}
                   else
                       line=${REF#refs/heads/release/}
+                      # A re-run or late approval of an older commit must not move `x.y` back.
+                      head=$(git ls-remote --heads "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$REF" | cut -f1)
+                      if [ -z "$head" ]; then
+                          echo "::error::Could not read the head of $REF."
+                          exit 1
+                      fi
+                      if [ "$head" != "$SHA" ]; then
+                          echo "::notice::$REF has moved on to ${head:0:7}, so this run of ${SHA:0:7} publishes nothing."
+                          exit 0
+                      fi
                   fi
                   # Read in full first, so a failed read stops the step instead of leaving a shorter list.
                   tags=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$line.*")
@@ -215,6 +230,7 @@ jobs:
                   echo "stable=$stable" >> "$GITHUB_OUTPUT"
 
             - name: 'Setup PHP'
+              if: ${{ steps.newest.outputs.publish == 'true' }}
               uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
               with:
                   php-version: '8.1'
@@ -223,12 +239,14 @@ jobs:
                   tools: none
 
             - name: 'Download the packages'
+              if: ${{ steps.newest.outputs.publish == 'true' }}
               uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
               with:
                   name: ${{ env.PACKAGES_ARTIFACT }}
                   path: ${{ runner.temp }}/qit-packages
 
             - name: 'Connect to QIT'
+              if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
                   QIT_USER: ${{ secrets.QIT_USER }}
                   QIT_TOKEN: ${{ secrets.QIT_TOKEN }}
@@ -256,5 +274,5 @@ jobs:
                   stable_line=$(cut -d. -f1-2 <<< "$STABLE")
                   if [[ $REF == refs/tags/* && $LABELS != *latest* \
                       && $(printf '%s\n' "${tag%.*}" "$stable_line" | sort -V | tail -n 1) == "${tag%.*}" ]]; then
-                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. Release: Update stable tag starts a run from the tag that moves it once $tag is stable there."
+                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. If the stable tag already moved to $tag, run this workflow from $tag once WordPress.org shows it; otherwise Release: Update stable tag starts that run when it moves the tag."
                   fi
