@@ -1027,9 +1027,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$orders   = $this->run_ability_response( 'woocommerce/orders-query', array( 'id' => 1 ) + array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'tag' => 'gift' ) ) ) ) );
 
 		$this->assertSame( 400, $products->get_status() );
-		$this->assertSame( 'woocommerce_ability_filters_with_id', $products->get_data()['code'] );
+		$this->assertSame( 'woocommerce_ability_product_filters_with_id', $products->get_data()['code'] );
 		$this->assertSame( 400, $orders->get_status() );
-		$this->assertSame( 'woocommerce_ability_filters_with_id', $orders->get_data()['code'] );
+		$this->assertSame( 'woocommerce_ability_order_filters_with_id', $orders->get_data()['code'] );
 	}
 
 	/**
