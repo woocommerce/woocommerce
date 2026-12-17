@@ -41,7 +41,7 @@ Use a translator comment when the intended reader or the reason for the suggesti
 
 ## Link abilities that complete a setup task
 
-When a new ability does the work of a WooCommerce Home setup task, add it to the map in `Domain/Traits/SetupTaskAbilityTrait.php`. `woocommerce/setup-tasks-query` returns it as the task's `completed_by`.
+When a new ability does the work of a WooCommerce Home setup task, add it to the map in `Domain/Traits/SetupTaskAbilityTrait.php`. `woocommerce/setup-tasks-query` returns it as the task's `completed_by`. Extensions name the ability for their own tasks with the `woocommerce_ability_setup_task_completed_by` filter.
 
 ## Use `ExtensibleAbilitiesTestTrait` in tests
 
