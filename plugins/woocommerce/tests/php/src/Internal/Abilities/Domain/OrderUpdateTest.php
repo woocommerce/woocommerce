@@ -857,7 +857,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 * @testdox Should validate, total and reduce the stock of a line that a stage_callback added to the order.
 	 */
 	public function test_validates_and_totals_a_line_that_a_stage_callback_added(): void {
-		$extra     = WC_Helper_Product::create_simple_product();
+		$extra = WC_Helper_Product::create_simple_product();
 		$extra->set_manage_stock( true );
 		$extra->set_stock_quantity( 10 );
 		$extra->save();

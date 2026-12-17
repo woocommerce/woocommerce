@@ -124,9 +124,9 @@ trait OrderEditTrait {
 			return null;
 		}
 
-		$before         = $this->lines_before_fields;
-		$changed        = false;
-		$product_added  = (bool) $this->totals_product_added;
+		$before        = $this->lines_before_fields;
+		$changed       = false;
+		$product_added = (bool) $this->totals_product_added;
 		foreach ( $subject->get_items( array( 'line_item', 'shipping', 'fee', 'coupon' ) ) as $item ) {
 			$key = spl_object_id( $item );
 			if ( ! isset( $before[ $key ] ) ) {
