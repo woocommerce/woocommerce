@@ -823,4 +823,37 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertFalse( _wc_delete_transients( true ) );
 		$this->assertFalse( _wc_delete_transients( new stdClass() ) );
 	}
+
+	/**
+	 * @testdox _wc_delete_transients() removes the deleted transients from the options object cache.
+	 */
+	public function test_wc_delete_transients_clears_object_cache(): void {
+		set_transient( 'wc_test_cached_transient', 'cached_value', HOUR_IN_SECONDS );
+		get_transient( 'wc_test_cached_transient' );
+		$this->assertSame( 'cached_value', wp_cache_get( '_transient_wc_test_cached_transient', 'options' ), 'The transient should be in the object cache before deletion' );
+
+		_wc_delete_transients( array( 'wc_test_cached_transient' ) );
+
+		$this->assertFalse( wp_cache_get( '_transient_wc_test_cached_transient', 'options' ), 'The transient value should be removed from the object cache' );
+		$this->assertFalse( wp_cache_get( '_transient_timeout_wc_test_cached_transient', 'options' ), 'The transient timeout should be removed from the object cache' );
+	}
+
+	/**
+	 * @testdox wc_cache_get_multiple() returns values keyed by cache key, with false for missing keys.
+	 */
+	public function test_wc_cache_get_multiple(): void {
+		wp_cache_set( 'wc_test_key_1', 'value_1', 'wc_test_group' );
+		wp_cache_set( 'wc_test_key_2', 'value_2', 'wc_test_group' );
+
+		$result = wc_cache_get_multiple( array( 'wc_test_key_1', 'wc_test_key_2', 'wc_test_missing' ), 'wc_test_group' );
+
+		$this->assertSame(
+			array(
+				'wc_test_key_1'   => 'value_1',
+				'wc_test_key_2'   => 'value_2',
+				'wc_test_missing' => false,
+			),
+			$result
+		);
+	}
 }

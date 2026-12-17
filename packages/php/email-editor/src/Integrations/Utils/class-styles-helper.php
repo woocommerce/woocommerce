@@ -303,6 +303,34 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Adds the background size and position WordPress uses for a background image.
+	 *
+	 * The size defaults to cover, and an image set to contain without a position is centered.
+	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
+	 * @param array $block_styles WP_Style_Engine styles array with 'declarations'.
+	 * @return array The styles with the defaults added, unchanged when there is no background image.
+	 */
+	public static function add_background_image_defaults( array $block_styles ): array {
+		$declarations = $block_styles['declarations'] ?? array();
+		if ( empty( $declarations['background-image'] ) ) {
+			return $block_styles;
+		}
+
+		$size = $declarations['background-size'] ?? 'cover';
+		return self::extend_block_styles(
+			$block_styles,
+			array_filter(
+				array(
+					'background-size'     => $size,
+					'background-position' => 'contain' === $size && '' === ( $declarations['background-position'] ?? '' ) ? '50% 50%' : null,
+				)
+			)
+		);
+	}
+
+	/**
 	 * Get block styles.
 	 *
 	 * @param array             $block_attributes   Block attributes.
@@ -448,6 +476,37 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Resolve a percentage length, such as padding, against the width of its containing block, as CSS does.
+	 *
+	 * @param string $value CSS length.
+	 * @param float  $containing_width Width of the containing block in pixels.
+	 * @return float|null The length in pixels, or null when the value isn't a percentage.
+	 */
+	public static function resolve_percentage_to_px( string $value, float $containing_width ): ?float {
+		$value = trim( $value );
+		if ( '%' !== substr( $value, -1 ) ) {
+			return null;
+		}
+		$number = substr( $value, 0, -1 );
+		return is_numeric( $number ) ? $containing_width * (float) $number / 100 : 0.0;
+	}
+
+	/**
+	 * Get the width left inside a box's padding and border.
+	 *
+	 * When they use up the whole width (e.g. 50% padding on each side), the box's own width is returned instead,
+	 * so the content still has a size to fit rather than shrinking to nothing.
+	 *
+	 * @param float $width Width of the box in pixels.
+	 * @param float $box_width Its horizontal padding and border in pixels.
+	 * @return float
+	 */
+	public static function get_width_inside_box( float $width, float $box_width ): float {
+		$inner_width = $width - $box_width;
+		return $inner_width < 1 ? $width : $inner_width;
+	}
+
+	/**
 	 * Remove the CSS unit from a string.
 	 *
 	 * @param string $input The string to remove the unit from.
@@ -535,8 +594,9 @@ class Styles_Helper {
 				$variables_map = $variables_map ?? Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
 				$value         = Preset_Variable_Resolver::resolve( $value, $variables_map );
 			}
-			if ( '%' === substr( trim( $value ), -1 ) ) {
-				$total += $email_width * self::parse_value( $value ) / 100;
+			$percentage_px = self::resolve_percentage_to_px( $value, $email_width );
+			if ( null !== $percentage_px ) {
+				$total += $percentage_px;
 				continue;
 			}
 			$px     = self::convert_to_px( $value, false );

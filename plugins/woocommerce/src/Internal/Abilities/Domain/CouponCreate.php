@@ -96,7 +96,7 @@ class CouponCreate extends ActionableAbility {
 	 * @return array|\WP_Error
 	 */
 	protected function prepare_response( $subject ) {
-		$coupon = self::format_coupon_for_response( new \WC_Coupon( $subject ) );
+		$coupon = self::format_saved_coupon_for_response( $subject );
 		return is_wp_error( $coupon ) ? $coupon : array( 'coupon' => $coupon );
 	}
 
