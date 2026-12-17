@@ -260,6 +260,7 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 	private function update_user_meta( $customer ) {
 		$updated_props = array();
 		$changed_props = $customer->get_changes();
+		$id            = $customer->get_id();
 
 		$meta_key_to_props = array(
 			'paying_customer' => 'is_paying_customer',
@@ -275,7 +276,7 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			$value = $customer->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
 
-			if ( update_user_meta( $customer->get_id(), $meta_key, $value ) ) {
+			if ( update_user_meta( $id, $meta_key, $value ) ) {
 				$updated_props[] = $prop;
 			}
 		}
@@ -297,14 +298,14 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 		foreach ( $billing_address_props as $meta_key => $prop ) {
 			$prop_key = substr( $prop, 8 );
 
-			if ( ! isset( $changed_props['billing'] ) || ! array_key_exists( $prop_key, $changed_props['billing'] ) ) {
+			if ( ! array_key_exists( $prop_key, $changed_props['billing'] ?? array() ) ) {
 				continue;
 			}
 
 			$value = $customer->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
 
-			if ( update_user_meta( $customer->get_id(), $meta_key, $value ) ) {
+			if ( update_user_meta( $id, $meta_key, $value ) ) {
 				$updated_props[] = $prop;
 			}
 		}
@@ -325,14 +326,14 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 		foreach ( $shipping_address_props as $meta_key => $prop ) {
 			$prop_key = substr( $prop, 9 );
 
-			if ( ! isset( $changed_props['shipping'] ) || ! array_key_exists( $prop_key, $changed_props['shipping'] ) ) {
+			if ( ! array_key_exists( $prop_key, $changed_props['shipping'] ?? array() ) ) {
 				continue;
 			}
 
 			$value = $customer->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
 
-			if ( update_user_meta( $customer->get_id(), $meta_key, $value ) ) {
+			if ( update_user_meta( $id, $meta_key, $value ) ) {
 				$updated_props[] = $prop;
 			}
 		}
