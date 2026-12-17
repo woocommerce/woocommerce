@@ -1616,7 +1616,7 @@ class ListTable extends WP_List_Table {
 			$updated_order = wc_get_order( $id );
 
 			$is_deleted = false === $updated_order;
-			$is_trashed = $updated_order && OrderStatus::TRASH === $updated_order->get_status();
+			$is_trashed = ! $force_delete && $updated_order && OrderStatus::TRASH === $updated_order->get_status();
 
 			if ( $force_delete ? $is_deleted : $is_trashed ) {
 				++$changed;
