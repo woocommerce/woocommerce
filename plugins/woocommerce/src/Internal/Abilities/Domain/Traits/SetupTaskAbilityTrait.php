@@ -19,15 +19,18 @@ defined( 'ABSPATH' ) || exit;
 trait SetupTaskAbilityTrait {
 
 	/**
-	 * The Core ability that does the work of each Core task. Extensions use the woocommerce_ability_setup_task_completed_by filter instead.
+	 * The Core ability that does the work of each Core task, by list and task ID, since task IDs repeat across lists.
+	 * Extensions use the woocommerce_ability_setup_task_completed_by filter instead.
 	 *
-	 * @var array<string, string>
+	 * @var array<string, array<string, string>>
 	 */
 	private static $completed_by = array(
-		'products' => 'woocommerce/product-create',
-		'payments' => 'woocommerce/payment-gateway-update',
-		'tax'      => 'woocommerce/tax-rate-create',
-		'shipping' => 'woocommerce/shipping-zone-create',
+		'setup' => array(
+			'products' => 'woocommerce/product-create',
+			'payments' => 'woocommerce/payment-gateway-update',
+			'tax'      => 'woocommerce/tax-rate-create',
+			'shipping' => 'woocommerce/shipping-zone-create',
+		),
 	);
 
 	/**
@@ -52,7 +55,7 @@ trait SetupTaskAbilityTrait {
 	}
 
 	/**
-	 * Find a task the Home screen shows by its ID.
+	 * Find a task the Home screen shows by its ID. When two lists have a task with that ID, the dismissable one wins.
 	 *
 	 * @param string $id Task ID.
 	 * @return Task|\WP_Error
@@ -63,11 +66,20 @@ trait SetupTaskAbilityTrait {
 			return $lists;
 		}
 
+		$found = null;
 		foreach ( $lists as $task_list ) {
 			$task = $task_list->get_task( $id );
-			if ( $task instanceof Task && $task->can_view() ) {
+			if ( ! $task instanceof Task || ! $task->can_view() ) {
+				continue;
+			}
+			if ( $task->is_dismissable() ) {
 				return $task;
 			}
+			$found = $found ?? $task;
+		}
+
+		if ( $found instanceof Task ) {
+			return $found;
 		}
 
 		return new \WP_Error(
@@ -103,7 +115,7 @@ trait SetupTaskAbilityTrait {
 		 * @param string $ability Ability name, or an empty string when no ability does the work.
 		 * @param Task   $task    The setup task.
 		 */
-		$ability = apply_filters( 'woocommerce_ability_setup_task_completed_by', self::$completed_by[ $task->get_id() ] ?? '', $task );
+		$ability = apply_filters( 'woocommerce_ability_setup_task_completed_by', self::get_core_completed_by( $task ), $task );
 		if ( is_string( $ability ) && '' !== $ability && wp_has_ability( $ability ) ) {
 			$item['completed_by'] = $ability;
 		}
@@ -114,6 +126,21 @@ trait SetupTaskAbilityTrait {
 		}
 
 		return $item;
+	}
+
+	/**
+	 * Get the Core ability that does the work of a task, or an empty string.
+	 *
+	 * @param Task $task Task.
+	 * @return string
+	 */
+	private static function get_core_completed_by( Task $task ): string {
+		// With WooPayments active, the payments task completes only once WooPayments is onboarded, which no ability does.
+		if ( 'setup' === $task->get_parent_id() && 'payments' === $task->get_id() && class_exists( '\WC_Payments' ) ) {
+			return '';
+		}
+
+		return self::$completed_by[ $task->get_parent_id() ][ $task->get_id() ] ?? '';
 	}
 
 	/**

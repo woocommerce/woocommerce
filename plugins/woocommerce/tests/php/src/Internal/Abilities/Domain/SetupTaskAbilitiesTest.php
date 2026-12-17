@@ -172,6 +172,26 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should dismiss the additional payments task, which shares its ID with the payments task, and name no ability for it.
+	 */
+	public function test_dismiss_payments_dismisses_additional_payments(): void {
+		$gateway          = WC()->payment_gateways()->payment_gateways()['bacs'];
+		$enabled          = $gateway->enabled;
+		$gateway->enabled = 'yes';
+
+		try {
+			$result = $this->dismiss->execute( array( 'id' => 'payments' ) );
+		} finally {
+			$gateway->enabled = $enabled;
+		}
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'extended', $result['task']['list'] );
+		$this->assertSame( 'dismissed', $result['task']['status'] );
+		$this->assertArrayNotHasKey( 'completed_by', $result['task'] );
+	}
+
+	/**
 	 * @testdox Should leave out the tasks of a list the merchant hid.
 	 */
 	public function test_query_skips_hidden_list(): void {
