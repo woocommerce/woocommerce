@@ -425,6 +425,20 @@ describe( 'PaymentMethodListItem', () => {
 				{ extraTitle: 'Other Method' },
 				'Test Method',
 			],
+			[
+				'a title with an HTML entity',
+				{ title: 'Pay &amp; Go' },
+				'Pay & Go',
+			],
+			[
+				'the combined row with HTML entities',
+				{
+					id: 'apple_google',
+					title: 'Apple&#8217;s Pay',
+					extraTitle: 'Google &amp; Co Pay',
+				},
+				'Apple’s Pay and Google & Co Pay',
+			],
 		] )( 'names the switch for %s', ( _case, overrides, expectedName ) => {
 			render(
 				<PaymentMethodListItem

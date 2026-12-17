@@ -108,10 +108,10 @@ export const PaymentMethodListItem = ( {
 						'two payment method names, used as a switch label for screen readers',
 						'woocommerce'
 					),
-					method.title,
-					method.extraTitle
+					decodeEntities( method.title ),
+					decodeEntities( method.extraTitle )
 				)
-			: method.title;
+			: decodeEntities( method.title );
 
 	const toggle = (
 		<ToggleControl
