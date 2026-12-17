@@ -102,6 +102,42 @@
 		}
 	}
 
+	.wc-account-created-confirmation__change-email {
+		flex: 0 0 100%;
+		text-align: center;
+
+		summary {
+			width: fit-content;
+			margin-inline: auto;
+			cursor: pointer;
+		}
+
+		form {
+			max-width: 24em;
+			margin-block-start: $gap-small;
+			margin-inline: auto;
+			text-align: start;
+		}
+
+		label {
+			display: block;
+		}
+
+		input,
+		button {
+			width: 100%;
+			box-sizing: border-box;
+		}
+
+		input {
+			padding: 0.5em;
+		}
+
+		&-error {
+			margin-block-start: $gap-small;
+		}
+	}
+
 	.wc-block-order-confirmation-create-account-button {
 		// Hides labels when the spinner is shown.
 		&--loading {

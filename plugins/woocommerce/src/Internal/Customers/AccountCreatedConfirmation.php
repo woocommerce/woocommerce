@@ -46,6 +46,13 @@ class AccountCreatedConfirmation {
 	private NewAccountSession $new_account_session;
 
 	/**
+	 * Lets the shopper fix a mistyped email address.
+	 *
+	 * @var NewAccountEmailChange
+	 */
+	private NewAccountEmailChange $email_change;
+
+	/**
 	 * Register hooks.
 	 */
 	public function __construct() {
@@ -61,11 +68,13 @@ class AccountCreatedConfirmation {
 	 * @param NewAccounts            $new_accounts        Tracks new accounts.
 	 * @param NewAccountEmailWarning $new_account_email   Checks whether the store sends the New account email.
 	 * @param NewAccountSession      $new_account_session Finds the new account this browser created.
+	 * @param NewAccountEmailChange  $email_change        Lets the shopper fix a mistyped email address.
 	 */
-	final public function init( NewAccounts $new_accounts, NewAccountEmailWarning $new_account_email, NewAccountSession $new_account_session ): void {
+	final public function init( NewAccounts $new_accounts, NewAccountEmailWarning $new_account_email, NewAccountSession $new_account_session, NewAccountEmailChange $email_change ): void {
 		$this->new_accounts        = $new_accounts;
 		$this->new_account_email   = $new_account_email;
 		$this->new_account_session = $new_account_session;
+		$this->email_change        = $email_change;
 	}
 
 	/**
@@ -90,7 +99,7 @@ class AccountCreatedConfirmation {
 		$order = wc_get_order( absint( $order_id ) );
 
 		if ( $order instanceof \WC_Order && $this->new_accounts->is_new_account_order( $order ) ) {
-			$this->output();
+			$this->output( $order->get_customer_id(), $order->get_checkout_order_received_url() );
 		}
 	}
 
@@ -101,8 +110,14 @@ class AccountCreatedConfirmation {
 	 * @internal
 	 */
 	public function output_on_login_form(): void {
-		if ( $this->take_registered_without_password() || $this->new_account_session->has_new_account() ) {
+		if ( $this->take_registered_without_password() ) {
 			$this->output();
+			return;
+		}
+
+		$account_id = $this->new_account_session->get_new_account_id();
+		if ( $account_id > 0 ) {
+			$this->output( $account_id, wc_get_page_permalink( 'myaccount' ) );
 		}
 	}
 
@@ -131,16 +146,28 @@ class AccountCreatedConfirmation {
 	/**
 	 * Get the confirmation markup.
 	 *
+	 * The browser that created the account sees the address the link went to for the first hour, so a typo stands out,
+	 * and can fix it once. Everyone else sees the message without the address.
+	 *
+	 * @param int    $account_id Account the message is about, or 0 when it is not known.
+	 * @param string $redirect   Page to return to after the email address changes.
 	 * @return string
 	 */
-	public function render(): string {
+	public function render( int $account_id = 0, string $redirect = '' ): string {
+		$account      = $this->email_change->get_recent_browser_account( $account_id );
 		$html         = '<p class="wc-block-order-confirmation-create-account-success__title">' . esc_html__( 'Your account has been created.', 'woocommerce' ) . '</p>';
-		$instructions = $this->get_login_instructions();
+		$instructions = $this->get_login_instructions( $account ? $account->user_email : '' );
 		if ( '' !== $instructions ) {
 			$html .= '<p class="wc-block-order-confirmation-create-account-success__detail">' . $instructions . '</p>';
 		}
 
-		return '<div class="wc-block-order-confirmation-create-account-success" id="create-account" role="status">' . $html . '</div>';
+		$box = '<div class="wc-block-order-confirmation-create-account-success" id="create-account" role="status">' . $html . '</div>';
+
+		if ( $account && '' !== $redirect && $this->email_change->can_change_email( $account ) ) {
+			$box .= $this->email_change->render_form( $account, $redirect );
+		}
+
+		return $box;
 	}
 
 	/**
@@ -183,11 +210,18 @@ class AccountCreatedConfirmation {
 	/**
 	 * Get the text that tells the shopper how to log in to the new account.
 	 *
+	 * @param string $email Address the link went to, when the shopper may see it, or an empty string.
 	 * @return string HTML, or an empty string when a filter hides the instructions.
 	 */
-	private function get_login_instructions(): string {
+	private function get_login_instructions( string $email = '' ): string {
 		if ( $this->new_account_email->is_email_enabled() ) {
-			$instructions = esc_html__( 'Check your email for a link to set your password.', 'woocommerce' ) . ' ' . $this->get_new_link_prompt();
+			if ( '' === $email ) {
+				$sent_to = esc_html__( 'Check your email for a link to set your password.', 'woocommerce' );
+			} else {
+				/* translators: %s: email address */
+				$sent_to = sprintf( esc_html__( 'We sent a link to set your password to %s.', 'woocommerce' ), '<strong>' . esc_html( $email ) . '</strong>' );
+			}
+			$instructions = $sent_to . ' ' . $this->get_new_link_prompt();
 		} else {
 			// The store does not send the New account email, so the shopper has to ask for a link.
 			$instructions = sprintf(
@@ -233,10 +267,13 @@ class AccountCreatedConfirmation {
 
 	/**
 	 * Output the confirmation box.
+	 *
+	 * @param int    $account_id Account the message is about, or 0 when it is not known.
+	 * @param string $redirect   Page to return to after the email address changes.
 	 */
-	private function output(): void {
+	private function output( int $account_id = 0, string $redirect = '' ): void {
 		wp_enqueue_style( self::STYLE_HANDLE );
 
-		echo '<div class="wc-block-order-confirmation-create-account wc-account-created-confirmation">' . $this->render() . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render() escapes its output.
+		echo '<div class="wc-block-order-confirmation-create-account wc-account-created-confirmation">' . $this->render( $account_id, $redirect ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render() escapes its output.
 	}
 }

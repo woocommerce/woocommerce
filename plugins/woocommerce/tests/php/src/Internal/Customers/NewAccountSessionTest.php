@@ -353,6 +353,9 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		if ( 'shop-manager' === $scenario ) {
 			( new \WP_User( $customer_id ) )->add_role( 'shop_manager' );
 		}
+		if ( 'subscriber' === $scenario ) {
+			( new \WP_User( $customer_id ) )->set_role( 'subscriber' );
+		}
 		if ( 'password-set' === $scenario ) {
 			update_user_option( $customer_id, 'default_password_nag', false, true );
 		}
@@ -380,7 +383,8 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 			'form posted from another site'      => array( 'cross-site', false ),
 			'browser sends no Sec-Fetch-Site'    => array( 'no-header', false ),
 			'another browser'                    => array( 'other-browser', false ),
-			'account has more than one role'     => array( 'shop-manager', false ),
+			'account can open the dashboard'     => array( 'shop-manager', false ),
+			'subscription customer (subscriber)' => array( 'subscriber', true ),
 			'account already had a password set' => array( 'password-set', false ),
 		);
 	}

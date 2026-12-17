@@ -174,6 +174,29 @@ class NewAccounts {
 	}
 
 	/**
+	 * Whether the account can only shop. It has none of the capabilities that open the WordPress dashboard, the same
+	 * ones WC_Admin::prevent_admin_access() checks, so customer and subscriber roles pass and staff roles do not.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WP_User $user Account.
+	 * @return bool
+	 */
+	public function is_shopper_account( \WP_User $user ): bool {
+		if ( is_super_admin( $user->ID ) ) {
+			return false;
+		}
+
+		foreach ( array( 'edit_posts', 'manage_woocommerce', 'view_admin_dashboard' ) as $capability ) {
+			if ( user_can( $user, $capability ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * Get a link to the account: a keyed hash of its stored password hash, so the link ends when the password changes.
 	 *
 	 * @since 11.5.0
