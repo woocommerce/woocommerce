@@ -85,3 +85,7 @@ A test that needs the `extensible_abilities` feature on uses `Automattic\WooComm
 - Do not restore anything by hand. The trait restores the registries after each test.
 
 Turning only the option on is not enough. When an earlier test built the abilities registry while the feature was off, `woocommerce_extensible_abilities_init` did not fire, so the fields, validators, save callbacks and filters of the test are not registered.
+
+## Call the ability through MCP before you finish
+
+After the unit tests pass, call each new or changed ability in wp-env with MCP Inspector, as a client would, and once as a user the ability should refuse. [Testing abilities over MCP](../../../../../docs/contribution/testing/mcp-abilities-testing.md) has the setup and commands.
