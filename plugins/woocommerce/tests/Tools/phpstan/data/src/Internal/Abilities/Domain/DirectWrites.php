@@ -15,4 +15,7 @@ function direct_writes( \WC_Product $product, int $id ): void {
 	get_post_meta( $id, 'key', true );
 	$product->update_meta_data( 'key', 'value' );
 	$product->save();
+	wp_delete_post( $id, true );
+	wp_trash_post( $id );
+	update_metadata( 'post', $id, 'key', 'value' );
 }

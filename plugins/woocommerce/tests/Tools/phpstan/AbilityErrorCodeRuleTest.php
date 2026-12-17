@@ -43,6 +43,8 @@ final class AbilityErrorCodeRuleTest extends RuleTestCase {
 				array( sprintf( $message, 'woocommerce_product_create_failed' ), 36 ),
 				array( sprintf( $message, 'product_failed' ), 37 ),
 				array( sprintf( $message, 'failed' ), 38 ),
+				array( sprintf( $message, 'woocommerce_product_not_found' ), 48 ),
+				array( sprintf( $message, 'woocommerce_concatenated' ), 49 ),
 			)
 		);
 	}

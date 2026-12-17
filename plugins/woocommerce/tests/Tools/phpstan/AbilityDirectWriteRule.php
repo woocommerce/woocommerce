@@ -44,6 +44,11 @@ final class AbilityDirectWriteRule implements Rule {
 		'delete_term_meta' => true,
 		'wp_insert_post'   => true,
 		'wp_update_post'   => true,
+		'wp_delete_post'   => true,
+		'wp_trash_post'    => true,
+		'add_metadata'     => true,
+		'update_metadata'  => true,
+		'delete_metadata'  => true,
 	);
 
 	private const WPDB_METHODS = array(

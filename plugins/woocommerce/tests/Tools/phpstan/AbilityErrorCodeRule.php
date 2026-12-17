@@ -18,7 +18,6 @@ use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
-use PhpParser\Node\Scalar\String_;
 use PHPStan\Analyser\Scope;
 use PHPStan\Reflection\ParametersAcceptor;
 use PHPStan\Reflection\ParametersAcceptorSelector;
@@ -88,35 +87,37 @@ final class AbilityErrorCodeRule implements Rule {
 		}
 
 		$errors = array();
-		foreach ( $this->code_literals( $node, $scope ) as $literal ) {
-			$code = $literal->value;
-			if ( 0 === strpos( $code, self::PREFIX ) || isset( self::WORDPRESS_CODES[ $code ] ) ) {
-				continue;
+		foreach ( $this->code_args( $node, $scope ) as $arg ) {
+			foreach ( $scope->getType( $arg->value )->getConstantStrings() as $constant ) {
+				$code = $constant->getValue();
+				if ( 0 === strpos( $code, self::PREFIX ) || isset( self::WORDPRESS_CODES[ $code ] ) ) {
+					continue;
+				}
+				$errors[] = RuleErrorBuilder::message( sprintf( 'Ability error code "%s" does not start with %s. Name it %s<resource>_<reason>.', $code, self::PREFIX, self::PREFIX ) )
+					->identifier( 'woocommerce.abilityErrorCode' )
+					->line( $arg->getStartLine() )
+					->build();
 			}
-			$errors[] = RuleErrorBuilder::message( sprintf( 'Ability error code "%s" does not start with %s. Name it %s<resource>_<reason>.', $code, self::PREFIX, self::PREFIX ) )
-				->identifier( 'woocommerce.abilityErrorCode' )
-				->line( $literal->getStartLine() )
-				->build();
 		}
 
 		return $errors;
 	}
 
 	/**
-	 * The string literals that the call passes as an error code.
+	 * The arguments that the call passes as an error code; constants and concatenations resolve through their type.
 	 *
 	 * @param CallLike $node  Call or instantiation node.
 	 * @param Scope    $scope Scope of the call.
-	 * @return String_[]
+	 * @return Arg[]
 	 */
-	private function code_literals( CallLike $node, Scope $scope ): array {
+	private function code_args( CallLike $node, Scope $scope ): array {
 		$args = $node->getArgs();
 
 		if ( $node instanceof New_ ) {
 			$first       = $args[0] ?? null;
 			$is_wp_error = $node->class instanceof Name && 'WP_Error' === $scope->resolveName( $node->class );
 
-			return $is_wp_error && $first instanceof Arg && $first->value instanceof String_ ? array( $first->value ) : array();
+			return $is_wp_error && $first instanceof Arg ? array( $first ) : array();
 		}
 
 		$acceptor = $this->parameters_acceptor( $node, $scope );
@@ -125,15 +126,15 @@ final class AbilityErrorCodeRule implements Rule {
 		}
 
 		$parameters = $acceptor->getParameters();
-		$literals   = array();
+		$code_args  = array();
 		foreach ( $args as $position => $arg ) {
 			$name = null !== $arg->name ? $arg->name->toString() : ( isset( $parameters[ $position ] ) ? $parameters[ $position ]->getName() : '' );
-			if ( $arg->value instanceof String_ && ( 'code' === $name || '_code' === substr( $name, -5 ) ) ) {
-				$literals[] = $arg->value;
+			if ( 'code' === $name || '_code' === substr( $name, -5 ) ) {
+				$code_args[] = $arg;
 			}
 		}
 
-		return $literals;
+		return $code_args;
 	}
 
 	/**
