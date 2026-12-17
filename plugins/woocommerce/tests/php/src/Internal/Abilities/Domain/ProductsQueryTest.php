@@ -325,7 +325,6 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 		$this->assertEqualsCanonicalizing( array_slice( $include, 1 ), array_column( $result['products'], 'id' ), 'A variation should be found by its ID.' );
 		$this->assertSame( 3, $result['total'] );
 		$this->assertSame( 1, $result['total_pages'], 'Without per_page, the included products should come back in one page.' );
-		$this->assertGreaterThan( 3, ProductsQuery::execute( array( 'include' => array() ) )['total'], 'An empty include should not filter.' );
 
 		$conflict = ProductsQuery::execute(
 			array(

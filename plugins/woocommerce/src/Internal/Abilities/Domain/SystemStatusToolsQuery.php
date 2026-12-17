@@ -49,6 +49,7 @@ class SystemStatusToolsQuery extends AbstractDomainAbility implements AbilityDef
 					'include' => array(
 						'type'        => 'array',
 						'description' => __( 'Return only these tool IDs.', 'woocommerce' ),
+						'minItems'    => 1,
 						'items'       => array(
 							'type'      => 'string',
 							'minLength' => 1,

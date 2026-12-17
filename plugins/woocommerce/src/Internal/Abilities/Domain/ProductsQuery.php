@@ -489,7 +489,8 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				),
 				'include'          => array(
 					'type'        => 'array',
-					'description' => __( 'Return only these product or variation IDs, up to 100. An empty list does not filter. Without per_page, they come back in one page.', 'woocommerce' ),
+					'description' => __( 'Return only these product or variation IDs, up to 100. Without per_page, they come back in one page.', 'woocommerce' ),
+					'minItems'    => 1,
 					'maxItems'    => 100,
 					'items'       => array(
 						'type'    => 'integer',
