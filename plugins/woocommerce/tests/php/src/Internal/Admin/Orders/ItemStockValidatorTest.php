@@ -321,6 +321,75 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Fractional stock boundaries with reservations and shared line quantities.
+	 *
+	 * @return array<string, array{float, float, float[], bool, bool}>
+	 */
+	public static function fractional_stock_cases(): array {
+		return array(
+			'exact remainder after hold'     => array( 10.1, 10.0, array( 0.1 ), false, true ),
+			'fractional lines share stock'   => array( 0.3, 0.0, array( 0.1, 0.2 ), false, true ),
+			'fractional demand after hold'   => array( 1.3, 1.0, array( 0.3 ), false, true ),
+			'genuine fractional shortage'    => array( 0.3, 0.0, array( 0.1, 0.200001 ), false, false ),
+			'fractional shortage after hold' => array( 1.3, 1.0, array( 0.300001 ), false, false ),
+			'own reservation with fractions' => array( 1.1, 0.0, array( 1.1 ), true, true ),
+		);
+	}
+
+	/**
+	 * @testdox Fractional stock checks tolerate precision errors without accepting genuine shortages.
+	 *
+	 * @dataProvider fractional_stock_cases
+	 * @param float   $stock           Product stock quantity.
+	 * @param float   $held            Quantity reserved by another order.
+	 * @param float[] $quantities      Quantities of separate order lines.
+	 * @param bool    $reserve_own     Whether to reserve this order's stock.
+	 * @param bool    $expected_result Whether the transition should be allowed.
+	 */
+	public function test_fractional_stock( float $stock, float $held, array $quantities, bool $reserve_own, bool $expected_result ): void {
+		remove_filter( 'woocommerce_stock_amount', 'intval' );
+		add_filter( 'woocommerce_stock_amount', 'floatval' );
+
+		try {
+			$product = WC_Helper_Product::create_simple_product();
+			$product->set_manage_stock( true );
+			$product->set_backorders( 'no' );
+			$product->set_stock_quantity( $stock );
+			$product->save();
+
+			if ( 0.0 < $held ) {
+				$other = wc_create_order();
+				$other->add_product( $product, $held );
+				$other->save();
+				wc_reserve_stock_for_order( $other );
+			}
+
+			$order = wc_create_order();
+			foreach ( $quantities as $quantity ) {
+				$order->add_product( $product, $quantity );
+			}
+			$order->set_status( $reserve_own ? OrderStatus::PENDING : OrderStatus::CANCELLED );
+			$order->save();
+			if ( $reserve_own ) {
+				wc_reserve_stock_for_order( $order );
+			}
+
+			$this->assertEquals( $held, wc_get_held_stock_quantity( $product, $order->get_id() ), 'Only other orders should contribute held stock.' );
+			if ( $reserve_own ) {
+				$this->assertGreaterThan( 0, wc_get_held_stock_quantity( $product ), 'The pending order must have an active reservation.' );
+			}
+
+			$errors = $this->sut->get_item_stock_errors( $order );
+			$this->assertCount( $expected_result ? 0 : count( $quantities ), $errors, 'Stock warnings must reflect real shortages, not floating-point noise.' );
+			$this->assertSame( $expected_result, $this->sut->validate_status_change( $order, OrderStatus::COMPLETED ) );
+			$this->assertEquals( $stock, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Validation must not change stock.' );
+		} finally {
+			remove_filter( 'woocommerce_stock_amount', 'floatval' );
+			add_filter( 'woocommerce_stock_amount', 'intval' );
+		}
+	}
+
+	/**
 	 * @testdox Bulk stock-deducting transitions skip unavailable orders without counting them as updated.
 	 *
 	 * @dataProvider stock_deducting_transitions
