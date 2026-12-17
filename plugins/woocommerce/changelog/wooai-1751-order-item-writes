@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Let the order-create and order-update abilities write extension fields on product and shipping lines.

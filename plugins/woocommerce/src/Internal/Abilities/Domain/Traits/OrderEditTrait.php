@@ -8,6 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
 
 defined( 'ABSPATH' ) || exit;
@@ -46,12 +47,94 @@ trait OrderEditTrait {
 	private array $products_to_add = array();
 
 	/**
+	 * Product and shipping lines that change() added or changed, as secondary objects of the `order_item`
+	 * resource, with their `extensions` input and their name in the input. The save of the order saves them.
+	 *
+	 * @var array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
+	 */
+	private array $line_objects = array();
+
+	/**
+	 * Whether change() added a product line, for the totals that after_field_writes() stages. Null when no line changed.
+	 *
+	 * @var bool|null
+	 */
+	private ?bool $totals_product_added = null;
+
+	/**
 	 * Forget the line changes of an earlier call, since the ability object is reused.
 	 */
 	private function reset_line_changes(): void {
 		$this->changed_product_lines  = array();
 		$this->recalculate_after_save = null;
 		$this->products_to_add        = array();
+		$this->line_objects           = array();
+		$this->totals_product_added   = null;
+	}
+
+	/**
+	 * Stage the totals once the field writes are applied, when change() changed a line, so the totals include
+	 * a price that the `stage_callback` of an `order_item` field gave a line.
+	 *
+	 * @param object $subject The order.
+	 * @return \WP_Error|null
+	 */
+	protected function after_field_writes( $subject ): ?\WP_Error {
+		if ( null !== $this->totals_product_added && $subject instanceof \WC_Order ) {
+			$this->stage_line_totals( $subject, $this->totals_product_added );
+		}
+		return null;
+	}
+
+	/**
+	 * Add a line to the secondary objects of the call, with the `extensions` of its input.
+	 *
+	 * @param \WC_Order_Item $item  Order line.
+	 * @param array          $line  Line input.
+	 * @param string         $label Name of the line in the input, such as `line_items[0]`.
+	 */
+	private function add_line_object( \WC_Order_Item $item, array $line, string $label ): void {
+		$this->line_objects[] = array( $item, $line['extensions'] ?? array(), 'order_item', $label );
+	}
+
+	/**
+	 * Add the `extensions` input of the `order_item` fields that apply to a type of line, when the feature is on.
+	 *
+	 * @param array<string, array> $properties Properties of one line.
+	 * @param string               $item_type  Order item type of the line, such as `line_item` or `shipping`.
+	 * @return array<string, array>
+	 */
+	private static function add_line_extensions_schema( array $properties, string $item_type ): array {
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$properties['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( 'order_item', self::order_item_field_filter( array( $item_type ) ) );
+		}
+		return $properties;
+	}
+
+	/**
+	 * Say what is wrong with each bad extension field of the input and of its lines. The message of a line
+	 * starts with the line, as `line_items[0]: `.
+	 *
+	 * @param array $input Ability input that the schema refused.
+	 * @return string[]
+	 */
+	protected function get_field_refusals( array $input ): array {
+		$refusals   = parent::get_field_refusals( $input );
+		$properties = $this->get_input_schema()['properties'] ?? array();
+		foreach ( array(
+			'line_items'     => 'line_item',
+			'shipping_lines' => 'shipping',
+		) as $key => $item_type ) {
+			if ( ! isset( $properties[ $key ]['items']['properties']['extensions'] ) || ! is_array( $input[ $key ] ?? null ) ) {
+				continue;
+			}
+			foreach ( $input[ $key ] as $index => $line ) {
+				foreach ( self::describe_bad_fields( $line['extensions'] ?? null, 'order_item', self::order_item_field_filter( array( $item_type ) ) ) as $message ) {
+					$refusals[] = $key . '[' . $index . ']: ' . $message;
+				}
+			}
+		}
+		return $refusals;
 	}
 
 	/**
@@ -142,9 +225,10 @@ trait OrderEditTrait {
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $line  Shipping line input.
+	 * @param string    $label Name of the line in the input, such as `shipping_lines[0]`.
 	 * @return null|\WP_Error
 	 */
-	private static function set_shipping_line( \WC_Order $order, array $line ): ?\WP_Error {
+	private function set_shipping_line( \WC_Order $order, array $line, string $label ): ?\WP_Error {
 		// wc_format_decimal() drops the exponent of a number such as 1e3, which changes its value.
 		if ( isset( $line['total'] ) && ( ! is_numeric( $line['total'] ) || false !== stripos( (string) $line['total'], 'e' ) || (float) $line['total'] < 0 ) ) {
 			return new \WP_Error(
@@ -188,6 +272,7 @@ trait OrderEditTrait {
 		if ( empty( $line['id'] ) ) {
 			$order->add_item( $item );
 		}
+		$this->add_line_object( $item, $line, $label );
 
 		return null;
 	}
@@ -247,9 +332,10 @@ trait OrderEditTrait {
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $line  Product line input.
+	 * @param string    $label Name of the line in the input, such as `line_items[0]`.
 	 * @return null|\WP_Error
 	 */
-	private function add_product_line( \WC_Order $order, array $line ): ?\WP_Error {
+	private function add_product_line( \WC_Order $order, array $line, string $label ): ?\WP_Error {
 		$product  = wc_get_product( $line['product_id'] );
 		$quantity = $line['quantity'] ?? 1;
 
@@ -278,7 +364,9 @@ trait OrderEditTrait {
 		}
 
 		if ( $order->is_staged() ) {
-			$this->changed_product_lines[] = $order->stage_product_item( $product, $quantity, array( 'order' => $order ) );
+			$item                          = $order->stage_product_item( $product, $quantity, array( 'order' => $order ) );
+			$this->changed_product_lines[] = $item;
+			$this->add_line_object( $item, $line, $label );
 		} else {
 			$this->products_to_add[] = array( $product, $quantity );
 		}

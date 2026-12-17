@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -28,6 +29,13 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	private static $administrator_id;
 
 	/**
+	 * Whether a test registered order-update again, with its fields in the input schema.
+	 *
+	 * @var bool
+	 */
+	private bool $registered_again = false;
+
+	/**
 	 * The user outlives each test's rollback; WordPress deletes it after the class.
 	 *
 	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
@@ -47,10 +55,16 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Reload the gateways, whose instances and cached settings outlive the rolled-back gateway settings.
+	 * Register order-update again when a test gave it fields, and reload the gateways, whose instances and
+	 * cached settings outlive the rolled-back gateway settings.
 	 */
 	public function tearDown(): void {
 		parent::tearDown();
+
+		if ( $this->registered_again ) {
+			$this->register_order_update_again();
+			$this->registered_again = false;
+		}
 
 		wp_cache_flush();
 		WC()->payment_gateways()->payment_gateways = array();
@@ -699,6 +713,131 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $result->get_error_data()['saved'] ?? false, 'The error should say the change is saved.' );
 		$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $order->get_id() )->get_status() );
 		$this->assertSame( 1, $completed, 'The after-complete callbacks should still run.' );
+	}
+
+	/**
+	 * @testdox Should write an order_item field on a product line, and total the order after the field write.
+	 */
+	public function test_writes_a_line_field_before_the_totals(): void {
+		$this->enable_line_field( array() );
+		$order  = WC_Helper_Order::create_order();
+		$item   = current( $order->get_items() );
+		$before = (float) $order->get_total();
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '5', $order->get_item( $item->get_id() )->get_meta( '_test_surcharge' ) );
+		$this->assertEquals( $before + 5, (float) $order->get_total(), 'The totals should include the price that the field gave the line.' );
+	}
+
+	/**
+	 * @testdox Should refuse a line field whose object types leave out the line, and name the line.
+	 */
+	public function test_refuses_a_line_field_of_another_line_type(): void {
+		$this->enable_line_field( array( 'include' => array( 'shipping' ) ) );
+		$order = WC_Helper_Order::create_order();
+		$item  = current( $order->get_items() );
+
+		$error = $this->execute_error(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
+			)
+		);
+
+		$this->assertStringStartsWith( 'line_items[0]: ', $error->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should give the order_item after-save callbacks a removed line as a deleted order item.
+	 */
+	public function test_removed_line_reaches_the_after_save_callbacks_as_a_deleted_order_item(): void {
+		$deleted = null;
+		$this->enable_extensible_abilities(
+			static function () use ( &$deleted ): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$deleted ) {
+							$deleted = $context->deleted();
+							return null;
+						},
+					)
+				);
+			}
+		);
+		$order = WC_Helper_Order::create_order();
+		$item  = current( $order->get_items() );
+
+		$this->execute(
+			array(
+				'id'           => $order->get_id(),
+				'remove_items' => array( $item->get_id() ),
+			)
+		);
+
+		$this->assertIsArray( $deleted, 'The order_item callbacks should run for a call that only removes a line.' );
+		$this->assertCount( 1, $deleted );
+		$this->assertInstanceOf( \WC_Order_Item_Product::class, $deleted[0] );
+		$this->assertSame( $item->get_id(), $deleted[0]->get_id() );
+	}
+
+	/**
+	 * Register an order_item field that adds its value to the line total, and register order-update again so
+	 * its input schema has the field.
+	 *
+	 * @param array $object_types The object_types of the field.
+	 */
+	private function enable_line_field( array $object_types ): void {
+		$this->enable_extensible_abilities(
+			static function () use ( $object_types ): void {
+				ExtensibleAbilities::register_field(
+					array_filter(
+						array(
+							'resource'       => 'order_item',
+							'namespace'      => 'test-ext',
+							'field'          => 'surcharge',
+							'object_types'   => $object_types,
+							'input_schema'   => array( 'type' => 'integer' ),
+							'stage_callback' => static function ( \WC_Order_Item_Product $item, int $value ) {
+								$item->set_total( (string) ( (float) $item->get_total() + $value ) );
+								$item->update_meta_data( '_test_surcharge', (string) $value );
+							},
+						)
+					)
+				);
+			}
+		);
+		$this->register_order_update_again();
+	}
+
+	/**
+	 * Register order-update again, so its input schema reads the registered fields.
+	 */
+	private function register_order_update_again(): void {
+		wp_unregister_ability( 'woocommerce/order-update' );
+		$callback = array( AbilitiesLoader::class, 'register_abilities' );
+		add_action( 'wp_abilities_api_init', $callback );
+		do_action( 'wp_abilities_api_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WordPress core action.
+		remove_action( 'wp_abilities_api_init', $callback );
+		$this->registered_again = true;
 	}
 
 	/**
