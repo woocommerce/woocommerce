@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductReviewAbilityTrait;
 
@@ -381,7 +381,7 @@ class ProductReviewUpdate extends ActionableAbility {
 			'properties' => array(
 				'changed'         => array( 'type' => 'boolean' ),
 				'previous_status' => array( 'type' => 'string' ),
-				'review'          => ExtensibleAbilities::add_fields_schema( self::get_review_output_schema(), 'product_review' ),
+				'review'          => ExtensibleAbilitiesRuntime::add_fields_schema( self::get_review_output_schema(), 'product_review' ),
 				'reply'           => self::get_reply_output_schema(),
 			),
 		);
