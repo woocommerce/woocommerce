@@ -677,11 +677,8 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 	}
 
 	/**
-	 * Copy an order to the HPOS tables after an operational flag was changed outside of a regular save.
-	 *
-	 * These flags are written with plain post meta updates, typically from status change hooks that run after
-	 * the order was saved (and synced), so without this the HPOS copy would stay behind while sync is enabled.
-	 * The synchronizer does nothing unless posts are authoritative and sync is enabled.
+	 * Copy an order to the HPOS tables after its data was changed outside of a regular save.
+	 * Does nothing unless posts are authoritative and sync is enabled.
 	 *
 	 * @param int|bool $order_id Order ID, as returned by WC_Order_Factory::get_order_id().
 	 */
