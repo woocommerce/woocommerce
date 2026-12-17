@@ -307,10 +307,10 @@ All four props are optional.
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `productId`   | The product the scope is about; for a variable product, the parent's id. A scope without it is about the product of `state.template`.                           |
 | `variation`   | The selected attributes, as `[ { attribute, value } ]`, where `value` is the term's slug.                                                                       |
-| `scopeName`   | The key of the scope's record in `state.productScopes`; `wc:` when omitted. Scopes with the same name share one record, so a scope must render the same name every time. |
+| `scopeName`   | The key of the scope's record in `state.productScopes`. Scopes with the same name share one record, so a scope must render the same name every time.            |
 | `cartItemKey` | Pairs the scope with the cart line that has this key. The product still comes from `productId`, or from `state.template`, not from the line.                    |
 
-Scopes that declare no `scopeName` share the `wc:` record, and a record's product wins over the one the context declares. So scopes about different products, such as the tiles of a collection, each need their own `scopeName`.
+A scope with no `scopeName`, declared or inherited, is read-only. It has no record: it reads the product and the selection its context declares, or the product of `state.template`, with quantity 1, and no record or seed reaches it. Every write through it throws a `TypeError`. So each scope that takes the shopper's input needs a `scopeName`, and scopes about different products, such as the tiles of a collection, each need their own: a record's product wins over the one the context declares.
 
 A context inherits what the contexts around it declare. A scope nested in another scope, such as a row of a grouped product, therefore takes the outer scope's `scopeName`, `variation` and `cartItemKey` unless it declares its own, and a product or a selection written through it lands in the outer scope's context. A context that declares `productId` declares the other three props too, with `null` for none:
 
@@ -339,7 +339,7 @@ After client-side navigation, the runtime keeps the context of an element it kee
 
 | Prop               | Writable | Notes                                                                                                                                                         |
 | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scopeName`        | No       | The key of the scope's record. `null` for a ref without a `scopeName`.                                                                                        |
+| `scopeName`        | No       | The key of the scope's record. `null` for a scope or a ref without a `scopeName`.                                                                             |
 | `productId`        | Yes      | The product the scope is about.                                                                                                                               |
 | `variation`        | Yes      | The selected attributes.                                                                                                                                      |
 | `draftCartItem`    | Yes      | The item as it would be added to the cart: `id` and `variation` (the two props above), `quantity` (1 until it is written or seeded), and any extension prop. |
@@ -382,7 +382,7 @@ state.productScope.draftCartItem[ 'wc-gift-demo/message' ] = 'Happy birthday!';
 -   Every element with the same `scopeName`, and `state.findProductScope( { scopeName } )`, reads the write at once.
 -   Writing another `productId` empties the selection and keeps the quantity and the extension props. An emptied selection is kept in the record as `variation: null`.
 -   `delete state.productScope.draftCartItem[ key ]` removes a prop from the record, so the scope reads its default again.
--   The object `findProductScope` returns throws on a write.
+-   A scope without a `scopeName`, and the object `findProductScope` returns, throw a `TypeError` on a write, a `delete` included, and nothing changes.
 -   To point an element at another record, as a product switcher does, change its context with `getContext( 'woocommerce' )` instead: set `scopeName` together with `productId` and `variation`. No record changes.
 
 #### Seeding a record from PHP

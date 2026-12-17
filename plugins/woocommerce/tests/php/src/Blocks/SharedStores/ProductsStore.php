@@ -477,7 +477,7 @@ class ProductsStore extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Directives bound to state.productScope render the seed's, the product's and the cart line's values once product data is loaded.
+	 * @testdox Directives bound to state.productScope render the seed's, the product's and the cart line's values once product data is loaded, and no seed for a scope without a name.
 	 */
 	public function test_product_scope_directives_render_seed_product_and_cart_line(): void {
 		$this->reset_interactivity_state();
@@ -501,6 +501,20 @@ class ProductsStore extends \WC_Unit_Test_Case {
 			TestedProductsStore::load_product( $this->consent, $variable->get_id() );
 			TestedProductsStore::load_variations( $this->consent, $variable->get_id() );
 			TestedProductsStore::load_product( $this->consent, $simple->get_id() );
+			$selection = array(
+				array(
+					'attribute' => 'attribute_pa_size',
+					'value'     => 'huge',
+				),
+				array(
+					'attribute' => 'Colour',
+					'value'     => 'red',
+				),
+				array(
+					'attribute' => 'number',
+					'value'     => '2',
+				),
+			);
 			wp_interactivity_state(
 				'woocommerce',
 				array(
@@ -512,21 +526,14 @@ class ProductsStore extends \WC_Unit_Test_Case {
 						'form' => array(
 							'draftCartItem' => array(
 								'id'        => $variable->get_id(),
-								'variation' => array(
-									array(
-										'attribute' => 'attribute_pa_size',
-										'value'     => 'huge',
-									),
-									array(
-										'attribute' => 'Colour',
-										'value'     => 'red',
-									),
-									array(
-										'attribute' => 'number',
-										'value'     => '2',
-									),
-								),
+								'variation' => $selection,
 								'quantity'  => 4,
+							),
+						),
+						'wc:'  => array(
+							'draftCartItem' => array(
+								'id'       => $simple->get_id(),
+								'quantity' => 9,
 							),
 						),
 					),
@@ -538,11 +545,19 @@ class ProductsStore extends \WC_Unit_Test_Case {
 				. '<i class="base" data-wp-text="state.productScope.baseProduct.name"></i>'
 				. '<i class="quantity" data-wp-text="state.productScope.draftCartItem.quantity"></i>'
 				. '<i class="in-cart" data-wp-text="state.productScope.cartItem.quantity"></i>'
+				. '<i class="scope" data-wp-text="state.productScope.scopeName"></i>'
 				. '<button data-wp-bind--disabled="!state.productScope.productVariation"></button>';
 			$html     = wp_interactivity_process_directives(
 				'<div data-wp-interactive="woocommerce">'
 				. '<p data-wp-context=\'{ "productId": ' . $variable->get_id() . ', "scopeName": "form" }\'>' . $bindings . '</p>'
 				. '<p data-wp-context=\'{ "scopeName": "page" }\'>' . $bindings . '</p>'
+				. '<p data-wp-context=\'' . wp_json_encode(
+					array(
+						'productId' => $variable->get_id(),
+						'variation' => $selection,
+					)
+				) . '\'>' . $bindings . '</p>'
+				. '<p data-wp-context=\'{ "scopeName": "form" }\'><b data-wp-context=\'{ "cartItemKey": null }\'>' . $bindings . '</b></p>'
 				. '<em data-wp-text="state.template.productId"></em>'
 				. '</div>'
 			);
@@ -550,20 +565,30 @@ class ProductsStore extends \WC_Unit_Test_Case {
 			$this->reset_cart_state();
 		}
 
-		list( , $seeded_scope, $template_scope ) = explode( '<p ', $html );
+		list( , $seeded_scope, $template_scope, $unnamed_scope, $nested_scope ) = explode( '<p ', $html );
 
 		$this->assertSame(
-			array( (string) $variable->get_id(), (string) $variation_id, $variable->get_name(), '4', '2' ),
+			array( (string) $variable->get_id(), (string) $variation_id, $variable->get_name(), '4', '2', 'form' ),
 			$this->get_bound_texts( $seeded_scope ),
 			'A seeded scope should render its seed, the variation its selection matches, and that variation\'s cart line.'
 		);
 		$this->assertStringContainsString( '<button data-wp-bind--disabled', $seeded_scope, 'A scope with a matching variation should not disable the button.' );
 		$this->assertSame(
-			array( (string) $simple->get_id(), (string) $simple->get_id(), $simple->get_name(), '1', '' ),
+			array( (string) $simple->get_id(), (string) $simple->get_id(), $simple->get_name(), '1', '', 'page' ),
 			$this->get_bound_texts( $template_scope ),
 			'A scope that declares no product should render the template\'s product, quantity 1 and no cart line.'
 		);
 		$this->assertStringContainsString( '<button disabled data-wp-bind--disabled', $template_scope, 'A scope without a variation should disable the button.' );
+		$this->assertSame(
+			array( (string) $variable->get_id(), (string) $variation_id, $variable->get_name(), '1', '2', '' ),
+			$this->get_bound_texts( $unnamed_scope ),
+			'A scope without a name should render its declared product and selection, quantity 1 and no name, whatever the seeds hold.'
+		);
+		$this->assertSame(
+			array( (string) $variable->get_id(), (string) $variation_id, $variable->get_name(), '4', '2', 'form' ),
+			$this->get_bound_texts( $nested_scope ),
+			'A scope that inherits its name should render the seed at that name.'
+		);
 		$this->assertStringContainsString( '>' . $simple->get_id() . '</em>', $html );
 	}
 
@@ -603,7 +628,7 @@ class ProductsStore extends \WC_Unit_Test_Case {
 		list( , $seeded_scope, $declared_scope, $malformed_scope, $no_id_scope ) = explode( '<p ', $html );
 
 		$this->assertSame( array( (string) $simple->get_id(), $simple->get_name(), 'seeded' ), $this->get_bound_texts( $seeded_scope ), 'A seed\'s product should win over the declared one.' );
-		$this->assertSame( array( (string) $variable->get_id(), $variable->get_name(), 'wc:' ), $this->get_bound_texts( $declared_scope ), 'An incomplete selection should resolve to the parent product.' );
+		$this->assertSame( array( (string) $variable->get_id(), $variable->get_name(), '' ), $this->get_bound_texts( $declared_scope ), 'An incomplete selection should resolve to the parent product.' );
 		$this->assertSame( array( '', '', 'broken' ), $this->get_bound_texts( $malformed_scope ), 'Malformed input should resolve to no product.' );
 		$this->assertSame( array( (string) $simple->get_id(), $simple->get_name(), 'no-id' ), $this->get_bound_texts( $no_id_scope ), 'A seed without a product should leave the declared one.' );
 	}

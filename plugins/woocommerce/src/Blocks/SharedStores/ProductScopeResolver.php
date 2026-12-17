@@ -22,11 +22,6 @@ final class ProductScopeResolver {
 	private const STORE_NAMESPACE = 'woocommerce';
 
 	/**
-	 * The name of the scope of a context that declares none.
-	 */
-	private const DEFAULT_SCOPE_NAME = 'wc:';
-
-	/**
 	 * Add `productScope` to the `woocommerce` server state as derived state.
 	 *
 	 * @since 11.5.0
@@ -55,8 +50,9 @@ final class ProductScopeResolver {
 	 * @return array The props of the client's `state.productScope`.
 	 */
 	private static function resolve( array $context, array $state ): array {
-		$scope_name = is_string( $context['scopeName'] ?? null ) ? $context['scopeName'] : self::DEFAULT_SCOPE_NAME;
-		$seed       = $state['productScopes'][ $scope_name ]['draftCartItem'] ?? null;
+		// A context without a name reads no seed.
+		$scope_name = is_string( $context['scopeName'] ?? null ) ? $context['scopeName'] : null;
+		$seed       = null === $scope_name ? null : ( $state['productScopes'][ $scope_name ]['draftCartItem'] ?? null );
 		$seed       = is_array( $seed ) ? $seed : array();
 
 		$product_id = $seed['id'] ?? $context['productId'] ?? $state['template']['productId'] ?? null;

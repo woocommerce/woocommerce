@@ -22,7 +22,10 @@ export type ProductScopeRef = {
 	productId?: number | null;
 	/** The selected attributes. */
 	variation?: SelectedAttributes[] | null;
-	/** The key of the scope's record in `state.productScopes`. `null` is none. */
+	/**
+	 * The key of the scope's record in `state.productScopes`. `null` is none:
+	 * a context without a name is a read-only scope with no record.
+	 */
 	scopeName?: string | null;
 	/** The key of the cart line the scope is paired with. `null` is none. */
 	cartItemKey?: string | null;
@@ -46,7 +49,7 @@ export type DraftCartItem = {
  * input. Nothing is stored in it; every read resolves from the store.
  */
 export type ProductScope = {
-	/** The key of the scope's record in `state.productScopes`. */
+	/** The key of the scope's record in `state.productScopes`, if it has a name. */
 	readonly scopeName: string | null;
 	/** The product the scope is about. */
 	productId: number | null;
@@ -85,7 +88,10 @@ export type ProductScopeRecord = {
 export type ProductScopesState = {
 	/** Every scope's record, by scope name. Kept across client-side navigation. */
 	productScopes: Record< string, ProductScopeRecord >;
-	/** The scope the element's `woocommerce` context declares. */
+	/**
+	 * The scope the element's `woocommerce` context declares. Without a
+	 * `scopeName`, declared or inherited, it throws a `TypeError` on a write.
+	 */
 	readonly productScope: ProductScope;
 	/** The scope a ref describes, for a product the element does not declare. */
 	findProductScope: ( ref: ProductScopeRef ) => Readonly< ProductScope >;
@@ -97,10 +103,6 @@ export type ProductScopesState = {
 };
 
 type DraftRecord = ProductScopeRecord[ 'draftCartItem' ];
-
-// The name of a scope that declares none: the global scope name of the PHP
-// helper that names scopes, so both name the same record.
-const DEFAULT_SCOPE_NAME = 'wc:';
 
 // Stores are locked to prevent 3PD usage until the API is stable.
 const universalLock =
@@ -134,20 +136,25 @@ const isSameSelection = (
  * by the same rule, mirrored on the server by `ProductScopeResolver`, so a ref
  * reads what a context with the same props reads.
  *
- * @param source  The element's `woocommerce` context, or the ref.
- * @param isRef   Whether `source` is a ref. A ref's scope is read-only.
- * @param context The context an identity write also updates, if any.
+ * @param source The element's `woocommerce` context, or the ref. An identity
+ *               write also updates the context.
+ * @param isRef  Whether `source` is a ref. A ref's scope is read-only.
  * @return The scope object. Its props resolve on each read.
  */
 function createProductScope(
 	source: ProductScopeRef,
-	isRef: boolean,
-	context?: ProductScopeRef
+	isRef: boolean
 ): ProductScope {
+	const getScopeName = (): string | null => source.scopeName ?? null;
+
 	const getRecordDraft = (): DraftRecord | undefined => {
-		if ( ! isRef || ( source.scopeName ?? null ) !== null ) {
-			return state.productScopes[ source.scopeName ?? DEFAULT_SCOPE_NAME ]
-				?.draftCartItem;
+		const scopeName = getScopeName();
+		if ( scopeName !== null ) {
+			return state.productScopes[ scopeName ]?.draftCartItem;
+		}
+		// A context without a name has no record.
+		if ( ! isRef ) {
+			return undefined;
 		}
 		// A ref without a name reads the only record about its product.
 		const { productId, variation } = source;
@@ -195,8 +202,10 @@ function createProductScope(
 		};
 	};
 
-	const writeRecord = ( props: Partial< DraftRecord > ) => {
-		const scopeName = source.scopeName ?? DEFAULT_SCOPE_NAME;
+	const writeRecord = (
+		scopeName: string,
+		props: Partial< DraftRecord >
+	) => {
 		const record = state.productScopes[ scopeName ];
 		if ( record?.draftCartItem ) {
 			Object.assign( record.draftCartItem, props );
@@ -213,32 +222,36 @@ function createProductScope(
 		};
 	};
 
-	const assertWritable = () => {
+	// Only a named scope of a context takes writes. Returns its name.
+	const getWritableScopeName = (): string => {
 		if ( isRef ) {
 			throw new TypeError(
 				'The product scope findProductScope returns is read-only.'
 			);
 		}
+		const scopeName = getScopeName();
+		if ( scopeName === null ) {
+			throw new TypeError(
+				'A product scope without a scopeName is read-only. Declare a scopeName in its woocommerce context to write to it.'
+			);
+		}
+		return scopeName;
 	};
 
 	const setProductId = ( productId: number | null ) => {
-		assertWritable();
+		const scopeName = getWritableScopeName();
 		// Another product drops the selection. It is kept as `null`, not
 		// removed, so the next page's seed does not bring it back.
 		const selection =
 			productId === getProductId() ? {} : { variation: null };
-		writeRecord( { id: productId, ...selection } );
-		if ( context ) {
-			Object.assign( context, { productId, ...selection } );
-		}
+		writeRecord( scopeName, { id: productId, ...selection } );
+		Object.assign( source, { productId, ...selection } );
 	};
 
 	const setVariation = ( variation: SelectedAttributes[] | null ) => {
-		assertWritable();
-		writeRecord( { variation: variation ?? null } );
-		if ( context ) {
-			context.variation = variation ?? null;
-		}
+		const scopeName = getWritableScopeName();
+		writeRecord( scopeName, { variation: variation ?? null } );
+		source.variation = variation ?? null;
 	};
 
 	const draftCartItem = new Proxy( {} as DraftCartItem, {
@@ -249,8 +262,7 @@ function createProductScope(
 			} else if ( key === 'variation' ) {
 				setVariation( value );
 			} else {
-				assertWritable();
-				writeRecord( { [ key ]: value } );
+				writeRecord( getWritableScopeName(), { [ key ]: value } );
 			}
 			return true;
 		},
@@ -260,11 +272,7 @@ function createProductScope(
 			} else if ( key === 'variation' ) {
 				setVariation( null );
 			} else {
-				assertWritable();
-				const record =
-					state.productScopes[
-						source.scopeName ?? DEFAULT_SCOPE_NAME
-					];
+				const record = state.productScopes[ getWritableScopeName() ];
 				delete record?.draftCartItem[ key ];
 			}
 			return true;
@@ -277,7 +285,7 @@ function createProductScope(
 
 	return {
 		get scopeName() {
-			return source.scopeName ?? ( isRef ? null : DEFAULT_SCOPE_NAME );
+			return getScopeName();
 		},
 		get productId() {
 			return getProductId();
@@ -343,8 +351,10 @@ store< { state: ProductScopesState } >(
 			productScopes: {},
 
 			get productScope(): ProductScope {
-				const context = getContext< ProductScopeRef >( 'woocommerce' );
-				return createProductScope( context ?? {}, false, context );
+				return createProductScope(
+					getContext< ProductScopeRef >( 'woocommerce' ) ?? {},
+					false
+				);
 			},
 
 			findProductScope( ref: ProductScopeRef ): Readonly< ProductScope > {

@@ -139,9 +139,12 @@ test.describe( 'woocommerce store product scopes', () => {
 					scopeName: 'in-cart',
 					variation: BLUE_HOODIE_WITH_LOGO.selection,
 				},
+				// A scope without a name reads no seed.
+				{ productId: BEANIE.id },
 			],
 			seeds: {
 				declared: { draftCartItem: { id: BEANIE.id, quantity: 4 } },
+				'wc:': { draftCartItem: { id: HOODIE.id, quantity: 9 } },
 			},
 		} );
 
@@ -195,6 +198,17 @@ test.describe( 'woocommerce store product scopes', () => {
 				'cart-key': expect.stringMatching( /^[0-9a-f]{32}$/ ),
 				addDisabled: false,
 			},
+			{
+				'scope-name': '',
+				'product-id': String( BEANIE.id ),
+				'product-name': BEANIE.name,
+				'base-product-name': BEANIE.name,
+				'variation-id': '',
+				quantity: '1',
+				'cart-quantity': '',
+				'cart-key': '',
+				addDisabled: true,
+			},
 		] );
 
 		await goToPanel( page, url );
@@ -202,6 +216,32 @@ test.describe( 'woocommerce store product scopes', () => {
 		expect( await readResolvedScopes( page ) ).toEqual( served );
 		await expect( page.getByTestId( 'template-product-id' ) ).toHaveText(
 			String( HOODIE.id )
+		);
+	} );
+
+	test( 'a scope without a name rejects a write', async ( { page } ) => {
+		await goToPanel(
+			page,
+			panelUrl( HOODIE.path, {
+				scopes: [ { productId: BEANIE.id }, { scopeName: 'named' } ],
+			} )
+		);
+
+		const error = page.waitForEvent( 'pageerror' );
+		await write( page, 0, 'set-quantity', '3' );
+
+		expect( ( await error ).message ).toContain( 'scopeName' );
+		await expect( card( page, 0 ).getByTestId( 'quantity' ) ).toHaveText(
+			'1'
+		);
+
+		// A named scope on the same page takes the same write.
+		await write( page, 1, 'set-quantity', '3' );
+		await expect( card( page, 1 ).getByTestId( 'quantity' ) ).toHaveText(
+			'3'
+		);
+		await expect( card( page, 0 ).getByTestId( 'quantity' ) ).toHaveText(
+			'1'
 		);
 	} );
 
