@@ -552,13 +552,31 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A refund cannot be marked as staged, because its items could not fire the staged hooks.
+	 * @testdox The items of a staged refund see its mark during a staged calculation, and get_order() still does not return the refund.
 	 */
-	public function test_refund_cannot_be_marked_staged(): void {
+	public function test_refund_items_see_the_staged_mark_of_their_refund(): void {
 		$refund = new WC_Order_Refund();
-		$refund->set_staged( true );
+		$item   = new WC_Order_Item_Fee();
+		$item->set_total( '-1' );
+		$refund->add_item( $item );
+		$seen     = array();
+		$listener = static function ( $and_taxes, $staged_refund ) use ( &$seen ): void {
+			foreach ( $staged_refund->get_items( 'fee' ) as $staged_item ) {
+				$seen[] = $staged_item->is_staged();
+			}
+		};
+		add_action( 'woocommerce_staged_order_after_calculate_totals', $listener, 10, 2 );
+		try {
+			$refund->set_staged( true );
+			$refund->stage_totals( false );
+			$refund->set_staged( false );
+		} finally {
+			remove_action( 'woocommerce_staged_order_after_calculate_totals', $listener, 10 );
+		}
 
-		$this->assertFalse( $refund->is_staged() );
+		$this->assertSame( array( true ), $seen );
+		$this->assertFalse( $item->is_staged() );
+		$this->assertNotInstanceOf( WC_Order_Refund::class, $item->get_order() );
 	}
 
 	/**

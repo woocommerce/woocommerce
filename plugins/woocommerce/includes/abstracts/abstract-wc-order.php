@@ -3165,7 +3165,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.5.0
 	 * @return void
 	 */
-	protected function stage_tax_items() {
+	public function stage_tax_items() {
 		$this->refuse_unstaged( 'update_taxes' );
 		$this->set_tax_items();
 	}
