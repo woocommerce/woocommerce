@@ -166,3 +166,9 @@ h2.wc-block-mini-cart__title {
 		margin-top: $gap;
 	}
 }
+
+// Core Button sets `word-break: break-word`, which splits short labels such as "Checkout" mid-word in a narrow drawer.
+:where(.wc-block-mini-cart__footer-actions) .wp-block-button__link.wc-block-components-button {
+	word-break: normal;
+	overflow-wrap: normal;
+}
