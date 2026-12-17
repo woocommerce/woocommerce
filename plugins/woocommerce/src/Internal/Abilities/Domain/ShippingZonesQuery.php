@@ -49,6 +49,7 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 					'include' => array(
 						'type'        => 'array',
 						'description' => __( 'Return only these zone IDs.', 'woocommerce' ),
+						'minItems'    => 1,
 						'items'       => array(
 							'type'    => 'integer',
 							'minimum' => 0,

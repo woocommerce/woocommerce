@@ -65,7 +65,7 @@ class SettingsGroupsQuery extends AbstractDomainAbility implements AbilityDefini
 	public static function execute( array $input = array() ): array {
 		$items = array();
 		foreach ( self::get_groups() as $group ) {
-			if ( ! empty( $input['include'] ) && ! in_array( $group['id'], $input['include'], true ) ) {
+			if ( isset( $input['include'] ) && ! in_array( $group['id'], $input['include'], true ) ) {
 				continue;
 			}
 			$items[] = $group;
@@ -126,6 +126,7 @@ class SettingsGroupsQuery extends AbstractDomainAbility implements AbilityDefini
 						'type'      => 'string',
 						'minLength' => 1,
 					),
+					'minItems' => 1,
 					'maxItems' => 100,
 				),
 				'page'     => array(

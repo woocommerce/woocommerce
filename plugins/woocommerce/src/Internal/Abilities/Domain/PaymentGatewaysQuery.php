@@ -73,7 +73,7 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 	 * @since 11.4.0
 	 */
 	public static function execute( array $input ) {
-		if ( isset( $input['id'] ) && ! empty( $input['include'] ) ) {
+		if ( isset( $input['id'], $input['include'] ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_payment_gateway_include_with_id',
 				__( 'Send either an id or include, not both.', 'woocommerce' ),
@@ -87,12 +87,11 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 			return self::payment_gateway_not_found();
 		}
 
-		$include = $input['include'] ?? array();
-		$items   = array();
-		$order   = 0;
+		$items = array();
+		$order = 0;
 
 		foreach ( $gateways as $id => $gateway ) {
-			if ( ( ! isset( $input['id'] ) || $input['id'] === (string) $id ) && ( empty( $include ) || in_array( (string) $id, $include, true ) ) ) {
+			if ( ( ! isset( $input['id'] ) || $input['id'] === (string) $id ) && ( ! isset( $input['include'] ) || in_array( (string) $id, $input['include'], true ) ) ) {
 				$items[] = self::format_payment_gateway_for_response( $gateway, $order );
 			}
 			++$order;
@@ -134,7 +133,8 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 				),
 				'include' => array(
 					'type'        => 'array',
-					'description' => __( 'Return only these payment gateway IDs, up to 100. An empty list returns every gateway.', 'woocommerce' ),
+					'description' => __( 'Return only these payment gateway IDs, up to 100.', 'woocommerce' ),
+					'minItems'    => 1,
 					'maxItems'    => 100,
 					'items'       => array(
 						'type'      => 'string',

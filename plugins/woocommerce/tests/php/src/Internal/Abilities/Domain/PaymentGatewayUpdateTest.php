@@ -477,20 +477,17 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should list only the included gateways in checkout order, and every gateway for an empty include.
+	 * @testdox Should list only the included gateways in checkout order.
 	 */
 	public function test_query_filters_by_include(): void {
-		$all      = $this->run_ability( 'woocommerce/payment-gateways-query', array( 'include' => array() ) );
 		$filtered = $this->run_ability( 'woocommerce/payment-gateways-query', array( 'include' => array( 'cod', 'bacs', 'unknown' ) ) );
 
-		$this->assertSame( array_keys( WC()->payment_gateways()->payment_gateways() ), array_column( $all['gateways'], 'id' ) );
-		$this->assertSame( count( $all['gateways'] ), $all['total'] );
 		$this->assertSame( array( 'bacs', 'cod' ), array_column( $filtered['gateways'], 'id' ) );
 		$this->assertSame( 2, $filtered['total'] );
 	}
 
 	/**
-	 * @testdox Should refuse include next to id, and take an empty include next to id.
+	 * @testdox Should refuse include next to id.
 	 */
 	public function test_query_refuses_include_with_id(): void {
 		$refused = $this->run_ability(
@@ -500,18 +497,10 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 				'include' => array( 'cod' ),
 			)
 		);
-		$one     = $this->run_ability(
-			'woocommerce/payment-gateways-query',
-			array(
-				'id'      => 'cod',
-				'include' => array(),
-			)
-		);
 
 		$this->assertWPError( $refused );
 		$this->assertSame( 'woocommerce_ability_payment_gateway_include_with_id', $refused->get_error_code() );
 		$this->assertSame( 400, $refused->get_error_data()['status'] );
-		$this->assertSame( array( 'cod' ), array_column( $one['gateways'], 'id' ) );
 	}
 
 	/**

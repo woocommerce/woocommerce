@@ -84,7 +84,7 @@ class OrderNotesQuery extends AbstractDomainAbility implements AbilityDefinition
 			'orderby'  => 'date_created_gmt',
 			'order'    => 'DESC',
 		);
-		if ( ! empty( $input['include'] ) ) {
+		if ( isset( $input['include'] ) ) {
 			$args['comment__in'] = $input['include'];
 		}
 		$notes = wc_get_order_notes( $args );
@@ -125,7 +125,8 @@ class OrderNotesQuery extends AbstractDomainAbility implements AbilityDefinition
 				),
 				'include' => array(
 					'type'        => 'array',
-					'description' => __( 'Return only these note IDs of the order, up to 100. An empty list returns every note.', 'woocommerce' ),
+					'description' => __( 'Return only these note IDs of the order, up to 100.', 'woocommerce' ),
+					'minItems'    => 1,
 					'maxItems'    => 100,
 					'items'       => array(
 						'type'    => 'integer',
