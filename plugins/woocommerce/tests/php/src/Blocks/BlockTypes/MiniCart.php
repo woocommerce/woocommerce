@@ -356,15 +356,15 @@ class MiniCart extends \WC_Unit_Test_Case {
 	/**
 	 * Data provider for the displayStyle attribute.
 	 *
-	 * @return array<string, array{0: string, 1: bool, 2: bool}>
+	 * @return array<string, array{0: string, 1: bool, 2: bool, 3: bool}>
 	 */
 	public function provider_display_style(): array {
 		return array(
-			'default (no attribute)' => array( '', true, false ),
-			'icon_only'              => array( ',"displayStyle":"icon_only"', true, false ),
-			'text_only'              => array( ',"displayStyle":"text_only"', false, true ),
-			'icon_and_text'          => array( ',"displayStyle":"icon_and_text"', true, true ),
-			'invalid value'          => array( ',"displayStyle":"foo"', true, false ),
+			'default (no attribute)' => array( '', true, false, false ),
+			'icon_only'              => array( ',"displayStyle":"icon_only"', true, false, false ),
+			'text_only'              => array( ',"displayStyle":"text_only"', false, true, true ),
+			'icon_and_text'          => array( ',"displayStyle":"icon_and_text"', true, true, false ),
+			'invalid value'          => array( ',"displayStyle":"foo"', true, false, false ),
 		);
 	}
 
@@ -376,8 +376,9 @@ class MiniCart extends \WC_Unit_Test_Case {
 	 * @param string $attrs          Serialized block attributes.
 	 * @param bool   $expects_icon   Whether the icon should be rendered.
 	 * @param bool   $expects_label  Whether the text label should be rendered.
+	 * @param bool   $expects_count  Whether the item count should be rendered as text.
 	 */
-	public function test_display_style_controls_icon_and_label( string $attrs, bool $expects_icon, bool $expects_label ): void {
+	public function test_display_style_controls_icon_and_label( string $attrs, bool $expects_icon, bool $expects_label, bool $expects_count ): void {
 		$block  = parse_blocks( '<!-- wp:woocommerce/mini-cart {"productCountVisibility":"always"' . $attrs . '} /-->' );
 		$output = render_block( $block[0] );
 
@@ -386,6 +387,9 @@ class MiniCart extends \WC_Unit_Test_Case {
 
 		$label_processor = new \WP_HTML_Tag_Processor( $output );
 		$this->assertSame( $expects_label, $label_processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__label' ) ), 'Text label visibility should match the display style.' );
+
+		$count_processor = new \WP_HTML_Tag_Processor( $output );
+		$this->assertSame( $expects_count, $count_processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__label-count' ) ), 'The item count should be rendered as text only in the text-only display style.' );
 
 		$button_processor = new \WP_HTML_Tag_Processor( $output );
 		$button_processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__button' ) );

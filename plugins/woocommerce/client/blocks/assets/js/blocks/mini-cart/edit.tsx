@@ -12,7 +12,6 @@ import {
 	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
 	__experimentalToggleGroupControl as ToggleGroupControl,
 	RadioControl,
-	SelectControl,
 } from '@wordpress/components';
 import { getSetting } from '@woocommerce/settings';
 import { __, isRTL } from '@wordpress/i18n';
@@ -124,33 +123,6 @@ const Edit = ( { attributes, setAttributes }: Props ): ReactElement => {
 		<div { ...blockProps }>
 			<InspectorControls>
 				<PanelBody title={ __( 'Settings', 'woocommerce' ) }>
-					<SelectControl
-						__nextHasNoMarginBottom
-						__next40pxDefaultSize
-						label={ __( 'Icon options', 'woocommerce' ) }
-						value={ displayStyle }
-						onChange={ ( value: DisplayStyle ) =>
-							setAttributes( { displayStyle: value } )
-						}
-						help={ __(
-							'Choose if you want to show an icon, a text label, or both.',
-							'woocommerce'
-						) }
-						options={ [
-							{
-								value: DisplayStyle.ICON_ONLY,
-								label: __( 'Icon-only', 'woocommerce' ),
-							},
-							{
-								value: DisplayStyle.TEXT_ONLY,
-								label: __( 'Text-only', 'woocommerce' ),
-							},
-							{
-								value: DisplayStyle.ICON_AND_TEXT,
-								label: __( 'Icon and text', 'woocommerce' ),
-							},
-						] }
-					/>
 					{ showIcon && (
 						<ToggleGroupControl
 							__nextHasNoMarginBottom
@@ -190,8 +162,35 @@ const Edit = ( { attributes, setAttributes }: Props ): ReactElement => {
 					>
 						<ToggleControl
 							__nextHasNoMarginBottom
+							label={ __( 'Icon', 'woocommerce' ) }
+							checked={ showIcon }
+							// At least one of icon or text must stay visible.
+							disabled={ ! showLabel }
+							onChange={ ( value ) =>
+								setAttributes( {
+									displayStyle: value
+										? DisplayStyle.ICON_AND_TEXT
+										: DisplayStyle.TEXT_ONLY,
+								} )
+							}
+						/>
+						<ToggleControl
+							__nextHasNoMarginBottom
+							label={ __( 'Text', 'woocommerce' ) }
+							checked={ showLabel }
+							disabled={ ! showIcon }
+							onChange={ ( value ) =>
+								setAttributes( {
+									displayStyle: value
+										? DisplayStyle.ICON_AND_TEXT
+										: DisplayStyle.ICON_ONLY,
+								} )
+							}
+						/>
+						<ToggleControl
+							__nextHasNoMarginBottom
 							__next40pxDefaultSize
-							label={ __( 'Display total price', 'woocommerce' ) }
+							label={ __( 'Total price', 'woocommerce' ) }
 							help={ __(
 								'Toggle to display the total price of products in the shopping cart. If no products have been added, the price will not display.',
 								'woocommerce'
@@ -204,50 +203,45 @@ const Edit = ( { attributes, setAttributes }: Props ): ReactElement => {
 							}
 						/>
 					</BaseControl>
-					{ showIcon && (
-						<BaseControl
-							__nextHasNoMarginBottom
-							id="wc-block-mini-cart__product-count-basecontrol"
-							label={ __(
-								'Show Cart Item Count:',
+					<BaseControl
+						__nextHasNoMarginBottom
+						id="wc-block-mini-cart__product-count-basecontrol"
+						label={ __( 'Show Cart Item Count:', 'woocommerce' ) }
+					>
+						<RadioControl
+							className="wc-block-mini-cart__product-count-radiocontrol"
+							selected={ productCountVisibility }
+							options={ [
+								{
+									label: __(
+										'Always (even if empty)',
+										'woocommerce'
+									),
+									value: 'always',
+								},
+								{
+									label: __(
+										'Only if cart has items',
+										'woocommerce'
+									),
+									value: 'greater_than_zero',
+								},
+								{
+									label: __( 'Never', 'woocommerce' ),
+									value: 'never',
+								},
+							] }
+							help={ __(
+								'The editor does not display the real count value, but a placeholder to indicate how it will look on the front-end.',
 								'woocommerce'
 							) }
-						>
-							<RadioControl
-								className="wc-block-mini-cart__product-count-radiocontrol"
-								selected={ productCountVisibility }
-								options={ [
-									{
-										label: __(
-											'Always (even if empty)',
-											'woocommerce'
-										),
-										value: 'always',
-									},
-									{
-										label: __(
-											'Only if cart has items',
-											'woocommerce'
-										),
-										value: 'greater_than_zero',
-									},
-									{
-										label: __( 'Never', 'woocommerce' ),
-										value: 'never',
-									},
-								] }
-								help={ __(
-									'The editor does not display the real count value, but a placeholder to indicate how it will look on the front-end.',
-									'woocommerce'
-								) }
-								onChange={ ( value ) =>
-									setAttributes( {
-										productCountVisibility: value,
-									} )
-								}
-							/>
-						</BaseControl>
-					) }
+							onChange={ ( value ) =>
+								setAttributes( {
+									productCountVisibility: value,
+								} )
+							}
+						/>
+					</BaseControl>
 					{ isSiteEditor && (
 						<ToggleGroupControl
 							__nextHasNoMarginBottom
@@ -377,6 +371,12 @@ const Edit = ( { attributes, setAttributes }: Props ): ReactElement => {
 					{ showLabel && (
 						<span className="wc-block-mini-cart__label">
 							{ __( 'Cart', 'woocommerce' ) }
+							{ ! showIcon &&
+								productCountVisibility !== 'never' && (
+									<span className="wc-block-mini-cart__label-count">
+										{ ` (${ productCount })` }
+									</span>
+								) }
 						</span>
 					) }
 					{ ! hasHiddenPrice && (
