@@ -1,6 +1,7 @@
 <?php
 declare( strict_types = 1 );
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentMode;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
@@ -184,5 +185,93 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 		$order->save();
 
 		$this->assertSame( '', wc_get_order( $order->get_id() )->get_payment_mode(), 'An unknown stored value should not be returned' );
+	}
+
+	/**
+	 * @testdox Should need processing when any line has no linked product, and not when every line is virtual and downloadable.
+	 * @testWith [0, 0, false]
+	 *           [0, 1, false]
+	 *           [1, 0, true]
+	 *           [3, 0, true]
+	 *           [1, 1, true]
+	 *           [3, 2, true]
+	 *
+	 * @param int  $unlinked_count             Number of line items with no linked product.
+	 * @param int  $virtual_downloadable_count Number of line items linked to a virtual, downloadable product.
+	 * @param bool $expected                   Expected needs_processing() result.
+	 */
+	public function test_needs_processing_with_lines_without_product( int $unlinked_count, int $virtual_downloadable_count, bool $expected ): void {
+		$order = $this->create_order_with_lines( $unlinked_count, $virtual_downloadable_count );
+
+		$this->assertSame( $expected, wc_get_order( $order->get_id() )->needs_processing() );
+	}
+
+	/**
+	 * @testdox Should need processing when a line's product has been deleted.
+	 */
+	public function test_needs_processing_when_line_product_was_deleted(): void {
+		$product = $this->create_virtual_downloadable_product();
+		$order   = wc_create_order();
+		$order->add_product( $product );
+		$order->save();
+
+		$product->delete( true );
+
+		$this->assertTrue( wc_get_order( $order->get_id() )->needs_processing(), 'A line whose product is gone cannot be shown to be virtual and downloadable' );
+	}
+
+	/**
+	 * @testdox Should move a paid order with only unlinked lines to processing, not completed.
+	 */
+	public function test_payment_complete_sets_processing_for_order_with_only_unlinked_lines(): void {
+		$order = $this->create_order_with_lines( 1, 0 );
+		$order->set_payment_method( 'bacs' );
+		$order->save();
+
+		$order->payment_complete();
+
+		$this->assertSame( OrderStatus::PROCESSING, wc_get_order( $order->get_id() )->get_status() );
+	}
+
+	/**
+	 * Create a saved order with unlinked lines followed by virtual, downloadable lines.
+	 *
+	 * @param int $unlinked_count             Number of line items with no linked product.
+	 * @param int $virtual_downloadable_count Number of line items linked to a virtual, downloadable product.
+	 * @return WC_Order
+	 */
+	private function create_order_with_lines( int $unlinked_count, int $virtual_downloadable_count ): WC_Order {
+		$order = wc_create_order();
+
+		for ( $i = 0; $i < $unlinked_count; $i++ ) {
+			$item = new WC_Order_Item_Product();
+			$item->set_name( 'Unlinked line ' . $i );
+			$item->set_quantity( 1 );
+			$item->set_total( '10' );
+			$order->add_item( $item );
+		}
+
+		for ( $i = 0; $i < $virtual_downloadable_count; $i++ ) {
+			$order->add_product( $this->create_virtual_downloadable_product() );
+		}
+
+		$order->calculate_totals();
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Create a virtual, downloadable simple product.
+	 *
+	 * @return WC_Product_Simple
+	 */
+	private function create_virtual_downloadable_product(): WC_Product_Simple {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_virtual( true );
+		$product->set_downloadable( true );
+		$product->save();
+
+		return $product;
 	}
 }
