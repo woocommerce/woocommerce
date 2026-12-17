@@ -340,6 +340,36 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse a fractional quantity after a refund of one unit of the line as a bad quantity, and 1.0 as a repeat of that refund.
+	 */
+	public function test_fractional_quantity_does_not_repeat_a_whole_unit_refund(): void {
+		$order   = $this->create_order();
+		$line_id = $this->get_product_line_id( $order );
+		$refund  = fn( $quantity ) => $this->refund(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'line_item_id' => $line_id,
+						'quantity'     => $quantity,
+					),
+				),
+			)
+		);
+		$first   = $refund( 1 );
+
+		$fraction = $refund( 1.5 );
+		$repeat   = $refund( 1.0 );
+
+		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
+		$this->assertWPError( $fraction );
+		$this->assertSame( 'woocommerce_ability_order_refund_missing_quantity_or_refund_total', $fraction->get_error_code() );
+		$this->assertWPError( $repeat );
+		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $repeat->get_error_code() );
+		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
+	}
+
+	/**
 	 * @testdox Should refuse a retry of a full refund as a repeat with that refund, not as an order that cannot be refunded.
 	 */
 	public function test_refuses_repeated_full_refund_as_duplicate(): void {
