@@ -1105,8 +1105,7 @@ Display the average rating of a product
 - **Name:** woocommerce/product-average-rating
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/single-product
-- **Supports:** color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight)
-- **Attributes:** textAlign
+- **Supports:** color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight, textAlign)
 
 ## Add to Cart Button - woocommerce/product-button
 
