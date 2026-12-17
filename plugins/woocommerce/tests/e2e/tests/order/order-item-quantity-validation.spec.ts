@@ -137,5 +137,47 @@ test.describe(
 			await expect( qtyInput ).toBeVisible();
 			await expect( qtyInput ).toBeFocused();
 		} );
+
+		test( 'the items panel Save button refuses an invalid step quantity', async ( {
+			page,
+		} ) => {
+			await page.goto(
+				`wp-admin/admin.php?page=wc-orders&action=edit&id=${ orderId }`
+			);
+
+			await page.locator( 'a.edit-order-item' ).first().click();
+			const qtyInput = page
+				.locator( 'input[name^="order_item_qty"]' )
+				.first();
+			await qtyInput.fill( '2.5' );
+
+			let saveRequestSent = false;
+			page.on( 'request', ( request ) => {
+				if (
+					request
+						.postData()
+						?.includes( 'action=woocommerce_save_order_items' )
+				) {
+					saveRequestSent = true;
+				}
+			} );
+
+			await page
+				.locator( '#woocommerce-order-items button.save-action' )
+				.click();
+
+			// The input is reported instead of sending the save request.
+			await expect( qtyInput ).toBeFocused();
+			expect( saveRequestSent ).toBe( false );
+
+			// Neither the quantity nor the line total was persisted.
+			await page.reload();
+			await expect(
+				page.locator( '#order_line_items td.quantity .view' ).first()
+			).toContainText( '2' );
+			await expect(
+				page.locator( '#order_line_items td.line_cost .view' ).first()
+			).toContainText( '20.00' );
+		} );
 	}
 );

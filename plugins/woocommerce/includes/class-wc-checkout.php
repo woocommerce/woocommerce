@@ -15,6 +15,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
@@ -467,7 +468,8 @@ class WC_Checkout {
 			return $order_id;
 		}
 
-		$order = null;
+		$order          = null;
+		$is_order_saved = false;
 
 		try {
 			$order_id = absint( WC()->session->get( 'order_awaiting_payment' ) );
@@ -585,7 +587,8 @@ class WC_Checkout {
 			do_action( 'woocommerce_checkout_create_order', $order, $data );
 
 			// Save the order.
-			$order_id = $order->save();
+			$order_id       = $order->save();
+			$is_order_saved = true;
 
 			// This acquires the lock for a new order, or confirms ownership of a resumed order.
 			if ( ! OrderController::lock_order( $order_id ) ) {
@@ -629,7 +632,9 @@ class WC_Checkout {
 			return $order_id;
 		} catch ( Exception $e ) {
 			if ( $order instanceof WC_Order ) {
-				wc_release_coupons_for_order( $order );
+				// Until it is saved, the order holds this attempt's changes, such as a resumed order's staged item removals.
+				// Saving its meta would write them on HPOS, so release the coupon holds without saving the order.
+				wc_release_coupons_for_order( $order, $is_order_saved );
 				/**
 				 * Action hook fired when an order is discarded due to Exception.
 				 *
@@ -926,6 +931,11 @@ class WC_Checkout {
 						'variation_id' => $product->is_type( ProductType::VARIATION ) ? $product->get_id() : 0,
 					)
 				);
+			}
+
+			// Keep the cart's whole amounts and the price they were split from, so recalculating the order splits it again.
+			if ( $item instanceof WC_Order_Item_Product ) {
+				wc_get_container()->get( EnteredLinePrice::class )->record_cart_line( $item, $values, $product instanceof WC_Product ? $product : null );
 			}
 
 			$item->set_backorder_meta();

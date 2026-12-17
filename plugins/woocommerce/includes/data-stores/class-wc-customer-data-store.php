@@ -102,6 +102,19 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 	}
 
 	/**
+	 * Drop the cached copies of a customer, so the next read loads it from the database.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Customer $customer Customer object.
+	 * @return void
+	 */
+	public function clean_object_cache( $customer ) {
+		parent::clean_object_cache( $customer );
+		clean_user_cache( $customer->get_id() );
+	}
+
+	/**
 	 * Method to create a new customer in the database.
 	 *
 	 * @since 3.0.0
@@ -670,7 +683,7 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 	 * Query customers ordered by allowed fields.
 	 *
 	 * @param array $args Query arguments.
-	 * @return object Object containing customers in the requested order, total, and max_num_pages.
+	 * @return stdClass Object containing customers in the requested order, total, and max_num_pages.
 	 */
 	public function query_customers( array $args = array() ) {
 		global $wpdb;

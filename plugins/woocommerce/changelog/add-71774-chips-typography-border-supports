@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add font family, font weight, font style, line height, border width and border style settings to the Chips block.

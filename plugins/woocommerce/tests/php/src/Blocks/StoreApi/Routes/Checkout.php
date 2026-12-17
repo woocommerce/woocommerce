@@ -16,6 +16,7 @@ use Automattic\WooCommerce\StoreApi\Routes\V1\Checkout as CheckoutRoute;
 use Automattic\WooCommerce\StoreApi\Routes\V1\CheckoutOrder as CheckoutOrderRoute;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Enums\OrderStatus;
@@ -190,6 +191,9 @@ class Checkout extends \WP_Test_REST_TestCase {
 	 */
 	protected function tearDown(): void {
 		try {
+			// Resets wc_log_order_step()'s static state between tests.
+			wc_log_order_step( 'Test cleanup', null, true );
+
 			$this->remove_inserted_tax_rates();
 
 			remove_filter( 'woocommerce_set_cookie_enabled', array( $this, 'filter_woocommerce_set_cookie_enabled' ) );
@@ -4903,6 +4907,70 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox GET checkout succeeds when another request changed the session, while placing an order is still refused.
+	 */
+	public function test_get_succeeds_when_persisted_session_changed(): void {
+		// Simulate another request saving the session after this one loaded it.
+		SessionConcurrencyGuard::capture( WC()->session, array( 'simulated' => 'stale' ) );
+
+		$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( 0, $response->get_data()['order_id'] );
+
+		$response = $this->dispatch_store_api_request(
+			'POST',
+			'/wc/store/v1/checkout',
+			array(
+				'billing_address'  => (object) $this->get_fallback_billing_address(),
+				'shipping_address' => (object) $this->get_fallback_billing_address(),
+				'payment_method'   => WC_Gateway_BACS::ID,
+			)
+		);
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_checkout_session_changed', $response->get_data()['code'] );
+	}
+
+	/**
+	 * @testdox GET checkout returns the stored draft order without saving it when another request changed the session.
+	 */
+	public function test_get_does_not_update_draft_order_when_persisted_session_changed(): void {
+		$order = new \WC_Order();
+		foreach ( wc()->cart->get_cart() as $cart_item ) {
+			$order->add_product( $cart_item['data'], $cart_item['quantity'] );
+		}
+		$order->set_status( OrderStatus::PENDING );
+		$order->set_cart_hash( wc()->cart->get_cart_hash() );
+		$order->calculate_totals();
+		$order->save();
+		wc()->session->set( 'store_api_draft_order', $order->get_id() );
+
+		$saves = 0;
+		$count = function ( $saved_order ) use ( &$saves, $order ) {
+			if ( $saved_order->get_id() === $order->get_id() ) {
+				++$saves;
+			}
+		};
+		add_action( 'woocommerce_before_order_object_save', $count );
+
+		try {
+			$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
+			$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+			$this->assertSame( $order->get_id(), $response->get_data()['order_id'], 'Setup: GET should reuse the pending order.' );
+			$this->assertGreaterThan( 0, $saves, 'Setup: GET should update the order when the session is unchanged.' );
+
+			$saves = 0;
+			SessionConcurrencyGuard::capture( WC()->session, array( 'simulated' => 'stale' ) );
+
+			$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
+			$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+			$this->assertSame( $order->get_id(), $response->get_data()['order_id'] );
+			$this->assertSame( 0, $saves, 'GET must not overwrite the order with session data another request replaced.' );
+		} finally {
+			remove_action( 'woocommerce_before_order_object_save', $count );
+		}
+	}
+
+	/**
 	 * GET /wc/store/v1/checkout against a populated cart must not create a draft order.
 	 *
 	 * Prior to 10.8.0, simply rendering the checkout block triggered a draft order creation
@@ -6071,22 +6139,22 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox is_valid_draft_order() keeps reusing a placed pending order in $country when the session fills the customer's empty billing state with the default location's state on the next request.
+	 * @testdox is_valid_draft_order() keeps reusing a placed pending order in $country when the customer's billing state is the default location's state, left over from an earlier request.
 	 * @testWith ["GB", "SW1A 1AA"]
 	 *           ["FR", "75001"]
 	 *
 	 * @param string $country  Country of the customer and the order: one with free-text states, one with none.
 	 * @param string $postcode Postcode of the customer and the order.
 	 */
-	public function test_placed_order_is_reused_when_session_fills_empty_billing_state( string $country, string $postcode ): void {
+	public function test_placed_order_is_reused_when_customer_has_leftover_default_state( string $country, string $postcode ): void {
 		$this->set_taxes_based_on( 'billing' );
 		$order = $this->create_pending_order_for_customer_without_state( $country, $postcode );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state();
 
-		$this->assertSame( 'CA', WC()->customer->get_billing_state(), 'Baseline: the session must fill the empty billing state with the shop state.' );
+		$this->assertSame( 'CA', WC()->customer->get_billing_state(), 'Baseline: the customer must keep the leftover shop state.' );
 		$this->assertSame( '', $order->get_billing_state(), 'Baseline: the placed order must have no billing state.' );
-		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A state the session filled in is not a move to another tax location, so the order must still be reused.' );
+		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A leftover default state is not a move to another tax location, so the order must still be reused.' );
 	}
 
 	/**
@@ -6096,26 +6164,26 @@ class Checkout extends \WP_Test_REST_TestCase {
 		update_option( 'woocommerce_calc_taxes', 'no' );
 		$order = $this->create_pending_order_for_customer_without_state( 'GB', 'SW1A 1AA' );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state();
 		// A client that sends the billing address as the shipping address passes the filled-in state along.
 		WC()->customer->set_shipping_state( WC()->customer->get_billing_state() );
 
 		$this->assertSame( 'CA', WC()->customer->get_shipping_state(), 'Baseline: the customer must carry the shop state as the shipping state.' );
-		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A state the session filled in is not a move to another destination, so the order must still be reused.' );
+		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A leftover default state is not a move to another destination, so the order must still be reused.' );
 	}
 
 	/**
-	 * @testdox Checkout reuses a placed pending order when the retry sends back the billing state the session filled in.
+	 * @testdox Checkout reuses a placed pending order when the retry sends back the leftover default billing state the session holds.
 	 */
 	public function test_post_reuses_pending_order_when_request_returns_session_default_state(): void {
 		$this->set_taxes_based_on( 'billing' );
 		$order = $this->create_pending_order_for_customer_without_state( 'GB', 'SW1A 1AA' );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state();
 
 		$cart          = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) )->get_data();
 		$billing_state = ( (array) $cart['billing_address'] )['state'];
-		$this->assertSame( 'CA', $billing_state, 'Baseline: the cart response must hand the client the filled-in billing state.' );
+		$this->assertSame( 'CA', $billing_state, 'Baseline: the cart response must hand the client the leftover billing state.' );
 
 		$address = array(
 			'address_1' => '1 High St',
@@ -6147,13 +6215,13 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox is_valid_draft_order() keeps reusing a placed pending order when the default location changes after the session filled in the state.
+	 * @testdox is_valid_draft_order() keeps reusing a placed pending order when the default location changes after the customer got the default state.
 	 */
 	public function test_placed_order_is_reused_when_default_location_changes_after_fill(): void {
 		$this->set_taxes_based_on( 'billing' );
 		$order = $this->create_pending_order_for_customer_without_state( 'GB', 'SW1A 1AA' );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state();
 		// As when geolocation resolves the visitor on a later request.
 		add_filter(
 			'woocommerce_customer_default_location_array',
@@ -6168,17 +6236,17 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox is_valid_draft_order() keeps reusing a placed pending order when the filled-in state comes from a filtered default location.
+	 * @testdox is_valid_draft_order() keeps reusing a placed pending order when the leftover state comes from a filtered default location.
 	 */
 	public function test_placed_order_is_reused_when_filled_state_comes_from_filtered_default(): void {
 		add_filter( 'woocommerce_customer_default_location', static fn() => 'US:NY' );
 		$this->set_taxes_based_on( 'billing' );
 		$order = $this->create_pending_order_for_customer_without_state( 'GB', 'SW1A 1AA' );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state( 'NY' );
 
-		$this->assertSame( 'NY', WC()->customer->get_billing_state(), 'Baseline: the session must fill the empty billing state from the filtered default.' );
-		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A state filled in from the default location is read as empty when it is not the shop base state either.' );
+		$this->assertSame( 'NY', WC()->customer->get_billing_state(), 'Baseline: the customer must keep the leftover state from the filtered default.' );
+		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A leftover state from the default location is read as empty when it is not the shop base state either.' );
 	}
 
 	/**
@@ -6313,6 +6381,17 @@ class Checkout extends \WP_Test_REST_TestCase {
 	private function reload_customer_from_session(): void {
 		WC()->customer->save();
 		WC()->customer = new \WC_Customer( get_current_user_id(), true );
+	}
+
+	/**
+	 * Gives the customer the default location's state as their billing state and reloads them from the session.
+	 * Sessions and accounts saved before 11.5.0 still hold that state on addresses in other countries.
+	 *
+	 * @param string $state The default location's state.
+	 */
+	private function reload_customer_with_leftover_default_state( string $state = 'CA' ): void {
+		WC()->customer->set_billing_state( $state );
+		$this->reload_customer_from_session();
 	}
 
 	/**
@@ -7067,6 +7146,97 @@ class Checkout extends \WP_Test_REST_TestCase {
 		);
 		$this->assertCount( 1, $orders, 'Exactly one order should exist.' );
 		$this->assertTrue( $orders[0]->has_status( OrderStatus::PENDING ), 'The order never took payment, so it must be left awaiting payment.' );
+	}
+
+	/**
+	 * Checkout failures and whether the debug log should survive each one.
+	 *
+	 * @return array<string, array{\Throwable, int, string, bool}>
+	 */
+	public function provider_checkout_failures_and_expected_debug_log_outcome(): array {
+		return array(
+			'unexpected server error'                  => array(
+				new \Error( 'Extension raised an engine error while taking payment.' ),
+				500,
+				'woocommerce_rest_unknown_server_error',
+				true,
+			),
+			'ordinary client error (declined payment)' => array(
+				new \Exception( 'Card declined.' ),
+				400,
+				'woocommerce_rest_checkout_process_payment_error',
+				false,
+			),
+		);
+	}
+
+	/**
+	 * @testdox The place-order debug log is kept only for an unexpected server error, not an ordinary client error: $_dataName.
+	 * @dataProvider provider_checkout_failures_and_expected_debug_log_outcome
+	 *
+	 * @param \Throwable $failure         The failure raised while the gateway is taking payment.
+	 * @param int        $expected_status The HTTP status the checkout should fail with.
+	 * @param string     $expected_code   The REST error code the checkout should fail with.
+	 * @param bool       $log_is_kept     Whether the debug log trail should survive this failure.
+	 */
+	public function test_debug_log_kept_only_for_unexpected_server_errors( \Throwable $failure, int $expected_status, string $expected_code, bool $log_is_kept ) {
+		add_action(
+			'woocommerce_rest_checkout_process_payment_with_context',
+			function () use ( $failure ) {
+				throw $failure;
+			},
+			998
+		);
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+
+		$this->assertSame( $expected_status, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( $expected_code, $response->get_data()['code'] );
+
+		$orders = wc_get_orders(
+			array(
+				'limit'  => -1,
+				'status' => 'any',
+			)
+		);
+		$this->assertCount( 1, $orders, 'Exactly one order should exist.' );
+
+		if ( $log_is_kept ) {
+			$this->assertStringStartsWith( 'place-order-debug-', $orders[0]->get_meta( '_debug_log_source' ), 'The debug log trail must be kept for an unexpected server error, not cleared.' );
+			$this->assertEmpty( $orders[0]->get_meta( '_debug_log_source_pending_deletion' ), 'The debug log must not be scheduled for deletion on an unexpected server error.' );
+		} else {
+			$this->assertEmpty( $orders[0]->get_meta( '_debug_log_source' ), 'The debug log trail must be cleared for an ordinary client error.' );
+			$this->assertStringStartsWith( 'place-order-debug-', $orders[0]->get_meta( '_debug_log_source_pending_deletion' ), 'The debug log must be scheduled for deletion on an ordinary client error.' );
+		}
+	}
+
+	/**
+	 * @testdox The place-order debug log is kept when a gateway reports an error without throwing.
+	 */
+	public function test_debug_log_kept_when_gateway_reports_error_without_throwing() {
+		add_action(
+			'woocommerce_rest_checkout_process_payment_with_context',
+			function ( $context, &$payment_result ) {
+				$payment_result->set_status( 'error' );
+			},
+			998,
+			2
+		);
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+
+		$this->assertSame( 500, $response->get_status(), print_r( $response->get_data(), true ) );
+
+		$orders = wc_get_orders(
+			array(
+				'limit'  => -1,
+				'status' => 'any',
+			)
+		);
+		$this->assertCount( 1, $orders, 'Exactly one order should exist.' );
+
+		$this->assertStringStartsWith( 'place-order-debug-', $orders[0]->get_meta( '_debug_log_source' ), 'The debug log trail must be kept when a gateway reports an error, not cleared.' );
+		$this->assertEmpty( $orders[0]->get_meta( '_debug_log_source_pending_deletion' ), 'The debug log must not be scheduled for deletion when a gateway reports an error.' );
 	}
 
 	/**

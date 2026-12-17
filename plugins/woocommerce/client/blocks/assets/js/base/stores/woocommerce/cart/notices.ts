@@ -36,7 +36,8 @@ const generateInfoNotice = ( message: string ): Notice => ( {
 
 /**
  * Builds a `Set` of pre-existing cart-line keys to suppress from the
- * "quantity changed" auto-update notice after a successful keyless add.
+ * "quantity changed" auto-update notice after `addCartItem` or
+ * `batchAddCartItems` succeeds.
  *
  * For each product entry in `products`, computes:
  *   - `serverTotal` = sum of the committed server cart's lines matching that
@@ -51,15 +52,15 @@ const generateInfoNotice = ( message: string ): Notice => ( {
  * When the totals diverge, the product's keys are left out of the set and
  * the diff fires normally, reporting the server's actual quantity.
  *
- * Only keyless adds should call this helper. Keyed `update-item` changes
- * must never populate `products`; leaving their line keys out of the
- * suppression set ensures the "your change was undone" notice keeps firing.
+ * Only the add actions call this helper. `updateCartItem` changes never
+ * populate `products`; leaving their line keys out of the suppression set
+ * ensures the "your change was undone" notice keeps firing.
  *
  * @param products   Per-product capture records, one per added product.
  * @param serverCart The committed server cart to sum against.
  * @return The flat set of pre-existing line keys to suppress.
  */
-export function computeKeylessAddSuppressKeys(
+export function computeAddSuppressKeys(
 	products: Array< {
 		/** The product id used for matching. */
 		id: number;
@@ -103,16 +104,16 @@ export function computeKeylessAddSuppressKeys(
  * Auto-update notices fire for server lines whose quantity differs from the
  * post-optimistic snapshot, with one suppression rule: any line whose key
  * appears in `suppressKeys` is skipped unconditionally. The action populates
- * `suppressKeys` with the pre-existing keys of products whose keyless add was
- * exact (server total == pre-add total + posted delta), so a successful keyless
- * add never emits a spurious "quantity changed" notice regardless of which
- * server line received the delta. Genuine server changes (cap, clamp, concurrent
+ * `suppressKeys` with the pre-existing keys of products whose add was exact
+ * (server total == pre-add total + posted delta), so a successful add never
+ * emits a spurious "quantity changed" notice regardless of which server line
+ * received the delta. Genuine server changes (cap, clamp, concurrent
  * mutation) still notify because they make the per-product totals diverge and
  * the keys are left out of the set.
  *
- * Keyed `update-item` changes and `removeCartItem` never populate
- * `suppressKeys` (the parameter defaults to an empty set), so their notice
- * behavior is byte-for-byte unchanged.
+ * `updateCartItem` and `removeCartItem` never populate `suppressKeys` (the
+ * parameter defaults to an empty set), so every quantity the server set
+ * differently from theirs is notified.
  *
  * @param oldCart      The post-optimistic cart snapshot used as the diff baseline.
  * @param newCart      The committed server cart to diff against.
@@ -146,8 +147,8 @@ export const getInfoNoticesFromCartUpdates = (
 	// Lines whose key appears in suppressKeys are skipped: the action proved that
 	// the product's add was exact (server total == expected total), so any
 	// quantity difference on those lines is an intentional add result, not a
-	// server-initiated change. Keyed update-item lines and removeCartItem lines
-	// are never in suppressKeys, so their notice behavior is unchanged.
+	// server-initiated change. Lines changed by updateCartItem or removeCartItem
+	// are never in suppressKeys.
 	const autoUpdatedToNotify = newItems.filter( ( item ) => {
 		if ( ! isCartItem( item ) ) {
 			return false;

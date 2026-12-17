@@ -3,6 +3,11 @@
  */
 import debugFactory from 'debug';
 
+/**
+ * Internal dependencies
+ */
+import { LAX_MARKER_KEY } from './anon-id';
+
 const debug = debugFactory( 'wc-analytics:tracking-cookies' );
 
 /**
@@ -19,9 +24,15 @@ function getCookieDomains(): string[] {
 }
 
 /**
- * Expire the Tracks cookies on every domain they may have been set on, for when statistics consent is denied.
+ * Expire the Tracks cookies on every domain they may have been set on, and forget the `tk_ai` rewrite, for when statistics consent is denied.
  */
 export function clearTrackingCookies(): void {
+	try {
+		window.localStorage.removeItem( LAX_MARKER_KEY );
+	} catch {
+		// Storage is blocked, so the marker was never stored.
+	}
+
 	// Not `getCookie()`: it returns null when the same name is set both host-only and on a parent domain.
 	const cookies = document.cookie.split( '; ' );
 	const present = TRACKING_COOKIE_NAMES.filter( name =>

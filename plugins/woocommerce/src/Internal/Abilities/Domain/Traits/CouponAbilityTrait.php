@@ -7,6 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -24,12 +26,12 @@ trait CouponAbilityTrait {
 	}
 
 	/**
-	 * Get the schema for a single coupon in a response.
+	 * Get the schema for a single coupon in a response, with the fields extensions register on coupons.
 	 *
 	 * @return array
 	 */
 	protected static function get_coupon_output_schema(): array {
-		return array(
+		$schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
 				'id'                          => array( 'type' => 'integer' ),
@@ -105,6 +107,7 @@ trait CouponAbilityTrait {
 			),
 			'additionalProperties' => false,
 		);
+		return ExtensibleAbilities::add_fields_schema( $schema, 'coupon' );
 	}
 
 	/**
@@ -185,7 +188,8 @@ trait CouponAbilityTrait {
 		if ( 'shop_coupon' !== get_post_type( $coupon_id ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_coupon_not_found',
-				__( 'Coupon not found.', 'woocommerce' ),
+				/* translators: %d: coupon ID. */
+				sprintf( __( 'Coupon %d does not exist. Use the woocommerce/coupons-query ability to find the coupon ID.', 'woocommerce' ), $coupon_id ),
 				array( 'status' => 404 )
 			);
 		}
@@ -307,12 +311,28 @@ trait CouponAbilityTrait {
 	}
 
 	/**
+	 * Format a coupon as it is stored after a save, so the response shows what hooks and after-save callbacks wrote.
+	 *
+	 * @param \WC_Coupon $coupon Saved coupon.
+	 * @return array|\WP_Error A WP_Error when the coupon cannot be read back.
+	 */
+	protected static function format_saved_coupon_for_response( \WC_Coupon $coupon ) {
+		try {
+			$stored = new \WC_Coupon( $coupon );
+		} catch ( \Exception $e ) {
+			return new \WP_Error( 'woocommerce_ability_coupon_not_read_back', __( 'The coupon was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
+
+		return self::format_coupon_for_response( $stored );
+	}
+
+	/**
 	 * Format a coupon for ability output.
 	 *
 	 * @param \WC_Coupon $coupon Coupon object.
-	 * @return array
+	 * @return array|\WP_Error The error of an extension field that failed.
 	 */
-	protected static function format_coupon_for_response( \WC_Coupon $coupon ): array {
+	protected static function format_coupon_for_response( \WC_Coupon $coupon ) {
 		$usage_limit          = $coupon->get_usage_limit();
 		$usage_limit_per_user = $coupon->get_usage_limit_per_user();
 
@@ -370,11 +390,12 @@ trait CouponAbilityTrait {
 				$output['expiry']['last_valid_day'] = $local->modify( '-1 day' )->format( 'Y-m-d' );
 			}
 		}
-		return array_filter(
+		$output = array_filter(
 			$output,
 			static function ( $value ) {
 				return null !== $value;
 			}
 		);
+		return ExtensibleAbilities::add_fields_to_object( $output, 'coupon', $coupon );
 	}
 }

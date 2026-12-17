@@ -9,7 +9,7 @@ import { test, expect, request } from '@playwright/test';
 import { setOption } from '../../utils/options';
 import { accessTheEmailEditor } from '../../utils/email';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
-import { locks } from '../../fixtures/fixtures';
+import { locks, tags } from '../../fixtures/fixtures';
 
 const setFeatureFlag = async ( baseURL: string | undefined, value: string ) => {
 	if ( ! baseURL ) {
@@ -30,7 +30,7 @@ const setFeatureFlag = async ( baseURL: string | undefined, value: string ) => {
  */
 test.describe(
 	'WooCommerce Email Editor Tracking Selectors',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 

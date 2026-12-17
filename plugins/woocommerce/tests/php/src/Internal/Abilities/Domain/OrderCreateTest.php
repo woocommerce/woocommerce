@@ -18,12 +18,29 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
 	/**
+	 * An administrator, who may create orders.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'administrator' ) );
+	}
+
+	/**
 	 * Log in as an administrator, who may create orders.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->isolate_extensible_abilities();
+		wp_set_current_user( self::$acting_user_id );
 	}
 
 	/**
@@ -66,7 +83,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 				'stock_quantity' => 10,
 			)
 		);
-		$variation = wc_get_product( WC_Helper_Product::create_variation_product()->get_children()[0] );
+		$variation = $this->create_variable_product()[1];
 		$paid      = did_action( 'woocommerce_order_status_pending_to_processing' );
 		$edits     = did_action( 'woocommerce_order_edit_status' );
 
@@ -200,7 +217,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	public function test_refuses_bad_input_and_creates_nothing( bool $enabled ): void {
 		$this->set_feature( $enabled );
 		$this->enable_gateway( 'bacs', 'Bank transfer' );
-		$variable = WC_Helper_Product::create_variation_product();
+		$variable = $this->create_variable_product()[0];
 		$before   = $this->get_order_ids();
 
 		$error = $this->execute_error(
@@ -262,28 +279,78 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the saved order, not changes that a listener made in memory after the only save, with the feature on.
+	 * @testdox Should fire woocommerce_new_order with the product lines on the order, and woocommerce_new_order_item with the order ID.
 	 */
-	public function test_returns_the_saved_order(): void {
-		$this->set_feature( true );
-		$product = WC_Helper_Product::create_simple_product();
+	public function test_fires_the_new_order_hooks_with_the_lines_and_the_order_id(): void {
+		$product            = WC_Helper_Product::create_simple_product();
+		$lines_on_new_order = null;
+		$line_order_ids     = array();
 		add_action(
-			'woocommerce_after_order_object_save',
-			static function ( \WC_Order $order ): void {
-				$order->set_billing_email( 'unsaved@example.com' );
-			}
+			'woocommerce_new_order',
+			static function ( $order_id, $order ) use ( &$lines_on_new_order ): void {
+				$lines_on_new_order = count( $order->get_items() );
+			},
+			10,
+			2
+		);
+		add_action(
+			'woocommerce_new_order_item',
+			static function ( $item_id, $item, $order_id ) use ( &$line_order_ids ): void {
+				if ( $item instanceof \WC_Order_Item_Product ) {
+					$line_order_ids[] = $order_id;
+				}
+			},
+			10,
+			3
 		);
 
 		$result = $this->execute(
-			array(
-				'billing'    => array( 'email' => 'ana@example.com' ),
-				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
-			)
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
 		);
 
-		$this->assertSame( 'ana@example.com', $result['order']['billing_email'] );
-		$this->assertArrayHasKey( 'date_modified', $result['order'] );
-		$this->assertCount( 1, $result['order']['line_items'] );
+		$this->assertSame( 1, $lines_on_new_order, 'A listener of the new order should see its product line.' );
+		$this->assertSame( array( $result['order']['id'] ), $line_order_ids, 'A listener of the new line should get the ID of its order.' );
+	}
+
+	/**
+	 * @testdox Should pass the order to woocommerce_get_product_from_item while it builds a product line.
+	 */
+	public function test_passes_the_order_to_the_product_from_item_filter(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$orders  = array();
+		add_filter(
+			'woocommerce_get_product_from_item',
+			static function ( $line_product, $item, $order ) use ( &$orders ) {
+				unset( $item );
+				$orders[] = $order;
+				return $line_product;
+			},
+			10,
+			3
+		);
+
+		$this->execute(
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
+		);
+
+		$this->assertNotEmpty( $orders );
+		$this->assertContainsOnlyInstancesOf( \WC_Order::class, $orders, 'A listener of the filter should get the order, as checkout and the admin give it.' );
+	}
+
+	/**
+	 * @testdox Should create the order with the default tax class on a line whose product reports a tax class that does not exist.
+	 */
+	public function test_creates_the_order_when_a_product_reports_an_unknown_tax_class(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		add_filter( 'woocommerce_product_get_tax_class', static fn() => 'no-such-class' );
+
+		$result = $this->execute(
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
+		);
+
+		$line = array_values( wc_get_order( $result['order']['id'] )->get_items() )[0];
+		$this->assertSame( '', $line->get_tax_class(), 'The line should keep the default tax class, as WC_Order::add_product() does.' );
+		$this->assertSame( $product->get_name(), $line->get_name() );
 	}
 
 	/**
@@ -473,6 +540,19 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			return;
 		}
 		update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', 'no' );
+	}
+
+	/**
+	 * Create a variable product with one variation priced at 10.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: \WC_Product_Variation}
+	 */
+	private function create_variable_product(): array {
+		return WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Variable product',
+			array( 'pa_size' => 'small' ),
+			array( 'size' => array( 'small' ) )
+		);
 	}
 
 	/**

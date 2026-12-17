@@ -7,7 +7,9 @@ use Automattic\WooCommerce\Internal\Admin\SiteHealth;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Download_Directories;
+use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 use WC_Admin_Notices;
+use WC_Helper_Product;
 use WC_Unit_Test_Case;
 use WP_Error;
 use WP_REST_Request;
@@ -24,6 +26,20 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	private SiteHealth $sut;
 
 	/**
+	 * Temporary uploads directory created by the current test, if any.
+	 *
+	 * @var string|null
+	 */
+	private ?string $temporary_uploads_directory = null;
+
+	/**
+	 * Uploaded file paths requested through serve_uploads_directly().
+	 *
+	 * @var string[]
+	 */
+	private array $requested_upload_paths = array();
+
+	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
@@ -37,6 +53,11 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
+		if ( $this->temporary_uploads_directory ) {
+			FilesystemUtil::get_wp_filesystem_direct()->rmdir( $this->temporary_uploads_directory, true );
+			$this->temporary_uploads_directory = null;
+		}
+
 		delete_option( 'wc_downloads_approved_directories_mode' );
 		delete_option( 'woocommerce_file_download_method' );
 		WC_Admin_Notices::remove_notice( 'download_directories_sync_complete', true );
@@ -330,37 +351,82 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Upload directory protection check is critical when the web server serves uploaded files directly.
+	 * @testdox Upload directory protection check is critical when the web server serves uploaded files directly and the store has downloadable products.
 	 */
 	public function test_uploads_directory_protection_is_critical_when_files_are_served_directly(): void {
-		$uploads         = wp_get_upload_dir();
-		$requested_paths = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, &$requested_paths ) {
-			unset( $_preempt, $_parsed_args );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_downloadable( true );
+		$product->save();
 
-			$path              = str_replace( $uploads['baseurl'], $uploads['basedir'], $url );
-			$requested_paths[] = $path;
-
-			return array(
-				'headers'  => array(),
-				'body'     => file_get_contents( $path ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-				'response' => array(
-					'code'    => 200,
-					'message' => 'OK',
-				),
-				'cookies'  => array(),
-				'filename' => null,
-			);
-		};
-
-		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+		$directory = $this->use_temporary_uploads_directory();
+		$this->serve_uploads_directly();
 
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
 		$this->assertSame( 'critical', $result['status'], 'Directly downloadable files should be a confirmed security failure.' );
-		$this->assertSame( 'Downloadable product files can be accessed directly from the web', $result['label'], 'Directly downloadable files should report that files are exposed.' );
-		$this->assertStringStartsWith( $uploads['basedir'] . '/woocommerce_uploads/', $requested_paths[0], 'The check should request a file in the WooCommerce uploads directory.' );
-		$this->assertFileDoesNotExist( $requested_paths[0], 'The temporary file should be deleted after the request.' );
+		$this->assertSame( 'Files in the WooCommerce uploads directory can be accessed directly from the web', $result['label'], 'Directly downloadable files should report that files are exposed.' );
+		$this->assertStringStartsWith( $directory . '/woocommerce_uploads/', $this->requested_upload_paths[0], 'The check should request a file in the WooCommerce uploads directory.' );
+		$this->assertFileDoesNotExist( $this->requested_upload_paths[0], 'The temporary file should be deleted after the request.' );
+	}
+
+	/**
+	 * @testdox Upload directory protection check is only critical without downloadable products when the directory holds a file WooCommerce did not add itself.
+	 * @testWith [["index.html", ".htaccess", "reports/index.html", "reports/.htaccess", "abc123-GeoLite2-Country.mmdb"], "recommended", "WooCommerce uploads directory is not protected"]
+	 *           [["index.html", "reports/wc-customers-report-export-17700000001234.csv"], "critical", "Files in the WooCommerce uploads directory can be accessed directly from the web"]
+	 *           [["index.html", "reports/abc123-GeoLite2-Country.mmdb"], "critical", "Files in the WooCommerce uploads directory can be accessed directly from the web"]
+	 *
+	 * @param string[] $files           Files to put in the WooCommerce uploads directory.
+	 * @param string   $expected_status Expected Site Health status.
+	 * @param string   $expected_label  Expected Site Health label.
+	 */
+	public function test_uploads_directory_protection_severity_without_downloadable_products( array $files, string $expected_status, string $expected_label ): void {
+		$directory = $this->use_temporary_uploads_directory();
+
+		foreach ( $files as $file ) {
+			wp_mkdir_p( dirname( "{$directory}/woocommerce_uploads/{$file}" ) );
+			file_put_contents( "{$directory}/woocommerce_uploads/{$file}", 'contents' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
+
+		$this->serve_uploads_directly();
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( $expected_status, $result['status'], 'Severity should depend on whether anything in the directory is at risk.' );
+		$this->assertSame( $expected_label, $result['label'], 'The label should match the severity.' );
+	}
+
+	/**
+	 * @testdox Upload directory protection check explains on Apache that the .htaccess file is probably ignored.
+	 */
+	public function test_uploads_directory_protection_explains_ignored_htaccess_on_apache(): void {
+		global $is_apache;
+
+		$was_apache = $is_apache;
+		$is_apache  = true; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->serve_uploads_directly();
+
+		try {
+			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		} finally {
+			$is_apache = $was_apache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+
+		$this->assertStringContainsString( 'AllowOverride', $result['description'], 'Apache servers that serve the files should be pointed at their .htaccess setting.' );
+		$this->assertStringContainsString( 'using_apache_server_to_protect_your_uploads_directory', $result['actions'], 'Apache servers should get a link to the Apache configuration guide.' );
+	}
+
+	/**
+	 * @testdox Upload directory protection check asks to check again when it can't tell whether the store has downloadable products.
+	 */
+	public function test_uploads_directory_protection_asks_to_check_again_while_product_data_is_updated(): void {
+		update_option( 'woocommerce_product_lookup_table_is_generating', true );
+		$this->use_temporary_uploads_directory();
+		$this->serve_uploads_directly();
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( 'recommended', $result['status'], 'An empty directory should not be critical while product data is being updated.' );
+		$this->assertStringContainsString( 'Check again once the update finishes', $result['description'], 'The description should say why the result may change.' );
 	}
 
 	/**
@@ -395,7 +461,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
 		$this->assertSame( 'good', $result['status'], 'Files that are not served should be reported as protected.' );
-		$this->assertStringContainsString( 'Downloadable product files cannot be accessed directly from the web.', $result['description'], 'The protected description should refer to file access.' );
+		$this->assertStringContainsString( 'Files in the WooCommerce uploads directory cannot be accessed directly from the web.', $result['description'], 'The protected description should refer to file access.' );
 	}
 
 	/**
@@ -502,6 +568,57 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'recommended', $result['status'], 'A file that cannot be written should not be reported as a confirmed security failure.' );
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A file that cannot be written should report that the result could not be verified.' );
 		$this->assertSame( 0, $request_count, 'No request should be made without a temporary file.' );
+	}
+
+	/**
+	 * Make loopback requests to uploaded files return their contents, as a server that doesn't block them would.
+	 *
+	 * Requested file paths are recorded in $requested_upload_paths.
+	 */
+	private function serve_uploads_directly(): void {
+		$uploads         = wp_get_upload_dir();
+		$filter_callback = function ( $_preempt, $_parsed_args, $url ) use ( $uploads ) {
+			unset( $_preempt, $_parsed_args );
+
+			$path                           = str_replace( $uploads['baseurl'], $uploads['basedir'], $url );
+			$this->requested_upload_paths[] = $path;
+
+			return array(
+				'headers'  => array(),
+				'body'     => file_get_contents( $path ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+	}
+
+	/**
+	 * Point the uploads directory at a new, empty temporary directory for the rest of the test.
+	 *
+	 * @return string The temporary uploads base directory.
+	 */
+	private function use_temporary_uploads_directory(): string {
+		$directory = get_temp_dir() . 'wc-site-health-test-' . wp_generate_password( 8, false );
+		wp_mkdir_p( $directory . '/woocommerce_uploads' );
+		$this->temporary_uploads_directory = $directory;
+
+		add_filter(
+			'upload_dir',
+			static function ( $uploads ) use ( $directory ) {
+				$uploads['basedir'] = $directory;
+				$uploads['baseurl'] = 'http://example.org/temporary-uploads';
+
+				return $uploads;
+			}
+		);
+
+		return $directory;
 	}
 
 	/**

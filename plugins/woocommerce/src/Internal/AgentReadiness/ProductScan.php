@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
  * One pass over the published catalog for the readiness checks.
  *
  * Walks published simple and variable products in batches, most recently
- * modified first, tests each against every rule once and tallies product
+ * modified first (best sellers first on a catalog over PRODUCT_LIMIT), tests each against every rule once and tallies product
  * statuses per channel. Stops after PRODUCT_LIMIT products so the scan stays
  * inside one request. Products set to Hidden are the merchant's choice and
  * agents can't buy other product types through UCP yet, so both are counted,
@@ -25,6 +25,12 @@ class ProductScan {
 	public const BATCH_SIZE = 200;
 
 	public const PRODUCT_LIMIT = 5000;
+
+	/**
+	 * Sales pages read when earlier pages are products the scan does not check.
+	 * Each page repeats the aggregation, so a catalog of other product types stays bounded.
+	 */
+	private const SELLER_PAGES = 10;
 
 	public const SUPPORTED_TYPES = array( 'simple', 'variable' );
 
@@ -109,6 +115,11 @@ class ProductScan {
 	public const SHARED_GTINS_LIMIT = 5000;
 
 	/**
+	 * Products read per query when looking for shared GTINs.
+	 */
+	public const GTIN_BATCH = 1000;
+
+	/**
 	 * Normalised GTIN keys carried by more than one published product.
 	 *
 	 * @var array<string, true>|null
@@ -121,6 +132,20 @@ class ProductScan {
 	 * @var bool
 	 */
 	private bool $truncated = false;
+
+	/**
+	 * Whether start() put best sellers ahead of the newest changes.
+	 *
+	 * @var bool
+	 */
+	private bool $best_sellers_first = false;
+
+	/**
+	 * How many of the products start() returns are bestsellers it checked.
+	 *
+	 * @var int
+	 */
+	private int $bestsellers_count = 0;
 
 	/**
 	 * Called with each product id and its failures during test(). Cleared when that batch ends.
@@ -164,6 +189,22 @@ class ProductScan {
 	 * @throws \RuntimeException When the product list query fails.
 	 */
 	public function start(): array {
+		return $this->start_best_sellers_first( array() );
+	}
+
+	/**
+	 * Same list as start(), with bestsellers ahead of the newest changes when the catalog is over the limit.
+	 * A saved product is checked again on save; one nobody edits would never be.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param array<int, int> $best_sellers       Product ids with the most sales first, or none to go by last change only.
+	 * @param callable|null   $more_best_sellers Next page `(int $offset, int $limit): array<int, int>`, when that list may continue.
+	 * @return array<int, int> Product ids.
+	 *
+	 * @throws \RuntimeException When the product list query fails.
+	 */
+	public function start_best_sellers_first( array $best_sellers, ?callable $more_best_sellers = null ): array {
 		$this->results             = array();
 		$this->products            = 0;
 		$this->statuses            = array();
@@ -171,41 +212,135 @@ class ProductScan {
 		$this->available           = self::count_published( self::count_query( self::COUNT_AVAILABLE ) );
 		$this->unsupported_types   = self::count_published( self::count_query( self::COUNT_UNSUPPORTED ) );
 
-		global $wpdb;
-		// An ids query returns before posts_results runs, so read the error the query left instead.
-		$wpdb->last_error = '';
-		$query            = new \WP_Query(
+		// One more than the limit, to tell a catalog cut short from one that fits.
+		$product_ids              = self::list_products(
 			array(
-				'post_type'      => 'product',
-				'post_status'    => 'publish',
-				// One more than the limit, to tell a catalog cut short from one that fits.
 				'posts_per_page' => self::PRODUCT_LIMIT + 1,
-				'fields'         => 'ids',
 				'orderby'        => array(
 					'modified' => 'DESC',
 					'ID'       => 'DESC',
 				),
-				'no_found_rows'  => true,
-				// A failed query would be cached as an empty list, and the next scan would read it without an error.
-				'cache_results'  => false,
-				'tax_query'      => self::count_query( self::COUNT_AVAILABLE ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 			)
 		);
-		$query_failed = '' !== self::db_error();
+		$this->truncated          = count( $product_ids ) > self::PRODUCT_LIMIT;
+		$this->best_sellers_first = false;
+		$this->bestsellers_count  = 0;
+		$eligible                 = $this->truncated ? $this->eligible_sellers( $best_sellers, $more_best_sellers ) : array();
+		if ( array() !== $eligible ) {
+			$this->best_sellers_first = true;
+			$this->bestsellers_count  = count( $eligible );
+			$product_ids              = array_values( array_unique( array_merge( $eligible, $product_ids ) ) );
+		}
+		return array_slice( $product_ids, 0, self::PRODUCT_LIMIT );
+	}
 
-		$product_ids = array_map(
+	/**
+	 * Bestsellers the scan checks, most sales first, reading further pages while earlier ones
+	 * are hidden, unpublished or another type. Stops at PRODUCT_LIMIT.
+	 *
+	 * @param array<int, int> $best_sellers       First page, most sales first.
+	 * @param callable|null   $more_best_sellers Next page, or null when $best_sellers is the whole list.
+	 * @return array<int, int>
+	 *
+	 * @throws \RuntimeException When a product list query fails.
+	 */
+	private function eligible_sellers( array $best_sellers, ?callable $more_best_sellers ): array {
+		$eligible = array();
+		$seen     = array();
+		$page     = self::positive_ids( $best_sellers );
+		$offset   = 0;
+		$pages    = 0;
+		$room     = self::PRODUCT_LIMIT;
+		while ( array() !== $page && $pages < self::SELLER_PAGES && $room > 0 ) {
+			++$pages;
+			$page    = array_slice( $page, 0, self::PRODUCT_LIMIT );
+			$offset += count( $page );
+			foreach ( self::eligible_ids( $page ) as $id ) {
+				if ( isset( $seen[ $id ] ) ) {
+					continue;
+				}
+				$seen[ $id ] = true;
+				$eligible[]  = $id;
+				--$room;
+				if ( 0 === $room ) {
+					break;
+				}
+			}
+			if ( 0 === $room || count( $page ) < self::PRODUCT_LIMIT || ! is_callable( $more_best_sellers ) ) {
+				break;
+			}
+			$next = $more_best_sellers( $offset, self::PRODUCT_LIMIT );
+			$page = self::positive_ids( is_array( $next ) ? $next : array() );
+		}
+		return $eligible;
+	}
+
+	/**
+	 * Ids from a sales page that the scan checks, in that page's order.
+	 *
+	 * @param array<int, int> $ids Product ids, most sales first.
+	 * @return array<int, int>
+	 *
+	 * @throws \RuntimeException When the product list query fails.
+	 */
+	private static function eligible_ids( array $ids ): array {
+		if ( array() === $ids ) {
+			return array();
+		}
+		// The same query as the catalog list, so a hidden, unpublished or other type is left out.
+		return self::list_products(
+			array(
+				'posts_per_page' => count( $ids ),
+				'post__in'       => $ids,
+				'orderby'        => 'post__in',
+			)
+		);
+	}
+
+	/**
+	 * Product ids, dropping empties. A sales row can name a product id of 0.
+	 *
+	 * @param array<mixed> $ids Ids from the sales query or its next page.
+	 * @return array<int, int>
+	 */
+	private static function positive_ids( array $ids ): array {
+		return array_values( array_filter( array_map( 'intval', $ids ) ) );
+	}
+
+	/**
+	 * Ids of published products the scan checks, for start().
+	 *
+	 * @param array<string, mixed> $args Which of them, and in what order.
+	 * @return array<int, int>
+	 *
+	 * @throws \RuntimeException When the query fails.
+	 */
+	private static function list_products( array $args ): array {
+		global $wpdb;
+		// An ids query returns before posts_results runs, so read the error the query left instead.
+		$wpdb->last_error = '';
+		$query            = new \WP_Query(
+			$args + array(
+				'post_type'     => 'product',
+				'post_status'   => 'publish',
+				'fields'        => 'ids',
+				'no_found_rows' => true,
+				// A failed query would be cached as an empty list, and the next scan would read it without an error.
+				'cache_results' => false,
+				'tax_query'     => self::count_query( self::COUNT_AVAILABLE ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+			)
+		);
+		// Only a database error is a failed list, whatever the counts say: they read 0 when their own queries fail.
+		// An empty success publishes a scan of what is left.
+		if ( '' !== self::db_error() ) {
+			throw new \RuntimeException( 'Agent readiness could not list products to scan.' );
+		}
+		return array_map(
 			static function ( $post ): int {
 				return $post instanceof \WP_Post ? $post->ID : (int) $post;
 			},
 			is_array( $query->posts ) ? $query->posts : array()
 		);
-		// Only a database error is a failed list, whatever the counts say: they read 0 when their own queries fail.
-		// An empty success publishes a scan of what is left.
-		if ( $query_failed ) {
-			throw new \RuntimeException( 'Agent readiness could not list products to scan.' );
-		}
-		$this->truncated = count( $product_ids ) > self::PRODUCT_LIMIT;
-		return array_slice( $product_ids, 0, self::PRODUCT_LIMIT );
 	}
 
 	/**
@@ -335,6 +470,23 @@ class ProductScan {
 	}
 
 	/**
+	 * The catalog counts as they stand now, by report key, so a count matches the Products list it links to.
+	 * Every published product is in one of the three, so the available ones are the rest: counting them
+	 * with their own query takes seconds on a large catalog.
+	 *
+	 * @return array{available:int,hidden_from_catalog:int,unsupported_types:int}
+	 */
+	public static function catalog_counts(): array {
+		$hidden      = self::count_published( self::count_query( self::COUNT_HIDDEN ) );
+		$unsupported = self::count_published( self::count_query( self::COUNT_UNSUPPORTED ) );
+		return array(
+			'available'           => max( 0, (int) wp_count_posts( 'product' )->publish - $hidden - $unsupported ),
+			'hidden_from_catalog' => $hidden,
+			'unsupported_types'   => $unsupported,
+		);
+	}
+
+	/**
 	 * Tax query for a supported type. A product with no type term loads as simple.
 	 *
 	 * @return array<string|int, mixed>
@@ -424,7 +576,7 @@ class ProductScan {
 			'intval',
 			$wpdb->get_col(
 				$wpdb->prepare(
-					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per product.
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per product.
 					"SELECT ID FROM {$wpdb->posts} WHERE post_type = 'product_variation' AND post_parent IN ({$placeholders})",
 					array_map( 'intval', $product_ids )
 				)
@@ -554,6 +706,25 @@ class ProductScan {
 	}
 
 	/**
+	 * Whether start() put best sellers ahead of the newest changes: only on a catalog over
+	 * PRODUCT_LIMIT, and only when at least one best seller is a product the scan checks.
+	 *
+	 * @since 11.4.0
+	 */
+	public function best_sellers_first(): bool {
+		return $this->best_sellers_first;
+	}
+
+	/**
+	 * How many leading products are bestsellers the scan checks. PRODUCT_LIMIT when they fill the list.
+	 *
+	 * @since 11.4.0
+	 */
+	public function bestsellers_count(): int {
+		return $this->bestsellers_count;
+	}
+
+	/**
 	 * Whether more than one published product carries this GTIN, counting a
 	 * variable product and its variations once. GTINs compare without leading zeros.
 	 *
@@ -586,55 +757,135 @@ class ProductScan {
 	/**
 	 * Shared GTIN keys, read from the catalog the first time they're needed.
 	 *
-	 * @return array<string, bool>
+	 * @return array<string, true>
+	 *
+	 * @throws \RuntimeException When a catalog query fails. Nothing is cached, so the next read tries again.
 	 */
 	private function shared_gtin_keys(): array {
 		if ( null === $this->shared_gtins ) {
-			global $wpdb;
+			$this->shared_gtins = $this->read_shared_gtin_keys();
+		}
+		return $this->shared_gtins;
+	}
 
-			// Read from postmeta, not wc_product_meta_lookup: imports and direct
-			// meta writes skip both the lookup table and core's uniqueness check.
-			// Only shared GTINs come back, so memory follows the duplicates.
-			// The separators go in as hex literals: a non-ASCII query sends
-			// wpdb into its per-table charset checks.
-			$normalised = 'pm.meta_value';
-			foreach ( ProductFields::GTIN_SEPARATORS as $separator ) {
-				$normalised = "REPLACE( {$normalised}, _utf8mb4 X'" . bin2hex( $separator ) . "', '' )";
-			}
-			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $normalised is built from constant hex literals.
-			$gtins = (array) $wpdb->get_col(
+	/**
+	 * GTIN keys carried by more than one published product.
+	 *
+	 * Read from postmeta, not wc_product_meta_lookup: imports and direct meta
+	 * writes skip both the lookup table and core's uniqueness check. Each item's
+	 * GTIN is picked as ProductFields::gtin() picks it, including an empty or
+	 * non-scalar first row for a field. Pages through published products by id,
+	 * then reads their GTIN rows; PHP keeps each key's first owner, about 5 MB per 100,000 GTINs.
+	 *
+	 * @return array<string, true>
+	 *
+	 * @throws \RuntimeException When a catalog query fails.
+	 */
+	private function read_shared_gtin_keys(): array {
+		global $wpdb;
+
+		$keys      = array_merge( array( '_global_unique_id' ), ProductFields::GTIN_PLUGIN_META_KEYS );
+		$positions = array_flip( $keys );
+		$in_keys   = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$owners    = array();
+		$shared    = array();
+		$last_id   = 0;
+		while ( true ) {
+			$wpdb->last_error = '';
+			$items            = (array) $wpdb->get_results(
 				$wpdb->prepare(
 					"
-					SELECT owned.gtin
-					FROM (
-						SELECT DISTINCT IF( p.post_type = %s, p.post_parent, p.ID ) AS owner_id,
-							TRIM( LEADING '0' FROM {$normalised} ) AS gtin
-						FROM {$wpdb->postmeta} pm
-						INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-						INNER JOIN {$wpdb->posts} owner ON owner.ID = IF( p.post_type = %s, p.post_parent, p.ID )
-						WHERE pm.meta_key = %s
-							AND pm.meta_value != ''
-							AND p.post_type IN ( %s, %s )
-							AND p.post_status = %s
-							AND owner.post_status = %s
-					) owned
-					GROUP BY owned.gtin
-					HAVING COUNT(*) > 1
+					SELECT p.ID, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id
+					FROM {$wpdb->posts} p
+					INNER JOIN {$wpdb->posts} owner ON owner.ID = CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END
+					WHERE p.ID > %d
+						AND p.post_type IN ( %s, %s )
+						AND p.post_status = %s
+						AND owner.post_status = %s
+					ORDER BY p.ID
+					LIMIT %d
 					",
 					'product_variation',
 					'product_variation',
-					'_global_unique_id',
+					$last_id,
 					'product',
 					'product_variation',
 					'publish',
-					'publish'
-				)
+					'publish',
+					self::GTIN_BATCH
+				),
+				ARRAY_N
 			);
-			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-			$this->shared_gtins = array_fill_keys( array_map( 'strval', $gtins ), true );
+			if ( '' !== self::db_error() ) {
+				throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+			}
+			if ( array() === $items ) {
+				break;
+			}
+			$item_owners = array();
+			foreach ( $items as $item ) {
+				$item_owners[ (int) $item[0] ] = (int) $item[1];
+			}
+			$last_id = (int) end( $items )[0];
+			$in_ids  = implode( ', ', array_fill( 0, count( $item_owners ), '%d' ) );
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in_ids and $in_keys hold placeholders.
+			$rows = (array) $wpdb->get_results(
+				$wpdb->prepare(
+					"
+					SELECT pm.post_id, pm.meta_key, pm.meta_value
+					FROM {$wpdb->postmeta} pm
+					WHERE pm.meta_key IN ( {$in_keys} )
+						AND pm.post_id IN ( {$in_ids} )
+					ORDER BY pm.meta_id
+					",
+					array_merge( $keys, array_keys( $item_owners ) )
+				),
+				ARRAY_N
+			);
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+			if ( '' !== self::db_error() ) {
+				throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+			}
+			// Per item: the first row of each field, and the GTIN from the earliest field that has one.
+			$seen   = array();
+			$picked = array();
+			foreach ( $rows as $row ) {
+				$item     = (int) $row[0];
+				$meta_key = (string) $row[1];
+				if ( isset( $seen[ $item ][ $meta_key ] ) ) {
+					continue;
+				}
+				$seen[ $item ][ $meta_key ] = true;
+				$position                   = $positions[ $meta_key ] ?? PHP_INT_MAX;
+				if ( isset( $picked[ $item ] ) && $picked[ $item ][0] <= $position ) {
+					continue;
+				}
+				$raw   = maybe_unserialize( $row[2] );
+				$value = is_scalar( $raw ) ? (string) $raw : '';
+				if ( '_global_unique_id' === $meta_key ) {
+					// As set_global_unique_id() keeps it when the product loads, so the pick matches gtin().
+					$value = (string) preg_replace( '/[^' . \WC_Product::GLOBAL_UNIQUE_ID_CHARACTERS . ']/', '', $value );
+				}
+				$value = ProductFields::normalise_gtin( $value );
+				if ( '' !== $value ) {
+					$picked[ $item ] = array( $position, $value );
+				}
+			}
+			foreach ( $picked as $item => $pick ) {
+				$owner = $item_owners[ $item ];
+				$key   = ProductFields::gtin_key( $pick[1] );
+				// A placeholder such as "0" or "N/A" is not a barcode two products can share.
+				if ( ! preg_match( '/^\d+[Xx]?$/', $key ) ) {
+					continue;
+				}
+				if ( ! isset( $owners[ $key ] ) ) {
+					$owners[ $key ] = $owner;
+				} elseif ( $owners[ $key ] !== $owner ) {
+					$shared[ (string) $key ] = true;
+				}
+			}
 		}
-		return $this->shared_gtins;
+		return $shared;
 	}
 
 	/**

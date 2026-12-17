@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 /**
  * Internal dependencies
  */
-import { expect, request, test, locks } from '../../fixtures/fixtures';
+import { expect, request, test, locks, tags } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 import {
 	deleteEmailPost,
@@ -19,9 +19,41 @@ import { setOption } from '../../utils/options';
 // WP 7.2 renamed "Preview in new tab" to "Preview" with an "(opens in a new tab)" icon label.
 const PREVIEW_IN_NEW_TAB = /^Preview (in new tab|\(opens in a new tab\))$/;
 
+// Reads the version from the admin body class of the site under test, for example
+// `branch-7-2`, or `branch-7` for 7.0. `getInstalledWordPressVersion()` asks the
+// local wp-env container, which doesn't exist when the suite runs against a remote site.
+const isWordPressAtLeast = async (
+	page: Page,
+	major: number,
+	minor: number
+) => {
+	const branch = await page.evaluate( () =>
+		document.body.className
+			.match( /\bbranch-(\d+)(?:-(\d+))?\b/ )
+			?.slice( 1 )
+	);
+	expect( branch ).toBeDefined();
+	const [ siteMajor, siteMinor ] = ( branch ?? [] ).map( ( part ) =>
+		Number( part ?? 0 )
+	);
+	return siteMajor > major || ( siteMajor === major && siteMinor >= minor );
+};
+
+const isGutenbergPluginActive = async ( page: Page ) =>
+	page.evaluate( async () => {
+		try {
+			const plugin = await window.wp.apiFetch( {
+				path: '/wp/v2/plugins/gutenberg/gutenberg',
+			} );
+			return plugin.status === 'active';
+		} catch {
+			return false;
+		}
+	} );
+
 test.describe(
 	'WooCommerce Email Editor Core',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 
@@ -114,6 +146,79 @@ test.describe(
 					.contentFrame()
 					.getByLabel( 'Block: Heading' )
 			).toContainText( `New order: #[woocommerce/order-number]` );
+		} );
+
+		test( 'Hides core menu items that change the site', async ( {
+			page,
+		} ) => {
+			await accessAndTrackEmailPost( page );
+
+			// Each hidden item is checked after a visible item of the same menu, so a
+			// menu that failed to open can't pass as hidden.
+			await page.getByRole( 'button', { name: 'Options' } ).click();
+			await expect(
+				page.getByRole( 'menuitem', { name: 'Keyboard shortcuts' } )
+			).toBeVisible();
+			await expect(
+				page.getByRole( 'menuitem', { name: 'Preferences' } )
+			).toBeHidden();
+
+			// WP 7.2 moved the panels into a "Panels" submenu that opens on hover.
+			// Before 7.2 "Panels" is the label of a group in the menu itself.
+			await page
+				.getByRole( 'menuitem', { name: 'Panels' } )
+				.or( page.getByText( 'Panels', { exact: true } ) )
+				.first()
+				.hover();
+			await expect(
+				page.getByRole( 'menuitemcheckbox', { name: 'Email styles' } )
+			).toBeVisible();
+			// The site's Global Styles, which would change the storefront. Core only
+			// adds the item for block themes.
+			await expect(
+				page.getByRole( 'menuitemcheckbox', {
+					name: 'Styles',
+					exact: true,
+				} )
+			).toBeHidden();
+		} );
+
+		test( 'Core Template panel edits the email template only', async ( {
+			page,
+		} ) => {
+			await accessAndTrackEmailPost( page );
+			test.skip(
+				! ( await isWordPressAtLeast( page, 7, 2 ) ) &&
+					! ( await isGutenbergPluginActive( page ) ),
+				'Core renders the Template panel from WordPress 7.2, or earlier with the Gutenberg plugin.'
+			);
+
+			const templatePanelToggle = page.getByRole( 'button', {
+				name: /^Template:/,
+			} );
+			await templatePanelToggle.click();
+			const templatePanel = page
+				.locator( '.components-panel__body' )
+				.filter( { has: templatePanelToggle } );
+			const editButton = templatePanel.getByRole( 'button', {
+				name: 'Edit',
+				exact: true,
+			} );
+			await expect( editButton ).toBeVisible();
+			// "Create new" would add a site template, not an email template.
+			await expect(
+				templatePanel.getByRole( 'button', { name: 'Create new' } )
+			).toBeHidden();
+
+			// Core's notice talks about posts and pages; the email editor rewords it.
+			await editButton.click();
+			await expect(
+				page
+					.locator( '.components-snackbar' )
+					.filter( { hasText: 'Editing template.' } )
+			).toContainText(
+				'Changes made here affect all emails that use the template.'
+			);
 		} );
 
 		test( 'Can preview in new tab', async ( { page } ) => {
@@ -285,21 +390,39 @@ test.describe(
 				/v1(\/|%2F)personalization_tags/,
 				async ( route ) => {
 					const response = await route.fetch();
-					const tags = await response.json();
+					const registeredTags = await response.json();
 					const extraTags = extraCategories.map( ( category ) => ( {
-						...tags[ 0 ],
+						...registeredTags[ 0 ],
 						name: `${ category } tag`,
 						token: `[e2e/${ category.toLowerCase() }-tag]`,
 						category,
 					} ) );
 					await route.fulfill( {
 						response,
-						json: [ ...tags, ...extraTags ],
+						json: [ ...registeredTags, ...extraTags ],
 					} );
 				}
 			);
 
 			await accessAndTrackEmailPost( page );
+
+			// The editor takes the tags from the data preloaded into the page, so
+			// the mocked request is sent only when the tags are loaded again.
+			await page.waitForFunction(
+				() =>
+					window.wp.data
+						.select( 'email-editor/editor' )
+						?.getPersonalizationTagsList().length > 0
+			);
+			await Promise.all( [
+				page.waitForResponse( /v1(\/|%2F)personalization_tags/ ),
+				page.evaluate( () =>
+					window.wp.data
+						.dispatch( 'email-editor/editor' )
+						.invalidatePersonalizationTagsCache()
+				),
+			] );
+
 			const canvas = page
 				.locator( 'iframe[name="editor-canvas"]' )
 				.contentFrame();

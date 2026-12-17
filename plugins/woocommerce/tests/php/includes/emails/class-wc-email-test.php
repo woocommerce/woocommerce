@@ -255,6 +255,219 @@ class WC_Email_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Plain-text emails keep an apostrophe that the template escaped in the heading.
+	 *
+	 * @testWith ["Your order's complete"]
+	 *           ["L'été est là"]
+	 *
+	 * @param string $heading Email heading with an apostrophe.
+	 */
+	public function test_plain_email_keeps_apostrophe_in_heading( string $heading ): void {
+		$email             = new WC_Email_Customer_Completed_Order();
+		$email->object     = WC_Helper_Order::create_order();
+		$email->email_type = 'plain';
+		add_filter(
+			'woocommerce_email_heading_customer_completed_order',
+			function () use ( $heading ) {
+				return $heading;
+			}
+		);
+
+		$this->assertStringContainsString( str_replace( "'", '&#039;', $heading ), $email->get_content_plain(), 'Fixture: the plain template must escape the apostrophe' );
+		$this->assertStringContainsString( $heading, $email->get_content() );
+	}
+
+	/**
+	 * @testdox The plain-text rules turn decimal and hexadecimal apostrophe codes into an apostrophe.
+	 *
+	 * @testWith ["&#39;"]
+	 *           ["&#x27;"]
+	 *
+	 * @param string $code Apostrophe character reference.
+	 */
+	public function test_plain_text_rules_turn_numeric_apostrophe_codes_into_apostrophe( string $code ): void {
+		$email = new WC_Email_Customer_Completed_Order();
+
+		$this->assertSame( "Your order's complete", preg_replace( $email->plain_search, $email->plain_replace, "Your order{$code}s complete" ) );
+	}
+
+	/**
+	 * @testdox The plain-text rules still turn &rsquo; into an apostrophe.
+	 */
+	public function test_plain_text_rules_turn_rsquo_into_apostrophe(): void {
+		$email = new WC_Email_Customer_Completed_Order();
+
+		$this->assertSame( "Your order's complete", preg_replace( $email->plain_search, $email->plain_replace, 'Your order&rsquo;s complete' ) );
+	}
+
+	/**
+	 * @testdox Plain-text order emails keep a currency symbol that wc_price() writes as an HTML entity.
+	 *
+	 * @testWith ["JPY", "¥"]
+	 *           ["INR", "₹"]
+	 *           ["BRL", "R$"]
+	 *           ["GEL", "₾"]
+	 *
+	 * @param string $currency Order currency.
+	 * @param string $symbol   Expected currency symbol.
+	 */
+	public function test_plain_email_keeps_currency_symbol( string $currency, string $symbol ): void {
+		$email = $this->create_completed_order_email( $currency, 'plain' );
+
+		$this->assertMatchesRegularExpression( '/' . preg_quote( $symbol, '/' ) . '\d/u', $email->get_content() );
+	}
+
+	/**
+	 * @testdox The text part of a multipart order email keeps a currency symbol that wc_price() writes as an HTML entity.
+	 */
+	public function test_multipart_email_text_part_keeps_currency_symbol(): void {
+		$email          = $this->create_completed_order_email( 'INR', 'multipart' );
+		$email->sending = true;
+
+		$mailer = $email->handle_multipart( new \PHPMailer\PHPMailer\PHPMailer() );
+
+		$this->assertMatchesRegularExpression( '/₹\d/u', $mailer->AltBody ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+	}
+
+	/**
+	 * @testdox Plain-text conversion decodes entities the rules don't handle, keeps the rules' own output, and drops what can't be decoded.
+	 *
+	 * @testWith ["&yen;10", "¥10"]
+	 *           ["&#8377;10", "₹10"]
+	 *           ["&#x20a9;10", "₩10"]
+	 *           ["&#82;&#36;10", "R$10"]
+	 *           ["&euro;10", "EUR10"]
+	 *           ["&pound;10", "£10"]
+	 *           ["&#36;10", "$10"]
+	 *           ["&copy; Shop", "(c) Shop"]
+	 *           ["x&notanentity;y", "xy"]
+	 *           ["x&#13;y", "xy"]
+	 *           ["x&#146;y", "xy"]
+	 *           ["x&#10;y", "xy"]
+	 *           ["x&NewLine;y", "xy"]
+	 *           ["x&#9;y", "xy"]
+	 *           ["x&Tab;y", "xy"]
+	 *           ["x&#12;y", "xy"]
+	 *           ["Code: &#x26;ABC;", "Code: &ABC;"]
+	 *
+	 * @param string $plain_template Output of the plain template.
+	 * @param string $expected       Expected plain-text email content.
+	 */
+	public function test_plain_text_conversion_of_entities( string $plain_template, string $expected ): void {
+		$email = $this->create_plain_email_with_content( $plain_template );
+
+		$this->assertSame( $expected, $email->get_content() );
+	}
+
+	/**
+	 * @testdox A plain-text rule that an extension adds before the catch-all rule still wins over decoding.
+	 */
+	public function test_plain_text_conversion_applies_extension_rule_before_decoding(): void {
+		$email = $this->create_plain_email_with_content( '&yen;10' );
+		array_unshift( $email->plain_search, '/&yen;/' );
+		array_unshift( $email->plain_replace, 'JPY ' );
+
+		$this->assertSame( 'JPY 10', $email->get_content() );
+	}
+
+	/**
+	 * @testdox Plain-text conversion still decodes entities when an extension removed an earlier rule.
+	 */
+	public function test_plain_text_conversion_decodes_entities_after_a_rule_is_removed(): void {
+		$email = $this->create_plain_email_with_content( '&yen;10' );
+		unset( $email->plain_search[1], $email->plain_replace[1] );
+
+		$this->assertSame( '¥10', $email->get_content() );
+	}
+
+	/**
+	 * @testdox Plain-text conversion leaves entities alone when an extension removed the catch-all rule.
+	 */
+	public function test_plain_text_conversion_without_catch_all_rule_keeps_entities(): void {
+		$email     = $this->create_plain_email_with_content( '&yen;10' );
+		$catch_all = array_search( '/&[^&\s;]+;/i', $email->plain_search, true );
+		unset( $email->plain_search[ $catch_all ], $email->plain_replace[ $catch_all ] );
+
+		$this->assertSame( '&yen;10', $email->get_content() );
+	}
+
+	/**
+	 * @testdox Plain-text conversion uses an extension's own replacement for the catch-all rule instead of decoding.
+	 */
+	public function test_plain_text_conversion_keeps_custom_catch_all_replacement(): void {
+		$email     = $this->create_plain_email_with_content( '&yen;10' );
+		$catch_all = array_search( '/&[^&\s;]+;/i', $email->plain_search, true );
+
+		$email->plain_replace[ $catch_all ] = '[unsupported]';
+
+		$this->assertSame( '[unsupported]10', $email->get_content() );
+	}
+
+	/**
+	 * @testdox Plain-text conversion accepts a single replacement string for all rules.
+	 */
+	public function test_plain_text_conversion_with_replacement_string(): void {
+		$email = $this->create_plain_email_with_content( 'a&yen;b' );
+
+		$email->plain_replace = '';
+
+		$this->assertSame( 'ab', $email->get_content() );
+	}
+
+	/**
+	 * Create a Completed order email for an order in the given currency.
+	 *
+	 * @param string $currency   Order currency.
+	 * @param string $email_type Email type.
+	 * @return WC_Email_Customer_Completed_Order
+	 */
+	private function create_completed_order_email( string $currency, string $email_type ): WC_Email_Customer_Completed_Order {
+		// WC_Emails adds this callback once, in its constructor, and the test hook snapshot removes it after the first test.
+		add_action( 'woocommerce_email_order_details', array( WC()->mailer(), 'order_details' ), 10, 4 );
+
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( $currency );
+		$order->save();
+
+		$email             = new WC_Email_Customer_Completed_Order();
+		$email->object     = $order;
+		$email->email_type = $email_type;
+
+		return $email;
+	}
+
+	/**
+	 * Create a plain-text email whose plain template outputs the given content.
+	 *
+	 * @param string $content Plain template output.
+	 * @return WC_Email
+	 */
+	private function create_plain_email_with_content( string $content ): WC_Email {
+		$email = new class() extends WC_Email {
+			/**
+			 * Plain template output.
+			 *
+			 * @var string
+			 */
+			public $plain_content = '';
+
+			/**
+			 * Return the plain template output.
+			 *
+			 * @return string
+			 */
+			public function get_content_plain() {
+				return $this->plain_content;
+			}
+		};
+
+		$email->plain_content = $content;
+		$email->email_type    = 'plain';
+
+		return $email;
+	}
+
+	/**
 	 * Create an email that opts out of Cc/Bcc support.
 	 *
 	 * @return WC_Email

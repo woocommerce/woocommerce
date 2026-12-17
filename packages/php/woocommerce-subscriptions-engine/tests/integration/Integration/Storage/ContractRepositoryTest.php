@@ -17,16 +17,15 @@ use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Cycle;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Snapshot;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\StatusRegistry;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\ItemsSnapshot;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\PaymentInstrumentRef;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\PlanSnapshot;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractRepository;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\DuplicateCycleException;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SchemaInstaller;
-use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SnapshotStore;
 
 /**
  * @covers \Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractRepository
@@ -160,33 +159,26 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 * @return array{0: int, 1: int} The plan and items snapshot ids.
 	 */
 	private function seed_cycle_snapshots( int $contract_id ): array {
-		$store = new SnapshotStore();
-		$plan  = $this->sample_plan_snapshot();
-		$items = $this->sample_items_snapshot();
-
-		return array(
-			$store->insert( $contract_id, SnapshotStore::TYPE_PLAN, $plan->get_selling_plan_id(), $plan->to_payload(), $plan->get_schema_version() ),
-			$store->insert( $contract_id, SnapshotStore::TYPE_ITEMS, null, $items->to_payload(), $items->get_schema_version() ),
-		);
-	}
-
-	private function sample_plan_snapshot(): PlanSnapshot {
-		return PlanSnapshot::from_array(
-			array(
+		$plan  = array(
+			'type'    => SnapshotType::PLAN,
+			'payload' => array(
 				'selling_plan_id' => 7,
 				'cadence'         => 'monthly',
-			)
+			),
 		);
-	}
-
-	private function sample_items_snapshot(): ItemsSnapshot {
-		return ItemsSnapshot::from_items(
-			array(
+		$items = array(
+			'type'    => SnapshotType::ITEMS,
+			'payload' => array(
 				array(
 					'product_id' => 200,
 					'quantity'   => 1,
 				),
-			)
+			),
+		);
+
+		return array(
+			$this->add_snapshot_locked( $contract_id, $plan )->get_id(),
+			$this->add_snapshot_locked( $contract_id, $items )->get_id(),
 		);
 	}
 
@@ -247,7 +239,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox find_by_origin_order returns the matching contracts oldest first, with plan terms hydrated.
+	 * @testdox find_by_origin_order returns the matching contracts oldest first, with their plan snapshots.
 	 */
 	public function test_find_by_origin_order_returns_matches_oldest_first(): void {
 		$first  = $this->insert_released( $this->make_contract() );
@@ -278,8 +270,8 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 			)
 		);
 		$snapshot = $found[0]->get_plan_snapshot();
-		$this->assertInstanceOf( PlanSnapshot::class, $snapshot );
-		$this->assertSame( 'Monthly', $snapshot->to_array()['name'] );
+		$this->assertInstanceOf( Snapshot::class, $snapshot );
+		$this->assertSame( 'Monthly', $snapshot->get_payload()['name'] );
 		$this->assertSame( array(), $this->sut->find_by_origin_order( 9999 ) );
 	}
 
@@ -290,10 +282,9 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 * @param array<string, mixed> $payload  Plan snapshot payload.
 	 */
 	private function seed_plan_snapshot( Contract $contract, array $payload ): void {
-		$plan = PlanSnapshot::from_array( $payload );
-		$contract->set_plan_snapshot_id(
-			( new SnapshotStore() )->insert( (int) $contract->get_id(), SnapshotStore::TYPE_PLAN, $plan->get_selling_plan_id(), $plan->to_payload(), $plan->get_schema_version() )
-		);
+		$snapshot    = $this->add_snapshot_locked( (int) $contract->get_id(), array( 'payload' => $payload ) );
+		$snapshot_id = (int) $snapshot->get_id();
+		$contract->set_plan_snapshot_id( $snapshot_id );
 		$this->update_locked( $contract, array( 'plan_snapshot_id' ) );
 	}
 
@@ -924,7 +915,9 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	public function test_append_cycle_stores_the_newest_cycle(): void {
 		$id = $this->insert_released( $this->make_contract() );
 
-		$cycle = $this->make_cycle( $id, 1, 1, '2026-07-15 00:00:00', '2026-08-15 00:00:00', ...$this->seed_cycle_snapshots( $id ) );
+		list( $plan_snapshot_id, $items_snapshot_id ) = $this->seed_cycle_snapshots( $id );
+
+		$cycle = $this->make_cycle( $id, 1, 1, '2026-07-15 00:00:00', '2026-08-15 00:00:00', $plan_snapshot_id, $items_snapshot_id );
 		$this->append_cycle_locked( $cycle );
 
 		$this->assertNotNull( $cycle->get_id() );
@@ -938,17 +931,8 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$this->assertSame( '2026-07-15 00:00:00', $current->get_starts_at_gmt() );
 		$this->assertSame( '19.99000000', $current->get_expected_total() );
 		$this->assertSame( 'lite', $current->get_extension_slug() );
-
-		// Stored snapshot ids are decoded back into typed value objects on read.
-		$this->assertInstanceOf( PlanSnapshot::class, $current->get_plan_snapshot() );
-		$this->assertSame(
-			array(
-				'selling_plan_id' => 7,
-				'cadence'         => 'monthly',
-			),
-			$current->get_plan_snapshot()->to_array()
-		);
-		$this->assertInstanceOf( ItemsSnapshot::class, $current->get_items_snapshot() );
+		$this->assertSame( $plan_snapshot_id, $current->get_plan_snapshot_id() );
+		$this->assertSame( $items_snapshot_id, $current->get_items_snapshot_id() );
 	}
 
 	/**
@@ -979,21 +963,21 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox find_cycle_history returns a window of cycles newest first.
+	 * @testdox find_cycles returns a window of cycles newest first.
 	 */
-	public function test_find_cycle_history_pages_newest_first(): void {
+	public function test_find_cycles_pages_newest_first(): void {
 		$id = $this->insert_released( $this->make_contract() );
 
 		for ( $n = 1; $n <= 3; $n++ ) {
 			$this->append_cycle_locked( $this->make_cycle( $id, $n, $n, sprintf( '2026-%02d-15 00:00:00', 6 + $n ), sprintf( '2026-%02d-15 00:00:00', 7 + $n ) ) );
 		}
 
-		$page = $this->sut->find_cycle_history( $id, Cycle::KIND_BILLING, 2, 0 );
+		$page = $this->sut->find_cycles( $id, Cycle::KIND_BILLING, 2, 0 );
 		$this->assertCount( 2, $page );
 		$this->assertSame( 3, $page[0]->get_sequence_no() );
 		$this->assertSame( 2, $page[1]->get_sequence_no() );
 
-		$next = $this->sut->find_cycle_history( $id, Cycle::KIND_BILLING, 2, 2 );
+		$next = $this->sut->find_cycles( $id, Cycle::KIND_BILLING, 2, 2 );
 		$this->assertCount( 1, $next );
 		$this->assertSame( 1, $next[0]->get_sequence_no() );
 	}
@@ -1429,7 +1413,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 			$this->assertStringContainsString( 'longer than the column allows', $e->getMessage() );
 		}
 		$this->assertNull( $over_long->get_id(), 'Nothing is inserted.' );
-		$this->assertSame( array(), $this->sut->find_cycle_history( $id, str_repeat( 'k', 21 ) ) );
+		$this->assertSame( array(), $this->sut->find_cycles( $id, str_repeat( 'k', 21 ) ) );
 
 		$fits = $this->make_cycle_of_kind( $id, str_repeat( 'k', 20 ) );
 		$this->append_cycle_locked( $fits );
@@ -1507,6 +1491,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	public function provide_same_status_values(): array {
 		$order  = array( 'order_id' => 4242 );
 		$reason = array( 'reason' => 'payment-failed' );
+		$total  = array( 'expected_total' => '20.00' );
 
 		return array(
 			'other order_id'        => array( $order, array( 'order_id' => 5151 ), false, 'another order_id' ),
@@ -1516,6 +1501,9 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 			'null against an order' => array( $order, array( 'order_id' => null ), false, 'null against a stored order_id' ),
 			'null against null'     => array( array( 'order_id' => null ), array( 'order_id' => null ), true, 'null against a cleared order_id' ),
 			'null against a reason' => array( $reason, array( 'reason' => null ), false, 'null against a stored reason' ),
+			'stored total'          => array( $total, $total, true, 'the stored total' ),
+			'shorter total'         => array( $total, array( 'expected_total' => '20' ), true, 'the stored total in a shorter format' ),
+			'other total'           => array( $total, array( 'expected_total' => '20.01' ), false, 'another total' ),
 			'omitted keys'          => array( $order + $reason, array(), true, 'no values passed' ),
 		);
 	}
@@ -1578,34 +1566,6 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox A billed cycle hydrates its plan and items snapshots.
-	 */
-	public function test_a_billed_cycle_hydrates_its_snapshots(): void {
-		$id           = $this->insert_released( $this->make_contract() );
-		$snapshot_ids = $this->seed_cycle_snapshots( $id );
-		$cycle        = Cycle::create(
-			array(
-				'contract_id'       => $id,
-				'sequence_no'       => 1,
-				'count'             => 1,
-				'status'            => new CycleStatus( CycleStatus::BILLED ),
-				'starts_at_gmt'     => '2026-07-15 00:00:00',
-				'ends_at_gmt'       => '2026-08-15 00:00:00',
-				'expected_total'    => '19.99',
-				'currency'          => 'USD',
-				'plan_snapshot_id'  => $snapshot_ids[0],
-				'items_snapshot_id' => $snapshot_ids[1],
-			)
-		);
-		$this->append_cycle_locked( $cycle );
-
-		$head = $this->find_newest_cycle( $id );
-		$this->assertInstanceOf( Cycle::class, $head );
-		$this->assertInstanceOf( PlanSnapshot::class, $head->get_plan_snapshot() );
-		$this->assertInstanceOf( ItemsSnapshot::class, $head->get_items_snapshot() );
-	}
-
-	/**
 	 * A pending cycle 1 on a new contract.
 	 */
 	private function pending_cycle_id(): int {
@@ -1620,13 +1580,13 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 * @param int $contract_id Contract id.
 	 */
 	private function find_newest_cycle( int $contract_id ): ?Cycle {
-		$history = $this->sut->find_cycle_history( $contract_id, Cycle::KIND_BILLING, 1 );
+		$cycles = $this->sut->find_cycles( $contract_id, Cycle::KIND_BILLING, 1 );
 
-		return $history[0] ?? null;
+		return $cycles[0] ?? null;
 	}
 
 	/**
-	 * Read a billing cycle by id through its chain history.
+	 * Read a billing cycle by id through its chain.
 	 *
 	 * @param int $cycle_id Cycle id.
 	 */
@@ -1637,7 +1597,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$contract_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT contract_id FROM {$table} WHERE id = %d", $cycle_id ) );
 
-		foreach ( $this->sut->find_cycle_history( $contract_id ) as $cycle ) {
+		foreach ( $this->sut->find_cycles( $contract_id ) as $cycle ) {
 			if ( $cycle->get_id() === $cycle_id ) {
 				return $cycle;
 			}
@@ -1688,9 +1648,9 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$this->assertInstanceOf( Cycle::class, $head );
 		$this->assertSame( 'legacy-x', $head->get_status()->get_value() );
 
-		$history = $this->sut->find_cycle_history( $id );
-		$this->assertCount( 1, $history );
-		$this->assertSame( 'legacy-x', $history[0]->get_status()->get_value() );
+		$cycles = $this->sut->find_cycles( $id );
+		$this->assertCount( 1, $cycles );
+		$this->assertSame( 'legacy-x', $cycles[0]->get_status()->get_value() );
 	}
 
 	/**
@@ -2013,9 +1973,9 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox find_cycle_history throws on a failed read instead of returning an empty chain.
+	 * @testdox find_cycles throws on a failed read instead of returning an empty chain.
 	 */
-	public function test_find_cycle_history_throws_on_a_failed_read(): void {
+	public function test_find_cycles_throws_on_a_failed_read(): void {
 		$id = $this->insert_released( $this->make_contract() );
 		$this->append_cycle_locked( $this->make_cycle( $id, 1, 1, '2026-07-15 00:00:00', '2026-08-15 00:00:00' ) );
 
@@ -2024,7 +1984,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$this->expectException( \RuntimeException::class );
 		$this->expectExceptionMessage( "Failed to read the cycles of contract {$id}" );
 
-		$this->sut->find_cycle_history( $id );
+		$this->sut->find_cycles( $id );
 	}
 
 	/**
@@ -2078,10 +2038,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 * @param string $message Expected message prefix.
 	 */
 	public function test_find_throws_on_a_failed_child_read( string $pattern, string $message ): void {
-		$id       = $this->insert_released( $this->make_contract() );
-		$contract = $this->sut->find( $id );
-		$this->assertInstanceOf( Contract::class, $contract );
-		$this->seed_plan_snapshot( $contract, array( 'selling_plan_id' => 7 ) );
+		$id = $this->insert_released( $this->make_contract() );
 
 		$this->fail_next_query( $pattern );
 
@@ -2096,43 +2053,13 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 */
 	public function provide_failing_child_reads(): array {
 		return array(
-			'items'         => array( '/^\s*SELECT \* FROM \S*contract_items WHERE contract_id/', 'Failed to read the items of contract' ),
-			'addresses'     => array( '/^\s*SELECT \* FROM \S*contract_addresses WHERE contract_id/', 'Failed to read the addresses of contract' ),
-			'plan snapshot' => array( '/^\s*SELECT payload, schema_version FROM \S*subscription_snapshots WHERE id = /', 'Failed to read snapshot' ),
+			'items'     => array( '/^\s*SELECT \* FROM \S*contract_items WHERE contract_id/', 'Failed to read the items of contract' ),
+			'addresses' => array( '/^\s*SELECT \* FROM \S*contract_addresses WHERE contract_id/', 'Failed to read the addresses of contract' ),
 		);
 	}
 
 	/**
-	 * @testdox A cycle read throws when its snapshot read fails, instead of a cycle without its snapshot.
-	 * @dataProvider provide_failing_cycle_snapshot_reads
-	 *
-	 * @param int $skip Snapshot reads to let through first: 0 breaks the plan snapshot, 1 the items snapshot.
-	 */
-	public function test_cycle_read_throws_on_a_failed_snapshot_read( int $skip ): void {
-		$id           = $this->insert_released( $this->make_contract() );
-		$snapshot_ids = $this->seed_cycle_snapshots( $id );
-		$this->append_cycle_locked( $this->make_cycle( $id, 1, 1, '2026-07-15 00:00:00', '2026-08-15 00:00:00', ...$snapshot_ids ) );
-
-		$this->fail_next_query( '/^\s*SELECT payload, schema_version FROM \S*subscription_snapshots WHERE id = /', $skip );
-
-		$this->expectException( \RuntimeException::class );
-		$this->expectExceptionMessage( "Failed to read snapshot {$snapshot_ids[ $skip ]}:" );
-
-		$this->sut->find_cycle_history( $id );
-	}
-
-	/**
-	 * @return array<string, array{0: int}>
-	 */
-	public function provide_failing_cycle_snapshot_reads(): array {
-		return array(
-			'plan snapshot'  => array( 0 ),
-			'items snapshot' => array( 1 ),
-		);
-	}
-
-	/**
-	 * @testdox A list read throws when its plan snapshot batch read fails, instead of contracts without plan terms.
+	 * @testdox A list read throws when its plan snapshot batch read fails, instead of contracts without their snapshots.
 	 */
 	public function test_list_read_throws_on_a_failed_snapshot_batch_read(): void {
 		$id       = $this->insert_released( $this->make_contract() );
@@ -2159,10 +2086,10 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$this->append_cycle_locked( $this->make_cycle( $id, 1, null, '2026-07-15 00:00:00', '2026-08-15 00:00:00' ) );
 		$this->append_cycle_locked( $this->make_cycle( $id, 2, null, '2026-08-15 00:00:00', '2026-09-15 00:00:00' ) );
 
-		$history = $this->sut->find_cycle_history( $id );
-		$this->assertCount( 2, $history );
-		$this->assertNull( $history[0]->get_count() );
-		$this->assertNull( $history[1]->get_count() );
+		$cycles = $this->sut->find_cycles( $id );
+		$this->assertCount( 2, $cycles );
+		$this->assertNull( $cycles[0]->get_count() );
+		$this->assertNull( $cycles[1]->get_count() );
 	}
 
 	/**
@@ -2419,7 +2346,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		} catch ( ContractLockedException $e ) {
 			$this->assertSame( 'cancel', $e->get_operation() );
 		}
-		$this->assertCount( 1, $this->sut->find_cycle_history( $id ), 'Nothing is appended.' );
+		$this->assertCount( 1, $this->sut->find_cycles( $id ), 'Nothing is appended.' );
 
 		try {
 			$this->sut->transition_cycle( $cycle_id, CycleStatus::FAILED, CycleStatus::BILLED, array(), $lock );
@@ -2441,7 +2368,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$this->sut->append_cycle( $cycle, $lock );
 
 		$this->assertNotNull( $cycle->get_id() );
-		$this->assertCount( 1, $this->sut->find_cycle_history( $id ) );
+		$this->assertCount( 1, $this->sut->find_cycles( $id ) );
 	}
 
 	/**

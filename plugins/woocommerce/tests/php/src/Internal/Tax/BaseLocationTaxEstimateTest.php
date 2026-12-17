@@ -37,7 +37,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 	 * @testdox Fills the store postcode and city for an un-addressed shopper at the shop base.
 	 */
 	public function test_fills_base_postcode_and_city_for_unaddressed_shopper(): void {
-		$result = $this->sut->estimate_base_location_address( array( 'US', 'CA', '', '' ), null );
+		$result = $this->sut->estimate_base_location_address( array( 'US', 'CA', '', '' ) );
 
 		$this->assertSame( array( 'US', 'CA', '94110', 'San Francisco' ), $result );
 	}
@@ -48,7 +48,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 	public function test_skips_when_shopper_has_postcode(): void {
 		$address = array( 'US', 'CA', '90001', '' );
 
-		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address, null ) );
+		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address ) );
 	}
 
 	/**
@@ -57,7 +57,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 	public function test_skips_when_shopper_has_city(): void {
 		$address = array( 'US', 'CA', '', 'Los Angeles' );
 
-		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address, null ) );
+		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address ) );
 	}
 
 	/**
@@ -67,7 +67,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_default_customer_address', 'geolocation' );
 		$address = array( 'US', 'CA', '', '' );
 
-		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address, null ) );
+		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address ) );
 	}
 
 	/**
@@ -76,7 +76,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 	public function test_skips_when_country_state_differ_from_base(): void {
 		$address = array( 'GB', '', '', '' );
 
-		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address, null ) );
+		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address ) );
 	}
 
 	/**
@@ -86,14 +86,14 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_calc_taxes', 'no' );
 		$address = array( 'US', 'CA', '', '' );
 
-		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address, null ) );
+		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address ) );
 	}
 
 	/**
 	 * @testdox Returns a non-array taxable address unchanged.
 	 */
 	public function test_returns_non_array_input_unchanged(): void {
-		$this->assertSame( 'not-an-address', $this->sut->estimate_base_location_address( 'not-an-address', null ) );
+		$this->assertSame( 'not-an-address', $this->sut->estimate_base_location_address( 'not-an-address' ) );
 	}
 
 	/**
@@ -102,7 +102,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 	public function test_returns_short_array_unchanged(): void {
 		$address = array( 'US', 'CA' );
 
-		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address, null ) );
+		$this->assertSame( $address, $this->sut->estimate_base_location_address( $address ) );
 	}
 
 	/**
@@ -111,7 +111,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 	public function test_fills_only_city_when_store_has_no_postcode(): void {
 		update_option( 'woocommerce_store_postcode', '' );
 
-		$result = $this->sut->estimate_base_location_address( array( 'US', 'CA', '', '' ), null );
+		$result = $this->sut->estimate_base_location_address( array( 'US', 'CA', '', '' ) );
 
 		$this->assertSame( array( 'US', 'CA', '', 'San Francisco' ), $result );
 	}
@@ -128,7 +128,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_default_country', 'BR:SP' );
 		update_option( 'woocommerce_store_postcode', $stored );
 
-		$result = $this->sut->estimate_base_location_address( array( 'BR', 'SP', '', '' ), null );
+		$result = $this->sut->estimate_base_location_address( array( 'BR', 'SP', '', '' ) );
 
 		$this->assertSame( array( 'BR', 'SP', '', 'San Francisco' ), $result );
 	}
@@ -147,7 +147,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_default_country', '' === $state ? $country : $country . ':' . $state );
 		update_option( 'woocommerce_store_postcode', '' );
 
-		$result = $this->sut->estimate_base_location_address( array( $country, $state, '', '' ), null );
+		$result = $this->sut->estimate_base_location_address( array( $country, $state, '', '' ) );
 
 		$this->assertSame( array( $country, $state, '', 'San Francisco' ), $result );
 	}
@@ -162,8 +162,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 				'state'    => 'CA',
 				'postcode' => '',
 				'city'     => '',
-			),
-			null
+			)
 		);
 
 		$this->assertSame( array( 'US', 'CA', '94110', 'San Francisco' ), $result );
@@ -173,7 +172,7 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 	 * @testdox Keeps a trailing field (such as a tax provider's street) when filling postcode and city.
 	 */
 	public function test_preserves_trailing_fields_when_filling(): void {
-		$result = $this->sut->estimate_base_location_address( array( 'US', 'CA', '', '', '123 Main St' ), null );
+		$result = $this->sut->estimate_base_location_address( array( 'US', 'CA', '', '', '123 Main St' ) );
 
 		$this->assertSame( array( 'US', 'CA', '94110', 'San Francisco', '123 Main St' ), $result );
 	}
@@ -195,6 +194,17 @@ class BaseLocationTaxEstimateTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'San Francisco', $taxable[3], 'The tax lookup should use the estimated store city.' );
 		$this->assertSame( '', $customer->get_shipping_postcode(), 'The stored shipping postcode must stay empty.' );
 		$this->assertSame( '', $customer->get_shipping_city(), 'The stored shipping city must stay empty.' );
+	}
+
+	/**
+	 * @testdox The estimate works when the filter is applied with the taxable address alone.
+	 */
+	public function test_estimate_works_when_the_filter_is_applied_with_one_argument(): void {
+		$this->sut->register();
+
+		$taxable = apply_filters( 'woocommerce_customer_taxable_address', array( 'US', 'CA', '', '' ) );
+
+		$this->assertSame( array( 'US', 'CA', '94110', 'San Francisco' ), $taxable );
 	}
 
 	/**

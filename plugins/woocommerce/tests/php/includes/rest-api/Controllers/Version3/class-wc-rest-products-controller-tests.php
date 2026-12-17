@@ -258,6 +258,37 @@ class WC_REST_Products_Controller_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Products can be filtered by a non-Latin tax class given as its name.
+	 *
+	 * The filter is registered only when taxes are enabled, so the server is rebuilt here.
+	 */
+	public function test_products_can_be_filtered_by_a_non_latin_tax_class_name(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->clear_rest_server();
+		$server = $this->create_rest_server_with_routes(
+			array( array( new WC_REST_Products_Controller(), 'register_routes' ) ),
+			true
+		);
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_tax_class( $slug );
+		$product->save();
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/products' );
+		$request->set_query_params( array( 'tax_class' => 'Εσόδων' ) );
+		$response = $server->dispatch( $request );
+
+		$this->assertEquals( 200, $response->get_status(), 'The class name should be accepted as a filter.' );
+		$this->assertSame(
+			array( $product->get_id() ),
+			wp_list_pluck( $response->get_data(), 'id' ),
+			'Only the product in that tax class should be returned.'
+		);
+	}
+
+	/**
 	 * Get all expected fields.
 	 *
 	 * @param bool $with_cogs_enabled True to get the fields expected when the Cost of Goods Sold feature is enabled.
@@ -3345,5 +3376,241 @@ class WC_REST_Products_Controller_Tests extends WC_Unit_Test_Case {
 		$this->assertSame( $fields['name'], $post->post_title, 'The stored name should keep its backslash and quotes.' );
 		$this->assertSame( $fields['description'], $post->post_content, 'The stored description should keep its backslash.' );
 		$this->assertSame( $fields['short_description'], $post->post_excerpt, 'The stored short description should keep its backslash.' );
+	}
+
+	/**
+	 * @testdox Global attribute terms can be set by ID, so terms that share a name are not mixed up.
+	 */
+	public function test_create_product_with_attribute_term_ids(): void {
+		list( $attribute, , $second_term_id ) = $this->create_attribute_with_duplicate_term_names();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products' );
+		$request->set_body_params(
+			array(
+				'name'       => 'Trousers',
+				'attributes' => array(
+					array(
+						'id'       => $attribute['attribute_id'],
+						'term_ids' => array( $second_term_id ),
+						'options'  => array( 'Green' ),
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 201, $response->get_status() );
+		$terms = wc_get_product_terms( $response->get_data()['id'], $attribute['attribute_taxonomy'], array( 'fields' => 'slugs' ) );
+		$this->assertSame( array( 'trousers-green' ), $terms );
+	}
+
+	/**
+	 * @testdox An unknown attribute term ID is rejected instead of clearing the product's terms.
+	 */
+	public function test_create_product_with_unknown_attribute_term_id_fails(): void {
+		list( $attribute ) = $this->create_attribute_with_duplicate_term_names();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products' );
+		$request->set_body_params(
+			array(
+				'name'       => 'Trousers',
+				'attributes' => array(
+					array(
+						'id'       => $attribute['attribute_id'],
+						'term_ids' => array( PHP_INT_MAX ),
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_invalid_attribute_term_id', $response->get_data()['code'] );
+	}
+
+	/**
+	 * @testdox An invalid attribute term ID is rejected instead of selecting a different term.
+	 * @testWith ["negative"]
+	 *           ["fractional"]
+	 *           ["scalar"]
+	 *           ["null"]
+	 *           ["unknown_attribute"]
+	 *           ["missing_attribute"]
+	 *
+	 * @param string $scenario Invalid term-ID payload to submit.
+	 */
+	public function test_batch_update_product_rejects_negative_attribute_term_id( string $scenario ): void {
+		list( $attribute, $first_term_id, $second_term_id ) = $this->create_attribute_with_duplicate_term_names();
+		$taxonomy = $attribute['attribute_taxonomy'];
+
+		$product_attribute = new WC_Product_Attribute();
+		$product_attribute->set_id( $attribute['attribute_id'] );
+		$product_attribute->set_name( $taxonomy );
+		$product_attribute->set_options( array( $second_term_id ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_attributes( array( $product_attribute ) );
+		$product->save();
+
+		$unknown_term = 'unknown_attribute' === $scenario ? $this->factory->term->create( array( 'taxonomy' => 'product_cat' ) ) : 0;
+		$term_ids     = array(
+			'negative'          => array( -$first_term_id ),
+			'fractional'        => array( $first_term_id + 0.5 ),
+			'scalar'            => $first_term_id,
+			'null'              => null,
+			'unknown_attribute' => array( $unknown_term ),
+			'missing_attribute' => array( $first_term_id ),
+		)[ $scenario ];
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/batch' );
+		$request->set_body_params(
+			array(
+				'update' => array(
+					array(
+						'id'         => $product->get_id(),
+						'attributes' => array(
+							array(
+								'id'       => 'unknown_attribute' === $scenario ? PHP_INT_MAX : ( 'missing_attribute' === $scenario ? 0 : $attribute['attribute_id'] ),
+								'name'     => 'Color',
+								'term_ids' => $term_ids,
+							),
+						),
+					),
+				),
+			)
+		);
+		$data = $this->server->dispatch( $request )->get_data();
+
+		$this->assertSame( 'woocommerce_rest_invalid_attribute_term_id', $data['update'][0]['error']['code'] ?? null, 'The invalid term ID should be rejected.' );
+		$this->assertSame( array( $second_term_id ), wc_get_product_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ), 'The product terms should not change.' );
+	}
+
+	/**
+	 * @testdox Non-array attributes are skipped while valid attributes and other batch items are saved.
+	 * @testWith [null]
+	 *           [false]
+	 *           [42]
+	 *           ["invalid"]
+	 *
+	 * @param mixed $invalid_attribute Non-array attribute entry.
+	 */
+	public function test_batch_update_skips_non_array_attribute( $invalid_attribute ): void {
+		list( $attribute, $term_id, $second_term_id ) = $this->create_attribute_with_duplicate_term_names();
+
+		$product_attribute = new WC_Product_Attribute();
+		$product_attribute->set_id( $attribute['attribute_id'] );
+		$product_attribute->set_name( $attribute['attribute_taxonomy'] );
+		$product_attribute->set_options( array( $term_id ) );
+
+		$before  = WC_Helper_Product::create_simple_product();
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_attributes( array( $product_attribute ) );
+		$product->save();
+		$after = WC_Helper_Product::create_simple_product();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/batch' );
+		$request->set_body_params(
+			array(
+				'update' => array(
+					array(
+						'id'   => $before->get_id(),
+						'name' => 'Updated before invalid item',
+					),
+					array(
+						'id'         => $product->get_id(),
+						'name'       => 'Updated with valid attributes',
+						'attributes' => array(
+							$invalid_attribute,
+							array(
+								'id'       => $attribute['attribute_id'],
+								'term_ids' => array( $second_term_id ),
+							),
+							array(
+								'name'    => 'Probe color',
+								'options' => array( 'Green' ),
+							),
+						),
+					),
+					array(
+						'id'   => $after->get_id(),
+						'name' => 'Updated after invalid item',
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertCount( 3, $data['update'] );
+		$this->assertSame( $before->get_id(), $data['update'][0]['id'] );
+		$this->assertArrayNotHasKey( 'error', $data['update'][1], 'The malformed attribute should not reject the product update.' );
+		$this->assertSame( $product->get_id(), $data['update'][1]['id'] );
+		$this->assertSame( array( 'Green' ), $data['update'][1]['attributes'][1]['options'] );
+		$this->assertSame( $after->get_id(), $data['update'][2]['id'] );
+		$this->assertSame( 'Updated before invalid item', wc_get_product( $before->get_id() )->get_name() );
+		$saved_product = wc_get_product( $product->get_id() );
+		$this->assertSame( 'Updated with valid attributes', $saved_product->get_name() );
+		$this->assertSame( array( 'Green' ), $saved_product->get_attributes()['probe-color']->get_options(), 'The valid custom attribute should be persisted.' );
+		$this->assertSame( array( $second_term_id ), wc_get_product_terms( $product->get_id(), $attribute['attribute_taxonomy'], array( 'fields' => 'ids' ) ), 'The valid global attribute term ID should be persisted.' );
+		$this->assertSame( 'Updated after invalid item', wc_get_product( $after->get_id() )->get_name() );
+	}
+
+	/**
+	 * @testdox Non-array attributes leave existing attributes unchanged, while an empty array clears them.
+	 * @testWith [null]
+	 *           [false]
+	 *           [true]
+	 *           [42]
+	 *           ["invalid"]
+	 *           [[]]
+	 *
+	 * @param mixed $attributes Attributes payload.
+	 */
+	public function test_batch_update_handles_non_array_attributes( $attributes ): void {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Color' );
+		$attribute->set_options( array( 'Green' ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/batch' );
+		$request->set_body_params(
+			array(
+				'update' => array(
+					array(
+						'id'         => $product->get_id(),
+						'name'       => 'Updated product',
+						'attributes' => $attributes,
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayNotHasKey( 'error', $data['update'][0], 'The attributes payload should not reject the update.' );
+		$saved_product = wc_get_product( $product->get_id() );
+		$this->assertSame( 'Updated product', $saved_product->get_name(), 'Other product fields should still be updated.' );
+		if ( is_array( $attributes ) ) {
+			$this->assertSame( array(), $saved_product->get_attributes(), 'An empty array should still clear attributes.' );
+		} else {
+			$this->assertCount( 1, $saved_product->get_attributes(), 'Non-array input should preserve existing attributes.' );
+			$this->assertSame( array( 'Green' ), $saved_product->get_attributes()['color']->get_options() );
+		}
+	}
+
+	/**
+	 * Creates a global attribute with two terms that share the name "Green" but have different slugs.
+	 *
+	 * @return array{0: array, 1: int, 2: int} Attribute data, first term ID, second term ID.
+	 */
+	private function create_attribute_with_duplicate_term_names(): array {
+		$attribute = WC_Helper_Product::create_attribute( 'color', array() );
+		$first     = wp_insert_term( 'Green', $attribute['attribute_taxonomy'], array( 'slug' => 'shirts-green' ) );
+		$second    = wp_insert_term( 'Green', $attribute['attribute_taxonomy'], array( 'slug' => 'trousers-green' ) );
+
+		return array( $attribute, $first['term_id'], $second['term_id'] );
 	}
 }

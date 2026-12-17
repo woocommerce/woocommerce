@@ -189,7 +189,10 @@ class Checkout extends AbstractCartRoute {
 				// Every method of this route reads and writes the draft order, so take it before anything reads it.
 				$this->lock_order_or_throw( absint( $this->get_draft_order_id() ) );
 				// The session was loaded before the lock. Refuse externally persisted changes rather than overwrite a newer draft and potentially complete the wrong total.
-				$this->throw_if_persisted_session_changed();
+				// Reads are checked in get_route_response(), because the checkout page loads them while other requests may still be saving the session.
+				if ( $this->is_update_request( $request ) ) {
+					$this->throw_if_persisted_session_changed();
+				}
 				$response = $this->get_response_by_request_method( $request );
 			} catch ( InvalidCartException $error ) {
 				$response = $this->get_route_error_response_from_object( $error->getError(), $error->getCode(), $error->getAdditionalData() );
@@ -219,14 +222,15 @@ class Checkout extends AbstractCartRoute {
 			}
 
 			if ( $request->get_method() === \WP_REST_Server::CREATABLE ) {
-				// Step logs the exception. If nothing abnormal occurred during the place order POST request, flow the log is removed.
+				// Step logs the exception. If nothing abnormal occurred (a 4xx failure, like a validation error or a decline), the log is removed.
+				// If something unexpected happened (a 5xx failure), the log is kept so it can be debugged.
 				wc_log_order_step(
 					'[Store API #FAIL] Placing Order failed',
 					array(
 						'status' => $response->get_status(),
 						'data'   => $response->get_data(),
 					),
-					true
+					$response->get_status() < 500
 				);
 			}
 		}
@@ -249,7 +253,10 @@ class Checkout extends AbstractCartRoute {
 		$this->order = $this->get_draft_order();
 
 		if ( $this->order ) {
-			$this->create_or_update_draft_order( $request );
+			// If another request changed the session, return the order as stored rather than overwrite it with older data.
+			if ( ! $this->has_persisted_session_changed() ) {
+				$this->create_or_update_draft_order( $request );
+			}
 
 			return $this->prepare_item_for_response(
 				(object) [
@@ -767,6 +774,15 @@ class Checkout extends AbstractCartRoute {
 			$this->process_without_payment( $request, $payment_result );
 		}
 
+		// Build the response before logging, so a failure here still gets logged.
+		$response = $this->prepare_item_for_response(
+			(object) [
+				'order'          => wc_get_order( $order ),
+				'payment_result' => $payment_result,
+			],
+			$request
+		);
+
 		wc_log_order_step(
 			'[Store API #9] Order processed',
 			array(
@@ -774,16 +790,10 @@ class Checkout extends AbstractCartRoute {
 				'processed_with_payment' => $order->needs_payment() ? 'yes' : 'no',
 				'payment_status'         => $payment_result->get_status(),
 			),
-			true
+			'error' !== $payment_result->get_status()
 		);
 
-		return $this->prepare_item_for_response(
-			(object) [
-				'order'          => wc_get_order( $order ),
-				'payment_result' => $payment_result,
-			],
-			$request
-		);
+		return $response;
 	}
 
 	/**
@@ -1293,13 +1303,22 @@ class Checkout extends AbstractCartRoute {
 	 * @throws RouteException If another request changed the persisted session.
 	 */
 	private function throw_if_persisted_session_changed(): void {
-		if ( WC()->session && SessionConcurrencyGuard::has_changed( WC()->session ) ) {
+		if ( $this->has_persisted_session_changed() ) {
 			throw new RouteException(
 				'woocommerce_rest_checkout_session_changed',
 				esc_html__( 'Your cart changed during checkout. Please review it and try again.', 'woocommerce' ),
 				409
 			);
 		}
+	}
+
+	/**
+	 * Whether another request changed the persisted session after this request loaded it.
+	 *
+	 * @return bool
+	 */
+	private function has_persisted_session_changed(): bool {
+		return WC()->session && SessionConcurrencyGuard::has_changed( WC()->session );
 	}
 
 	/**

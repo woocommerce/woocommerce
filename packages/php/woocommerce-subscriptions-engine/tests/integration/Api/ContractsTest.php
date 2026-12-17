@@ -1533,18 +1533,18 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 		$id = $this->create_released(
 			array(
-				'extension_slug' => self::EXTENSION_SLUG,
-				'plan_snapshot'  => array( 'selling_plan_id' => 3 ),
-				'items_snapshot' => array( array( 'item_name' => 'Coffee' ) ),
+				'extension_slug'   => self::EXTENSION_SLUG,
+				'plan_snapshot'    => array( 'selling_plan_id' => 3 ),
+				'plan_snapshot_id' => 3,
+				'items_snapshot'   => array( array( 'item_name' => 'Coffee' ) ),
 			)
 		)->get_id();
 
 		$this->assertSame(
-			array( 'Unknown key "plan_snapshot" ignored.', 'Unknown key "items_snapshot" ignored.' ),
+			array( 'Unknown key "plan_snapshot" ignored.', 'Unknown key "plan_snapshot_id" ignored.', 'Unknown key "items_snapshot" ignored.' ),
 			$messages
 		);
 		$this->assertNull( $this->entity( $id )->get_plan_snapshot_id() );
-		$this->assertNull( $this->entity( $id )->get_items_snapshot_id() );
 	}
 
 	public function test_a_registered_extension_status_is_accepted(): void {
@@ -1579,7 +1579,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	 * @param int $cycle_id    Cycle id.
 	 */
 	private function cycle( int $contract_id, int $cycle_id ): Cycle {
-		foreach ( ( new ContractRepository() )->find_cycle_history( $contract_id ) as $cycle ) {
+		foreach ( ( new ContractRepository() )->find_cycles( $contract_id ) as $cycle ) {
 			if ( $cycle->get_id() === $cycle_id ) {
 				return $cycle;
 			}
@@ -1895,16 +1895,16 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$id      = $this->contract_with_currency();
 		$created = $this->add_cycle( $id, $this->cycle_args( array( 'order_id' => 77 ) ) );
 
-		$history = Contracts::get_cycles( $id );
+		$cycles = Contracts::get_cycles( $id );
 
-		$this->assertCount( 1, $history );
-		$this->assertEquals( $history[0], $created, 'The returned view matches a fresh read.' );
+		$this->assertCount( 1, $cycles );
+		$this->assertEquals( $cycles[0], $created, 'The returned view matches a fresh read.' );
 		$cycle_id = $created->get_id();
 		$this->assertGreaterThan( 0, $cycle_id );
-		$this->assertInstanceOf( CycleView::class, $history[0] );
-		$this->assertSame( $cycle_id, $history[0]->get_id() );
-		$this->assertSame( CycleStatus::BILLED, $history[0]->get_status() );
-		$this->assertSame( 77, $history[0]->get_order_id() );
+		$this->assertInstanceOf( CycleView::class, $cycles[0] );
+		$this->assertSame( $cycle_id, $cycles[0]->get_id() );
+		$this->assertSame( CycleStatus::BILLED, $cycles[0]->get_status() );
+		$this->assertSame( 77, $cycles[0]->get_order_id() );
 	}
 
 	/**
@@ -2697,8 +2697,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * Sign up a contract through the contracts facade (cycle 1 billed). The monthly plan's
-	 * cadence is frozen onto the contract's plan snapshot at signup.
+	 * Sign up a contract through the contracts facade (cycle 1 billed).
 	 *
 	 * @param int $customer_id Owning customer id; 0 gives the order a new customer.
 	 * @return Contract The persisted contract with cycle 1 billed.
@@ -2905,11 +2904,11 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$contract_id = $contract->get_id();
 		$this->assertNotNull( $contract_id );
 
-		$history = Contracts::get_cycles( $contract_id );
-		$this->assertCount( 1, $history );
-		$this->assertInstanceOf( CycleView::class, $history[0] );
-		$this->assertSame( 1, $history[0]->get_count() );
-		$this->assertSame( CycleStatus::BILLED, $history[0]->get_status() );
+		$cycles = Contracts::get_cycles( $contract_id );
+		$this->assertCount( 1, $cycles );
+		$this->assertInstanceOf( CycleView::class, $cycles[0] );
+		$this->assertSame( 1, $cycles[0]->get_count() );
+		$this->assertSame( CycleStatus::BILLED, $cycles[0]->get_status() );
 	}
 
 	/**

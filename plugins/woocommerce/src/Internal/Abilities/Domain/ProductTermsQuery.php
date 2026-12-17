@@ -116,6 +116,27 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			$args['object_ids'] = array( $input['product'] );
 		}
 
+		$extension_args = ExtensibleAbilities::get_query_args( 'product_term', $input );
+		if ( is_wp_error( $extension_args ) ) {
+			return $extension_args;
+		}
+		if ( isset( $extension_args['meta_query'] ) ) {
+			$args['meta_query'] = $extension_args['meta_query']; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The filters of extensions read term meta.
+		}
+		$excluded = $extension_args['exclude_ids'] ?? array();
+		$include  = $args['include'] ?? $extension_args['include_ids'] ?? null;
+		if ( isset( $args['include'], $extension_args['include_ids'] ) ) {
+			$include = array_intersect( $include, $extension_args['include_ids'] );
+		}
+		if ( null !== $include ) {
+			// WordPress ignores exclude next to include, and an empty include does not filter.
+			$include         = array_values( array_diff( $include, $excluded, isset( $args['include'] ) ? array() : ( $args['exclude'] ?? array() ) ) );
+			$args['include'] = empty( $include ) ? array( 0 ) : $include;
+		}
+		if ( ! empty( $excluded ) ) {
+			$args['exclude'] = array_merge( $args['exclude'] ?? array(), $excluded );
+		}
+
 		add_filter( 'terms_clauses', array( __CLASS__, 'add_id_tiebreak' ), PHP_INT_MAX );
 		$terms = get_terms( $args );
 		remove_filter( 'terms_clauses', array( __CLASS__, 'add_id_tiebreak' ), PHP_INT_MAX );
@@ -126,7 +147,9 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 		unset( $count_args['number'], $count_args['offset'] );
 		// WordPress count queries skip hierarchy-based hide_empty filtering.
 		$count_args['fields'] = $args['hide_empty'] && is_taxonomy_hierarchical( $args['taxonomy'] ) ? 'ids' : 'count';
-		$total                = get_terms( $count_args );
+		add_filter( 'terms_clauses', array( __CLASS__, 'count_distinct_terms' ), PHP_INT_MAX );
+		$total = get_terms( $count_args );
+		remove_filter( 'terms_clauses', array( __CLASS__, 'count_distinct_terms' ), PHP_INT_MAX );
 		if ( is_wp_error( $total ) ) {
 			return $total;
 		}
@@ -179,12 +202,31 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
+	 * Count each term once. A meta query joins term meta, so `COUNT(*)` counts
+	 * a term once per matching meta row.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed $clauses Term query clauses.
+	 * @return mixed
+	 */
+	public static function count_distinct_terms( $clauses ) {
+		if ( is_array( $clauses ) && 'COUNT(*)' === ( $clauses['fields'] ?? '' ) ) {
+			$clauses['fields'] = 'COUNT(DISTINCT t.term_id)';
+		}
+
+		return $clauses;
+	}
+
+	/**
 	 * Get the input schema.
 	 *
 	 * @return array
 	 */
 	private static function get_input_schema(): array {
-		return array(
+		$schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
 				'taxonomy'   => self::get_taxonomy_input_schema( __( 'Product taxonomy to query: product_cat, product_tag, product_brand, or the slug of a global attribute from product-attributes-query.', 'woocommerce' ) ),
@@ -254,5 +296,6 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			'required'             => array( 'taxonomy' ),
 			'additionalProperties' => false,
 		);
+		return ExtensibleAbilities::add_query_filters_schema( $schema, 'product_term' );
 	}
 }

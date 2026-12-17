@@ -2076,7 +2076,6 @@ class WC_Cart extends WC_Legacy_Cart {
 					}
 					// The larger count keeps a custom store's get_usage_by_email() override in effect.
 					if ( $uses_alias ) {
-						// @phpstan-ignore-next-line method.notFound (Guarded by has_callable() and called via __call() on the coupon data store instance.)
 						$usage_count = max( $usage_count, (int) $coupon_data_store->get_usage_by_aliases( $coupon, $aliases ) );
 					}
 					if ( $coupon_data_store && $usage_count >= $coupon_usage_limit ) {
@@ -2453,9 +2452,9 @@ class WC_Cart extends WC_Legacy_Cart {
 	 */
 	public function get_product_price( $product ) {
 		if ( $this->display_prices_including_tax() ) {
-			$product_price = wc_get_price_including_tax( $product );
+			$product_price = wc_get_price_including_tax( $product, array( 'round_tax' => true ) );
 		} else {
-			$product_price = wc_get_price_excluding_tax( $product );
+			$product_price = wc_get_price_excluding_tax( $product, array( 'round_tax' => true ) );
 		}
 		return apply_filters( 'woocommerce_cart_product_price', wc_price( $product_price ), $product );
 	}
@@ -2477,14 +2476,26 @@ class WC_Cart extends WC_Legacy_Cart {
 		if ( $product->is_taxable() ) {
 
 			if ( $this->display_prices_including_tax() ) {
-				$row_price        = wc_get_price_including_tax( $product, array( 'qty' => $quantity ) );
+				$row_price        = wc_get_price_including_tax(
+					$product,
+					array(
+						'qty'       => $quantity,
+						'round_tax' => true,
+					)
+				);
 				$product_subtotal = wc_price( $row_price );
 
 				if ( ! wc_prices_include_tax() && $this->get_subtotal_tax() > 0 ) {
 					$product_subtotal .= ' <small class="tax_label">' . WC()->countries->inc_tax_or_vat() . '</small>';
 				}
 			} else {
-				$row_price        = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
+				$row_price        = wc_get_price_excluding_tax(
+					$product,
+					array(
+						'qty'       => $quantity,
+						'round_tax' => true,
+					)
+				);
 				$product_subtotal = wc_price( $row_price );
 
 				if ( wc_prices_include_tax() && $this->get_subtotal_tax() > 0 ) {
