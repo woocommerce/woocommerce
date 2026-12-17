@@ -807,10 +807,13 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should validate and total a line that a stage_callback added to the order.
+	 * @testdox Should validate, total and reduce the stock of a line that a stage_callback added to the order.
 	 */
 	public function test_validates_and_totals_a_line_that_a_stage_callback_added(): void {
 		$extra     = WC_Helper_Product::create_simple_product();
+		$extra->set_manage_stock( true );
+		$extra->set_stock_quantity( 10 );
+		$extra->save();
 		$validated = array();
 		$this->enable_extensible_abilities(
 			static function () use ( $extra, &$validated ): void {
@@ -843,7 +846,9 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 			}
 		);
 		$this->register_order_update_again();
-		$order  = WC_Helper_Order::create_order();
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
 		$item   = current( $order->get_items() );
 		$before = (float) $order->get_total();
 
@@ -863,6 +868,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		$this->assertContains( $extra->get_id(), $validated, 'The order_item validators should run on the added line.' );
 		$this->assertContains( $extra->get_id(), array_map( static fn( $line ) => $line->get_product_id(), array_values( $order->get_items() ) ) );
 		$this->assertEquals( $before + 7, (float) $order->get_total(), 'The totals should include the added line.' );
+		$this->assertSame( 9, wc_get_product( $extra->get_id() )->get_stock_quantity(), 'The stock of the added line should be reduced.' );
 	}
 
 	/**

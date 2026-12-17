@@ -131,7 +131,10 @@ trait OrderEditTrait {
 			$key = spl_object_id( $item );
 			if ( ! isset( $before[ $key ] ) ) {
 				$this->lines_added_by_fields[] = $item;
-				$product_added                 = $product_added || $item instanceof \WC_Order_Item_Product;
+				if ( $item instanceof \WC_Order_Item_Product ) {
+					$this->changed_product_lines[] = $item;
+					$product_added                 = true;
+				}
 			} elseif ( self::line_signature( $item ) !== $before[ $key ] ) {
 				$changed = true;
 			}
