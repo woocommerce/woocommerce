@@ -81,7 +81,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		$id       = $input['id'];
 
 		if ( ! isset( $gateways[ $id ] ) ) {
-			return self::payment_gateway_not_found( 'woocommerce_ability_payment_gateway_not_found' );
+			return self::payment_gateway_not_found();
 		}
 
 		$gateway   = $gateways[ $id ];

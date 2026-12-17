@@ -76,7 +76,7 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 		$gateways = WC()->payment_gateways()->payment_gateways();
 
 		if ( isset( $input['id'] ) && ! isset( $gateways[ $input['id'] ] ) ) {
-			return self::payment_gateway_not_found( 'woocommerce_ability_payment_gateway_not_found' );
+			return self::payment_gateway_not_found();
 		}
 
 		$items = array();
