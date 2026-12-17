@@ -982,4 +982,47 @@ class Styles_Helper_Test extends \Email_Editor_Unit_Test {
 			'unknown'            => array( 'large', null ),
 		);
 	}
+
+	/**
+	 * Test percentages resolve against the containing width, including one written without a leading zero.
+	 *
+	 * @dataProvider provide_percentage_lengths
+	 * @param string     $value CSS length.
+	 * @param float|null $expected Expected length in px.
+	 */
+	public function testItResolvesPercentagesAgainstTheContainingWidth( string $value, ?float $expected ): void {
+		$this->assertSame( $expected, Styles_Helper::resolve_percentage_to_px( $value, 600 ) );
+	}
+
+	/**
+	 * Lengths and their size in px in a 600px containing block.
+	 *
+	 * @return array<string, array{string, float|null}>
+	 */
+	public function provide_percentage_lengths(): array {
+		return array(
+			'whole percentage' => array( '5%', 30.0 ),
+			'no leading zero'  => array( '.5%', 3.0 ),
+			'not a percentage' => array( '5px', null ),
+		);
+	}
+
+	/**
+	 * Test it keeps a background position the block sets, including zero.
+	 */
+	public function testItKeepsBackgroundPositionSetByBlock(): void {
+		$block_styles = array(
+			'declarations' => array(
+				'background-image'    => "url('https://example.com/image.jpg')",
+				'background-size'     => 'contain',
+				'background-position' => '0',
+			),
+			'css'          => '',
+			'classnames'   => '',
+		);
+
+		$result = Styles_Helper::add_background_image_defaults( $block_styles );
+
+		$this->assertSame( '0', $result['declarations']['background-position'] );
+	}
 }

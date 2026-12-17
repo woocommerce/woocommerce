@@ -1916,13 +1916,14 @@ function wc_asort_by_locale( &$data, $locale = '' ) {
  * Get rounding mode for internal tax calculations.
  *
  * @since 3.2.4
+ * @since 11.5.0 Rounds half up by default, also when prices include tax. `auto` rounds half up too.
  * @return int
  */
 function wc_get_tax_rounding_mode() {
 	$constant = WC_TAX_ROUNDING_MODE;
 
 	if ( 'auto' === $constant ) {
-		return 'yes' === get_option( 'woocommerce_prices_include_tax', 'no' ) ? PHP_ROUND_HALF_DOWN : PHP_ROUND_HALF_UP;
+		return PHP_ROUND_HALF_UP;
 	}
 
 	return intval( $constant );
@@ -2609,23 +2610,16 @@ function wc_is_running_from_async_action_scheduler() {
 }
 
 /**
- * Polyfill for wp_cache_get_multiple for WP versions before 5.5.
+ * Get multiple values from the cache in one call. Wrapper for wp_cache_get_multiple().
  *
  * @param array  $keys   Array of keys to get from group.
  * @param string $group  Optional. Where the cache contents are grouped. Default empty.
  * @param bool   $force  Optional. Whether to force an update of the local cache from the persistent
  *                            cache. Default false.
- * @return array|bool Array of values.
+ * @return array Array of return values, grouped by key. Each value is either the cache contents on success, or false on failure.
  */
 function wc_cache_get_multiple( $keys, $group = '', $force = false ) {
-	if ( function_exists( 'wp_cache_get_multiple' ) ) {
-		return wp_cache_get_multiple( $keys, $group, $force );
-	}
-	$values = array();
-	foreach ( $keys as $key ) {
-		$values[ $key ] = wp_cache_get( $key, $group, $force );
-	}
-	return $values;
+	return wp_cache_get_multiple( $keys, $group, $force );
 }
 
 /**
@@ -2709,15 +2703,8 @@ function _wc_delete_transients( $transients ) {
 			);
 
 			// Lets clear our options data from the cache.
-			// We can batch delete if available, introduced in WP 6.0.0.
 			if ( ! wp_installing() ) {
-				if ( function_exists( 'wp_cache_delete_multiple' ) ) {
-					wp_cache_delete_multiple( $options_to_clear, 'options' );
-				} else {
-					foreach ( $options_to_clear as $option_name ) {
-						wp_cache_delete( $option_name, 'options' );
-					}
-				}
+				wp_cache_delete_multiple( $options_to_clear, 'options' );
 
 				// Also update alloptions cache if needed.
 				// This is required to prevent phantom transients from being returned.

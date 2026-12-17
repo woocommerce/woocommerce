@@ -8,6 +8,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
@@ -21,6 +23,22 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
 	/**
+	 * An administrator, who may read and edit coupons.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'administrator' ) );
+	}
+
+	/**
 	 * Start each test with Core's resources registered, so the write abilities can read the ID of a coupon.
 	 */
 	public function setUp(): void {
@@ -32,7 +50,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should find scheduled coupons by code with their email restrictions.
 	 */
 	public function test_scheduled_coupon_lookup(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'scheduled-code' );
 		$coupon->set_date_created( time() + DAY_IN_SECONDS );
@@ -56,7 +74,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should create and update a coupon while preserving its usage count.
 	 */
 	public function test_writes_preserve_usage(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$class   = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate::class;
 		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$result  = $ability->execute(
@@ -86,7 +104,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should return saved email restrictions on create, update and query.
 	 */
 	public function test_email_restriction_writes(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$class  = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate::class;
 		$create = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$result = $create->execute(
@@ -145,7 +163,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @param array $emails Supplied restrictions.
 	 */
 	public function test_invalid_email_restrictions( array $emails ): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$class  = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate::class;
 		$create = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$result = $create->execute(
@@ -182,7 +200,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should page included coupons and filter by discount type.
 	 */
 	public function test_pagination_and_filters(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$ids = array();
 		foreach ( array( 'percent', 'percent', 'fixed_cart' ) as $index => $type ) {
 			$coupon = new \WC_Coupon();
@@ -249,7 +267,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should authorize publication against the coupon loaded after the permission callback.
 	 */
 	public function test_publication_permission_after_status_change(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		wp_get_current_user()->add_cap( 'publish_shop_coupons', false );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'publication-status-change' );
@@ -274,7 +292,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should require REST creation permission even for a draft coupon.
 	 */
 	public function test_draft_creation_permission(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		wp_get_current_user()->add_cap( 'publish_shop_coupons', false );
 		$class   = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate::class;
 		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
@@ -297,7 +315,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @param array $input Mutation.
 	 */
 	public function test_invalid_mutations( array $input ): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'invalid-mutation' );
 		$coupon->set_amount( '150' );
@@ -314,7 +332,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should refuse an update that sends only the id.
 	 */
 	public function test_update_with_only_id_is_refused(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'only-id' );
 		$coupon->save();
@@ -330,18 +348,18 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should require a coupon field or a field inside an extension namespace.
 	 */
 	public function test_update_with_extension_fields(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$this->enable_extensible_abilities(
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'coupon',
-						'namespace'     => 'test-ext',
-						'field'         => 'limit',
-						'input_schema'  => array( 'type' => 'integer' ),
-						'output_schema' => array( 'type' => 'integer' ),
-						'get_callback'  => static fn( $coupon ) => (int) $coupon->get_meta( '_test_limit' ),
-						'set_callback'  => static function ( $coupon, $value ) {
+						'resource'       => 'coupon',
+						'namespace'      => 'test-ext',
+						'field'          => 'limit',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'output_schema'  => array( 'type' => 'integer' ),
+						'get_callback'   => static fn( $coupon ) => (int) $coupon->get_meta( '_test_limit' ),
+						'stage_callback' => static function ( $coupon, $value ) {
 							$coupon->update_meta_data( '_test_limit', $value );
 						},
 					)
@@ -395,7 +413,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @param string $error_code Expected rejection.
 	 */
 	public function test_invalid_creation( array $input, string $error_code ): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'existing-draft' );
 		$coupon->set_status( 'draft' );
@@ -411,7 +429,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should let an editor retain the existing publication status.
 	 */
 	public function test_unchanged_status(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		wp_get_current_user()->add_cap( 'publish_shop_coupons', false );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'unchanged-status' );
@@ -438,7 +456,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_expiry_normalization( string $expiry, int $timestamp ): void {
 		update_option( 'timezone_string', 'Europe/Madrid' );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$class   = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate::class;
 		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$result  = $ability->execute(
@@ -470,7 +488,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	public function test_update_overdue_scheduled_coupon( array $input, bool $can_publish, ?string $expected_status, int $publication_offset = -DAY_IN_SECONDS ): void {
 		global $wpdb;
 
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		wp_get_current_user()->add_cap( 'publish_shop_coupons', $can_publish );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'overdue-scheduled' );
@@ -526,7 +544,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should publish a scheduled coupon in storage as well as in its response.
 	 */
 	public function test_publish_scheduled_coupon(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'publish-scheduled' );
 		$coupon->set_date_created( time() + DAY_IN_SECONDS );
@@ -549,7 +567,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should retain totals when the requested page is beyond the last match.
 	 */
 	public function test_out_of_range_totals(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'one-match' );
 		$coupon->save();
@@ -581,7 +599,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @param bool   $valid Whether the final pair is valid.
 	 */
 	public function test_spending_limit_updates( array $input, string $minimum, string $maximum, bool $valid ): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'spending-limit-update' );
 		$coupon->set_minimum_amount( '10' );
@@ -607,7 +625,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should retain a zero search term instead of returning every included coupon.
 	 */
 	public function test_zero_search(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$ids = array();
 		foreach ( array( 'no-match', 'match-0' ) as $code ) {
 			$coupon = new \WC_Coupon();
@@ -635,7 +653,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @param string $code Exact code input.
 	 */
 	public function test_empty_exact_code( string $code ): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$coupon = new \WC_Coupon();
 		$coupon->set_code( 'unrelated-coupon' );
 		$coupon->save();
@@ -653,7 +671,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should report the stored status when a creation filter changes it.
 	 */
 	public function test_create_response_uses_saved_coupon(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		add_filter(
 			'woocommerce_new_coupon_data',
 			static function ( $data ) {
@@ -677,7 +695,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 * @param string $operation Mutation to execute.
 	 */
 	public function test_saved_response_bypasses_virtual_coupon_filter( string $operation ): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$input = array( 'amount' => '15' );
 		if ( 'update' === $operation ) {
 			$coupon = new \WC_Coupon();
@@ -716,36 +734,37 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should read, write, validate, sync and filter extension fields on coupons while the extensible abilities feature is on.
+	 * @testdox Should read, write, validate, save and filter extension fields on coupons while the extensible abilities feature is on.
 	 */
 	public function test_extension_fields_and_filters(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$synced = array();
 		$this->enable_extensible_abilities(
 			static function () use ( &$synced ) {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'coupon',
-						'namespace'     => 'test-ext',
-						'field'         => 'credit',
-						'output_schema' => array( 'type' => 'integer' ),
-						'get_callback'  => static fn( \WC_Coupon $coupon ) => '' === $coupon->get_meta( 'test_credit' ) ? null : $coupon->get_meta( 'test_credit' ),
-						'input_schema'  => array( 'type' => 'integer' ),
-						'set_callback'  => static fn( \WC_Coupon $coupon, int $value ) => $coupon->update_meta_data( 'test_credit', $value ),
+						'resource'       => 'coupon',
+						'namespace'      => 'test-ext',
+						'field'          => 'credit',
+						'output_schema'  => array( 'type' => 'integer' ),
+						'get_callback'   => static fn( \WC_Coupon $coupon ) => '' === $coupon->get_meta( 'test_credit' ) ? null : $coupon->get_meta( 'test_credit' ),
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static fn( \WC_Coupon $coupon, int $value ) => $coupon->update_meta_data( 'test_credit', $value ),
 					)
 				);
 				ExtensibleAbilities::register_validator(
 					array(
 						'resource'  => 'coupon',
 						'namespace' => 'test-ext',
-						'callback'  => static fn( \WC_Coupon $coupon ) => (int) $coupon->get_meta( 'test_credit' ) > 100 ? new \WP_Error( 'test_credit_too_high', 'Too much credit.' ) : null,
+						'callback'  => static fn( ValidationContext $context ) => (int) $context->object()->get_meta( 'test_credit' ) > 100 ? new \WP_Error( 'test_credit_too_high', 'Too much credit.' ) : null,
 					)
 				);
-				ExtensibleAbilities::register_sync(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'coupon',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $objects ) use ( &$synced ) {
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$synced ) {
+							$objects = $context->saved();
 							$synced[] = $objects[0]->get_id();
 						},
 					)

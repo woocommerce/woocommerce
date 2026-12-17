@@ -160,13 +160,18 @@
 					"name": "PHP: 8.5 WP: latest",
 					"testType": "unit:php",
 					"command": "test:php:env",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
 					"onlyForDependencies": [
 						"@woocommerce/email-editor-config"
 					],
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -195,13 +200,18 @@
 					"name": "PHP: 8.3 WP: latest",
 					"testType": "unit:php",
 					"command": "test:php:env",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
 					"onlyForDependencies": [
 						"@woocommerce/email-editor-config"
 					],
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -240,6 +250,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -834,11 +846,16 @@
 					"name": "PHP: 8.5 WP: latest (HPOS:off)",
 					"testType": "unit:php",
 					"command": "test:php:env:hpos-off",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
 					"onlyForDependencies": [],
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",

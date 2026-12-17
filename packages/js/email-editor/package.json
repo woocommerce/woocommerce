@@ -1,6 +1,6 @@
 {
 	"name": "@woocommerce/email-editor",
-	"version": "3.0.0",
+	"version": "3.0.2",
 	"description": "Gutenberg based email editor that is used in WooCommerce emails.",
 	"author": "Automattic",
 	"license": "GPL-2.0-or-later",
@@ -101,7 +101,6 @@
 		"@wordpress/html-entities": "catalog:wp-min",
 		"@wordpress/i18n": "catalog:wp-min",
 		"@wordpress/icons": "catalog:wp-bundled",
-		"@wordpress/interface": "catalog:wp-bundled",
 		"@wordpress/is-shallow-equal": "catalog:wp-min",
 		"@wordpress/keyboard-shortcuts": "catalog:wp-min",
 		"@wordpress/keycodes": "catalog:wp-min",
@@ -147,7 +146,6 @@
 		"prettier": "catalog:tooling",
 		"react": "18.3.x",
 		"react-dom": "18.3.x",
-		"rimraf": "catalog:tooling",
 		"stylelint": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"ts-loader": "9.5.x",

@@ -9,7 +9,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrderSearchQuery;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -224,7 +224,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		if ( $hpos ) {
 			$args = array_merge_recursive( $args, $extension_args );
 		} else {
-			$args[ AbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
+			$args[ ExtensibleAbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
 		}
 
 		$results = wc_get_orders( $args );
@@ -438,7 +438,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 				),
 				'include_lines'      => array(
 					'type'        => 'boolean',
-					'description' => __( 'Whether to include the shipping, fee, coupon and tax lines in each returned order. Defaults to false.', 'woocommerce' ),
+					'description' => __( 'Whether to include the shipping, fee, coupon and tax lines in each returned order, and in custom_lines the items of the types that extensions register, such as gift_card. Defaults to false.', 'woocommerce' ),
 					'default'     => false,
 				),
 				'page'               => array(

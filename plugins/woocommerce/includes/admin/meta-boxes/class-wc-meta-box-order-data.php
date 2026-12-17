@@ -9,6 +9,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Orders\IncompleteOrderRequestException;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -798,17 +799,17 @@ class WC_Meta_Box_Order_Data {
 	 * Save meta box data.
 	 *
 	 * @param int $order_id Order ID.
-	 * @throws Exception Required request data is missing.
+	 * @throws IncompleteOrderRequestException Required request data is missing.
 	 */
 	public static function save( $order_id ) {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 
 		if ( ! isset( $_POST['order_status'] ) ) {
-			throw new Exception( __( 'Order status is missing.', 'woocommerce' ), 400 );
+			throw new IncompleteOrderRequestException( esc_html__( 'Order status is missing.', 'woocommerce' ), 400 );
 		}
 
 		if ( ! isset( $_POST['_payment_method'] ) ) {
-			throw new Exception( __( 'Payment method is missing.', 'woocommerce' ), 400 );
+			throw new IncompleteOrderRequestException( esc_html__( 'Payment method is missing.', 'woocommerce' ), 400 );
 		}
 
 		// Ensure gateways are loaded in case they need to insert data into the emails.
@@ -921,7 +922,7 @@ class WC_Meta_Box_Order_Data {
 			$date = time();
 		} else {
 			if ( ! isset( $_POST['order_date_hour'] ) || ! isset( $_POST['order_date_minute'] ) || ! isset( $_POST['order_date_second'] ) ) {
-				throw new Exception( __( 'Order date, hour, minute and/or second are missing.', 'woocommerce' ), 400 );
+				throw new IncompleteOrderRequestException( esc_html__( 'Order date, hour, minute and/or second are missing.', 'woocommerce' ), 400 );
 			}
 			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 			$date = gmdate( 'Y-m-d H:i:s', strtotime( $_POST['order_date'] . ' ' . (int) $_POST['order_date_hour'] . ':' . (int) $_POST['order_date_minute'] . ':' . (int) $_POST['order_date_second'] ) );
