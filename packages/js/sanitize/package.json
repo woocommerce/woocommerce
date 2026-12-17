@@ -42,17 +42,14 @@
 	},
 	"devDependencies": {
 		"@babel/core": "catalog:tooling",
-		"@types/dompurify": "^2.0.4",
-		"@types/jest": "catalog:tooling",
+		"@types/jest": "catalog:types",
 		"@types/trusted-types": "^2.0.7",
 		"@woocommerce/eslint-plugin": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
 		"eslint": "catalog:tooling",
 		"jest": "catalog:tooling",
-		"jest-cli": "catalog:tooling",
 		"jest-environment-jsdom": "catalog:tooling",
-		"rimraf": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
 	},

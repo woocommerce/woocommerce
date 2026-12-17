@@ -1,6 +1,7 @@
 /**
  * External dependencies
  */
+import { mockBrowserLocation } from '@woocommerce/internal-js-tests';
 import { getQuery } from '@woocommerce/navigation';
 import { createActor, toPromise, waitFor } from 'xstate5';
 
@@ -12,6 +13,8 @@ import {
 	coreProfilerMachineActors,
 	coreProfilerStateMachineDefinition,
 } from '../index';
+
+const setHref = mockBrowserLocation( 'href' );
 
 jest.mock( '@woocommerce/tracks', () => ( { recordEvent: jest.fn() } ) );
 
@@ -33,29 +36,42 @@ const mockJetpackAuthResult = {
 	success: true,
 	url: 'https://jetpack.test/authorize',
 };
+const mockGetJetpackAuthUrl = jest.fn<
+	Record< string, unknown >,
+	[ { force?: boolean } ]
+>( () => mockJetpackAuthResult );
+// Whether the plugin step's prefetch of the Jetpack auth URL has started.
+const mockHasStartedResolution = jest.fn( () => true );
 const mockFailingRequests = new Set< string >();
 const mockStoreCalls: string[] = [];
 function mockWooStore( resolvedValues: Record< string, unknown > ) {
 	return new Proxy(
 		{},
 		{
-			get: ( _target, name: string ) => () => {
-				mockStoreCalls.push( name );
-				if (
-					! mockFailingRequests.has( name ) &&
-					! mockFailingRequests.has( '*' )
-				) {
-					return Promise.resolve( resolvedValues[ name ] );
-				}
-				// apiFetch rejects with a plain error object, not an Error.
-				const request = Promise.reject( {
-					code: 'rest_no_route',
-					message: `${ name } failed`,
-				} );
-				// The profiler fires some writes without awaiting them; awaiting callers still see the rejection.
-				request.catch( () => undefined );
-				return request;
-			},
+			get:
+				( _target, name: string ) =>
+				( ...args: unknown[] ) => {
+					mockStoreCalls.push( name );
+					if (
+						! mockFailingRequests.has( name ) &&
+						! mockFailingRequests.has( '*' )
+					) {
+						const value = resolvedValues[ name ];
+						return Promise.resolve(
+							typeof value === 'function'
+								? value( ...args )
+								: value
+						);
+					}
+					// apiFetch rejects with a plain error object, not an Error.
+					const request = Promise.reject( {
+						code: 'rest_no_route',
+						message: `${ name } failed`,
+					} );
+					// The profiler fires some writes without awaiting them; awaiting callers still see the rejection.
+					request.catch( () => undefined );
+					return request;
+				},
 		}
 	);
 }
@@ -67,13 +83,17 @@ jest.mock( '@wordpress/data', () => {
 		...actual,
 		dispatch: ( store: { name: string } ) =>
 			isWooStore( store ) ? mockWooStore( {} ) : actual.dispatch( store ),
+		select: ( store: { name: string } ) =>
+			isWooStore( store )
+				? { hasStartedResolution: mockHasStartedResolution }
+				: actual.select( store ),
 		resolveSelect: ( store: { name: string } ) =>
 			isWooStore( store )
 				? mockWooStore( {
 						getCountries: [],
 						getFreeExtensions: [],
 						getCoreProfilerCompletedSteps: {},
-						getJetpackAuthUrl: mockJetpackAuthResult,
+						getJetpackAuthUrl: mockGetJetpackAuthUrl,
 					} )
 				: actual.resolveSelect( store ),
 	};
@@ -121,14 +141,13 @@ const skipToBusinessLocationAndSubmit = async (
 
 const waitForNavigation = async () => {
 	// The skip flow shows its loader for two 1500 ms steps before leaving.
-	for ( let i = 0; i < 40 && window.location.href === 'about:blank'; i++ ) {
+	for ( let i = 0; i < 40 && ! setHref.mock.lastCall; i++ ) {
 		await jest.advanceTimersByTimeAsync( 100 );
 	}
-	return window.location.href;
+	return setHref.mock.lastCall?.[ 0 ];
 };
 
 describe( 'Core Profiler skip flow when REST requests fail', () => {
-	const originalLocation = window.location;
 	let consoleError: jest.SpyInstance;
 
 	// Each simulated request rejects with "<request> failed", so this pins which failure was logged.
@@ -148,17 +167,11 @@ describe( 'Core Profiler skip flow when REST requests fail', () => {
 		mockFailingRequests.clear();
 		mockStoreCalls.length = 0;
 		mockOnboardingSetting.skipOnboardingFallbackUrl = FALLBACK_URL;
-		// @ts-expect-error Replace jsdom's location so navigation can be observed.
-		delete window.location;
-		// @ts-expect-error Minimal location stub.
-		window.location = { href: 'about:blank' };
 	} );
 
 	afterEach( () => {
 		jest.useRealTimers();
 		jest.restoreAllMocks();
-		// @ts-expect-error Restore jsdom's location.
-		window.location = originalLocation;
 	} );
 
 	it( 'keeps the profiler usable when every REST request fails', async () => {
@@ -263,4 +276,59 @@ describe( 'Core Profiler skip flow when REST requests fail', () => {
 		] );
 		expectLoggedFailure( 'coreProfilerCompleted' );
 	} );
+
+	const prefetchQuery = {
+		redirectUrl: expect.any( String ),
+		from: 'woocommerce-core-profiler',
+	};
+	const forcedQuery = { ...prefetchQuery, force: true };
+
+	it.each( [
+		{
+			name: 'reuses a successful prefetch without forcing registration',
+			prefetched: true,
+			prefetchFails: false,
+			queries: [ prefetchQuery ],
+		},
+		{
+			name: 'retries with a forced registration once the prefetch failed',
+			prefetched: true,
+			prefetchFails: true,
+			queries: [ prefetchQuery, forcedQuery ],
+		},
+		{
+			// Only the plugin step prefetches; skipping it leaves nothing to await.
+			name: 'forces registration straight away when no prefetch ran',
+			prefetched: false,
+			prefetchFails: false,
+			queries: [ forcedQuery ],
+		},
+	] )(
+		'the exit to Jetpack auth $name',
+		async ( { prefetched, prefetchFails, queries } ) => {
+			mockHasStartedResolution.mockReturnValueOnce( prefetched );
+			if ( prefetchFails ) {
+				mockGetJetpackAuthUrl.mockReturnValueOnce( {
+					success: false,
+					errors: [ 'Held back after an earlier failure.' ],
+					url: 'https://jetpack.test/authorize',
+				} );
+			}
+			const actor = createActor(
+				coreProfilerMachineActors.exitToJetpackAuth
+			).start();
+
+			await expect( toPromise( actor ) ).resolves.toEqual(
+				mockJetpackAuthResult
+			);
+			expect(
+				mockGetJetpackAuthUrl.mock.calls.map( ( [ q ] ) => q )
+			).toEqual( queries );
+			// The same arguments as the prefetch, so a prefetch still registering is found and awaited instead of raced.
+			expect( mockHasStartedResolution ).toHaveBeenCalledWith(
+				'getJetpackAuthUrl',
+				[ prefetchQuery ]
+			);
+		}
+	);
 } );

@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Show Blueprint imports as unavailable when the current user lacks import permission.

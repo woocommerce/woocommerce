@@ -518,6 +518,7 @@ class IntegrationTest extends WC_Unit_Test_Case {
 
 		$this->expectException( \WPDieException::class );
 		$this->expectExceptionMessage( 'permission' );
+		$this->expectExceptionCode( 403 );
 
 		$this->sut->render_block_email_preview_page();
 	}

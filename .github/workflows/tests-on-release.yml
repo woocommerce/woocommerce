@@ -3,7 +3,8 @@ run-name: ${{ github.event_name == 'schedule' && 'scheduled' || github.event_nam
 
 on:
   schedule:
-    - cron: '0 3 * * *' # Runs at 3 AM UTC.
+    # Off the top of the hour: nightly wp-env downloads from wordpress.org fail far more often around 03:00 UTC.
+    - cron: '37 4 * * *' # Runs at 4:37 AM UTC.
   release:
     types: [ published, edited ]
 

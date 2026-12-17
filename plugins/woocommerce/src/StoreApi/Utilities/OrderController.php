@@ -1107,7 +1107,6 @@ class OrderController {
 		global $wpdb;
 		$data_store = $coupon->get_data_store();
 		if ( $data_store instanceof \WC_Data_Store && $data_store->has_callable( 'add_recorded_user_ids_to_aliases' ) ) {
-			// @phpstan-ignore-next-line method.notFound (Guarded by has_callable() and called via __call() on the coupon data store instance.)
 			$aliases = $data_store->add_recorded_user_ids_to_aliases( $coupon, $aliases );
 		}
 		$aliases        = array_unique( array_filter( $aliases ) );
@@ -1183,6 +1182,8 @@ class OrderController {
 		 * This filter is documented in includes/class-wc-cart.php.
 		 *
 		 * @since 2.7.0
+		 *
+		 * @param bool $ready Whether the cart is ready to calculate shipping.
 		 */
 		if ( (bool) apply_filters( 'woocommerce_cart_ready_to_calc_shipping', true ) ) {
 			// No packages were calculated, so the checkout shows no shipping selector to pick from;

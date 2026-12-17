@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * The WooCommerce order update ability. It runs the steps of ActionableAbility.
  * Every change stays in memory until save(), so a refusal from a later change
- * or from a validator saves nothing.
+ * saves nothing.
  */
 class OrderUpdate extends ActionableAbility {
 
@@ -83,6 +83,15 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
+	 * The ability writes no extension fields and runs no validators for now, with the feature on or off.
+	 *
+	 * @return bool
+	 */
+	protected function is_extensible(): bool {
+		return false;
+	}
+
+	/**
 	 * Load the order to change.
 	 *
 	 * @param array $input Ability input.
@@ -113,7 +122,6 @@ class OrderUpdate extends ActionableAbility {
 	 * @param \WC_Order $subject Order.
 	 * @param array     $input   Ability input.
 	 * @return null|\WP_Error
-	 * @throws \WC_Data_Exception When the order class has not adopted a stage method.
 	 */
 	public function change( $subject, array $input ) {
 		$this->removed_product_lines = array();
@@ -162,9 +170,8 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Save the order, recalculate it with the feature off, and change the product
-	 * stock of the changed lines in the same way as the order screen. Validators have already run, so a refused
-	 * change never reaches the stock. A removed line restores its stock before
+	 * Save the order, recalculate it, and change the product
+	 * stock of the changed lines in the same way as the order screen. A removed line restores its stock before
 	 * the save, because the save deletes the line that holds the reduced amount. After a successful save, one
 	 * order note lists the stock changes, in the same format as the order screen.
 	 *
@@ -221,14 +228,14 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability output for the saved order. It includes the lines, so the
-	 * client gets the IDs of the lines it added.
+	 * The ability output for the stored order, so it shows what the after-save callbacks wrote.
+	 * It includes the lines, so the client gets the IDs of the lines it added.
 	 *
 	 * @param \WC_Order $subject Saved order.
 	 * @return array|\WP_Error
 	 */
 	public function prepare_response( $subject ) {
-		$order = self::format_order_for_response( $subject, array( 'line_items', 'lines' ) );
+		$order = self::format_saved_order_for_response( $subject, array( 'line_items', 'lines' ) );
 		if ( is_wp_error( $order ) ) {
 			return $order;
 		}
@@ -237,15 +244,14 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Remove, change and add lines in memory, then recalculate the totals
-	 * without saving. Coupons apply again after a product is added, because
+	 * Remove and change lines in memory, and check the new lines. save() adds the new lines and
+	 * recalculates the totals. Coupons apply again after a product is added, because
 	 * they were applied before the new line existed. Every refused line comes
 	 * back in one error, and then nothing is recalculated.
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $input Ability input.
 	 * @return null|\WP_Error
-	 * @throws \WC_Data_Exception When the order class has not adopted a stage method.
 	 */
 	private function change_lines( \WC_Order $order, array $input ): ?\WP_Error {
 		$refused = new \WP_Error();
@@ -337,8 +343,19 @@ class OrderUpdate extends ActionableAbility {
 		$old_quantity = (float) $item->get_quantity();
 		$ratio        = $old_quantity > 0 ? $line['quantity'] / $old_quantity : 1;
 
-		$item->set_subtotal( (string) ( (float) $item->get_subtotal() * $ratio ) );
+		$subtotal = (float) $item->get_subtotal() * $ratio;
+		// Total first: set_total() raises a lower subtotal, which a line split from its entered price can have.
 		$item->set_total( (string) ( (float) $item->get_total() * $ratio ) );
+		$item->set_subtotal( (string) $subtotal );
+		// Scale the taxes too, as the order screen does, so a line split from its entered price is split again at the new quantity.
+		$taxes = $item->get_taxes();
+		$scale = fn( $tax ) => '' === $tax ? $tax : (string) ( (float) $tax * $ratio );
+		$item->set_taxes(
+			array(
+				'subtotal' => array_map( $scale, (array) ( $taxes['subtotal'] ?? array() ) ),
+				'total'    => array_map( $scale, (array) ( $taxes['total'] ?? array() ) ),
+			)
+		);
 		$item->set_quantity( $line['quantity'] );
 
 		$this->changed_product_lines[] = $item;

@@ -11,6 +11,7 @@
  */
 
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
@@ -692,6 +693,7 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 	protected function prepare_line_items( $posted, $action = 'create' ) {
 		$item                 = new WC_Order_Item_Product( ! empty( $posted['id'] ) ? $posted['id'] : '' );
 		$product              = wc_get_product( $this->get_product_id( $posted, $action ) );
+		$priced               = false;
 		$current_product_id   = (int) $item->get_product_id( 'edit' );
 		$current_variation_id = (int) $item->get_variation_id( 'edit' );
 		// set_product() clears a variation when given its parent. REST partial updates restore it only
@@ -720,7 +722,19 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 			$product = wc_get_product( $current_product_id );
 		}
 
-		if ( $product && $product !== $item->get_product() ) {
+		$current_product = $item->get_product();
+
+		if (
+			$product
+			&& ! $this->should_preserve_line_item_product(
+				$action,
+				$product,
+				$current_product_id,
+				$current_variation_id,
+				$restore_variation_id
+			)
+			&& $product !== $current_product
+		) {
 			$item->set_product( $product );
 			if ( $restore_variation_id ) {
 				try {
@@ -750,6 +764,7 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 				$total    = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
 				$item->set_total( $total );
 				$item->set_subtotal( $total );
+				$priced = true;
 			}
 		}
 		if ( $clear_variation_id ) {
@@ -758,10 +773,53 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 
 		$this->maybe_set_item_props( $item, array( 'name', 'quantity', 'total', 'subtotal', 'tax_class' ), $posted );
 
+		// A line priced from its product is split from that price when the order's taxes are calculated.
+		if ( $priced ) {
+			wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $item, $product, null, $posted );
+		}
+
 		return $item;
 	}
 
 	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	/**
+	 * Whether an update should preserve the line's recorded product details.
+	 *
+	 * @param string           $action               Create or update.
+	 * @param WC_Product|false $product              Product resolved from the request.
+	 * @param int              $current_product_id   Stored parent or simple product ID.
+	 * @param int              $current_variation_id Stored variation ID, or zero.
+	 * @param bool             $restore_variation_id Whether the request preserves the existing variation.
+	 * @return bool
+	 */
+	private function should_preserve_line_item_product(
+		$action,
+		$product,
+		$current_product_id,
+		$current_variation_id,
+		$restore_variation_id
+	) {
+		if ( 'update' !== $action || ! $product instanceof WC_Product ) {
+			return false;
+		}
+
+		// Leave deleted variations to the existing fallback handling.
+		if (
+			$current_variation_id
+			&& 'product_variation' !== get_post_type( $current_variation_id )
+		) {
+			return false;
+		}
+
+		if ( $restore_variation_id ) {
+			return true;
+		}
+
+		$current_id = $current_variation_id ? $current_variation_id : $current_product_id;
+
+		return $product->get_id() === $current_id;
+	}
 
 	/**
 	 * Create or update an order shipping method.

@@ -2555,8 +2555,8 @@ class WC_REST_Products_V2_Controller extends WC_REST_CRUD_Controller {
 				'description'       => __( 'Limit result set to products with a specific tax class.', 'woocommerce' ),
 				'type'              => 'string',
 				'enum'              => array_merge( array( 'standard' ), WC_Tax::get_tax_class_slugs() ),
-				'sanitize_callback' => 'sanitize_text_field',
-				'validate_callback' => 'rest_validate_request_arg',
+				'sanitize_callback' => array( 'WC_Tax', 'sanitize_tax_class_arg' ),
+				'validate_callback' => array( 'WC_Tax', 'validate_tax_class_arg' ),
 			);
 		}
 

@@ -1,4 +1,0 @@
-Significance: minor
-Type: enhancement
-
-Add the `woocommerce_catalog_orderby_show_visual_label` filter. Classic themes can use it to show a visible "Sort by" label on the product sorting dropdown.

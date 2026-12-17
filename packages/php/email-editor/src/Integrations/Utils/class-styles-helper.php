@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Utils;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use WP_Style_Engine;
 
@@ -302,6 +303,34 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Adds the background size and position WordPress uses for a background image.
+	 *
+	 * The size defaults to cover, and an image set to contain without a position is centered.
+	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
+	 * @param array $block_styles WP_Style_Engine styles array with 'declarations'.
+	 * @return array The styles with the defaults added, unchanged when there is no background image.
+	 */
+	public static function add_background_image_defaults( array $block_styles ): array {
+		$declarations = $block_styles['declarations'] ?? array();
+		if ( empty( $declarations['background-image'] ) ) {
+			return $block_styles;
+		}
+
+		$size = $declarations['background-size'] ?? 'cover';
+		return self::extend_block_styles(
+			$block_styles,
+			array_filter(
+				array(
+					'background-size'     => $size,
+					'background-position' => 'contain' === $size && '' === ( $declarations['background-position'] ?? '' ) ? '50% 50%' : null,
+				)
+			)
+		);
+	}
+
+	/**
 	 * Get block styles.
 	 *
 	 * @param array             $block_attributes   Block attributes.
@@ -447,6 +476,37 @@ class Styles_Helper {
 	}
 
 	/**
+	 * Resolve a percentage length, such as padding, against the width of its containing block, as CSS does.
+	 *
+	 * @param string $value CSS length.
+	 * @param float  $containing_width Width of the containing block in pixels.
+	 * @return float|null The length in pixels, or null when the value isn't a percentage.
+	 */
+	public static function resolve_percentage_to_px( string $value, float $containing_width ): ?float {
+		$value = trim( $value );
+		if ( '%' !== substr( $value, -1 ) ) {
+			return null;
+		}
+		$number = substr( $value, 0, -1 );
+		return is_numeric( $number ) ? $containing_width * (float) $number / 100 : 0.0;
+	}
+
+	/**
+	 * Get the width left inside a box's padding and border.
+	 *
+	 * When they use up the whole width (e.g. 50% padding on each side), the box's own width is returned instead,
+	 * so the content still has a size to fit rather than shrinking to nothing.
+	 *
+	 * @param float $width Width of the box in pixels.
+	 * @param float $box_width Its horizontal padding and border in pixels.
+	 * @return float
+	 */
+	public static function get_width_inside_box( float $width, float $box_width ): float {
+		$inner_width = $width - $box_width;
+		return $inner_width < 1 ? $width : $inner_width;
+	}
+
+	/**
 	 * Remove the CSS unit from a string.
 	 *
 	 * @param string $input The string to remove the unit from.
@@ -497,5 +557,52 @@ class Styles_Helper {
 		}
 		// Default.
 		return $min_px ?? $max_px ?? $clamp_str;
+	}
+
+	/**
+	 * Get the block's own left and right padding plus border width, in pixels.
+	 *
+	 * The block's email width includes these, so its content gets what's left. Percentages resolve against the block's email width, as CSS padding does.
+	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
+	 * @param array             $block_attrs Block attributes.
+	 * @param float             $email_width Block's email width in pixels.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return float
+	 */
+	public static function get_horizontal_box_width( array $block_attrs, float $email_width, Rendering_Context $rendering_context ): float {
+		$padding = $block_attrs['style']['spacing']['padding'] ?? array();
+		$border  = $block_attrs['style']['border'] ?? array();
+		$padding = is_array( $padding ) ? $padding : array();
+		$border  = is_array( $border ) ? $border : array();
+
+		$values = array( $padding['left'] ?? '0px', $padding['right'] ?? '0px' );
+		foreach ( array( 'left', 'right' ) as $side ) {
+			$side_border = is_array( $border[ $side ] ?? null ) ? $border[ $side ] : array();
+			$values[]    = $side_border['width'] ?? $border['width'] ?? '0px';
+		}
+
+		$variables_map = null;
+		$total         = 0.0;
+		foreach ( $values as $value ) {
+			if ( ! is_string( $value ) && ! is_numeric( $value ) ) {
+				continue;
+			}
+			$value = (string) $value;
+			if ( Preset_Variable_Resolver::is_preset_reference( $value ) ) {
+				$variables_map = $variables_map ?? Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+				$value         = Preset_Variable_Resolver::resolve( $value, $variables_map );
+			}
+			$percentage_px = self::resolve_percentage_to_px( $value, $email_width );
+			if ( null !== $percentage_px ) {
+				$total += $percentage_px;
+				continue;
+			}
+			$px     = self::convert_to_px( $value, false );
+			$total += self::parse_value( $px ?? $value );
+		}
+
+		return $total;
 	}
 }

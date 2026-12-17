@@ -11,33 +11,41 @@ import * as navigation from '@woocommerce/navigation';
  */
 import { PAGES_FILTER } from '../controller';
 import { _Layout as Layout } from '../index';
+import { NoMatch } from '../NoMatch';
 
-jest.mock( '@wordpress/data', () => ( {
-	...jest.requireActual( '@wordpress/data' ),
-	useSelect: jest.fn().mockImplementation( ( callback ) => {
-		const selector = {
-			getActivePlugins: jest.fn().mockReturnValue( [] ),
-			isJetpackConnected: jest.fn().mockReturnValue( false ),
-			getInstalledPlugins: jest.fn().mockReturnValue( [] ),
-			isResolving: jest.fn().mockReturnValue( false ),
-			hasFinishedResolution: jest.fn().mockReturnValue( true ),
-			getCurrentUser: jest.fn().mockReturnValue( {
-				currentUserCan: jest.fn().mockReturnValue( true ),
-			} ),
-			getOption: jest.fn().mockReturnValue( 'wc-admin' ),
-			getNotices: jest.fn().mockReturnValue( [] ),
-			getNotes: jest.fn().mockReturnValue( [] ),
-			hasStartedResolution: jest.fn().mockReturnValue( true ),
-		};
-		return callback( () => selector );
-	} ),
-} ) );
+// Backs useUser(), which _Layout uses to decide which pages the current user
+// can open.
+const mockedGetCurrentUser = jest.fn().mockReturnValue( {
+	id: 1,
+	is_super_admin: true,
+} );
+
+jest.mock( '@wordpress/data', () => {
+	const actual = jest.requireActual( '@wordpress/data' );
+	return {
+		...actual,
+		useSelect: jest.fn().mockImplementation( ( callback ) => {
+			const selector = {
+				getActivePlugins: jest.fn().mockReturnValue( [] ),
+				isJetpackConnected: jest.fn().mockReturnValue( false ),
+				getInstalledPlugins: jest.fn().mockReturnValue( [] ),
+				isResolving: jest.fn().mockReturnValue( false ),
+				hasFinishedResolution: jest.fn().mockReturnValue( true ),
+				getCurrentUser: ( ...args ) => mockedGetCurrentUser( ...args ),
+				getOption: jest.fn().mockReturnValue( 'wc-admin' ),
+				getNotices: jest.fn().mockReturnValue( [] ),
+				getNotes: jest.fn().mockReturnValue( [] ),
+				hasStartedResolution: jest.fn().mockReturnValue( true ),
+			};
+			return callback( () => selector );
+		} ),
+	};
+} );
 
 jest.mock( '@woocommerce/data', () => {
 	const originalModule = jest.requireActual( '@woocommerce/data' );
 	return {
 		...originalModule,
-		useUser: jest.fn().mockReturnValue( { currentUserCan: () => true } ),
 		useUserPreferences: jest.fn().mockReturnValue( {} ),
 	};
 } );
@@ -81,6 +89,7 @@ describe( 'Layout', () => {
 		);
 		jest.useFakeTimers();
 		jest.clearAllMocks();
+		mockedGetCurrentUser.mockReturnValue( { id: 1, is_super_admin: true } );
 	} );
 
 	afterEach( () => {
@@ -107,7 +116,8 @@ describe( 'Layout', () => {
 	} );
 
 	describe( 'NoMatch', () => {
-		const message = 'Sorry, you are not allowed to access this page.';
+		const message =
+			'We couldn’t find that page. Check the address for a typo.';
 
 		it( 'should render a loading spinner first and then the error message after the delay', () => {
 			mockPath( '/incorrect-path' );
@@ -121,7 +131,164 @@ describe( 'Layout', () => {
 			} );
 
 			expect( screen.queryByText( 'spinner' ) ).not.toBeInTheDocument();
+			expect(
+				screen.getByRole( 'heading', { name: 'Page not found' } )
+			).toBeInTheDocument();
 			expect( screen.getByText( message ) ).toBeInTheDocument();
+		} );
+
+		it( 'should show an access denied message right away when the path matches a real page the user cannot access', () => {
+			// /setup-wizard requires manage_woocommerce.
+			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
+				is_super_admin: false,
+				capabilities: {},
+			} );
+			mockPath( '/setup-wizard' );
+			render( <Layout /> );
+
+			expect( screen.queryByText( 'spinner' ) ).not.toBeInTheDocument();
+			expect(
+				screen.getByRole( 'heading', { name: 'Access denied' } )
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					'You do not have permission to view this page. Ask a site administrator for help.'
+				)
+			).toBeInTheDocument();
+			expect( screen.queryByText( message ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'should keep a registered page loading until the current user resolves, not fall through to not found', () => {
+			mockedGetCurrentUser.mockReturnValue( undefined );
+			mockPath( '/setup-wizard' );
+			const { rerender } = render( <Layout /> );
+
+			// Well past the catch-all's 3-second delay.
+			act( () => {
+				jest.advanceTimersByTime( 5000 );
+			} );
+
+			expect( screen.getByText( 'spinner' ) ).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'Page not found' } )
+			).not.toBeInTheDocument();
+			expect( screen.queryByText( message ) ).not.toBeInTheDocument();
+
+			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
+				is_super_admin: false,
+				capabilities: {},
+			} );
+			rerender( <Layout /> );
+
+			expect(
+				screen.getByRole( 'heading', { name: 'Access denied' } )
+			).toBeInTheDocument();
+		} );
+
+		it( 'should keep a registered page loading while the current user is an unresolved empty record', () => {
+			mockedGetCurrentUser.mockReturnValue( {} );
+			mockPath( '/setup-wizard' );
+			render( <Layout /> );
+
+			act( () => {
+				jest.advanceTimersByTime( 5000 );
+			} );
+
+			expect( screen.getByText( 'spinner' ) ).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'Access denied' } )
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'Page not found' } )
+			).not.toBeInTheDocument();
+		} );
+
+		it( 'should let an open page win over a denied page whose pattern differs only by parameter name', () => {
+			const namespace = `woocommerce/woocommerce/test_${ PAGES_FILTER }`;
+			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
+				is_super_admin: false,
+				capabilities: {},
+			} );
+			// The denied page is registered first, so it would win a tie.
+			addFilter( PAGES_FILTER, namespace, ( pages ) => [
+				{
+					breadcrumbs: [ 'Denied' ],
+					container: () => <button>Denied page</button>,
+					path: '/test/item/:slug',
+					capability: 'manage_test_items',
+				},
+				{
+					breadcrumbs: [ 'Open' ],
+					container: () => <button>Open page</button>,
+					path: '/test/item/:id',
+				},
+				...pages,
+			] );
+
+			mockPath( '/test/item/42' );
+			render( <Layout /> );
+
+			expect(
+				screen.getByRole( 'button', { name: 'Open page' } )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'Access denied' } )
+			).not.toBeInTheDocument();
+
+			removeFilter( PAGES_FILTER, namespace );
+		} );
+
+		it( 'should deny a path that only matches pages the user cannot open, rather than report it as not found', () => {
+			const namespace = `woocommerce/woocommerce/test_${ PAGES_FILTER }`;
+			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
+				is_super_admin: false,
+				capabilities: {},
+			} );
+			addFilter( PAGES_FILTER, namespace, ( pages ) => [
+				...pages,
+				{
+					breadcrumbs: [ 'Denied' ],
+					container: () => <button>Denied page</button>,
+					path: '/test/secret/:slug',
+					capability: 'manage_test_items',
+				},
+			] );
+
+			mockPath( '/test/secret/42' );
+			render( <Layout /> );
+
+			expect(
+				screen.getByRole( 'heading', { name: 'Access denied' } )
+			).toBeInTheDocument();
+			expect( screen.queryByText( message ) ).not.toBeInTheDocument();
+
+			removeFilter( PAGES_FILTER, namespace );
+		} );
+
+		it( 'should still show a not found message for an unmatched path even when the user lacks other capabilities', () => {
+			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
+				is_super_admin: false,
+				capabilities: {},
+			} );
+			mockPath( '/this-path-matches-nothing' );
+			render( <Layout /> );
+
+			act( () => {
+				jest.runOnlyPendingTimers();
+			} );
+
+			expect(
+				screen.getByRole( 'heading', { name: 'Page not found' } )
+			).toBeInTheDocument();
+			expect( screen.getByText( message ) ).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'Access denied' } )
+			).not.toBeInTheDocument();
 		} );
 
 		it( 'should render the page added after the initial filter has been run, not show the error message', () => {
@@ -157,6 +324,42 @@ describe( 'Layout', () => {
 			).toBeInTheDocument();
 
 			// Clean up the filter as filters are working globally.
+			removeFilter( PAGES_FILTER, namespace );
+		} );
+
+		it( 'should still render pages registered after a NoMatch screen unmounts', () => {
+			const namespace = `woocommerce/woocommerce/test_${ PAGES_FILTER }`;
+			const path = '/test/late-greeting';
+
+			mockPath( path );
+			const { rerender } = render(
+				<>
+					<Layout />
+					<NoMatch />
+				</>
+			);
+
+			// Unmounting NoMatch must not tear down the layout's listener
+			// for pages registered later.
+			rerender( <Layout /> );
+
+			act( () => {
+				addFilter( PAGES_FILTER, namespace, ( pages ) => {
+					return [
+						...pages,
+						{
+							breadcrumbs: [ 'Late greeting' ],
+							container: () => <button>Greet late</button>,
+							path,
+						},
+					];
+				} );
+			} );
+
+			expect(
+				screen.getByRole( 'button', { name: 'Greet late' } )
+			).toBeInTheDocument();
+
 			removeFilter( PAGES_FILTER, namespace );
 		} );
 	} );
