@@ -490,6 +490,31 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse include next to id, and take an empty include next to id.
+	 */
+	public function test_query_refuses_include_with_id(): void {
+		$refused = $this->run_ability(
+			'woocommerce/payment-gateways-query',
+			array(
+				'id'      => 'cod',
+				'include' => array( 'cod' ),
+			)
+		);
+		$one     = $this->run_ability(
+			'woocommerce/payment-gateways-query',
+			array(
+				'id'      => 'cod',
+				'include' => array(),
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_ability_payment_gateway_include_with_id', $refused->get_error_code() );
+		$this->assertSame( 400, $refused->get_error_data()['status'] );
+		$this->assertSame( array( 'cod' ), array_column( $one['gateways'], 'id' ) );
+	}
+
+	/**
 	 * @testdox Should return a not-found error for an unknown gateway ID.
 	 */
 	public function test_returns_not_found_for_an_unknown_gateway(): void {

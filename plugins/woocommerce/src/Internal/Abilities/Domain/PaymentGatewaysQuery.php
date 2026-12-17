@@ -73,6 +73,14 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 	 * @since 11.4.0
 	 */
 	public static function execute( array $input ) {
+		if ( isset( $input['id'] ) && ! empty( $input['include'] ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_payment_gateway_include_with_id',
+				__( 'Send either an id or include, not both.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		$gateways = WC()->payment_gateways()->payment_gateways();
 
 		if ( isset( $input['id'] ) && ! isset( $gateways[ $input['id'] ] ) ) {
