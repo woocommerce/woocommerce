@@ -314,6 +314,7 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			}
 		}
 
+		// Dispatch into the action updates in their originally planned sequence (for backward compatibility).
 		$updated_props = array_values( array_filter( $planned_updates, static fn( $prop ) => in_array( $prop, $processed_updates, true ) ) );
 		do_action( 'woocommerce_customer_object_updated_props', $customer, $updated_props );
 	}
