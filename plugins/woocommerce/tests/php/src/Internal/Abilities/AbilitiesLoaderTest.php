@@ -5725,6 +5725,37 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return only the included notes of the order from order-notes-query, with their total.
+	 */
+	public function test_order_notes_query_filters_by_include(): void {
+		$order       = wc_create_order();
+		$other_order = wc_create_order();
+		$kept_id     = $order->add_order_note( 'Kept note.' );
+		$order->add_order_note( 'Left out note.' );
+		$other_id = $other_order->add_order_note( 'Note of another order.' );
+
+		$ability  = wp_get_ability( 'woocommerce/order-notes-query' );
+		$filtered = $ability->execute(
+			array(
+				'id'      => $order->get_id(),
+				'include' => array( $kept_id, $other_id ),
+			)
+		);
+		$all      = $ability->execute(
+			array(
+				'id'      => $order->get_id(),
+				'include' => array(),
+			)
+		);
+
+		$this->assertNotWPError( $filtered );
+		$this->assertSame( array( $kept_id ), array_column( $filtered['notes'], 'id' ), 'A note of another order should stay out.' );
+		$this->assertSame( 1, $filtered['total'] );
+		$this->assertNotWPError( $all );
+		$this->assertSame( 2, $all['total'], 'An empty include should not filter.' );
+	}
+
+	/**
 	 * @testdox Should return a not-found error when order-notes-query receives an unknown order ID.
 	 */
 	public function test_order_notes_query_returns_not_found_for_unknown_id(): void {

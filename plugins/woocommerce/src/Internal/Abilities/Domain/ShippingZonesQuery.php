@@ -65,6 +65,10 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 						'type'  => 'array',
 						'items' => self::get_zone_output_schema(),
 					),
+					'total' => array(
+						'type'        => 'integer',
+						'description' => __( 'Number of matching shipping zones.', 'woocommerce' ),
+					),
 				),
 				'additionalProperties' => false,
 			),
@@ -120,7 +124,10 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 			$formatted[] = $data;
 		}
 
-		return array( 'zones' => $formatted );
+		return array(
+			'zones' => $formatted,
+			'total' => count( $formatted ),
+		);
 	}
 
 	/**

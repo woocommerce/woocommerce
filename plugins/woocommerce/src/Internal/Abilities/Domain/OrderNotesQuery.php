@@ -79,13 +79,15 @@ class OrderNotesQuery extends AbstractDomainAbility implements AbilityDefinition
 			return $order;
 		}
 
-		$notes = wc_get_order_notes(
-			array(
-				'order_id' => $order->get_id(),
-				'orderby'  => 'date_created_gmt',
-				'order'    => 'DESC',
-			)
+		$args = array(
+			'order_id' => $order->get_id(),
+			'orderby'  => 'date_created_gmt',
+			'order'    => 'DESC',
 		);
+		if ( ! empty( $input['include'] ) ) {
+			$args['comment__in'] = $input['include'];
+		}
+		$notes = wc_get_order_notes( $args );
 
 		return array(
 			'notes' => array_map(
@@ -103,6 +105,7 @@ class OrderNotesQuery extends AbstractDomainAbility implements AbilityDefinition
 				},
 				$notes
 			),
+			'total' => count( $notes ),
 		);
 	}
 
@@ -115,10 +118,19 @@ class OrderNotesQuery extends AbstractDomainAbility implements AbilityDefinition
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'id' => array(
+				'id'      => array(
 					'type'        => 'integer',
 					'description' => __( 'Order ID.', 'woocommerce' ),
 					'minimum'     => 1,
+				),
+				'include' => array(
+					'type'        => 'array',
+					'description' => __( 'Return only these note IDs of the order, up to 100. An empty list returns every note.', 'woocommerce' ),
+					'maxItems'    => 100,
+					'items'       => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+					),
 				),
 			),
 			'required'             => array( 'id' ),
@@ -152,6 +164,10 @@ class OrderNotesQuery extends AbstractDomainAbility implements AbilityDefinition
 						),
 						'additionalProperties' => false,
 					),
+				),
+				'total' => array(
+					'type'        => 'integer',
+					'description' => __( 'Number of matching notes.', 'woocommerce' ),
 				),
 			),
 			'additionalProperties' => false,
