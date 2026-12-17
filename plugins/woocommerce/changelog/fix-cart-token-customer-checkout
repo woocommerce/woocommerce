@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Require the customer's login to check out a customer's cart with a Store API Cart-Token, and show cart changes made with a Cart-Token to the shopper straight away.
