@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Utilities;
 
+use WC_Helper_Customer;
 use WC_Helper_Order;
 use WC_Helper_Product;
 use Automattic\WooCommerce\Enums\OrderStatus;
@@ -793,6 +794,29 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 			WC()->cart->empty_cart();
 			$bacs->enabled = $bacs_enabled_before;
 			WC()->session->set( 'chosen_payment_method', null );
+		}
+	}
+
+	/**
+	 * @testdox update_order_from_cart() keeps the customer on the order for a logged out shopper, such as the account they created at checkout, and sets the logged in user otherwise.
+	 */
+	public function test_update_order_from_cart_keeps_the_customer_for_a_logged_out_shopper(): void {
+		$customer_id = WC_Helper_Customer::create_customer( 'occnew', 'password', 'occnew@example.com' )->get_id();
+		$other_id    = WC_Helper_Customer::create_customer( 'occother', 'password', 'occother@example.com' )->get_id();
+		$order       = WC_Helper_Order::create_order( $customer_id );
+
+		try {
+			WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id() );
+
+			wp_set_current_user( 0 );
+			$this->sut->update_order_from_cart( $order );
+			$this->assertSame( $customer_id, $order->get_customer_id(), 'A retry after a failed payment should stay linked to the account.' );
+
+			wp_set_current_user( $other_id );
+			$this->sut->update_order_from_cart( $order );
+			$this->assertSame( $other_id, $order->get_customer_id(), 'The order should follow the logged in user.' );
+		} finally {
+			WC()->cart->empty_cart();
 		}
 	}
 

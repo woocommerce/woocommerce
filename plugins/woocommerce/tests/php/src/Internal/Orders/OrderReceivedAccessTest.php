@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Orders;
 
+use Automattic\WooCommerce\Internal\CustomerEmailVerification\EmailVerificationService;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Internal\Orders\OrderReceivedAccess;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Helper_Customer;
@@ -226,6 +228,50 @@ class OrderReceivedAccessTest extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_order_email_verification_required', '__return_false' );
 
 		$this->assertTrue( $this->sut->current_user_can_view_order( $order, $order->get_order_key() ) );
+	}
+
+	/**
+	 * @testdox A guest can unlock the order that created a new account, in any session, until someone logs in to the account.
+	 */
+	public function test_new_account_order_can_be_unlocked(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'no' );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'unlock-new-account@example.com' );
+		$order        = $this->create_old_order( $customer_id );
+		$new_accounts->link_order_to_account( $order, $customer_id );
+		$order->save();
+		$key = $order->get_order_key();
+
+		$this->assertFalse( $this->sut->current_user_can_view_order( $order, $key ), 'After the grace period, the guest must enter the email.' );
+		$this->assertTrue( $this->sut->guest_can_unlock_order( $order, $key ), 'The account has no password, so the email must unlock it, even without guest checkout.' );
+
+		wc_get_container()->get( EmailVerificationService::class )->mark_verified( $customer_id, 'unlock-new-account@example.com' );
+
+		$this->assertFalse( $this->sut->guest_can_unlock_order( $order, $key ), 'Someone has logged in to the account, so its owner must log in.' );
+	}
+
+	/**
+	 * @testdox With guest checkout off, both OrderUtil methods give a new account's order the guest rules until someone logs in to the account.
+	 */
+	public function test_order_util_uses_guest_rules_for_new_account_order_without_guest_checkout(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'no' );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'order-util-new-account@example.com' );
+		$new_order    = $this->create_order( $customer_id );
+		$old_order    = $this->create_old_order( $customer_id );
+		foreach ( array( $new_order, $old_order ) as $order ) {
+			$new_accounts->link_order_to_account( $order, $customer_id );
+			$order->save();
+		}
+
+		$this->assertTrue( OrderUtil::current_user_can_view_order( $new_order, $new_order->get_order_key() ), 'Within the grace period, the order should show without a login.' );
+		$this->assertFalse( OrderUtil::current_user_can_view_order( $old_order, $old_order->get_order_key() ), 'After the grace period, the guest should enter the email.' );
+		$this->assertTrue( OrderUtil::guest_can_unlock_order( $old_order, $old_order->get_order_key() ), 'The email should unlock the order, even with guest checkout off.' );
+
+		wc_get_container()->get( EmailVerificationService::class )->mark_verified( $customer_id, 'order-util-new-account@example.com' );
+
+		$this->assertFalse( OrderUtil::current_user_can_view_order( $new_order, $new_order->get_order_key() ), 'Once someone has logged in to the account, the owner must log in.' );
+		$this->assertFalse( OrderUtil::guest_can_unlock_order( $old_order, $old_order->get_order_key() ), 'Once someone has logged in to the account, the email should not unlock the order.' );
 	}
 
 	/**

@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add `CustomerUtil::get_session_new_account_id()` so checkout code can let a retry reuse the account the shopper just created.

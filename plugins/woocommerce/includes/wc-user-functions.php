@@ -9,6 +9,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -632,6 +633,12 @@ function wc_customer_has_capability( $allcaps, $caps, $args ) {
 
 				if ( $order && ( $user_id === $order->get_user_id() || ! $order->get_user_id() ) ) {
 					$allcaps['pay_for_order'] = true;
+					break;
+				}
+
+				// The shopper has no password for a new account, so a logged out shopper can pay for its order like a guest order.
+				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( NewAccounts::class )->is_new_account_order( $order ) ) {
+					$allcaps['pay_for_order'] = true;
 				}
 				break;
 			case 'order_again':
@@ -647,6 +654,12 @@ function wc_customer_has_capability( $allcaps, $caps, $args ) {
 				$order   = wc_get_order( $args[2] );
 
 				if ( $order && $user_id === $order->get_user_id() ) {
+					$allcaps['cancel_order'] = true;
+					break;
+				}
+
+				// Like paying, a logged out shopper can cancel a new account's order the way they would a guest order.
+				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( NewAccounts::class )->is_new_account_order( $order ) ) {
 					$allcaps['cancel_order'] = true;
 				}
 				break;
