@@ -36,16 +36,23 @@ trait ProductAttributeAbilityTrait {
 	 */
 	private static function get_product_attribute_or_error( int $id ) {
 		$attributes = wc_get_attribute_taxonomies();
-		if ( ! isset( $attributes[ 'id:' . $id ] ) ) {
-			return new \WP_Error(
-				'woocommerce_ability_product_attribute_not_found',
-				/* translators: %d: attribute ID. */
-				sprintf( __( 'No global product attribute has the ID %d.', 'woocommerce' ), $id ),
-				array( 'status' => 404 )
-			);
-		}
 
-		return $attributes[ 'id:' . $id ];
+		return $attributes[ 'id:' . $id ] ?? self::product_attribute_not_found( $id );
+	}
+
+	/**
+	 * The error of a call whose attribute ID matches no global attribute.
+	 *
+	 * @param int $id Attribute ID.
+	 * @return \WP_Error
+	 */
+	private static function product_attribute_not_found( int $id ): \WP_Error {
+		return new \WP_Error(
+			'woocommerce_ability_product_attribute_not_found',
+			/* translators: %d: attribute ID. */
+			sprintf( __( 'No global product attribute has the ID %d.', 'woocommerce' ), $id ),
+			array( 'status' => 404 )
+		);
 	}
 
 	/**
