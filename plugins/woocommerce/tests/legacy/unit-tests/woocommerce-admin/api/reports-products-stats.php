@@ -325,8 +325,17 @@ class WC_Admin_Tests_API_Reports_Products_Stats extends WC_REST_Unit_Test_Case {
 			)
 		);
 
+		$segment_queries = array();
+		$capture         = function ( $query ) use ( &$segment_queries ) {
+			if ( preg_match( '/GROUP BY\s+time_interval,/', $query ) ) {
+				$segment_queries[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $capture );
 		$response = $this->server->dispatch( $request );
-		$reports  = $response->get_data();
+		remove_filter( 'query', $capture );
+		$reports = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
 		$this->assertCount( 2, $reports['intervals'] );
@@ -336,6 +345,13 @@ class WC_Admin_Tests_API_Reports_Products_Stats extends WC_REST_Unit_Test_Case {
 
 			$this->assertEquals( 4, $segments[ $product_a->get_id() ]['items_sold'], "Product A sold four units on {$interval['interval']}." );
 			$this->assertEquals( 0, $segments[ $product_b->get_id() ]['items_sold'], "Product B sold nothing on {$interval['interval']}." );
+		}
+
+		// The segment queries read only the dates on this page, not the whole range.
+		$page_start = gmdate( 'Y-m-d 00:00:00', $day_one + 2 * DAY_IN_SECONDS );
+		$this->assertNotEmpty( $segment_queries );
+		foreach ( $segment_queries as $query ) {
+			$this->assertStringContainsString( ">= '$page_start'", $query );
 		}
 	}
 

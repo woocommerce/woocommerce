@@ -1006,6 +1006,29 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	}
 
 	/**
+	 * Returns date conditions that cover only the given intervals.
+	 *
+	 * Segment queries add these so they read the dates on the requested page, not the whole report range.
+	 *
+	 * @param array  $intervals  Intervals with local date_start and date_end.
+	 * @param string $table_name Name of the db table relevant for the date constraint.
+	 * @return string
+	 */
+	protected function get_intervals_where_time_clause( $intervals, $table_name ) {
+		$starts = array_column( $intervals, 'date_start' );
+		$ends   = array_column( $intervals, 'date_end' );
+		$after  = empty( $starts ) ? false : date_create( min( $starts ) );
+		$before = empty( $ends ) ? false : date_create( max( $ends ) );
+		if ( ! $after || ! $before ) {
+			return '';
+		}
+		$after  = $after->format( TimeInterval::$sql_datetime_format );
+		$before = $before->format( TimeInterval::$sql_datetime_format );
+
+		return " AND {$table_name}.`{$this->date_column_name}` >= '$after' AND {$table_name}.`{$this->date_column_name}` <= '$before'";
+	}
+
+	/**
 	 * Fills LIMIT clause of SQL request based on user supplied parameters.
 	 *
 	 * @param array $query_args Parameters supplied by the user.
