@@ -43,6 +43,13 @@ export default function Update( props: UpdateProps ) {
 		props.subscription.local.path &&
 		props.wooUpdateManagerActive;
 
+	// Installing the Update Manager can't lift a WooCommerce requirement, so its modal is skipped for these.
+	const needsNewerWooCommerce =
+		Boolean( props.subscription.update_requires_wc ) &&
+		props.subscription.active &&
+		! props.subscription.expired &&
+		props.subscription.product_key !== '';
+
 	function showUpdateError(
 		error: unknown,
 		onRetry: () => void,
@@ -81,7 +88,7 @@ export default function Update( props: UpdateProps ) {
 			product_current_version: props.subscription.version,
 		} );
 
-		if ( ! canUpdate ) {
+		if ( ! canUpdate && ! needsNewerWooCommerce ) {
 			setShowModal( true );
 			return;
 		}
