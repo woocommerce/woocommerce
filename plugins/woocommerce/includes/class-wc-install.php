@@ -1080,8 +1080,10 @@ class WC_Install {
 		$wc_db_version = version_compare( WC()->version, $wc_db_version, '>' ) ? WC()->version : $wc_db_version;
 
 		$success = true;
-		if ( version_compare( $current_db_version, $wc_db_version, '<' ) &&
-			! WC()->queue()->get_next( 'woocommerce_update_db_to_current_version' ) ) {
+		if ( version_compare( $current_db_version, $wc_db_version, '<' ) ) {
+			// A pending action can carry an older target version from an earlier upgrade.
+			WC()->queue()->cancel_all( 'woocommerce_update_db_to_current_version' );
+
 			$success = WC()->queue()->schedule_single(
 				$scheduled_time + $loop,
 				'woocommerce_update_db_to_current_version',
@@ -1107,7 +1109,10 @@ class WC_Install {
 	}
 
 	/**
-	 * Update DB version to current.
+	 * Update the stored DB version, or set it to the current version when none is given.
+	 *
+	 * An explicit version lower than the stored one is ignored. Update actions queued by an
+	 * earlier upgrade can still run after a later upgrade has finished.
 	 *
 	 * @param string|null $version New WooCommerce DB version or null.
 	 *
@@ -1117,6 +1122,13 @@ class WC_Install {
 		if ( is_null( $version ) ) {
 			$last_db_version = array_key_last( self::$db_updates );
 			$version         = version_compare( WC()->version, $last_db_version, '>' ) ? WC()->version : $last_db_version;
+		} else {
+			$stored_version = get_option( 'woocommerce_db_version' );
+			$is_downgrade   = is_string( $stored_version ) && '' !== $stored_version && is_string( $version ) && version_compare( $version, $stored_version, '<' );
+
+			if ( $is_downgrade ) {
+				return;
+			}
 		}
 
 		update_option( 'woocommerce_db_version', $version );

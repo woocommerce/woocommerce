@@ -465,6 +465,73 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The scheduled DB version action does not lower a newer stored database version.
+	 */
+	public function test_db_version_action_does_not_lower_newer_version(): void {
+		update_option( 'woocommerce_db_version', '11.4.0' );
+
+		do_action( 'woocommerce_update_db_to_current_version', '11.1.0-1' );
+
+		$this->assertSame( '11.4.0', get_option( 'woocommerce_db_version' ), 'An action queued by an earlier upgrade must not roll the database version back.' );
+	}
+
+	/**
+	 * @testdox The DB version only moves forward when an explicit version is given.
+	 *
+	 * @testWith ["11.1.0", "11.4.0", "11.4.0"]
+	 *           ["11.4.0", "11.4.0", "11.4.0"]
+	 *           ["11.4.0", "11.1.0-1", "11.4.0"]
+	 *           ["", "11.1.0", "11.1.0"]
+	 *
+	 * @param string $stored   The stored database version, empty for none.
+	 * @param string $version  The version passed to update_db_version().
+	 * @param string $expected The stored database version afterwards.
+	 */
+	public function test_update_db_version_with_explicit_version( string $stored, string $version, string $expected ): void {
+		if ( '' === $stored ) {
+			delete_option( 'woocommerce_db_version' );
+		} else {
+			update_option( 'woocommerce_db_version', $stored );
+		}
+
+		WC_Install::update_db_version( $version );
+
+		$this->assertSame( $expected, get_option( 'woocommerce_db_version' ), 'An explicit version must only move the stored database version forward.' );
+	}
+
+	/**
+	 * @testdox Scheduling DB updates replaces a pending DB version action left from an earlier upgrade.
+	 */
+	public function test_update_replaces_stale_db_version_action(): void {
+		$stale_args = array( 'version' => '1.0.0' );
+		WC()->queue()->schedule_single( time() + HOUR_IN_SECONDS, 'woocommerce_update_db_to_current_version', $stale_args, 'woocommerce-db-updates' );
+		update_option( 'woocommerce_db_version', '11.3.0' );
+
+		WC_Install::run_manual_database_update();
+
+		$last_db_version = array_key_last( WC_Install::get_db_update_callbacks() );
+		$expected        = version_compare( WC()->version, $last_db_version, '>' ) ? WC()->version : $last_db_version;
+		$this->assertNull( WC()->queue()->get_next( 'woocommerce_update_db_to_current_version', $stale_args ), 'The stale DB version action should be cancelled.' );
+		$this->assertNotNull(
+			WC()->queue()->get_next( 'woocommerce_update_db_to_current_version', array( 'version' => $expected ), 'woocommerce-db-updates' ),
+			'A DB version action for the current version should be scheduled.'
+		);
+	}
+
+	/**
+	 * @testdox Without an explicit version, the DB version is set to the current version even if it is lower.
+	 */
+	public function test_update_db_version_without_version_sets_current(): void {
+		$last_db_version = array_key_last( WC_Install::get_db_update_callbacks() );
+		$expected        = version_compare( WC()->version, $last_db_version, '>' ) ? WC()->version : $last_db_version;
+		update_option( 'woocommerce_db_version', '999.0.0' );
+
+		WC_Install::update_db_version();
+
+		$this->assertSame( $expected, get_option( 'woocommerce_db_version' ), 'Calls without a version keep their existing behaviour.' );
+	}
+
+	/**
 	 * @testdox Stores already on 11.3 schedule the MPN schema migration when upgrading.
 	 */
 	public function test_mpn_migration_is_scheduled_after_113(): void {
