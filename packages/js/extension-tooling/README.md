@@ -72,7 +72,7 @@ Use a flat list of glob strings for each path filter category. The `php` and `wo
 
 Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `type`, `project`, `path`, and `command`, plus `phpVersion` for jobs that require PHP. Map `phpVersion` to `/phpVersion` in `plan.fields.attributes` and match it in the rules for each PHP runtime.
 
-Put `woo-extension-tooling local-ci-prepare <job-type> [PHP version]` in each rule's `prepare.steps`. For example, the coding standards rule for PHP 8.4 calls `local-ci-prepare php-lint 8.4`. Preparation checks the toolchain and installs dependencies. If it fails, `gh local-ci` lets GitHub Actions run the checks. Set each rule's `run` to an array that passes the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run`.
+Put `woo-extension-tooling local-ci-prepare <job-type> [PHP major.minor]` in each rule's `prepare.steps`. For example, the coding standards rule for PHP 8.4 calls `local-ci-prepare php-lint 8.4`. Preparation checks the toolchain and installs dependencies. If it fails, `gh local-ci` lets GitHub Actions run the checks. Set each rule's `run` to an array that passes the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run`.
 
 PHP coding standards need a full checkout with the PR base and any lint baseline commits. The default Docker checkout fetches at depth 1, so leave coding standards to GitHub Actions when using that checkout.
 
@@ -89,7 +89,7 @@ The planner emits `.` for the project path. For a standalone extension, this mak
 
 Composer rules sharing one checkout must use the same locked dependencies and compatible install hooks because every rule prepares before any job runs.
 
-Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript preparation requires a full Node.js version in `.nvmrc` and the pnpm version pinned in `package.json`. A Node major version or LTS alias leaves the checks to GitHub Actions. Spelling requires typos 1.51.1. PHPStan jobs that use private stubs stay in Actions.
+Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript preparation requires a full Node.js version in `.nvmrc` and the pnpm version pinned in `package.json`. A Node major version or LTS alias leaves the checks to GitHub Actions. Spelling requires typos 1.51.1. PHPStan jobs stay in Actions when the stub manifest configures a repository other than the public Packagist endpoint.
 
 Frontend jobs that run JavaScript unit tests stay in GitHub Actions by default so they can publish coverage. For a test suite that produces no coverage report, set `config.wooLocalCi.jsCoverage` to `false` in `package.json` to allow local receipts. Docs-only jobs and frontend lint without unit tests can run locally without this setting.
 
