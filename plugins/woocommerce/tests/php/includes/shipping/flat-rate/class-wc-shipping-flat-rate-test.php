@@ -818,6 +818,50 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox New literal zeros and blanks add no cost, while formulas can still offer free shipping.
+	 *
+	 * @testWith ["0", "none", 0]
+	 *           ["0.00", "none", 0]
+	 *           ["", "none", 0]
+	 *           ["0 * [qty]", "add", 1]
+	 * @param string $cost Submitted class cost.
+	 * @param string $behavior Expected selection on reload.
+	 * @param int    $count Expected number of rates.
+	 */
+	public function test_new_class_cost( string $cost, string $behavior, int $count ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, '7' );
+		$package['contents'] = array( $package['contents'][1] );
+		$key                 = 'class_cost_behavior_' . $classes[1]->term_id;
+		$this->sut->instance_settings[ 'class_cost_' . $classes[1]->term_id ] = $cost;
+		$this->sut->instance_settings[ $key ]                                 = 'add';
+		$this->save_current_method_settings();
+
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->assertSame( $behavior, $this->sut->get_option( $key ) );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $count, $this->sut->rates );
+	}
+
+	/**
+	 * @testdox Setting a new zero must not reactivate an older slug-based price.
+	 */
+	public function test_new_zero_replaces_legacy_slug_cost(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, '10' );
+		update_option( 'woocommerce_flat_rate_settings', array( 'class_cost_' . $classes[1]->slug => '7' ) );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+
+		$this->sut->instance_settings[ 'class_cost_' . $classes[1]->term_id ] = '0';
+		$this->save_current_method_settings();
+
+		$this->sut           = new WC_Shipping_Flat_Rate( 1 );
+		$package['contents'] = array( $package['contents'][1] );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( 0, $this->sut->rates );
+	}
+
+	/**
 	 * @testdox Legacy slug costs remain active when the newer term-id cost is blank.
 	 */
 	public function test_class_behavior_preserves_legacy_slug_cost(): void {

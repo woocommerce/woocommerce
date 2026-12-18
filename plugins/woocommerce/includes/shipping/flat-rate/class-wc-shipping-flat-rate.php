@@ -93,6 +93,7 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 
 	/**
 	 * Keep blank costs automatic so a later REST update or filter can supply a price.
+	 * An existing zero is a free rate and must survive an unchanged settings save.
 	 *
 	 * @internal
 	 * @since 11.5.0
@@ -117,7 +118,13 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 			}
 
 			$default  = $fields[ $key ]['default'] ?? '';
+			$old_cost = $previous[ $key ] ?? '';
+			$old_cost = '' === $old_cost ? $default : $old_cost;
 			$behavior = $settings[ $behavior_key ] ?? '';
+
+			if ( self::is_zero_cost( $cost ) && ! self::is_zero_cost( $old_cost ) ) {
+				$settings[ $key ] = '';
+			}
 
 			if ( '' !== $settings[ $key ] || ShippingClassCostBehavior::UNAVAILABLE === $behavior ) {
 				continue;
@@ -128,7 +135,7 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 			}
 
 			// A blank cost would otherwise fall back to the pre-2.5 slug price.
-			if ( '' !== $default && '' !== $behavior ) {
+			if ( '' !== $default && ( '' !== $cost || '' !== $behavior ) ) {
 				$settings[ $behavior_key ] = ShippingClassCostBehavior::NONE;
 			} else {
 				unset( $settings[ $behavior_key ] );
@@ -136,6 +143,16 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		}
 
 		return $settings;
+	}
+
+	/**
+	 * Match a literal zero, excluding formulas that may evaluate to zero.
+	 *
+	 * @param mixed $cost Class cost.
+	 * @return bool
+	 */
+	private static function is_zero_cost( $cost ): bool {
+		return is_numeric( $cost ) && 0.0 === (float) $cost;
 	}
 
 	/**
