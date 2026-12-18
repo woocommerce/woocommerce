@@ -109,6 +109,114 @@ describe( 'importerReducer', () => {
 		expect( state ).toEqual( { ...createInitialState(), generation: 1 } );
 	} );
 
+	it( 'notes a created or updated fulfillment and keeps that through a new import', () => {
+		let state = createInitialState();
+		expect( state.mayHaveImported ).toBe( false );
+
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, { type: 'GO_IMPORT' } );
+		state = importerReducer( state, {
+			type: 'CHUNK_OK',
+			payload: {
+				...chunkResponse,
+				counts: {
+					created: 0,
+					updated: 1,
+					skipped: 0,
+					failed: 0,
+					notified: 0,
+				},
+			},
+		} );
+		expect( state.mayHaveImported ).toBe( true );
+
+		state = importerReducer( state, { type: 'RESET' } );
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, { type: 'GO_IMPORT' } );
+		expect( state.mayHaveImported ).toBe( true );
+	} );
+
+	it( 'does not note an import in which no row was created or updated', () => {
+		let state = createInitialState();
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, { type: 'GO_IMPORT' } );
+		state = importerReducer( state, {
+			type: 'CHUNK_OK',
+			payload: {
+				...chunkResponse,
+				counts: {
+					created: 0,
+					updated: 0,
+					skipped: 4,
+					failed: 6,
+					notified: 0,
+				},
+			},
+		} );
+		state = importerReducer( state, {
+			type: 'FINISH',
+			summary: { ...summary, created: 0, updated: 0 },
+		} );
+
+		expect( state.mayHaveImported ).toBe( false );
+	} );
+
+	it( 'notes an import whose summary reports a created fulfillment', () => {
+		const state = importerReducer( createInitialState(), {
+			type: 'FINISH',
+			summary,
+		} );
+
+		expect( state.mayHaveImported ).toBe( true );
+	} );
+
+	it( 'notes an import that stopped with an error, and keeps that through Retry and RESET', () => {
+		let state = createInitialState();
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, { type: 'GO_IMPORT' } );
+		state = importerReducer( state, {
+			type: 'ERROR',
+			message: 'No response',
+		} );
+		expect( state.mayHaveImported ).toBe( true );
+
+		state = importerReducer( state, { type: 'CLEAR_ERROR' } );
+		expect( state.mayHaveImported ).toBe( true );
+
+		state = importerReducer( state, { type: 'RESET' } );
+		expect( state.mayHaveImported ).toBe( true );
+	} );
+
+	it( 'does not note an error before the import starts', () => {
+		let state = importerReducer( createInitialState(), {
+			type: 'ERROR',
+			message: 'Upload failed',
+		} );
+		expect( state.mayHaveImported ).toBe( false );
+
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, {
+			type: 'ERROR',
+			message: 'Mapping failed',
+		} );
+		expect( state.mayHaveImported ).toBe( false );
+	} );
+
 	it( 'RESET and BACK_TO_UPLOAD start a new generation', () => {
 		let state = createInitialState();
 		expect( state.generation ).toBe( 0 );
@@ -265,20 +373,18 @@ describe( 'importerReducer', () => {
 		expect( state.mapping[ 2 ] ).toBe( 'skip' );
 	} );
 
-	it( 'SET_FILE clears the cached file text', () => {
+	it( 'SET_FILE clears the cached file bytes', () => {
+		const bytes = new Uint8Array( [ 0x61, 0x2c, 0xe4, 0x0a ] ).buffer;
 		let state = createInitialState();
-		state = importerReducer( state, {
-			type: 'SET_FILE_TEXT',
-			text: 'a,b\n1,2\n',
-		} );
-		expect( state.fileText ).toBe( 'a,b\n1,2\n' );
+		state = importerReducer( state, { type: 'SET_FILE_BYTES', bytes } );
+		expect( state.fileBytes ).toBe( bytes );
 
 		// A newly chosen file must never export rows from the old one.
 		state = importerReducer( state, {
 			type: 'SET_FILE',
 			file: new File( [ 'x,y' ], 'other.csv' ),
 		} );
-		expect( state.fileText ).toBeNull();
+		expect( state.fileBytes ).toBeNull();
 	} );
 
 	it( 'PREPARE_OK stores the delimiter the server parsed with', () => {

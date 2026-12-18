@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the product quantity within the limits of the selected variation after the shopper uses the quantity field.

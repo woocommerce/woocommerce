@@ -4,7 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 
 /**
  * Turns the extensible abilities feature on for one test, and puts the registries back after it.
@@ -25,7 +25,7 @@ trait ExtensibleAbilitiesTestTrait {
 	 */
 	private function isolate_extensible_abilities(): void {
 		$registries = array();
-		foreach ( array( 'resources', 'fields', 'validators', 'syncs', 'primes', 'filters' ) as $name ) {
+		foreach ( array( 'resources', 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'filters' ) as $name ) {
 			$property = new \ReflectionProperty( ExtensibleAbilities::class, $name );
 			$property->setAccessible( true );
 			$registries[ $name ] = $property->getValue();
@@ -33,15 +33,15 @@ trait ExtensibleAbilitiesTestTrait {
 		}
 		$this->extensible_abilities_before ??= $registries;
 
-		add_action( 'woocommerce_extensible_abilities_resources_init', array( AbilitiesLoader::class, 'register_core_resources' ), 0 );
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in AbilitiesLoader::init_extensions().
+		add_action( 'woocommerce_extensible_abilities_resources_init', array( ExtensibleAbilitiesLoader::class, 'register_core_resources' ), 0 );
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in ExtensibleAbilitiesLoader::init_extensions().
 		do_action( 'woocommerce_extensible_abilities_resources_init' );
 	}
 
 	/**
 	 * Turn the feature on with Core's resources registered, as a request does that starts with the feature on.
 	 *
-	 * @param callable|null $register Registers fields, validators, syncs or filters inside woocommerce_extensible_abilities_init.
+	 * @param callable|null $register Registers fields, validators, save callbacks or filters inside woocommerce_extensible_abilities_init.
 	 */
 	private function enable_extensible_abilities( ?callable $register = null ): void {
 		$this->isolate_extensible_abilities();
@@ -50,7 +50,7 @@ trait ExtensibleAbilitiesTestTrait {
 		if ( $register ) {
 			add_action( 'woocommerce_extensible_abilities_init', $register );
 		}
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in AbilitiesLoader::init_extensions().
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in ExtensibleAbilitiesLoader::init_extensions().
 		do_action( 'woocommerce_extensible_abilities_init' );
 	}
 

@@ -286,6 +286,11 @@ body:has(.wc-sales-readiness) {
 // 24px from the card description to Fix first's first heading. Padding, so the margins don't collapse.
 .wc-sales-readiness-fix-first-groups {
 	padding-block-start: var(--wpds-dimension-gap-xl);
+
+	// With no ranking line above it (only the setup steps row), the card header's own padding is the gap.
+	&:first-child {
+		padding-block-start: 0;
+	}
 }
 
 // On the Overview the design has 18px there: a 12px gap plus a 10px margin, measured to the heading text, which sits 4px into its 24px line.

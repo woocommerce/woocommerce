@@ -52,6 +52,12 @@ export class ConsentManager {
 			return true;
 		}
 
+		// No server consent type: ignore an `optin` type another plugin set in the browser.
+		if ( window.wcAnalytics?.consentManaged === false && window.wp_fallback_consent_type === '' ) {
+			debug( 'No consent plugin decides, ignoring a consent type set in the browser' );
+			return true;
+		}
+
 		const hasConsent = window.wp_has_consent!( WP_CONSENT_API_STATISTICS_TYPE );
 		debug( 'Analytics consent status:', hasConsent );
 		return hasConsent;

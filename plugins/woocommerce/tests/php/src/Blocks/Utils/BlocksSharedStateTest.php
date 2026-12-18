@@ -56,6 +56,97 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
 		$data = $config_data->getValue( $interactivity );
 		unset( $data['woocommerce'] );
 		$config_data->setValue( $interactivity, $data );
+
+		$state_data = $interactivity_ref->getProperty( 'state_data' );
+		$state_data->setAccessible( true );
+		$state = $state_data->getValue( $interactivity );
+		unset( $state['woocommerce/store-notices'] );
+		$state_data->setValue( $interactivity, $state );
+	}
+
+	/**
+	 * Set the hydrated cart state that the class reads the cart errors from.
+	 *
+	 * @param array $cart_state The cart state.
+	 */
+	private function set_cart_state( array $cart_state ): void {
+		$reflection = new \ReflectionClass( BlocksSharedState::class );
+		$property   = $reflection->getProperty( 'blocks_shared_cart_state' );
+		$property->setAccessible( true );
+		$property->setValue( null, $cart_state );
+	}
+
+	/**
+	 * @testdox Cart error notices keep their message in the store-notices state and return the other keys.
+	 */
+	public function test_cart_error_notices_keep_their_message_in_the_store_notices_state(): void {
+		$this->set_cart_state(
+			array(
+				'errors' => array(
+					array(
+						'code'    => 'first_error',
+						'message' => 'First <strong>message</strong>.',
+					),
+					array(
+						'code'    => 'second_error',
+						'message' => 'Second message.',
+					),
+				),
+			)
+		);
+
+		$notices = BlocksSharedState::load_cart_error_notices( $this->consent );
+		$state   = wp_interactivity_state( 'woocommerce/store-notices' );
+
+		$this->assertCount( 2, $notices );
+		foreach ( $notices as $notice ) {
+			$this->assertSame( array( 'id', 'type', 'dismissible' ), array_keys( $notice ) );
+			$this->assertSame( 'error', $notice['type'] );
+			$this->assertTrue( $notice['dismissible'] );
+		}
+		$this->assertSame(
+			array(
+				$notices[0]['id'] => 'First <strong>message</strong>.',
+				$notices[1]['id'] => 'Second message.',
+			),
+			$state['noticesHtml']
+		);
+	}
+
+	/**
+	 * @testdox Cart error notice IDs depend on the message, and a repeated message loads once.
+	 */
+	public function test_cart_error_notice_ids_depend_on_the_message(): void {
+		$first  = array(
+			'code'    => 'first_error',
+			'message' => 'First message.',
+		);
+		$second = array(
+			'code'    => 'second_error',
+			'message' => 'Second message.',
+		);
+
+		$this->set_cart_state( array( 'errors' => array( $first, $second, $first ) ) );
+		$notices = BlocksSharedState::load_cart_error_notices( $this->consent );
+
+		$this->assertCount( 2, $notices );
+		$this->assertNotSame( $notices[0]['id'], $notices[1]['id'] );
+
+		$this->reset_shared_state();
+		$this->set_cart_state( array( 'errors' => array( $second ) ) );
+		$other_notices = BlocksSharedState::load_cart_error_notices( $this->consent );
+
+		$this->assertSame( $notices[1]['id'], $other_notices[0]['id'] );
+	}
+
+	/**
+	 * @testdox Without cart errors there are no notices and no store-notices state.
+	 */
+	public function test_no_cart_errors_load_no_notices(): void {
+		$this->set_cart_state( array( 'errors' => array() ) );
+
+		$this->assertSame( array(), BlocksSharedState::load_cart_error_notices( $this->consent ) );
+		$this->assertArrayNotHasKey( 'noticesHtml', wp_interactivity_state( 'woocommerce/store-notices' ) );
 	}
 
 	/**

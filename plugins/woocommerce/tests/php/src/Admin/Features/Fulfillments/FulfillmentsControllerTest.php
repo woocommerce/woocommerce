@@ -6,9 +6,11 @@ namespace Automattic\WooCommerce\Tests\Admin\Features\Fulfillments;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\DataStore\FulfillmentsDataStore;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsController;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsPrivacy;
+use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\FulfillmentsCsvImporterController;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\FulfillmentsImporterRestController;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\ImportSession;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Tests\Admin\Features\Fulfillments\Helpers\FulfillmentsHelper;
 use WC_Unit_Test_Case;
 
 /**
@@ -38,35 +40,15 @@ class FulfillmentsControllerTest extends WC_Unit_Test_Case {
 	private $original_tables_created;
 
 	/**
-	 * Feature flag value before the class enabled the feature.
-	 *
-	 * @var mixed
-	 */
-	private static $class_fulfillments_flag;
-
-	/**
 	 * Create the fulfillment tables once, outside the per-test transaction.
 	 *
 	 * initialize_fulfillments() creates the tables lazily when the flag is on. That is
-	 * DDL, which must not run inside a test transaction, so it runs here first.
+	 * DDL, which must not run inside a test transaction, so it runs here first. Hooks
+	 * are not registered here: they would outlive this class. Each test turns the flag
+	 * on or off itself.
 	 */
 	public static function wpSetUpBeforeClass(): void {
-		self::$class_fulfillments_flag = get_option( 'woocommerce_feature_fulfillments_enabled' );
-		update_option( 'woocommerce_feature_fulfillments_enabled', 'yes' );
-		$controller = wc_get_container()->get( FulfillmentsController::class );
-		$controller->register();
-		$controller->initialize_fulfillments();
-	}
-
-	/**
-	 * Restore the feature flag the class changed.
-	 */
-	public static function wpTearDownAfterClass(): void {
-		if ( false === self::$class_fulfillments_flag ) {
-			delete_option( 'woocommerce_feature_fulfillments_enabled' );
-		} else {
-			update_option( 'woocommerce_feature_fulfillments_enabled', self::$class_fulfillments_flag );
-		}
+		FulfillmentsHelper::create_tables();
 	}
 
 	/**
@@ -124,6 +106,23 @@ class FulfillmentsControllerTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_feature_fulfillments_enabled', 'yes' );
 		$this->sut->initialize_fulfillments();
 		$this->assertSame( 10, has_filter( 'woocommerce_rest_api_get_rest_namespaces', $callback ), 'The prepare route is registered once the feature is on' );
+	}
+
+	/**
+	 * @testdox Should load the import wizard only while the feature flag is on.
+	 */
+	public function test_initialize_fulfillments_registers_importer_controller_only_when_enabled(): void {
+		$importer = wc_get_container()->get( FulfillmentsCsvImporterController::class );
+		$callback = array( $importer, 'handle_admin_enqueue_scripts' );
+		remove_action( 'admin_enqueue_scripts', $callback );
+
+		update_option( 'woocommerce_feature_fulfillments_enabled', 'no' );
+		$this->sut->initialize_fulfillments();
+		$this->assertFalse( has_action( 'admin_enqueue_scripts', $callback ), 'The wizard must not load while the feature is off' );
+
+		update_option( 'woocommerce_feature_fulfillments_enabled', 'yes' );
+		$this->sut->initialize_fulfillments();
+		$this->assertSame( 10, has_action( 'admin_enqueue_scripts', $callback ), 'The wizard loads once the feature is on' );
 	}
 
 	/**

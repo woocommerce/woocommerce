@@ -749,4 +749,42 @@ class NumberUtilTest extends \WC_Unit_Test_Case {
 
 		NumberUtil::sanitize_cost_in_current_locale( $input );
 	}
+
+	/**
+	 * @testdox `round_amount` rounds an amount calculated just below a half like the cart totals, not down.
+	 */
+	public function test_round_amount_ignores_float_noise(): void {
+		// The float just below 1.175, as 1.41 less 20% VAT can come out. Since PHP 8.4, round() gives 1.17 for it.
+		$this->assertSame( 1.18, NumberUtil::round_amount( 1.1749999999999998, 2 ) );
+	}
+
+	/**
+	 * @testdox `round_amount` keeps every decimal a store with more decimals than WC_ROUNDING_PRECISION shows.
+	 */
+	public function test_round_amount_keeps_many_decimals(): void {
+		update_option( 'woocommerce_price_num_decimals', 8 );
+		$rounded = NumberUtil::round_amount( '0.123456789', 8 );
+		update_option( 'woocommerce_price_num_decimals', 2 );
+
+		$this->assertSame( 0.12345679, $rounded );
+	}
+
+	/**
+	 * @testdox `round_amount` applies the rounding mode to ties when the rounding precision is lowered to the decimals.
+	 */
+	public function test_round_amount_rounding_mode_with_lowered_precision(): void {
+		$precision = fn() => 2;
+		add_filter( 'woocommerce_internal_rounding_precision', $precision );
+		$half_down = NumberUtil::round_amount( 4.975, 2, PHP_ROUND_HALF_DOWN );
+		remove_filter( 'woocommerce_internal_rounding_precision', $precision );
+
+		$this->assertSame( 4.97, $half_down );
+	}
+
+	/**
+	 * @testdox `round_amount` treats a non-numeric value as 0.
+	 */
+	public function test_round_amount_non_numeric(): void {
+		$this->assertSame( 0.0, NumberUtil::round_amount( '', 2 ) );
+	}
 }

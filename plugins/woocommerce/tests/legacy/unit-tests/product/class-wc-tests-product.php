@@ -29,14 +29,17 @@ class WC_Tests_Product extends WC_Unit_Test_Case {
 
 
 	/**
-	 * @testdox When a product is saved or deleted its parent should be scheduled for sync at the end of the request.
+	 * @testdox Parent sync is scheduled on save, and on delete only when the product has an ID.
 	 *
-	 * @testWith ["save"]
-	 *           ["delete"]
+	 * @testWith ["save", false, true]
+	 *           ["delete", true, true]
+	 *           ["delete", false, false]
 	 *
-	 * @param string $operation The method to test, "save" or "delete".
+	 * @param string $operation   Method to call, "save" or "delete".
+	 * @param bool   $has_id      Whether the product already has an ID.
+	 * @param bool   $expect_sync Whether the operation should schedule a parent sync.
 	 */
-	public function test_deferred_sync_on_save_and_delete( $operation ) {
+	public function test_deferred_sync_on_save_and_delete( $operation, $has_id, $expect_sync ) {
 		$defer_sync_invoked = false;
 
 		$defer_product_callback = function () use ( &$defer_sync_invoked ) {
@@ -50,9 +53,13 @@ class WC_Tests_Product extends WC_Unit_Test_Case {
 		$product->method( 'maybe_defer_product_sync' )
 				->will( $this->returnCallback( $defer_product_callback ) );
 
+		if ( $has_id ) {
+			$product->set_id( $this->product->get_id() );
+		}
+
 		$product->$operation();
 
-		$this->assertTrue( $defer_sync_invoked );
+		$this->assertSame( $expect_sync, $defer_sync_invoked, 'Parent sync should run for save, and for delete only when the product has an ID.' );
 	}
 
 	/**
