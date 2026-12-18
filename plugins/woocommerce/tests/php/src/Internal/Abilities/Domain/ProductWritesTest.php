@@ -161,6 +161,61 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should omit an unavailable default after an attributes-only update and keep other selections.
+	 *
+	 * @testWith [["S"], true]
+	 *           [["S", "M"], false]
+	 *
+	 * @param string[] $options   Remaining size options.
+	 * @param bool     $variation Whether variations still use Size.
+	 */
+	public function test_unavailable_default_attributes( array $options, bool $variation ): void {
+		$color   = array(
+			'name'    => 'Color',
+			'options' => array( 'Red', 'Blue' ),
+		);
+		$size    = array(
+			'name'    => 'Size',
+			'options' => array( 'S', 'M' ),
+		);
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'               => 'Shirt',
+				'type'               => 'variable',
+				'attributes'         => array( $size, $color ),
+				'default_attributes' => array(
+					array(
+						'name'   => 'Size',
+						'option' => 'M',
+					),
+					array(
+						'name'   => 'Color',
+						'option' => 'Red',
+					),
+				),
+			)
+		)['product'];
+		$this->assertCount( 2, $created['default_attributes'] );
+
+		$size['options']   = $options;
+		$size['variation'] = $variation;
+		$updated           = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['id'],
+				'attributes' => array( $size, $color ),
+			)
+		)['product'];
+
+		foreach ( array( $updated, $this->query_product( $created['id'] ) ) as $product ) {
+			$this->assertCount( 1, $product['default_attributes'] );
+			$this->assertSame( 'Color', $product['default_attributes'][0]['name'] );
+			$this->assertSame( 'Red', $product['default_attributes'][0]['option'] );
+		}
+	}
+
+	/**
 	 * @testdox Should accept a stored encoded local option as a default without changing it.
 	 */
 	public function test_encoded_default_attribute(): void {
