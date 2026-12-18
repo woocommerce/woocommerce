@@ -690,7 +690,7 @@ class Segmenter {
 	 * Assign segments to time intervals by updating original $intervals array.
 	 *
 	 * The segment queries are not paged with a LIMIT. A segment with no sales in an interval has no row, so
-	 * a LIMIT cannot tell where a page starts. The data store limits them to the dates of this page instead.
+	 * a LIMIT cannot tell where a page starts. The data store limits them to the intervals of this page instead.
 	 *
 	 * @param array $intervals Result array from intervals SQL query.
 	 * @param array $intervals_segments Result array from interval segments SQL query.

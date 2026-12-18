@@ -1006,26 +1006,28 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	}
 
 	/**
-	 * Returns date conditions that cover only the given intervals.
+	 * Returns a condition that keeps only rows in the given intervals.
 	 *
-	 * Segment queries add these so they read the dates on the requested page, not the whole report range.
+	 * Segment queries add it so they read the intervals on the requested page, not the whole report range.
+	 * It compares the same interval expression the queries group by, so it matches the page exactly.
 	 *
-	 * @param array  $intervals  Intervals with local date_start and date_end.
-	 * @param string $table_name Name of the db table relevant for the date constraint.
+	 * @param array  $intervals     Intervals on the requested page.
+	 * @param string $select_clause SQL expression that gives a row's interval.
 	 * @return string
 	 */
-	protected function get_intervals_where_time_clause( $intervals, $table_name ) {
-		$starts = array_column( $intervals, 'date_start' );
-		$ends   = array_column( $intervals, 'date_end' );
-		$after  = empty( $starts ) ? false : date_create( min( $starts ) );
-		$before = empty( $ends ) ? false : date_create( max( $ends ) );
-		if ( ! $after || ! $before ) {
+	protected function get_intervals_where_clause( $intervals, $select_clause ) {
+		global $wpdb;
+
+		$ids = array_map( 'strval', array_column( $intervals, 'time_interval' ) );
+		if ( empty( $ids ) || '' === $select_clause ) {
 			return '';
 		}
-		$after  = $after->format( TimeInterval::$sql_datetime_format );
-		$before = $before->format( TimeInterval::$sql_datetime_format );
+		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%s' ) );
+		// The expression holds DATE_FORMAT patterns such as %d, so only the list goes through prepare().
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- the placeholders are built from the ids count.
+		$list = $wpdb->prepare( $placeholders, $ids );
 
-		return " AND {$table_name}.`{$this->date_column_name}` >= '$after' AND {$table_name}.`{$this->date_column_name}` <= '$before'";
+		return " AND {$select_clause} IN ( $list )";
 	}
 
 	/**

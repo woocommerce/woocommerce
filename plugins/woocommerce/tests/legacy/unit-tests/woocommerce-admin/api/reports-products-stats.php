@@ -326,16 +326,8 @@ class WC_Admin_Tests_API_Reports_Products_Stats extends WC_REST_Unit_Test_Case {
 		);
 
 		$segment_queries = array();
-		$capture         = function ( $query ) use ( &$segment_queries ) {
-			if ( preg_match( '/GROUP BY\s+time_interval,/', $query ) ) {
-				$segment_queries[] = $query;
-			}
-			return $query;
-		};
-		add_filter( 'query', $capture );
-		$response = $this->server->dispatch( $request );
-		remove_filter( 'query', $capture );
-		$reports = $response->get_data();
+		$response        = $this->dispatch_capturing_segment_queries( $request, $segment_queries );
+		$reports         = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
 		$this->assertCount( 2, $reports['intervals'] );
@@ -347,12 +339,34 @@ class WC_Admin_Tests_API_Reports_Products_Stats extends WC_REST_Unit_Test_Case {
 			$this->assertEquals( 0, $segments[ $product_b->get_id() ]['items_sold'], "Product B sold nothing on {$interval['interval']}." );
 		}
 
-		// The segment queries read only the dates on this page, not the whole range.
-		$page_start = gmdate( 'Y-m-d 00:00:00', $day_one + 2 * DAY_IN_SECONDS );
+		// The segment queries read only the intervals on this page, not the whole range.
+		$page_ids = "'" . gmdate( 'Y-m-d', $day_one + 2 * DAY_IN_SECONDS ) . "', '" . gmdate( 'Y-m-d', $day_one + 3 * DAY_IN_SECONDS ) . "'";
 		$this->assertNotEmpty( $segment_queries );
 		foreach ( $segment_queries as $query ) {
-			$this->assertStringContainsString( ">= '$page_start'", $query );
+			$this->assertStringContainsString( "IN ( $page_ids )", $query );
 		}
+	}
+
+	/**
+	 * Dispatches a request and collects the interval segment queries it runs.
+	 *
+	 * @param WP_REST_Request $request         Request to dispatch.
+	 * @param array           $segment_queries Receives the queries grouped by interval and segment.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_capturing_segment_queries( $request, &$segment_queries ) {
+		$capture = function ( $query ) use ( &$segment_queries ) {
+			$group_by = strpos( $query, 'GROUP BY' );
+			if ( false !== $group_by && 0 === strpos( ltrim( substr( $query, $group_by + 8 ) ), 'time_interval,' ) ) {
+				$segment_queries[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $capture );
+		$response = $this->server->dispatch( $request );
+		remove_filter( 'query', $capture );
+
+		return $response;
 	}
 
 	/**
