@@ -818,6 +818,21 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox REST exposes effective choices for legacy settings without writing defaults.
+	 */
+	public function test_rest_class_behavior_defaults(): void {
+		list( , $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+		$controller = new WC_REST_Shipping_Zone_Methods_Controller();
+		$settings   = $controller->get_settings( $this->sut );
+
+		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $classes[0]->term_id ]['value'] );
+		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ]['value'] );
+		$this->assertSame( 'none', $settings['no_class_cost_behavior']['value'] );
+		$this->assertArrayNotHasKey( 'no_class_cost_behavior', get_option( $this->sut->get_instance_option_key() ) );
+	}
+
+	/**
 	 * @testdox New literal zeros and blanks add no cost, while formulas can still offer free shipping.
 	 *
 	 * @testWith ["0", "none", 0]
