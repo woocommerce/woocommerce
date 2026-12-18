@@ -359,7 +359,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse a fractional quantity after a refund of one unit of the line as a bad quantity, and 1.0 as a repeat of that refund.
+	 * @testdox Should refuse a fractional quantity as invalid, and 1.0 after a refund of one unit as a repeat of that refund.
 	 */
 	public function test_fractional_quantity_does_not_repeat_a_whole_unit_refund(): void {
 		$order   = $this->create_order();
@@ -382,9 +382,10 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
 		$this->assertWPError( $fraction );
-		$this->assertSame( 'woocommerce_ability_order_refund_missing_quantity_or_refund_total', $fraction->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_invalid_quantity', $fraction->get_error_code() );
+		$this->assertSame( 400, $fraction->get_error_data()['status'] );
 		$this->assertWPError( $repeat );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $repeat->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $repeat->get_error_code() );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 

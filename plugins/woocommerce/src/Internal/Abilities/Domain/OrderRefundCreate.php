@@ -184,6 +184,17 @@ class OrderRefundCreate extends ActionableAbility {
 			);
 		}
 
+		foreach ( $input['line_items'] ?? array() as $line ) {
+			if ( isset( $line['quantity'] ) && floor( $line['quantity'] ) !== $line['quantity'] ) {
+				return new \WP_Error(
+					'woocommerce_order_refund_invalid_quantity',
+					/* translators: %d: order item ID. */
+					sprintf( __( 'The quantity to refund for line %d must be a whole number of units.', 'woocommerce' ), $line['line_item_id'] ),
+					array( 'status' => 400 )
+				);
+			}
+		}
+
 		$order_id = (int) ( $input['id'] ?? 0 );
 		$lock     = self::lock_order( $order_id );
 		if ( false === $lock ) {
@@ -233,7 +244,7 @@ class OrderRefundCreate extends ActionableAbility {
 
 		foreach ( $input['line_items'] ?? array() as $index => $line ) {
 			if ( isset( $line['quantity'] ) ) {
-				$input['line_items'][ $index ]['quantity'] = self::whole_quantity_as_int( $line['quantity'] );
+				$input['line_items'][ $index ]['quantity'] = (int) $line['quantity'];
 			}
 		}
 
@@ -727,16 +738,6 @@ class OrderRefundCreate extends ActionableAbility {
 	}
 
 	/**
-	 * The refund engine takes whole units as integers and refuses a fraction, so only a fraction stays a float.
-	 *
-	 * @param int|float $quantity Quantity sent by the client.
-	 * @return int|float
-	 */
-	private static function whole_quantity_as_int( $quantity ) {
-		return floor( (float) $quantity ) === (float) $quantity ? (int) $quantity : (float) $quantity;
-	}
-
-	/**
 	 * Hash of the call input with the lines sorted by ID, taken before the refund is checked, so a retry of a
 	 * refund that used up the order still matches it.
 	 *
@@ -750,7 +751,7 @@ class OrderRefundCreate extends ActionableAbility {
 		foreach ( $input['line_items'] ?? array() as $line ) {
 			$lines[] = array(
 				(int) $line['line_item_id'],
-				isset( $line['quantity'] ) ? self::whole_quantity_as_int( $line['quantity'] ) : null,
+				isset( $line['quantity'] ) ? (int) $line['quantity'] : null,
 				isset( $line['refund_total'] ) ? wc_format_decimal( NumberUtil::round( (float) $line['refund_total'], $decimals ), $decimals ) : null,
 			);
 		}
