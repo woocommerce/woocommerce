@@ -1647,7 +1647,7 @@ class WC_Checkout {
 			throw new Exception( esc_html__( 'This order cannot be completed without payment. Please try again.', 'woocommerce' ) );
 		}
 
-		if ( ! $order->payment_complete() && ! $order->is_paid() ) {
+		if ( ! $order->payment_complete() && ! $order->is_payment_stored() ) {
 			throw new Exception( esc_html__( 'Unable to process this order. Please try again.', 'woocommerce' ) );
 		}
 		wc_empty_cart();

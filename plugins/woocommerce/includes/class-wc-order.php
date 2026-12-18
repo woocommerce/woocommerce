@@ -45,6 +45,13 @@ class WC_Order extends WC_Abstract_Order {
 	private $last_save_unwritten = array();
 
 	/**
+	 * Whether the last payment_complete() call left the payment stored.
+	 *
+	 * @var bool
+	 */
+	private $payment_stored = false;
+
+	/**
 	 * Order Data array. This is the core order data exposed in APIs since 3.0.0.
 	 *
 	 * @since 3.0.0
@@ -151,6 +158,8 @@ class WC_Order extends WC_Abstract_Order {
 	 * @return bool success
 	 */
 	public function payment_complete( $transaction_id = '' ) {
+		$this->payment_stored = false;
+
 		if ( ! $this->get_id() ) { // Order must exist.
 			return false;
 		}
@@ -213,6 +222,8 @@ class WC_Order extends WC_Abstract_Order {
 					return false;
 				}
 
+				$this->payment_stored = true;
+
 				// Only a stored payment ends the wait, so checkout resumes an order whose payment failed to save.
 				$this->clear_order_awaiting_payment();
 
@@ -226,6 +237,7 @@ class WC_Order extends WC_Abstract_Order {
 				 */
 				do_action( 'woocommerce_payment_complete', $this->get_id(), $transaction_id );
 			} else {
+				$this->payment_stored = true;
 				$this->clear_order_awaiting_payment();
 
 				/**
@@ -256,6 +268,18 @@ class WC_Order extends WC_Abstract_Order {
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * Whether the last payment_complete() call left the payment stored. payment_complete() also returns false for a stored
+	 * payment when a woocommerce_payment_complete listener throws, and the paid status can be one is_paid() does not count,
+	 * such as on-hold. An order whose status payment cannot complete has nothing to store, so it counts as stored.
+	 *
+	 * @since 11.5.0
+	 * @return bool
+	 */
+	public function is_payment_stored(): bool {
+		return $this->payment_stored;
 	}
 
 	/**
