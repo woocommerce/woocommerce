@@ -418,51 +418,16 @@ class ProductGalleryUtils {
 		);
 		wc_get_container()->get( ProductUtil::class )->prime_image_caches( array_merge( array( $product ), $variation_products ) );
 
-		// 0 is placeholder image ID.
-		$parent_featured_id = 0;
-		$product_image_id   = (int) $product->get_image_id();
-		if ( GalleryImageResolver::has_image_preview( $product_image_id ) ) {
-			$parent_featured_id = $product_image_id;
-		}
-
-		$parent_gallery_ids    = array_map( 'intval', $product->get_gallery_image_ids() );
-		$parent_gallery_ids    = array_filter( $parent_gallery_ids, array( GalleryImageResolver::class, 'has_image_preview' ) );
-		$parent_gallery_extras = array_values( array_diff( $parent_gallery_ids, array( $parent_featured_id ) ) );
-
 		// Performance note: meta-based optimization (populating images from metas) was evaluated and dismissed due to impact to complexity ratio.
 		foreach ( $variation_products as $variation ) {
-			$variation_gallery_data[ $variation->get_id() ] = self::build_variation_gallery_entry( $variation, $parent_featured_id, $parent_gallery_extras );
+			$images = GalleryImageResolver::resolve( $variation );
+			$variation_gallery_data[ $variation->get_id() ] = array(
+				'image_id'  => $images['featured_id'],
+				'image_ids' => $images['gallery_ids'],
+			);
 		}
 
 		return $variation_gallery_data;
-	}
-
-	/**
-	 * Build the gallery payload for a single variation.
-	 *
-	 * @param \WC_Product_Variation $variation             Variation to display.
-	 * @param int                   $parent_featured_id    Parent product's featured image ID (0 if missing/invalid).
-	 * @param int[]                 $parent_gallery_extras Parent gallery image IDs, with the featured filtered out.
-	 * @return array<string, mixed>
-	 */
-	private static function build_variation_gallery_entry( \WC_Product_Variation $variation, int $parent_featured_id, array $parent_gallery_extras ): array {
-		$featured_id = GalleryImageResolver::get_variation_featured_image_id( $variation );
-
-		$variation_gallery_ids = array_map( 'intval', $variation->get_gallery_image_ids() );
-		$variation_gallery_ids = array_filter( $variation_gallery_ids, array( GalleryImageResolver::class, 'has_image_preview' ) );
-		$variation_gallery_ids = array_values( $variation_gallery_ids );
-
-		$image_ids = GalleryImageResolver::resolve(
-			$featured_id,
-			$variation_gallery_ids,
-			$parent_featured_id,
-			$parent_gallery_extras
-		);
-
-		return array(
-			'image_id'  => $image_ids[0],
-			'image_ids' => $image_ids,
-		);
 	}
 
 	/**

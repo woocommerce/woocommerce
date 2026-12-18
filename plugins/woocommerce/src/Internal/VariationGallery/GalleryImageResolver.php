@@ -134,16 +134,35 @@ final class GalleryImageResolver {
 	/**
 	 * Treat the first gallery-only photo as featured, as the editor does on save.
 	 *
+	 * With $skip_parent_fallback, gallery_ids is empty when the variation has no gallery of its own and its featured image is not in the parent gallery. featured_id is still returned.
+	 *
 	 * @since 11.5.0
 	 *
-	 * @param int   $featured_id          Valid variation featured image, or zero.
-	 * @param int[] $gallery_ids          Valid variation gallery images.
-	 * @param int   $parent_featured_id   Valid parent featured image, or zero.
-	 * @param int[] $parent_gallery_ids   Valid parent gallery extras.
-	 * @return int[] Ordered storefront image IDs, or zero for the placeholder.
+	 * @param \WC_Product_Variation $variation            Selected variation.
+	 * @param bool                  $skip_parent_fallback Whether to leave gallery_ids empty when the variation has no gallery of its own and its featured image is not in the parent gallery.
+	 * @return array{featured_id: int, gallery_ids: int[]} Featured image and ordered gallery image IDs. The gallery list starts with the featured image, is empty when the parent fallback is skipped, and contains zero for the placeholder.
 	 */
-	public static function resolve( int $featured_id, array $gallery_ids, int $parent_featured_id, array $parent_gallery_ids ): array {
-		$gallery_ids = ArrayUtil::unique_truthy_values( $gallery_ids );
+	public static function resolve( \WC_Product_Variation $variation, bool $skip_parent_fallback = false ): array {
+		$featured_id = self::get_variation_featured_image_id( $variation );
+		$gallery_ids = self::get_valid_image_ids( $variation->get_gallery_image_ids() );
+
+		$parent_featured_id       = 0;
+		$parent_gallery_image_ids = array();
+		$parent                   = wc_get_product( $variation->get_parent_id() );
+		if ( $parent instanceof \WC_Product ) {
+			$parent_image_id = (int) $parent->get_image_id();
+			if ( self::has_image_preview( $parent_image_id ) ) {
+				$parent_featured_id = $parent_image_id;
+			}
+			$parent_gallery_image_ids = self::get_valid_image_ids( $parent->get_gallery_image_ids() );
+		}
+
+		// Sliding to an existing parent thumbnail would leave the parent's main photo in the gallery.
+		$featured_is_in_parent_gallery = $featured_id && in_array( $featured_id, $parent_gallery_image_ids, true );
+		$skip_gallery                  = $skip_parent_fallback && empty( $gallery_ids ) && ! $featured_is_in_parent_gallery;
+
+		$parent_gallery_ids = array_values( array_diff( $parent_gallery_image_ids, array( $parent_featured_id ) ) );
+		$gallery_ids        = ArrayUtil::unique_truthy_values( $gallery_ids );
 
 		if ( ! $featured_id && ! empty( $gallery_ids ) ) {
 			$featured_id = array_shift( $gallery_ids );
@@ -151,14 +170,31 @@ final class GalleryImageResolver {
 
 		if ( ! $featured_id ) {
 			$image_ids = ArrayUtil::unique_truthy_values( array_merge( array( $parent_featured_id ), $parent_gallery_ids ) );
-			return $image_ids ? $image_ids : array( 0 );
+			$image_ids = $image_ids ? $image_ids : array( 0 );
+		} else {
+			// A main photo repeated in the gallery does not count as an extra photo.
+			$gallery_ids = array_values( array_diff( $gallery_ids, array( $featured_id ) ) );
+			$extra_ids   = $gallery_ids ? $gallery_ids : $parent_gallery_ids;
+			$image_ids   = ArrayUtil::unique_truthy_values( array_merge( array( $featured_id ), $extra_ids ) );
 		}
 
-		// A main photo repeated in the gallery does not count as an extra photo.
-		$gallery_ids     = array_values( array_diff( $gallery_ids, array( $featured_id ) ) );
-		$extra_image_ids = $gallery_ids ? $gallery_ids : $parent_gallery_ids;
-		$image_ids       = array_merge( array( $featured_id ), $extra_image_ids );
+		return array(
+			'featured_id' => $image_ids[0],
+			'gallery_ids' => $skip_gallery ? array() : $image_ids,
+		);
+	}
 
-		return ArrayUtil::unique_truthy_values( $image_ids );
+	/**
+	 * Keep attachment IDs that have an image or generated preview.
+	 *
+	 * @param array $image_ids Image IDs, possibly supplied by a filter.
+	 * @return int[] Valid image IDs in stored order.
+	 */
+	private static function get_valid_image_ids( array $image_ids ): array {
+		$image_ids = array_map( 'intval', $image_ids );
+		if ( $image_ids ) {
+			self::prime_attachment_caches( $image_ids );
+		}
+		return array_values( array_filter( $image_ids, array( self::class, 'has_image_preview' ) ) );
 	}
 }

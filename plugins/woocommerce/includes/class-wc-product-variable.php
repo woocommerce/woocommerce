@@ -446,35 +446,17 @@ class WC_Product_Variable extends WC_Product {
 			GalleryImageResolver::prime_attachment_caches( $saved_gallery_ids );
 		}
 
-		$variation_featured_id = GalleryImageResolver::get_variation_featured_image_id( $variation );
-		$parent_featured_id    = (int) $this->get_image_id();
-		$parent_featured_valid = GalleryImageResolver::has_image_preview( $parent_featured_id );
-
 		$variation_gallery_image_ids = array_map( 'intval', $variation->get_gallery_image_ids() );
 		// A legacy gallery or an extension can supply photos that were absent from the saved gallery.
 		if ( $variation_gallery_image_ids && $variation_gallery_image_ids !== $saved_gallery_ids ) {
 			GalleryImageResolver::prime_attachment_caches( $variation_gallery_image_ids );
 		}
 		$variation_gallery_image_ids = array_values( array_filter( $variation_gallery_image_ids, array( GalleryImageResolver::class, 'has_image_preview' ) ) );
+		$images                      = GalleryImageResolver::resolve( $variation, true );
+		$selected_image_id           = $images['featured_id'];
 		$variation_gallery_html      = '';
-
-		$parent_gallery_ids = array_map( 'intval', $this->get_gallery_image_ids() );
-		if ( $parent_gallery_ids ) {
-			GalleryImageResolver::prime_attachment_caches( $parent_gallery_ids );
-		}
-		$parent_gallery_ids = array_values( array_filter( $parent_gallery_ids, array( GalleryImageResolver::class, 'has_image_preview' ) ) );
-		$display_image_ids  = GalleryImageResolver::resolve(
-			$variation_featured_id,
-			$variation_gallery_image_ids,
-			$parent_featured_valid ? $parent_featured_id : 0,
-			array_values( array_diff( $parent_gallery_ids, array( $parent_featured_id ) ) )
-		);
-		$selected_image_id  = $display_image_ids[0];
-
-		// Sliding to an existing parent thumbnail would leave the parent's main photo in the gallery.
-		$featured_is_in_parent_gallery = $variation_featured_id && in_array( $variation_featured_id, $parent_gallery_ids, true );
-		if ( ! empty( $variation_gallery_image_ids ) || $featured_is_in_parent_gallery ) {
-			$variation_gallery_html = wc_get_product_gallery_html( $this, $display_image_ids );
+		if ( ! empty( $images['gallery_ids'] ) ) {
+			$variation_gallery_html = wc_get_product_gallery_html( $this, $images['gallery_ids'] );
 		}
 
 		// A suffix like {price_including_tax} only shows on the chosen variation's price, so show that price even when all prices match.
