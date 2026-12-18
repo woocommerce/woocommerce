@@ -297,19 +297,19 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			array_filter( $shipping_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 9 ), $changes['shipping'] ?? array() ) ),
 		);
 
-		// Performance note: update_user_meta/add_user_meta in the exact order - to keep meta-cache repopulation attempts rate lowest possible.
+		// Performance note: update_metadata/add_metadata in the exact order - to keep meta-cache repopulation attempts rate lowest possible.
 		$processed = array();
 		$update    = array_filter( $planned_updates, static fn( $meta_key ) => metadata_exists( 'user', $id, $meta_key ), ARRAY_FILTER_USE_KEY );
 		foreach ( $update as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
-			if ( update_user_meta( $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
+			if ( update_metadata( 'user', $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
 				$processed[] = $prop;
 			}
 		}
 		$add = array_diff_key( $planned_updates, $update );
 		foreach ( $add as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
-			if ( add_user_meta( $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
+			if ( add_metadata( 'user', $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
 				$processed[] = $prop;
 			}
 		}
