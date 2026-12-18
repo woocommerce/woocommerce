@@ -11,7 +11,8 @@ use Automattic\WooCommerce\StoreApi\Schemas\V1\ShippingAddressSchema;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 
 /**
- * The place-order pipeline of POST /checkout, moved out of the Checkout route so other checkout routes can reuse it.
+ * Places an order from the cart: validates the request and the cart, updates the customer, creates or updates the
+ * draft order, and takes payment.
  *
  * The using class must extend AbstractCartRoute, use DraftOrderTrait and CheckoutTrait, and declare a private $order property.
  *
