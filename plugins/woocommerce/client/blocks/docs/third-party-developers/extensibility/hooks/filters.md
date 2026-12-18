@@ -934,7 +934,7 @@ apply_filters( 'woocommerce_checkout_must_be_logged_in_message', string $message
 
 ### Source
 
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 
 ---
 
