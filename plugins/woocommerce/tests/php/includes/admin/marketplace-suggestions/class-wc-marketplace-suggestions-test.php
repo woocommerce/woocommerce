@@ -108,9 +108,7 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	 */
 	public function test_queues_update_when_feed_language_differs( ?string $feed_locale, string $site_locale, bool $retry_pending, ?string $next_update ): void {
 		$this->set_site_language( $site_locale );
-		if ( $feed_locale ) {
-			update_option( 'woocommerce_marketplace_suggestions', array_merge( get_option( 'woocommerce_marketplace_suggestions' ), array( 'locale' => $feed_locale ) ) );
-		}
+		$this->set_feed( array(), 5, $feed_locale );
 		if ( $retry_pending ) {
 			WC_Marketplace_Updater::retry();
 		}
@@ -118,7 +116,7 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 		WC_Marketplace_Suggestions::get_suggestions_api_data();
 
 		$next = WC()->queue()->get_next( 'woocommerce_update_marketplace_suggestions' );
-		$when = $next ? ( $next->getTimestamp() > time() + HOUR_IN_SECONDS ? 'later' : 'now' ) : null;
+		$when = $next ? ( $next->getTimestamp() > time() ? 'later' : 'now' ) : null;
 		$this->assertSame( $next_update, $when );
 	}
 
@@ -209,34 +207,28 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	/**
 	 * Store a feed in the suggestions option, marked fresh so no update gets queued.
 	 *
-	 * @param array $items Feed items.
-	 * @param int   $count Feed recommendations-count.
+	 * @param array       $items  Feed items.
+	 * @param int         $count  Feed recommendations-count.
+	 * @param string|null $locale Locale the feed was requested in, null for feeds stored before it was recorded.
 	 */
-	private function set_feed( array $items, int $count = 5 ): void {
-		update_option(
-			'woocommerce_marketplace_suggestions',
-			array(
-				'suggestions' => array_merge( array( array( 'recommendations-count' => $count ) ), $items ),
-				'updated'     => time(),
-			)
+	private function set_feed( array $items, int $count = 5, ?string $locale = null ): void {
+		$data = array(
+			'suggestions' => array_merge( array( array( 'recommendations-count' => $count ) ), $items ),
+			'updated'     => time(),
 		);
+		if ( $locale ) {
+			$data['locale'] = $locale;
+		}
+		update_option( 'woocommerce_marketplace_suggestions', $data );
 	}
 
 	/**
-	 * Change the site language, allowing locales without an installed language pack.
+	 * Change the site language, including locales without an installed language pack.
 	 *
 	 * @param string $locale Locale.
 	 */
 	private function set_site_language( string $locale ): void {
-		add_filter(
-			'sanitize_option_WPLANG',
-			function ( $value, $option, $original_value ) {
-				return $original_value;
-			},
-			10,
-			3
-		);
-		update_option( 'WPLANG', $locale );
+		add_filter( 'pre_option_WPLANG', static fn() => $locale );
 	}
 
 	/**

@@ -215,10 +215,10 @@ class WC_Marketplace_Suggestions {
 	public static function get_suggestions_api_data() {
 		$data = get_option( 'woocommerce_marketplace_suggestions', array() );
 
-		// Feeds stored before the locale was recorded were requested in English.
+		// The locale the feed was last requested in, also after a failed request. Feeds stored before it was recorded were requested in English.
 		$locale_changed = ( $data['locale'] ?? 'en_US' ) !== SiteLocale::get();
 
-		// Queue an update if the feed was never fetched, is over a week old, or is in another language. A language change doesn't wait for a pending retry.
+		// A language change replaces a retry that is still in the future.
 		if ( $locale_changed || empty( $data['updated'] ) || ( time() - WEEK_IN_SECONDS ) > $data['updated'] ) {
 			$next = WC()->queue()->get_next( 'woocommerce_update_marketplace_suggestions' );
 			if ( ! $next || ( $locale_changed && $next->getTimestamp() > time() ) ) {
