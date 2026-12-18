@@ -31,7 +31,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	 *
 	 * @var bool
 	 */
-	private bool $staged = false;
+	private bool $was_staged = false;
 
 	/**
 	 * Ability name.
@@ -121,8 +121,8 @@ class OrderUpdateStatus extends ActionableAbility {
 			);
 		}
 
-		$this->staged = $subject->is_staged();
-		if ( $this->staged ) {
+		$this->was_staged = $subject->is_staged();
+		if ( $this->was_staged ) {
 			$subject->stage_status( $status, self::get_note( $input ), true );
 			return null;
 		}
@@ -137,7 +137,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		return $this->staged ? parent::save( $subject ) : null;
+		return $this->was_staged ? parent::save( $subject ) : null;
 	}
 
 	/**

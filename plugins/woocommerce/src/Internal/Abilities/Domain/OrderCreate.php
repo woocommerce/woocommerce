@@ -57,7 +57,7 @@ class OrderCreate extends ActionableAbility {
 	 *
 	 * @var bool
 	 */
-	private bool $staged = false;
+	private bool $was_staged = false;
 
 	/**
 	 * True while the current call holds its emails in a HeldEmails frame that is still open.
@@ -179,8 +179,8 @@ class OrderCreate extends ActionableAbility {
 	 */
 	public function change( $subject, array $input ) {
 		$this->reset_line_changes();
-		$this->staged = $subject->is_staged();
-		$this->status = $input['status'] ?? $subject->get_status();
+		$this->was_staged = $subject->is_staged();
+		$this->status     = $input['status'] ?? $subject->get_status();
 		// Start at pending without recording a transition, so a filtered default such as on-hold still runs its status hooks.
 		$subject->set_object_read( false );
 		$subject->set_status( OrderStatus::PENDING );
@@ -239,7 +239,7 @@ class OrderCreate extends ActionableAbility {
 		}
 
 		// On a staged order, the status is staged, so save() finds it set. Not a manual change, as in REST and wc_create_order().
-		if ( $this->staged && $subject->get_status() !== $this->status ) {
+		if ( $this->was_staged && $subject->get_status() !== $this->status ) {
 			$subject->stage_status( $this->status );
 		}
 
@@ -262,7 +262,7 @@ class OrderCreate extends ActionableAbility {
 		}
 
 		$failed = $this->recalculate_saved_order( $subject );
-		if ( null === $failed && ! $this->staged && $subject->get_status() !== $this->status && ! $subject->update_status( $this->status ) ) {
+		if ( null === $failed && ! $this->was_staged && $subject->get_status() !== $this->status && ! $subject->update_status( $this->status ) ) {
 			$failed = new \WP_Error(
 				'woocommerce_order_status_update_failed',
 				__( 'The status of the order could not be set.', 'woocommerce' ),
