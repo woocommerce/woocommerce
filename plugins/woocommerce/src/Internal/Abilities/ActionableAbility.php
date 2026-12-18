@@ -239,6 +239,33 @@ abstract class ActionableAbility extends Ability {
 	 * @throws \Throwable When save() throws, after the rollback.
 	 */
 	public function execute_change( $input = null ) {
+		if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$kept = true;
+			return $this->run_change( $input, $kept );
+		}
+
+		global $wc_queued_webhooks;
+		$queued = is_array( $wc_queued_webhooks ) ? count( $wc_queued_webhooks ) : 0;
+		$kept   = false;
+		try {
+			return $this->run_change( $input, $kept );
+		} finally {
+			if ( ! $kept && is_array( $wc_queued_webhooks ) ) {
+				array_splice( $wc_queued_webhooks, $queued );
+			}
+		}
+	}
+
+	/**
+	 * Run the steps of execute_change(). A webhook that a hook queued during a write that is refused or rolled back
+	 * is not delivered, since the change it reports did not happen.
+	 *
+	 * @param mixed $input Ability input.
+	 * @param bool  $kept  Set to true once the write is kept.
+	 * @return mixed|\WP_Error The output of prepare_response(), or the WP_Error of the step that refused the change.
+	 * @throws \Throwable When save() throws, after the rollback.
+	 */
+	private function run_change( $input, bool &$kept ) {
 		if ( ! ExtensibleAbilitiesRuntime::is_resource_registered( $this->get_resource() ) ) {
 			return $this->unknown_resource_error( $this->get_resource(), 'get_resource' );
 		}
@@ -344,6 +371,7 @@ abstract class ActionableAbility extends Ability {
 				}
 			);
 		} catch ( \Throwable $e ) {
+			$kept = ! DatabaseTransaction::is_enabled();
 			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			if ( $enabled ) {
 				$this->finish_change_after_save( $subject, ! DatabaseTransaction::is_enabled() );
@@ -351,13 +379,15 @@ abstract class ActionableAbility extends Ability {
 			throw $e;
 		}
 		if ( is_wp_error( $saved ) ) {
+			$kept = ! DatabaseTransaction::is_enabled();
 			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			if ( $enabled ) {
 				$this->finish_change_after_save( $subject, ! DatabaseTransaction::is_enabled() );
 			}
 			return $saved;
 		}
-		$id = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
+		$kept = true;
+		$id   = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
 		if ( $enabled ) {
 			$failed             = array_filter( array( $this->finish_change_after_save( $subject, true ) ) );
 			list( $own, $call ) = $this->get_save_context( $objects );
