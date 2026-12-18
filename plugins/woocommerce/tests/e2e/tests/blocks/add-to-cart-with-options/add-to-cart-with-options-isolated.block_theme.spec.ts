@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import {
 	test as base,
 	expect,
+	enableTestPlugin,
 	guestFile,
 	wpCLI,
 	BLOCK_THEME_SLUG,
@@ -25,6 +26,37 @@ import { ProductGalleryPage } from '../product-gallery/product-gallery.page';
  * copy of the product with its own `single-product-<slug>` template. The other
  * tests are in `add-to-cart-with-options.block_theme.spec.ts`.
  */
+
+type Variation = {
+	id: number;
+	attributes: { name: string; option: string }[];
+};
+
+function findVariationId(
+	variations: Variation[],
+	options: Record< string, string >
+) {
+	const variation = variations.find( ( { attributes } ) =>
+		Object.entries( options ).every( ( [ name, option ] ) =>
+			attributes.some(
+				( attribute ) =>
+					attribute.name === name && attribute.option === option
+			)
+		)
+	);
+	if ( ! variation ) {
+		throw new Error( `No variation with ${ JSON.stringify( options ) }.` );
+	}
+	return variation.id;
+}
+
+// Product meta that the `quantity-constraints` test plugin reads. `limits` sets
+// the minimum to 4, the step to 2 and the maximum to 8.
+const quantityLimits = { key: 'e2e_quantity_constraint', value: 'limits' };
+const soldIndividually = {
+	key: 'e2e_quantity_constraint',
+	value: 'sold-individually',
+};
 
 const test = base.extend< {
 	pageObject: AddToCartWithOptionsPage;
@@ -339,23 +371,16 @@ test.describe( 'Add to Cart + Options Block', () => {
 				weight: '1.5',
 			},
 		} );
-		const variations = await requestUtils.rest<
-			{ id: number; attributes: { name: string; option: string }[] }[]
-		>( { path: `wc/v3/products/${ product.id }/variations` } );
-		const blueNoVariation = variations.find( ( { attributes } ) =>
-			[ 'Color:Blue', 'Logo:No' ].every( ( attribute ) =>
-				attributes.some(
-					( { name, option } ) =>
-						`${ name }:${ option }` === attribute
-				)
-			)
-		);
-		if ( ! blueNoVariation ) {
-			throw new Error( 'The Hoodie copy has no Blue, No variation.' );
-		}
+		const variations = await requestUtils.rest< Variation[] >( {
+			path: `wc/v3/products/${ product.id }/variations`,
+		} );
+		const blueNoVariationId = findVariationId( variations, {
+			Color: 'Blue',
+			Logo: 'No',
+		} );
 		await requestUtils.rest( {
 			method: 'PUT',
-			path: `wc/v3/products/${ product.id }/variations/${ blueNoVariation.id }`,
+			path: `wc/v3/products/${ product.id }/variations/${ blueNoVariationId }`,
 			data: {
 				manage_stock: true,
 				stock_quantity: 0,
@@ -1097,5 +1122,388 @@ test.describe( 'Add to Cart + Options Block', () => {
 		// The notice shows once on the whole page: not in the second block,
 		// nor in the page-level Store Notices block.
 		await expect( page.getByRole( 'alert' ) ).toHaveCount( 1 );
+	} );
+
+	test( 'allows adding 3rd-party product types to cart when using PHP templates', async ( {
+		context,
+		guestPage,
+		pageObject,
+		editor,
+		createAddToCartTemplate,
+	} ) => {
+		await enableTestPlugin( context, 'custom-product-type' );
+		await enableTestPlugin( guestPage.context(), 'custom-product-type' );
+
+		// Only the site-wide Single Product template has the Product Type
+		// panel. The test does not save it.
+		await test.step( 'allows switching to 3rd-party product types in the editor', async () => {
+			await pageObject.updateSingleProductTemplate();
+			await pageObject.switchProductType( 'Custom Product Type' );
+
+			const block = editor.canvas.getByLabel(
+				`Block: ${ pageObject.BLOCK_NAME }`
+			);
+			const skeleton = block.locator( '.wc-block-components-skeleton' );
+			await expect( skeleton ).toBeVisible();
+		} );
+
+		await test.step( 'allows interacting with the form in the frontend', async () => {
+			const { product, productUrl } =
+				await createAddToCartTemplate( 'beanie' );
+			// The REST API rejects the custom type, because its requests do not
+			// send the cookie that enables the plugin.
+			await wpCLI( `post term set ${ product.id } product_type custom` );
+
+			await guestPage.goto( productUrl );
+			const quantityInput = guestPage.getByLabel(
+				`${ product.name } quantity`,
+				{ exact: true }
+			);
+
+			await expect( quantityInput ).toHaveValue( '1' );
+			await guestPage
+				.getByLabel( `Increase quantity of ${ product.name }` )
+				.click();
+
+			await expect( quantityInput ).toHaveValue( '2' );
+			await guestPage
+				.getByRole( 'button', { name: 'Add to cart', exact: true } )
+				.click();
+
+			await expect(
+				guestPage
+					.getByRole( 'alert' )
+					.getByText( /have been added to your cart/i )
+			).toBeVisible();
+		} );
+	} );
+
+	test( 'respects quantity constraints', async ( {
+		page,
+		context,
+		requestUtils,
+		createAddToCartTemplate,
+		wpCoreVersion,
+	} ) => {
+		await enableTestPlugin( context, 'quantity-constraints' );
+
+		const simple = await createAddToCartTemplate( 't-shirt' );
+		const simpleName = simple.product.name;
+		await requestUtils.rest( {
+			method: 'PUT',
+			path: `wc/v3/products/${ simple.product.id }`,
+			data: { meta_data: [ quantityLimits ] },
+		} );
+
+		await test.step( 'in simple products', async () => {
+			await page.goto( simple.productUrl );
+
+			const quantityInput = page.getByLabel( `${ simpleName } quantity`, {
+				exact: true,
+			} );
+
+			await expect( quantityInput ).toHaveValue( '4' );
+
+			const reduceQuantityButton = page.getByLabel(
+				`Reduce quantity of ${ simpleName }`
+			);
+			await expect( reduceQuantityButton ).toBeDisabled();
+
+			const increaseQuantityButton = page.getByLabel(
+				`Increase quantity of ${ simpleName }`
+			);
+			await increaseQuantityButton.click();
+
+			await expect( quantityInput ).toHaveValue( '6' );
+
+			await quantityInput.fill( '8' );
+			await quantityInput.blur();
+
+			await expect( increaseQuantityButton ).toBeDisabled();
+
+			const addToCartButton = page.getByRole( 'button', {
+				name: `Add to cart: “${ simpleName }”`,
+			} );
+
+			await test.step( 'make sure quantities below min are not allowed even when manually filled but they persist in the input field', async () => {
+				await quantityInput.fill( '3' );
+				await quantityInput.blur();
+				await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
+				await expect( reduceQuantityButton ).toBeDisabled();
+				await expect( increaseQuantityButton ).toBeEnabled();
+				await quantityInput.blur();
+				await expect( quantityInput ).toHaveValue( '3' );
+			} );
+
+			await test.step( 'verify 0 is reset in simple products', async () => {
+				await quantityInput.fill( '0' );
+				await quantityInput.blur();
+				await expect( quantityInput ).toHaveValue( '4' );
+				await expect( addToCartButton ).not.toHaveClass(
+					/\bdisabled\b/
+				);
+			} );
+
+			await test.step( 'verify setting the input to an empty string resets the value to the min', async () => {
+				await quantityInput.fill( '' );
+				await quantityInput.blur();
+				await expect( quantityInput ).toHaveValue( '4' );
+				await expect( addToCartButton ).not.toHaveClass(
+					/\bdisabled\b/
+				);
+			} );
+
+			await test.step( 'verify letters are reset to min value in simple products', async () => {
+				// Playwright doesn't support filling a numeric input with a
+				// string, but we still want to test this case as users on older/mobile browsers
+				// are able to type letters directly in the input field .
+				await quantityInput.evaluate( ( element: HTMLInputElement ) => {
+					element.value = 'abc';
+					element.dispatchEvent(
+						new InputEvent( 'input', { bubbles: true } )
+					);
+					element.focus();
+					requestAnimationFrame( () => {
+						element.blur();
+					} );
+				} );
+				await expect( quantityInput ).toHaveValue( '4' );
+				await expect( addToCartButton ).not.toHaveClass(
+					/\bdisabled\b/
+				);
+			} );
+		} );
+
+		await test.step( 'in variable products', async ( step ) => {
+			// eslint-disable-next-line playwright/no-skipped-test
+			step.skip(
+				wpCoreVersion === 6.8,
+				'WordPress 6.8 contains a bug that affects this experimental block without an easy workaround.'
+			);
+
+			const { product, productUrl } =
+				await createAddToCartTemplate( 'hoodie' );
+			const variations = await requestUtils.rest< Variation[] >( {
+				path: `wc/v3/products/${ product.id }/variations`,
+			} );
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `wc/v3/products/${ product.id }/variations/batch`,
+				data: {
+					update: [
+						{
+							id: findVariationId( variations, {
+								Color: 'Blue',
+								Logo: 'No',
+							} ),
+							meta_data: [ quantityLimits ],
+						},
+						{
+							id: findVariationId( variations, {
+								Color: 'Green',
+							} ),
+							meta_data: [ soldIndividually ],
+						},
+					],
+				},
+			} );
+
+			await page.goto( productUrl );
+
+			const quantityInput = page.getByRole( 'spinbutton', {
+				name: `${ product.name } quantity`,
+				exact: true,
+			} );
+
+			await expect( quantityInput ).toHaveValue( '1' );
+
+			const addToCartBlock = page.locator(
+				'.wp-block-add-to-cart-with-options'
+			);
+			const colorBlueOption = addToCartBlock
+				.getByRole( 'radiogroup', { name: 'Color' } )
+				.getByRole( 'radio', { name: 'Blue', exact: true } );
+			const logoNoOption = addToCartBlock
+				.getByRole( 'radiogroup', { name: 'Logo' } )
+				.getByRole( 'radio', { name: 'No', exact: true } );
+
+			await colorBlueOption.click();
+			await logoNoOption.click();
+
+			await expect( quantityInput ).toHaveValue( '4' );
+
+			const logoYesOption = addToCartBlock
+				.getByRole( 'radiogroup', { name: 'Logo' } )
+				.getByRole( 'radio', { name: 'Yes', exact: true } );
+			await logoYesOption.click();
+
+			// The value is already 4, so wait for the new variation's limits
+			// to render before typing, or the re-render overwrites the input.
+			await expect( quantityInput ).toHaveAttribute( 'min', '1' );
+			await expect( quantityInput ).toHaveValue( '4' );
+
+			await quantityInput.fill( '10' );
+			await quantityInput.blur();
+
+			await expect( quantityInput ).toHaveValue( '10' );
+
+			await logoNoOption.click();
+
+			await expect( quantityInput ).toHaveValue( '8' );
+
+			const addToCartButton = page.getByRole( 'button', {
+				name: 'Add to cart',
+				exact: true,
+			} );
+
+			await test.step( 'verify 0 is reset in variable products', async () => {
+				await quantityInput.fill( '0' );
+				await quantityInput.blur();
+				await expect( quantityInput ).toHaveValue( '4' );
+				await expect( addToCartButton ).not.toHaveClass(
+					/\bdisabled\b/
+				);
+			} );
+
+			await test.step( 'verify setting the input to an empty string resets the value to the min', async () => {
+				await quantityInput.fill( '' );
+				await quantityInput.blur();
+				await expect( quantityInput ).toHaveValue( '4' );
+				await expect( addToCartButton ).not.toHaveClass(
+					/\bdisabled\b/
+				);
+			} );
+
+			await test.step( 'verify letters are reset to min value in variable products', async () => {
+				// Playwright doesn't support filling a numeric input with a
+				// string, but we still want to test this case as users are able
+				// to type letters directly in the input field in older/mobile browsers.
+				await quantityInput.evaluate( ( element: HTMLInputElement ) => {
+					element.value = 'abc';
+					element.dispatchEvent(
+						new InputEvent( 'input', { bubbles: true } )
+					);
+					element.focus();
+					requestAnimationFrame( () => {
+						element.blur();
+					} );
+				} );
+				await expect( quantityInput ).toHaveValue( '4' );
+				await expect( addToCartButton ).not.toHaveClass(
+					/\bdisabled\b/
+				);
+			} );
+
+			await test.step( 'hides Product Quantity input when the product is sold individually', async () => {
+				await expect( quantityInput ).toBeVisible();
+
+				const colorGreenOption = addToCartBlock
+					.getByRole( 'radiogroup', { name: 'Color' } )
+					.getByRole( 'radio', { name: 'Green', exact: true } );
+				await colorGreenOption.click();
+
+				await expect( quantityInput ).toBeHidden();
+			} );
+		} );
+
+		await test.step( 'in grouped products', async () => {
+			const { product, productUrl } =
+				await createAddToCartTemplate( 'logo-collection' );
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: `wc/v3/products/${ product.id }`,
+				data: { grouped_products: [ simple.product.id ] },
+			} );
+
+			await page.goto( productUrl );
+
+			const quantityInput = page.getByRole( 'spinbutton', {
+				name: simpleName,
+			} );
+
+			await expect( quantityInput ).toHaveValue( '0' );
+			const increaseQuantityButton = page.getByLabel(
+				`Increase quantity of ${ simpleName }`
+			);
+			await increaseQuantityButton.click();
+
+			await expect( quantityInput ).toHaveValue( '4' );
+
+			await increaseQuantityButton.click();
+
+			await quantityInput.fill( '8' );
+			await quantityInput.blur();
+
+			await expect( increaseQuantityButton ).toBeDisabled();
+
+			// Values can be decreased down to 0.
+			const reduceQuantityButton = page.getByLabel(
+				`Reduce quantity of ${ simpleName }`
+			);
+
+			await reduceQuantityButton.click();
+
+			await expect( quantityInput ).toHaveValue( '6' );
+
+			await quantityInput.fill( '5' );
+			await quantityInput.blur();
+
+			await reduceQuantityButton.click();
+
+			await expect( quantityInput ).toHaveValue( '4' );
+
+			await reduceQuantityButton.click();
+
+			await expect( quantityInput ).toHaveValue( '0' );
+
+			await expect( reduceQuantityButton ).toBeDisabled();
+
+			const addToCartButton = page.getByRole( 'button', {
+				name: 'Add to cart',
+				exact: true,
+			} );
+
+			await test.step( 'make sure quantities below min are not allowed even when manually filled but they persist in the input field', async () => {
+				await quantityInput.fill( '3' );
+				await quantityInput.blur();
+				await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
+				await expect( reduceQuantityButton ).toBeEnabled();
+				await expect( increaseQuantityButton ).toBeEnabled();
+				await quantityInput.blur();
+				await expect( quantityInput ).toHaveValue( '3' );
+			} );
+
+			await test.step( 'verify 0 is not reset in grouped products', async () => {
+				await quantityInput.fill( '0' );
+				await quantityInput.blur();
+				await expect( quantityInput ).toHaveValue( '0' );
+				await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
+			} );
+
+			await test.step( 'verify empty strings are reset to 0 in grouped products', async () => {
+				await quantityInput.fill( '' );
+				await quantityInput.blur();
+				await expect( quantityInput ).toHaveValue( '0' );
+				await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
+			} );
+
+			await test.step( 'verify letters are reset to 0 in grouped products', async () => {
+				// Playwright doesn't support filling a numeric input with a
+				// string, but we still want to test this case as users are able
+				// to type letters directly in the input field in older/mobile browsers.
+				await quantityInput.evaluate( ( element: HTMLInputElement ) => {
+					element.value = 'abc';
+					element.dispatchEvent(
+						new InputEvent( 'input', { bubbles: true } )
+					);
+					element.focus();
+					requestAnimationFrame( () => {
+						element.blur();
+					} );
+				} );
+				await expect( quantityInput ).toHaveValue( '0' );
+				await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
+			} );
+		} );
 	} );
 } );

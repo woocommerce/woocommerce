@@ -812,4 +812,38 @@ class WC_Template_Functions_Tests extends \WC_Unit_Test_Case {
 		);
 		$this->assertStringContainsString( 'Your cart is currently empty.', $markup );
 	}
+
+	/**
+	 * @testdox The no-JS body class is swapped as soon as the body opens, with the footer as fallback, and the script prints only once.
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_no_js_class_swap_is_hooked_early_with_footer_fallback(): void {
+		remove_action( 'wp_body_open', 'wc_no_js' );
+		remove_action( 'wp_footer', 'wc_no_js' );
+
+		try {
+			$classes = wc_body_class( array() );
+
+			$this->assertContains( 'woocommerce-no-js', $classes );
+			$this->assertNotFalse( has_action( 'wp_body_open', 'wc_no_js' ), 'The class swap should run on wp_body_open so the no-JS state is never painted.' );
+			$this->assertNotFalse( has_action( 'wp_footer', 'wc_no_js' ), 'The footer hook should remain as a fallback for themes without wp_body_open.' );
+
+			ob_start();
+			wc_no_js();
+
+			// Simulate another body class lookup re-registering the callbacks after the early script ran.
+			wc_body_class( array() );
+			wc_no_js();
+			$script = (string) ob_get_clean();
+
+			$this->assertStringContainsString( "c.replace(/woocommerce-no-js/, 'woocommerce-js')", $script );
+			$this->assertSame( 1, substr_count( $script, 'id="wc-no-js"' ), 'The no-JS script should print only once when the callbacks are re-registered.' );
+			$this->assertFalse( has_action( 'wp_body_open', 'wc_no_js' ), 'wc_no_js should unhook itself so the script prints only once.' );
+			$this->assertFalse( has_action( 'wp_footer', 'wc_no_js' ), 'wc_no_js should unhook the footer fallback after printing.' );
+		} finally {
+			remove_action( 'wp_body_open', 'wc_no_js' );
+			remove_action( 'wp_footer', 'wc_no_js' );
+		}
+	}
 }

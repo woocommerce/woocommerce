@@ -10,7 +10,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\ProductType;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -220,7 +220,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			}
 		}
 
-		$args[ AbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
+		$args[ ExtensibleAbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
 
 		add_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ), 10, 2 );
 		try {

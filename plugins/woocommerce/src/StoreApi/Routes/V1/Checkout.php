@@ -6,6 +6,7 @@ use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
@@ -186,6 +187,7 @@ class Checkout extends AbstractCartRoute {
 
 		if ( ! $response ) {
 			try {
+				$this->throw_if_customer_cart_without_customer_login();
 				// Every method of this route reads and writes the draft order, so take it before anything reads it.
 				$this->lock_order_or_throw( absint( $this->get_draft_order_id() ) );
 				// The session was loaded before the lock. Refuse externally persisted changes rather than overwrite a newer draft and potentially complete the wrong total.
@@ -236,6 +238,26 @@ class Checkout extends AbstractCartRoute {
 		}
 
 		return $this->add_response_headers( $response );
+	}
+
+	/**
+	 * Refuse checkout for a customer's Cart-Token cart unless the request is authenticated as that customer.
+	 *
+	 * A token alone can open the customer's cart, but checkout returns and updates the customer's order, including
+	 * their addresses.
+	 *
+	 * @throws RouteException If the cart belongs to a registered customer who is not the current user.
+	 */
+	private function throw_if_customer_cart_without_customer_login(): void {
+		$customer_id = WC()->session instanceof SessionHandler ? (string) WC()->session->get_customer_id() : '';
+
+		if ( ctype_digit( $customer_id ) && (string) get_current_user_id() !== $customer_id ) {
+			throw new RouteException(
+				'woocommerce_rest_checkout_customer_login_required',
+				esc_html__( 'Log in to check out with this cart.', 'woocommerce' ),
+				401
+			);
+		}
 	}
 
 	/**
