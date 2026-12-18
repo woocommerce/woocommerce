@@ -4172,21 +4172,10 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	}
 
 	/**
-	 * Data provider for test_unserialize_meta_with_nonexistent_class.
+	 * @testDox Reading and deleting order meta that holds an object of a missing class works with and without a full order save.
 	 *
-	 * @return array
-	 */
-	public function data_provider_delete_meta_triggers_full_save(): array {
-		return array(
-			'delete without full save' => array( false ),
-			'delete with full save'    => array( true ),
-		);
-	}
-
-	/**
-	 * Tests that unserializing meta that contains a non-existent class doesn't cause a fatal error.
-	 *
-	 * @dataProvider data_provider_delete_meta_triggers_full_save
+	 * @testWith [false]
+	 *           [true]
 	 *
 	 * @param bool $full_save Whether delete_meta() triggers a full order save, which syncs the deletion through update_order_meta_from_object().
 	 */

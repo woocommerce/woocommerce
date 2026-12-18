@@ -1167,9 +1167,9 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 	/**
 	 * Deletes a post meta row whose value unserializes to `__PHP_Incomplete_Class`.
 	 *
-	 * WordPress can't slash such a value, so the row is deleted by its raw value and the delete_post_meta hooks don't fire.
+	 * WordPress can't unslash such a value, so the row is deleted by its raw value and the delete_post_meta hooks don't fire.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param int    $post_id   Post ID.
 	 * @param string $meta_key  Meta key.
