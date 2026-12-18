@@ -147,10 +147,13 @@ final class NumberUtil {
 		}
 
 		// Otherwise, attempt to delocalise according to localisation rules.
+		$thousand_separator = wc_get_price_thousand_separator();
+		$decimal_separator  = wc_get_price_decimal_separator();
+
 		$allowed_characters_regex = sprintf(
 			'/^[0-9\%s\%s]*$/',
-			wc_get_price_thousand_separator(),
-			wc_get_price_decimal_separator()
+			$thousand_separator,
+			$decimal_separator
 		);
 
 		if ( 1 !== preg_match( $allowed_characters_regex, $value ) ) {
@@ -160,19 +163,18 @@ final class NumberUtil {
 						/* translators: %1$s: Invalid value that was input by the user, %2$s: thousand separator, %3$s: decimal separator */
 						__( '%1$s is not a valid numeric value. Allowed characters are numbers, the thousand (%2$s), and decimal (%3$s) separators.', 'woocommerce' ),
 						$value,
-						wc_get_price_thousand_separator(),
-						wc_get_price_decimal_separator()
+						$thousand_separator,
+						$decimal_separator
 					)
 				)
 			);
 		}
 
-		// A space left by the currency symbol is padding, even when a non-breaking space groups thousands.
+		// trim() keeps non-breaking spaces, which would otherwise fail the final group check.
+		// The lookbehind avoids rescanning long runs of internal spaces.
 		$value = preg_replace( '/^\h+|(?<!\h)\h+$/u', '', $value ) ?? $value;
 
 		// Validate decimal and thousand separator positions.
-		$decimal_separator      = wc_get_price_decimal_separator();
-		$thousand_separator     = wc_get_price_thousand_separator();
 		$decimal_position       = strpos( $value, $decimal_separator );
 		$last_thousand_position = '' !== $thousand_separator ? strrpos( $value, $thousand_separator ) : false;
 
@@ -215,8 +217,8 @@ final class NumberUtil {
 		 * There are no locales that use the same thousands and decimal separators.
 		 */
 
-		$value = str_replace( wc_get_price_thousand_separator(), '', $value );
-		$value = str_replace( wc_get_price_decimal_separator(), '.', $value );
+		$value = str_replace( $thousand_separator, '', $value );
+		$value = str_replace( $decimal_separator, '.', $value );
 
 		if ( $value && ! is_numeric( $value ) ) {
 			/* translators: %s: Invalid value that was input by the user */
