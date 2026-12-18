@@ -4,6 +4,8 @@ declare( strict_types = 1 );
 // phpcs:disable Squiz.Classes.ClassFileName.NoMatch, Squiz.Classes.ValidClassName.NotCamelCaps -- backcompat nomenclature.
 
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
+use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingMethodSchema;
+use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 
 /**
  * Test for WC_Shipping_Flat_Rate class.
@@ -856,6 +858,53 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 		$this->assertSame( $behavior, $this->sut->get_option( $key ) );
 		$this->sut->calculate_shipping( $package );
 		$this->assertCount( $count, $this->sut->rates );
+	}
+
+	/**
+	 * @testdox A REST write treats a new literal zero as blank and keeps an existing zero.
+	 *
+	 * @testWith ["7", "", "none", 0]
+	 *           ["0", "0", "add", 1]
+	 * @param string $saved Class cost stored before the request.
+	 * @param string $stored Expected class cost after the request.
+	 * @param string $behavior Expected choice in effect.
+	 * @param int    $count Expected number of rates.
+	 */
+	public function test_rest_zero_class_cost( string $saved, string $stored, string $behavior, int $count ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, $saved );
+		$package['contents'] = array( $package['contents'][1] );
+		$key                 = 'class_cost_' . $classes[1]->term_id;
+		$controller          = new WC_REST_Shipping_Zone_Methods_Controller();
+		$request             = new WP_REST_Request( 'PUT' );
+		$request->set_param( 'settings', array( $key => '0' ) );
+		$controller->update_fields( 1, $this->sut, $request );
+
+		$this->assertSame( $stored, $controller->get_settings( $this->sut )[ $key ]['value'], 'The response must report the cost that was stored.' );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->assertSame( $behavior, $this->sut->get_option( 'class_cost_behavior_' . $classes[1]->term_id ) );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $count, $this->sut->rates );
+	}
+
+	/**
+	 * @testdox The v4 service and schema report the stored class cost and the choices in effect.
+	 */
+	public function test_v4_reports_stored_class_settings(): void {
+		list( , $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, '7' );
+		$key = 'class_cost_' . $classes[1]->term_id;
+
+		$method = ( new ShippingZoneMethodService() )->update_shipping_method_settings( $this->sut, array( $key => '0' ) );
+
+		$this->assertSame( '', get_option( $this->sut->get_instance_option_key() )[ $key ], 'A new zero must be stored as a blank cost.' );
+		$request = new WP_REST_Request( 'GET' );
+		$request->set_param( 'zone_id', 0 );
+		$settings = ( new ShippingMethodSchema() )->get_item_response( $method, $request )['settings'];
+		$this->assertSame( '', $settings[ $key ], 'The response must not echo the zero that was replaced.' );
+		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $classes[0]->term_id ] );
+		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ] );
+		$this->assertSame( 'none', $settings['no_class_cost_behavior'] );
 	}
 
 	/**
