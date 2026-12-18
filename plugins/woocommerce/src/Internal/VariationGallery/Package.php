@@ -29,11 +29,6 @@ class Package {
 	private const UPDATE_CALLBACK_GROUP = 'woocommerce-db-updates';
 
 	/**
-	 * The feature id used by `FeaturesController` (Settings → Advanced → Features).
-	 */
-	public const FEATURE_ID = 'variation_gallery';
-
-	/**
 	 * Option backing the variation gallery feature toggle.
 	 */
 	public const ENABLE_OPTION_NAME = 'wc_feature_woocommerce_additional_variation_images_enabled';
