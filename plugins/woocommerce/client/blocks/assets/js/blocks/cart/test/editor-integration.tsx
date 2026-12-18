@@ -12,7 +12,8 @@ import { registerCheckoutFilters } from '@woocommerce/blocks-checkout';
 import { type BlockAttributes } from '@wordpress/blocks';
 import { userEvent } from '@testing-library/user-event';
 import { previewCart } from '@woocommerce/resource-previews';
-import { dispatch } from '@wordpress/data';
+import { dispatch, select } from '@wordpress/data';
+import { store as blockEditorStore } from '@wordpress/block-editor';
 import { CART_STORE_KEY as storeKey } from '@woocommerce/block-data';
 
 /**
@@ -281,5 +282,25 @@ describe( 'Cart block editor integration', () => {
 
 		expect( emptyCartBlock ).not.toBeVisible();
 		expect( filledCartBlock ).toBeVisible();
+	} );
+
+	it( 'uses native block locking to keep locked inner blocks in place', async () => {
+		await setup( {}, { useSubRegistry: false } );
+
+		const editor = select( blockEditorStore );
+		await waitFor( () => {
+			expect(
+				editor.getBlocksByName( 'woocommerce/filled-cart-block' )
+			).toHaveLength( 1 );
+		} );
+
+		const [ cartClientId ] = editor.getBlocksByName( 'woocommerce/cart' );
+		const [ filledCartClientId ] = editor.getBlocksByName(
+			'woocommerce/filled-cart-block'
+		);
+
+		expect( editor.canRemoveBlock( cartClientId ) ).toBe( true );
+		expect( editor.canRemoveBlock( filledCartClientId ) ).toBe( false );
+		expect( editor.canMoveBlock( filledCartClientId ) ).toBe( false );
 	} );
 } );

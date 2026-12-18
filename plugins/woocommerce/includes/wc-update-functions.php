@@ -4466,3 +4466,12 @@ function wc_update_1131_invalidate_postcode_match_caches(): void {
 	WC_Cache_Helper::invalidate_cache_group( 'taxes' );
 	WC_Cache_Helper::get_transient_version( 'shipping', true );
 }
+
+/**
+ * Remove PTK (Patterns Toolkit) cached data left behind after remote pattern fetching was retired.
+ *
+ * @since 11.5.0
+ */
+function wc_update_1150_remove_ptk_patterns(): void {
+	delete_option( 'ptk_patterns' );
+}

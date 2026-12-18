@@ -69,11 +69,6 @@
       "count": 3
     }
   },
-  "client/layout/NoMatch.tsx": {
-    "@wordpress/use-recommended-components": {
-      "count": 2
-    }
-  },
   "client/layout/store-alerts/index.js": {
     "@wordpress/use-recommended-components": {
       "count": 4

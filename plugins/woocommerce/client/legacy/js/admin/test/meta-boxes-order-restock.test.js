@@ -254,6 +254,36 @@ describe( 'Order refund restock checkbox', () => {
 		expect( description() ).toBe( 'Stock was not reduced for this order' );
 	} );
 
+	test.each( [
+		[ 'an amount and no quantity', '', '10', 'Were any items returned?' ],
+		[ 'an amount and a quantity', '1', '10', 'Process this refund?' ],
+		[ 'no amount against the item', '', '', 'Process this refund?' ],
+	] )(
+		'asks the right question for a refund with %s',
+		( _, qty, amount, message ) => {
+			global.woocommerce_admin_meta_boxes.i18n_do_refund =
+				'Process this refund?';
+			global.woocommerce_admin_meta_boxes.i18n_do_refund_without_quantity =
+				'Were any items returned?';
+			$.fn.block = jest.fn().mockReturnThis();
+			$.fn.unblock = jest.fn().mockReturnThis();
+			const confirm = jest
+				.spyOn( window, 'confirm' )
+				.mockReturnValue( false );
+
+			renderOrderItems( { lines: [ 'yes' ] } );
+			$( '.wc-order-refund-items' ).append(
+				'<button type="button" class="do-manual-refund"></button>'
+			);
+			$( 'input.refund_order_item_qty' ).val( qty );
+			$( 'input.refund_line_total' ).val( amount );
+			$( 'button.do-manual-refund' ).trigger( 'click' );
+
+			expect( confirm ).toHaveBeenCalledWith( message );
+			confirm.mockRestore();
+		}
+	);
+
 	test( 'respects an unticked default from the woocommerce_restock_refunded_items filter', () => {
 		renderOrderItems( { lines: [ 'yes' ], defaultChecked: false } );
 		openRefundPanel();

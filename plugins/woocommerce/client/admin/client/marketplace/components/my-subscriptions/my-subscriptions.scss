@@ -472,6 +472,12 @@
 	}
 }
 
+.woocommerce-marketplace__my-subscriptions__notice {
+	&:last-child {
+		margin-bottom: $grid-unit-50;
+	}
+}
+
 
 .woocommerce-marketplace__header-account-modal-overlay {
 	.components-modal__header {

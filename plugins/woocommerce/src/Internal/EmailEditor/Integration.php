@@ -638,7 +638,7 @@ class Integration {
 		check_admin_referer( 'preview-woo-block-email' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to preview emails.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to preview emails.', 'woocommerce' ), 403 );
 		}
 
 		$email_type = isset( $_GET['email_id'] ) ? sanitize_text_field( wp_unslash( $_GET['email_id'] ) ) : '';

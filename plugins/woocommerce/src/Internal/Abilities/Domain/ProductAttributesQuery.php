@@ -99,11 +99,13 @@ class ProductAttributesQuery extends AbstractDomainAbility implements AbilityDef
 
 		$search = trim( $input['search'] ?? '' );
 		if ( '' !== $search ) {
+			// A search that is part of `pa_` would match every taxonomy name, so it only checks the label and stored slug.
 			$attributes = array_values(
 				array_filter(
 					$attributes,
 					static fn( $attribute ) => false !== stripos( (string) $attribute->attribute_label, $search )
-						|| false !== stripos( wc_attribute_taxonomy_name( (string) $attribute->attribute_name ), $search )
+						|| false !== stripos( (string) $attribute->attribute_name, $search )
+						|| ( false === stripos( 'pa_', $search ) && false !== stripos( wc_attribute_taxonomy_name( (string) $attribute->attribute_name ), $search ) )
 				)
 			);
 		}

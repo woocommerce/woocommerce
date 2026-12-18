@@ -15,12 +15,47 @@ export const hasBackgroundImageSupport = ( nameOrType: string ) => {
 	return backgroundSupport && backgroundSupport?.backgroundImage !== false;
 };
 
+type BackgroundSettings = { background?: { backgroundImage?: boolean } };
+
+type ThemeFeatures = BackgroundSettings & {
+	blocks?: Record< string, BackgroundSettings >;
+};
+
 export function BlockCompatibilityWarnings(): JSX.Element {
-	// Select the currently selected block
-	const selectedBlock = useSelect(
-		( sel ) => sel( 'core/block-editor' ).getSelectedBlock(),
-		[]
+	const { selectedBlock, canChangeStyles } = useSelect( ( sel ) => {
+		const blockEditor = sel( 'core/block-editor' );
+		// getBlockEditingMode is missing from the block editor store types.
+		const { getBlockEditingMode } = blockEditor as unknown as {
+			getBlockEditingMode: ( clientId: string ) => string;
+		};
+		const clientId = blockEditor.getSelectedBlockClientId();
+		return {
+			selectedBlock: blockEditor.getSelectedBlock(),
+			// Template areas are locked, so there are no style controls to warn about.
+			canChangeStyles:
+				!! clientId && getBlockEditingMode( clientId ) === 'default',
+		};
+	}, [] );
+
+	// This component renders outside of the block, so useSettings() can't read the block's own settings here.
+	const isBackgroundImageEnabled = useSelect(
+		( sel ) => {
+			const { __experimentalFeatures: features } = sel(
+				'core/block-editor'
+			).getSettings() as { __experimentalFeatures?: ThemeFeatures };
+			return (
+				features?.blocks?.[ selectedBlock?.name ]?.background
+					?.backgroundImage ??
+				features?.background?.backgroundImage ??
+				false
+			);
+		},
+		[ selectedBlock?.name ]
 	);
+
+	if ( ! canChangeStyles ) {
+		return null;
+	}
 
 	// Check if the selected block has enabled border configuration
 	const hasBorderSupport =
@@ -59,20 +94,21 @@ export function BlockCompatibilityWarnings(): JSX.Element {
 					</Notice>
 				</Fill>
 			) }
-			{ hasBackgroundImageSupport( selectedBlock?.name ) && (
-				<Fill name="InspectorControlsBackground">
-					<Notice
-						className="woocommerce-grid-full-width"
-						status="warning"
-						isDismissible={ false }
-					>
-						{ __(
-							'Select a background color for email clients that do not support background images.',
-							__i18n_text_domain__
-						) }
-					</Notice>
-				</Fill>
-			) }
+			{ isBackgroundImageEnabled &&
+				hasBackgroundImageSupport( selectedBlock?.name ) && (
+					<Fill name="InspectorControlsBackground">
+						<Notice
+							className="woocommerce-grid-full-width"
+							status="warning"
+							isDismissible={ false }
+						>
+							{ __(
+								'Select a background color for email clients that do not support background images.',
+								__i18n_text_domain__
+							) }
+						</Notice>
+					</Fill>
+				) }
 		</>
 	);
 }

@@ -26,6 +26,8 @@ class WC_Payment_Gateways {
 	/**
 	 * Payment gateway classes.
 	 *
+	 * A sorted list: the keys are sequential (0..n-1) and do not reflect saved positions.
+	 *
 	 * @var WC_Payment_Gateway[]
 	 */
 	public $payment_gateways = array();
@@ -104,8 +106,12 @@ class WC_Payment_Gateways {
 		);
 
 		// Get sort order option.
-		$ordering  = (array) get_option( 'woocommerce_gateway_order' );
-		$order_end = 999;
+		$ordering    = (array) get_option( 'woocommerce_gateway_order' );
+		$key_indexes = array_flip( array_keys( $ordering ) );
+		$order_end   = 999;
+
+		// Collect gateways with their sort keys, so a re-init overwrites, rather than appends to, the previous gateways.
+		$sortable = array();
 
 		// Load gateways in order.
 		foreach ( $load_gateways as $gateway ) {
@@ -126,16 +132,28 @@ class WC_Payment_Gateways {
 			}
 
 			if ( isset( $ordering[ $gateway->id ] ) && is_numeric( $ordering[ $gateway->id ] ) ) {
-				// Add in position.
-				$this->payment_gateways[ $ordering[ $gateway->id ] ] = $gateway;
+				$position  = $ordering[ $gateway->id ] + 0;
+				$key_index = $key_indexes[ $gateway->id ];
 			} else {
-				// Add to end of the array.
-				$this->payment_gateways[ $order_end ] = $gateway;
+				// Gateways without a saved position go to the end, after any saved gateway at the same position.
+				$position  = $order_end;
+				$key_index = PHP_INT_MAX;
 				++$order_end;
 			}
+
+			// Keyed by ID, so the last loaded copy of a gateway wins.
+			$sortable[ $gateway->id ] = array( $position, $key_index, $gateway );
 		}
 
-		ksort( $this->payment_gateways );
+		// Break ties by option key order, as the Payments settings page does when it normalizes the option.
+		usort(
+			$sortable,
+			static function ( $a, $b ) {
+				return array( $a[0], $a[1] ) <=> array( $b[0], $b[1] );
+			}
+		);
+
+		$this->payment_gateways = array_column( $sortable, 2 );
 
 		add_action( 'wc_payment_gateways_initialized', array( $this, 'on_payment_gateways_initialized' ) );
 		/**

@@ -1,6 +1,72 @@
 {
 	"$schema": "https://schemas.wp.org/trunk/theme.json",
 	"version": 3,
+	"settings": {
+		"blocks": {
+			"core/button": {
+				"background": {
+					"backgroundImage": true
+				}
+			},
+			"core/column": {
+				"background": {
+					"backgroundImage": true
+				},
+				"color": {
+					"button": false
+				}
+			},
+			"core/columns": {
+				"background": {
+					"backgroundImage": true
+				},
+				"color": {
+					"button": false
+				}
+			},
+			"core/group": {
+				"background": {
+					"backgroundImage": true
+				},
+				"color": {
+					"button": false
+				}
+			},
+			"core/heading": {
+				"background": {
+					"backgroundImage": true
+				}
+			},
+			"core/image": {
+				"lightbox": {
+					"allowEditing": false
+				}
+			},
+			"core/list": {
+				"background": {
+					"backgroundImage": true
+				}
+			},
+			"core/paragraph": {
+				"background": {
+					"backgroundImage": true
+				}
+			},
+			"core/post-content": {
+				"color": {
+					"button": false
+				}
+			},
+			"core/quote": {
+				"background": {
+					"backgroundImage": true
+				},
+				"color": {
+					"button": false
+				}
+			}
+		}
+	},
 	"styles": {
 		"blocks": {
 			"core/button": {

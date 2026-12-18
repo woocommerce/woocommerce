@@ -11,12 +11,15 @@ use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributesQuery;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Unit_Test_Case;
 
 /**
  * Tests global attribute creation through the registered ability.
  */
 class ProductAttributeCreateTest extends WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * The System Under Test.
@@ -54,6 +57,7 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		$this->taxonomies_before = get_taxonomies();
+		$this->isolate_extensible_abilities();
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$this->sut = new Ability( ProductAttributeCreate::get_name(), ProductAttributeCreate::get_registration_args() );
 		wp_set_current_user( self::$administrator_id );
@@ -88,6 +92,36 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 		$this->assertSame( array(), $attribute['terms'] );
 		$this->assertSame( $attribute['id'], wc_attribute_taxonomy_id_by_name( 'color' ) );
 		$this->assertTrue( taxonomy_exists( 'pa_color' ), 'Later writes in this request can assign its terms.' );
+	}
+
+	/**
+	 * @testdox A term added at init priority 4 survives WooCommerce's taxonomy registration at priority 5.
+	 */
+	public function test_early_attribute_term_survives_taxonomy_registration(): void {
+		global $wp_actions;
+
+		// The test suite has already run init. Replay only the callbacks needed for this test.
+		remove_all_actions( 'init' );
+		unset( $wp_actions['init'], $wp_actions['woocommerce_after_register_taxonomy'] );
+		unregister_taxonomy( 'product_type' );
+
+		$term = null;
+		add_action(
+			'init',
+			function () use ( &$term ) {
+				$this->assertIsArray( $this->sut->execute( array( 'name' => 'Early color' ) ) );
+				$term = wp_insert_term( 'Red', 'pa_early-color' );
+				$this->assertNotWPError( $term );
+			},
+			4
+		);
+		add_action( 'init', array( \WC_Post_Types::class, 'register_taxonomies' ), 5 );
+
+		do_action( 'init' );
+
+		$this->assertSame( 2, did_action( 'registered_taxonomy_pa_early-color' ) );
+		$this->assertTrue( is_object_in_taxonomy( 'product', 'pa_early-color' ) );
+		$this->assertSame( $term['term_id'], get_term_by( 'slug', 'red', 'pa_early-color' )->term_id );
 	}
 
 	/**

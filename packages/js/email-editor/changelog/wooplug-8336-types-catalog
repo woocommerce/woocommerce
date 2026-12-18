@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Declare shared @types packages through the workspace types catalog; no production change.

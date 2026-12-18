@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Stop new-product CSV imports without a SKU column from saving the first column's value as the SKU.

@@ -222,4 +222,198 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertStringContainsString( 'media-image.jpg', $rendered );
 		$this->assertStringNotContainsString( 'text-image.jpg', $rendered );
 	}
+
+	/**
+	 * The image fills the media cell's inner width: the block's 612px times the media share, minus
+	 * 10px of cell padding on each side. Its saved height is scaled to keep the aspect ratio.
+	 *
+	 * @dataProvider provide_saved_image_sizes
+	 * @param int    $width Saved image width.
+	 * @param int    $height Saved image height.
+	 * @param int    $media_width Media width share in percent.
+	 * @param string $expected_width Expected width attribute.
+	 * @param string $expected_height Expected height attribute.
+	 */
+	public function testItFitsImageToMediaCell( int $width, int $height, int $media_width, string $expected_width, string $expected_height ): void {
+		$img = $this->render_and_get_img( $this->get_block_with_image( $width, $height, $media_width ) );
+
+		$this->assertSame( $expected_width, $img['width'] );
+		$this->assertSame( $expected_height, $img['height'] );
+		$this->assertStringContainsString( "max-width:{$expected_width}px;width:100%;height:auto;", $img['style'] );
+	}
+
+	/**
+	 * Saved image sizes and media shares.
+	 *
+	 * @return array<string, array{0: int, 1: int, 2: int, 3: string, 4: string}>
+	 */
+	public function provide_saved_image_sizes(): array {
+		return array(
+			// 612 * 50% - 20 = 286.
+			'oversized image is capped'      => array( 1200, 800, 50, '286', '191' ),
+			// Core's Media & Text CSS sets the image to `width: 100%`, so a small one fills the cell too.
+			'small image is stretched'       => array( 200, 100, 50, '286', '143' ),
+			// 612 * 30% - 20 = 163.
+			'media share sets the cell size' => array( 1200, 800, 30, '163', '109' ),
+		);
+	}
+
+	/**
+	 * A cell too narrow for its 10px padding on each side (120px * 15% = 18px) still caps the image,
+	 * at the cell's full width, so a 1200px image can't widen the email.
+	 */
+	public function testItCapsImageAtCellWidthWhenCellIsNarrowerThanItsPadding(): void {
+		$parsed_block                         = $this->get_block_with_image( 1200, 800, 15 );
+		$parsed_block['email_attrs']['width'] = '120px';
+
+		$img = $this->render_and_get_img( $parsed_block );
+
+		$this->assertSame( '18', $img['width'] );
+		$this->assertSame( '12', $img['height'] );
+		$this->assertStringContainsString( 'max-width:18px;width:100%;height:auto;', $img['style'] );
+	}
+
+	/**
+	 * The block's own padding and border sit on the wrapper table, so they're taken off its 612px
+	 * before the media share: ( 612 - padding and border ) * 50% - 20px.
+	 *
+	 * @dataProvider provide_block_box_styles
+	 * @param array  $style Block style attribute.
+	 * @param string $expected_width Expected width attribute.
+	 */
+	public function testItSubtractsBlockPaddingAndBorderFromCellWidth( array $style, string $expected_width ): void {
+		$parsed_block                   = $this->get_block_with_image( 1200, 800, 50 );
+		$parsed_block['attrs']['style'] = $style;
+
+		$img = $this->render_and_get_img( $parsed_block );
+
+		$this->assertSame( $expected_width, $img['width'] );
+	}
+
+	/**
+	 * Block padding and border styles.
+	 *
+	 * @return array<string, array{0: array, 1: string}>
+	 */
+	public function provide_block_box_styles(): array {
+		$padding = function ( string $value ): array {
+			return array(
+				'spacing' => array(
+					'padding' => array(
+						'left'  => $value,
+						'right' => $value,
+					),
+				),
+			);
+		};
+
+		return array(
+			// ( 612 - 2 * 20px - 2 * 2px ) * 50% - 20 = 264.
+			'px padding and border'  => array( array_merge( $padding( '20px' ), array( 'border' => array( 'width' => '2px' ) ) ), '264' ),
+			// 2rem is 32px: ( 612 - 64 ) * 50% - 20 = 254.
+			'rem padding'            => array( $padding( '2rem' ), '254' ),
+			// 5% of the block's 612px is 30.6px: ( 612 - 61.2 ) * 50% - 20 = 255.
+			'percentage padding'     => array( $padding( '5%' ), '255' ),
+			// The email theme's spacing preset 20 is 24px: ( 612 - 48 ) * 50% - 20 = 262.
+			'spacing preset padding' => array( $padding( 'var:preset|spacing|20' ), '262' ),
+		);
+	}
+
+	/**
+	 * Core saves the media image without `width` and `height`, whether it's from the media library
+	 * or another site, so it fills the cell whatever size the file is. A saved height alone can't be
+	 * scaled, so it's dropped rather than distorting the image in Outlook.
+	 *
+	 * @dataProvider provide_images_without_saved_size
+	 * @param string $img_attrs Attributes of the media image.
+	 */
+	public function testItFillsCellWhenImageHasNoSavedSize( string $img_attrs ): void {
+		$attachment_id = self::factory()->attachment->create_object(
+			array(
+				'file'           => '2026/11/small.jpg',
+				'post_mime_type' => 'image/jpeg',
+			)
+		);
+		$this->assertIsInt( $attachment_id );
+		wp_update_attachment_metadata(
+			$attachment_id,
+			array(
+				'width'  => 120,
+				'height' => 80,
+				'file'   => '2026/11/small.jpg',
+				'sizes'  => array(),
+			)
+		);
+
+		$parsed_block                     = $this->get_block_with_image( 1, 1, 50 );
+		$parsed_block['attrs']['mediaId'] = $attachment_id;
+		$parsed_block['innerHTML']        = sprintf(
+			'<figure class="wp-block-media-text__media"><img %s alt=""/></figure><div class="wp-block-media-text__content"><p>Media content</p></div>',
+			str_replace(
+				array( '{library_url}', '{id}' ),
+				array( esc_url( (string) wp_get_attachment_url( $attachment_id ) ), (string) $attachment_id ),
+				$img_attrs
+			)
+		);
+
+		$img = $this->render_and_get_img( $parsed_block );
+
+		$this->assertSame( '286', $img['width'] );
+		$this->assertNull( $img['height'] );
+		$this->assertStringContainsString( 'max-width:286px;width:100%;height:auto;', $img['style'] );
+	}
+
+	/**
+	 * Media images saved without a usable width.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function provide_images_without_saved_size(): array {
+		return array(
+			'small library image'         => array( 'src="{library_url}" class="wp-image-{id} size-full"' ),
+			'external image'              => array( 'src="https://example.com/remote-image.jpg"' ),
+			'external image with w query' => array( 'src="https://example.com/remote-image.jpg?w=150"' ),
+			'saved height only'           => array( 'src="https://example.com/remote-image.jpg" height="800"' ),
+			'zero saved width'            => array( 'src="https://example.com/remote-image.jpg" width="0" height="800"' ),
+		);
+	}
+
+	/**
+	 * Build a media & text block whose media is an image with the given saved dimensions.
+	 *
+	 * @param int $width Saved image width.
+	 * @param int $height Saved image height.
+	 * @param int $media_width Media width share in percent.
+	 * @return array
+	 */
+	private function get_block_with_image( int $width, int $height, int $media_width ): array {
+		$parsed_block                        = $this->parsed_media;
+		$parsed_block['attrs']['mediaWidth'] = $media_width;
+		$parsed_block['email_attrs']         = array( 'width' => '612px' );
+		$parsed_block['innerHTML']           = sprintf(
+			'<figure class="wp-block-media-text__media"><img src="test-image.jpg" alt="Test Image" width="%d" height="%d" style="max-width:100%%" /></figure><div class="wp-block-media-text__content"><p>Media content</p></div>',
+			$width,
+			$height
+		);
+		return $parsed_block;
+	}
+
+	/**
+	 * Render the block and return the media image's width, height and style attributes.
+	 *
+	 * @param array $parsed_block Parsed block.
+	 * @return array{width: string, height: string|true|null, style: string}
+	 */
+	private function render_and_get_img( array $parsed_block ): array {
+		$rendered = $this->media_renderer->render( '', $parsed_block, $this->rendering_context );
+
+		$processor = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $processor->next_tag( array( 'tag_name' => 'img' ) ), 'Expected the media image in the rendered output.' );
+
+		return array(
+			'width'  => (string) $processor->get_attribute( 'width' ),
+			'height' => $processor->get_attribute( 'height' ),
+			'style'  => (string) $processor->get_attribute( 'style' ),
+		);
+	}
 }

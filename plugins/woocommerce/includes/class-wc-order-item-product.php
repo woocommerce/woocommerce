@@ -10,6 +10,7 @@
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
@@ -149,8 +150,9 @@ class WC_Order_Item_Product extends WC_Order_Item {
 
 		$this->set_prop( 'total', $value );
 
-		// Subtotal cannot be less than total.
-		if ( '' === $this->get_subtotal() || $this->get_subtotal() < $this->get_total() ) {
+		// Subtotal cannot be less than total, except when reading back a line split from its entered price: its discounted
+		// price is split on its own, which can put its price before tax a unit above the subtotal.
+		if ( '' === $this->get_subtotal() || ( $this->get_subtotal() < $this->get_total() && ( $this->get_object_read() || ! $this->meta_exists( EnteredLinePrice::META_KEY ) ) ) ) {
 			$this->set_subtotal( $value );
 		}
 	}
@@ -241,6 +243,55 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			$this->set_total_tax( NumberUtil::array_sum( array_map( 'wc_round_tax_total', $tax_data['total'] ) ) );
 			$this->set_subtotal_tax( NumberUtil::array_sum( array_map( 'wc_round_tax_total', $tax_data['subtotal'] ) ) );
 		}
+	}
+
+	/**
+	 * Set the line amounts split from its entered price.
+	 *
+	 * @internal For EnteredLinePrice only.
+	 * @since 11.5.0
+	 * @param mixed $subtotal       Price before tax, before discounts.
+	 * @param array $subtotal_taxes Taxes before discounts, keyed by rate ID.
+	 * @param mixed $total          Price before tax, after discounts.
+	 * @param array $total_taxes    Taxes after discounts, keyed by rate ID.
+	 */
+	public function set_split_amounts( $subtotal, array $subtotal_taxes, $total, array $total_taxes ): void {
+		$this->set_subtotal( $subtotal );
+		// Not set_total(): it would raise a subtotal below the total, which a split discounted price can be.
+		$this->set_prop( 'total', wc_format_decimal( $total ) );
+		$this->set_taxes(
+			array(
+				'subtotal' => $subtotal_taxes,
+				'total'    => $total_taxes,
+			)
+		);
+	}
+
+	/**
+	 * Calculate the line's taxes for a location. A line with an entered price is split from that price.
+	 *
+	 * @param array $calculate_tax_for Location data to get taxes for. Required.
+	 * @return bool True if taxes were calculated.
+	 */
+	public function calculate_taxes( $calculate_tax_for = array() ) {
+		if ( isset( $calculate_tax_for['country'], $calculate_tax_for['state'], $calculate_tax_for['postcode'], $calculate_tax_for['city'] )
+			&& wc_get_container()->get( EnteredLinePrice::class )->calculate_taxes( $this, $calculate_tax_for ) ) {
+			// Pass the tax class too, as WC_Order_Item::calculate_taxes() does.
+			$calculate_tax_for['tax_class'] = $this->get_tax_class();
+
+			/**
+			 * Fires after an order item's taxes are calculated.
+			 *
+			 * @since 3.3.0
+			 * @param WC_Order_Item $item              Order item.
+			 * @param array         $calculate_tax_for Location and tax class the taxes were calculated for.
+			 */
+			do_action( 'woocommerce_order_item_after_calculate_taxes', $this, $calculate_tax_for );
+
+			return true;
+		}
+
+		return parent::calculate_taxes( $calculate_tax_for );
 	}
 
 	/**

@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Return the UCP checkout buyer only to a request that set it; unreleased routes.

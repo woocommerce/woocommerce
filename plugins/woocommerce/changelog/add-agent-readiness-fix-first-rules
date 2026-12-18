@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Agent readiness (unreleased): Fix first ranks by sales, the rules file sets Required store checks, and the UCP catalog search check asks twice before it fails.

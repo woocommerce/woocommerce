@@ -104,33 +104,6 @@ if ( ! class_exists( 'WC_Admin_Settings', false ) ) :
 			WC()->query->add_endpoints();
 
 			do_action( 'woocommerce_settings_saved' );
-
-			self::maybe_redirect_after_settings_ui_save();
-		}
-
-		/**
-		 * Redirect to the requested Settings UI destination after a form-post save.
-		 */
-		private static function maybe_redirect_after_settings_ui_save(): void {
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- The settings nonce is verified before this method is called.
-			if ( empty( $_POST['wc_settings_ui_redirect_to'] ) ) {
-				return;
-			}
-
-			$redirect_to = wp_validate_redirect(
-				esc_url_raw(
-					// phpcs:ignore WordPress.Security.NonceVerification.Missing -- The settings nonce is verified before this method is called.
-					wp_unslash( $_POST['wc_settings_ui_redirect_to'] )
-				),
-				''
-			);
-
-			if ( '' === $redirect_to ) {
-				return;
-			}
-
-			wp_safe_redirect( $redirect_to );
-			exit;
 		}
 
 		/**
@@ -1138,12 +1111,39 @@ if ( ! class_exists( 'WC_Admin_Settings', false ) ) :
 				do_action( 'woocommerce_update_option', $option );
 			}
 
+			$update_options = self::validate_price_separator_settings( $update_options );
+
 			// Save all options in our array.
 			foreach ( $update_options as $name => $value ) {
 				update_option( $name, $value, $autoload_options[ $name ] ? 'yes' : 'no' );
 			}
 
 			return true;
+		}
+
+		/**
+		 * Keep the stored price separators if the sanitized pair would display the same character.
+		 *
+		 * @param array $options Sanitized options to save.
+		 * @return array Options to save after validation.
+		 */
+		private static function validate_price_separator_settings( array $options ): array {
+			$thousand_separator = $options['woocommerce_price_thousand_sep'] ?? null;
+			$decimal_separator  = $options['woocommerce_price_decimal_sep'] ?? null;
+			if ( ! is_string( $thousand_separator ) || ! is_string( $decimal_separator ) ) {
+				return $options;
+			}
+
+			// An empty thousand separator disables grouping. An empty decimal separator displays as a period.
+			$thousand_separator = html_entity_decode( stripslashes( $thousand_separator ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$decimal_separator  = html_entity_decode( $decimal_separator ? stripslashes( $decimal_separator ) : '.', ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+			if ( '' !== $thousand_separator && $thousand_separator === $decimal_separator ) {
+				unset( $options['woocommerce_price_thousand_sep'], $options['woocommerce_price_decimal_sep'] );
+				self::add_error( __( 'Use different characters for the thousand and decimal separators. Your previous separators are still in use.', 'woocommerce' ) );
+			}
+
+			return $options;
 		}
 
 		/**

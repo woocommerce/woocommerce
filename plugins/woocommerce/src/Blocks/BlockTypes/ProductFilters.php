@@ -14,6 +14,7 @@ use WP_Block;
  * ProductFilters class.
  */
 class ProductFilters extends AbstractBlock {
+	use EnableBlockJsonAssetsTrait;
 
 	/**
 	 * Block name.
@@ -356,6 +357,15 @@ CSS;
 		}
 
 		$block_gap = $attributes['style']['spacing']['blockGap'] ?? '';
+
+		// If the block doesn't have a block gap on its own instance,
+		// try to fetch it from the global styles.
+		if ( ! is_string( $block_gap ) || '' === $block_gap ) {
+			$block_gap = StyleAttributesUtils::get_global_styles(
+				array( 'blocks', 'woocommerce/product-filters', 'spacing', 'blockGap' )
+			);
+		}
+
 		if ( is_string( $block_gap ) && '' !== $block_gap ) {
 			$styles[] = sprintf( '--wc-product-filter-block-spacing: %s', StyleAttributesUtils::get_spacing_value( $block_gap ) );
 		}
@@ -382,34 +392,6 @@ CSS;
 				)
 			)
 		);
-	}
-
-	/**
-	 * Disable the style handle for this block type. We use block.json to load the style.
-	 *
-	 * @return null
-	 */
-	protected function get_block_type_style() {
-		return null;
-	}
-
-	/**
-	 * Disable the editor style handle for this block type. We use block.json to load the style.
-	 *
-	 * @return null
-	 */
-	protected function get_block_type_editor_style() {
-		return null;
-	}
-
-	/**
-	 * Disable the script handle for this block type. We use block.json to load the script.
-	 *
-	 * @param string|null $key The key of the script to get.
-	 * @return null
-	 */
-	protected function get_block_type_script( $key = null ) {
-		return null;
 	}
 
 	/**

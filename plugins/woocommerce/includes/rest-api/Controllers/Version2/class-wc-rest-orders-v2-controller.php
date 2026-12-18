@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Orders\OrderLineMetaValidator;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -282,6 +283,11 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 		// Remove props we don't want to expose.
 		unset( $data['order_id'] );
 		unset( $data['type'] );
+
+		// The split snapshot of a line priced including tax is internal: keep it out of responses and webhooks.
+		$data['meta_data'] = array_values(
+			array_filter( $data['meta_data'], fn( $meta ) => EnteredLinePrice::META_KEY !== $meta->key )
+		);
 
 		// Expand meta_data to include user-friendly values.
 		$formatted_meta_data = $item->get_all_formatted_meta_data( null );
@@ -943,7 +949,14 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 	 * @param array         $posted Request data.
 	 */
 	protected function maybe_set_item_meta_data( $item, $posted ) {
-		MetaDataUtil::update( $posted['meta_data'] ?? null, $item );
+		$meta_data = $posted['meta_data'] ?? null;
+
+		// The split snapshot is internal, so a request cannot set it.
+		if ( is_array( $meta_data ) ) {
+			$meta_data = array_filter( $meta_data, fn( $meta ) => ! is_array( $meta ) || EnteredLinePrice::META_KEY !== ( $meta['key'] ?? null ) );
+		}
+
+		MetaDataUtil::update( $meta_data, $item );
 	}
 
 	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- This method also throws WC_REST_Exception indirectly through get_product_id().
@@ -960,6 +973,7 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 	protected function prepare_line_items( $posted, $action = 'create', $item = null ) {
 		$item                 = is_null( $item ) ? new WC_Order_Item_Product( ! empty( $posted['id'] ) ? $posted['id'] : '' ) : $item;
 		$product              = wc_get_product( $this->get_product_id( $posted, $action ) );
+		$priced               = false;
 		$product_item         = $item instanceof WC_Order_Item_Product ? $item : null;
 		$current_product_id   = $product_item ? (int) $product_item->get_product_id( 'edit' ) : 0;
 		$current_variation_id = $product_item ? (int) $product_item->get_variation_id( 'edit' ) : 0;
@@ -1042,6 +1056,7 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 				);
 				$item->set_total( $total );
 				$item->set_subtotal( $total );
+				$priced = true;
 			}
 		}
 		if ( $clear_variation_id && $product_item ) {
@@ -1052,6 +1067,11 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 		$this->maybe_set_item_props( $item, array( 'name', 'quantity', 'total', 'subtotal', 'tax_class' ), $posted );
 		$this->maybe_set_item_meta_data( $item, $posted );
+
+		// A line priced from its product is split from that price when the order's taxes are calculated.
+		if ( $priced && $product_item ) {
+			wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $product_item, $product, $this->order_for_item, $posted );
+		}
 
 		return $item;
 	}

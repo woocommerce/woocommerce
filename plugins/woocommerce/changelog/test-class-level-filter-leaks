@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Stop four order admin tests leaking the storage-switch safety filter into later tests; no production change.
