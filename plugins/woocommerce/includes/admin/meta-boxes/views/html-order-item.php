@@ -18,24 +18,42 @@ $product_link = $product ? admin_url( 'post.php?post=' . $item->get_product_id()
 $thumbnail    = $product ? apply_filters( 'woocommerce_admin_order_item_thumbnail', $product->get_image( 'thumbnail', array( 'title' => '' ), false ), $item_id, $item ) : '';
 // Allow order item thumbnails to open a full-size image preview.
 if ( $product && $thumbnail ) {
-    $image_id = $product->get_image_id();
+	$image_id = $product->get_image_id();
 
-    if ( $image_id ) {
-        $full_image = wp_get_attachment_image_url(
-            $image_id,
-            'full'
-        );
+	if ( $image_id && ! preg_match( '/<a\b/i', $thumbnail ) ) {
+		$thumbnail_url = wp_get_attachment_image_url( $image_id, 'thumbnail' );
+		$full_image    = wp_get_attachment_image_url( $image_id, 'full' );
 
-        if ( $full_image ) {
-            if ( ! preg_match( '/<a\b/i', $thumbnail ) ) {
-                $thumbnail = sprintf(
-                    '<a href="%1$s" class="thickbox">%2$s</a>',
-                    esc_url( $full_image ),
-                    $thumbnail
-                );
-            }
-        }
-    }
+		if ( $thumbnail_url && $full_image ) {
+			$matches = array();
+
+			preg_match(
+				'/<img\b[^>]*\bsrc=["\']([^"\']+)["\']/i',
+				$thumbnail,
+				$matches
+			);
+
+			$displayed_url = isset( $matches[1] )
+				? html_entity_decode( $matches[1], ENT_QUOTES, 'UTF-8' )
+				: '';
+
+			$image_path = wp_parse_url( $full_image, PHP_URL_PATH );
+
+			$is_supported_image = is_string( $image_path )
+				&& (bool) preg_match(
+					'/\.(jpe?g|png|gif|bmp)$/i',
+					$image_path
+				);
+
+			if ( $is_supported_image && $displayed_url === $thumbnail_url ) {
+				$thumbnail = sprintf(
+					'<a href="%1$s" class="thickbox">%2$s</a>',
+					esc_url( $full_image ),
+					$thumbnail
+				);
+			}
+		}
+	}
 }
     $row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empty( $class ) ? $class : '', $item, $order );
 $wc_price_arg = array( 'currency' => $order->get_currency() );
