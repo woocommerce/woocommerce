@@ -16,6 +16,26 @@ use Automattic\WooCommerce\Utilities\NumberUtil;
 $product      = $item->get_product();
 $product_link = $product ? admin_url( 'post.php?post=' . $item->get_product_id() . '&action=edit' ) : '';
 $thumbnail    = $product ? apply_filters( 'woocommerce_admin_order_item_thumbnail', $product->get_image( 'thumbnail', array( 'title' => '' ), false ), $item_id, $item ) : '';
+// Allow order item thumbnails to open a full-size image preview.
+if ( $product && $thumbnail ) {
+    $image_id = $product->get_image_id();
+
+    if ( $image_id ) {
+        $full_image = wp_get_attachment_image_url(
+            $image_id,
+            'full'
+        );
+
+        if ( $full_image ) {
+            $thumbnail = sprintf(
+                '<a href="%1$s" class="thickbox" title="%2$s">%3$s</a>',
+                esc_url( $full_image ),
+                esc_attr( $item->get_name() ),
+                $thumbnail
+            );
+        }
+    }
+}
 $row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empty( $class ) ? $class : '', $item, $order );
 $wc_price_arg = array( 'currency' => $order->get_currency() );
 $is_visible   = $product && $product->is_visible();
