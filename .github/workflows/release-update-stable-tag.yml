@@ -335,7 +335,8 @@ jobs:
           # Read in full first, so a failed read stops the step instead of leaving a shorter list.
           refs=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$line.*")
           tags=$(awk '{ sub( "refs/tags/", "", $2 ); print $2 }' <<< "$refs")
-          # A release is a draft until it is published, and its tag only exists from then on.
+          # release-build-zip-file.yml creates the release as a draft with no tag; the tag appears once it is published.
+          # A tag pushed by hand before that also dispatches, which is safe: WordPress.org already serves this version.
           if ! grep -qxF "$VERSION" <<< "$tags"; then
             echo "::notice::Tag $VERSION does not exist yet. Publishing its release starts the QIT test packages run that moves \`latest\`."
             exit 0
