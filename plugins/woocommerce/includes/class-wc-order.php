@@ -246,6 +246,8 @@ class WC_Order extends WC_Abstract_Order {
 	/**
 	 * Complete the payment in memory, like payment_complete(), but do not save. The next save of the order adds the
 	 * payment note before the status hooks, as payment_complete() does, and fires woocommerce_payment_complete after them.
+	 * When a later staged change moves the order off the paid status, it fires the action before the status hooks
+	 * instead, as payment_complete() followed by update_status() would, so the new status can undo what the payment did.
 	 *
 	 * @since 11.5.0
 	 * @param string $transaction_id Optional transaction ID to store.
@@ -267,12 +269,26 @@ class WC_Order extends WC_Abstract_Order {
 			fn() => $this->add_order_note( $paid['note'], false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) ),
 			'before_status'
 		);
-		$this->defer_until_saved(
-			function () use ( $paid ) {
-				/** This action is documented in payment_complete(). */
-				do_action( 'woocommerce_payment_complete', $this->get_id(), $paid['transaction_id'] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+		$paid_status = $this->get_status();
+		$completed   = false;
+		$complete    = function () use ( $paid, &$completed ) {
+			if ( $completed ) {
+				return;
 			}
+			$completed = true;
+			/** This action is documented in payment_complete(). */
+			do_action( 'woocommerce_payment_complete', $this->get_id(), $paid['transaction_id'] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+		};
+		$this->defer_until_saved(
+			function () use ( $complete, $paid_status ) {
+				if ( $this->get_status() !== $paid_status ) {
+					$complete();
+				}
+			},
+			'before_status',
+			'payment_complete'
 		);
+		$this->defer_until_saved( $complete, 'after_status', 'payment_complete' );
 		return true;
 	}
 
