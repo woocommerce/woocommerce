@@ -2,7 +2,7 @@
 /**
  * Writes the list of WordPress functions that are defined before any plugin file is included.
  *
- * Usage: php generate-always-loaded-wordpress-functions.php <path to a WordPress checkout's root, holding wp-settings.php> <WordPress version>
+ * Usage: php generate-always-loaded-wordpress-functions.php <path to the root of a WordPress X.Y.0 release, holding wp-settings.php>
  *
  * Only `require`/`include` statements outside any block count, so files WordPress loads only on
  * multisite, on demand, or after plugins (pluggable.php) stay out of the list. The compat files are
@@ -13,14 +13,21 @@
 
 declare( strict_types=1 );
 
-if ( 'cli' !== PHP_SAPI || 3 !== count( $argv ) ) {
-	fwrite( STDERR, "Usage: php {$argv[0]} <wordpress-root> <wordpress-version>\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- CLI script, WordPress is not loaded.
+if ( 'cli' !== PHP_SAPI || 2 !== count( $argv ) ) {
+	fwrite( STDERR, "Usage: php {$argv[0]} <wordpress-root>\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- CLI script, WordPress is not loaded.
 	exit( 1 );
 }
 
 $wordpress_root = rtrim( $argv[1], '/' );
-$version        = $argv[2];
 $output_file    = dirname( __DIR__ ) . '/always-loaded-wordpress-functions.php';
+
+// Point releases add functions that X.Y.0 sites lack, and pre-releases are not a supported minimum.
+$version_file = (string) file_get_contents( $wordpress_root . '/wp-includes/version.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- CLI script, WordPress is not loaded.
+if ( 1 !== preg_match( '/^\$wp_version = \'(\d+\.\d+)(?:\.0)?(?:-src)?\';$/m', $version_file, $matches ) ) {
+	fwrite( STDERR, "Generate the list from an X.Y.0 release of WordPress, not a point release or pre-release.\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- CLI script, WordPress is not loaded.
+	exit( 1 );
+}
+$version = $matches[1];
 
 /**
  * Returns the files a PHP file loads at its top level, as paths relative to the WordPress root.
