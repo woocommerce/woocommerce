@@ -349,6 +349,24 @@ trait DraftOrderTrait {
 	}
 
 	/**
+	 * Whether an order's stock hold stays in place when a request that touched it fails or the cart changes.
+	 *
+	 * A draft has not been placed, so its hold is released and written again when it is placed. Any other
+	 * order that still needs payment can be paid outside the checkout routes, which rely on the hold, so
+	 * it keeps the hold until it is paid, cancelled or marked failed, or the hold expires.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param \WC_Order|mixed $order_object Order to check.
+	 * @return bool
+	 */
+	protected function order_keeps_held_stock( $order_object ): bool {
+		return $order_object instanceof \WC_Order
+			&& ! $order_object->has_status( OrderStatus::CHECKOUT_DRAFT )
+			&& $order_object->needs_payment();
+	}
+
+	/**
 	 * Whether a zero-total order is still awaiting payment, such as a fully discounted renewal order.
 	 *
 	 * @param \WC_Order $order_object Order object to check.

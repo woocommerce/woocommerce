@@ -94,7 +94,7 @@ class CartRemoveItem extends AbstractCartRoute {
 	}
 
 	/**
-	 * If there is a draft order, releases stock.
+	 * Releases the stock held by the order in the session, unless that order was placed and can still be paid.
 	 *
 	 * @return void
 	 */
@@ -102,6 +102,10 @@ class CartRemoveItem extends AbstractCartRoute {
 		$draft_order_id = $this->get_draft_order_id();
 
 		if ( ! $draft_order_id || ! OrderController::lock_order( $draft_order_id, 0 ) ) {
+			return;
+		}
+
+		if ( $this->order_keeps_held_stock( wc_get_order( $draft_order_id ) ) ) {
 			return;
 		}
 

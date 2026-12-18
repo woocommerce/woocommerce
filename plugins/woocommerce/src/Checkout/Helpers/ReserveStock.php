@@ -201,7 +201,11 @@ final class ReserveStock {
 				$this->remember_order_for_shopper( $order );
 			}
 		} catch ( ReserveStockException $e ) {
-			$this->release_stock_for_order( $order );
+			// A draft has not been placed, so nothing stays reserved for it. A placed order keeps the
+			// holds it already had; they go when it is paid, cancelled or marked failed, or when the hold expires.
+			if ( $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
+				$this->release_stock_for_order( $order );
+			}
 			throw $e;
 		}
 
@@ -324,6 +328,13 @@ final class ReserveStock {
 			}
 		}
 
+		// Zero affected rows means either the stock condition was not met, or the order already holds
+		// this product with the same quantity and expiry, which an ON DUPLICATE KEY UPDATE that changes
+		// nothing also reports as zero. Only the second case leaves a hold in place.
+		if ( 0 === $result && $this->hold_is_in_place( $order->get_id(), $product_id, $stock_quantity, $query_for_stock, $query_for_reserved_stock ) ) {
+			return;
+		}
+
 		if ( ! $result ) {
 			$product = wc_get_product( $product_id );
 			throw new ReserveStockException(
@@ -336,6 +347,46 @@ final class ReserveStock {
 				403
 			);
 		}
+	}
+
+	/**
+	 * Whether the order's own hold for a product is in place and the stock still covers it.
+	 *
+	 * Used when the reservation insert reports zero affected rows, to separate a duplicate write that
+	 * changed nothing from a stock condition that was not met. Runs as its own statement after the
+	 * insert and checks the same stock condition the insert used.
+	 *
+	 * @param int         $order_id                 Order ID.
+	 * @param int         $product_id               Product ID.
+	 * @param int         $stock_quantity           Quantity being reserved.
+	 * @param string|null $query_for_stock          Query for the product's stock, as the product data store returns it.
+	 * @param string      $query_for_reserved_stock Query for the stock held by other orders.
+	 * @return bool
+	 */
+	private function hold_is_in_place( $order_id, $product_id, $stock_quantity, ?string $query_for_stock, string $query_for_reserved_stock ): bool {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$sql = $wpdb->prepare(
+			"SELECT 1 FROM DUAL WHERE EXISTS ( SELECT 1 FROM {$wpdb->wc_reserved_stock} WHERE `order_id` = %d AND `product_id` = %d AND `stock_quantity` = %d AND `expires` > NOW() )
+			AND ( $query_for_stock FOR UPDATE ) - ( $query_for_reserved_stock LOCK IN SHARE MODE ) >= %d",
+			$order_id,
+			$product_id,
+			$stock_quantity,
+			$stock_quantity
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		// Retried like the insert above, since the share-mode lock can fail under contention.
+		$found = null;
+		for ( $attempt = 0; $attempt < 3; ++$attempt ) {
+			$found = $wpdb->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			if ( '' === $wpdb->last_error ) {
+				break;
+			}
+		}
+
+		return null !== $found;
 	}
 
 	/**
