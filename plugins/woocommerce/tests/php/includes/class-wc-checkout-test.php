@@ -528,6 +528,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertSame( $stored, (bool) wc_get_order( $order->get_id() )->get_date_paid(), 'The stored order should match.' );
+		$this->assertSame( $stored ? 0 : $order->get_id(), absint( WC()->session->get( 'order_awaiting_payment' ) ), 'Only an order whose payment was not stored should stay in the session for a retry.' );
 	}
 
 	/**
