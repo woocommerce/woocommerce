@@ -614,22 +614,20 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should drop the webhooks queued during a write that an after-save callback refuses, and keep the earlier ones.
-	 * @testWith [true, 2]
-	 *           [false, 1]
-	 *
-	 * @param bool $accept Whether the after-save callback accepts the change.
-	 * @param int  $queued Webhooks queued after the call.
+	 * @testdox Should drop the webhooks queued during a write that an after-save callback refuses, keep the earlier ones, and queue the webhook again when the same change is sent again.
 	 */
-	public function test_drops_webhooks_queued_by_a_refused_write( bool $accept, int $queued ): void {
+	public function test_drops_webhooks_queued_by_a_refused_write(): void {
 		global $wc_queued_webhooks;
+		$refuse = true;
 		$this->enable_extensible_abilities(
-			static function () use ( $accept ): void {
+			static function () use ( &$refuse ): void {
 				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'order',
 						'namespace' => 'test-ext',
-						'callback'  => static fn() => $accept ? null : new \WP_Error( 'test_refused', 'Refused.' ),
+						'callback'  => static function () use ( &$refuse ) {
+							return $refuse ? new \WP_Error( 'test_refused', 'Refused.' ) : null;
+						},
 					)
 				);
 			}
@@ -642,20 +640,23 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		$webhook->save();
 		$webhook->enqueue();
 		$wc_queued_webhooks = array( array( 'earlier' ) );
+		$input              = array(
+			'id'     => $order->get_id(),
+			'status' => OrderStatus::COMPLETED,
+		);
 
 		try {
-			wp_get_ability( 'woocommerce/order-update-status' )->execute(
-				array(
-					'id'     => $order->get_id(),
-					'status' => OrderStatus::COMPLETED,
-				)
-			);
-			$count = count( $wc_queued_webhooks );
+			wp_get_ability( 'woocommerce/order-update-status' )->execute( $input );
+			$after_refusal = count( $wc_queued_webhooks );
+			$refuse        = false;
+			wp_get_ability( 'woocommerce/order-update-status' )->execute( $input );
+			$after_retry = count( $wc_queued_webhooks );
 		} finally {
 			$wc_queued_webhooks = null;
 		}
 
-		$this->assertSame( $queued, $count );
+		$this->assertSame( 1, $after_refusal );
+		$this->assertSame( 2, $after_retry );
 	}
 
 	/**
