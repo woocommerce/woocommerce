@@ -8,6 +8,8 @@
 declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer;
 
+use Automattic\WooCommerce\EmailEditor\Email_Editor_Container;
+use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Highlighting_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Opaque_Color_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Postprocessor;
@@ -50,7 +52,7 @@ class Process_Manager {
 	 * @param Highlighting_Postprocessor      $highlighting_postprocessor Highlighting postprocessor.
 	 * @param Variables_Postprocessor         $variables_postprocessor Variables postprocessor.
 	 * @param Border_Style_Postprocessor      $border_style_postprocessor Border style postprocessor.
-	 * @param Opaque_Color_Postprocessor|null $opaque_color_postprocessor Opaque color postprocessor. Optional, so code that builds this class itself keeps working.
+	 * @param Opaque_Color_Postprocessor|null $opaque_color_postprocessor Opaque color postprocessor. Optional, so code that builds this class itself keeps working; a default one, with the package's shared Theme_Controller, is used then.
 	 */
 	public function __construct(
 		Cleanup_Preprocessor $cleanup_preprocessor,
@@ -75,9 +77,7 @@ class Process_Manager {
 		$this->register_postprocessor( $border_style_postprocessor );
 		$this->register_postprocessor( $variables_postprocessor );
 		// Runs after the variables postprocessor, since a theme color can be a variable.
-		if ( $opaque_color_postprocessor ) {
-			$this->register_postprocessor( $opaque_color_postprocessor );
-		}
+		$this->register_postprocessor( $opaque_color_postprocessor ?? new Opaque_Color_Postprocessor( Email_Editor_Container::container()->get( Theme_Controller::class ) ) );
 	}
 
 	/**
