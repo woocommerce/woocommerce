@@ -840,12 +840,24 @@
 				},
 				onModalLoaded: function( event, target ) {
 					if ( target === 'wc-modal-shipping-method-settings' ) {
+						const updatePriceValidation = ( input ) => {
+							const modal = input.closest( '.wc-backbone-modal-main' );
+							const invalid = !! modal.querySelector( '.wc-shipping-invalid-price' );
+							modal.querySelector( '#btn-ok' ).disabled = invalid;
+							$( modal ).find( '.wc-shipping-method-add-class-costs' ).toggle( ! invalid );
+						};
 						document.querySelectorAll( '.wc-flat-rate-class-behavior' ).forEach( ( behavior ) => {
 							const cost = document.getElementById( behavior.dataset.costId );
+							if ( ! cost ) {
+								return;
+							}
 							const behaviorLabel = document.querySelector( `label[for="${ behavior.id }"]` );
 							const costLabel = document.querySelector( `label[for="${ cost.id }"]` );
 							const behaviorFieldset = behavior.closest( 'fieldset' );
 							const description = behaviorFieldset.querySelector( '.wc-flat-rate-unavailable-description' );
+							if ( ! behaviorLabel || ! costLabel || ! description ) {
+								return;
+							}
 							const row = document.createElement( 'div' );
 							const behaviorColumn = document.createElement( 'div' );
 							const costColumn = document.createElement( 'div' );
@@ -856,6 +868,10 @@
 							row.append( behaviorColumn, costColumn );
 							const updateClassCost = () => {
 								costColumn.hidden = behavior.value !== 'add';
+								if ( costColumn.hidden && cost.classList.contains( 'wc-shipping-invalid-price' ) ) {
+									cost.value = cost.defaultValue;
+									cost.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+								}
 								description.hidden = false;
 								description.parentElement.hidden = behavior.value !== 'unavailable';
 							};
@@ -885,17 +901,13 @@
 								const value = $(this).val();
 								$(this).removeClass( 'wc-shipping-invalid-price' );
 								$(this).siblings( 'span.wc-shipping-invalid-price-message' ).remove();
-								const modal = $( this ).parents( '.wc-backbone-modal-main' );
-								modal.find( '#btn-ok' ).removeAttr( 'disabled' );
-								modal.find( '.wc-shipping-method-add-class-costs').show();
 								if ( ! WCNumberValidation.isValidFormattedNumber( value, config ) ) {
 									$(this).addClass( 'wc-shipping-invalid-price' );
 									$('<span class="wc-shipping-zone-method-fields-help-text wc-shipping-invalid-price-message">'
 										+ shippingZoneMethodsLocalizeScript.strings.invalid_number_format
 										+ '</span>').insertAfter( this );
-									modal.find( '#btn-ok' ).attr( 'disabled', 'disabled' );
-									modal.find( '.wc-shipping-method-add-class-costs').hide();
 								}
+								updatePriceValidation( this );
 							});
 
 							$('.wc-shipping-modal-price').on('blur', function() {
