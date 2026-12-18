@@ -93,6 +93,22 @@ class CartAddItem extends AbstractCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
+		$this->add_item_to_cart_from_request( $request );
+
+		$response = rest_ensure_response( $this->schema->get_item_response( $this->cart_controller->get_cart_for_response() ) );
+		$response->set_status( 201 );
+		return $response;
+	}
+
+	/**
+	 * Add the item described by the request to the cart.
+	 *
+	 * @throws RouteException On error.
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @return void
+	 */
+	protected function add_item_to_cart_from_request( \WP_REST_Request $request ) {
 		// Do not allow key to be specified during creation.
 		if ( ! empty( $request['key'] ) ) {
 			throw new RouteException( 'woocommerce_rest_cart_item_exists', esc_html__( 'Cannot create an existing cart item.', 'woocommerce' ), 400 );
@@ -142,9 +158,5 @@ class CartAddItem extends AbstractCartRoute {
 			 */
 			do_action( 'internal_woocommerce_cart_item_added_from_user_request', $product_id, $quantity );
 		}
-
-		$response = rest_ensure_response( $this->schema->get_item_response( $this->cart_controller->get_cart_for_response() ) );
-		$response->set_status( 201 );
-		return $response;
 	}
 }
