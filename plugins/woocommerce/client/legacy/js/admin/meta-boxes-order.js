@@ -355,6 +355,7 @@ jQuery( function ( $ ) {
 				.on( 'click', 'a.delete-order-tax', this.delete_tax )
 				.on( 'click', 'button.calculate-action', this.recalculate )
 				.on( 'click', 'a.edit-order-item', this.edit_item )
+				.on( 'click', '.wc-order-item-thumbnail img', this.show_thumbnail )
 				.on( 'click', 'a.delete-order-item', this.delete_item )
 				.on( 'change', 'select.shipping_method', this.shipping_method_changed )
 
@@ -394,6 +395,48 @@ jQuery( function ( $ ) {
 				.on( 'wc_backbone_modal_loaded', this.backbone.init )
 				.on( 'wc_backbone_modal_before_response', this.backbone.validate_response )
 				.on( 'wc_backbone_modal_response', this.backbone.response );
+		},
+
+		/**
+		 * Opens the image of an order item thumbnail, as output by the
+		 * woocommerce_admin_order_item_thumbnail filter, full size in a lightbox.
+		 *
+		 * @param {Event} event Click event.
+		 */
+		show_thumbnail: function( event ) {
+			var thumbnail = event.currentTarget;
+			var src       = thumbnail.getAttribute( 'src' );
+
+			// Leave images wrapped in a link to the extension that added it.
+			if ( ! src || $( thumbnail ).closest( 'a' ).length ) {
+				return;
+			}
+
+			var overlay = document.createElement( 'div' );
+			var image   = document.createElement( 'img' );
+
+			overlay.className = 'wc-order-item-lightbox';
+			image.alt         = thumbnail.getAttribute( 'alt' ) || '';
+			// The thumbnail is a small crop, so ask for the original upload (no size suffix),
+			// falling back to the displayed image if that URL does not load.
+			image.onerror = function() {
+				image.onerror = null;
+				image.src     = src;
+			};
+			image.src = src.replace( /-\d+x\d+(\.\w+)(\?.*)?$/, '$1$2' );
+			overlay.appendChild( image );
+
+			var close = function( e ) {
+				if ( e.type === 'keydown' && e.key !== 'Escape' ) {
+					return;
+				}
+				document.removeEventListener( 'keydown', close );
+				overlay.remove();
+			};
+
+			overlay.addEventListener( 'click', close );
+			document.addEventListener( 'keydown', close );
+			document.body.appendChild( overlay );
 		},
 
 		block: function() {
