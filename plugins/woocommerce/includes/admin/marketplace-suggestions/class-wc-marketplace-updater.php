@@ -29,21 +29,6 @@ class WC_Marketplace_Updater {
 	 */
 	public static function init() {
 		add_action( 'woocommerce_update_marketplace_suggestions', array( __CLASS__, 'update_marketplace_suggestions' ) );
-		add_action( 'add_option_WPLANG', array( __CLASS__, 'expire_marketplace_suggestions' ) );
-		add_action( 'update_option_WPLANG', array( __CLASS__, 'expire_marketplace_suggestions' ) );
-	}
-
-	/**
-	 * Mark the suggestions as outdated after a site language change, so the next screen that shows them queues an update.
-	 *
-	 * @since 11.5.0
-	 */
-	public static function expire_marketplace_suggestions(): void {
-		$data = get_option( 'woocommerce_marketplace_suggestions' );
-		if ( ! empty( $data['updated'] ) ) {
-			$data['updated'] = 0;
-			update_option( 'woocommerce_marketplace_suggestions', $data, false );
-		}
 	}
 
 	/**
@@ -59,8 +44,9 @@ class WC_Marketplace_Updater {
 		);
 
 		$data['updated'] = time();
+		$data['locale']  = SiteLocale::get();
 
-		$request_data = array( 'locale' => SiteLocale::get() );
+		$request_data = array( 'locale' => $data['locale'] );
 
 		$allow_tracking = 'yes' === get_option( 'woocommerce_allow_tracking', 'no' );
 		if ( class_exists( 'WC_Marketplace_Suggestions' ) && WC_Marketplace_Suggestions::allow_feed_suggestions() && $allow_tracking ) {

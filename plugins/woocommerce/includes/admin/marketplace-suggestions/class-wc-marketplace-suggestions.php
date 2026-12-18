@@ -8,6 +8,8 @@
  * @since   3.6.0
  */
 
+use Automattic\WooCommerce\Internal\Utilities\SiteLocale;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -213,10 +215,13 @@ class WC_Marketplace_Suggestions {
 	public static function get_suggestions_api_data() {
 		$data = get_option( 'woocommerce_marketplace_suggestions', array() );
 
-		// If the options have never been updated, or were updated over a week ago, queue update.
-		if ( empty( $data['updated'] ) || ( time() - WEEK_IN_SECONDS ) > $data['updated'] ) {
+		// Feeds stored before the locale was recorded were requested in English.
+		$locale_changed = ( $data['locale'] ?? 'en_US' ) !== SiteLocale::get();
+
+		// Queue an update if the feed was never fetched, is over a week old, or is in another language. A language change doesn't wait for a pending retry.
+		if ( $locale_changed || empty( $data['updated'] ) || ( time() - WEEK_IN_SECONDS ) > $data['updated'] ) {
 			$next = WC()->queue()->get_next( 'woocommerce_update_marketplace_suggestions' );
-			if ( ! $next ) {
+			if ( ! $next || ( $locale_changed && $next->getTimestamp() > time() ) ) {
 				WC()->queue()->cancel_all( 'woocommerce_update_marketplace_suggestions' );
 				WC()->queue()->schedule_single( time(), 'woocommerce_update_marketplace_suggestions' );
 			}

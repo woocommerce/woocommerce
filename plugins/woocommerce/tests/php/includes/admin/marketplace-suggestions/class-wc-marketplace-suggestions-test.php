@@ -90,25 +90,36 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 
 		parse_str( (string) wp_parse_url( $requested_url, PHP_URL_QUERY ), $query );
 		$this->assertSame( array( 'locale' => 'pt_PT' ), $query );
+		$this->assertSame( 'pt_PT', get_option( 'woocommerce_marketplace_suggestions' )['locale'] );
 	}
 
 	/**
-	 * @testdox Should queue an update of fresh suggestions only after the site language changes.
+	 * @testdox Should queue an update of a fresh feed right away when it is in another language than the site, even with a retry pending.
 	 *
-	 * @testWith [false, false]
-	 *           [true, true]
+	 * @testWith [null, "en_US", false, null]
+	 *           [null, "pt_PT", true, "now"]
+	 *           ["pt_PT", "pt_PT", true, "later"]
+	 *           ["pt_PT", "pt_PT", false, null]
 	 *
-	 * @param bool $switch_language Whether the site language changes.
-	 * @param bool $queued          Whether an update should be queued.
+	 * @param string|null $feed_locale   Locale stored with the feed, null for feeds stored before it was recorded.
+	 * @param string      $site_locale   Site language.
+	 * @param bool        $retry_pending Whether a retry is scheduled a day out.
+	 * @param string|null $next_update   When the next update runs: now, later, or null for none.
 	 */
-	public function test_queues_update_after_site_language_change( bool $switch_language, bool $queued ): void {
-		if ( $switch_language ) {
-			$this->set_site_language( 'pt_PT' );
+	public function test_queues_update_when_feed_language_differs( ?string $feed_locale, string $site_locale, bool $retry_pending, ?string $next_update ): void {
+		$this->set_site_language( $site_locale );
+		if ( $feed_locale ) {
+			update_option( 'woocommerce_marketplace_suggestions', array_merge( get_option( 'woocommerce_marketplace_suggestions' ), array( 'locale' => $feed_locale ) ) );
+		}
+		if ( $retry_pending ) {
+			WC_Marketplace_Updater::retry();
 		}
 
 		WC_Marketplace_Suggestions::get_suggestions_api_data();
 
-		$this->assertSame( $queued, (bool) WC()->queue()->get_next( 'woocommerce_update_marketplace_suggestions' ) );
+		$next = WC()->queue()->get_next( 'woocommerce_update_marketplace_suggestions' );
+		$when = $next ? ( $next->getTimestamp() > time() + HOUR_IN_SECONDS ? 'later' : 'now' ) : null;
+		$this->assertSame( $next_update, $when );
 	}
 
 	/**
