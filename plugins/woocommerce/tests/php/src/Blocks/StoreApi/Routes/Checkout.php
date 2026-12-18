@@ -37,6 +37,18 @@ class Checkout extends \WP_Test_REST_TestCase {
 	const TEST_COUPON_CODE = 'test_coupon_code';
 
 	/**
+	 * Hooks fired while placing an order, in the order a successful checkout fires them.
+	 */
+	private const CHECKOUT_STEP_HOOKS = array(
+		'woocommerce_store_api_checkout_update_customer_from_request',
+		'woocommerce_store_api_checkout_order_created',
+		'woocommerce_store_api_checkout_update_order_meta',
+		'woocommerce_store_api_checkout_update_order_from_request',
+		'woocommerce_store_api_checkout_order_processed',
+		'woocommerce_rest_checkout_process_payment_with_context',
+	);
+
+	/**
 	 * Product IDs shared by the class.
 	 *
 	 * @var int[]
@@ -361,6 +373,96 @@ class Checkout extends \WP_Test_REST_TestCase {
 		);
 		$response = rest_get_server()->dispatch( $request );
 		$this->assertEquals( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+	}
+
+	/**
+	 * Record each checkout step hook as it fires.
+	 *
+	 * @return \ArrayObject Names of the hooks that fired, in order.
+	 */
+	private function record_checkout_step_hooks(): \ArrayObject {
+		$fired = new \ArrayObject();
+		foreach ( self::CHECKOUT_STEP_HOOKS as $hook ) {
+			add_action(
+				$hook,
+				function () use ( $fired, $hook ) {
+					$fired[] = $hook;
+				},
+				1
+			);
+		}
+		return $fired;
+	}
+
+	/**
+	 * Place an order with the fallback addresses and BACS, replacing the given body fields.
+	 *
+	 * @param array $overrides Body fields to replace.
+	 * @return \WP_REST_Response
+	 */
+	private function place_order_with_fallback_addresses( array $overrides = array() ) {
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array_merge(
+				array(
+					'billing_address'  => (object) $this->get_fallback_billing_address(),
+					'shipping_address' => (object) $this->get_fallback_shipping_address(),
+					'payment_method'   => WC_Gateway_BACS::ID,
+				),
+				$overrides
+			)
+		);
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Assert the checkout was refused with the given error, without reaching order_processed or payment.
+	 *
+	 * @param \WP_REST_Response $response   Checkout response.
+	 * @param string            $error_code Expected error code.
+	 * @param \ArrayObject      $fired      Hooks that fired, from record_checkout_step_hooks().
+	 */
+	private function assert_refused_before_order_processed( $response, string $error_code, \ArrayObject $fired ): void {
+		$this->assertSame( 400, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( $error_code, $response->get_data()['code'] );
+		$this->assertNotContains( 'woocommerce_store_api_checkout_order_processed', $fired->getArrayCopy() );
+		$this->assertNotContains( 'woocommerce_rest_checkout_process_payment_with_context', $fired->getArrayCopy() );
+	}
+
+	/**
+	 * @testdox A successful checkout fires each checkout hook once, in order.
+	 */
+	public function test_successful_checkout_fires_checkout_hooks_in_order(): void {
+		$fired = $this->record_checkout_step_hooks();
+
+		$response = $this->place_order_with_fallback_addresses();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy() );
+	}
+
+	/**
+	 * @testdox An order that needs payment is refused without a payment method, before order_processed fires.
+	 */
+	public function test_checkout_without_payment_method_is_refused_before_order_processed(): void {
+		$fired = $this->record_checkout_step_hooks();
+
+		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_checkout_missing_payment_method', $fired );
+	}
+
+	/**
+	 * @testdox A billing address without an email is refused before order_processed fires.
+	 */
+	public function test_checkout_without_billing_email_is_refused_before_order_processed(): void {
+		$fired           = $this->record_checkout_step_hooks();
+		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
+
+		$response = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_missing_email_address', $fired );
 	}
 
 	/**
