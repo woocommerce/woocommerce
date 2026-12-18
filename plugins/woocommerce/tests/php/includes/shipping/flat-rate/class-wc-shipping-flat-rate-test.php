@@ -5,6 +5,7 @@ declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingMethodSchema;
+use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZones\ShippingZoneSchema;
 use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 
 /**
@@ -51,9 +52,14 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	 * @return void
 	 */
 	public function tearDown(): void {
-		update_option( 'woocommerce_price_decimal_sep', '.' );
-		update_option( 'woocommerce_price_thousand_sep', ',' );
-		parent::tearDown();
+		try {
+			update_option( 'woocommerce_price_decimal_sep', '.' );
+			update_option( 'woocommerce_price_thousand_sep', ',' );
+			// The class terms these tests create are rolled back, so they must not stay memoized.
+			WC()->shipping()->shipping_classes = array();
+		} finally {
+			parent::tearDown();
+		}
 	}
 
 
@@ -905,6 +911,64 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $classes[0]->term_id ] );
 		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ] );
 		$this->assertSame( 'none', $settings['no_class_cost_behavior'] );
+	}
+
+	/**
+	 * @testdox A v4 zone response reports the class choices in effect for its flat rates.
+	 */
+	public function test_v4_zone_reports_class_behaviors(): void {
+		list( , $classes ) = $this->create_shipping_class_package();
+		$zone              = new WC_Shipping_Zone();
+		$zone->set_zone_name( 'Class behaviors' );
+		$zone->save();
+		$instance_id = $zone->add_shipping_method( 'flat_rate' );
+		update_option(
+			'woocommerce_flat_rate_' . $instance_id . '_settings',
+			array(
+				'cost'                               => '5',
+				'class_cost_' . $classes[0]->term_id => '10',
+				'class_cost_' . $classes[1]->term_id => '',
+			)
+		);
+
+		$response = ( new ShippingZoneSchema() )->get_item_response( $zone, new WP_REST_Request( 'GET' ) );
+		$settings = $response['methods'][0]['settings'];
+
+		$this->assertSame( $instance_id, $response['methods'][0]['instance_id'] );
+		$this->assertSame( '10', $settings[ 'class_cost_' . $classes[0]->term_id ] );
+		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $classes[0]->term_id ] );
+		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ] );
+		$this->assertSame( 'none', $settings['no_class_cost_behavior'] );
+	}
+
+	/**
+	 * @testdox Class settings, including the one for unclassified products, apply only while shipping classes exist.
+	 */
+	public function test_class_settings_need_a_shipping_class(): void {
+		update_option(
+			'woocommerce_flat_rate_1_settings',
+			array(
+				'cost'                   => '5',
+				'no_class_cost'          => '7',
+				'no_class_cost_behavior' => 'unavailable',
+			)
+		);
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+
+		$this->sut->calculate_shipping(
+			array(
+				'contents'      => array(
+					array(
+						'data'       => new WC_Product_Simple(),
+						'quantity'   => 1,
+						'line_total' => 20,
+					),
+				),
+				'contents_cost' => 20,
+			)
+		);
+
+		$this->assertSame( '5', current( $this->sut->rates )->get_cost() );
 	}
 
 	/**
