@@ -203,6 +203,11 @@ class ShippingZoneSchema extends AbstractSchema {
 			$settings = array_merge( $settings, $method->instance_settings );
 		}
 
+		// Flat rates derive unset shipping class choices from their costs, so report the choice in effect.
+		if ( $method instanceof \WC_Shipping_Flat_Rate ) {
+			$settings = array_merge( $settings, $method->get_class_cost_behaviors() );
+		}
+
 		return $settings;
 	}
 

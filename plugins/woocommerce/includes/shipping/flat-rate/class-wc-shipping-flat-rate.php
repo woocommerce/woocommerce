@@ -92,6 +92,25 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 	}
 
 	/**
+	 * Get the effective behavior of each shipping class setting, deriving unset choices from their costs.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @return array<string, string> Behaviors keyed by setting key.
+	 */
+	public function get_class_cost_behaviors(): array {
+		$behaviors = array();
+		foreach ( array_keys( $this->get_instance_form_fields() ) as $key ) {
+			$key = (string) $key;
+			if ( 'no_class_cost_behavior' === $key || 0 === strpos( $key, 'class_cost_behavior_' ) ) {
+				$behaviors[ $key ] = $this->get_option( $key );
+			}
+		}
+
+		return $behaviors;
+	}
+
+	/**
 	 * Keep blank costs automatic so a later REST update or filter can supply a price.
 	 * An existing zero is a free rate and must survive an unchanged settings save.
 	 *
