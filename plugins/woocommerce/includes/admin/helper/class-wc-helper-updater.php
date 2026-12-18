@@ -433,6 +433,8 @@ class WC_Helper_Updater {
 		$item['requires_wc'] = $requires_wc;
 		if ( '' !== self::get_unmet_wc_requirement( $item ) ) {
 			$item['package'] = '';
+			// WC_Install::clear_update_offers() looks for this after a WooCommerce update.
+			$item['requires_wc_unmet'] = true;
 		}
 
 		return $item;

@@ -1437,18 +1437,36 @@ class WC_Install {
 	}
 
 	/**
-	 * Clears the plugin and theme updates WordPress has stored, so it checks again with the new WooCommerce version.
+	 * Clears the plugin and theme updates WordPress has stored when one was held back for a WooCommerce version the store now runs.
 	 *
 	 * The stored list was built while the old WooCommerce was loaded, and leaves out the package of
 	 * any WooCommerce.com extension update that needed a newer WooCommerce than that one.
+	 *
+	 * @internal
 	 *
 	 * @since 11.5.0
 	 *
 	 * @return void
 	 */
 	public static function clear_update_offers(): void {
-		delete_site_transient( 'update_plugins' );
-		delete_site_transient( 'update_themes' );
+		$version = explode( '-', (string) WC()->version, 2 )[0];
+
+		foreach ( array( 'update_plugins', 'update_themes' ) as $transient ) {
+			$stored = get_site_transient( $transient );
+			$offers = is_object( $stored ) && isset( $stored->response ) ? $stored->response : array();
+
+			foreach ( (array) $offers as $offer ) {
+				$offer = (array) $offer;
+				if ( empty( $offer['requires_wc_unmet'] ) || ! is_string( $offer['requires_wc'] ?? null ) ) {
+					continue;
+				}
+
+				if ( version_compare( $version, $offer['requires_wc'], '>=' ) ) {
+					delete_site_transient( $transient );
+					break;
+				}
+			}
+		}
 	}
 
 	/**

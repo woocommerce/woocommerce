@@ -500,9 +500,79 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Updating WooCommerce clears the plugin and theme updates WordPress stored, so they are checked again.
+	 * @testdox Updating WooCommerce clears the stored plugin and theme updates only when one was held back for a version the store now runs.
 	 */
-	public function test_updating_woocommerce_clears_stored_update_offers(): void {
+	public function test_updating_woocommerce_clears_update_offers_it_releases(): void {
+		$held_back = array(
+			'requires_wc'       => '1.0',
+			'requires_wc_unmet' => true,
+		);
+
+		$this->store_update_offers_and_update_woocommerce( (object) $held_back, $held_back );
+
+		$this->assertFalse( get_site_transient( 'update_plugins' ), 'The stored plugin updates should be cleared' );
+		$this->assertFalse( get_site_transient( 'update_themes' ), 'The stored theme updates should be cleared' );
+	}
+
+	/**
+	 * @testdox Updating WooCommerce keeps the stored plugin and theme updates when none can be released.
+	 */
+	public function test_updating_woocommerce_keeps_update_offers_it_does_not_release(): void {
+		$still_held_back = array(
+			'requires_wc'       => '999.0',
+			'requires_wc_unmet' => true,
+		);
+		$never_held_back = array( 'requires_wc' => '1.0' );
+
+		$this->store_update_offers_and_update_woocommerce( (object) $still_held_back, $never_held_back );
+
+		$this->assertIsObject( get_site_transient( 'update_plugins' ), 'An update that still needs a newer WooCommerce stays stored' );
+		$this->assertIsObject( get_site_transient( 'update_themes' ), 'An update that was never held back stays stored' );
+	}
+
+	/**
+	 * @testdox Updating WooCommerce leaves stored plugin and theme updates it can't read alone, without errors.
+	 */
+	public function test_updating_woocommerce_ignores_malformed_update_offers(): void {
+		$malformed = array(
+			'not an offer',
+			null,
+			array( 'requires_wc_unmet' => true ),
+			array(
+				'requires_wc'       => array( '1.0' ),
+				'requires_wc_unmet' => true,
+			),
+		);
+		$plugins   = static fn() => (object) array( 'response' => $malformed );
+		$themes    = static fn() => 'not a list of updates';
+		add_filter( 'pre_site_transient_update_plugins', $plugins );
+		add_filter( 'pre_site_transient_update_themes', $themes );
+		$deleted = 0;
+		$count   = static function () use ( &$deleted ) {
+			++$deleted;
+		};
+		add_action( 'delete_site_transient_update_plugins', $count );
+		add_action( 'delete_site_transient_update_themes', $count );
+
+		try {
+			WC_Install::clear_update_offers();
+		} finally {
+			remove_filter( 'pre_site_transient_update_plugins', $plugins );
+			remove_filter( 'pre_site_transient_update_themes', $themes );
+			remove_action( 'delete_site_transient_update_plugins', $count );
+			remove_action( 'delete_site_transient_update_themes', $count );
+		}
+
+		$this->assertSame( 0, $deleted );
+	}
+
+	/**
+	 * Stores one plugin and one theme update, then runs the WooCommerce update routine.
+	 *
+	 * @param object $plugin_offer The plugin update to store.
+	 * @param array  $theme_offer  The theme update to store.
+	 */
+	private function store_update_offers_and_update_woocommerce( object $plugin_offer, array $theme_offer ): void {
 		// Storing these runs an extension update check, which must not reach WooCommerce.com.
 		add_filter(
 			'pre_http_request',
@@ -511,14 +581,11 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 				'body'     => '[]',
 			)
 		);
-		set_site_transient( 'update_plugins', (object) array( 'response' => array() ) );
-		set_site_transient( 'update_themes', (object) array( 'response' => array() ) );
+		set_site_transient( 'update_plugins', (object) array( 'response' => array( 'extension/extension.php' => $plugin_offer ) ) );
+		set_site_transient( 'update_themes', (object) array( 'response' => array( 'extension-theme' => $theme_offer ) ) );
 		update_option( 'woocommerce_version', '9.4.0' );
 
 		WC_Install::check_version();
-
-		$this->assertFalse( get_site_transient( 'update_plugins' ), 'The stored plugin updates should be cleared' );
-		$this->assertFalse( get_site_transient( 'update_themes' ), 'The stored theme updates should be cleared' );
 	}
 
 	/**

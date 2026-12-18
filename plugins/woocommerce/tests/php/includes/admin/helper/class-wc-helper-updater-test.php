@@ -2788,6 +2788,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( '99.0', $item['requires_wc'] ?? null );
 		$this->assertSame( '', $item['package'], 'Without a package, core offers no "update now" link' );
+		$this->assertTrue( $item['requires_wc_unmet'] ?? false, 'A held-back update is marked, so it can be found after a WooCommerce update' );
 		$this->assertArrayNotHasKey( 'autoupdate', $item, 'An update that needs a newer WooCommerce must not be forced' );
 	}
 
@@ -2810,6 +2811,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( $requires_wc, $item['requires_wc'] ?? null );
 		$this->assertSame( 'https://woocommerce.com/package.zip', $item['package'] );
+		$this->assertArrayNotHasKey( 'requires_wc_unmet', $item );
 		$this->assertTrue( $item['autoupdate'] ?? false, 'A forced update the store can run should stay forced' );
 	}
 
