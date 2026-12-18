@@ -1249,6 +1249,75 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The Updates screen notice about updating extensions first leaves out updates that need a newer WooCommerce.
+	 */
+	public function test_extensions_update_notice_skips_updates_needing_newer_wc(): void {
+		$held_back   = array( 900301 => '99.0' );
+		$installable = array( 900302 => null );
+
+		$this->assertSame( '', $this->get_extensions_update_notice( $held_back ), 'No notice when the only update needs a newer WooCommerce.' );
+		$this->assertStringContainsString( '>1 paid extension</a>', $this->get_extensions_update_notice( $held_back + $installable ), 'Only the update that can be installed is counted.' );
+	}
+
+	/**
+	 * Renders the Updates screen notices with a WooCommerce update on offer and an update for each given extension.
+	 *
+	 * @param array $products The WooCommerce version each extension's update needs, or null for none, keyed by product ID.
+	 * @return string The notices printed.
+	 */
+	private function get_extensions_update_notice( array $products ): string {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		$plugins = array();
+		$updates = array();
+		foreach ( $products as $product_id => $requires_wc ) {
+			$plugins[ "extension-$product_id/extension-$product_id.php" ] = array(
+				'Name'    => "Extension $product_id",
+				'Version' => '1.0.0',
+				'Woo'     => "$product_id:abc",
+			);
+			$updates[ $product_id ]                                       = array_filter(
+				array(
+					'version'     => '2.0.0',
+					'requires_wc' => $requires_wc,
+				)
+			);
+		}
+		wp_cache_set( 'plugins', array( '' => $plugins ), 'plugins' );
+		WC_Helper::flush_local_woo_products_cache();
+		delete_transient( '_woocommerce_helper_updates' );
+		set_transient( '_woocommerce_helper_subscriptions', array(), HOUR_IN_SECONDS );
+
+		$http_mock = static function ( $preempt, $args, $url ) use ( $updates ) {
+			if ( false === strpos( $url, 'update-check' ) ) {
+				return new WP_Error( 'test', 'Mocked error' );
+			}
+
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => wp_json_encode( $updates ),
+			);
+		};
+		$wc_update = static function () {
+			return (object) array(
+				'response' => array( 'woocommerce/woocommerce.php' => (object) array( 'new_version' => '999.0' ) ),
+			);
+		};
+		add_filter( 'pre_http_request', $http_mock, 10, 3 );
+		add_filter( 'pre_site_transient_update_plugins', $wc_update );
+		set_current_screen( 'update-core' );
+
+		try {
+			ob_start();
+			WC_Helper::admin_notices();
+			return (string) ob_get_clean();
+		} finally {
+			remove_filter( 'pre_http_request', $http_mock );
+			remove_filter( 'pre_site_transient_update_plugins', $wc_update );
+			set_current_screen( 'front' );
+		}
+	}
+
+	/**
 	 * @testdox Local data reports whether the installed copy carries a Woo header.
 	 */
 	public function test_local_data_reports_where_updates_come_from(): void {

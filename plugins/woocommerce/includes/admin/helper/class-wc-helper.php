@@ -3146,9 +3146,16 @@ class WC_Helper {
 			}
 
 			$product_id = $data['_product_id'];
-			if ( version_compare( $updates[ $product_id ]['version'], $data['Version'], '>' ) ) {
-				++$available;
+			if ( version_compare( $updates[ $product_id ]['version'], $data['Version'], '<=' ) ) {
+				continue;
 			}
+
+			// An update that needs a newer WooCommerce can't come first, so it isn't counted.
+			if ( '' !== WC_Helper_Updater::get_unmet_wc_requirement( $updates[ $product_id ] ) ) {
+				continue;
+			}
+
+			++$available;
 		}
 
 		if ( ! $available ) {
