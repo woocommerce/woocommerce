@@ -191,6 +191,16 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Shop managers can manage nobody and assign no role when the editable roles filter returns something that is not a list.
+	 */
+	public function test_shop_manager_manages_nobody_when_editable_roles_filter_returns_no_list(): void {
+		add_filter( 'woocommerce_shop_manager_editable_roles', '__return_null' );
+
+		$this->assertFalse( $this->actor_can( 'shop_manager', 'customer', 'edit_user' ), 'A shop manager should not edit customers without a valid list of editable roles' );
+		$this->assertSame( array(), $this->editable_role_slugs( 'shop_manager' ), 'A shop manager should assign no role without a valid list of editable roles' );
+	}
+
+	/**
 	 * @testdox The administrator role keeps its protection and its access on a site that removed `promote_users` from it.
 	 */
 	public function test_administrator_role_still_counts_without_promote_users(): void {
