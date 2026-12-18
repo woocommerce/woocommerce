@@ -869,21 +869,24 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	/**
 	 * @testdox A REST write treats a new literal zero as blank and keeps an existing zero.
 	 *
-	 * @testWith ["7", "", "none", 0]
-	 *           ["0", "0", "add", 1]
+	 * @testWith ["7", "0", "", "none", 0]
+	 *           ["0", "0", "0", "add", 1]
+	 *           ["7", "0,00", "", "none", 0]
+	 *           ["0,00", "0,00", "0,00", "add", 1]
 	 * @param string $saved Class cost stored before the request.
+	 * @param string $sent Class cost in the request, which REST does not delocalise.
 	 * @param string $stored Expected class cost after the request.
 	 * @param string $behavior Expected choice in effect.
 	 * @param int    $count Expected number of rates.
 	 */
-	public function test_rest_zero_class_cost( string $saved, string $stored, string $behavior, int $count ): void {
+	public function test_rest_zero_class_cost( string $saved, string $sent, string $stored, string $behavior, int $count ): void {
 		list( $package, $classes ) = $this->create_shipping_class_package();
 		$this->configure_class_costs( $classes, '', 'class', null, $saved );
 		$package['contents'] = array( $package['contents'][1] );
 		$key                 = 'class_cost_' . $classes[1]->term_id;
 		$controller          = new WC_REST_Shipping_Zone_Methods_Controller();
 		$request             = new WP_REST_Request( 'PUT' );
-		$request->set_param( 'settings', array( $key => '0' ) );
+		$request->set_param( 'settings', array( $key => $sent ) );
 		$controller->update_fields( 1, $this->sut, $request );
 
 		$this->assertSame( $stored, $controller->get_settings( $this->sut )[ $key ]['value'], 'The response must report the cost that was stored.' );
@@ -987,6 +990,22 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 		$package['contents'] = array( $package['contents'][1] );
 		$this->sut->calculate_shipping( $package );
 		$this->assertCount( 0, $this->sut->rates );
+	}
+
+	/**
+	 * @testdox REST reports a stored blank cost even when its choice comes from a legacy slug cost.
+	 */
+	public function test_rest_reports_stored_blank_over_legacy_slug_cost(): void {
+		list( , $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+		update_option( 'woocommerce_flat_rate_settings', array( 'class_cost_' . $classes[1]->slug => '7' ) );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$id        = $classes[1]->term_id;
+
+		$settings = ( new WC_REST_Shipping_Zone_Methods_Controller() )->get_settings( $this->sut );
+
+		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $id ]['value'] );
+		$this->assertSame( '', $settings[ 'class_cost_' . $id ]['value'], 'The response must report the stored cost, not the legacy fallback.' );
 	}
 
 	/**

@@ -86,7 +86,9 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 
 		$cost_key = 'no_class_cost_behavior' === $key ? 'no_class_cost' : str_replace( 'class_cost_behavior_', 'class_cost_', $key );
 		$fields   = $this->get_instance_form_fields();
-		$cost     = $this->get_option( $cost_key, $fields[ $cost_key ]['default'] ?? '' );
+		// Read without an empty value, which would overwrite the stored blank cost on this instance.
+		$cost = $this->get_option( $cost_key );
+		$cost = '' === $cost ? ( $fields[ $cost_key ]['default'] ?? '' ) : $cost;
 
 		return '' === $cost ? ShippingClassCostBehavior::NONE : ShippingClassCostBehavior::ADD;
 	}
@@ -167,10 +169,18 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 	/**
 	 * Match a literal zero, excluding formulas that may evaluate to zero.
 	 *
+	 * REST writes are not delocalised, so a zero may still use the store's decimal separator.
+	 *
 	 * @param mixed $cost Class cost.
 	 * @return bool
 	 */
 	private static function is_zero_cost( $cost ): bool {
+		if ( ! is_string( $cost ) && ! is_numeric( $cost ) ) {
+			return false;
+		}
+
+		$cost = str_replace( array( wc_get_price_decimal_separator(), ',' ), '.', trim( (string) $cost ) );
+
 		return is_numeric( $cost ) && 0.0 === (float) $cost;
 	}
 
