@@ -11,20 +11,22 @@ use Automattic\WooCommerce\Abilities\AfterCompleteContext;
 use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ValidationContext;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Base class of Core's write abilities. It saves one call's changes as a whole, and runs what extensions
+ * Base class of Core's write abilities. It saves the changes of one call as a whole, and runs what extensions
  * register with ExtensibleAbilities around that save.
  *
- * A subclass loads the primary object in load(), changes it and returns any secondary objects in change(),
- * saves in save() and builds the output in prepare_response(). Around those steps, the base class writes the
- * extension fields, runs the validators, and runs the after-save callbacks inside the transaction of the save,
- * then the after-complete callbacks once the change is final. A refusal before the save saves nothing, and a
- * failure inside the transaction rolls every write of the call back. An error after the save says the change
- * is saved, so the client does not send it again.
+ * A subclass implements get_resource(), load() to find the object, change() to change it in memory, and
+ * prepare_response() to build the output. save() writes a WC_Data object, and an ability for another kind of
+ * object overrides it. Around these steps, the base class applies the extension fields, runs the validators,
+ * runs the after-save callbacks in the same transaction as the save, and runs the after-complete callbacks once
+ * the change is final. A refusal before the save saves nothing, and a refusal or failure during the save rolls
+ * back every write of the call. The rollback covers only tables that support transactions, and does nothing when
+ * `WC_USE_TRANSACTIONS` is false.
  *
  * @internal
  *
@@ -40,68 +42,65 @@ abstract class ActionableAbility extends Ability {
 	private ?\SplObjectStorage $staged = null;
 
 	/**
-	 * Resource that the ability changes, for example `product` or `order`. The fields of this resource are written.
+	 * The resource of the object the ability changes. Extensions register their fields and callbacks on it.
 	 *
 	 * @since 11.3.0
 	 *
-	 * @return string
+	 * @return ExtensibleAbilitiesResource::*
 	 */
 	abstract public function get_resource(): string;
 
 	/**
-	 * Load the object to change.
+	 * Find the object the call changes, or build a new one for a create.
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param array $input Ability input.
-	 * @return object|\WP_Error
+	 * @return object|\WP_Error The object, or a WP_Error when it cannot be found. Nothing is saved then.
 	 */
 	abstract protected function load( array $input );
 
 	/**
-	 * Change the primary object in memory, and build the secondary objects that
-	 * save() also writes. Return the secondary objects, each with its
-	 * `extensions` input and, when it differs from get_resource(), the name of
-	 * its resource. The field writes and the validators of that resource run on
-	 * each one after the primary object, before save(). An ability that saves
-	 * only the primary object returns null. The resource must be registered,
-	 * otherwise the call is refused with `woocommerce_ability_resource_unknown`
-	 * and nothing is saved.
+	 * Apply the input to the object in memory, without saving it.
+	 *
+	 * When the call also saves other objects, such as the variations of a product, change() builds them too and
+	 * returns them, so the extension fields and validators run on each one before save(). Each entry holds the
+	 * object, its `extensions` input, and its resource when it differs from get_resource(). That resource must be
+	 * registered, or the call is refused.
 	 *
 	 * @since 11.3.0
 	 *
-	 * @param object $subject Primary object to change.
+	 * @param object $subject Object to change.
 	 * @param array  $input   Ability input.
-	 * @return null|\WP_Error|array<int, array{0: object, 1: array, 2?: string}> A WP_Error rejects the change, and nothing is saved. The field writes and the validators of the primary object still run, so the client gets their refusals in the same error. An array lists the secondary objects.
+	 * @return null|\WP_Error|array<int, array{0: object, 1: array, 2?: string}> Null when the call saves only this object,
+	 *         the other objects to save, or a WP_Error to refuse the change. The extension fields and validators of
+	 *         the object still run after a WP_Error, so the client gets all refusals in one error.
 	 */
 	abstract protected function change( $subject, array $input );
 
 	/**
-	 * The ability output for the saved object. It must match the output schema
-	 * of the ability.
+	 * Build the output of the ability from the saved object. It must match the output schema of the ability.
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param object $subject Saved object.
-	 * @return mixed|\WP_Error A WP_Error fails the call, but the change stays saved.
+	 * @return mixed|\WP_Error The output, or a WP_Error. The change stays saved after a WP_Error.
 	 */
 	abstract protected function prepare_response( $subject );
 
 	/**
-	 * Save the changed object, and any secondary object. The default saves a
-	 * `WC_Data` object with WC_Data::save(). An order's save() catches a failed
-	 * write, so the default reads that error from
-	 * WC_Abstract_Order::get_last_save_error(). When the save fails or leaves
-	 * the object without an ID, it logs the error and returns a WP_Error with a
-	 * fixed message, so the exception text stays out of the response. An ability
-	 * for another kind of object, such as a `WP_Term`, overrides this method. It
-	 * writes the whole object when the input changed it or has_staged_fields() is true.
+	 * Write the changed object and the other objects of the call.
+	 *
+	 * The default saves a WC_Data object. An ability for another kind of object, such as a WP_Term, overrides it,
+	 * and writes the whole object when the input or a `stage_callback` changed it, as has_staged_fields() tells.
+	 * A failed save returns save_failed(), a WP_Error with a generic message, so error details stay out of the
+	 * response. An override does the same.
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param object $subject Changed object.
-	 * @return null|\WP_Error Null when the object was saved, a WP_Error when it was not.
-	 * @throws \BadMethodCallException When the object is not a `WC_Data` object and the ability does not override save().
+	 * @return null|\WP_Error Null when the object is saved, a WP_Error when it is not.
+	 * @throws \BadMethodCallException When the object is not WC_Data and the ability does not override save().
 	 */
 	protected function save( $subject ) {
 		if ( ! $subject instanceof \WC_Data ) {
@@ -127,9 +126,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether a field's `stage_callback` ran on the object in the current call. An ability whose
-	 * object is not `WC_Data` writes the whole object in save() when this is true, so what the
-	 * callback set is saved. A change made anywhere else than in a `stage_callback` is not saved.
+	 * Whether a field's `stage_callback` changed the object in this call. An ability for an object that is not
+	 * WC_Data reads it in save(), so it writes the object when only an extension field changed it.
 	 *
 	 * @since 11.5.0
 	 *
@@ -141,8 +139,7 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether the ability writes the extension fields of its resource. An
-	 * ability that does not, such as a delete, gets no `extensions` input.
+	 * Whether the ability accepts extension fields in its input. A delete returns false.
 	 *
 	 * @since 11.4.0
 	 *
@@ -153,11 +150,9 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether the ability runs the extensible abilities steps. When it returns
-	 * false, the ability runs as with the feature off: no `extensions` input,
-	 * no field writes, no validators and no save callbacks.
+	 * Whether the ability runs extension fields and callbacks at all. When it returns false, the ability runs as
+	 * with the feature off: no `extensions` input, no field writes, no validators and no save callbacks.
 	 *
-	 * @internal
 	 * @since 11.4.0
 	 *
 	 * @return bool
@@ -167,9 +162,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects that save() deleted for good, for the save callbacks. An ability that
-	 * deletes objects collects them in save() and returns them here. Each object
-	 * belongs to the resource of the ability, which gives its ID.
+	 * The objects that save() deleted for good, so the after-save and after-complete callbacks can clean up after
+	 * them. An ability that deletes collects them in save().
 	 *
 	 * @since 11.4.0
 	 *
@@ -180,9 +174,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects that save() moved to the trash, for the save callbacks. A trashed
-	 * object can be restored, so a callback keeps what a restore needs. Each object
-	 * belongs to the resource of the ability, which gives its ID.
+	 * The objects that save() moved to the trash, so the after-save and after-complete callbacks can act on them.
+	 * A trashed object can be restored, so a callback keeps what a restore needs.
 	 *
 	 * @since 11.4.0
 	 *
@@ -193,10 +186,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects that save() will delete or trash, for the validators. Each one
-	 * goes through the validators of the resource before the first save, with
-	 * `deleting` in the context, also when no other object of the call has it.
-	 * Its value is read after change().
+	 * The objects that save() will delete or trash, so the validators can check them before anything is saved.
+	 * It is read after change().
 	 *
 	 * @since 11.4.0
 	 *
