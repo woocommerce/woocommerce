@@ -12,6 +12,9 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Tells store managers to update the MCP Adapter plugin when its version cannot run WooCommerce abilities correctly.
  *
+ * The notice shows only after an MCP client has listed tools through the outdated adapter. A plugin can bundle the adapter
+ * without serving MCP, and its store does not need the update.
+ *
  * MCP Adapter 0.7.2 prepares the ability input before it checks permissions. Older versions pass raw input
  * to the permission callbacks of WooCommerce abilities.
  *
@@ -36,10 +39,36 @@ class McpAdapterVersionNotice {
 	public const NOTICE = 'mcp_adapter_outdated';
 
 	/**
+	 * Option set to 'yes' once an MCP client lists tools through an outdated MCP Adapter.
+	 *
+	 * @var string
+	 */
+	public const IN_USE_OPTION = 'woocommerce_mcp_adapter_outdated_in_use';
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
 		add_action( 'admin_notices', array( $this, 'handle_admin_notices' ) );
+		add_filter( 'mcp_adapter_tools_list', array( $this, 'handle_mcp_adapter_tools_list' ) );
+	}
+
+	/**
+	 * Handle the mcp_adapter_tools_list filter.
+	 *
+	 * MCP clients list tools when they connect, so this records that the outdated adapter serves MCP clients.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $tools The tools the adapter returns to the client.
+	 * @return mixed The tools, unchanged.
+	 */
+	public function handle_mcp_adapter_tools_list( $tools ) {
+		if ( self::is_outdated( self::get_active_version() ) && 'yes' !== get_option( self::IN_USE_OPTION ) ) {
+			update_option( self::IN_USE_OPTION, 'yes', true );
+		}
+
+		return $tools;
 	}
 
 	/**
@@ -48,9 +77,8 @@ class McpAdapterVersionNotice {
 	 * @internal
 	 */
 	public function handle_admin_notices(): void {
-		// A plugin that loads the adapter only on rest_api_init gets no notice, because admin pages never load the class.
-		$version = class_exists( 'WP\MCP\Core\McpAdapter', false ) ? (string) constant( 'WP\MCP\Core\McpAdapter::VERSION' ) : null;
-		if ( ! self::is_outdated( $version ) || ! current_user_can( 'manage_woocommerce' ) || \WC_Admin_Notices::user_has_dismissed_notice( self::NOTICE ) ) {
+		$version = self::get_active_version();
+		if ( ! self::is_outdated( $version ) || 'yes' !== get_option( self::IN_USE_OPTION ) || ! current_user_can( 'manage_woocommerce' ) || \WC_Admin_Notices::user_has_dismissed_notice( self::NOTICE ) ) {
 			return;
 		}
 
@@ -89,6 +117,17 @@ class McpAdapterVersionNotice {
 			. '<p>' . $message . '</p>'
 			. '</div>'
 		);
+	}
+
+	/**
+	 * Get the version of the loaded MCP Adapter class.
+	 *
+	 * A plugin that loads the adapter only on rest_api_init gets no notice, because admin pages never load the class.
+	 *
+	 * @return string|null The version, or null when no adapter is loaded.
+	 */
+	private static function get_active_version(): ?string {
+		return class_exists( 'WP\MCP\Core\McpAdapter', false ) ? (string) constant( 'WP\MCP\Core\McpAdapter::VERSION' ) : null;
 	}
 
 	/**
