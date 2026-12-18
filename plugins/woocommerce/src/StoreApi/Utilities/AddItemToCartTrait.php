@@ -5,7 +5,8 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 /**
- * The add-item steps of POST /cart/add-item, moved out of the CartAddItem route so other cart routes can reuse them.
+ * Adds one item from a request to the cart: refuses a cart item key, filters the item data, adds the item through the
+ * cart controller and fires the internal item-added action.
  *
  * The using class must extend AbstractCartRoute.
  *
