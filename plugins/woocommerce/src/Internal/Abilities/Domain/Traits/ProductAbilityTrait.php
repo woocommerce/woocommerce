@@ -2161,7 +2161,8 @@ trait ProductAbilityTrait {
 			}
 		}
 
-		$data = array(
+		$attributes = self::format_product_attributes( $product );
+		$data       = array(
 			'id'                 => $product->get_id(),
 			'name'               => $product->get_name(),
 			'slug'               => $product->get_slug(),
@@ -2206,20 +2207,20 @@ trait ProductAbilityTrait {
 			'tax_class'          => $product->get_tax_class(),
 			'backorders'         => $product->get_backorders(),
 			'parent_id'          => (int) $product->get_parent_id(),
-			'attributes'         => self::format_product_attributes( $product ),
+			'attributes'         => array_values( $attributes ),
 			'variation_ids'      => $product instanceof \WC_Product_Variable ? self::read_variation_children( $product, false )['all'] : array(),
 		);
 
 		if ( $product instanceof \WC_Product_Variable ) {
 			$data['default_attributes'] = array();
-			$attributes                 = $product->get_attributes();
 			foreach ( $product->get_default_attributes() as $key => $option ) {
-				if ( ! ( ( $attributes[ $key ] ?? null ) instanceof \WC_Product_Attribute ) || '' === $option ) {
+				$attribute = $attributes[ $key ] ?? null;
+				if ( empty( $attribute['variation'] ) || '' === $option || ! in_array( $option, $attribute['options'], true ) ) {
 					continue;
 				}
 				$data['default_attributes'][] = array(
-					'id'     => $attributes[ $key ]->get_id(),
-					'name'   => wc_attribute_label( $attributes[ $key ]->get_name(), $product ),
+					'id'     => $attribute['id'],
+					'name'   => $attribute['name'],
 					'option' => $option,
 				);
 			}
@@ -2265,14 +2266,14 @@ trait ProductAbilityTrait {
 	 * `attributes` input: options on a parent, one option on a variation.
 	 *
 	 * @param \WC_Product $product Product object.
-	 * @return array<int, array<string, mixed>>
+	 * @return array<int|string, array<string, mixed>> Attributes keyed by slug.
 	 */
 	private static function format_product_attributes( \WC_Product $product ): array {
 		$output = array();
 
 		foreach ( $product->get_attributes() as $slug => $attribute ) {
 			if ( $attribute instanceof \WC_Product_Attribute ) {
-				$output[] = array(
+				$output[ $slug ] = array(
 					'id'        => $attribute->get_id(),
 					'name'      => wc_attribute_label( $attribute->get_name(), $product ),
 					'options'   => self::get_attribute_option_slugs( $attribute ),
@@ -2287,7 +2288,7 @@ trait ProductAbilityTrait {
 				if ( '' !== (string) $attribute ) {
 					$picked['option'] = (string) $attribute;
 				}
-				$output[] = $picked;
+				$output[ $slug ] = $picked;
 			}
 		}
 
