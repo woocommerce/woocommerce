@@ -124,8 +124,9 @@ function wc_get_dimension( $dimension, $to_unit, $from_unit = '' ) {
 	$to_unit = strtolower( $to_unit );
 
 	if ( empty( $from_unit ) ) {
-		$from_unit = strtolower( get_option( 'woocommerce_dimension_unit' ) );
+		$from_unit = get_option( 'woocommerce_dimension_unit' );
 	}
+	$from_unit = strtolower( $from_unit );
 
 	if ( 'yd' === $from_unit && 'in' === $to_unit ) {
 		// Yards and inches have an exact ratio, so don't go through cm.
@@ -190,8 +191,9 @@ function wc_get_weight( $weight, $to_unit, $from_unit = '' ) {
 	$to_unit = strtolower( $to_unit );
 
 	if ( empty( $from_unit ) ) {
-		$from_unit = strtolower( get_option( 'woocommerce_weight_unit' ) );
+		$from_unit = get_option( 'woocommerce_weight_unit' );
 	}
+	$from_unit = strtolower( $from_unit );
 
 	if ( WeightUnit::POUND === $from_unit && WeightUnit::OUNCE === $to_unit ) {
 		// Pounds and ounces have an exact ratio, so don't go through kg.
