@@ -743,6 +743,81 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving a blank class leaves its cost available to REST clients.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 * @param bool $unclassified Whether the product has no class.
+	 */
+	public function test_blank_cost_remains_automatic_after_save( bool $unclassified ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '5', 'class' );
+		$package['contents'] = array( $package['contents'][1] );
+		if ( $unclassified ) {
+			$package['contents'][0]['data']->set_shipping_class_id( 0 );
+		}
+		$key = $unclassified ? 'no_class_cost' : 'class_cost_' . $classes[1]->term_id;
+		$this->save_current_method_settings();
+
+		$controller = new WC_REST_Shipping_Zone_Methods_Controller();
+		$request    = new WP_REST_Request( 'PUT' );
+		$request->set_param( 'settings', array( $key => '9' ) );
+		$controller->update_fields( 1, $this->sut, $request );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '14', current( $this->sut->rates )->get_cost() );
+	}
+
+	/**
+	 * @testdox A checkout-only filter can still provide a price after saving blank settings.
+	 */
+	public function test_filtered_cost_after_blank_save(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '5', 'class' );
+		$this->save_current_method_settings();
+		$cost_key = 'class_cost_' . $classes[1]->term_id;
+		add_filter(
+			'woocommerce_shipping_flat_rate_instance_option',
+			static function ( $value, $key ) use ( $cost_key ) {
+				return $key === $cost_key ? '9' : $value;
+			},
+			10,
+			2
+		);
+
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '24', current( $this->sut->rates )->get_cost() );
+	}
+
+	/**
+	 * @testdox A REST cost update preserves a merchant's explicit restriction.
+	 *
+	 * @testWith ["none", 1]
+	 *           ["unavailable", 0]
+	 * @param string $behavior Saved choice.
+	 * @param int    $count Expected number of rates.
+	 */
+	public function test_rest_update_preserves_explicit_behavior( string $behavior, int $count ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '5', 'class', $behavior, '7' );
+		$key        = 'class_cost_' . $classes[1]->term_id;
+		$controller = new WC_REST_Shipping_Zone_Methods_Controller();
+		$request    = new WP_REST_Request( 'PUT' );
+		$request->set_param( 'settings', array( $key => '9' ) );
+		$controller->update_fields( 1, $this->sut, $request );
+
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->assertSame( '9', $this->sut->get_option( $key ) );
+		$this->assertSame( $behavior, $this->sut->get_option( 'class_cost_behavior_' . $classes[1]->term_id ) );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $count, $this->sut->rates );
+		if ( $count ) {
+			$this->assertSame( '15', current( $this->sut->rates )->get_cost() );
+		}
+	}
+
+	/**
 	 * @testdox Legacy slug costs remain active when the newer term-id cost is blank.
 	 */
 	public function test_class_behavior_preserves_legacy_slug_cost(): void {

@@ -55,6 +55,7 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		);
 		$this->init();
 
+		add_filter( 'woocommerce_shipping_flat_rate_instance_settings_values', array( self::class, 'handle_class_cost_settings' ), 10, 2 );
 		add_action( 'woocommerce_update_options_shipping_' . $this->id, array( $this, 'process_admin_options' ) );
 	}
 
@@ -88,6 +89,53 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		$cost     = $this->get_option( $cost_key, $fields[ $cost_key ]['default'] ?? '' );
 
 		return '' === $cost ? ShippingClassCostBehavior::NONE : ShippingClassCostBehavior::ADD;
+	}
+
+	/**
+	 * Keep blank costs automatic so a later REST update or filter can supply a price.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @param mixed $settings Submitted instance settings.
+	 * @param mixed $method   Shipping method being saved.
+	 * @return mixed
+	 */
+	public static function handle_class_cost_settings( $settings, $method ) {
+		if ( ! is_array( $settings ) || ! $method instanceof self ) {
+			return $settings;
+		}
+
+		$previous = get_option( $method->get_instance_option_key(), array() );
+		$fields   = $method->get_instance_form_fields();
+		foreach ( $settings as $key => $cost ) {
+			if ( 'no_class_cost' === $key ) {
+				$behavior_key = 'no_class_cost_behavior';
+			} elseif ( preg_match( '/^class_cost_([0-9]+)$/', (string) $key, $matches ) ) {
+				$behavior_key = 'class_cost_behavior_' . $matches[1];
+			} else {
+				continue;
+			}
+
+			$default  = $fields[ $key ]['default'] ?? '';
+			$behavior = $settings[ $behavior_key ] ?? '';
+
+			if ( '' !== $settings[ $key ] || ShippingClassCostBehavior::UNAVAILABLE === $behavior ) {
+				continue;
+			}
+
+			if ( ShippingClassCostBehavior::NONE === $behavior && ShippingClassCostBehavior::NONE === ( $previous[ $behavior_key ] ?? '' ) ) {
+				continue;
+			}
+
+			// A blank cost would otherwise fall back to the pre-2.5 slug price.
+			if ( '' !== $default && '' !== $behavior ) {
+				$settings[ $behavior_key ] = ShippingClassCostBehavior::NONE;
+			} else {
+				unset( $settings[ $behavior_key ] );
+			}
+		}
+
+		return $settings;
 	}
 
 	/**
