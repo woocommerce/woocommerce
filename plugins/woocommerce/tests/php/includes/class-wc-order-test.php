@@ -234,6 +234,28 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should still run the item filter for linked lines that come after an unlinked line.
+	 */
+	public function test_item_filter_runs_for_linked_lines_after_unlinked_line(): void {
+		$order            = $this->create_order_with_lines( 1, 2 );
+		$filtered_product = array();
+
+		add_filter(
+			'woocommerce_order_item_needs_processing',
+			function ( $needs_processing, $product ) use ( &$filtered_product ) {
+				$filtered_product[] = $product;
+				return false;
+			},
+			10,
+			2
+		);
+
+		$this->assertTrue( wc_get_order( $order->get_id() )->needs_processing(), 'The unlinked line should keep the order needing processing' );
+		$this->assertCount( 2, $filtered_product, 'The filter should run once per linked line' );
+		$this->assertContainsOnlyInstancesOf( WC_Product::class, $filtered_product );
+	}
+
+	/**
 	 * Create a saved order with unlinked lines followed by virtual, downloadable lines.
 	 *
 	 * @param int $unlinked_count             Number of line items with no linked product.
@@ -250,6 +272,9 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 			$item->set_total( '10' );
 			$order->add_item( $item );
 		}
+
+		// add_product() saves its line at once, so the unlinked lines are saved first to keep them ahead in the item order.
+		$order->save();
 
 		for ( $i = 0; $i < $virtual_downloadable_count; $i++ ) {
 			$order->add_product( $this->create_virtual_downloadable_product() );
