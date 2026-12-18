@@ -183,6 +183,38 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox update_tables() runs dbDelta again on installed tables, so schema additions reach them.
+	 */
+	public function test_update_tables_reapplies_schema_when_installed(): void {
+		update_option( LocationsController::TABLES_CREATED_OPTION, 'yes' );
+		$installed = new class() extends LocationsController {
+			/**
+			 * Number of create_tables() calls.
+			 *
+			 * @var int
+			 */
+			public $create_calls = 0;
+			// phpcs:disable Squiz.Commenting.FunctionComment.Missing
+			public function is_enabled(): bool {
+				return true;
+			}
+			public function tables_exist(): bool {
+				return true;
+			}
+			public function create_tables(): void {
+				++$this->create_calls;
+			}
+			// phpcs:enable Squiz.Commenting.FunctionComment.Missing
+		};
+		$announced = did_action( LocationsController::LOCATIONS_READY_ACTION );
+
+		$installed->update_tables();
+
+		$this->assertSame( 1, $installed->create_calls );
+		$this->assertSame( $announced, did_action( LocationsController::LOCATIONS_READY_ACTION ), 'An installed feature must not be announced again.' );
+	}
+
+	/**
 	 * @testdox maybe_install() does not announce readiness or set the latch when the table was not created.
 	 */
 	public function test_maybe_install_does_not_latch_when_table_creation_fails(): void {

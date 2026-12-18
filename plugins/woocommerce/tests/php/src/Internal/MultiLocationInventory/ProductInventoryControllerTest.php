@@ -45,13 +45,13 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		$kept->set_type( 'pos' );
 		$kept->save();
 
-		$service->set_stock( 42, 0, $deleted_id, 5.0 );
-		$service->set_stock( 42, 0, $kept->get_id(), 7.0 );
+		$service->set_stock( 42, $deleted_id, 5.0 );
+		$service->set_stock( 42, $kept->get_id(), 7.0 );
 
 		$deleted->delete();
 
-		$this->assertEquals( 0.0, $service->get_stock( 42, 0, $deleted_id ), 'Stock for the deleted location must be removed.' );
-		$this->assertEquals( 7.0, $service->get_stock( 42, 0, $kept->get_id() ), 'Stock for other locations must stay.' );
+		$this->assertEquals( 0.0, $service->get_stock( 42, $deleted_id ), 'Stock for the deleted location must be removed.' );
+		$this->assertEquals( 7.0, $service->get_stock( 42, $kept->get_id() ), 'Stock for other locations must stay.' );
 	}
 
 	/**
@@ -68,9 +68,9 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox create_tables() creates wc_product_inventory with the unique triple key.
+	 * @testdox create_tables() creates wc_product_inventory with one row per product and location.
 	 */
-	public function test_create_tables_creates_table_with_unique_triple(): void {
+	public function test_create_tables_creates_table_with_unique_product_location(): void {
 		global $wpdb;
 
 		$controller = wc_get_container()->get( ProductInventoryController::class );
@@ -80,8 +80,31 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 
 		$table      = $controller->get_table_name();
 		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
-		$this->assertStringContainsString( 'UNIQUE KEY', $create_sql );
-		$this->assertStringContainsString( 'product_variation_location', $create_sql );
+		$this->assertStringContainsString( 'UNIQUE KEY `product_location` (`product_id`,`location_id`)', $create_sql );
+		$this->assertStringNotContainsString( '`variation_id`', $create_sql, 'Stock is keyed by the id that manages it, as in wc_reserved_stock.' );
+		$this->assertStringContainsString( '`low_stock_amount` decimal(19,6) DEFAULT NULL', $create_sql );
+	}
+
+	/**
+	 * @testdox create_tables() adds a column that is missing from an existing table.
+	 *
+	 * @ddlInTransaction The test is about dbDelta adding a column; it writes no rows before the ALTER.
+	 */
+	public function test_create_tables_adds_missing_column_to_existing_table(): void {
+		global $wpdb;
+
+		$controller = wc_get_container()->get( ProductInventoryController::class );
+		$controller->create_tables();
+		$table = $controller->get_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Trusted table name; the test needs a table from before the column existed.
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN low_stock_amount" );
+		$this->assertEmpty( $wpdb->get_results( "SHOW COLUMNS FROM {$table} LIKE 'low_stock_amount'" ) );
+
+		$controller->create_tables();
+
+		$this->assertCount( 1, $wpdb->get_results( "SHOW COLUMNS FROM {$table} LIKE 'low_stock_amount'" ) );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange
 	}
 
 	/**

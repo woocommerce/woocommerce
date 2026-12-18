@@ -32,6 +32,9 @@ class ProductInventoryController extends \Automattic\WooCommerce\Internal\Abstra
 
 	/**
 	 * Get the CREATE TABLE statement.
+	 *
+	 * The product_id column is the product or variation that manages the stock, as in wc_reserved_stock
+	 * (see WC_Product::get_stock_managed_by_id()). A NULL low_stock_amount means the store default.
 	 */
 	public function get_database_schema(): string {
 		global $wpdb;
@@ -42,12 +45,12 @@ class ProductInventoryController extends \Automattic\WooCommerce\Internal\Abstra
 		return "CREATE TABLE {$table_name} (
 	id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 	product_id bigint(20) unsigned NOT NULL,
-	variation_id bigint(20) unsigned NOT NULL DEFAULT 0,
 	location_id bigint(20) unsigned NOT NULL,
 	quantity decimal(19,6) NOT NULL DEFAULT 0,
+	low_stock_amount decimal(19,6) NULL DEFAULT NULL,
 	PRIMARY KEY  (id),
-	UNIQUE KEY product_variation_location (product_id, variation_id, location_id),
-	KEY location (location_id, product_id, variation_id)
+	UNIQUE KEY product_location (product_id, location_id),
+	KEY location (location_id, product_id)
 ) $collate;";
 	}
 

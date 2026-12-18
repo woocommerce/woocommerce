@@ -75,7 +75,7 @@ abstract class AbstractFeatureTablesInstaller {
 	}
 
 	/**
-	 * Create the owned table (dbDelta; callers guard on tables_exist()).
+	 * Create the owned table, or add columns and keys that are missing from it (dbDelta).
 	 */
 	public function create_tables(): void {
 		$this->database_util->dbdelta( $this->get_database_schema() );
@@ -110,6 +110,18 @@ abstract class AbstractFeatureTablesInstaller {
 	}
 
 	/**
+	 * Apply schema changes after a WooCommerce update, then install if needed. Core runs dbDelta()
+	 * for its own tables on every update; this does the same, so a column or key added to
+	 * get_database_schema() reaches existing tables without a migration.
+	 */
+	public function update_tables(): void {
+		if ( $this->is_enabled() && $this->tables_exist() ) {
+			$this->create_tables();
+		}
+		$this->maybe_install();
+	}
+
+	/**
 	 * Check that create_tables() made the table. dbDelta() does not report a failed CREATE.
 	 *
 	 * @throws \Exception When the table does not exist.
@@ -138,7 +150,7 @@ abstract class AbstractFeatureTablesInstaller {
 	public function register(): void {
 		add_action( 'woocommerce_feature_enabled_changed', array( $this, 'on_feature_enabled_changed' ), 10, 2 );
 		add_action( 'woocommerce_installed', array( $this, 'maybe_install' ) );
-		add_action( 'woocommerce_updated', array( $this, 'maybe_install' ) );
+		add_action( 'woocommerce_updated', array( $this, 'update_tables' ) );
 		$this->register_hooks();
 	}
 
