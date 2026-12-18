@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep accepted payment refunds on orders when later processing fails, and warn against refunding again.

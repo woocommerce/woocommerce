@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Enums\CatalogVisibility;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\DataStores\PostDataSlashing;
 use Automattic\WooCommerce\Internal\DownloadPermissionsAdjuster;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
@@ -108,6 +109,13 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 * @var array
 	 */
 	protected $updated_props = array();
+
+	/**
+	 * Lookup refreshes currently handed off to a product-type store, keyed by blog and product ID.
+	 *
+	 * @var array<string, bool>
+	 */
+	private static $refreshing_lookup_table = array();
 
 
 	/**
@@ -208,28 +216,35 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			$product->set_date_created( time() );
 		}
 
-		$id = wp_insert_post(
-			apply_filters(
-				'woocommerce_new_product_data',
-				array(
-					'post_type'      => 'product',
-					'post_status'    => $product->get_status() ? $product->get_status() : ProductStatus::PUBLISH,
-					'post_author'    => get_current_user_id(),
-					'post_title'     => $product->get_name() ? $product->get_name() : __( 'Product', 'woocommerce' ),
-					'post_content'   => $product->get_description(),
-					'post_excerpt'   => $product->get_short_description(),
-					'post_parent'    => $product->get_parent_id(),
-					'comment_status' => $product->get_reviews_allowed() ? 'open' : 'closed',
-					'ping_status'    => 'closed',
-					'menu_order'     => $product->get_menu_order(),
-					'post_password'  => $product->get_post_password( 'edit' ),
-					'post_date'      => gmdate( 'Y-m-d H:i:s', $product->get_date_created( 'edit' )->getOffsetTimestamp() ),
-					'post_date_gmt'  => gmdate( 'Y-m-d H:i:s', $product->get_date_created( 'edit' )->getTimestamp() ),
-					'post_name'      => $product->get_slug( 'edit' ),
-				)
-			),
-			true
+		/**
+		 * Filters the post data used to create a product.
+		 *
+		 * Values are unslashed. They are slashed before being passed to wp_insert_post().
+		 *
+		 * @since 3.0.0
+		 * @param array $data Post data for wp_insert_post().
+		 */
+		$post_data = apply_filters(
+			'woocommerce_new_product_data',
+			array(
+				'post_type'      => 'product',
+				'post_status'    => $product->get_status() ? $product->get_status() : ProductStatus::PUBLISH,
+				'post_author'    => get_current_user_id(),
+				'post_title'     => $product->get_name() ? $product->get_name() : __( 'Product', 'woocommerce' ),
+				'post_content'   => $product->get_description(),
+				'post_excerpt'   => $product->get_short_description(),
+				'post_parent'    => $product->get_parent_id(),
+				'comment_status' => $product->get_reviews_allowed() ? 'open' : 'closed',
+				'ping_status'    => 'closed',
+				'menu_order'     => $product->get_menu_order(),
+				'post_password'  => $product->get_post_password( 'edit' ),
+				'post_date'      => gmdate( 'Y-m-d H:i:s', $product->get_date_created( 'edit' )->getOffsetTimestamp() ),
+				'post_date_gmt'  => gmdate( 'Y-m-d H:i:s', $product->get_date_created( 'edit' )->getTimestamp() ),
+				'post_name'      => $product->get_slug( 'edit' ),
+			)
 		);
+
+		$id = wp_insert_post( PostDataSlashing::slash( $post_data ), true );
 
 		if ( $id && ! is_wp_error( $id ) ) {
 			$product->set_id( $id );
@@ -247,11 +262,16 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				throw new Exception( esc_html( sprintf( __( 'The product with SKU (%1$s) you are trying to insert is already present in the lookup table', 'woocommerce' ), $sku ) ) );
 			}
 
-			// get the post object so that we can set the status
-			// to the correct value; it is possible that the status was
-			// changed by the woocommerce_new_product_data filter above.
-			$post_object = get_post( $product->get_id() );
-			$product->set_status( $post_object->post_status );
+			// Sync the values generated on insert (status, slug, modified date). Text fields stay as set: they come from
+			// view-context getters, so syncing them would apply the getter filters twice.
+			$post_object       = get_post( $product->get_id() );
+			$post_modified_gmt = null;
+			if ( $post_object instanceof WP_Post ) {
+				$product->set_status( $post_object->post_status );
+				$product->set_slug( $post_object->post_name );
+				$post_modified_gmt = $post_object->post_modified_gmt;
+			}
+			$date_modified_before_hooks = $product->get_date_modified( 'edit' );
 
 			$this->update_post_meta( $product, true );
 			$this->update_terms( $product, true );
@@ -262,6 +282,11 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			$this->clear_caches( $product );
 
 			$product->save_meta_data();
+			// Set after the steps above, so their hooks see the same changes as before the date was synced. Skip it when one
+			// of those hooks changed the date, for example by saving the product again: that save stored its own date.
+			if ( null !== $post_modified_gmt && $product->get_date_modified( 'edit' ) === $date_modified_before_hooks ) {
+				$product->set_date_modified( $this->string_to_timestamp( $post_modified_gmt ) );
+			}
 			$product->apply_changes();
 
 			do_action( 'woocommerce_new_product', $id, $product );
@@ -326,7 +351,8 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 */
 	public function update( &$product ) {
 		$product->save_meta_data();
-		$changes = $product->get_changes();
+		$changes           = $product->get_changes();
+		$post_modified_gmt = null;
 
 		// Only update the post when the post data changes.
 		if ( array_intersect( array( 'description', 'short_description', 'name', 'parent_id', 'reviews_allowed', 'status', 'menu_order', 'date_created', 'date_modified', 'slug', 'post_password' ), array_keys( $changes ) ) ) {
@@ -363,26 +389,47 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			 * or an update purely from CRUD.
 			 */
 			if ( doing_action( 'save_post' ) ) {
-				$GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $product->get_id() ) );
+				$updated = $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $product->get_id() ) );
 				clean_post_cache( $product->get_id() );
+				if ( false !== $updated ) {
+					$post_modified_gmt = $post_data['post_modified_gmt'];
+				}
 			} else {
-				wp_update_post( array_merge( array( 'ID' => $product->get_id() ), $post_data ) );
+				wp_update_post( PostDataSlashing::slash( array_merge( array( 'ID' => $product->get_id() ), $post_data ) ) );
+
+				// While cache invalidation is suspended, clean_post_cache() does nothing, so drop the row cached before the write.
+				if ( ! empty( $GLOBALS['_wp_suspend_cache_invalidation'] ) ) {
+					wp_cache_delete( $product->get_id(), 'posts' );
+				}
+
+				// WordPress generates the slug on publish and makes it unique, so sync it back with the modified date.
+				$post_object = get_post( $product->get_id() );
+				if ( $post_object instanceof WP_Post ) {
+					$product->set_slug( $post_object->post_name );
+					$post_modified_gmt = $post_object->post_modified_gmt;
+				}
 			}
 			$product->read_meta_data( true ); // Refresh internal meta data, in case things were hooked into `save_post` or another WP hook.
 
 		} else { // Only update post modified time to record this save event.
-			$GLOBALS['wpdb']->update(
+			$modified_gmt = current_time( 'mysql', 1 );
+			$updated      = $GLOBALS['wpdb']->update(
 				$GLOBALS['wpdb']->posts,
 				array(
 					'post_modified'     => current_time( 'mysql' ),
-					'post_modified_gmt' => current_time( 'mysql', 1 ),
+					'post_modified_gmt' => $modified_gmt,
 				),
 				array(
 					'ID' => $product->get_id(),
 				)
 			);
 			clean_post_cache( $product->get_id() );
+			if ( false !== $updated ) {
+				$post_modified_gmt = $modified_gmt;
+			}
 		}
+
+		$date_modified_before_hooks = $product->get_date_modified( 'edit' );
 
 		$this->update_post_meta( $product );
 		$this->update_terms( $product );
@@ -396,6 +443,11 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			->get( DownloadPermissionsAdjuster::class )
 			->maybe_schedule_adjust_download_permissions( $product );
 
+		// Set after the steps above, so their hooks see the same changes as before the date was synced. Skip it when one
+		// of those hooks changed the date, for example by saving the product again: that save stored its own date.
+		if ( null !== $post_modified_gmt && $product->get_date_modified( 'edit' ) === $date_modified_before_hooks ) {
+			$product->set_date_modified( $this->string_to_timestamp( $post_modified_gmt ) );
+		}
 		$product->apply_changes();
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
@@ -494,7 +546,16 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 		$set_props = array();
 
 		foreach ( $meta_key_to_props as $meta_key => $prop ) {
-			$meta_value         = $post_meta_values[ $meta_key ][0] ?? null;
+			$meta_value = $post_meta_values[ $meta_key ][0] ?? null;
+
+			if ( '_default_attributes' === $meta_key && is_serialized( $meta_value ) ) {
+				// Default attributes only hold strings, so don't let a stored value create objects.
+				$default_attributes = @unserialize( trim( $meta_value ), array( 'allowed_classes' => false ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- Same as maybe_unserialize(), without objects.
+				// A whole-row object would otherwise be cast to an array of its class name and properties.
+				$set_props[ $prop ] = is_object( $default_attributes ) ? array() : $default_attributes;
+				continue;
+			}
+
 			$set_props[ $prop ] = maybe_unserialize( $meta_value ); // get_post_meta only unserializes single values.
 		}
 
@@ -996,11 +1057,36 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	/**
 	 * Refresh the product meta lookup table row for a given product.
 	 *
+	 * When the product type's data store extends this one, the refresh runs there so its lookup data is used.
+	 *
 	 * @since 10.8.0
 	 * @param int $product_id Product ID.
 	 * @return void
 	 */
 	public function refresh_product_lookup_table( int $product_id ): void {
+		$product_id = absint( $product_id );
+		if ( ! $product_id ) {
+			return;
+		}
+		$refresh_key = get_current_blog_id() . ':' . $product_id;
+
+		// Custom stores can delegate back here through a different store instance.
+		if ( empty( self::$refreshing_lookup_table[ $refresh_key ] ) ) {
+			$product_type = WC_Product_Factory::get_product_type( $product_id );
+			$data_store   = WC_Data_Store::load( is_string( $product_type ) ? 'product-' . $product_type : 'product' );
+
+			// Only hand off to a more specific store, so a customized generic store keeps its own lookup data.
+			if ( is_subclass_of( $data_store->get_current_class_name(), get_class( $this ) ) ) {
+				self::$refreshing_lookup_table[ $refresh_key ] = true;
+				try {
+					$data_store->__call( 'refresh_product_lookup_table', array( $product_id ) );
+				} finally {
+					unset( self::$refreshing_lookup_table[ $refresh_key ] );
+				}
+				return;
+			}
+		}
+
 		$this->update_lookup_table( $product_id, 'wc_product_meta_lookup' );
 	}
 
@@ -1018,8 +1104,14 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 		if ( $force || array_key_exists( 'category_ids', $changes ) ) {
 			$categories = $product->get_category_ids( 'edit' );
 
-			if ( empty( $categories ) && get_option( 'default_product_cat', 0 ) ) {
-				$categories = array( get_option( 'default_product_cat', 0 ) );
+			if ( empty( $categories ) ) {
+				$default_category_id = (int) get_option( 'default_product_cat', 0 );
+
+				// WordPress skips term IDs that no longer exist, so only a stored default goes on the object.
+				if ( $default_category_id && term_exists( $default_category_id, 'product_cat' ) ) {
+					$categories = array( $default_category_id );
+					$product->set_category_ids( $categories );
+				}
 			}
 
 			wp_set_post_terms( $product->get_id(), $categories, 'product_cat', false );
@@ -1207,6 +1299,25 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			$this->updated_props[] = 'product_type';
 			do_action( 'woocommerce_product_type_changed', $product, $old_type, $new_type );
 		}
+	}
+
+	/**
+	 * Drop the cached copies of a product and its parent, so the next read loads them from the database.
+	 * The post cache and the lookup table cache are separate from the caches that a save clears. The caches
+	 * go in order of the hooks they fire, fewest first, because a hook can read the product back or throw.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Product $product Product object.
+	 * @return void
+	 */
+	public function clean_object_cache( $product ) {
+		parent::clean_object_cache( $product );
+		foreach ( array_filter( array( $product->get_id(), $product->get_parent_id( 'edit' ) ) ) as $product_id ) {
+			clean_post_cache( $product_id );
+			wp_cache_delete( 'lookup_table', 'object_' . $product_id );
+		}
+		$this->clear_caches( $product );
 	}
 
 	/**
@@ -1749,11 +1860,11 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 * Return a list of related products (using data like categories and IDs).
 	 *
 	 * @since 3.0.0
-	 * @param array $cats_array  List of categories IDs.
-	 * @param array $tags_array  List of tags IDs.
-	 * @param array $exclude_ids Excluded IDs.
-	 * @param int   $limit       Limit of results.
-	 * @param int   $product_id  Product ID.
+	 * @param array    $cats_array  List of categories IDs.
+	 * @param array    $tags_array  List of tags IDs.
+	 * @param array    $exclude_ids Excluded IDs.
+	 * @param int      $limit       Limit of results.
+	 * @param int|null $product_id  Product ID. Only passed to the woocommerce_product_related_posts_query filter.
 	 * @return array
 	 */
 	public function get_related_products( $cats_array, $tags_array, $exclude_ids, $limit, $product_id ) {
@@ -1858,7 +1969,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 		// Sometimes I wonder if it shouldn't be part of update_lookup_table.
 		wp_cache_delete( $product_id_with_stock, 'post_meta' );
 
-		$this->update_lookup_table( $product_id_with_stock, 'wc_product_meta_lookup' );
+		$this->refresh_product_lookup_table( absint( $product_id_with_stock ) );
 	}
 
 	/**
@@ -1927,7 +2038,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 		// Sometimes I wonder if it shouldn't be part of update_lookup_table.
 		wp_cache_delete( $product_id_with_stock, 'post_meta' );
 
-		$this->update_lookup_table( $product_id_with_stock, 'wc_product_meta_lookup' );
+		$this->refresh_product_lookup_table( absint( $product_id_with_stock ) );
 
 		/**
 		 * Fire an action for this direct update so it can be detected by other code.
@@ -1991,7 +2102,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 
 		wp_cache_delete( $product_id, 'post_meta' );
 
-		$this->update_lookup_table( $product_id, 'wc_product_meta_lookup' );
+		$this->refresh_product_lookup_table( absint( $product_id ) );
 
 		/**
 		 * Fire an action for this direct update so it can be detected by other code.
@@ -2295,7 +2406,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 *
 	 * @since 3.0.0
 	 * @param int $product_id Product ID.
-	 * @return bool|string
+	 * @return string|false
 	 */
 	public function get_product_type( $product_id ) {
 		$cache_key    = WC_Cache_Helper::get_cache_prefix( 'product_' . $product_id ) . '_type_' . $product_id;
@@ -2575,7 +2686,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			'date_on_sale_to'   => '_sale_price_dates_to',
 		);
 		foreach ( $date_queries as $query_var_key => $db_key ) {
-			if ( isset( $query_vars[ $query_var_key ] ) && '' !== $query_vars[ $query_var_key ] ) {
+			if ( isset( $query_vars[ $query_var_key ] ) && '' !== $query_vars[ $query_var_key ] && array() !== $query_vars[ $query_var_key ] ) {
 
 				// Remove any existing meta queries for the same keys to prevent conflicts.
 				$existing_queries = wp_list_pluck( $wp_query_args['meta_query'], 'key', true );

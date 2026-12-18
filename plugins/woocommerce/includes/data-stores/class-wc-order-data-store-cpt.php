@@ -5,11 +5,13 @@
  * @package WooCommerce\Classes
  */
 
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrderSearchQuery;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentUtils;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -521,7 +523,7 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 					return $query_part;
 				}
 				$meta_query[] = $query_part;
-			} elseif ( is_email( $value ) ) {
+			} elseif ( is_string( $value ) && is_email( $value ) ) {
 				$meta_query['customer_emails']['value'][] = sanitize_email( $value );
 			} elseif ( is_numeric( $value ) ) {
 				$meta_query['customer_ids']['value'][] = strval( absint( $value ) );
@@ -575,78 +577,7 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 	 * @return array of ids
 	 */
 	public function search_orders( $term ) {
-		global $wpdb;
-
-		/**
-		 * Searches on meta data can be slow - this lets you choose what fields to search.
-		 * 3.0.0 added _billing_address and _shipping_address meta which contains all address data to make this faster.
-		 * This however won't work on older orders unless updated, so search a few others (expand this using the filter if needed).
-		 *
-		 * @var array
-		 */
-		$search_fields = array_map(
-			'wc_clean',
-			apply_filters(
-				'woocommerce_shop_order_search_fields',
-				array(
-					'_billing_address_index',
-					'_shipping_address_index',
-					'_billing_last_name',
-					'_billing_email',
-					'_billing_phone',
-				)
-			)
-		);
-		$order_ids     = array();
-
-		if ( is_numeric( $term ) ) {
-			$order_ids[] = absint( $term );
-		}
-
-		if ( ! empty( $search_fields ) ) {
-			$order_ids = array_unique(
-				array_merge(
-					$order_ids,
-					$wpdb->get_col(
-						$wpdb->prepare(
-							"SELECT DISTINCT p1.post_id FROM {$wpdb->postmeta} p1 WHERE p1.meta_value LIKE %s AND p1.meta_key IN ('" . implode( "','", array_map( 'esc_sql', $search_fields ) ) . "')", // @codingStandardsIgnoreLine
-							'%' . $wpdb->esc_like( wc_clean( $term ) ) . '%'
-						)
-					),
-					$wpdb->get_col(
-						$wpdb->prepare(
-							"SELECT order_id
-							FROM {$wpdb->prefix}woocommerce_order_items as order_items
-							WHERE order_item_name LIKE %s",
-							'%' . $wpdb->esc_like( wc_clean( $term ) ) . '%'
-						)
-					),
-					$wpdb->get_col(
-						$wpdb->prepare(
-							"SELECT DISTINCT os.order_id FROM {$wpdb->prefix}wc_order_stats os
-							INNER JOIN {$wpdb->prefix}wc_customer_lookup cl ON os.customer_id = cl.customer_id
-							INNER JOIN {$wpdb->usermeta} um ON cl.user_id = um.user_id
-							WHERE (um.meta_key = 'billing_phone' OR um.meta_key = 'shipping_phone')
-							AND um.meta_value = %s",
-							wc_clean( $term )
-						)
-					)
-				)
-			);
-		}
-
-		/**
-		 * Filter the order ids to be returned.
-		 *
-		 * @since 3.0.0
-		 * @param array $order_ids The order ids.
-		 * @param string $term The search term.
-		 * @param array $search_fields The search fields.
-		 * @return array
-		 */
-		$order_ids = apply_filters( 'woocommerce_shop_order_search_results', $order_ids, $term, $search_fields );
-
-		return array_map( 'absint', $order_ids );
+		return ( new OrderSearchQuery( $term ) )->get_ids();
 	}
 
 	/**
@@ -672,6 +603,17 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 		}
 		$order_id = WC_Order_Factory::get_order_id( $order );
 		update_post_meta( $order_id, '_download_permissions_granted', wc_bool_to_string( $set ) );
+		$this->sync_operational_data_change( $order_id );
+	}
+
+	/**
+	 * Copy an order to the HPOS tables after its data was changed outside of a regular save.
+	 * Does nothing unless posts are authoritative and sync is enabled.
+	 *
+	 * @param int|bool $order_id Order ID, as returned by WC_Order_Factory::get_order_id().
+	 */
+	private function sync_operational_data_change( $order_id ): void {
+		wc_get_container()->get( DataSynchronizer::class )->handle_updated_order( (int) $order_id );
 	}
 
 	/**
@@ -697,6 +639,7 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 		}
 		$order_id = WC_Order_Factory::get_order_id( $order );
 		update_post_meta( $order_id, '_recorded_sales', wc_bool_to_string( $set ) );
+		$this->sync_operational_data_change( $order_id );
 	}
 
 	/**
@@ -722,6 +665,74 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 		}
 		$order_id = WC_Order_Factory::get_order_id( $order );
 		update_post_meta( $order_id, '_recorded_coupon_usage_counts', wc_bool_to_string( $set ) );
+		$this->sync_operational_data_change( $order_id );
+	}
+
+	/**
+	 * Clears the "coupon usage counted" flag, if it is still set and the stored order status still matches the order object.
+	 *
+	 * The check and the write are one database update, so the flag is cleared by at most one call.
+	 *
+	 * @since 11.3.1
+	 *
+	 * @internal For use by wc_update_coupon_usage_counts() only.
+	 *
+	 * @param WC_Order $order Order object.
+	 * @return bool True if this call cleared the flag.
+	 */
+	public function clear_recorded_coupon_usage_counts( $order ): bool {
+		global $wpdb;
+
+		$order_id = $order->get_id();
+		$status   = $order->get_status( 'edit' );
+		if ( ! $order_id || ! $status ) {
+			return false;
+		}
+
+		// Whether a status is stored with the "wc-" prefix depends on the post statuses registered when the order was saved.
+		$cleared = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} SET meta_value = 'no'
+				WHERE post_id = %d AND meta_key = '_recorded_coupon_usage_counts' AND meta_value IN ( 'yes', 'true', '1' )
+				AND EXISTS ( SELECT 1 FROM {$wpdb->posts} WHERE ID = %d AND post_status IN ( %s, %s ) )",
+				$order_id,
+				$order_id,
+				$status,
+				'wc-' . $status
+			)
+		);
+
+		if ( (int) $cleared < 1 ) {
+			return false;
+		}
+
+		// The update above skips the meta cache, and the setter below finds nothing to change, so it would keep a stale 'yes' cached.
+		wp_cache_delete( $order_id, 'post_meta' );
+		$this->set_recorded_coupon_usage_counts( $order, false );
+		return true;
+	}
+
+	/**
+	 * Reads the "coupon usage counted" flag straight from the database, skipping the meta cache.
+	 *
+	 * @since 11.3.1
+	 *
+	 * @internal For use by WC_Abstract_Order::remove_coupon() only.
+	 *
+	 * @param WC_Order $order Order object.
+	 * @return bool
+	 */
+	public function get_stored_recorded_coupon_usage_counts( $order ): bool {
+		global $wpdb;
+
+		$value = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = '_recorded_coupon_usage_counts' ORDER BY meta_id ASC LIMIT 1",
+				$order->get_id()
+			)
+		);
+
+		return wc_string_to_bool( (string) $value );
 	}
 
 	/**
@@ -761,6 +772,7 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 		$value    = wc_bool_to_string( $set );
 		$value    = 'yes' === $value ? 'true' : 'false'; // For backward compat, we store this as true|false string.
 		update_post_meta( $order_id, '_new_order_email_sent', $value );
+		$this->sync_operational_data_change( $order_id );
 	}
 
 	/**
@@ -886,6 +898,7 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 		}
 		$order_id = WC_Order_Factory::get_order_id( $order );
 		update_post_meta( $order_id, '_order_stock_reduced', wc_bool_to_string( $set ) );
+		$this->sync_operational_data_change( $order_id );
 	}
 
 	/**
@@ -985,7 +998,7 @@ class WC_Order_Data_Store_CPT extends Abstract_WC_Order_Data_Store_CPT implement
 			'date_paid'      => '_date_paid',
 		);
 		foreach ( $date_queries as $query_var_key => $db_key ) {
-			if ( isset( $query_vars[ $query_var_key ] ) && '' !== $query_vars[ $query_var_key ] ) {
+			if ( isset( $query_vars[ $query_var_key ] ) && '' !== $query_vars[ $query_var_key ] && array() !== $query_vars[ $query_var_key ] ) {
 
 				// Remove any existing meta queries for the same keys to prevent conflicts.
 				$existing_queries = wp_list_pluck( $wp_query_args['meta_query'], 'key', true );

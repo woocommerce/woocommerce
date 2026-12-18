@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Cover Mini-Cart tax display settings with E2E tests; no production change.

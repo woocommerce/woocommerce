@@ -625,6 +625,98 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should store every prop in its own column on create and update.
+	 */
+	public function test_every_prop_round_trips_through_its_column_on_create_and_update(): void {
+		$created = array(
+			'product_id'          => 1,
+			'user_id'             => 1,
+			'user_email'          => 'first@example.com',
+			'status'              => NotificationStatus::ACTIVE,
+			'date_created'        => '2024-01-01 00:00:00',
+			'date_modified'       => '2024-02-01 00:00:00',
+			'date_confirmed'      => '2024-03-01 00:00:00',
+			'date_last_attempt'   => '2024-04-01 00:00:00',
+			'date_notified'       => '2024-05-01 00:00:00',
+			'date_cancelled'      => '2024-06-01 00:00:00',
+			'cancellation_source' => NotificationCancellationSource::USER,
+		);
+		$updated = array(
+			'product_id'          => 2,
+			'user_id'             => 2,
+			'user_email'          => 'second@example.com',
+			'status'              => NotificationStatus::CANCELLED,
+			'date_created'        => '2025-01-01 00:00:00',
+			'date_modified'       => '2025-02-01 00:00:00',
+			'date_confirmed'      => '2025-03-01 00:00:00',
+			'date_last_attempt'   => '2025-04-01 00:00:00',
+			'date_notified'       => '2025-05-01 00:00:00',
+			'date_cancelled'      => '2025-06-01 00:00:00',
+			'cancellation_source' => NotificationCancellationSource::ADMIN,
+		);
+
+		$notification = new Notification();
+		$notification->set_props( $created );
+		$notification->save();
+		$this->assert_reloaded_props( $notification->get_id(), $created );
+
+		$notification = new Notification( $notification->get_id() );
+		$notification->set_props( $updated );
+		$notification->save();
+		$this->assert_reloaded_props( $notification->get_id(), $updated );
+	}
+
+	/**
+	 * @testdox Should save a change to only the created date.
+	 */
+	public function test_update_saves_created_date_only_change(): void {
+		$notification = $this->create_notification_modified_in_the_past();
+		$notification->set_date_created( '2023-01-01 00:00:00' );
+		$notification->save();
+
+		$notification = new Notification( $notification->get_id() );
+		$this->assertSame( '2023-01-01 00:00:00', $notification->get_date_created()->format( 'Y-m-d H:i:s' ) );
+	}
+
+	/**
+	 * @testdox Should keep a column changed in the database since load when a stale object saves another prop.
+	 */
+	public function test_update_keeps_columns_changed_since_load(): void {
+		global $wpdb;
+
+		$notification = $this->create_notification_modified_in_the_past();
+		$wpdb->update(
+			$this->data_store->get_table_name(),
+			array( 'date_last_attempt_gmt' => '2025-03-01 10:00:00' ),
+			array( 'id' => $notification->get_id() )
+		);
+
+		$notification->set_user_email( 'new@example.com' );
+		$notification->save();
+
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT user_email, date_last_attempt_gmt FROM {$wpdb->prefix}wc_stock_notifications WHERE id = %d", $notification->get_id() ) );
+		$this->assertSame( 'new@example.com', $row->user_email, 'The changed prop should be saved.' );
+		$this->assertSame( '2025-03-01 10:00:00', $row->date_last_attempt_gmt, 'A column the object did not change should keep its newer value.' );
+	}
+
+	/**
+	 * @testdox Should not overwrite a status saved by another object with the stale object's value.
+	 */
+	public function test_update_from_stale_object_keeps_status_saved_by_another_object(): void {
+		$stale = $this->create_notification_modified_in_the_past();
+		$fresh = new Notification( $stale->get_id() );
+		$fresh->set_status( NotificationStatus::CANCELLED );
+		$fresh->save();
+
+		$stale->set_user_email( 'new@example.com' );
+		$stale->save();
+
+		$notification = new Notification( $stale->get_id() );
+		$this->assertSame( NotificationStatus::CANCELLED, $notification->get_status() );
+		$this->assertSame( 'new@example.com', $notification->get_user_email() );
+	}
+
+	/**
 	 * Test querying notifications.
 	 */
 	public function test_query_notifications() {
@@ -787,6 +879,7 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 	 * Test querying notifications with a last attempt limit.
 	 */
 	public function test_query_notifications_with_last_attempt_limit() {
+		$now          = time();
 		$notification = new Notification();
 		$notification->set_product_id( 1 );
 		$notification->set_user_id( 1 );
@@ -794,29 +887,29 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 
 		$notifications = $this->data_store->query(
 			array(
-				'last_attempt_limit' => time(),
+				'last_attempt_limit' => $now,
 			)
 		);
 		// First notification is returned because it has no last attempt date.
 		$this->assertCount( 1, $notifications );
 
-		$notification->set_date_last_attempt( time() );
+		$notification->set_date_last_attempt( $now );
 		$notification->save();
 
 		$notifications = $this->data_store->query(
 			array(
-				'last_attempt_limit' => time(),
+				'last_attempt_limit' => $now,
 			)
 		);
 		// Second notification is returned because we need to older than now.
 		$this->assertCount( 0, $notifications );
 
-		$notification->set_date_last_attempt( time() - 1000 );
+		$notification->set_date_last_attempt( $now - 1000 );
 		$notification->save();
 
 		$notifications = $this->data_store->query(
 			array(
-				'last_attempt_limit' => time(),
+				'last_attempt_limit' => $now,
 			)
 		);
 		$this->assertCount( 1, $notifications );
@@ -974,6 +1067,40 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox query() returning objects should build them from the fetched rows and load all meta in one query.
+	 */
+	public function test_query_objects_does_not_read_each_notification(): void {
+		global $wpdb;
+
+		$ids = array();
+		for ( $i = 1; $i <= 3; $i++ ) {
+			$notification = new Notification();
+			$notification->set_product_id( 1 );
+			$notification->set_user_email( "test{$i}@test.com" );
+			$notification->add_meta_data( 'test_meta', "value_{$i}" );
+			$notification->save();
+			$ids[] = $notification->get_id();
+		}
+
+		$queries_before = $wpdb->num_queries;
+		$notifications  = $this->data_store->query(
+			array(
+				'product_id' => 1,
+				'return'     => 'objects',
+			)
+		);
+
+		$this->assertSame( 2, $wpdb->num_queries - $queries_before, 'Expected one query for the rows and one for their meta.' );
+		$this->assertCount( 3, $notifications );
+		foreach ( $notifications as $index => $notification ) {
+			$this->assertSame( $ids[ $index ], $notification->get_id() );
+			$this->assertSame( 'value_' . ( $index + 1 ), $notification->get_meta( 'test_meta' ) );
+			$this->assertEquals( ( new Notification( $ids[ $index ] ) )->get_data(), $notification->get_data() );
+			$this->assertEmpty( $notification->get_changes() );
+		}
+	}
+
+	/**
 	 * @testdox notification_exists_by_email() should match a stored lowercase row from mixed-case input.
 	 */
 	public function test_notification_exists_by_email_is_case_insensitive(): void {
@@ -1015,6 +1142,22 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 		$notification->save();
 
 		return new Notification( $notification->get_id() );
+	}
+
+	/**
+	 * Assert that a notification read again from the database has the expected props.
+	 *
+	 * @param int   $notification_id The notification ID.
+	 * @param array $expected        Expected prop values keyed by prop, with dates as `Y-m-d H:i:s`.
+	 */
+	private function assert_reloaded_props( int $notification_id, array $expected ): void {
+		$notification = new Notification( $notification_id );
+
+		foreach ( $expected as $prop => $value ) {
+			$actual = $notification->{"get_$prop"}();
+			$actual = $actual instanceof \WC_DateTime ? $actual->format( 'Y-m-d H:i:s' ) : $actual;
+			$this->assertSame( $value, $actual, "The $prop prop should round-trip through the database." );
+		}
 	}
 
 	/**

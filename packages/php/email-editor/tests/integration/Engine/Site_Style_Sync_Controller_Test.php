@@ -12,11 +12,18 @@ namespace Automattic\WooCommerce\EmailEditor\Tests\Integration\Engine;
 use Automattic\WooCommerce\EmailEditor\Engine\Site_Style_Sync_Controller;
 use Automattic\WooCommerce\EmailEditor\Tests\Integration\Email_Editor_Integration_Test_Case;
 use WP_Theme_JSON;
+use WP_Theme_JSON_Resolver;
 
 /**
  * Class Site_Style_Sync_Controller_Test
  */
 class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Case {
+	/**
+	 * Theme that was active before the test.
+	 *
+	 * @var string
+	 */
+	private string $previous_theme = '';
 
 	/**
 	 * Site Style Sync Controller instance.
@@ -32,9 +39,19 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		parent::setUp();
 
 		// Switch theme for easier testing theme colors.
+		$this->previous_theme = get_stylesheet();
 		switch_theme( 'twentytwentyfour' );
 
 		$this->controller = new Site_Style_Sync_Controller();
+	}
+
+	/**
+	 * Switch back to the theme from before the test. Switching also clears WordPress's
+	 * cached theme styles, which the database rollback does not reset.
+	 */
+	public function tearDown(): void {
+		switch_theme( $this->previous_theme );
+		parent::tearDown();
 	}
 
 	/**
@@ -131,11 +148,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		// Use reflection to set the private site_theme property.
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -144,6 +157,153 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		$this->assertArrayHasKey( 'palette', $synced_data['settings']['color'] );
 		$this->assertEquals( '#007cba', $synced_data['settings']['color']['palette'][0]['color'] );
 		$this->assertEquals( 'Primary Color', $synced_data['settings']['color']['palette'][0]['name'] );
+	}
+
+	/**
+	 * Test a palette color email clients can’t render is not synced.
+	 *
+	 * Twenty Twenty-Five defines `accent-6` as color-mix(). It comes first here because the synced
+	 * palette has to stay a list: WP_Theme_JSON reads one without a first entry as a set of origins.
+	 */
+	public function test_sync_site_styles_leaves_out_palette_colors_email_clients_cannot_render(): void {
+		$this->use_site_theme(
+			array(
+				'version'  => 3,
+				'settings' => array(
+					'color' => array(
+						'palette' => array(
+							array(
+								'slug'  => 'accent-6',
+								'color' => 'color-mix(in srgb, currentColor 20%, transparent)',
+								'name'  => 'Accent 6',
+							),
+							array(
+								'slug'  => 'accent-1',
+								'color' => '#ffee58',
+								'name'  => 'Accent 1',
+							),
+							array(
+								'slug'  => 'primary',
+								'color' => 'var(--wp--preset--color--accent-1)',
+								'name'  => 'Primary',
+							),
+							// Only a plain reference to a palette color is kept. The email has no other variables.
+							array(
+								'slug'  => 'brand',
+								'color' => 'var(--wp--custom--brand)',
+								'name'  => 'Brand',
+							),
+							array(
+								'slug'  => 'tint',
+								'color' => 'color-mix(in srgb, var(--wp--preset--color--accent-1) 20%, transparent)',
+								'name'  => 'Tint',
+							),
+						),
+					),
+				),
+			)
+		);
+
+		$synced_data = $this->controller->sync_site_styles();
+
+		$this->assertEquals(
+			array(
+				array(
+					'slug'  => 'accent-1',
+					'color' => '#ffee58',
+					'name'  => 'Accent 1',
+				),
+				array(
+					'slug'  => 'primary',
+					'color' => 'var(--wp--preset--color--accent-1)',
+					'name'  => 'Primary',
+				),
+			),
+			$synced_data['settings']['color']['palette'],
+			'A color that points at another palette color is kept: the renderer resolves it.'
+		);
+
+		$synced_theme = $this->controller->get_theme();
+		$this->assertInstanceOf( WP_Theme_JSON::class, $synced_theme );
+		$this->assertSame( array( 'accent-1', 'primary' ), array_column( $synced_theme->get_settings()['color']['palette']['theme'], 'slug' ) );
+	}
+
+	/**
+	 * Test site colors email clients can’t render are not synced, so the email theme’s own apply.
+	 *
+	 * Text and background go together: a site text color on the email theme’s background, or the
+	 * other way round, can be unreadable.
+	 */
+	public function test_sync_site_styles_leaves_out_style_colors_email_clients_cannot_render(): void {
+		$this->use_site_theme(
+			array(
+				'version' => 3,
+				'styles'  => array(
+					'color'    => array(
+						'text'       => '#111111',
+						'background' => 'light-dark(#ffffff, #000000)',
+					),
+					'elements' => array(
+						'heading' => array( 'color' => array( 'text' => 'color-mix(in srgb, #ff0000 85%, #000000)' ) ),
+						'button'  => array( 'color' => array( 'text' => 'var(--wp--custom--brand)' ) ),
+						'link'    => array( 'color' => array( 'text' => '#0000ff' ) ),
+					),
+				),
+			)
+		);
+
+		$synced_styles = $this->controller->sync_site_styles()['styles'];
+
+		$this->assertSame( array(), $synced_styles['color'], 'A text color is not synced without its background.' );
+		$this->assertSame( array(), $synced_styles['elements']['heading']['color'] );
+		$this->assertSame( array(), $synced_styles['elements']['button']['color'], 'A variable that is not a palette color is not synced.' );
+		$this->assertSame( array( 'text' => '#0000ff' ), $synced_styles['elements']['link']['color'], 'A color email clients can render is still synced.' );
+	}
+
+	/**
+	 * Test site colors that point at a palette color are synced as they are.
+	 *
+	 * The site theme can’t resolve a reference to one of core’s colors, and the renderer does it
+	 * later. Twenty Twenty-Four’s Fossil style sets its button text this way.
+	 */
+	public function test_sync_site_styles_keeps_style_colors_that_point_at_a_palette_color(): void {
+		$this->use_site_theme(
+			array(
+				'version' => 3,
+				'styles'  => array(
+					'color'    => array(
+						'text'       => 'var:preset|color|black',
+						'background' => 'var:preset|color|pale-pink',
+					),
+					'elements' => array(
+						'button' => array(
+							'color' => array(
+								'text'       => 'var(--wp--preset--color--white)',
+								'background' => '#65574e',
+							),
+						),
+					),
+				),
+			)
+		);
+
+		$synced_styles = $this->controller->sync_site_styles()['styles'];
+
+		// WP_Theme_JSON rewrites the `var:preset|` form as a CSS variable.
+		$this->assertSame(
+			array(
+				'background' => 'var(--wp--preset--color--pale-pink)',
+				'text'       => 'var(--wp--preset--color--black)',
+			),
+			$synced_styles['color']
+		);
+		$this->assertSame(
+			array(
+				'background' => '#65574e',
+				'text'       => 'var(--wp--preset--color--white)',
+			),
+			$synced_styles['elements']['button']['color']
+		);
 	}
 
 	/**
@@ -166,10 +326,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -197,11 +354,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		// Use reflection to set the private site_theme property.
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -234,11 +387,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		// Use reflection to set the private site_theme property.
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -279,10 +428,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -371,10 +517,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -403,11 +546,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		// Use reflection to set the private site_theme property.
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -478,10 +617,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -619,10 +755,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -659,10 +792,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -767,10 +897,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -897,10 +1024,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		// Create a mock theme.
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -1048,11 +1172,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		);
 		$site_theme      = new WP_Theme_JSON( $site_theme_data );
 
-		// Use reflection to set the site theme.
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $site_theme );
+		$this->set_cached_site_theme( $site_theme );
 
 		$synced_data = $this->controller->sync_site_styles( $base_theme );
 
@@ -1080,10 +1200,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		);
 		$site_theme      = new WP_Theme_JSON( $site_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $site_theme );
+		$this->set_cached_site_theme( $site_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -1170,10 +1287,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -1208,10 +1322,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 
 		$mock_theme = new WP_Theme_JSON( $mock_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $mock_theme );
+		$this->set_cached_site_theme( $mock_theme );
 
 		$synced_data = $this->controller->sync_site_styles();
 
@@ -1245,10 +1356,7 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 		);
 		$site_theme      = new WP_Theme_JSON( $site_theme_data );
 
-		$reflection          = new \ReflectionClass( $this->controller );
-		$site_theme_property = $reflection->getProperty( 'site_theme' );
-		$site_theme_property->setAccessible( true );
-		$site_theme_property->setValue( $this->controller, $site_theme );
+		$this->set_cached_site_theme( $site_theme );
 
 		$synced_data = $this->controller->sync_site_styles( $base_theme );
 
@@ -1318,6 +1426,128 @@ class Site_Style_Sync_Controller_Test extends \Email_Editor_Integration_Test_Cas
 					"The $slug stack quotes a name that isn't a single family: $name"
 				);
 			}
+		}
+	}
+
+	/**
+	 * Test the site theme is loaded once while the site stays the same.
+	 */
+	public function test_get_theme_reuses_site_theme_for_same_site(): void {
+		$site_theme_loads = 0;
+		add_filter(
+			'woocommerce_email_editor_site_theme',
+			static function ( $site_theme ) use ( &$site_theme_loads ) {
+				++$site_theme_loads;
+				return $site_theme;
+			}
+		);
+
+		$this->controller->get_theme();
+		$this->controller->get_theme();
+
+		$this->assertSame( 1, $site_theme_loads );
+	}
+
+	/**
+	 * Test the site theme comes from the current site after switch_to_blog().
+	 *
+	 * @group ms-required
+	 */
+	public function test_get_theme_uses_current_site_styles_after_switch_to_blog(): void {
+		$this->skipWithoutMultisite();
+		$this->saveSiteStyles( array( 'color' => array( 'text' => '#1a2b3c' ) ) );
+		$other_site_id = $this->createSite();
+		switch_to_blog( $other_site_id );
+		$this->saveSiteStyles( array( 'color' => array( 'text' => '#3c2b1a' ) ) );
+		restore_current_blog();
+
+		$this->controller->get_theme();
+		switch_to_blog( $other_site_id );
+		$other_site_theme = $this->controller->get_theme();
+		restore_current_blog();
+		// Another switch that doesn't use the email editor leaves the other site's data in core's cache, so get_theme() has to notice the site change itself.
+		switch_to_blog( $other_site_id );
+		$this->fillCoreUserDataCache();
+		restore_current_blog();
+		$main_site_theme = $this->controller->get_theme();
+
+		$this->assertInstanceOf( WP_Theme_JSON::class, $other_site_theme );
+		$this->assertSame( '#3c2b1a', $other_site_theme->get_data()['styles']['color']['text'] ?? null, 'The other site should get its own site styles.' );
+		$this->assertInstanceOf( WP_Theme_JSON::class, $main_site_theme );
+		$this->assertSame( '#1a2b3c', $main_site_theme->get_data()['styles']['color']['text'] ?? null, 'The main site should get its own site styles back after restore_current_blog().' );
+	}
+
+	/**
+	 * Test loading another site's theme leaves none of its data in core's cache after restore_current_blog().
+	 *
+	 * @group ms-required
+	 */
+	public function test_get_theme_while_switched_leaves_no_other_site_data_in_core_after_restore(): void {
+		$this->skipWithoutMultisite();
+		$this->saveSiteStyles( array( 'color' => array( 'text' => '#1a2b3c' ) ) );
+		$other_site_id = $this->createSite();
+		switch_to_blog( $other_site_id );
+		$this->saveSiteStyles( array( 'color' => array( 'text' => '#3c2b1a' ) ) );
+		$this->controller->get_theme();
+		$this->fillCoreUserDataCache();
+		restore_current_blog();
+
+		$user_styles = WP_Theme_JSON_Resolver::get_user_data()->get_raw_data()['styles'] ?? array();
+		$this->assertSame( '#1a2b3c', $user_styles['color']['text'] ?? null, 'The site that switched should get its own site styles back.' );
+	}
+
+	/**
+	 * Test the first site theme load inside switch_to_blog() ignores core's cache of the original site.
+	 *
+	 * @group ms-required
+	 */
+	public function test_get_theme_first_loaded_while_switched_uses_current_site_styles(): void {
+		$this->skipWithoutMultisite();
+		$this->saveSiteStyles( array( 'color' => array( 'text' => '#1a2b3c' ) ) );
+		$other_site_id = $this->createSite();
+		switch_to_blog( $other_site_id );
+		$this->saveSiteStyles( array( 'color' => array( 'text' => '#3c2b1a' ) ) );
+		restore_current_blog();
+		$this->fillCoreUserDataCache();
+
+		switch_to_blog( $other_site_id );
+		$other_site_theme = $this->controller->get_theme();
+		restore_current_blog();
+
+		$this->assertInstanceOf( WP_Theme_JSON::class, $other_site_theme );
+		$this->assertSame( '#3c2b1a', $other_site_theme->get_data()['styles']['color']['text'] ?? null );
+	}
+
+	/**
+	 * Make the controller sync the given theme data as the site theme.
+	 *
+	 * @param array $theme_data Theme JSON data.
+	 */
+	private function use_site_theme( array $theme_data ): void {
+		add_filter(
+			'woocommerce_email_editor_site_theme',
+			static function () use ( $theme_data ) {
+				return new WP_Theme_JSON( $theme_data, 'theme' );
+			}
+		);
+	}
+
+	/**
+	 * Set the controller's cached site theme, as if it had loaded it for the current site.
+	 *
+	 * @param WP_Theme_JSON $site_theme Site theme.
+	 */
+	private function set_cached_site_theme( WP_Theme_JSON $site_theme ): void {
+		$reflection = new \ReflectionClass( $this->controller );
+		foreach (
+			array(
+				'site_theme'         => $site_theme,
+				'site_theme_blog_id' => get_current_blog_id(),
+			) as $property_name => $value
+		) {
+			$property = $reflection->getProperty( $property_name );
+			$property->setAccessible( true );
+			$property->setValue( $this->controller, $value );
 		}
 	}
 }

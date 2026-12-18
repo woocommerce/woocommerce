@@ -10,11 +10,16 @@ namespace Automattic\WooCommerce\Internal\Admin;
 use Automattic\WooCommerce\Enums\DefaultCustomerAddress;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Download_Directories;
 use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Exception;
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use UnexpectedValueException;
 use WC_Admin_Notices;
 use WC_Admin_Status;
 use WC_Helper_Updater;
@@ -32,6 +37,16 @@ class SiteHealth {
 	 * REST API namespace for tests that Site Health runs asynchronously.
 	 */
 	private const REST_NAMESPACE = 'wc-site-health/v1';
+
+	/**
+	 * Minimum order metadata rows before the table size check can recommend investigation.
+	 */
+	private const ORDER_META_ROW_COUNT_THRESHOLD = 1000000;
+
+	/**
+	 * Minimum metadata rows per order before the table size check can recommend investigation.
+	 */
+	private const ORDER_META_ROWS_PER_ORDER_THRESHOLD = 200;
 
 	/**
 	 * Class instance.
@@ -80,7 +95,7 @@ class SiteHealth {
 				$tests['direct'][ $test_id ] = array(
 					'label'     => $test['label'],
 					'test'      => $run,
-					'skip_cron' => true,
+					'skip_cron' => $test['skip_cron'] ?? true,
 				);
 				continue;
 			}
@@ -180,7 +195,12 @@ class SiteHealth {
 		$actions_html = '';
 		if ( ! $is_good && ! empty( $data['actions'] ) ) {
 			foreach ( $data['actions'] as $action ) {
-				$url           = is_callable( $action['url'] ) ? ( $action['url'] )( $context ) : $action['url'];
+				$url = is_callable( $action['url'] ) ? ( $action['url'] )( $context ) : $action['url'];
+
+				if ( empty( $url ) ) {
+					continue;
+				}
+
 				$actions_html .= $this->get_site_health_action( $url, $action['label'], ! empty( $action['new_tab'] ) );
 			}
 		}
@@ -206,14 +226,16 @@ class SiteHealth {
 	 *   - badge: 'security' or 'performance'.
 	 *   - async: optional; true to run the test after the page loads, for checks that make loopback requests.
 	 *   - check: callable returning bool (true = good) or array (empty = good, otherwise context for description/actions).
+	 *   - skip_cron: whether to exclude a direct test from scheduled checks (defaults to true).
 	 *   - good: result data when the check passes (label, description).
 	 *   - fail: result data when the check fails (status defaults to 'recommended', label, description, optional actions).
-	 *     Label, status, and description may be callables that receive the check context.
+	 *     Label, status, and description may be callables that receive the check context. An action URL may be a callable
+	 *     too; the action is left out when it returns an empty value.
 	 *
 	 * @return array<string, array>
 	 */
 	protected function get_woocommerce_site_health_tests(): array {
-		return array(
+		$tests = array(
 			'woocommerce_secure_connection'            => array(
 				'label' => __( 'WooCommerce secure connection', 'woocommerce' ),
 				'badge' => 'security',
@@ -245,37 +267,65 @@ class SiteHealth {
 					'description' => function () {
 						return $this->uses_redirect_download_method()
 							? __( 'The directory used for downloadable product files is not browsable from the web.', 'woocommerce' )
-							: __( 'Downloadable product files cannot be accessed directly from the web.', 'woocommerce' );
+							: __( 'Files in the WooCommerce uploads directory cannot be accessed directly from the web.', 'woocommerce' );
 					},
 				),
 				'fail'  => array(
 					'status'      => function ( ?array $context ) {
-						return ! empty( $context['unverified'] ) ? 'recommended' : 'critical';
+						return empty( $context ) ? 'critical' : 'recommended';
 					},
 					'label'       => function ( ?array $context ) {
 						if ( ! empty( $context['unverified'] ) ) {
 							return __( 'WooCommerce could not verify uploads directory protection', 'woocommerce' );
 						}
 
+						if ( ! empty( $context['nothing_stored'] ) ) {
+							return __( 'WooCommerce uploads directory is not protected', 'woocommerce' );
+						}
+
 						return $this->uses_redirect_download_method()
 							? __( 'WooCommerce uploads directory is browsable from the web', 'woocommerce' )
-							: __( 'Downloadable product files can be accessed directly from the web', 'woocommerce' );
+							: __( 'Files in the WooCommerce uploads directory can be accessed directly from the web', 'woocommerce' );
 					},
 					'description' => function ( ?array $context ) {
 						if ( $this->uses_redirect_download_method() ) {
 							return ! empty( $context['unverified'] )
 								? __( 'A loopback request to the WooCommerce uploads directory failed, so WooCommerce could not confirm whether directory browsing is disabled. Check your server configuration or try again later.', 'woocommerce' )
-								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' );
+								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 						}
 
-						return ! empty( $context['unverified'] )
-							? __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login.', 'woocommerce' )
-							: __( 'Anyone with the URL of a downloadable product file can download it without buying the product. Configure your web server to block direct access to the WooCommerce uploads directory.', 'woocommerce' );
+						if ( ! empty( $context['unverified'] ) ) {
+							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login.', 'woocommerce' );
+						}
+
+						if ( ! empty( $context['products_unknown'] ) ) {
+							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Nothing is stored there right now, but WooCommerce could not check whether your store has downloadable products because product data is being updated. Check again once the update finishes, and block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
+						}
+
+						if ( ! empty( $context['nothing_stored'] ) ) {
+							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Your store has no downloadable products and nothing stored there is at risk right now, but files added later would be. Block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
+						}
+
+						return __( 'Anyone with the URL of a file in the WooCommerce uploads directory, such as a downloadable product file, can download it. Configure your web server to block direct access to this directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 					},
 					'actions'     => array(
 						array(
 							'url'     => 'https://woocommerce.com/document/digital-downloadable-product-handling/#protecting-your-uploads-directory',
 							'label'   => __( 'Learn how to protect downloads', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) && ! empty( $GLOBALS['is_apache'] )
+								? 'https://developer.woocommerce.com/docs/code-snippets/using_apache_server_to_protect_your_uploads_directory/'
+								: '',
+							'label'   => __( 'Apache configuration guide', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) && ! empty( $GLOBALS['is_nginx'] )
+								? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/'
+								: '',
+							'label'   => __( 'NGINX configuration guide', 'woocommerce' ),
 							'new_tab' => true,
 						),
 					),
@@ -520,6 +570,100 @@ class SiteHealth {
 				),
 			),
 		);
+
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$tests['woocommerce_order_meta_table_size'] = array(
+				'label'     => __( 'WooCommerce order metadata table size', 'woocommerce' ),
+				'badge'     => 'performance',
+				'skip_cron' => false,
+				'check'     => fn() => $this->get_order_meta_table_size_issue(),
+				'good'      => array(
+					'label'       => __( 'WooCommerce order metadata table passed the size check', 'woocommerce' ),
+					'description' => __( 'WooCommerce did not detect an unusually large order metadata table.', 'woocommerce' ),
+				),
+				'fail'      => array(
+					'label'       => static fn( array $context ) => ! empty( $context['unverified'] )
+						? __( 'WooCommerce could not check the order metadata table size', 'woocommerce' )
+						: __( 'WooCommerce order metadata table is unusually large', 'woocommerce' ),
+					'description' => static fn( array $context ) => ! empty( $context['unverified'] )
+						? __( 'The database did not return row estimates for the order tables, so WooCommerce could not check the order metadata table size.', 'woocommerce' )
+						: sprintf(
+							/* translators: 1: Estimated number of order metadata rows. 2: Estimated number of order rows. */
+							__( 'The row counts are %1$s for the order metadata table and %2$s for the orders table. These are estimates and may be out of date. Excess order metadata can slow down checkout and order management. Ask your hosting provider or support team to investigate before deleting data.', 'woocommerce' ),
+							number_format_i18n( $context['meta_rows'] ),
+							number_format_i18n( $context['order_rows'] )
+						),
+				),
+			);
+		}
+
+		return $tests;
+	}
+
+	/**
+	 * Get estimated row counts for the HPOS orders and metadata tables.
+	 *
+	 * @return array{order_rows: int, meta_rows: int}|null
+	 */
+	private function get_hpos_table_statistics(): ?array {
+		global $wpdb;
+
+		$tables     = array(
+			'order_rows' => OrdersTableDataStore::get_orders_table_name(),
+			'meta_rows'  => OrdersTableDataStore::get_meta_table_name(),
+		);
+		$row_counts = array();
+
+		foreach ( $tables as $key => $table ) {
+			// LIKE limits the lookup to the named table, unlike WHERE, which reads every table in the schema on MySQL 5.7 and MariaDB.
+			// Naming the table also lets a database drop-in route the query to the server that holds it. The name is not passed
+			// through esc_like() because drop-ins would then read it with a leftover backslash (see WordPress core ticket #57149).
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This reads database-maintained table statistics during Site Health checks.
+			$statuses = $wpdb->get_results( $wpdb->prepare( 'SHOW TABLE STATUS LIKE %s', $table ), ARRAY_A );
+			$status   = null;
+
+			// LIKE treats `_` as a wildcard, so only use the row for this exact table.
+			foreach ( (array) $statuses as $row ) {
+				if ( isset( $row['Name'] ) && 0 === strcasecmp( $row['Name'], $table ) ) {
+					$status = $row;
+					break;
+				}
+			}
+
+			if ( ! is_array( $status ) || ! isset( $status['Rows'] ) || ! is_numeric( $status['Rows'] ) ) {
+				return null;
+			}
+
+			$row_counts[ $key ] = (int) $status['Rows'];
+		}
+
+		return array(
+			'order_rows' => $row_counts['order_rows'],
+			'meta_rows'  => $row_counts['meta_rows'],
+		);
+	}
+
+	/**
+	 * Get context when the order metadata table is unusually large, or when its size could not be checked.
+	 *
+	 * @return array{order_rows: int, meta_rows: int}|array{unverified: true}|array{}
+	 */
+	private function get_order_meta_table_size_issue(): array {
+		$table_statistics = $this->get_hpos_table_statistics();
+
+		if ( null === $table_statistics ) {
+			return array( 'unverified' => true );
+		}
+
+		if ( $table_statistics['meta_rows'] < self::ORDER_META_ROW_COUNT_THRESHOLD ) {
+			return array();
+		}
+
+		if ( 0 !== $table_statistics['order_rows'] && intdiv( $table_statistics['meta_rows'], $table_statistics['order_rows'] ) < self::ORDER_META_ROWS_PER_ORDER_THRESHOLD ) {
+			return array();
+		}
+
+		return $table_statistics;
 	}
 
 	/**
@@ -631,16 +775,116 @@ class SiteHealth {
 	 * With the "Redirect only" download method files are served directly by design, so only directory browsing is checked.
 	 * Other methods need the files themselves to be blocked.
 	 *
-	 * @return bool|array{unverified: true}
+	 * An unprotected directory is only critical when something there is at risk: a downloadable product, or a file
+	 * other than the ones WooCommerce adds itself.
+	 *
+	 * @return bool|array{unverified: true}|array{nothing_stored: true, products_unknown?: true}
 	 */
 	private function is_uploads_directory_protected() {
-		$status = $this->uses_redirect_download_method() ? $this->get_uploads_directory_browsing_status() : $this->get_uploads_file_access_status();
+		$uses_redirect = $this->uses_redirect_download_method();
+		$status        = $uses_redirect ? $this->get_uploads_directory_browsing_status() : $this->get_uploads_file_access_status();
 
 		if ( 'unverified' === $status ) {
 			return array( 'unverified' => true );
 		}
 
-		return 'protected' === $status;
+		if ( 'protected' === $status ) {
+			return true;
+		}
+
+		if ( $uses_redirect ) {
+			return false;
+		}
+
+		$has_downloadable_products = $this->store_has_downloadable_products();
+
+		if ( true === $has_downloadable_products || $this->has_files_in_uploads_directory() ) {
+			return false;
+		}
+
+		return null === $has_downloadable_products
+			? array(
+				'nothing_stored'   => true,
+				'products_unknown' => true,
+			)
+			: array( 'nothing_stored' => true );
+	}
+
+	/**
+	 * Check whether any product or variation is downloadable.
+	 *
+	 * @return bool|null True when one is or the query fails, null while the product lookup table is being regenerated.
+	 */
+	private function store_has_downloadable_products(): ?bool {
+		global $wpdb;
+
+		if ( get_option( 'woocommerce_product_lookup_table_is_generating' ) ) {
+			return null;
+		}
+
+		$product_id = $wpdb->get_var( "SELECT product_id FROM {$wpdb->wc_product_meta_lookup} WHERE downloadable = 1 LIMIT 1" );
+
+		return null !== $product_id || '' !== $wpdb->last_error;
+	}
+
+	/**
+	 * Check whether the WooCommerce uploads directory holds any file besides the ones WooCommerce adds itself.
+	 *
+	 * Those are the index.html and .htaccess guard files, Site Health test files and the MaxMind GeoLite2 database,
+	 * which has a random file name and holds public data. The scan stops after a fixed number of entries.
+	 *
+	 * @return bool True when it does, when the directory can't be read, or when it has too many entries to scan.
+	 */
+	private function has_files_in_uploads_directory(): bool {
+		$directory = wp_get_upload_dir()['basedir'] . '/woocommerce_uploads';
+
+		if ( ! is_dir( $directory ) ) {
+			return false;
+		}
+
+		try {
+			$entries = new RecursiveIteratorIterator(
+				new RecursiveDirectoryIterator( $directory, FilesystemIterator::SKIP_DOTS ),
+				RecursiveIteratorIterator::SELF_FIRST
+			);
+			$scanned = 0;
+
+			foreach ( $entries as $entry ) {
+				if ( ++$scanned > 500 ) {
+					return true;
+				}
+
+				$name = $entry->getFilename();
+
+				if (
+					( $entry->isDir() && ! $entry->isLink() )
+					|| in_array( $name, array( 'index.html', '.htaccess' ), true )
+					|| preg_match( '/^wc-site-health-[0-9a-f]{12}\.txt$/', $name )
+					|| ( 0 === $entries->getDepth() && preg_match( '/^([a-zA-Z0-9]+-)?GeoLite2-Country\.mmdb$/', $name ) )
+				) {
+					continue;
+				}
+
+				return true;
+			}
+		} catch ( UnexpectedValueException $e ) {
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Point Apache sites that serve the WooCommerce uploads directory at the most likely cause: an ignored .htaccess file.
+	 *
+	 * @return string The explanation with a leading space, or '' on other web servers.
+	 */
+	private function get_ignored_htaccess_hint(): string {
+		if ( empty( $GLOBALS['is_apache'] ) ) {
+			return '';
+		}
+
+		return ' ' . __( 'If your site runs on Apache, check that it reads the .htaccess file WooCommerce adds to this directory. Apache ignores it when AllowOverride is set to None.', 'woocommerce' );
 	}
 
 	/**

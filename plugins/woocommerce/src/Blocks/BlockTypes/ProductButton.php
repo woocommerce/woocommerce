@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Blocks\BlockTypes\AddToCartWithOptions\Utils;
 use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Utilities\InCartQuantity;
+use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 
 /**
  * ProductButton class.
@@ -59,9 +60,9 @@ class ProductButton extends AbstractBlock {
 	/**
 	 * Include and render the block.
 	 *
-	 * @param array    $attributes Block attributes. Default empty array.
-	 * @param string   $content    Block content. Default empty string.
-	 * @param WP_Block $block      Block instance.
+	 * @param array     $attributes Block attributes. Default empty array.
+	 * @param string    $content    Block content. Default empty string.
+	 * @param \WP_Block $block      Block instance.
 	 * @return string Rendered block type output.
 	 */
 	protected function render( $attributes, $content, $block ) {
@@ -99,8 +100,8 @@ class ProductButton extends AbstractBlock {
 		$ajax_add_to_cart_enabled = get_option( 'woocommerce_enable_ajax_add_to_cart' ) === 'yes';
 		$is_ajax_button           = ( ( $ajax_add_to_cart_enabled && $product->supports( 'ajax_add_to_cart' ) ) || $is_descendant_of_add_to_cart_form ) && $is_product_purchasable && ! $cart_redirect_after_add;
 		$html_element             = $is_ajax_button || ( $is_descendant_of_add_to_cart_form && ! $product->is_type( ProductType::EXTERNAL ) ) ? 'button' : 'a';
-		$styles_and_classes       = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes', 'margin' ) );
-		$classname                = StyleAttributesUtils::get_classes_by_attributes( $attributes, array( 'extra_classes' ) );
+		$styles_and_classes       = StyleAttributesUtils::get_manual_serialization_styles( $attributes, $block->block_type );
+		$classname                = $attributes['className'] ?? '';
 		$custom_width_classes     = isset( $attributes['width'] ) ? 'has-custom-width wp-block-button__width-' . $attributes['width'] : '';
 		$custom_align_classes     = isset( $attributes['textAlign'] ) ? 'align-' . $attributes['textAlign'] : '';
 		$html_classes             = implode(
@@ -145,6 +146,8 @@ class ProductButton extends AbstractBlock {
 			}
 		}
 
+		$initial_quantity = $is_descendant_of_add_to_cart_form ? 1 : wc_get_container()->get( ProductUtil::class )->get_catalog_add_to_cart_quantity( $product );
+
 		/**
 		 * This filter is documented in includes/wc-template-functions.php.
 		 *
@@ -153,7 +156,7 @@ class ProductButton extends AbstractBlock {
 		$args = apply_filters(
 			'woocommerce_loop_add_to_cart_args',
 			array(
-				'quantity'   => 1,
+				'quantity'   => $initial_quantity,
 				'class'      => $html_classes,
 				'attributes' => array_merge(
 					$attributes,
@@ -171,6 +174,17 @@ class ProductButton extends AbstractBlock {
 		$default_quantity = 1;
 		if ( ! $is_descendant_of_add_to_cart_form && isset( $args['quantity'] ) && is_numeric( $args['quantity'] ) ) {
 			$default_quantity = wc_stock_amount( (float) $args['quantity'] );
+		}
+
+		if ( ! $is_descendant_of_add_to_cart_form ) {
+			$button_data      = wc_get_container()->get( ProductUtil::class )->get_catalog_add_to_cart_button_data( $product, $default_quantity );
+			$add_to_cart_text = $button_data['text'] ?? $add_to_cart_text;
+			if ( isset( $add_to_cart_url, $args['attributes']['href'] ) && esc_url( $add_to_cart_url ) === $args['attributes']['href'] ) {
+				$args['attributes']['href'] = esc_url( $button_data['url'] );
+			}
+			if ( ( $args['attributes']['aria-label'] ?? null ) === $button_data['original_description'] ) {
+				$args['attributes']['aria-label'] = $button_data['description'];
+			}
 		}
 
 		$context = array(
@@ -255,6 +269,7 @@ class ProductButton extends AbstractBlock {
 
 		$button_directives = $is_descendant_of_add_to_cart_form ?
 			'data-wp-class--disabled="woocommerce/add-to-cart-with-options::!state.isFormValid"
+			data-wp-bind--aria-disabled="woocommerce/add-to-cart-with-options::!state.isFormValid"
 			data-wp-bind--hidden="woocommerce/add-to-cart-with-options::!state.allowsAddingToCart"
 			data-wp-on--click="actions.handlePressedState"' :
 			'data-wp-on--click="actions.addCartItem"';

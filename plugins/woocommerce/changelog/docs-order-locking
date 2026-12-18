@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Document the shared checkout order locking mechanism; no production change.

@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
+use Automattic\WooCommerce\Tests\Internal\AbilitiesApi\TestVariableProduct;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
@@ -305,7 +306,6 @@ class WC_Post_Data_Test extends \WC_Unit_Test_Case {
 			}
 			add_filter( 'query', array( $this, '_create_temporary_tables' ) );
 			add_filter( 'query', array( $this, '_drop_temporary_tables' ) );
-			remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		}
 	}
 
@@ -514,5 +514,175 @@ class WC_Post_Data_Test extends \WC_Unit_Test_Case {
 
 		$this->assertSame( array( $product_1->get_id(), $product_2->get_id() ), $synced_ids, 'Each product should be synced at most once per request' );
 		$this->assertEmpty( $wc_deferred_product_sync, 'The queue should be empty after the sync' );
+	}
+
+	/**
+	 * @testdox Renaming an attribute term should rename the defaults of several products together and keep a default saved while the rename runs.
+	 */
+	public function test_renaming_attribute_term_keeps_defaults_saved_during_the_rename(): void {
+		global $wpdb;
+		$attribute = WC_Helper_Product::create_attribute( 'color', array( 'blue' ) );
+		$taxonomy  = $attribute['attribute_taxonomy'];
+		$products  = array();
+		foreach ( array( 'renamed', 'saved' ) as $label ) {
+			$products[ $label ] = new WC_Product_Variable();
+			$products[ $label ]->set_default_attributes(
+				array(
+					$taxonomy => 'blue',
+					'note'    => $label,
+				)
+			);
+			$products[ $label ]->save();
+		}
+		$saved_meanwhile = array(
+			$taxonomy => 'blue',
+			'note'    => 'saved meanwhile',
+		);
+		// Another request saves the second product between the rename reading the rows and writing them.
+		$save = function ( $query ) use ( $wpdb, $products, $saved_meanwhile, &$save ) {
+			if ( 0 === strpos( $query, "UPDATE {$wpdb->postmeta} SET meta_value = CASE" ) ) {
+				remove_filter( 'query', $save );
+				$wpdb->update(
+					$wpdb->postmeta,
+					array( 'meta_value' => serialize( $saved_meanwhile ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value, WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+					array(
+						'post_id'  => $products['saved']->get_id(),
+						'meta_key' => '_default_attributes', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					)
+				);
+			}
+			return $query;
+		};
+		add_filter( 'query', $save );
+
+		wp_update_term( $attribute['term_ids'][0], $taxonomy, array( 'slug' => 'navy-blue' ) );
+		remove_filter( 'query', $save );
+
+		$this->assertSame(
+			array(
+				$taxonomy => 'navy-blue',
+				'note'    => 'renamed',
+			),
+			get_post_meta( $products['renamed']->get_id(), '_default_attributes', true ),
+			'The default for the renamed term should change'
+		);
+		$this->assertSame( $saved_meanwhile, get_post_meta( $products['saved']->get_id(), '_default_attributes', true ), 'A default saved during the rename should be kept' );
+	}
+
+	/**
+	 * @testdox Renaming an attribute term should update the default attributes that use it and leave other default values unchanged.
+	 */
+	public function test_renaming_attribute_term_updates_only_matching_default_attributes(): void {
+		$attribute = WC_Helper_Product::create_attribute( 'color', array( 'blue' ) );
+		$taxonomy  = $attribute['attribute_taxonomy'];
+		// A custom attribute value can hold the same text as the stored taxonomy/slug pair.
+		$custom_value = serialize( $taxonomy ) . serialize( 'blue' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+		$product      = new WC_Product_Variable();
+		$product->set_default_attributes(
+			array(
+				$taxonomy => 'blue',
+				'note'    => $custom_value,
+			)
+		);
+		$product->save();
+
+		wp_update_term( $attribute['term_ids'][0], $taxonomy, array( 'slug' => 'navy-blue' ) );
+
+		$this->assertSame(
+			array(
+				$taxonomy => 'navy-blue',
+				'note'    => $custom_value,
+			),
+			get_post_meta( $product->get_id(), '_default_attributes', true ),
+			'Only the default for the renamed term should change'
+		);
+	}
+
+	/**
+	 * @testdox Renaming an attribute term should leave default attributes that hold objects unchanged, without creating the objects.
+	 */
+	public function test_renaming_attribute_term_leaves_default_attributes_with_objects_alone(): void {
+		global $wpdb;
+
+		ObjectInstantiationProbe::$was_unserialized = false;
+		$attribute                                  = WC_Helper_Product::create_attribute( 'color', array( 'blue' ) );
+		$taxonomy                                   = $attribute['attribute_taxonomy'];
+		$product                                    = new WC_Product_Variable();
+		$product->set_default_attributes( array( $taxonomy => 'blue' ) );
+		$product->save();
+		// Store the row directly, as only a corrupted row can hold an object.
+		$stored = serialize( // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+			array(
+				$taxonomy => 'blue',
+				'probe'   => new ObjectInstantiationProbe(),
+			)
+		);
+		$wpdb->update(
+			$wpdb->postmeta,
+			array( 'meta_value' => $stored ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			array(
+				'post_id'  => $product->get_id(),
+				'meta_key' => '_default_attributes', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			)
+		);
+
+		wp_update_term( $attribute['term_ids'][0], $taxonomy, array( 'slug' => 'navy-blue' ) );
+
+		$this->assertFalse( ObjectInstantiationProbe::$was_unserialized, 'The rename must not create objects stored in default attributes' );
+		$this->assertSame(
+			$stored,
+			$wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = '_default_attributes'", $product->get_id() ) ),
+			'A row holding an object should not be rewritten'
+		);
+	}
+
+	/**
+	 * Data provider for test_type_change_deletes_variations_by_class.
+	 *
+	 * @return array[]
+	 */
+	public function data_provider_type_changes(): array {
+		return array(
+			'extension variable type to simple' => array( TestVariableProduct::class, WC_Product_Simple::class, true ),
+			'variable to simple'                => array( WC_Product_Variable::class, WC_Product_Simple::class, true ),
+			'variable to extension variable'    => array( WC_Product_Variable::class, TestVariableProduct::class, false ),
+			'extension variable to variable'    => array( TestVariableProduct::class, WC_Product_Variable::class, false ),
+			'simple with children to external'  => array( WC_Product_Simple::class, WC_Product_External::class, false ),
+		);
+	}
+
+	/**
+	 * @testdox A type change deletes the variations when the product stops being variable, judged by its class.
+	 *
+	 * @dataProvider data_provider_type_changes
+	 *
+	 * @param string $from    Class of the product before the change.
+	 * @param string $to      Class of the product after the change.
+	 * @param bool   $deleted Whether the variations should be deleted.
+	 */
+	public function test_type_change_deletes_variations_by_class( string $from, string $to, bool $deleted ): void {
+		add_filter(
+			'woocommerce_product_class',
+			static fn( $classname, $product_type ) => 'test-variable' === $product_type ? TestVariableProduct::class : $classname,
+			10,
+			2
+		);
+		add_filter(
+			'woocommerce_data_stores',
+			static fn( array $stores ): array => $stores + array( 'product-test-variable' => 'WC_Product_Variable_Data_Store_CPT' )
+		);
+		$product = new $from();
+		$product->save();
+		$ids = array();
+		for ( $i = 0; $i < 2; $i++ ) {
+			$variation = new WC_Product_Variation();
+			$variation->set_parent_id( $product->get_id() );
+			$ids[] = $variation->save();
+		}
+
+		( new $to( $product->get_id() ) )->save();
+
+		$remaining = array_filter( $ids, static fn( $id ) => null !== get_post( $id ) );
+		$this->assertSame( $deleted ? array() : $ids, array_values( $remaining ) );
 	}
 }

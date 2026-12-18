@@ -163,6 +163,51 @@ class Styles_Helper_Test extends \Email_Editor_Unit_Test {
 	}
 
 	/**
+	 * Color values, and whether email clients can render them.
+	 *
+	 * @return array<string, array{mixed, bool}>
+	 */
+	public function emailSafeColorProvider(): array {
+		return array(
+			'hex'                        => array( '#abcdef', true ),
+			'short hex'                  => array( '#abc', true ),
+			'hex with alpha'             => array( '#aabbccdd', true ),
+			'uppercase hex in spaces'    => array( '  #ABCDEF  ', true ),
+			'rgb'                        => array( 'rgb(1, 2, 3)', true ),
+			'rgba'                       => array( 'rgba(1, 2, 3, 0.5)', true ),
+			'hsl, space separated'       => array( 'hsl(120deg 50% 50%)', true ),
+			'hsla, uppercase'            => array( 'HSLA(120, 50%, 50%, 0.3)', true ),
+			'keyword'                    => array( 'white', true ),
+			'keyword, mixed case'        => array( 'currentColor', true ),
+
+			// Twenty Twenty-Five’s accent-6.
+			'color-mix'                  => array( 'color-mix(in srgb, currentColor 20%, transparent)', false ),
+			'light-dark'                 => array( 'light-dark(#ffffff, #000000)', false ),
+			'preset variable'            => array( 'var(--wp--preset--color--base)', false ),
+			'oklch'                      => array( 'oklch(0.7 0.1 200)', false ),
+			'rgb with a nested variable' => array( 'rgb(var(--red), 0, 0)', false ),
+			'rgba with calc'             => array( 'rgba(0, 0, 0, calc(1 - 0.5))', false ),
+			'unclosed function'          => array( 'rgb(1, 2, 3', false ),
+			'incomplete hex'             => array( '#zz', false ),
+			'not a color value'          => array( 'dark-gray', false ),
+			'empty'                      => array( '', false ),
+			'not a string'               => array( array( '#abcdef' ), false ),
+		);
+	}
+
+	/**
+	 * Test it tells a color email clients can render from one they drop.
+	 *
+	 * @dataProvider emailSafeColorProvider
+	 *
+	 * @param mixed $color    Color value.
+	 * @param bool  $expected Whether email clients can render it.
+	 */
+	public function testItIdentifiesEmailSafeColors( $color, bool $expected ): void {
+		$this->assertSame( $expected, Styles_Helper::is_email_safe_color( $color ) );
+	}
+
+	/**
 	 * Test it resolves a slug against every palette origin, highest priority first.
 	 */
 	public function testItResolvesColorsFromEveryPaletteOrigin(): void {
@@ -912,5 +957,96 @@ class Styles_Helper_Test extends \Email_Editor_Unit_Test {
 		$this->assertSame( '16', Styles_Helper::remove_css_unit( '16em' ) );
 		$this->assertSame( '100', Styles_Helper::remove_css_unit( '100%' ) );
 		$this->assertSame( '100', Styles_Helper::remove_css_unit( '100vh' ) );
+	}
+
+	/**
+	 * A font size becomes a plain px length an email can use, or null when it can't.
+	 *
+	 * @dataProvider static_font_size_provider
+	 * @param string      $input Font size.
+	 * @param string|null $expected Static px length, or null.
+	 */
+	public function testItConvertsFontSizeToStaticPx( string $input, ?string $expected ): void {
+		$this->assertSame( $expected, Styles_Helper::get_static_font_size( $input ) );
+	}
+
+	/**
+	 * Font sizes and their static px value.
+	 */
+	public function static_font_size_provider(): array {
+		return array(
+			'px'                 => array( '32px', '32px' ),
+			'rem'                => array( '2rem', '32px' ),
+			'clamp'              => array( 'clamp(20px, 2vw, 40px)', '20px' ),
+			'extra declarations' => array( '16px;display:none;--x:1px', null ),
+			'unknown'            => array( 'large', null ),
+		);
+	}
+
+	/**
+	 * Test percentages resolve against the containing width, including one written without a leading zero.
+	 *
+	 * @dataProvider provide_percentage_lengths
+	 * @param string     $value CSS length.
+	 * @param float|null $expected Expected length in px.
+	 */
+	public function testItResolvesPercentagesAgainstTheContainingWidth( string $value, ?float $expected ): void {
+		$this->assertSame( $expected, Styles_Helper::resolve_percentage_to_px( $value, 600 ) );
+	}
+
+	/**
+	 * Lengths and their size in px in a 600px containing block.
+	 *
+	 * @return array<string, array{string, float|null}>
+	 */
+	public function provide_percentage_lengths(): array {
+		return array(
+			'whole percentage' => array( '5%', 30.0 ),
+			'no leading zero'  => array( '.5%', 3.0 ),
+			'not a percentage' => array( '5px', null ),
+		);
+	}
+
+	/**
+	 * Test it keeps a background position the block sets, including zero.
+	 */
+	public function testItKeepsBackgroundPositionSetByBlock(): void {
+		$block_styles = array(
+			'declarations' => array(
+				'background-image'    => "url('https://example.com/image.jpg')",
+				'background-size'     => 'contain',
+				'background-position' => '0',
+			),
+			'css'          => '',
+			'classnames'   => '',
+		);
+
+		$result = Styles_Helper::add_background_image_defaults( $block_styles );
+
+		$this->assertSame( '0', $result['declarations']['background-position'] );
+	}
+
+	/**
+	 * Only plain rgb() and hsl() colors are let through; any other function is still refused.
+	 *
+	 * @dataProvider color_function_declaration_provider
+	 * @param string $declaration Declaration the style engine checks.
+	 * @param bool   $expected Whether it is allowed.
+	 */
+	public function testItAllowsOnlyPlainColorFunctions( string $declaration, bool $expected ): void {
+		$this->assertSame( $expected, Styles_Helper::allow_color_functions( false, $declaration ) );
+	}
+
+	/**
+	 * Declarations and whether they are allowed.
+	 */
+	public function color_function_declaration_provider(): array {
+		return array(
+			'rgba()'              => array( 'background-color: rgba(17, 17, 17, 0.85)', true ),
+			'hsl() space syntax'  => array( 'border: 1px solid hsl(120deg 50% 50% / 0.5)', true ),
+			'url() beside color'  => array( 'background: url(x) rgba(0, 0, 0, 0.5)', false ),
+			'variable in color'   => array( 'color: rgba(var(--x), 1)', false ),
+			'other function name' => array( 'color: xrgb(0, 0, 0)', false ),
+		);
 	}
 }

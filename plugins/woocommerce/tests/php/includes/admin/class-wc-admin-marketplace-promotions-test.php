@@ -33,22 +33,32 @@ class WC_Admin_Marketplace_Promotions_Test extends WC_Unit_Test_Case {
 	);
 
 	/**
-	 * Callback registered on option_active_plugins by tests that need a plugin to read as active.
+	 * The promotions locale before the test, or null if it was not set yet.
 	 *
-	 * @var callable|null
+	 * @var string|null
 	 */
-	private $active_plugins_filter = null;
+	private ?string $original_promotions_locale = null;
+
+	/**
+	 * Remember the promotions locale so tearDown can restore it.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+
+		$locale                           = new ReflectionProperty( WC_Admin_Marketplace_Promotions::class, 'locale' );
+		$this->original_promotions_locale = $locale->isInitialized() ? WC_Admin_Marketplace_Promotions::$locale : null;
+	}
 
 	/**
 	 * Clean up state between tests.
 	 */
 	public function tearDown(): void {
+		// A typed static cannot go back to uninitialized, so only a value that was set before can be restored.
+		if ( null !== $this->original_promotions_locale ) {
+			WC_Admin_Marketplace_Promotions::$locale = $this->original_promotions_locale;
+		}
 		delete_transient( WC_Admin_Marketplace_Promotions::TRANSIENT_NAME );
 		delete_option( 'woocommerce_allow_tracking' );
-		if ( null !== $this->active_plugins_filter ) {
-			remove_filter( 'option_active_plugins', $this->active_plugins_filter );
-			$this->active_plugins_filter = null;
-		}
 		$this->reset_orders_promo_cache();
 		wp_set_current_user( 0 );
 
@@ -66,6 +76,88 @@ class WC_Admin_Marketplace_Promotions_Test extends WC_Unit_Test_Case {
 		$card = new ReflectionProperty( WC_Admin_Marketplace_Promotions::class, 'orders_promo_card' );
 		$card->setAccessible( true );
 		$card->setValue( null, null );
+	}
+
+	/**
+	 * @testdox The scheduled promotions update only calls WooCommerce.com when marketplace suggestions are on and promotions are not suppressed.
+	 * @testWith ["yes", false, 1]
+	 *           ["no", false, 0]
+	 *           [null, false, 1]
+	 *           ["yes", true, 0]
+	 *
+	 * @param string|null $setting           Marketplace suggestions setting, or null to leave it unset.
+	 * @param bool        $suppressed        Whether the suppression filter returns true.
+	 * @param int         $expected_requests Expected number of requests to the promotions API.
+	 */
+	public function test_update_promotions_respects_marketplace_suggestions_setting( ?string $setting, bool $suppressed, int $expected_requests ): void {
+		delete_option( 'woocommerce_show_marketplace_suggestions' );
+		if ( null !== $setting ) {
+			update_option( 'woocommerce_show_marketplace_suggestions', $setting );
+		}
+		add_filter( 'woocommerce_marketplace_suppress_promotions', $suppressed ? '__return_true' : '__return_false' );
+		set_transient( WC_Admin_Marketplace_Promotions::TRANSIENT_NAME, array( array( 'id' => 'stale' ) ) );
+
+		$this->http_responder = static fn() => array(
+			'response' => array( 'code' => 200 ),
+			'body'     => '[]',
+		);
+
+		$suppress_filter_runs = did_filter( 'woocommerce_marketplace_suppress_promotions' );
+
+		WC_Admin_Marketplace_Promotions::update_promotions();
+
+		$this->assertSame( $suppress_filter_runs + 1, did_filter( 'woocommerce_marketplace_suppress_promotions' ), 'The suppression filter should still run, whatever the setting.' );
+		$requests = array_filter( $this->http_requests, static fn( $request ) => str_starts_with( $request['url'], WC_Admin_Marketplace_Promotions::PROMOTIONS_API_URL ) );
+		$this->assertCount( $expected_requests, $requests, 'Promotions should be requested only when marketplace suggestions are on.' );
+		$this->assertSame( array(), get_transient( WC_Admin_Marketplace_Promotions::TRANSIENT_NAME ), 'Cached promotions should be replaced with an empty list.' );
+	}
+
+	/**
+	 * @testdox Cached promotions and the Extensions menu badge are hidden as soon as marketplace suggestions are turned off or promotions are suppressed.
+	 * @testWith ["yes", false, true]
+	 *           ["no", false, false]
+	 *           ["yes", true, false]
+	 *
+	 * @param string $setting        Marketplace suggestions setting.
+	 * @param bool   $suppressed     Whether the suppression filter returns true.
+	 * @param bool   $expect_visible Whether the cached promotions should be shown.
+	 */
+	public function test_cached_promotions_respect_marketplace_suggestions_setting( string $setting, bool $suppressed, bool $expect_visible ): void {
+		update_option( 'woocommerce_show_marketplace_suggestions', $setting );
+		add_filter( 'woocommerce_marketplace_suppress_promotions', $suppressed ? '__return_true' : '__return_false' );
+		set_transient(
+			WC_Admin_Marketplace_Promotions::TRANSIENT_NAME,
+			array(
+				array(
+					'id'            => 'extensions-sale',
+					'date_from_gmt' => '2025-01-01 00:00:00',
+					'date_to_gmt'   => '2099-01-01 00:00:00',
+					'format'        => 'menu_bubble',
+					'menu_item_id'  => 'woocommerce-marketplace',
+					'content'       => array( 'en_US' => 'Sale' ),
+				),
+			)
+		);
+
+		// init() sets the locale on admin requests; tests never run it.
+		WC_Admin_Marketplace_Promotions::$locale = 'en_US';
+
+		$show_bubble = new ReflectionMethod( WC_Admin_Marketplace_Promotions::class, 'maybe_show_bubble_promotions' );
+		$show_bubble->setAccessible( true );
+		$show_bubble->invoke( null );
+		$menu_items = apply_filters(
+			'woocommerce_marketplace_menu_items',
+			array(
+				array(
+					'id'     => 'woocommerce-marketplace',
+					'parent' => 'woocommerce',
+					'title'  => 'Extensions',
+				),
+			)
+		);
+
+		$this->assertCount( $expect_visible ? 1 : 0, WC_Admin_Marketplace_Promotions::get_active_promotions(), 'Active promotions should follow the marketplace suggestions setting.' );
+		$this->assertSame( $expect_visible, str_contains( $menu_items[0]['title'], 'Sale' ), 'The Extensions menu badge should follow the marketplace suggestions setting.' );
 	}
 
 	/**
@@ -180,11 +272,10 @@ class WC_Admin_Marketplace_Promotions_Test extends WC_Unit_Test_Case {
 		// Force WooCommerce itself to read as an active plugin, then include its slug in the
 		// exclusion list. This proves not[ or[ plugins_activated... ] ] suppresses when ANY
 		// listed plugin is active (the encoding that a single plugins_activated list would get wrong).
-		// The callback is stored so tearDown removes only it, not unrelated filters on the hook.
-		$this->active_plugins_filter = static function (): array {
+		$active_plugins_filter = static function (): array {
 			return array( 'woocommerce/woocommerce.php' );
 		};
-		add_filter( 'option_active_plugins', $this->active_plugins_filter );
+		add_filter( 'option_active_plugins', $active_plugins_filter );
 
 		$rules    = $this->pilot_rules();
 		$rules[3] = $this->add_on_exclusion_rule( array( 'woocommerce' ) );

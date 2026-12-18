@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Ask for confirmation in AI agents before they change payment method settings through the payment gateway update ability.

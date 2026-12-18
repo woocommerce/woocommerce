@@ -53,6 +53,8 @@ $store_base_country_display = isset( $countries[ $store_base_country ] ) ? $stor
 $states                     = WC()->countries->get_states( $store_base_country );
 $store_base_state           = $settings['store_base_state'] ?? '';
 $store_base_state_display   = is_array( $states ) && isset( $states[ $store_base_state ] ) ? $states[ $store_base_state ] . ' (' . $store_base_state . ')' : $store_base_state;
+$store_base_postcode        = $settings['store_base_postcode'] ?? '';
+$store_base_city            = $settings['store_base_city'] ?? '';
 
 $tax_based_on_labels  = array(
 	TaxBasedOn::SHIPPING => __( 'Customer shipping address', 'woocommerce' ),
@@ -939,6 +941,16 @@ if ( 0 < $mu_plugins_count ) :
 			<td><?php echo $store_base_state_display ? esc_html( $store_base_state_display ) : '<mark class="no">&ndash;</mark>'; ?></td>
 		</tr>
 		<tr>
+			<td data-export-label="Store base postcode"><?php esc_html_e( 'Store base postcode', 'woocommerce' ); ?>:</td>
+			<td class="help"><?php echo wc_help_tip( esc_html__( 'The postcode configured as the store base location, used to estimate tax before a customer enters an address.', 'woocommerce' ) ); ?></td>
+			<td><?php echo $store_base_postcode ? esc_html( $store_base_postcode ) : '<mark class="no">&ndash;</mark>'; ?></td>
+		</tr>
+		<tr>
+			<td data-export-label="Store base city"><?php esc_html_e( 'Store base city', 'woocommerce' ); ?>:</td>
+			<td class="help"><?php echo wc_help_tip( esc_html__( 'The city configured as the store base location, used to estimate tax before a customer enters an address.', 'woocommerce' ) ); ?></td>
+			<td><?php echo $store_base_city ? esc_html( $store_base_city ) : '<mark class="no">&ndash;</mark>'; ?></td>
+		</tr>
+		<tr>
 			<td data-export-label="Default customer location"><?php esc_html_e( 'Default customer location', 'woocommerce' ); ?>:</td>
 			<td class="help"><?php echo wc_help_tip( esc_html__( 'The location WooCommerce assumes for a customer before an address is provided.', 'woocommerce' ) ); ?></td>
 			<td><?php echo esc_html( $default_customer_location ); ?></td>
@@ -1095,7 +1107,7 @@ if ( 0 < $mu_plugins_count ) :
 			<td class="help"><?php echo wc_help_tip( esc_html__( 'The installed version of the current active theme.', 'woocommerce' ) ); ?></td>
 			<td>
 				<?php
-				if ( version_compare( $theme['version'], $theme['version_latest'], '<' ) ) {
+				if ( ! empty( $theme['version_latest'] ) && version_compare( $theme['version'], $theme['version_latest'], '<' ) ) {
 					/* translators: 1: current version. 2: latest version */
 					echo esc_html( sprintf( __( '%1$s (update to version %2$s is available)', 'woocommerce' ), $theme['version'], $theme['version_latest'] ) );
 				} else {
@@ -1135,7 +1147,7 @@ if ( 0 < $mu_plugins_count ) :
 				<td>
 					<?php
 					echo esc_html( $theme['parent_version'] );
-					if ( version_compare( $theme['parent_version'], $theme['parent_version_latest'], '<' ) ) {
+					if ( ! empty( $theme['parent_version_latest'] ) && version_compare( $theme['parent_version'], $theme['parent_version_latest'], '<' ) ) {
 						/* translators: %s: parent theme latest version */
 						echo ' &ndash; <strong style="color:red;">' . sprintf( esc_html__( '%s is available', 'woocommerce' ), esc_html( $theme['parent_version_latest'] ) ) . '</strong>';
 					}
@@ -1168,7 +1180,9 @@ if ( 0 < $mu_plugins_count ) :
 			<td class="help"><?php echo wc_help_tip( esc_html__( 'Displays whether or not the current active theme declares WooCommerce support.', 'woocommerce' ) ); ?></td>
 			<td>
 				<?php
-				if ( ! $theme['has_woocommerce_support'] ) {
+				if ( isset( $theme['is_block_theme'] ) && $theme['is_block_theme'] ) {
+					echo '<mark class="yes"><span class="dashicons dashicons-yes"></span> ' . esc_html__( 'Block themes support WooCommerce', 'woocommerce' ) . '</mark>';
+				} elseif ( ! $theme['has_woocommerce_support'] ) {
 					echo '<mark class="error"><span class="dashicons dashicons-warning"></span> ' . esc_html__( 'Not declared', 'woocommerce' ) . '</mark>';
 				} else {
 					echo '<mark class="yes"><span class="dashicons dashicons-yes"></span></mark>';

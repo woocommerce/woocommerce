@@ -160,6 +160,31 @@ If you need to create a new pre-defined environment, you can follow these steps:
 > Creating an environment directory starting with `_local` will make it ignored by git, so you can store your local environment configurations without worrying about accidentally committing them.
 > Example: _local_my-own-jn-testing-site
 
+### QIT environment
+
+`tests/e2e/envs/qit` builds the `woocommerce/core-e2e-tests` and `woocommerce/core-api-tests` test packages that [QIT](https://qit.woo.com/) runs against extensions. The WooCommerce team maintains it: the spec lists, the mu-plugins, the runner and the package manifests.
+
+- `e2e-specs.txt` and `api-specs.txt` list the specs each package runs, one path per line, relative to `tests/e2e`. A spec runs on QIT only when it is in a list. The packages copy the listed specs unchanged.
+- `playwright.config.ts` defines the `qit-e2e` and `qit-api` projects from those lists. It excludes tests tagged `@skip-on-qit` (`tags.SKIP_ON_QIT`) or `@skip-on-external-env`.
+- `bin/run-playwright.php` is what QIT runs. It maps the QIT site's URL and admin credentials to `BASE_URL`, `ADMIN_USER` and `ADMIN_PASSWORD`, and sets `IS_QIT=true`.
+- With `IS_QIT=true`, `wpCLI()` sends commands to the site's REST bridge (`mu-plugins/wp-cli-bridge.php`) instead of `wp-env`, because QIT sites have no `wp-env`. The bridge supports only the commands the listed specs use and rejects any other.
+
+Tag a test `@skip-on-qit` when it is in a listed spec but can't pass on a QIT site, for example because it needs a WP-CLI command the bridge doesn't support or a site set up the way `wp-env` sets it up. When you add a spec to a list, check that its `wpCLI()` calls are ones the bridge supports, and add any it needs. Tag a test that uses `setFilterValue()` (`utils/filters.ts`) too: QIT sites don't read the `e2e-filters` cookie, so its filters wouldn't take effect.
+
+To check which tests a list selects, against the local E2E environment (there is no `env-setup.sh`, so pass `-x`):
+
+```bash
+pnpm test:e2e:with-env -x qit --project=qit-e2e --list
+```
+
+To build both packages from this branch into a directory, from `plugins/woocommerce`:
+
+```bash
+node tests/e2e/envs/qit/build-packages.mjs "$(mktemp -d)"
+```
+
+The build fails before copying anything if a list has a blank, repeated or missing entry, or a path outside `tests/`.
+
 ## Writing e2e tests
 
 There are no hard rules for writing tests, but use your common sense when it comes to code duplication and layers of
@@ -231,7 +256,7 @@ How a helper is wired up depends on when it needs to be active:
     - `woocommerce-e2e-test-helper` — the general-purpose helper bundle, covering four concerns in one plugin:
         - **Filter setter** — registers WordPress filters from an `e2e-filters` cookie so tests can override filtered values on the fly.
         - **Process waiting actions** — runs the Action Scheduler queue synchronously when a request carries the `?process-waiting-actions` query param (used by the analytics suite so order data lands in reports immediately).
-        - **Test helper REST API** — endpoints (`e2e-feature-flags`, `e2e-options`, `e2e-environment`, `e2e-theme`) for toggling feature flags, setting/deleting options, reading environment info and switching themes during a test.
+        - **Test helper REST API** — endpoints (`e2e-feature-flags`, `e2e-options`, `e2e-theme`) for toggling feature flags, setting/deleting options and switching themes during a test.
         - **Timing overrides** — fixed filters removing production delays and throttles that only slow tests down or make them flaky: WordPress' comment flood protection, and the 1-minute wait before the first Back in Stock Notifications batch. Unconditional rather than cookie-driven, because they must also apply to REST requests made outside the browser.
     - `wc-email-template-sync-test-helper` — see below (email template sync fixtures for RSM-146).
 - **Per-test block plugins** live in `tests/e2e/test-plugins/blocks/`, mounted (not auto-activated) via the `woocommerce-blocks-test-plugins` mapping. They change store behavior, so they must not act for every test.
@@ -263,7 +288,7 @@ To run the full suite (the PR-tier plus nightly-only scenarios):
 pnpm test:e2e:email-update-propagation:nightly
 ```
 
-In CI, the full suite runs as part of the existing "Core e2e tests" job — no separate workflow entry is required.
+In CI, the full suite runs as part of the existing "E2E tests: parallel" jobs — no separate workflow entry is required.
 
 ## Test reports
 

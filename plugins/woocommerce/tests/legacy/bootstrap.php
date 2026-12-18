@@ -7,6 +7,7 @@
  */
 
 use Automattic\WooCommerce\Internal\Admin\FeaturePlugin;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\VariationGallery\Migration as VariationGalleryMigration;
 use Automattic\WooCommerce\Testing\Tools\CodeHacking\CodeHacker;
 use Automattic\WooCommerce\Testing\Tools\CodeHacking\Hacks\StaticMockerHack;
@@ -259,14 +260,23 @@ class WC_Unit_Tests_Bootstrap {
 	 */
 	public function load_wc() {
 		define( 'WC_TAX_ROUNDING_MODE', 'auto' );
-		define( 'WC_USE_TRANSACTIONS', false );
 
 		update_option( 'woocommerce_enable_coupons', 'yes' );
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_onboarding_opt_in', 'yes' );
 
 		require_once $this->plugin_dir . '/woocommerce.php';
+
+		// Hook-driven transactional emails are off in tests. Their listeners are built lazily, in whichever test fires
+		// the first email, so only that test would send any. A test opts in with enable_transactional_emails().
+		remove_action( 'init', array( 'WC_Emails', 'init_transactional_emails' ) );
+
 		FeaturePlugin::instance()->init();
+
+		// The test case wraps each test in a transaction that it rolls back. Own
+		// that transaction one time, so every transaction in a test becomes a
+		// savepoint inside it, and a rollback in the code under test is real.
+		DatabaseTransaction::start();
 	}
 
 	/**
@@ -351,7 +361,6 @@ class WC_Unit_Tests_Bootstrap {
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-order.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-shipping-zones.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-payment-token.php';
-		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-settings.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-reports.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-helper-admin-notes.php';
 		require_once $this->tests_dir . '/framework/helpers/class-wc-test-action-queue.php';
@@ -366,6 +375,7 @@ class WC_Unit_Tests_Bootstrap {
 		require_once dirname( $this->tests_dir ) . '/php/helpers/CorePayPalGatewayTrait.php';
 		require_once dirname( $this->tests_dir ) . '/php/helpers/ImageAttachmentTrait.php';
 		require_once dirname( $this->tests_dir ) . '/php/helpers/InterleavedStatusOrdersTrait.php';
+		require_once dirname( $this->tests_dir ) . '/php/helpers/JetpackConnectionManagerTrait.php';
 	}
 
 	/**

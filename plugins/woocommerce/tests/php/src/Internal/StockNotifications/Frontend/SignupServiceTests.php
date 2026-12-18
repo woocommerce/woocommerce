@@ -41,21 +41,13 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 	private $email_manager;
 
 	/**
-	 * The remote address seen before the test replaced it.
-	 *
-	 * @var string|null
-	 */
-	private $original_remote_addr;
-
-	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		$this->enable_stock_notifications_feature();
 
-		$this->original_remote_addr = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : null;
-		$_SERVER['REMOTE_ADDR']     = '192.0.2.10';
+		$_SERVER['REMOTE_ADDR'] = '192.0.2.10';
 
 		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
 
@@ -75,12 +67,6 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
-		if ( null === $this->original_remote_addr ) {
-			unset( $_SERVER['REMOTE_ADDR'] );
-		} else {
-			$_SERVER['REMOTE_ADDR'] = $this->original_remote_addr;
-		}
-
 		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
 		delete_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' );
 		delete_option( 'woocommerce_customer_stock_notifications_create_account_on_signup' );
@@ -872,5 +858,33 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 		$variation->save();
 
 		return $variation;
+	}
+
+	/**
+	 * @testdox get_user_signups_for_products() returns only the user's active sign-ups, keyed by product ID.
+	 */
+	public function test_get_user_signups_for_products(): void {
+		$user_id  = $this->factory->user->create();
+		$products = array_map(
+			fn() => WC_Helper_Product::create_simple_product()->get_id(),
+			range( 1, 4 )
+		);
+		$signups  = array(
+			array( $products[0], $user_id, NotificationStatus::ACTIVE ),
+			array( $products[1], $user_id, NotificationStatus::PENDING ),
+			array( $products[2], $this->factory->user->create(), NotificationStatus::ACTIVE ),
+			array( $products[3], $user_id, NotificationStatus::ACTIVE ),
+		);
+		foreach ( $signups as list( $product_id, $signup_user_id, $status ) ) {
+			$notification = new Notification();
+			$notification->set_product_id( $product_id );
+			$notification->set_user_id( $signup_user_id );
+			$notification->set_status( $status );
+			$notification->save();
+		}
+
+		$requested = array_slice( $products, 0, 3 );
+		$this->assertSame( array( $products[0] ), array_keys( $this->sut->get_user_signups_for_products( $user_id, $requested ) ) );
+		$this->assertSame( array(), $this->sut->get_user_signups_for_products( 0, $requested ) );
 	}
 }

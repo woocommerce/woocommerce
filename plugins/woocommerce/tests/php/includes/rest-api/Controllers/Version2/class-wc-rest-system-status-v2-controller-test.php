@@ -44,6 +44,11 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->http_responder = array( $this, 'mock_status_http_responses' );
+
+		remove_action( 'upgrader_process_complete', 'wp_version_check' );
+		remove_action( 'upgrader_process_complete', 'wp_update_plugins' );
+		remove_action( 'upgrader_process_complete', 'wp_update_themes' );
 		$this->sut = new WC_REST_System_Status_V2_Controller();
 		delete_transient( 'wc_system_status_theme_info' );
 		ActionSchedulerUtil::reset_cache();
@@ -54,7 +59,6 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		try {
-			remove_all_filters( 'wc_get_template' );
 			delete_transient( 'wc_system_status_theme_info' );
 			ActionSchedulerUtil::reset_cache();
 			$this->reset_legacy_proxy_mocks();
@@ -101,6 +105,17 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 			$override_files,
 			'Template overridden via wc_get_template filter should appear in overrides'
 		);
+	}
+
+	/**
+	 * @testdox Should report the latest theme version as the string '0' when WordPress.org can't tell it.
+	 */
+	public function test_get_theme_info_reports_an_unknown_latest_theme_version_as_the_string_zero(): void {
+		add_filter( 'themes_api', fn() => new WP_Error( 'themes_api_failed', 'An unexpected error occurred.' ) );
+
+		$theme_info = $this->sut->get_theme_info();
+
+		$this->assertSame( '0', $theme_info['version_latest'], 'An unknown latest version keeps the "0" sentinel, as a string as the schema says' );
 	}
 
 	/**
@@ -252,6 +267,65 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 		$environment = $this->sut->get_environment_info_per_fields( array() );
 
 		$this->assertSame( $expected, $environment['wp_memory_limit'] );
+	}
+
+	/**
+	 * Supply captured public responses while retaining real status report parsing.
+	 *
+	 * @param array  $request HTTP request arguments.
+	 * @param string $url HTTP request URL.
+	 * @return array|false Fixture response, or false for another request.
+	 */
+	protected function mock_status_http_responses( $request, $url ) {
+		$host   = wp_parse_url( $url, PHP_URL_HOST );
+		$path   = wp_parse_url( $url, PHP_URL_PATH );
+		$method = $request['method'] ?? 'GET';
+
+		if ( 'api.wordpress.org' === $host && '/themes/info/1.2/' === $path && 'GET' === $method ) {
+			return array(
+				'headers'  => array(
+					'cache-for'    => '',
+					'content-type' => 'application/json; charset=UTF-8',
+				),
+				'body'     => '{"name":"Default","slug":"default","version":"1.7.2","preview_url":"https://wp-themes.com/default/","author":{"user_nicename":"wordpressdotorg","profile":"https://profiles.wordpress.org/wordpressdotorg/","avatar":"https://secure.gravatar.com/avatar/178f40079143ff7464125e4fbc88e62024a16442920a6a3d6dfa3d7e626be20d?s=96&d=monsterid&r=g","display_name":"WordPress.org","author":false,"author_url":"http://binarybonsai.com/"},"screenshot_url":"//ts.w.org/wp-content/themes/default/screenshot.png?ver=1.7.2","rating":100,"num_ratings":3,"reviews_url":"https://wordpress.org/support/theme/default/reviews/","downloaded":592381,"last_updated":"2010-06-14","last_updated_time":"2010-06-14 22:06:29","creation_time":"2010-03-26 20:14:43","homepage":"https://wordpress.org/themes/default/","download_link":"https://downloads.wordpress.org/theme/default.1.7.2.zip","requires":false,"requires_php":false,"is_commercial":false,"external_support_url":false,"is_community":true,"external_repository_url":""}',
+				'response' => array(
+					'code' => 200,
+				),
+			);
+		}
+
+		return false;
+	}
+
+	/**
+	 * @testdox Should run each remote check once when it fails, even with transients stored in a persistent object cache.
+	 */
+	public function test_failed_remote_checks_are_not_repeated_on_every_call(): void {
+		$requested_hosts      = array();
+		$this->http_responder = function ( $request, $url ) use ( &$requested_hosts ) {
+			$requested_hosts[] = wp_parse_url( $url, PHP_URL_HOST );
+			return new WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out' );
+		};
+
+		// A persistent object cache keeps transients there, where a stored false reads back as a miss.
+		$was_using_ext_object_cache = wp_using_ext_object_cache( true );
+		delete_transient( 'woocommerce_test_remote_post' );
+		delete_transient( 'woocommerce_test_remote_get' );
+
+		try {
+			$this->sut->get_environment_info_per_fields( array( 'environment' ) );
+			$environment = $this->sut->get_environment_info_per_fields( array( 'environment' ) );
+		} finally {
+			delete_transient( 'woocommerce_test_remote_post' );
+			delete_transient( 'woocommerce_test_remote_get' );
+			wp_using_ext_object_cache( $was_using_ext_object_cache );
+		}
+
+		$this->assertSame( array( 'ipnpb.paypal.com', 'woocommerce.com' ), $requested_hosts, 'Each check should run once, then be remembered.' );
+		$this->assertFalse( $environment['remote_post_successful'] );
+		$this->assertSame( 'cURL error 28: Operation timed out', $environment['remote_post_response'], 'The report should say why the check failed.' );
+		$this->assertFalse( $environment['remote_get_successful'] );
+		$this->assertSame( 'cURL error 28: Operation timed out', $environment['remote_get_response'] );
 	}
 
 	/**

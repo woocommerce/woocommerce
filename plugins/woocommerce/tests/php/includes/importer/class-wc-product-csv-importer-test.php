@@ -27,12 +27,177 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Clean up after each test.
+	 * @testdox An update import resolves relationship SKUs saved by earlier rows in the same import.
+	 * @testWith [-1]
+	 *           [1]
+	 *
+	 * @param int $batch_size Rows per request, or -1 to read the entire file.
 	 */
-	public function tearDown(): void {
-		remove_all_filters( 'wc_get_price_decimal_separator' );
+	public function test_import_updates_skus_and_relationships_together( int $batch_size ): void {
+		$parent = new WC_Product_Variable();
+		$parent->set_sku( 'parent-before-import' );
+		$parent->save();
+		$variation = new WC_Product_Variation();
+		$variation->set_sku( 'variation-before-import' );
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->save();
+		$linked = WC_Helper_Product::create_simple_product();
+		$group  = new WC_Product_Grouped();
+		$group->save();
 
-		parent::tearDown();
+		$csv = "id,type,sku,parent_id,grouped_products,upsell_ids,cross_sell_ids\n"
+			. "{$parent->get_id()},variable,parent-after-import,,,,\n"
+			. "{$variation->get_id()},variation,variation-after-import,parent-after-import,,,\n"
+			. "{$linked->get_id()},simple,linked-after-import,,,,\n"
+			. "{$group->get_id()},grouped,group-after-import,,linked-after-import,\"parent-after-import,id:{$linked->get_id()}\",linked-after-import\n";
+
+		add_filter(
+			'woocommerce_product_importer_parsed_data',
+			static function ( $row ) {
+				if ( isset( $row['upsell_ids'] ) ) {
+					$row['upsell_ids'] = array_values( array_map( 'absint', $row['upsell_ids'] ) );
+				}
+				return $row;
+			}
+		);
+
+		$result = $this->import_relationship_updates( $csv, $batch_size );
+
+		$this->assertEmpty( $result['failed'], wp_json_encode( $result['failed'] ) );
+		$this->assertSame( array( $parent->get_id(), $variation->get_id(), $linked->get_id(), $group->get_id() ), $result['updated'] );
+		$this->assertSame( 'parent-after-import', wc_get_product( $parent->get_id() )->get_sku() );
+		$updated_variation = wc_get_product( $variation->get_id() );
+		$this->assertSame( 'variation-after-import', $updated_variation->get_sku() );
+		$this->assertSame( $parent->get_id(), $updated_variation->get_parent_id() );
+		$updated_group = wc_get_product( $group->get_id() );
+		$this->assertSame( array( $linked->get_id() ), $updated_group->get_children() );
+		$this->assertSame( array( $parent->get_id(), $linked->get_id() ), $updated_group->get_upsell_ids() );
+		$this->assertSame( array( $linked->get_id() ), $updated_group->get_cross_sell_ids() );
+	}
+
+	/**
+	 * @testdox An update skips an unresolved relationship field and saves the rest of the row.
+	 * @testWith ["grouped_products", "children", "Grouped products"]
+	 *           ["upsell_ids", "upsell_ids", "Upsells"]
+	 *           ["cross_sell_ids", "cross_sell_ids", "Cross-sells"]
+	 *
+	 * @param string $column   Mapped CSV column.
+	 * @param string $property Product property written by that column.
+	 * @param string $label    Column label shown in the warning.
+	 */
+	public function test_import_preserves_relationships_when_linked_sku_is_unresolved( string $column, string $property, string $label ): void {
+		$original    = WC_Helper_Product::create_simple_product();
+		$replacement = WC_Helper_Product::create_simple_product();
+		$group       = new WC_Product_Grouped();
+		$group->set_props( array( $property => array( $original->get_id() ) ) );
+		$group->save();
+
+		$csv    = "id,sku,{$column}\n"
+			. "{$group->get_id()},group-after-import,\"id:{$replacement->get_id()},later-sku\"\n"
+			. "{$replacement->get_id()},later-sku,\n";
+		$result = $this->import_relationship_updates( $csv );
+
+		$this->assertEmpty( $result['failed'] );
+		$this->assertSame( array( $group->get_id(), $replacement->get_id() ), $result['updated'] );
+		$this->assertCount( 1, $result['warnings'] );
+		$this->assertStringContainsString( $label, $result['warnings'][0]->get_error_message() );
+		$this->assertStringContainsString( 'later-sku', $result['warnings'][0]->get_error_message() );
+		$this->assertSame( $replacement->get_id(), wc_get_product_id_by_sku( 'later-sku' ), 'An unresolved link must not take the SKU from the later row.' );
+		$updated_group = wc_get_product( $group->get_id() );
+		$this->assertInstanceOf( WC_Product_Grouped::class, $updated_group );
+		$this->assertSame( array( $original->get_id() ), $updated_group->{ 'get_' . $property }() );
+		$this->assertSame( 'group-after-import', $updated_group->get_sku() );
+	}
+
+	/**
+	 * @testdox An update saves a new price and keeps an existing upsell when its SKU is in the trash.
+	 */
+	public function test_import_updates_price_with_trashed_upsell_sku(): void {
+		$upsell = WC_Helper_Product::create_simple_product( true, array( 'sku' => 'trashed-upsell' ) );
+		$source = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '10',
+				'upsell_ids'    => array( $upsell->get_id() ),
+			)
+		);
+		wp_trash_post( $upsell->get_id() );
+		$this->assertSame( ProductStatus::TRASH, get_post_status( $upsell->get_id() ) );
+
+		$cross_sell = WC_Helper_Product::create_simple_product();
+		$result     = $this->import_relationship_updates( "id,regular_price,upsell_ids,cross_sell_ids\n{$source->get_id()},20,trashed-upsell,id:{$cross_sell->get_id()}\n" );
+
+		$this->assertSame( array( $source->get_id() ), $result['updated'] );
+		$this->assertEmpty( $result['failed'] );
+		$this->assertCount( 1, $result['warnings'] );
+		$this->assertStringContainsString( 'trashed-upsell', $result['warnings'][0]->get_error_message() );
+		$this->assertSame( 0, wc_get_product_id_by_sku( 'trashed-upsell' ), 'The import must not create a placeholder for the trashed SKU.' );
+		$updated_source = wc_get_product( $source->get_id() );
+		$this->assertInstanceOf( WC_Product_Simple::class, $updated_source );
+		$this->assertSame( array( $upsell->get_id() ), $updated_source->get_upsell_ids() );
+		$this->assertSame( array( $cross_sell->get_id() ), $updated_source->get_cross_sell_ids() );
+		$this->assertSame( '20', $updated_source->get_regular_price() );
+	}
+
+	/**
+	 * @testdox A parsed-data filter can supply a replacement for an unresolved relationship.
+	 */
+	public function test_import_respects_filtered_relationship(): void {
+		$source = WC_Helper_Product::create_simple_product();
+		$target = WC_Helper_Product::create_simple_product();
+		add_filter(
+			'woocommerce_product_importer_parsed_data',
+			static function ( $row ) use ( $target ) {
+				$row['upsell_ids'] = array( $target->get_id() );
+				return $row;
+			}
+		);
+
+		$result = $this->import_relationship_updates( "id,upsell_ids\n{$source->get_id()},missing-sku\n" );
+
+		$this->assertEmpty( $result['failed'] );
+		$this->assertSame( array( $source->get_id() ), $result['updated'] );
+		$this->assertSame( array( $target->get_id() ), wc_get_product( $source->get_id() )->get_upsell_ids() );
+	}
+
+	/**
+	 * Import a fixture using the same file cursor as the AJAX controller.
+	 *
+	 * @param string $csv        CSV contents with mapped column names.
+	 * @param int    $batch_size Rows per request, or -1 for an unlimited batch.
+	 * @return array Updated IDs, failed rows, and warnings.
+	 */
+	private function import_relationship_updates( string $csv, int $batch_size = -1 ): array {
+		$file = trailingslashit( get_temp_dir() ) . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, $csv ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Write a temporary CSV fixture.
+
+		try {
+			$results = array(
+				'updated'  => array(),
+				'failed'   => array(),
+				'warnings' => array(),
+			);
+			$args    = array(
+				'parse'            => true,
+				'update_existing'  => true,
+				'prevent_timeouts' => false,
+				'lines'            => $batch_size,
+				'start_pos'        => 0,
+			);
+			do {
+				$sut    = new WC_Product_CSV_Importer( $file, $args );
+				$result = $sut->import();
+				foreach ( $results as $key => $items ) {
+					$results[ $key ] = array_merge( $items, $result[ $key ] ?? array() );
+				}
+				$this->assertGreaterThan( $args['start_pos'], $sut->get_file_position(), 'Every batch should consume more of the CSV.' );
+				$args['start_pos'] = $sut->get_file_position();
+			} while ( 100 !== $sut->get_percent_complete() );
+
+			return $results;
+		} finally {
+			wp_delete_file( $file );
+		}
 	}
 
 	/**
@@ -1671,8 +1836,6 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 			? (int) $inserted->get_error_data( 'term_exists' )
 			: $inserted['term_id'];
 
-		// Preserve the previous option value so other tests reading it are unaffected.
-		$previous_default_cat = get_option( 'default_product_cat' );
 		update_option( 'default_product_cat', $default_cat );
 
 		$imported_ids = array();
@@ -1714,7 +1877,6 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 			foreach ( $imported_ids as $id ) {
 				WC_Helper_Product::delete_product( $id );
 			}
-			update_option( 'default_product_cat', $previous_default_cat );
 		}
 	}
 
@@ -1989,6 +2151,190 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 
 		$this->assertNull( $importer->parse_date_on_sale_to_field( '' ) );
 		$this->assertNull( $importer->parse_date_on_sale_to_field( 'not-a-date' ) );
+	}
+
+	/**
+	 * @testdox Blank sale date cells clear the sale dates, so a scheduled sale price applies now.
+	 * @testWith ["", "", "", true, true, "10"]
+	 *           [null, "", "", true, true, "5"]
+	 *           ["5.00", "", "", true, true, "5.00"]
+	 *           ["0", "", "", true, true, "0"]
+	 *           ["", "not-a-date", " ", false, true, "10"]
+	 *           ["5", "\u3000", "\u00a0\f", true, true, "5"]
+	 *           ["", "", "", false, true, "10", true]
+	 *
+	 * @param string|null $sale_price   Sale price cell, or null to omit the column.
+	 * @param string      $start_cell   Sale start cell.
+	 * @param string      $end_cell     Sale end cell.
+	 * @param bool        $clears_start Whether the existing start date is cleared.
+	 * @param bool        $clears_end   Whether the existing end date is cleared.
+	 * @param string      $price        Expected active price.
+	 * @param bool        $custom_start Whether a custom formatter supplies the start date.
+	 */
+	public function test_import_clears_blank_sale_dates( ?string $sale_price, string $start_cell, string $end_cell, bool $clears_start, bool $clears_end, string $price, bool $custom_start = false ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '10' );
+		$product->set_sale_price( '5' );
+		$product->set_date_on_sale_from( '2099-01-01' );
+		$product->set_date_on_sale_to( '2099-02-01' );
+		$product->save();
+
+		$mapping = array(
+			'ID'                     => 'id',
+			'Date sale price starts' => 'date_on_sale_from',
+			'Date sale price ends'   => 'date_on_sale_to',
+		);
+		$row     = array( $product->get_id(), $start_cell, $end_cell );
+		if ( null !== $sale_price ) {
+			$mapping['Sale price'] = 'sale_price';
+			$row[]                 = $sale_price;
+		}
+		$csv = implode( ',', array_keys( $mapping ) ) . "\n\n" . implode( ',', $row ) . "\n";
+
+		$formatter = static function ( $callbacks, $importer ) {
+			$column               = array_search( 'date_on_sale_from', $importer->get_mapped_keys(), true );
+			$callbacks[ $column ] = static function () {
+				return '2099-01-01';
+			};
+			return $callbacks;
+		};
+		if ( $custom_start ) {
+			add_filter( 'woocommerce_product_importer_formatting_callbacks', $formatter, 10, 2 );
+		}
+		try {
+			for ( $attempt = 0; $attempt < 2; ++$attempt ) {
+				$result  = $this->import_csv_rows( $csv, $mapping );
+				$updated = wc_get_product( $product->get_id() );
+
+				$this->assertCount( 1, $result['updated'] );
+				$this->assertEquals( $clears_start ? null : $product->get_date_on_sale_from( 'edit' ), $updated->get_date_on_sale_from( 'edit' ) );
+				$this->assertEquals( $clears_end ? null : $product->get_date_on_sale_to( 'edit' ), $updated->get_date_on_sale_to( 'edit' ) );
+				$this->assertSame( $sale_price ?? '5', $updated->get_sale_price( 'edit' ) );
+				$this->assertSame( $price, $updated->get_price( 'edit' ) );
+			}
+		} finally {
+			if ( $custom_start ) {
+				remove_filter( 'woocommerce_product_importer_formatting_callbacks', $formatter );
+			}
+		}
+	}
+
+	/**
+	 * @testdox Blank sale dates still reach overridden date parsers.
+	 */
+	public function test_import_blank_sale_date_uses_subclass_formatter(): void {
+		$file = get_temp_dir() . 'sale-date-import-' . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, "id,sale_price,date_on_sale_from\n1,,\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+		try {
+			$importer = new class( $file, array( 'parse' => true ) ) extends WC_Product_CSV_Importer {
+				/**
+				 * Supply a default start date for an empty cell.
+				 *
+				 * @param string $value CSV field value.
+				 * @return string|null
+				 */
+				public function parse_datetime_field( $value ) {
+					return '' === $value ? '2099-03-01' : parent::parse_datetime_field( $value );
+				}
+			};
+			$this->assertSame( '2099-03-01', $importer->get_parsed_data()[0]['date_on_sale_from'] );
+
+			file_put_contents( $file, "id,sale_price,date_on_sale_to\n1,, \n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+			$stock = new WC_Product_CSV_Importer( $file, array( 'parse' => true ) );
+			$this->assertSame( $stock->parse_date_on_sale_to_field( $stock->get_raw_data()[0][2] ), $stock->get_parsed_data()[0]['date_on_sale_to'], 'Parsed data keeps what the date parser returned.' );
+		} finally {
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
+	 * @testdox Blank sale date cells also clear the dates through an importer subclass.
+	 */
+	public function test_import_clears_blank_sale_dates_in_subclass(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '10' );
+		$product->set_sale_price( '5' );
+		$product->set_date_on_sale_from( '2099-01-01' );
+		$product->set_date_on_sale_to( '2099-02-01' );
+		$product->save();
+
+		$file = get_temp_dir() . 'sale-date-import-' . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, "ID,Date sale price starts,Date sale price ends\n" . $product->get_id() . ",,\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+		try {
+			$importer = new class( $file, array(
+				'parse'           => true,
+				'update_existing' => true,
+				'mapping'         => array(
+					'ID'                     => 'id',
+					'Date sale price starts' => 'date_on_sale_from',
+					'Date sale price ends'   => 'date_on_sale_to',
+				),
+			) ) extends WC_Product_CSV_Importer {};
+			$importer->import();
+		} finally {
+			wp_delete_file( $file );
+		}
+
+		$updated = wc_get_product( $product->get_id() );
+		$this->assertNull( $updated->get_date_on_sale_from( 'edit' ) );
+		$this->assertNull( $updated->get_date_on_sale_to( 'edit' ) );
+		$this->assertSame( '5', $updated->get_price( 'edit' ) );
+	}
+
+	/**
+	 * @testdox Blank sale date cells do not clear dates that an import filter supplies, or dates on a replacement product.
+	 * @testWith ["woocommerce_product_importer_parsed_data"]
+	 *           ["woocommerce_product_import_process_item_data"]
+	 *           ["woocommerce_product_import_pre_insert_product_object"]
+	 *           ["woocommerce_product_import_pre_insert_product_object", false, true]
+	 *           ["woocommerce_product_import_pre_insert_product_object", true]
+	 *
+	 * @param string $hook            Import filter to exercise.
+	 * @param bool   $replace_product Whether the filter returns a freshly loaded product.
+	 * @param bool   $save_in_filter  Whether the filter saves the product itself.
+	 */
+	public function test_import_keeps_sale_dates_supplied_by_filters( string $hook, bool $replace_product = false, bool $save_in_filter = false ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '10' );
+		$product->set_sale_price( '5' );
+		$product->set_date_on_sale_from( '2099-01-01' );
+		$product->set_date_on_sale_to( '2099-02-01' );
+		$product->save();
+
+		$filter = static function ( $data ) use ( $replace_product, $save_in_filter ) {
+			if ( $data instanceof WC_Product ) {
+				if ( $replace_product ) {
+					return wc_get_product( $data->get_id() );
+				}
+				$data->set_date_on_sale_from( '2099-03-01' );
+				$data->set_date_on_sale_to( '2099-04-01' );
+				if ( $save_in_filter ) {
+					$data->save();
+				}
+				return $data;
+			}
+			$data['date_on_sale_from'] = '2099-03-01';
+			$data['date_on_sale_to']   = '2099-04-01';
+			return $data;
+		};
+		add_filter( $hook, $filter );
+		try {
+			$this->import_csv_rows(
+				"ID,Sale price,Date sale price starts,Date sale price ends\n" . $product->get_id() . ",,,\n",
+				array(
+					'ID'                     => 'id',
+					'Sale price'             => 'sale_price',
+					'Date sale price starts' => 'date_on_sale_from',
+					'Date sale price ends'   => 'date_on_sale_to',
+				)
+			);
+		} finally {
+			remove_filter( $hook, $filter );
+		}
+
+		$updated = wc_get_product( $product->get_id() );
+		$this->assertSame( $replace_product ? '2099-01-01' : '2099-03-01', $updated->get_date_on_sale_from( 'edit' )->date( 'Y-m-d' ) );
+		$this->assertSame( $replace_product ? '2099-02-01' : '2099-04-01', $updated->get_date_on_sale_to( 'edit' )->date( 'Y-m-d' ) );
 	}
 
 	/**
@@ -2780,7 +3126,8 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 		$csv    = "ID,Type,SKU,Name,Parent\n" .
 			"{$first->get_id()},variation,{$first->get_sku()},Unknown parent,IMPORT-40274-NO-SUCH-PARENT\n" .
 			"{$second->get_id()},variation,{$second->get_sku()},Simple parent,IMPORT-40274-SIMPLE-PARENT\n" .
-			"{$third->get_id()},variation,{$third->get_sku()},Importing parent,id:{$placeholder->get_id()}\n";
+			"{$third->get_id()},variation,{$third->get_sku()},Importing parent,id:{$placeholder->get_id()}\n" .
+			",variation,IMPORT-40274-NEW-VARIATION,New variation,IMPORT-40274-NO-SUCH-PARENT\n";
 
 		$data = $this->import_csv_rows(
 			$csv,
@@ -2795,9 +3142,11 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 
 		$this->assertEmpty( $data['updated'], 'No variation may be moved' );
 		$this->assertCount( 3, $data['failed'], 'Each row fails' );
-		$this->assertSame( 'woocommerce_product_importer_variation_parent_not_variable', $data['failed'][0]->get_error_code(), 'An unknown parent SKU, resolved to a placeholder, is refused' );
+		$this->assertSame( 'woocommerce_product_importer_variation_parent_not_variable', $data['failed'][0]->get_error_code(), 'An unknown parent SKU is refused' );
 		$this->assertSame( 'woocommerce_product_importer_variation_parent_not_variable', $data['failed'][1]->get_error_code(), 'A simple parent is refused' );
 		$this->assertSame( 'woocommerce_product_importer_variation_parent_not_variable', $data['failed'][2]->get_error_code(), 'A variable parent still being imported is refused' );
+		$this->assertCount( 1, $data['skipped'], 'A new variation with an unresolved parent SKU is skipped.' );
+		$this->assertStringContainsString( 'IMPORT-40274-NO-SUCH-PARENT', $data['skipped'][0]->get_error_message(), 'The reason names the unresolved SKU.' );
 		$this->assertSame( $parent->get_id(), wc_get_product( $first->get_id() )->get_parent_id(), 'The first variation keeps its parent' );
 		$this->assertSame( $parent->get_id(), wc_get_product( $second->get_id() )->get_parent_id(), 'The second variation keeps its parent' );
 		$this->assertSame( $parent->get_id(), wc_get_product( $third->get_id() )->get_parent_id(), 'The third variation keeps its parent' );
@@ -3197,5 +3546,103 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 		$product = wc_get_product( $data['imported'][0] );
 		$this->assertSame( array( 'Premium', 'Basic' ), $product->get_attributes()['edition']->get_options() );
 		$this->assertSame( array( 'edition' => 'Premium' ), $product->get_default_attributes() );
+	}
+
+	/**
+	 * @testdox Only recognised product fields from the column mapping are applied to the imported product.
+	 * @testWith ["post_type"]
+	 *           ["post_author"]
+	 *           ["ID"]
+	 *           ["unknown_prop"]
+	 *
+	 * @param string $key Unrecognised key the first column is mapped to.
+	 */
+	public function test_import_applies_only_recognised_product_fields( string $key ): void {
+		$page_id = self::factory()->post->create(
+			array(
+				'post_type'  => 'page',
+				'post_title' => 'About us',
+			)
+		);
+
+		$file = get_temp_dir() . 'product-import-' . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, "target,name\n{$page_id},Imported name\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+
+		try {
+			$importer = new WC_Product_CSV_Importer(
+				$file,
+				array(
+					'parse'           => true,
+					'update_existing' => false,
+					'mapping'         => array(
+						'target' => $key,
+						'name'   => 'name',
+					),
+				)
+			);
+			$data     = $importer->import();
+		} finally {
+			wp_delete_file( $file );
+		}
+
+		$this->assertCount( 1, $data['imported'], 'The row should import as its own product' );
+		$this->assertEmpty( $data['failed'] );
+		$this->assertNotContains( $page_id, $data['imported'], 'The imported product should not reuse the page ID' );
+		$this->assertSame( 'About us', get_the_title( $page_id ), 'The page title should be unchanged' );
+		$this->assertSame( 'page', get_post_type( $page_id ), 'The page should keep its post type' );
+	}
+
+	/**
+	 * @testdox get_product_object() only treats an existing product or variation as the variation to update.
+	 */
+	public function test_get_product_object_requires_product_id_for_variation(): void {
+		$page_id  = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		$importer = new class( __DIR__ . '/sample.csv' ) extends WC_Product_CSV_Importer {
+			/**
+			 * Expose the protected method under test.
+			 *
+			 * @param array $data Row data.
+			 * @return WC_Product|WP_Error
+			 */
+			public function product_object_for( array $data ) {
+				return $this->get_product_object( $data );
+			}
+		};
+
+		$result = $importer->product_object_for(
+			array(
+				'type' => ProductType::VARIATION,
+				'id'   => $page_id,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_csv_importer_invalid_id', $result->get_error_code() );
+		$this->assertSame( 'page', get_post_type( $page_id ), 'The page should keep its post type' );
+	}
+
+	/**
+	 * @testdox Importing keeps backslashes in names and descriptions, and turns only escaped newlines into line breaks.
+	 */
+	public function test_import_keeps_backslashes_in_name_and_descriptions(): void {
+		$importer = new WC_Product_CSV_Importer(
+			__DIR__ . '/import-description-backslashes-69755-data.csv',
+			array(
+				'parse'   => true,
+				'mapping' => array(
+					'Type'              => 'type',
+					'Name'              => 'name',
+					'Description'       => 'description',
+					'Short description' => 'short_description',
+				),
+			)
+		);
+		$data     = $importer->import();
+
+		$this->assertCount( 1, $data['imported'], 'The product should be imported.' );
+		$post = get_post( $data['imported'][0] );
+		$this->assertSame( 'Cable 1\\2 inch', $post->post_title, 'The name should keep its backslash.' );
+		$this->assertSame( 'Path C:\\temp\\nliteral', $post->post_content, 'The description should keep its backslash and the literal \\n text.' );
+		$this->assertSame( "Line one\nLine two", $post->post_excerpt, 'An escaped newline should become a line break.' );
 	}
 }

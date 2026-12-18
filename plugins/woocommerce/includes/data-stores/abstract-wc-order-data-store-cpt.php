@@ -260,6 +260,19 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 				wp_update_post( array_merge( array( 'ID' => $order->get_id() ), $post_data ) );
 			}
 			$order->read_meta_data( true ); // Refresh internal meta data, in case things were hooked into `save_post` or another WP hook.
+		} else {
+			// Record the save even when only meta or items changed, matching the HPOS data store.
+			$modified = time();
+			$order->set_date_modified( $modified );
+			$GLOBALS['wpdb']->update(
+				$GLOBALS['wpdb']->posts,
+				array(
+					'post_modified'     => get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $modified ) ),
+					'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $modified ),
+				),
+				array( 'ID' => $order->get_id() )
+			);
+			clean_post_cache( $order->get_id() );
 		}
 		$this->update_post_meta( $order );
 		$order->apply_changes();
@@ -522,6 +535,31 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 		 * @since 2.7.0
 		 */
 		do_action( 'woocommerce_order_object_updated_props', $order, $updated_props );
+	}
+
+	/**
+	 * Drop the cached copies of an order and its items, so the next read loads them from the database.
+	 * The caches that need no hook go first, because clear_caches() fires hooks that can throw.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order $order Order object.
+	 * @return void
+	 */
+	public function clean_object_cache( $order ) {
+		parent::clean_object_cache( $order );
+		if ( OrderUtil::orders_cache_usage_is_enabled() ) {
+			wc_get_container()->get( OrderCache::class )->remove( $order->get_id() );
+		}
+		try {
+			foreach ( $this->get_item_ids( $order ) as $item_id ) {
+				wp_cache_delete( 'item-' . $item_id, 'order-items' );
+				wp_cache_delete( WC_Data::generate_meta_cache_key( $item_id, 'order-items' ), 'order-items' );
+				wp_cache_delete( $item_id, 'order_item_meta' );
+			}
+		} finally {
+			$this->clear_caches( $order );
+		}
 	}
 
 	/**

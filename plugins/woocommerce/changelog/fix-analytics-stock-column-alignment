@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Right-align the Stock column in the Analytics Stock report to match other numeric columns.
