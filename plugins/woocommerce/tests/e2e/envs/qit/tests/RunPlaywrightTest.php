@@ -23,7 +23,7 @@ class RunPlaywrightTest extends TestCase {
 	private const TIMEOUT_SECONDS = 3300;
 
 	/**
-	 * Restore the timeout override a test set.
+	 * Clear the timeout override a test set.
 	 */
 	protected function tearDown(): void {
 		putenv( 'QIT_E2E_TEST_TIMEOUT_SECONDS' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- The runner reads its override from the environment.
@@ -100,10 +100,10 @@ class RunPlaywrightTest extends TestCase {
 	 */
 	public function test_run_timeout_matches_the_manifest( string $manifest ): void {
 		$json = file_get_contents( dirname( __DIR__ ) . '/' . $manifest ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local file.
-		preg_match_all( '/"timeout":\s*(\d+)/', (string) $json, $matches );
-		$this->assertNotEmpty( $matches[1] );
-		foreach ( $matches[1] as $timeout ) {
-			$this->assertSame( PlaywrightRunner::MANIFEST_RUN_TIMEOUT_SECONDS, (int) $timeout );
+		$run  = json_decode( (string) $json, true )['test']['phases']['run'];
+		$this->assertNotEmpty( $run );
+		foreach ( $run as $step ) {
+			$this->assertSame( PlaywrightRunner::MANIFEST_RUN_TIMEOUT_SECONDS, $step['timeout'] );
 		}
 	}
 }
