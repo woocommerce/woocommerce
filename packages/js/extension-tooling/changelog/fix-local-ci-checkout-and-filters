@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Defer coding standards on shallow checkouts to Actions and support PHP-only path filters in local CI.

@@ -117,7 +117,7 @@ class Audio extends Abstract_Block_Renderer {
 		// Define pill-style colors and styling.
 		$background_color = '#f6f7f7';
 		$border_color     = '#AAA';
-		$icon_size        = '18px';
+		$icon_size        = '18';
 		$font_size        = '14px';
 		$start_side       = $rendering_context->get_start_side();
 		$end_side         = $rendering_context->get_end_side();

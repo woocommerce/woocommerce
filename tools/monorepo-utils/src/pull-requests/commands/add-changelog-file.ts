@@ -213,6 +213,7 @@ Types:
     tweak or t:       A minor adjustment to the codebase
     performance or p: Address performance issues
     enhancement or e: Improve existing functionality
+    security or s:    Fixes a reported security vulnerability
 
 Example:
 
@@ -227,6 +228,7 @@ const types = [
 	'tweak',
 	'performance',
 	'enhancement',
+	'security',
 ];
 
 const significances = {

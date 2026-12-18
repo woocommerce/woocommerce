@@ -11,6 +11,7 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { safeHref } from '../safe-href';
+import { trackReadiness } from '../tracks';
 import type { ShoppingView } from '../types';
 
 /**
@@ -23,7 +24,7 @@ export const ProductVisibility = ( {
 	visibility: ShoppingView[ 'visibility' ];
 } ) => (
 	// Sales readiness links here when no product can be listed.
-	<div id="wc-agentic-commerce-visibility">
+	<div id="wc-ai-tools-visibility">
 		{ visibility.empty ? (
 			<Text variant="body-md" className="wc-sales-readiness__muted">
 				{ visibility.empty }
@@ -70,8 +71,28 @@ export const ProductVisibility = ( {
 						>
 							{ count.count }
 						</Text>
-						<Text variant="body-sm">
-							<Link href={ safeHref( count.link.href ) }>
+						{ count.note && (
+							<Text
+								variant="body-sm"
+								className="wc-sales-readiness__muted"
+							>
+								{ count.note }
+							</Text>
+						) }
+						<Text
+							variant="body-sm"
+							className="wc-ai-shopping-stats__link"
+						>
+							<Link
+								href={ safeHref( count.link.href ) }
+								onClick={ () =>
+									trackReadiness( 'link_clicked', {
+										surface: 'shopping',
+										area: 'product_visibility',
+										count_id: count.id,
+									} )
+								}
+							>
 								{ count.link.text }
 							</Link>
 						</Text>

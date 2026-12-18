@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Keep other express payment buttons working when one fails to load in the Cart and Checkout blocks.

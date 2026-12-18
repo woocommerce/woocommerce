@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Remove the unused e2e-environment endpoint from the e2e test helper plugin; no production change.

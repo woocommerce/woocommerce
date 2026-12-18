@@ -142,6 +142,7 @@ class Html_Processing_Helper_Test extends \Email_Editor_Unit_Test {
 	public function testSanitizeColorWithValidHexColors(): void {
 		$valid_hex_colors = array(
 			'#fff',
+			'#fff8',
 			'#ffffff',
 			'#ffffffff',
 			'#000',
@@ -185,6 +186,7 @@ class Html_Processing_Helper_Test extends \Email_Editor_Unit_Test {
 			'rgba(255, 255, 255, 0.5)',
 			'rgba(0, 0, 0, 1)',
 			'rgba(128, 128, 128, 0.8)',
+			'RGBA(128, 128, 128, 0.8)',
 		);
 
 		foreach ( $rgb_colors as $color ) {
@@ -781,6 +783,7 @@ class Html_Processing_Helper_Test extends \Email_Editor_Unit_Test {
 			'50%'    => '50%',      // Percentage.
 			'2em'    => '2em',      // Em units.
 			'1.5rem' => '1.5rem',   // Rem units.
+			'.5rem'  => '.5rem',    // No leading zero.
 			'100vh'  => '100vh',    // Viewport height.
 			'50vw'   => '50vw',     // Viewport width.
 			'12pt'   => '12pt',     // Points.

@@ -49,7 +49,7 @@ describe( 'AgentConnect', () => {
 			area: 'agent_connect',
 		} );
 		expect(
-			screen.queryByText( 'add WordPress in the AI app', {
+			screen.queryByText( 'Add the WordPress connector in your AI app', {
 				exact: false,
 			} )
 		).not.toBeInTheDocument();
@@ -74,7 +74,7 @@ describe( 'AgentConnect', () => {
 			screen.getByText( 'Connection successful' )
 		).toBeInTheDocument();
 		expect(
-			screen.getByText( 'add WordPress in the AI app', {
+			screen.getByText( 'Add the WordPress connector in your AI app', {
 				exact: false,
 			} )
 		).toBeInTheDocument();
@@ -87,7 +87,7 @@ describe( 'AgentConnect', () => {
 			screen.queryByText( 'Connection successful' )
 		).not.toBeInTheDocument();
 		expect(
-			screen.getByText( 'add WordPress in the AI app', {
+			screen.getByText( 'Add the WordPress connector in your AI app', {
 				exact: false,
 			} )
 		).toBeInTheDocument();
@@ -99,10 +99,46 @@ describe( 'AgentConnect', () => {
 			screen.queryByText( 'Connection successful' )
 		).not.toBeInTheDocument();
 		expect(
-			screen.getByText( 'add WordPress in the AI app', {
+			screen.getByText( 'Add the WordPress connector in your AI app', {
 				exact: false,
 			} )
 		).toBeInTheDocument();
+	} );
+
+	it( 'records once whether the store is connected, and how a connection attempt ended', () => {
+		const mocked = trackReadiness as jest.Mock;
+		mocked.mockClear();
+		const { rerender, unmount } = render(
+			<AgentConnect connect={ { ...connect, notice: 'error' } } />
+		);
+		rerender(
+			<AgentConnect connect={ { ...connect, notice: 'error' } } />
+		);
+		expect( mocked ).toHaveBeenCalledTimes( 1 );
+		expect( mocked ).toHaveBeenCalledWith( 'agent_connect_viewed', {
+			surface: 'overview',
+			connected: false,
+			result: 'error',
+		} );
+		unmount();
+
+		mocked.mockClear();
+		render(
+			<AgentConnect
+				connect={ {
+					connected: true,
+					notice: 'connected',
+					url: '',
+					action: '',
+					nonce: '',
+				} }
+			/>
+		);
+		expect( mocked ).toHaveBeenCalledWith( 'agent_connect_viewed', {
+			surface: 'overview',
+			connected: true,
+			result: 'connected',
+		} );
 	} );
 
 	it( 'keeps the button next to the error when connecting failed', () => {
@@ -117,5 +153,29 @@ describe( 'AgentConnect', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Connect to WordPress.com' } )
 		).toBeInTheDocument();
+	} );
+
+	it( 'points to Safe Mode instead of offering Connect in an identity crisis', () => {
+		render(
+			<AgentConnect
+				connect={ {
+					...connect,
+					identity_crisis: true,
+					url: '',
+					action: '',
+					nonce: '',
+				} }
+			/>
+		);
+
+		expect(
+			screen.getByText( 'This store’s address changed', {
+				exact: false,
+				selector: '.components-notice__content',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Connect to WordPress.com' } )
+		).not.toBeInTheDocument();
 	} );
 } );

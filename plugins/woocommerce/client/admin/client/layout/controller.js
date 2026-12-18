@@ -78,11 +78,6 @@ const LaunchStore = lazy(
 		)
 );
 
-const SalesReadiness = lazy(
-	() =>
-		import( /* webpackChunkName: "sales-readiness" */ '../sales-readiness' )
-);
-
 const MobileAppLoginPage = lazy(
 	() =>
 		import(
@@ -216,27 +211,6 @@ export const getPages = ( reports = [] ) => {
 		},
 	} );
 
-	if ( isFeatureEnabled( 'agent_readiness' ) ) {
-		pages.push( {
-			container: SalesReadiness,
-			// No spinner while the page's code loads; the page shows none while its view loads either.
-			fallback: () => null,
-			layout: {
-				header: false,
-			},
-			path: '/sales-readiness',
-			breadcrumbs: [
-				...initialBreadcrumbs,
-				__( 'Sales readiness', 'woocommerce' ),
-			],
-			wpOpenMenu: 'toplevel_page_woocommerce',
-			capability: 'manage_woocommerce',
-			navArgs: {
-				id: 'woocommerce-sales-readiness',
-			},
-		} );
-	}
-
 	pages.push( {
 		container: CoreProfiler,
 		path: '/setup-wizard',
@@ -333,7 +307,7 @@ export const getPages = ( reports = [] ) => {
 		path: '*',
 		breadcrumbs: [
 			...initialBreadcrumbs,
-			__( 'Not allowed', 'woocommerce' ),
+			__( 'Page not found', 'woocommerce' ),
 		],
 		wpOpenMenu: 'toplevel_page_woocommerce',
 	} );

@@ -77,7 +77,7 @@ class WC_Query {
 	 */
 	public function get_errors() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$error = ! empty( $_GET['wc_error'] ) ? sanitize_text_field( wp_unslash( $_GET['wc_error'] ) ) : '';
+		$error = ! empty( $_GET['wc_error'] ) ? esc_html( sanitize_text_field( wp_unslash( $_GET['wc_error'] ) ) ) : '';
 
 		if ( $error && ! wc_has_notice( $error, 'error' ) ) {
 			wc_add_notice( $error, 'error' );

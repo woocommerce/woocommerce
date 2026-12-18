@@ -2,19 +2,22 @@
 /**
  * Contracts - the engine's public contract facade (reads and writes).
  *
- * Extensions create and progressively build contracts from explicit argument arrays:
- * the engine records the facts it is given and decides nothing about them. Reads work across
- * extensions and return read-only views ({@see ContractView}, {@see CycleView}). Every write
- * names the expected owner (`extension_slug`), the contract's owning extension, also when acting
- * for that extension; a contract of another extension reads as missing to it. This guards
- * against writing another extension's contract by mistake; it is not authorization (that is the
- * caller's concern). No transactions, no cache, no hooks.
+ * Extensions create and progressively build contracts from explicit argument arrays: the
+ * engine records the facts it is given and decides nothing about them. Reads work across
+ * extensions and return read-only views ({@see ContractView}, {@see CycleView},
+ * {@see HistoryEntryView}, {@see SnapshotView}). Every write names the expected owner
+ * (`extension_slug`), the contract's owning extension, also when acting for that extension; a
+ * contract of another extension reads as missing to it. This guards against writing another
+ * extension's contract by mistake; it is not authorization (that is the caller's concern). No
+ * transactions, no cache, no hooks.
  *
  * One lock per contract ({@see self::lock()}): every write runs under a lock, the caller's or,
  * for an update or meta write made without one, an internal one the engine takes for that call.
- * Every contract write is owner-scoped where its lock is taken, and no write path skips the lock.
- * Cycle writes require the caller's lock. A write is refused with {@see ContractLockedException}
- * while another operation holds the lock.
+ * Every contract write is owner-scoped where its lock is taken. Cycle writes, snapshot writes
+ * and the history delete require the caller's lock. A write is refused with
+ * {@see ContractLockedException} while another operation holds the lock. One exception: a
+ * history entry ({@see self::add_history_entry()}) is fenced by the caller's lock when one is
+ * passed, and is otherwise a plain owner-scoped insert that no held lock refuses.
  *
  * @package Automattic\WooCommerce\SubscriptionsEngine\Api
  */
@@ -26,8 +29,13 @@ namespace Automattic\WooCommerce\SubscriptionsEngine\Api;
 use InvalidArgumentException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\CycleView;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\View\HistoryEntryView;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\View\SnapshotView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Cycle;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\HistoryEntry;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Snapshot;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ArgumentValidator;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
@@ -43,14 +51,14 @@ defined( 'ABSPATH' ) || exit;
  *
  * Final and static-only: a stateless entry point, not an extension seam.
  *
- * @phpstan-type ContractFields array{customer_id?: int|null, currency?: string|null, selling_plan_id?: int|null, origin_order_id?: int|null, status?: string, payment_method?: string|null, payment_method_title?: string|null, payment_token_id?: int|null, start_gmt?: string|null, next_payment_gmt?: string|null, last_payment_gmt?: string|null, last_attempt_gmt?: string|null, trial_end_gmt?: string|null, end_gmt?: string|null, schedule_source?: string, billing_total?: string, discount_total?: string, shipping_total?: string, tax_total?: string, items?: array<int, array<string, mixed>>, addresses?: array<string, array<string, mixed>>}
+ * @phpstan-type ContractFields array{customer_id?: int|null, currency?: string|null, selling_plan_id?: int|null, plan_snapshot_id?: int|null, origin_order_id?: int|null, status?: string, payment_method?: string|null, payment_method_title?: string|null, payment_token_id?: int|null, start_gmt?: string|null, next_payment_gmt?: string|null, last_payment_gmt?: string|null, last_attempt_gmt?: string|null, trial_end_gmt?: string|null, end_gmt?: string|null, schedule_source?: string, billing_total?: string, discount_total?: string, shipping_total?: string, tax_total?: string, items?: array<int, array<string, mixed>>, addresses?: array<string, array<string, mixed>>}
  */
 final class Contracts {
 
 	/**
-	 * Keys accepted by {@see self::update()}, as a key map. The `extension_slug` sets the owning
-	 * extension on create and scopes the write on update; it is never written on update. The
-	 * other keys are the contract fields.
+	 * Keys accepted by both {@see self::create()} and {@see self::update()}, as a key map. The
+	 * `extension_slug` sets the owning extension on create and scopes the write on update; it is
+	 * never written on update. The other keys are the contract fields.
 	 *
 	 * @var array<string, true>
 	 */
@@ -80,12 +88,22 @@ final class Contracts {
 	);
 
 	/**
-	 * Keys accepted by {@see self::create()}: the update keys plus the create-only `creation_key`.
+	 * Keys accepted by {@see self::create()}: the shared keys plus the create-only `creation_key`.
 	 *
 	 * @var array<string, true>
 	 */
 	private const CREATE_KEYS = array(
 		'creation_key' => true,
+	) + self::CONTRACT_KEYS;
+
+	/**
+	 * Keys accepted by {@see self::update()}: the shared keys plus the update-only
+	 * `plan_snapshot_id` (a snapshot needs the contract's id first).
+	 *
+	 * @var array<string, true>
+	 */
+	private const UPDATE_KEYS = array(
+		'plan_snapshot_id' => true,
 	) + self::CONTRACT_KEYS;
 
 	/**
@@ -109,16 +127,18 @@ final class Contracts {
 	 * @var array<string, true>
 	 */
 	private const CYCLE_KEYS = array(
-		'extension_slug' => true,
-		'status'         => true,
-		'kind'           => true,
-		'sequence_no'    => true,
-		'count'          => true,
-		'starts_at_gmt'  => true,
-		'ends_at_gmt'    => true,
-		'expected_total' => true,
-		'currency'       => true,
-		'order_id'       => true,
+		'extension_slug'    => true,
+		'status'            => true,
+		'kind'              => true,
+		'sequence_no'       => true,
+		'count'             => true,
+		'starts_at_gmt'     => true,
+		'ends_at_gmt'       => true,
+		'expected_total'    => true,
+		'currency'          => true,
+		'order_id'          => true,
+		'plan_snapshot_id'  => true,
+		'items_snapshot_id' => true,
 	);
 
 	/**
@@ -128,11 +148,70 @@ final class Contracts {
 	 * @var array<string, true>
 	 */
 	private const TRANSITION_KEYS = array(
+		'extension_slug'    => true,
+		'from_status'       => true,
+		'to_status'         => true,
+		'order_id'          => true,
+		'reason'            => true,
+		'items_snapshot_id' => true,
+		'expected_total'    => true,
+	);
+
+	/**
+	 * Keys accepted by {@see self::add_history_entry()}, as a key map: the `extension_slug` that
+	 * scopes the write (not an entry field) and the entry fields.
+	 *
+	 * @var array<string, true>
+	 */
+	private const HISTORY_ENTRY_KEYS = array(
 		'extension_slug' => true,
-		'from_status'    => true,
-		'to_status'      => true,
-		'order_id'       => true,
-		'reason'         => true,
+		'type'           => true,
+		'cycle_id'       => true,
+		'payload'        => true,
+		'creation_key'   => true,
+	);
+
+	/**
+	 * Keys accepted by {@see self::get_history()}, as a key map.
+	 *
+	 * @var array<string, true>
+	 */
+	private const HISTORY_READ_KEYS = array(
+		'limit'  => true,
+		'offset' => true,
+	);
+
+	/**
+	 * Keys accepted by {@see self::delete_history()}, as a key map.
+	 *
+	 * @var array<string, true>
+	 */
+	private const HISTORY_DELETE_KEYS = array(
+		'extension_slug' => true,
+	);
+
+	/**
+	 * Keys accepted by {@see self::add_snapshot()}, as a key map: the `extension_slug` that scopes
+	 * the write (not a snapshot field) and the snapshot fields.
+	 *
+	 * @var array<string, true>
+	 */
+	private const SNAPSHOT_KEYS = array(
+		'extension_slug' => true,
+		'type'           => true,
+		'payload'        => true,
+		'schema_version' => true,
+		'parent_id'      => true,
+	);
+
+	/**
+	 * Keys accepted by {@see self::get_snapshots()}, as a key map.
+	 *
+	 * @var array<string, true>
+	 */
+	private const SNAPSHOT_READ_KEYS = array(
+		'type'  => true,
+		'limit' => true,
 	);
 
 	/**
@@ -144,6 +223,21 @@ final class Contracts {
 		'status'         => true,
 		'extension_slug' => true,
 	);
+
+	/**
+	 * Keys accepted by {@see self::list_for_address_email()}, as a key map.
+	 *
+	 * @var array<string, true>
+	 */
+	private const LIST_FOR_ADDRESS_EMAIL_KEYS = array(
+		'extension_slug' => true,
+	);
+
+	/**
+	 * Width of the stored address email column, the longest email {@see self::list_for_address_email()} can match.
+	 * Keep in step with `email VARCHAR(320)` of the contract addresses table in `SchemaInstaller`.
+	 */
+	private const ADDRESS_EMAIL_MAX_LENGTH = 320;
 
 	/**
 	 * Take the contract's lock for `$operation`, for the synchronous section of this request.
@@ -225,27 +319,29 @@ final class Contracts {
 	/**
 	 * Write the given fields to an existing contract of the given extension.
 	 *
-	 * Takes the keys of {@see self::create()} except `creation_key`. `extension_slug` is required,
-	 * as on create, but here it scopes the write to that extension and is never written (a
-	 * contract's extension never changes): a contract of another extension reads as missing and
-	 * is never written, also while another operation holds its lock. Only the present keys are
-	 * written; `items` and `addresses` replace the whole set; `null` clears a nullable field (a
-	 * money field to 0). Unknown keys raise a `_doing_it_wrong()` notice and are ignored. The
-	 * arguments are checked before the lock and the contract, so invalid arguments throw even
-	 * for a missing contract.
+	 * Takes the keys of {@see self::create()} other than `creation_key`, plus `plan_snapshot_id`. Only
+	 * the present keys are written: `items` and `addresses` replace the whole set, and `null` clears a
+	 * nullable field (a money field to 0). Unknown keys get a `_doing_it_wrong()` notice. Arguments are
+	 * checked first, so invalid ones throw even for a missing contract.
 	 *
 	 * @param int                  $contract_id Contract id.
-	 * @param array<string, mixed> $args        `extension_slug` (required, the expected owner) and the fields to write.
+	 * @param array<string, mixed> $args        `extension_slug` (required) scopes the write to that extension
+	 *                                          and is never written: another extension's contract reads as
+	 *                                          missing. `plan_snapshot_id` links one of the contract's plan
+	 *                                          snapshots ({@see self::add_snapshot()}), null none; the one
+	 *                                          linked before stays stored.
 	 * @param ContractLock|null    $lock        The caller's lock on this contract, or null for an internal one.
 	 * @return ContractView|null The row as read before the write plus the written fields; null
 	 *                           when no contract of that extension has the id (also when it is
 	 *                           deleted before the write).
 	 * @throws ValidationException If `extension_slug` is missing or a value is invalid, with every invalid value reported.
-	 * @throws InvalidArgumentException If the lock is for another contract or another extension.
+	 * @throws InvalidArgumentException If the lock is for another contract or another extension, or `plan_snapshot_id`
+	 *                                  is not a plan snapshot of this contract (nothing is written).
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
+	 * @throws \RuntimeException If the contract read fails.
 	 */
 	public static function update( int $contract_id, array $args, ?ContractLock $lock = null ): ?ContractView {
-		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::CONTRACT_KEYS );
+		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::UPDATE_KEYS );
 
 		$validator      = new ArgumentValidator();
 		$extension_slug = (string) $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] ?? null );
@@ -347,13 +443,16 @@ final class Contracts {
 	 *                                          `pending`); `kind` (default `billing`); `sequence_no`
 	 *                                          (null: the head's plus one); `count` (null: not
 	 *                                          counted; unique in the chain); `expected_total`
-	 *                                          (default 0); `order_id`.
+	 *                                          (default 0); `order_id`; `plan_snapshot_id` and
+	 *                                          `items_snapshot_id` (the contract's snapshots of that
+	 *                                          type to link, from {@see self::add_snapshot()}).
 	 * @param ContractLock         $lock        The caller's lock on this contract, from {@see self::lock()},
 	 *                                          {@see self::create()} or the due handler's context.
 	 * @return CycleView|null The appended cycle, or null when the position or count is already taken.
 	 * @throws ValidationException If a required key is missing or a value is invalid, with every
 	 *                             invalid value reported (ill-typed arguments before the cycle is built).
-	 * @throws InvalidArgumentException If the lock is for another contract or another extension.
+	 * @throws InvalidArgumentException If the lock is for another contract or another extension, or a linked snapshot is
+	 *                                  not one of this contract's of that type, also when the position is taken.
 	 * @throws ContractLockedException If `$lock` was lost.
 	 */
 	public static function add_cycle( int $contract_id, array $args, ContractLock $lock ): ?CycleView {
@@ -362,16 +461,18 @@ final class Contracts {
 		$validator      = new ArgumentValidator();
 		$extension_slug = (string) $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] ?? null );
 		$cycle_args     = array(
-			'contract_id'    => $contract_id,
-			'kind'           => $filtered_args['kind'] ?? null,
-			'sequence_no'    => $validator->get_nullable_id( 'sequence_no', $filtered_args['sequence_no'] ?? null ),
-			'count'          => $validator->get_nullable_id( 'count', $filtered_args['count'] ?? null ),
-			'status'         => $filtered_args['status'] ?? null,
-			'starts_at_gmt'  => $validator->get_nullable_date( 'starts_at_gmt', $filtered_args['starts_at_gmt'] ?? null ),
-			'ends_at_gmt'    => $validator->get_nullable_date( 'ends_at_gmt', $filtered_args['ends_at_gmt'] ?? null ),
-			'expected_total' => $validator->get_money( 'expected_total', $filtered_args['expected_total'] ?? null ),
-			'currency'       => $validator->get_currency( $filtered_args['currency'] ?? null ),
-			'order_id'       => $validator->get_nullable_id( 'order_id', $filtered_args['order_id'] ?? null ),
+			'contract_id'       => $contract_id,
+			'kind'              => $filtered_args['kind'] ?? null,
+			'sequence_no'       => $validator->get_nullable_id( 'sequence_no', $filtered_args['sequence_no'] ?? null ),
+			'count'             => $validator->get_nullable_id( 'count', $filtered_args['count'] ?? null ),
+			'status'            => $filtered_args['status'] ?? null,
+			'starts_at_gmt'     => $validator->get_nullable_date( 'starts_at_gmt', $filtered_args['starts_at_gmt'] ?? null ),
+			'ends_at_gmt'       => $validator->get_nullable_date( 'ends_at_gmt', $filtered_args['ends_at_gmt'] ?? null ),
+			'expected_total'    => $validator->get_money( 'expected_total', $filtered_args['expected_total'] ?? null ),
+			'currency'          => $validator->get_currency( $filtered_args['currency'] ?? null ),
+			'order_id'          => $validator->get_nullable_id( 'order_id', $filtered_args['order_id'] ?? null ),
+			'plan_snapshot_id'  => $validator->get_nullable_id( 'plan_snapshot_id', $filtered_args['plan_snapshot_id'] ?? null ),
+			'items_snapshot_id' => $validator->get_nullable_id( 'items_snapshot_id', $filtered_args['items_snapshot_id'] ?? null ),
 		);
 		try {
 			$validator->throw_errors();
@@ -408,17 +509,20 @@ final class Contracts {
 	 * @param int                  $cycle_id Cycle id.
 	 * @param array<string, mixed> $args     `extension_slug` (required, the expected owner),
 	 *                                       `from_status` (required, the status the caller read),
-	 *                                       `to_status` (required, registered), and `order_id`
-	 *                                       (?int) and `reason` (?string), written when present
-	 *                                       (null clears).
+	 *                                       `to_status` (required, registered), and, written in the
+	 *                                       same statement when present: `order_id` (?int), `reason`
+	 *                                       (?string) and `items_snapshot_id` (?int, an items snapshot
+	 *                                       of the contract), which null clears, and `expected_total`
+	 *                                       (money, null is 0).
 	 * @param ContractLock         $lock     The caller's lock on the cycle's contract, from {@see self::lock()},
 	 *                                       {@see self::create()} or the due handler's context.
 	 * @return bool True when this call made the transition, or for a same-status call when the
 	 *              cycle carries the status and the values.
 	 * @throws ValidationException If a required key is missing, `to_status` is unregistered, or a value is
 	 *                             invalid, with every invalid value reported.
-	 * @throws InvalidArgumentException If the cycle does not exist, it belongs to another contract than the lock, or the
-	 *                                  lock is for another extension.
+	 * @throws InvalidArgumentException If the cycle does not exist, it belongs to another contract than the lock, the
+	 *                                  lock is for another extension, or `items_snapshot_id` is not an items
+	 *                                  snapshot of the contract (never reported as a lost race).
 	 * @throws ContractLockedException If `$lock` was lost.
 	 */
 	public static function transition_cycle( int $cycle_id, array $args, ContractLock $lock ): bool {
@@ -434,6 +538,12 @@ final class Contracts {
 		}
 		if ( array_key_exists( 'reason', $filtered_args ) ) {
 			$changes['reason'] = $validator->get_nullable_string( 'reason', $filtered_args['reason'] );
+		}
+		if ( array_key_exists( 'items_snapshot_id', $filtered_args ) ) {
+			$changes['items_snapshot_id'] = $validator->get_nullable_id( 'items_snapshot_id', $filtered_args['items_snapshot_id'] );
+		}
+		if ( array_key_exists( 'expected_total', $filtered_args ) ) {
+			$changes['expected_total'] = $validator->get_money( 'expected_total', $filtered_args['expected_total'] );
 		}
 
 		try {
@@ -453,6 +563,7 @@ final class Contracts {
 	 *
 	 * @param int $order_id Order id.
 	 * @return array<int, CycleView>
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function find_cycles_by_order( int $order_id ): array {
 		return self::cycle_views( ( new ContractRepository() )->find_cycles_by_order_id( $order_id ) );
@@ -534,16 +645,18 @@ final class Contracts {
 	 * @param bool   $single      With a key: return the first value only.
 	 * @return mixed Empty key: values grouped by key. Key + `$single`: the first value, or ''
 	 *               when absent. Key only: the list of values (`[]` when absent).
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function get_meta( int $contract_id, string $key = '', bool $single = false ) {
 		return ( new ContractRepository() )->get_meta( $contract_id, $key, $single );
 	}
 
 	/**
-	 * Fetch a contract by id, with its items and addresses.
+	 * Fetch a contract by id, with its items, addresses and linked plan snapshot.
 	 *
 	 * @param int $contract_id Contract id.
 	 * @return ContractView|null The contract, or null when none exists.
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function get( int $contract_id ): ?ContractView {
 		return self::view( ( new ContractRepository() )->find( $contract_id ), true );
@@ -554,6 +667,7 @@ final class Contracts {
 	 *
 	 * @param int $order_id Origin order id.
 	 * @return array<int, ContractView>
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function find_by_origin_order( int $order_id ): array {
 		return self::views( ( new ContractRepository() )->find_by_origin_order( $order_id ) );
@@ -576,6 +690,7 @@ final class Contracts {
 	 *     @type string $search  Numeric term matches contract id or origin order id; text term matches the owning customer.
 	 * }
 	 * @return array<int, ContractView> Contracts in the requested order (children not loaded).
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function list( array $args = array() ): array {
 		return self::views( ( new ContractRepository() )->query( $args ) );
@@ -587,6 +702,7 @@ final class Contracts {
 	 * is the caller's `array_sum()`. Independent of any search or paging.
 	 *
 	 * @return array<string, int> Status => count, every known status present.
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function count_by_status(): array {
 		return ( new ContractRepository() )->count_by_status();
@@ -599,6 +715,7 @@ final class Contracts {
 	 *
 	 * @param array<string, mixed> $args Query args (only `status` and `search` are read).
 	 * @return int The matching contract count.
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function count( array $args = array() ): int {
 		return ( new ContractRepository() )->count( $args );
@@ -612,11 +729,13 @@ final class Contracts {
 	 *
 	 * @param array<int, int> $contract_ids Contract ids to count items for.
 	 * @return array<int, int> Contract id => line-item count, one entry per requested id.
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function item_counts( array $contract_ids ): array {
 		return ( new ContractRepository() )->count_items_by_contract( $contract_ids );
 	}
 
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
 	/**
 	 * List a single customer's contracts, newest first - the customer
 	 * portal's owner-scoped list read.
@@ -624,8 +743,8 @@ final class Contracts {
 	 * Owner-scoped by construction: the customer id is supplied by the caller (the
 	 * authenticated user at the REST boundary), never inferred, so it never returns
 	 * another customer's contracts. Each view projects the stored contract fields (items
-	 * and addresses not loaded); a caller needing plan terms resolves `selling_plan_id`
-	 * through {@see Plans::get()}.
+	 * and addresses not loaded); the plan terms the contract keeps are in
+	 * {@see ContractView::get_plan_snapshot()}.
 	 *
 	 * The status and owner filters apply before paging, so a page holds `$limit` matching
 	 * contracts. Unknown keys raise a `_doing_it_wrong()` notice and are ignored.
@@ -643,6 +762,7 @@ final class Contracts {
 	 * }
 	 * @return array<int, ContractView> The customer's contracts, newest first.
 	 * @throws ValidationException If `extension_slug` is empty, not a string, not a valid extension slug, or `any`.
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function list_for_customer( int $customer_id, int $limit = 20, int $offset = 0, array $args = array() ): array {
 		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::LIST_FOR_CUSTOMER_KEYS );
@@ -674,6 +794,54 @@ final class Contracts {
 
 		return self::views( ( new ContractRepository() )->find_by_customer_id( $customer_id, $query ) );
 	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/**
+	 * List an extension's contracts with a billing or shipping address whose email equals `$email`,
+	 * newest first, each once. Owner-scoped: `extension_slug` is required, so one extension never
+	 * reads another's contracts by email. The email is trimmed, then matched under the addresses
+	 * table's collation (`utf8mb4_unicode_520_ci` on default installs): case- and accent-insensitive
+	 * (`é` = `e`, `ß` = `ss`), trailing spaces ignored. Views carry no items or addresses. Unknown
+	 * keys get `_doing_it_wrong()`.
+	 *
+	 * @param string               $email  The address email to match (1-320 characters once trimmed; no format check).
+	 * @param int                  $limit  Maximum contracts to return.
+	 * @param int                  $offset Contracts to skip (for paging).
+	 * @param array<string, mixed> $args   `extension_slug` (required, the owning extension; `any` is refused).
+	 * @return array<int, ContractView> The matching contracts, newest first.
+	 * @throws ValidationException If `$email` is empty, blank or too long, `$limit` or `$offset` is negative, or
+	 *                             `extension_slug` is missing, invalid or `any`, with every error reported.
+	 * @throws \RuntimeException   If the read fails.
+	 */
+	public static function list_for_address_email( string $email, int $limit = 20, int $offset = 0, array $args = array() ): array {
+		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::LIST_FOR_ADDRESS_EMAIL_KEYS );
+
+		// The email is trimmed before matching: the default collations ignore trailing spaces but not leading ones,
+		// and a blank value would match stored empty emails, so it is refused as required.
+		$validator      = new ArgumentValidator();
+		$email          = $validator->get_bounded_string( 'email', trim( $email ), self::ADDRESS_EMAIL_MAX_LENGTH );
+		$limit          = (int) $validator->get_non_negative_int( 'limit', $limit );
+		$offset         = (int) $validator->get_non_negative_int( 'offset', $offset );
+		$extension_slug = (string) $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] ?? null );
+		if ( 'any' === $extension_slug ) {
+			$validator->add(
+				new InvalidInputException(
+					ValidationErrorCode::INVALID_VALUE,
+					'extension_slug',
+					'"extension_slug" must not be "any": name the owning extension.'
+				)
+			);
+		}
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		return self::views( ( new ContractRepository() )->find_by_address_email( (string) $email, $extension_slug, $limit, $offset ) );
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	/**
 	 * Fetch a contract a customer owns - the customer portal's ownership-checked read.
@@ -682,18 +850,20 @@ final class Contracts {
 	 * asymmetric not-found rule), so a caller cannot probe for the existence of a
 	 * contract it does not own.
 	 *
-	 * The returned view projects the stored contract fields with items and addresses; a
-	 * caller needing plan terms resolves `selling_plan_id` through {@see Plans::get()}.
+	 * The returned view projects the stored contract fields with items and addresses; the
+	 * plan terms the contract keeps are in {@see ContractView::get_plan_snapshot()}.
 	 *
 	 * @param int $contract_id Contract id.
 	 * @param int $customer_id Customer that must own the contract.
 	 * @return ContractView|null The contract when owned by `$customer_id`, else null.
+	 * @throws \RuntimeException If the read fails.
 	 * @phpstan-impure
 	 */
 	public static function get_for_customer( int $contract_id, int $customer_id ): ?ContractView {
 		return self::view( ( new ContractRepository() )->find_for_customer( $contract_id, $customer_id ), true );
 	}
 
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
 	/**
 	 * Fetch a window of the contract's billing cycles, newest first. A negative `$limit` or
 	 * `$offset` throws a {@see ValidationException}.
@@ -703,6 +873,7 @@ final class Contracts {
 	 * @param int $offset      Cycles to skip (for paging).
 	 * @return array<int, CycleView> Cycles newest first.
 	 * @throws ValidationException If `$limit` or `$offset` is negative, with both reported.
+	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function get_cycles( int $contract_id, int $limit = 20, int $offset = 0 ): array {
 		$validator = new ArgumentValidator();
@@ -714,8 +885,210 @@ final class Contracts {
 			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
 		}
 
-		return self::cycle_views( ( new ContractRepository() )->find_cycle_history( $contract_id, Cycle::KIND_BILLING, $limit, $offset ) );
+		return self::cycle_views( ( new ContractRepository() )->find_cycles( $contract_id, Cycle::KIND_BILLING, $limit, $offset ) );
 	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/**
+	 * Add an entry to a contract's history: a record the owning extension writes on its own command.
+	 * The engine writes no entries itself and gives types and payloads no meaning; the history table
+	 * is its generic per-contract record store, history being its first use. With `$lock` the write is
+	 * fenced by it; without one it is a plain owner-scoped insert that no held lock refuses. A taken
+	 * `creation_key` is a lost race and returns null. Unknown keys get `_doing_it_wrong()`.
+	 *
+	 * @param int                  $contract_id Contract id.
+	 * @param array<string, mixed> $args        `extension_slug` (required, the expected owner), `type`
+	 *                                          (required, 1-64 of `[a-z0-9_-]`), `cycle_id` (a cycle of
+	 *                                          this contract), `payload` (array, stored as JSON) and
+	 *                                          `creation_key` (1-100 characters, trimmed, unique per contract).
+	 * @param ContractLock|null    $lock        The caller's lock on this contract, or null for an unlocked insert.
+	 * @return HistoryEntryView|null The new entry; null when the creation key is taken.
+	 * @throws ValidationException      If a required key is missing or a value is invalid, every error reported.
+	 * @throws InvalidArgumentException If no contract of that extension has the id, the cycle is not one of
+	 *                                  this contract's, or the lock is for another contract or extension.
+	 * @throws ContractLockedException  If `$lock` was passed and has been lost.
+	 * @throws \RuntimeException        If the write fails.
+	 */
+	public static function add_history_entry( int $contract_id, array $args, ?ContractLock $lock = null ): ?HistoryEntryView {
+		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::HISTORY_ENTRY_KEYS );
+
+		$validator      = new ArgumentValidator();
+		$extension_slug = (string) $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] ?? null );
+		$entry_args     = array(
+			'contract_id'  => $contract_id,
+			'type'         => $validator->get_slug( 'type', $filtered_args['type'] ?? null ),
+			'cycle_id'     => $validator->get_nullable_id( 'cycle_id', $filtered_args['cycle_id'] ?? null ),
+			'payload'      => $validator->get_nullable_array( 'payload', $filtered_args['payload'] ?? null ),
+			'creation_key' => $validator->get_nullable_string( 'creation_key', $filtered_args['creation_key'] ?? null ),
+		);
+		try {
+			$validator->throw_errors();
+			$entry = HistoryEntry::create( $entry_args );
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		$stored = ( new ContractRepository() )->add_history_entry( $entry, $extension_slug, $lock );
+		if ( null === $stored ) {
+			return null;
+		}
+
+		return HistoryEntryView::from_entry( $stored );
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/**
+	 * A window of a contract's history, newest first. Reads work across extensions. Unknown keys
+	 * get `_doing_it_wrong()`.
+	 *
+	 * @param int                  $contract_id Contract id.
+	 * @param array<string, mixed> $args        `limit` (default 20) and `offset` (default 0), non-negative.
+	 * @return array<int, HistoryEntryView> Entries newest first; empty for an unknown contract.
+	 * @throws ValidationException If `limit` or `offset` is invalid, both reported.
+	 * @throws \RuntimeException   If the read fails.
+	 */
+	public static function get_history( int $contract_id, array $args = array() ): array {
+		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::HISTORY_READ_KEYS );
+
+		$validator = new ArgumentValidator();
+		$limit     = (int) $validator->get_non_negative_int( 'limit', $filtered_args['limit'] ?? 20 );
+		$offset    = (int) $validator->get_non_negative_int( 'offset', $filtered_args['offset'] ?? 0 );
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		$entries = ( new ContractRepository() )->find_history( $contract_id, $limit, $offset );
+
+		return array_map(
+			static function ( HistoryEntry $entry ): HistoryEntryView {
+				return HistoryEntryView::from_entry( $entry );
+			},
+			$entries
+		);
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/**
+	 * Delete every history entry of a contract of the given extension, under the caller's lock. The
+	 * engine deletes no entry on its own; the owner decides when (for example a privacy erasure). An
+	 * entry added without a lock is not held back by the lock, so one may land right after the delete.
+	 * Unknown keys get `_doing_it_wrong()`.
+	 *
+	 * @param int                  $contract_id Contract id.
+	 * @param array<string, mixed> $args        `extension_slug` (required, the expected owner).
+	 * @param ContractLock         $lock        The caller's lock on this contract, from {@see self::lock()},
+	 *                                          {@see self::create()} or the due handler's context.
+	 * @return int The number of entries deleted; 0 when the contract has none.
+	 * @throws ValidationException      If `extension_slug` is missing or invalid.
+	 * @throws InvalidArgumentException If the lock is for another contract or another extension.
+	 * @throws ContractLockedException  If `$lock` was lost, including when the contract no longer exists.
+	 * @throws \RuntimeException        If the delete fails.
+	 */
+	public static function delete_history( int $contract_id, array $args, ContractLock $lock ): int {
+		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::HISTORY_DELETE_KEYS );
+
+		$validator      = new ArgumentValidator();
+		$extension_slug = (string) $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] ?? null );
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		ContractRepository::assert_lock_owner( $lock, $extension_slug );
+
+		return ( new ContractRepository() )->delete_history( $contract_id, $lock );
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/**
+	 * Store a snapshot of a contract of the given extension: an opaque payload the engine keeps as
+	 * given and never updates. The engine takes no snapshot on its own, and storing one links it to
+	 * nothing. The lock is the contract's existence check, as for {@see self::add_cycle()}. Unknown
+	 * keys get `_doing_it_wrong()`.
+	 *
+	 * @param int                  $contract_id Contract id.
+	 * @param array<string, mixed> $args        `extension_slug` (required, the expected owner), `type`
+	 *                                          (required, one of {@see SnapshotType}), `payload` (required,
+	 *                                          a JSON-encodable array), `schema_version` (required, 1 to
+	 *                                          65535, the payload format the extension reads it by) and
+	 *                                          `parent_id` (?int, the extension's reference to the source).
+	 * @param ContractLock         $lock        The caller's lock on this contract, from {@see self::lock()},
+	 *                                          {@see self::create()} or the due handler's context.
+	 * @return SnapshotView The stored snapshot.
+	 * @throws ValidationException      If a required key is missing or a value is invalid, with every
+	 *                                  invalid value reported (ill-typed arguments first).
+	 * @throws InvalidArgumentException If the lock is for another contract or another extension.
+	 * @throws ContractLockedException  If `$lock` was lost.
+	 * @throws \RuntimeException        If the payload cannot be encoded or the insert fails.
+	 */
+	public static function add_snapshot( int $contract_id, array $args, ContractLock $lock ): SnapshotView {
+		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::SNAPSHOT_KEYS );
+
+		$validator      = new ArgumentValidator();
+		$extension_slug = (string) $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] ?? null );
+		$snapshot_args  = array(
+			'contract_id'    => $contract_id,
+			'type'           => $validator->get_non_empty_string( 'type', $filtered_args['type'] ?? null ),
+			'payload'        => $validator->get_required_array( 'payload', $filtered_args['payload'] ?? null ),
+			'schema_version' => $validator->get_schema_version( $filtered_args['schema_version'] ?? null ),
+			'parent_id'      => $validator->get_nullable_id( 'parent_id', $filtered_args['parent_id'] ?? null ),
+		);
+		try {
+			$validator->throw_errors();
+			$snapshot = Snapshot::create( $snapshot_args );
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		ContractRepository::assert_lock_owner( $lock, $extension_slug );
+
+		$stored = ( new ContractRepository() )->add_snapshot( $snapshot, $lock );
+
+		return SnapshotView::from_snapshot( $stored );
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/**
+	 * The newest snapshots of a contract, newest first, linked or not. Reads work across extensions.
+	 * A snapshot whose payload cannot be decoded is left out. Unknown keys get `_doing_it_wrong()`.
+	 *
+	 * @param int                  $contract_id Contract id.
+	 * @param array<string, mixed> $args        `type` (one of {@see SnapshotType}; null or absent: every
+	 *                                          type) and `limit` (default 20, non-negative).
+	 * @return array<int, SnapshotView> Snapshots newest first; empty for an unknown contract.
+	 * @throws ValidationException If `type` or `limit` is invalid, both reported.
+	 * @throws \RuntimeException   If the read fails.
+	 */
+	public static function get_snapshots( int $contract_id, array $args = array() ): array {
+		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::SNAPSHOT_READ_KEYS );
+
+		$validator = new ArgumentValidator();
+		$type      = isset( $filtered_args['type'] ) ? $validator->get_snapshot_type( 'type', $filtered_args['type'] ) : null;
+		$limit     = (int) $validator->get_non_negative_int( 'limit', $filtered_args['limit'] ?? 20 );
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		$snapshots = ( new ContractRepository() )->find_snapshots( $contract_id, $type, $limit );
+
+		return array_map(
+			static function ( Snapshot $snapshot ): SnapshotView {
+				return SnapshotView::from_snapshot( $snapshot );
+			},
+			$snapshots
+		);
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	/**
 	 * Check the positional scope arguments of a write: the expected owner and, for a meta write,
@@ -758,6 +1131,9 @@ final class Contracts {
 		}
 		if ( array_key_exists( 'selling_plan_id', $args ) ) {
 			$fields['selling_plan_id'] = $validator->get_nullable_id( 'selling_plan_id', $args['selling_plan_id'] );
+		}
+		if ( array_key_exists( 'plan_snapshot_id', $args ) ) {
+			$fields['plan_snapshot_id'] = $validator->get_nullable_id( 'plan_snapshot_id', $args['plan_snapshot_id'] );
 		}
 		if ( array_key_exists( 'origin_order_id', $args ) ) {
 			$fields['origin_order_id'] = $validator->get_nullable_id( 'origin_order_id', $args['origin_order_id'] );
@@ -861,6 +1237,9 @@ final class Contracts {
 		}
 		if ( array_key_exists( 'selling_plan_id', $changes ) ) {
 			$contract->set_selling_plan_id( $changes['selling_plan_id'] );
+		}
+		if ( array_key_exists( 'plan_snapshot_id', $changes ) ) {
+			$contract->set_plan_snapshot_id( $changes['plan_snapshot_id'] );
 		}
 		if ( array_key_exists( 'origin_order_id', $changes ) ) {
 			$contract->set_origin_order_id( $changes['origin_order_id'] );

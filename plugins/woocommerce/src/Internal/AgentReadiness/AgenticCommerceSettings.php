@@ -3,28 +3,30 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\AgentReadiness;
 
-use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\Jetpack\Identity_Crisis;
 use Automattic\WooCommerce\Internal\Jetpack\JetpackConnection;
 use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Adds the WooCommerce > Settings > AI tools tab while the
- * agent_readiness feature is enabled, and names the options it saves.
+ * Adds the WooCommerce > Settings > AI tools tab, and names the options it saves.
  *
  * @since 11.4.0
  */
 class AgenticCommerceSettings implements RegisterHooksInterface {
 
-	public const FEATURE_ID = 'agent_readiness';
-
-	public const TAB = 'agentic-commerce';
+	public const TAB = 'ai-tools';
 
 	/**
 	 * The AI shopping section of the tab, which the landing page's Manage button opens.
 	 */
 	public const SHOPPING_SECTION = 'shopping';
+
+	/**
+	 * The AI shopping health section of the tab, which View all checks on the landing page opens.
+	 */
+	public const HEALTH_SECTION = 'health';
 
 	/**
 	 * The admin-post action, and its nonce action, behind Connect to WordPress.com on the Overview.
@@ -51,12 +53,6 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	 */
 	public const WARRANTY_PAGE_OPTION = 'woocommerce_warranty_page_id';
 
-	/**
-	 * Features controller.
-	 *
-	 * @var FeaturesController
-	 */
-	private FeaturesController $features_controller;
 
 	/**
 	 * Store conditions.
@@ -84,16 +80,14 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	 *
 	 * @internal
 	 *
-	 * @param FeaturesController $features_controller Features controller.
 	 * @param StoreConditions    $store_conditions    Store conditions.
 	 * @param AgentReadiness     $agent_readiness     Readiness service.
 	 * @param ReadinessCheckPage $readiness_page      Sales readiness.
 	 */
-	final public function init( FeaturesController $features_controller, StoreConditions $store_conditions, AgentReadiness $agent_readiness, ReadinessCheckPage $readiness_page ): void {
-		$this->features_controller = $features_controller;
-		$this->store_conditions    = $store_conditions;
-		$this->agent_readiness     = $agent_readiness;
-		$this->readiness_page      = $readiness_page;
+	final public function init( StoreConditions $store_conditions, AgentReadiness $agent_readiness, ReadinessCheckPage $readiness_page ): void {
+		$this->store_conditions = $store_conditions;
+		$this->agent_readiness  = $agent_readiness;
+		$this->readiness_page   = $readiness_page;
 	}
 
 	/**
@@ -113,12 +107,12 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Add the settings page when the feature is enabled.
+	 * Add the settings page in the admin.
 	 *
 	 * @internal
 	 */
 	public function handle_init(): void {
-		if ( ! is_admin() || ! $this->features_controller->feature_is_enabled( self::FEATURE_ID ) ) {
+		if ( ! is_admin() ) {
 			return;
 		}
 		add_filter( 'woocommerce_get_settings_pages', array( $this, 'handle_woocommerce_get_settings_pages' ) );
@@ -142,7 +136,7 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 			wp_die( esc_html__( 'Sorry, you are not allowed to connect this store.', 'woocommerce' ), 403 );
 		}
 		check_admin_referer( self::CONNECT_ACTION );
-		// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- wordpress_com_https_url() allows only https on wordpress.com.
+		// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- wordpress_com_https_url() allows only https on wordpress.com and jetpack.wordpress.com.
 		wp_redirect( self::connect_redirect() );
 		exit;
 	}
@@ -151,11 +145,13 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	 * Where Connect to WordPress.com goes: the authorization URL, or back to the Overview with an error
 	 * when the site can't be registered or that URL is not https on WordPress.com.
 	 *
+	 * Only a Connect click reaches this, so registration is forced past the connection package's backoff.
+	 *
 	 * @since 11.4.0
 	 */
 	public static function connect_redirect(): string {
 		self::ensure_jetpack_activation_source();
-		$result    = JetpackConnection::get_authorization_url( add_query_arg( self::CONNECT_RESULT, 'connected', self::url() ), 'woocommerce-core-profiler' );
+		$result    = JetpackConnection::get_authorization_url( add_query_arg( self::CONNECT_RESULT, 'connected', self::url() ), 'woocommerce-core-profiler', true );
 		$candidate = ! empty( $result['success'] ) && is_string( $result['url'] ?? null ) ? $result['url'] : '';
 		$url       = self::wordpress_com_https_url( $candidate );
 		return '' !== $url ? $url : add_query_arg( self::CONNECT_RESULT, 'error', self::url() );
@@ -175,7 +171,8 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	}
 
 	/**
-	 * An https WordPress.com URL with a lowercased scheme, or an empty string.
+	 * An https URL on wordpress.com or jetpack.wordpress.com, the hosts Jetpack sends users to for the
+	 * connection, with a lowercased scheme, or an empty string.
 	 *
 	 * @since 11.4.0
 	 *
@@ -183,6 +180,10 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	 * @return string
 	 */
 	public static function wordpress_com_https_url( string $url ): string {
+		// Browsers read a backslash as a slash, so a host PHP parses as on wordpress.com could lead elsewhere.
+		if ( 1 === preg_match( '/[\\\\\s]/', $url ) ) {
+			return '';
+		}
 		$parts = wp_parse_url( $url );
 		if ( ! is_array( $parts ) || isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
 			return '';
@@ -190,9 +191,7 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 		$raw_scheme = isset( $parts['scheme'] ) ? $parts['scheme'] : '';
 		$scheme     = strtolower( $raw_scheme );
 		$host       = strtolower( (string) ( $parts['host'] ?? '' ) );
-		$suffix     = '.wordpress.com';
-		$on_wp      = 'wordpress.com' === $host || ( strlen( $host ) > strlen( $suffix ) && substr( $host, -strlen( $suffix ) ) === $suffix );
-		if ( 'https' !== $scheme || ! $on_wp ) {
+		if ( 'https' !== $scheme || ! in_array( $host, array( 'wordpress.com', 'jetpack.wordpress.com' ), true ) ) {
 			return '';
 		}
 		return 'https' . substr( $url, strlen( $raw_scheme ) );
@@ -200,18 +199,24 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 
 	/**
 	 * The Overview's connection card: whether this store and user are connected to WordPress.com, the
-	 * notice to show after a connection attempt, and the POST that starts one.
+	 * notice to show after a connection attempt, and the POST that starts one. In an identity crisis the
+	 * store is neither connected nor offered Connect: the Safe Mode notice resolves it.
 	 *
 	 * @since 11.4.0
+	 * @since 11.5.0 Added identity_crisis.
 	 *
-	 * @return array{connected: bool, notice: string, url: string, action: string, nonce: string}
+	 * @return array{connected: bool, identity_crisis: bool, notice: string, url: string, action: string, nonce: string}
 	 */
 	public static function connect_view(): array {
 		$manager = JetpackConnection::get_manager();
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks the notice.
-		$result    = isset( $_GET[ self::CONNECT_RESULT ] ) && is_string( $_GET[ self::CONNECT_RESULT ] ) ? sanitize_key( wp_unslash( $_GET[ self::CONNECT_RESULT ] ) ) : '';
-		$connected = $manager->is_connected() && $manager->is_user_connected();
-		if ( 'connected' === $result ) {
+		$result          = isset( $_GET[ self::CONNECT_RESULT ] ) && is_string( $_GET[ self::CONNECT_RESULT ] ) ? sanitize_key( wp_unslash( $_GET[ self::CONNECT_RESULT ] ) ) : '';
+		$identity_crisis = false !== Identity_Crisis::check_identity_crisis();
+		$connected       = ! $identity_crisis && $manager->is_connected() && $manager->is_user_connected();
+		$can_connect     = ! $connected && ! $identity_crisis;
+		if ( $identity_crisis ) {
+			$notice = '';
+		} elseif ( 'connected' === $result ) {
 			$notice = $connected ? 'connected' : 'error';
 		} elseif ( 'error' === $result && ! $connected ) {
 			$notice = 'error';
@@ -219,11 +224,12 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 			$notice = '';
 		}
 		return array(
-			'connected' => $connected,
-			'notice'    => $notice,
-			'url'       => $connected ? '' : admin_url( 'admin-post.php' ),
-			'action'    => $connected ? '' : self::CONNECT_ACTION,
-			'nonce'     => $connected ? '' : wp_create_nonce( self::CONNECT_ACTION ),
+			'connected'       => $connected,
+			'identity_crisis' => $identity_crisis,
+			'notice'          => $notice,
+			'url'             => $can_connect ? admin_url( 'admin-post.php' ) : '',
+			'action'          => $can_connect ? self::CONNECT_ACTION : '',
+			'nonce'           => $can_connect ? wp_create_nonce( self::CONNECT_ACTION ) : '',
 		);
 	}
 
@@ -241,15 +247,14 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Whether this request is the AI tools tab or Sales readiness.
+	 * Whether this request is the AI tools tab, AI shopping health included.
 	 */
 	private static function is_own_screen(): bool {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only picks what the footer shows.
 		$page = isset( $_GET['page'] ) && is_string( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
 		$tab  = isset( $_GET['tab'] ) && is_string( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
-		$path = isset( $_GET['path'] ) && is_string( $_GET['path'] ) ? sanitize_text_field( wp_unslash( $_GET['path'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		return ( 'wc-settings' === $page && self::TAB === $tab ) || ( 'wc-admin' === $page && ReadinessCheckPage::PATH === $path );
+		return 'wc-settings' === $page && self::TAB === $tab;
 	}
 
 	/**
@@ -266,7 +271,7 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 		if ( ! is_string( $classes ) || self::TAB !== $current_tab ) {
 			return $classes;
 		}
-		return "$classes woocommerce-settings-agentic-commerce-tab";
+		return "$classes woocommerce-settings-ai-tools-tab";
 	}
 
 	/**

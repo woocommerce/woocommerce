@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { defineConfig, devices } from '@playwright/test';
+import { randomUUID } from 'crypto';
 import dotenv from 'dotenv';
 
 /**
@@ -34,7 +35,6 @@ export const TESTS_RESULTS_PATH = `${ TESTS_ROOT_PATH }/test-results`;
 export const STORAGE_DIR_PATH = `${ TESTS_ROOT_PATH }/.state/`;
 export const ADMIN_STATE_PATH = `${ STORAGE_DIR_PATH }/admin.json`;
 export const CUSTOMER_STATE_PATH = `${ STORAGE_DIR_PATH }/customer.json`;
-export const CONSUMER_KEY = { name: '', key: '', secret: '' };
 
 const reporter = [
 	[ 'list' ],
@@ -48,7 +48,7 @@ const reporter = [
 		'playwright-ctrf-json-reporter',
 		{
 			outputDir: `${ TESTS_ROOT_PATH }/test-results`,
-			outputFile: `ctrf-report-${ Date.now() }.json`,
+			outputFile: `ctrf-report-${ Date.now() }-${ randomUUID() }.json`,
 			branchName: process.env.GITHUB_REF_NAME || '',
 			commit: process.env.GITHUB_SHA || '',
 			appName: 'woocommerce-core',
@@ -128,6 +128,9 @@ const serialRunSpecs = [
 	'**/tests/onboarding/**/*.spec.ts',
 	// Toggles the global `woocommerce_downloads_grant_access_after_payment` setting.
 	'**/tests/order/order-edit.spec.ts',
+	// Turns on the global fulfillments feature, which changes the orders list,
+	// the order screen and the customer order details that other specs read.
+	'**/tests/order/order-fulfillments-import.spec.ts',
 	// Submits and deletes product reviews via the Review Order form while it runs;
 	// that concurrent churn on the shared reviews list makes `product-reviews`'
 	// trash/undo/re-trash flow intermittently fail (proven by bisect: moving it
@@ -146,9 +149,6 @@ const serialRunSpecs = [
 	// restores it in teardown.
 	'**/tests/settings/product-permalinks.spec.ts',
 	'**/tests/settings/settings-tax.spec.ts',
-	// Toggles the global `settings-ui` feature flag and resets all e2e feature flags
-	// in afterAll.
-	'**/tests/settings/settings-ui-feature-flag.spec.ts',
 	// Toggles the global `woocommerce_cart_redirect_after_add` setting, which
 	// changes add-to-cart behavior for every other worker — not parallel-safe.
 	'**/tests/shop/cart-redirection.spec.ts',
@@ -179,41 +179,100 @@ const nonCoreSpecs = [
  * serial resets wipe the data of the parallel workers.
  */
 const blocksSerialSpecs = [
-	// Switch the active theme, which every other spec renders with.
+	// Switch the active theme. It is a site-wide setting, and every spec
+	// renders with the active theme, so a test lock cannot isolate the switch.
+
+	// Activates `theme-with-woo-templates` and saves its Single Product
+	// template and Add to Cart + Options template part.
 	'**/tests/blocks/add-to-cart-with-options/add-to-cart-with-options.block_theme_with_templates.spec.ts',
-	'**/tests/blocks/cart/cart-checkout-block-notices.shopper.block_theme.spec.ts',
+	// Activates three child themes of the block theme to check their notices,
+	// and makes the Cart Shortcode page the cart page.
+	'**/tests/blocks/cart/cart-checkout-block-notices-child-themes.shopper.block_theme.spec.ts',
+	// Activates Storefront and three of its child themes to check notices in a
+	// classic theme, and makes the Cart Shortcode page the cart page.
 	'**/tests/blocks/cart/cart-checkout-block-notices.shopper.classic_theme.spec.ts',
+	// Activates Storefront to check the Mini-Cart drawer with the classic AJAX
+	// add-to-cart button.
 	'**/tests/blocks/mini-cart/mini-cart.classic_theme.spec.ts',
+	// Activates Storefront to check the Product Button block in a classic
+	// theme.
 	'**/tests/blocks/product-button/product-button.classic_theme.spec.ts',
+	// Activates Storefront to check which block styles a classic theme loads.
 	'**/tests/blocks/style.classic_theme.spec.ts',
+	// Activates `theme-with-woo-templates` and saves its template for one
+	// product.
 	'**/tests/blocks/templates/single-product-template.block_theme_with_templates.spec.ts',
+	// Saves each site-wide WooCommerce template and template part. The
+	// template part priority tests also activate `theme-with-woo-templates`.
 	'**/tests/blocks/templates/template-customization.block_theme.spec.ts',
+	// Activates `theme-with-woo-templates` and saves each of its WooCommerce
+	// templates.
 	'**/tests/blocks/templates/template-customization.block_theme_with_templates.spec.ts',
+	// Activates a Storefront child theme that has block template parts, and
+	// saves its Mini-Cart template part.
 	'**/tests/blocks/templates/template-part-customization.classic_theme_with_template_parts.spec.ts',
+	// Activates two Storefront child themes with block template part support,
+	// and saves the Mini-Cart template part.
 	'**/tests/blocks/templates/template-part-customization.classic_theme_with_template_parts_support.spec.ts',
+	// Activates `theme-with-woo-templates`, and saves the site-wide Single
+	// Product, Product Catalog and Products by Category templates.
 	'**/tests/blocks/templates/template-priority.block_theme.spec.ts',
+	// Activates Storefront, because only a classic theme has the widget
+	// editor.
 	'**/tests/blocks/widget-area/widget-area.classic_theme.spec.ts',
 
 	// Save site-wide templates, template parts or pages (single product, product
 	// archive, header, cart, checkout), or the
 	// `wc_blocks_use_blockified_product_grid_block_as_template` option. Every
 	// spec that visits those pages reads them.
+
+	// Saves the Single Product template and the Add to Cart + Options template
+	// part for variable products, creates visible products and a global
+	// attribute, turns on the wishlist, and turns off AJAX add to cart and turns
+	// on the redirect to the cart.
 	'**/tests/blocks/add-to-cart-with-options/add-to-cart-with-options.block_theme.spec.ts',
-	'**/tests/blocks/attributes-filter/attribute-filter.block_theme.spec.ts',
+	// Sets the option to false and saves the Product Catalog template, to check
+	// the Filter by Attribute block with the classic template on `/shop`.
+	'**/tests/blocks/attributes-filter/attribute-filter-classic-template.block_theme.spec.ts',
+	// Makes Beanie sold individually and saves the Single Product template.
 	'**/tests/blocks/cart-store/cart-line-identity.block_theme.spec.ts',
+	// Saves the Checkout page template. A post with a Checkout block is not the
+	// checkout page, so it cannot replace this template. Also places orders for
+	// Polo.
 	'**/tests/blocks/checkout/checkout-block.merchant.block_theme.spec.ts',
+	// Sets the option to false, to check that the Product Catalog template
+	// then has the classic template block.
 	'**/tests/blocks/classic-template/classic-template-blockified-option.block_theme.spec.ts',
+	// Saves the header template part and changes the tax settings
+	// `woocommerce_prices_include_tax` and `woocommerce_tax_display_cart`.
 	'**/tests/blocks/mini-cart/mini-cart-block.shopper.block_theme.spec.ts',
+	// Saves the header template part, which every frontend page shows. Its
+	// only test is skipped.
 	'**/tests/blocks/mini-cart/mini-cart-header-colors.block_theme.spec.ts',
+	// Edits the content of the Cart and Checkout pages.
 	'**/tests/blocks/page-content-wrapper/page-content-wrapper-page-edit.block_theme.spec.ts',
-	'**/tests/blocks/price-filter/price-filter.block_theme.spec.ts',
+	// Sets the option to false and saves the Product Catalog template, to check
+	// the Filter by Price block with the classic template on `/shop`.
+	'**/tests/blocks/price-filter/price-filter-classic-template.block_theme.spec.ts',
+	// Saves the Product Catalog and Product Search Results templates and the
+	// templates for all categories and all tags, and changes the default
+	// catalog order and the number of products per page.
 	'**/tests/blocks/product-collection/product-collection-site-templates.block_theme.spec.ts',
-	'**/tests/blocks/product-filters/active-filter-frontend.block_theme.spec.ts',
-	'**/tests/blocks/product-filters/attribute-filter-frontend.block_theme.spec.ts',
-	'**/tests/blocks/product-filters/product-filters-frontend.block_theme.spec.ts',
-	'**/tests/blocks/products/products.block_theme.spec.ts',
-	'**/tests/blocks/rating-filter/rating-filter.block_theme.spec.ts',
-	'**/tests/blocks/stock-filter/stock-filter.block_theme.spec.ts',
+	// Saves the Product Catalog template and checks term counts on `/shop`,
+	// which only stay the same in a serial run.
+	'**/tests/blocks/product-filters/product-filters-shop.block_theme.spec.ts',
+	// Saves the Product Catalog and Product Search Results templates. No
+	// narrower template can change only one of these pages.
+	'**/tests/blocks/products/products-site-templates.block_theme.spec.ts',
+	// Sets the option to false and saves the Product Catalog template, to check
+	// the Filter by Rating block with the classic template on `/shop`.
+	'**/tests/blocks/rating-filter/rating-filter-classic-template.block_theme.spec.ts',
+	// Sets the option to false and saves the Product Catalog template, to check
+	// the Filter by Stock block with the classic template on `/shop`.
+	'**/tests/blocks/stock-filter/stock-filter-classic-template.block_theme.spec.ts',
+	// Saves the Single Product template under the plugin template ID and
+	// renames the `wp_theme` term of the plugin. Only a site-wide template has
+	// this ID.
 	'**/tests/blocks/templates/legacy-templates.block_theme.spec.ts',
 
 	// Turn off AJAX add to cart, which every Product Button reads.
@@ -230,6 +289,9 @@ const blocksSerialSpecs = [
 	'**/tests/blocks/cart/cart-checkout-block-taxes.shopper.block_theme.spec.ts',
 	// Switches the site language, which every spec reads.
 	'**/tests/blocks/cart/cart-checkout-block-translations.shopper.block_theme.spec.ts',
+	// Turns on Back in Stock Notifications sign-ups, which adds a form to every
+	// out-of-stock product page.
+	'**/tests/blocks/add-to-cart-with-options/back-in-stock-form.block_theme.spec.ts',
 	// Changes local pickup, shipping methods, "Hide shipping costs until an
 	// address is entered" and the countries the store ships to, and saves the
 	// Checkout page template. Most tests also place orders, some for Beanie,
@@ -243,12 +305,6 @@ const blocksSerialSpecs = [
 	// Changes the shop page slug, so the `shop/` URL that other specs visit
 	// stops working.
 	'**/tests/blocks/templates/shop-page.block_theme.spec.ts',
-
-	// Creates a visible $10 product with limited stock, which the Product
-	// Collection block needs to show it. While it exists, it changes product
-	// counts that catalog specs check, such as the single product under $10 in
-	// `inspector-controls`.
-	'**/tests/blocks/product-collection/product-collection-errors.block_theme.spec.ts',
 ];
 
 export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
@@ -275,7 +331,6 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 		contextOptions: {
 			reducedMotion: 'reduce',
 		},
-		channel: 'chromium',
 		...devices[ 'Desktop Chrome' ],
 	},
 	snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}',
@@ -310,6 +365,9 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 			name: 'blocks-serial',
 			testDir: `${ TESTS_ROOT_PATH }/tests/blocks`,
 			testMatch: blocksSerialSpecs,
+			// Lets `--shard` split a spec file between shards. With one worker,
+			// the tests still run one at a time.
+			fullyParallel: true,
 			dependencies: [ 'blocks setup' ],
 			workers: 1,
 			use: {
@@ -321,6 +379,8 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 			name: 'blocks-parallel',
 			testDir: `${ TESTS_ROOT_PATH }/tests/blocks`,
 			testIgnore: blocksSerialSpecs,
+			// Lets `--shard` split a spec file between shards.
+			fullyParallel: true,
 			dependencies: [ 'blocks setup' ],
 			use: {
 				...devices[ 'Desktop Chrome' ],

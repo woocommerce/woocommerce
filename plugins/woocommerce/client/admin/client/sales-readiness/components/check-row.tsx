@@ -250,7 +250,9 @@ export const CheckRow = ( {
 	const states: Record< CheckRowData[ 'state' ], string > = {
 		open: __( 'Issue:', 'woocommerce' ),
 		required: __( 'Issue:', 'woocommerce' ),
-		unknown: __( "Couldn't check:", 'woocommerce' ),
+		unknown: row.waiting
+			? __( 'Not checked yet:', 'woocommerce' )
+			: __( 'Couldn’t check:', 'woocommerce' ),
 		pass: __( 'Passed:', 'woocommerce' ),
 	};
 	return (
@@ -284,7 +286,7 @@ export const CheckRow = ( {
 			) }
 			{ row.fix && (
 				<Text variant="body-sm" className="wc-sales-readiness-row__fix">
-					{ row.fix }
+					<TextWithLink text={ row.fix } link={ row.fix_link } />
 				</Text>
 			) }
 			{ row.seen_at && (

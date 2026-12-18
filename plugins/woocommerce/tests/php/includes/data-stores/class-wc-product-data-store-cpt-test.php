@@ -1,5 +1,7 @@
 <?php
 
+use Automattic\WooCommerce\Enums\ProductStatus;
+use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
 
 /**
@@ -862,6 +864,73 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Malformed date args return no products instead of a fatal error.
+	 *
+	 * @dataProvider malformed_date_arg_provider
+	 * @param string $date_key   The date query var.
+	 * @param mixed  $date_value The malformed value.
+	 */
+	public function test_malformed_date_arg_returns_no_products( string $date_key, $date_value ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_date_created( '2000-01-01T10:00:00' );
+		$product->save();
+
+		$this->assertSame(
+			array( $product->get_id() ),
+			wc_get_products(
+				array(
+					$date_key => '2000-01-01',
+					'return'  => 'ids',
+				)
+			),
+			'A valid date should match the product'
+		);
+
+		$queried_products = wc_get_products(
+			array(
+				$date_key => $date_value,
+				'return'  => 'ids',
+			)
+		);
+
+		$this->assertSame( array(), $queried_products, 'A malformed date should not match any product' );
+	}
+
+	/**
+	 * Data provider for test_malformed_date_arg_returns_no_products.
+	 *
+	 * @return array
+	 */
+	public function malformed_date_arg_provider(): array {
+		return array(
+			'post column, array'      => array( 'date_created', array( '2000-01-01' ) ),
+			'post column, object'     => array( 'date_created', new stdClass() ),
+			'post column, Stringable' => array( 'date_created', new WC_Product_Data_Store_CPT_Test_Stringable( '2000-01-01' ) ),
+		);
+	}
+
+	/**
+	 * @testdox An empty date array applies no date filter and keeps the other filters, like an unset date arg.
+	 */
+	public function test_empty_date_array_applies_no_date_filter(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_date_created( '2000-01-01T10:00:00' );
+		$product->set_stock_status( ProductStockStatus::OUT_OF_STOCK );
+		$product->save();
+		WC_Helper_Product::create_simple_product();
+
+		$queried_products = wc_get_products(
+			array(
+				'date_created' => array(),
+				'stock_status' => ProductStockStatus::OUT_OF_STOCK,
+				'return'       => 'ids',
+			)
+		);
+
+		$this->assertSame( array( $product->get_id() ), $queried_products );
+	}
+
+	/**
 	 * @testdox Creating and updating a product keeps backslashes and quotes in its name and descriptions.
 	 */
 	public function test_create_and_update_keep_backslashes_in_post_fields(): void {
@@ -943,5 +1012,357 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		$product->save();
 
 		$this->assertSame( 'Men\'s 1\\2 inch', get_post( $product->get_id() )->post_title );
+	}
+
+	/**
+	 * @testdox Creating a product syncs the slug and modified date WordPress generates, so renaming the same object keeps its permalink.
+	 */
+	public function test_product_create_syncs_generated_post_fields(): void {
+		$product = new WC_Product_Simple();
+		$changes = null;
+		add_action(
+			'woocommerce_product_object_updated_props',
+			function ( $updated_product ) use ( $product, &$changes ) {
+				if ( $updated_product === $product ) {
+					$changes = $updated_product->get_changes();
+				}
+			}
+		);
+		$product->set_name( 'Hydration test product' );
+		$product->save();
+
+		$this->assertArrayNotHasKey( 'date_modified', $changes, 'Hooks that run during creation should not see the synced modified date as a pending change' );
+		$this->assertSame( 'hydration-test-product', $product->get_slug(), 'The generated slug should be on the saved object' );
+		$date_modified = $product->get_date_modified();
+		$this->assertSame( strtotime( get_post_field( 'post_modified_gmt', $product->get_id() ) ), $date_modified ? $date_modified->getTimestamp() : null, 'The modified date should be on the saved object' );
+		$this->assertSame( array(), $product->get_changes(), 'A saved product should have no pending changes' );
+
+		$product->set_name( 'Renamed hydration test product' );
+		$product->save();
+
+		$this->assertSame( 'hydration-test-product', get_post_field( 'post_name', $product->get_id() ), 'Renaming the saved object should not change its permalink' );
+	}
+
+	/**
+	 * @testdox Creating a product puts the stored slug on the object and leaves the text fields as the caller set them.
+	 */
+	public function test_product_create_syncs_stored_slug_and_keeps_caller_text_fields(): void {
+		// Text fields come from view-context getters, so syncing them back would apply the getter filters twice.
+		add_filter(
+			'woocommerce_new_product_data',
+			function ( $data ) {
+				$data['post_name']    = 'filtered-slug';
+				$data['post_title']   = 'Filtered title';
+				$data['post_content'] = 'Filtered description.';
+				$data['post_excerpt'] = 'Filtered summary.';
+				return $data;
+			}
+		);
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Input title' );
+		$product->set_description( 'Input description.' );
+		$product->set_short_description( 'Input summary.' );
+		$product->save();
+
+		$this->assertSame( 'filtered-slug', $product->get_slug( 'edit' ), 'The saved object should have the stored slug' );
+		$this->assertSame( 'Input title', $product->get_name( 'edit' ), 'The name should keep the caller value' );
+		$this->assertSame( 'Input description.', $product->get_description( 'edit' ), 'The description should keep the caller value' );
+		$this->assertSame( 'Input summary.', $product->get_short_description( 'edit' ), 'The short description should keep the caller value' );
+	}
+
+	/**
+	 * @testdox Saving a product without categories, on create or after clearing them, puts the stored default category on the object.
+	 */
+	public function test_product_save_without_categories_sets_default_category_on_object(): void {
+		$default_category_id = self::factory()->term->create(
+			array(
+				'taxonomy' => 'product_cat',
+				'name'     => 'Default hydration category',
+			)
+		);
+		add_filter(
+			'pre_option_default_product_cat',
+			function () use ( $default_category_id ) {
+				// Stored options come back from the database as strings.
+				return (string) $default_category_id;
+			}
+		);
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Uncategorized hat' );
+		$product->save();
+
+		$this->assertSame( array( $default_category_id ), $product->get_category_ids( 'edit' ), 'The saved object should have the default category that was stored' );
+		$this->assertSame( array(), $product->get_changes(), 'A saved product should have no pending changes' );
+
+		$product->set_category_ids( array( self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) ) ) );
+		$product->save();
+		$product->set_category_ids( array() );
+		$product->save();
+
+		$this->assertSame( array( $default_category_id ), $product->get_category_ids( 'edit' ), 'Clearing the categories should leave the stored default category on the object' );
+		$this->assertSame( array( $default_category_id ), wp_get_post_terms( $product->get_id(), 'product_cat', array( 'fields' => 'ids' ) ), 'Clearing the categories should store the default category' );
+	}
+
+	/**
+	 * @testdox Saving a product without categories leaves the object without categories when the default category no longer exists.
+	 */
+	public function test_product_save_without_categories_skips_deleted_default_category(): void {
+		$deleted_category_id = self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
+		wp_delete_term( $deleted_category_id, 'product_cat' );
+		add_filter(
+			'pre_option_default_product_cat',
+			function () use ( $deleted_category_id ) {
+				return (string) $deleted_category_id;
+			}
+		);
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Orphaned scarf' );
+		$product->save();
+
+		$this->assertSame( array(), $product->get_category_ids( 'edit' ), 'The saved object should not have a category that was not stored' );
+	}
+
+	/**
+	 * @testdox Publishing a draft product puts the slug WordPress generated on the object, so renaming it later keeps the permalink.
+	 */
+	public function test_product_update_syncs_slug_generated_on_publish(): void {
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Draft lamp' );
+		$product->set_status( ProductStatus::DRAFT );
+		$product->save();
+
+		$product = new WC_Product_Simple( $product->get_id() );
+		$product->set_status( ProductStatus::PUBLISH );
+		$product->save();
+
+		$product_id = $product->get_id();
+		$this->assertSame( 'draft-lamp', get_post_field( 'post_name', $product_id ), 'Publishing should generate the slug' );
+		$this->assertSame( 'draft-lamp', $product->get_slug( 'edit' ), 'The saved object should have the generated slug' );
+
+		$product->set_name( 'Draft torch' );
+		$product->save();
+
+		$this->assertSame( 'draft-lamp', get_post_field( 'post_name', $product_id ), 'Renaming the same object should keep the permalink' );
+	}
+
+	/**
+	 * @testdox Updating a product puts the stored modified date on the object after the hooks that run during the save.
+	 * @testWith ["set_regular_price", "12", "regular_price", false]
+	 *           ["set_menu_order", 2, "menu_order", false]
+	 *           ["set_menu_order", 3, "menu_order", true]
+	 *
+	 * @param string     $setter           Product setter to call.
+	 * @param int|string $value            Value to set.
+	 * @param string     $changed_key      Change key the setter adds.
+	 * @param bool       $inside_save_post Whether to save inside save_post, where the post is written directly.
+	 */
+	public function test_product_update_syncs_stored_date_modified_after_hooks( string $setter, $value, string $changed_key, bool $inside_save_post ): void {
+		global $wpdb;
+
+		// A non-UTC site, so a local time stored as GMT is detected.
+		add_filter(
+			'pre_option_gmt_offset',
+			function () {
+				return 3;
+			}
+		);
+		$product_id = WC_Helper_Product::create_simple_product()->get_id();
+		// An old stored date, so the synced date is a change the hooks could see.
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_modified'     => '2020-01-01 00:00:00',
+				'post_modified_gmt' => '2020-01-01 00:00:00',
+			),
+			array( 'ID' => $product_id )
+		);
+		clean_post_cache( $product_id );
+		$product = new WC_Product_Simple( $product_id );
+		$changes = null;
+		add_action(
+			'woocommerce_product_object_updated_props',
+			function ( $updated_product ) use ( $product, &$changes ) {
+				if ( $updated_product === $product ) {
+					$changes = $updated_product->get_changes();
+				}
+			}
+		);
+
+		$product->$setter( $value );
+		if ( $inside_save_post ) {
+			add_action(
+				'save_post',
+				function ( $post_id ) use ( $product, $product_id ) {
+					if ( $product_id === $post_id ) {
+						$product->save();
+					}
+				}
+			);
+			do_action( 'save_post', $product_id, get_post( $product_id ), true );
+		} else {
+			$product->save();
+		}
+
+		$stored_modified = wc_string_to_timestamp( get_post_field( 'post_modified_gmt', $product_id ) );
+		$this->assertSame( $value, ( new WC_Product_Simple( $product_id ) )->get_data()[ $changed_key ], 'The save should store the change the caller made' );
+		$this->assertArrayHasKey( $changed_key, $changes, 'The callback should see the change the caller made' );
+		$this->assertArrayNotHasKey( 'date_modified', $changes, 'The modified date written by the save should not be reported as a pending change' );
+		$this->assertEqualsWithDelta( time(), $stored_modified, 60, 'The save should record the save time in GMT' );
+		$this->assertSame( $stored_modified, $product->get_date_modified( 'edit' )->getTimestamp(), 'The saved object should have the stored modified date' );
+		$this->assertSame( array(), $product->get_changes(), 'A saved product should have no pending changes' );
+	}
+
+	/**
+	 * @testdox Saving a product keeps the modified date stored by a save of the same product from a hook that runs during the save.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $create Whether the outer save creates the product.
+	 */
+	public function test_product_save_keeps_date_modified_stored_by_nested_save( bool $create ): void {
+		$nested_date = strtotime( '2021-01-01 00:00:00 UTC' );
+		$anchor_id   = WC_Helper_Product::create_simple_product()->get_id();
+		$product     = $create ? new WC_Product_Simple() : new WC_Product_Simple( $anchor_id );
+		$is_nested   = false;
+		add_action(
+			'woocommerce_product_object_updated_props',
+			function ( $updated_product ) use ( $product, $nested_date, &$is_nested ) {
+				if ( $is_nested || $updated_product !== $product ) {
+					return;
+				}
+				$is_nested = true;
+				$updated_product->set_date_modified( $nested_date );
+				$updated_product->save();
+				$is_nested = false;
+			}
+		);
+		// Inside save_post the nested save writes its date directly, so it differs from the outer save's date.
+		$save_in_save_post = function ( $post_id ) use ( $product, $anchor_id ) {
+			if ( $anchor_id === $post_id ) {
+				$product->set_regular_price( '12' );
+				$product->save();
+			}
+		};
+		add_action( 'save_post', $save_in_save_post );
+		do_action( 'save_post', $anchor_id, get_post( $anchor_id ), true );
+		remove_action( 'save_post', $save_in_save_post );
+
+		$this->assertSame( $nested_date, wc_string_to_timestamp( get_post_field( 'post_modified_gmt', $product->get_id() ) ), 'The nested save should store its own date' );
+		$this->assertSame( $nested_date, $product->get_date_modified( 'edit' )->getTimestamp(), 'The saved object should keep the date the nested save stored' );
+	}
+
+	/**
+	 * @testdox Saving an existing product keeps the loaded modified date on the object when the direct post write fails.
+	 */
+	public function test_product_update_keeps_loaded_date_modified_when_direct_post_write_fails(): void {
+		global $wpdb;
+
+		$product_id = WC_Helper_Product::create_simple_product()->get_id();
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_modified'     => '2020-01-01 00:00:00',
+				'post_modified_gmt' => '2020-01-01 00:00:00',
+			),
+			array( 'ID' => $product_id )
+		);
+		clean_post_cache( $product_id );
+		$loaded_modified = wc_string_to_timestamp( '2020-01-01 00:00:00' );
+
+		// Point the product's posts row update at a missing table, so $wpdb->update() returns false.
+		$fail_post_write = function ( $query ) use ( $wpdb, $product_id ) {
+			if ( 0 === strpos( $query, "UPDATE `{$wpdb->posts}` SET" ) && false !== strpos( $query, "WHERE `ID` = {$product_id}" ) ) {
+				return str_replace( "UPDATE `{$wpdb->posts}`", "UPDATE `{$wpdb->posts}_missing`", $query );
+			}
+			return $query;
+		};
+		add_filter( 'query', $fail_post_write );
+		$suppress_errors = $wpdb->suppress_errors( true );
+
+		$product = new WC_Product_Simple( $product_id );
+		$product->set_regular_price( '12' );
+		$product->save();
+		$meta_only_modified = $product->get_date_modified( 'edit' );
+
+		$product           = new WC_Product_Simple( $product_id );
+		$save_in_save_post = function ( $post_id ) use ( $product, $product_id ) {
+			if ( $product_id === $post_id ) {
+				$product->set_menu_order( 3 );
+				$product->save();
+			}
+		};
+		add_action( 'save_post', $save_in_save_post );
+		do_action( 'save_post', $product_id, get_post( $product_id ), true );
+		$save_post_modified = $product->get_date_modified( 'edit' );
+
+		$wpdb->suppress_errors( $suppress_errors );
+		remove_filter( 'query', $fail_post_write );
+
+		$this->assertSame( $loaded_modified, wc_string_to_timestamp( get_post_field( 'post_modified_gmt', $product_id ) ), 'The failed writes should leave the stored date unchanged' );
+		$this->assertSame( $loaded_modified, $meta_only_modified ? $meta_only_modified->getTimestamp() : null, 'A failed meta-only save should keep the loaded modified date' );
+		$this->assertSame( $loaded_modified, $save_post_modified ? $save_post_modified->getTimestamp() : null, 'A failed save inside save_post should keep the loaded modified date' );
+	}
+
+	/**
+	 * @testdox Saving a product while cache invalidation is suspended keeps the new slug on the object and in the post cache, so a later save does not revert the permalink.
+	 */
+	public function test_product_update_keeps_new_slug_while_cache_invalidation_is_suspended(): void {
+		// Another product owns the requested slug, so WordPress stores a unique one that only the database knows.
+		$slug_owner = WC_Helper_Product::create_simple_product();
+		$slug_owner->set_slug( 'renamed-while-importing' );
+		$slug_owner->save();
+		$product_id = WC_Helper_Product::create_simple_product()->get_id();
+		$product    = new WC_Product_Simple( $product_id );
+		$old_slug   = $product->get_slug( 'edit' );
+		$cached     = wp_cache_get( $product_id, 'posts' );
+
+		$this->assertSame( $old_slug, $cached ? $cached->post_name : null, 'The post cache should hold the row from before the save' );
+
+		$was_suspended = wp_suspend_cache_invalidation( true );
+		$product->set_slug( 'renamed-while-importing' );
+		$product->save();
+		$cached_slug = get_post( $product_id )->post_name;
+		wp_suspend_cache_invalidation( $was_suspended );
+
+		$this->assertSame( 'renamed-while-importing-2', $product->get_slug( 'edit' ), 'The saved object should have the stored slug, not the cached or requested one' );
+		$this->assertSame( 'renamed-while-importing-2', $cached_slug, 'The post cache should hold the stored row after the save' );
+
+		$product->set_menu_order( 2 );
+		$product->save();
+		clean_post_cache( $product_id );
+
+		$this->assertSame( 'renamed-while-importing-2', get_post_field( 'post_name', $product_id ), 'A later save of the same object should keep the new slug' );
+	}
+}
+
+// phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound -- Test double.
+/**
+ * A Stringable value for date query tests.
+ */
+class WC_Product_Data_Store_CPT_Test_Stringable {
+	/**
+	 * The string value.
+	 *
+	 * @var string
+	 */
+	private $value;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param string $value The string value.
+	 */
+	public function __construct( string $value ) {
+		$this->value = $value;
+	}
+
+	/**
+	 * @return string
+	 */
+	public function __toString(): string {
+		return $this->value;
 	}
 }

@@ -113,6 +113,11 @@ class ProductCreate extends ActionableAbility {
 			);
 		}
 
+		$error = self::check_term_assign_permission( $input, null );
+		if ( $error ) {
+			return $error;
+		}
+
 		if ( ProductType::VARIATION === $product_type ) {
 			$parent = wc_get_product( $input['parent_id'] ?? 0 );
 			if ( ! $parent instanceof \WC_Product_Variable ) {
@@ -121,6 +126,10 @@ class ProductCreate extends ActionableAbility {
 					__( 'The parent must be a variable product.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
+			}
+			$error = self::recheck_product_permission( $parent, 'edit' );
+			if ( $error ) {
+				return $error;
 			}
 			$this->variation_parent = $parent;
 			return self::get_new_variation( $parent );

@@ -8,11 +8,12 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderAddNote;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderNotesQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\OrderRefundCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\OrderRefundsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderSendEmail;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderUpdate;
@@ -23,6 +24,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\OrdersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewayUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewaysQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
@@ -32,6 +34,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermUpdate;
@@ -39,6 +42,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZonesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusGet;
@@ -79,9 +83,12 @@ class AbilitiesLoader {
 		CouponsQuery::class,
 		CouponCreate::class,
 		CouponUpdate::class,
+		CouponDelete::class,
 		OrderAddNote::class,
 		OrderCreate::class,
 		OrderNotesQuery::class,
+		OrderRefundsQuery::class,
+		OrderRefundCreate::class,
 		OrderSendEmail::class,
 		OrderDelete::class,
 		OrderUpdate::class,
@@ -92,6 +99,7 @@ class AbilitiesLoader {
 		ProductTermsQuery::class,
 		ProductTermCreate::class,
 		ProductTermUpdate::class,
+		ProductTermDelete::class,
 		ProductReviewsQuery::class,
 		ProductReviewUpdate::class,
 		ProductReviewReply::class,
@@ -109,6 +117,7 @@ class AbilitiesLoader {
 		ShippingZoneCreate::class,
 		ShippingZoneMethodCreate::class,
 		ShippingZoneMethodUpdate::class,
+		ShippingZoneMethodDelete::class,
 		TaxRatesQuery::class,
 		TaxRateCreate::class,
 		TaxRateUpdate::class,
@@ -136,13 +145,6 @@ class AbilitiesLoader {
 	private static array $registered_abilities = array();
 
 	/**
-	 * Query var that holds the extension filter clauses of a list ability.
-	 *
-	 * @internal
-	 */
-	public const EXTENSION_QUERY_VAR = 'woocommerce_extensible_abilities_query_args';
-
-	/**
 	 * Initialize ability registration hooks.
 	 *
 	 * @internal
@@ -155,82 +157,12 @@ class AbilitiesLoader {
 		}
 
 		AbilitiesCategories::init();
-		add_action( 'woocommerce_extensible_abilities_resources_init', array( __CLASS__, 'register_core_resources' ), 0 );
-		add_action( 'wp_abilities_api_init', array( __CLASS__, 'init_extensions' ), 0 );
+		ExtensibleAbilitiesLoader::init();
 		add_action( 'wp_abilities_api_init', array( __CLASS__, 'register_abilities' ) );
-		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', array( __CLASS__, 'add_extension_query_args' ), 10, 2 );
-		add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', array( __CLASS__, 'add_extension_query_args' ), 10, 2 );
+
+		add_filter( 'posts_join', array( OrdersQuery::class, 'join_search_matches' ), 10, 2 );
 
 		self::$initialized = true;
-	}
-
-	/**
-	 * Register the resources that Core's abilities format, so extensions can register fields on them.
-	 *
-	 * @internal
-	 *
-	 * @since 11.3.0
-	 */
-	public static function register_core_resources(): void {
-		foreach ( array( 'product', 'order', 'order_item', 'product_term', 'product_review', 'customer' ) as $resource_name ) {
-			ExtensibleAbilities::register_resource( $resource_name );
-		}
-	}
-
-	/**
-	 * Add the extension filter clauses of a list ability to its WP_Query arguments.
-	 *
-	 * The posts storage ignores a meta_query argument, so a list ability puts the
-	 * clauses in the EXTENSION_QUERY_VAR query var. Other queries do not have it,
-	 * so a query that a hook runs inside the ability's query stays the same.
-	 *
-	 * @internal
-	 *
-	 * @since 11.3.0
-	 *
-	 * @param array $wp_query_args WP_Query arguments.
-	 * @param array $query_vars    Query vars of wc_get_products() or wc_get_orders().
-	 * @return array
-	 */
-	public static function add_extension_query_args( $wp_query_args, $query_vars ) {
-		if ( empty( $query_vars[ self::EXTENSION_QUERY_VAR ] ) || ! is_array( $wp_query_args ) ) {
-			return $wp_query_args;
-		}
-
-		unset( $wp_query_args[ self::EXTENSION_QUERY_VAR ] );
-		return array_merge_recursive( $wp_query_args, $query_vars[ self::EXTENSION_QUERY_VAR ] );
-	}
-
-	/**
-	 * Let extensions register their resources, then their ability fields, before the abilities build their schemas.
-	 *
-	 * @internal
-	 *
-	 * @since 11.3.0
-	 */
-	public static function init_extensions(): void {
-		if ( did_action( 'woocommerce_extensible_abilities_init' ) || ! ExtensibleAbilities::is_enabled() ) {
-			return;
-		}
-
-		/**
-		 * Fires when extensions can register their resources with ExtensibleAbilities.
-		 *
-		 * Fires one time, before `woocommerce_extensible_abilities_init`, only when the
-		 * experimental `extensible_abilities` feature is on.
-		 *
-		 * @since 11.3.0
-		 */
-		do_action( 'woocommerce_extensible_abilities_resources_init' );
-
-		/**
-		 * Fires when extensions can register their fields with ExtensibleAbilities.
-		 *
-		 * Fires one time, only when the experimental `extensible_abilities` feature is on.
-		 *
-		 * @since 11.3.0
-		 */
-		do_action( 'woocommerce_extensible_abilities_init' );
 	}
 
 	/**

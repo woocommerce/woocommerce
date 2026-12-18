@@ -2243,6 +2243,54 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should clear the cart of the order this session sent to the gateway, even when its totals changed after checkout.
+	 */
+	public function test_clear_cart_after_payment_ignores_totals_for_the_order_sent_to_gateway(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$coupon  = WC_Helper_Coupon::create_coupon( 'sent-to-gateway' );
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		WC()->cart->apply_coupon( $coupon->get_code() );
+		WC()->cart->calculate_totals();
+
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::PENDING ) );
+		$order->set_cart_hash( WC()->cart->get_cart_hash() );
+		$order->save();
+
+		PaymentRecovery::remember_order_sent_to_gateway( $order->get_id() );
+		$order->payment_complete( 'txn_paid_offsite' );
+
+		// The shopper comes back from the gateway without the coupon, say because it hit its usage limit, so the totals no longer match the order.
+		WC()->cart->remove_coupon( $coupon->get_code() );
+		WC()->cart->calculate_totals();
+		$this->assertFalse( $order->has_cart_hash( WC()->cart->get_cart_hash() ), 'The test needs a cart whose hash no longer matches the order.' );
+
+		wc_clear_cart_after_payment();
+
+		$this->assertTrue( WC()->cart->is_empty(), 'The order came from this cart, so a coupon dropped since checkout should not keep it.' );
+	}
+
+	/**
+	 * @testdox Should keep items added after checkout, even for the order this session sent to the gateway.
+	 */
+	public function test_clear_cart_after_payment_keeps_items_added_after_the_order_sent_to_gateway(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::PENDING ) );
+		$order->set_cart_hash( WC()->cart->get_cart_hash() );
+		$order->save();
+
+		PaymentRecovery::remember_order_sent_to_gateway( $order->get_id() );
+		$order->payment_complete( 'txn_paid_offsite' );
+
+		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
+
+		wc_clear_cart_after_payment();
+
+		$this->assertSame( 2, WC()->cart->get_cart_contents_count(), 'Items added in another tab after checkout are a new purchase.' );
+	}
+
+	/**
 	 * @testdox Should allow woocommerce_should_clear_cart_after_payment to override the final clear cart value.
 	 */
 	public function test_clear_cart_after_payment_filter_can_override_final_value(): void {
@@ -2765,7 +2813,16 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 
 		add_action( 'internal_woocommerce_cart_item_removed_from_user_request', $callback, 10, 2 );
 
-		WC_Form_Handler::update_cart_action();
+		$intercept_redirect = static function () {
+			throw new RuntimeException( 'redirect' );
+		};
+		add_filter( 'wp_redirect', $intercept_redirect );
+		try {
+			WC_Form_Handler::update_cart_action();
+		} catch ( RuntimeException $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- The handler redirects and exits after removing; the intercept stops it there.
+		} finally {
+			remove_filter( 'wp_redirect', $intercept_redirect );
+		}
 
 		$this->assertNotEmpty( $captured_args, 'The remove item action should have been fired' );
 		$this->assertSame( $cart_item_key, $captured_args['cart_item_key'] );
@@ -3159,6 +3216,20 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox set_quantity() returns false and leaves the cart unchanged when the item key is not in the cart.
+	 */
+	public function test_set_quantity_returns_false_for_unknown_cart_item_key(): void {
+		$product  = WC_Helper_Product::create_simple_product();
+		$item_key = WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		$result = WC()->cart->set_quantity( 'not-a-cart-item-key', 2 );
+
+		$this->assertFalse( $result, 'set_quantity() should return false for an unknown cart item key.' );
+		$this->assertSame( array( $item_key ), array_keys( WC()->cart->get_cart_contents() ), 'No cart entry should be added for an unknown key.' );
+		$this->assertSame( 1, WC()->cart->get_cart_item( $item_key )['quantity'], 'The existing item quantity should not change.' );
+	}
+
+	/**
 	 * Run the classic checkout's per-user check for a guest and return the error notices it added.
 	 *
 	 * @param string $code          Coupon code.
@@ -3256,5 +3327,50 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertStringContainsString( 'Usage limit for coupon', implode( ' ', $this->get_guest_coupon_check_errors( 'cart_email_change', 'cart-before@example.com' ) ), 'The use is found through the email recorded with it' );
+	}
+
+	/**
+	 * @testdox get_shipping_packages() sums the line totals that exist and reads no missing line_total.
+	 */
+	public function test_get_shipping_packages_contents_cost_skips_lines_without_line_total(): void {
+		$cart      = WC()->cart;
+		$first_key = $cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id() );
+		$new_key   = $cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 2 );
+		// A line added during the totals calculation has no line_total until the calculation sets it.
+		unset( $cart->cart_contents[ $new_key ]['line_total'] );
+
+		$packages = $cart->get_shipping_packages();
+
+		$this->assertEquals( $cart->cart_contents[ $first_key ]['line_total'], $packages[0]['contents_cost'] );
+	}
+
+	/**
+	 * @testdox A coupon renamed to a spelling the database collation treats as equal should not be applied twice.
+	 */
+	public function test_renamed_coupon_is_not_applied_twice_under_old_and_new_spelling(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( 10 );
+		$product->save();
+
+		$coupon = WC_Helper_Coupon::create_coupon( 'ete20' );
+		$coupon->set_discount_type( 'percent' );
+		$coupon->set_amount( 50 );
+		$coupon->save();
+
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		$this->assertTrue( WC()->cart->apply_coupon( 'ete20' ), 'The coupon should apply under its original code' );
+
+		$coupon->set_code( 'été20' );
+		$coupon->save();
+
+		global $wpdb;
+		if ( ! $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE ID = %d AND LOWER(post_title) = LOWER(%s)", $coupon->get_id(), 'ete20' ) ) ) {
+			$this->markTestSkipped( 'The database collation of this test environment treats ete20 and été20 as different, so the old spelling cannot find the renamed coupon.' );
+		}
+
+		WC()->cart->apply_coupon( 'été20' );
+		WC()->cart->calculate_totals();
+
+		$this->assertSame( 5.0, (float) WC()->cart->get_discount_total(), 'The 50% coupon should only take 5.00 off the 10.00 cart' );
 	}
 }

@@ -3,7 +3,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\AgentReadiness;
 
-use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\RestApiControllerBase;
 use WP_REST_Request;
 
@@ -19,18 +18,10 @@ defined( 'ABSPATH' ) || exit;
  * the AI tools Overview what they show, and GET wc/v3/agent-readiness/support-report
  * gives the text file a merchant sends to support.
  *
- * Registered only while the agent_readiness feature is enabled.
- *
  * @since 11.4.0
  */
 class ReadinessRestController extends RestApiControllerBase {
 
-	/**
-	 * Features controller.
-	 *
-	 * @var FeaturesController
-	 */
-	private FeaturesController $features_controller;
 
 	/**
 	 * Readiness service.
@@ -72,20 +63,18 @@ class ReadinessRestController extends RestApiControllerBase {
 	 *
 	 * @internal
 	 *
-	 * @param FeaturesController $features_controller Features controller.
 	 * @param AgentReadiness     $agent_readiness     Readiness service.
 	 * @param ScheduledScan      $scheduled_scan      Background scan.
 	 * @param UcpSwitch          $ucp_switch          UCP switch.
 	 * @param ReadinessCheckPage $readiness_page      Sales readiness.
 	 * @param SupportReport|null $support_report      Text report for support; resolved from the container when omitted.
 	 */
-	final public function init( FeaturesController $features_controller, AgentReadiness $agent_readiness, ScheduledScan $scheduled_scan, UcpSwitch $ucp_switch, ReadinessCheckPage $readiness_page, ?SupportReport $support_report = null ): void {
-		$this->features_controller = $features_controller;
-		$this->agent_readiness     = $agent_readiness;
-		$this->scheduled_scan      = $scheduled_scan;
-		$this->ucp_switch          = $ucp_switch;
-		$this->readiness_page      = $readiness_page;
-		$this->support_report      = $support_report ?? wc_get_container()->get( SupportReport::class );
+	final public function init( AgentReadiness $agent_readiness, ScheduledScan $scheduled_scan, UcpSwitch $ucp_switch, ReadinessCheckPage $readiness_page, ?SupportReport $support_report = null ): void {
+		$this->agent_readiness = $agent_readiness;
+		$this->scheduled_scan  = $scheduled_scan;
+		$this->ucp_switch      = $ucp_switch;
+		$this->readiness_page  = $readiness_page;
+		$this->support_report  = $support_report ?? wc_get_container()->get( SupportReport::class );
 	}
 
 	/**
@@ -99,9 +88,6 @@ class ReadinessRestController extends RestApiControllerBase {
 	 * Register the routes.
 	 */
 	public function register_routes(): void {
-		if ( ! $this->features_controller->feature_is_enabled( AgenticCommerceSettings::FEATURE_ID ) ) {
-			return;
-		}
 		register_rest_route(
 			$this->route_namespace,
 			'/agent-readiness',
@@ -148,6 +134,24 @@ class ReadinessRestController extends RestApiControllerBase {
 					'permission_callback' => fn( $request ) => $this->check_permission( $request, 'manage_woocommerce' ),
 				),
 				'schema' => array( $this, 'get_support_report_schema' ),
+			)
+		);
+		register_rest_route(
+			$this->route_namespace,
+			'/agent-readiness/daily-checks',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => fn( $request ) => $this->run( $request, 'set_daily_checks' ),
+					'permission_callback' => fn( $request ) => $this->check_permission( $request, 'manage_woocommerce' ),
+					'args'                => array(
+						'enabled' => array(
+							'description' => __( 'Whether the store is checked every day.', 'woocommerce' ),
+							'type'        => 'boolean',
+							'required'    => true,
+						),
+					),
+				),
 			)
 		);
 		register_rest_route(
@@ -227,7 +231,19 @@ class ReadinessRestController extends RestApiControllerBase {
 	}
 
 	/**
-	 * Turn UCP on or off. A failing required check keeps it from being turned on, and that request answers 409.
+	 * Turn the daily check on or off. Off, checks only run when asked for.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 * @return array{enabled:bool}
+	 */
+	protected function set_daily_checks( WP_REST_Request $request ): array {
+		$this->scheduled_scan->set_daily_enabled( (bool) $request->get_param( 'enabled' ) );
+		return array( 'enabled' => ScheduledScan::daily_enabled() );
+	}
+
+	/**
+	 * Turn UCP on or off. It turns on while a required check fails, with status needs_attention.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -236,21 +252,11 @@ class ReadinessRestController extends RestApiControllerBase {
 	protected function set_ucp_enabled( WP_REST_Request $request ) {
 		$enable = (bool) $request->get_param( 'enabled' );
 		$result = $this->ucp_switch->set_enabled( $enable );
-		if ( $enable && ! $result['enabled'] && array() === $result['failing_checks'] ) {
+		if ( $enable && ! $result['enabled'] ) {
 			return new \WP_Error(
 				'woocommerce_ucp_not_changed',
 				__( 'UCP could not be turned on. Try again.', 'woocommerce' ),
 				array( 'status' => 500 )
-			);
-		}
-		if ( $enable && ! $result['enabled'] ) {
-			return new \WP_Error(
-				'woocommerce_ucp_required_checks_failing',
-				__( 'Finish the required setup checks before letting agents shop your store.', 'woocommerce' ),
-				array(
-					'status'         => 409,
-					'failing_checks' => $result['failing_checks'],
-				)
 			);
 		}
 		return $result;
@@ -299,7 +305,7 @@ class ReadinessRestController extends RestApiControllerBase {
 				'context' => array( 'view' ),
 			),
 			'last_checked' => array(
-				'description' => __( 'When the store was last checked, as text.', 'woocommerce' ),
+				'description' => __( 'When the store was last checked, or that the first check didn’t start, as text.', 'woocommerce' ),
 				'type'        => 'string',
 				'context'     => array( 'view' ),
 			),
@@ -309,6 +315,11 @@ class ReadinessRestController extends RestApiControllerBase {
 			),
 			'checked'      => array(
 				'description' => __( 'Whether the store has been checked at least once.', 'woocommerce' ),
+				'type'        => 'boolean',
+				'context'     => array( 'view' ),
+			),
+			'daily_checks' => array(
+				'description' => __( 'Whether the store is checked every day.', 'woocommerce' ),
 				'type'        => 'boolean',
 				'context'     => array( 'view' ),
 			),

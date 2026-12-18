@@ -1577,13 +1577,17 @@ class WC_Cart extends WC_Legacy_Cart {
 	 * @param string $cart_item_key contains the id of the cart item.
 	 * @param int    $quantity contains the quantity of the item.
 	 * @param bool   $refresh_totals whether or not to calculate totals after setting the new qty. Can be used to defer calculations if setting quantities in bulk.
-	 * @return bool
+	 * @return bool  False if the item is not in the cart, true otherwise.
 	 */
 	public function set_quantity( $cart_item_key, $quantity = 1, $refresh_totals = true ) {
 		if ( 0 === $quantity || $quantity < 0 ) {
 			wc_do_deprecated_action( 'woocommerce_before_cart_item_quantity_zero', array( $cart_item_key, $this ), '3.7.0', 'woocommerce_remove_cart_item' );
 			// If we're setting qty to 0 we're removing the item from the cart.
 			return $this->remove_cart_item( $cart_item_key );
+		}
+
+		if ( ! isset( $this->cart_contents[ $cart_item_key ] ) ) {
+			return false;
 		}
 
 		// Update qty.
@@ -1777,7 +1781,7 @@ class WC_Cart extends WC_Legacy_Cart {
 			array(
 				array(
 					'contents'        => $this->get_items_needing_shipping(),
-					'contents_cost'   => array_sum( wp_list_pluck( $this->get_items_needing_shipping(), 'line_total' ) ),
+					'contents_cost'   => array_sum( array_column( $this->get_items_needing_shipping(), 'line_total' ) ),
 					'applied_coupons' => $this->get_applied_coupons(),
 					'user'            => array(
 						'ID' => get_current_user_id(),
@@ -2072,7 +2076,6 @@ class WC_Cart extends WC_Legacy_Cart {
 					}
 					// The larger count keeps a custom store's get_usage_by_email() override in effect.
 					if ( $uses_alias ) {
-						// @phpstan-ignore-next-line method.notFound (Guarded by has_callable() and called via __call() on the coupon data store instance.)
 						$usage_count = max( $usage_count, (int) $coupon_data_store->get_usage_by_aliases( $coupon, $aliases ) );
 					}
 					if ( $coupon_data_store && $usage_count >= $coupon_usage_limit ) {
@@ -2449,9 +2452,9 @@ class WC_Cart extends WC_Legacy_Cart {
 	 */
 	public function get_product_price( $product ) {
 		if ( $this->display_prices_including_tax() ) {
-			$product_price = wc_get_price_including_tax( $product );
+			$product_price = wc_get_price_including_tax( $product, array( 'round_tax' => true ) );
 		} else {
-			$product_price = wc_get_price_excluding_tax( $product );
+			$product_price = wc_get_price_excluding_tax( $product, array( 'round_tax' => true ) );
 		}
 		return apply_filters( 'woocommerce_cart_product_price', wc_price( $product_price ), $product );
 	}
@@ -2473,14 +2476,26 @@ class WC_Cart extends WC_Legacy_Cart {
 		if ( $product->is_taxable() ) {
 
 			if ( $this->display_prices_including_tax() ) {
-				$row_price        = wc_get_price_including_tax( $product, array( 'qty' => $quantity ) );
+				$row_price        = wc_get_price_including_tax(
+					$product,
+					array(
+						'qty'       => $quantity,
+						'round_tax' => true,
+					)
+				);
 				$product_subtotal = wc_price( $row_price );
 
 				if ( ! wc_prices_include_tax() && $this->get_subtotal_tax() > 0 ) {
 					$product_subtotal .= ' <small class="tax_label">' . WC()->countries->inc_tax_or_vat() . '</small>';
 				}
 			} else {
-				$row_price        = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
+				$row_price        = wc_get_price_excluding_tax(
+					$product,
+					array(
+						'qty'       => $quantity,
+						'round_tax' => true,
+					)
+				);
 				$product_subtotal = wc_price( $row_price );
 
 				if ( wc_prices_include_tax() && $this->get_subtotal_tax() > 0 ) {

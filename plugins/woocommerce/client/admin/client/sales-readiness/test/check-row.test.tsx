@@ -93,6 +93,30 @@ describe( 'CheckRow', () => {
 		);
 	} );
 
+	it( 'links a name in the fix line, and keeps the text around it', () => {
+		const { container } = renderRow(
+			row( {
+				id: 'missing_gtin',
+				text: 'Barcode numbers help AI assistants match your products.',
+				fix: 'Barcode numbers are optional for products you make yourself. You can get them from GS1.',
+				fix_link: {
+					href: 'https://www.gs1.org/standards/get-barcodes',
+					text: 'GS1',
+				},
+			} )
+		);
+
+		expect( screen.getByRole( 'link', { name: /GS1/ } ) ).toHaveAttribute(
+			'href',
+			'https://www.gs1.org/standards/get-barcodes'
+		);
+		expect(
+			container.querySelector( '.wc-sales-readiness-row__fix' )
+		).toHaveTextContent(
+			'Barcode numbers are optional for products you make yourself. You can get them from GS1.'
+		);
+	} );
+
 	it( 'links the name where the server says it starts, not where the same word appears first', () => {
 		const { container } = renderRow(
 			row( {
@@ -204,6 +228,20 @@ describe( 'CheckRow', () => {
 		).toHaveAttribute( 'href', '/wp-admin/visibility' );
 	} );
 
+	it( 'says Not checked yet when a check waits for the merchant, as in coming soon mode', () => {
+		renderRow(
+			row( {
+				state: 'unknown',
+				title: 'Your store is in coming soon mode',
+				text: 'These checks run once your store is live.',
+				waiting: true,
+			} )
+		);
+
+		expect( screen.getByText( 'Not checked yet:' ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'Couldn’t check:' ) ).toBeNull();
+	} );
+
 	it( 'says when a check could not run, with what happened', () => {
 		renderRow(
 			row( {
@@ -213,7 +251,7 @@ describe( 'CheckRow', () => {
 			} )
 		);
 
-		expect( screen.getByText( "Couldn't check:" ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Couldn’t check:' ) ).toBeInTheDocument();
 		expect(
 			screen.getByText( "This couldn't be checked. Try again later." )
 		).toBeInTheDocument();

@@ -4,7 +4,9 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Enums\ProductStockStatus;
+use Automattic\WooCommerce\Internal\AgentReadiness\Checks\MissingGtinCheck;
 use Automattic\WooCommerce\Internal\AgentReadiness\JsonLd;
+use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreOutputChecks;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreResponses;
@@ -88,6 +90,31 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 	 */
 	private function results(): array {
 		return array_column( $this->sut->all(), 'ok', 'id' );
+	}
+
+	/**
+	 * @testdox A product page check, page HTML or JSON-LD, with no product to open is marked no_product; one whose product page didn't load, or a home page check, is not.
+	 */
+	public function test_product_page_check_without_a_product_is_no_product(): void {
+		$this->serve( array( '/' => array( 200, '<html><head><meta name="viewport" content="width=device-width"></head><body></body></html>' ) ) );
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertTrue( $checks['canonical_url']['no_product'], 'No product, so the check waits for one' );
+		$this->assertNull( $checks['product_jsonld_present']['ok'] );
+		$this->assertTrue( $checks['product_jsonld_present']['no_product'], 'A JSON-LD check waits for a product too' );
+		$this->assertNull( $checks['product_review_markup']['ok'] );
+		$this->assertTrue( $checks['product_review_markup']['no_product'], 'So does the review markup check' );
+		$this->assertFalse( $checks['viewport_meta']['no_product'], 'A home page check does not need a product' );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$this->serve( array( self::path_of( $product ) => null ) );
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertFalse( $checks['canonical_url']['no_product'], 'The product page timed out: that is couldn\'t check' );
+		$this->assertNull( $checks['product_jsonld_present']['ok'] );
+		$this->assertFalse( $checks['product_jsonld_present']['no_product'], 'A JSON-LD check on a page that timed out is couldn\'t check' );
+		$this->assertNull( $checks['product_review_markup']['ok'] );
+		$this->assertFalse( $checks['product_review_markup']['no_product'] );
 	}
 
 	/**
@@ -1190,6 +1217,26 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 		$product->set_virtual( true );
 		$product->save();
 		$this->assertNull( $this->served_identifiers( $product, array( $plugin ) )['gtin'], 'A virtual product needs no GTIN' );
+	}
+
+	/**
+	 * @testdox A GTIN kept by a barcode plugin counts in missing_gtin. The page check passes when the page prints it, and stays skipped when WooCommerce's GTIN field is empty.
+	 */
+	public function test_served_gtin_from_a_barcode_plugin(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( '_alg_ean', '4006381333931' );
+		$product->save();
+		$plugin = array(
+			'@type' => 'Product',
+			'name'  => $product->get_name(),
+		);
+
+		$this->assertTrue( $this->served_identifiers( $product, array( $plugin + array( 'gtin13' => '4006381333931' ) ) )['gtin'], 'The plugin prints its GTIN' );
+		$this->assertFalse( ( new MissingGtinCheck() )->fails( $product, new ProductScan() ), 'The same GTIN counts in missing_gtin' );
+
+		$missing = $this->served_identifiers( $product, array( $plugin ) );
+		$this->assertNull( $missing['gtin'], 'WooCommerce would not have printed a plugin field' );
+		$this->assertFalse( $missing['gtin_conflict'] );
 	}
 
 	/**

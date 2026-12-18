@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Enums\ProductStatus;
 
 /**
  * WC_Form_Handler tests.
@@ -38,6 +39,13 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	private array $original_request = array();
 
 	/**
+	 * Original SERVER data.
+	 *
+	 * @var array<string,mixed>
+	 */
+	private array $original_server = array();
+
+	/**
 	 * Original WooCommerce session.
 	 *
 	 * @var WC_Session|null
@@ -60,6 +68,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$this->original_get     = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$this->original_post    = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$this->original_request = $_REQUEST; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->original_server  = $_SERVER;
 		$this->original_session = WC()->session;
 
 		if ( ! WC()->session ) {
@@ -79,6 +88,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$_GET     = $this->original_get;
 		$_POST    = $this->original_post;
 		$_REQUEST = $this->original_request;
+		$_SERVER  = $this->original_server;
 
 		wp_set_current_user( 0 );
 		WC()->session = $this->original_session;
@@ -99,6 +109,39 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 */
 	public function intercept_redirect( string $location ): void {
 		throw new RuntimeException( esc_url_raw( $location ) );
+	}
+
+	/**
+	 * @testdox My Account registration honors its own merchant setting even when checkout registration is enabled.
+	 *
+	 * @testWith ["no", false]
+	 *           ["yes", true]
+	 *
+	 * @param string $registration_enabled Whether My Account registration is enabled.
+	 * @param bool   $expected_customer Whether a customer should be created.
+	 */
+	public function test_process_registration_respects_myaccount_setting( string $registration_enabled, bool $expected_customer ): void {
+		wp_set_current_user( 0 );
+		update_option( 'woocommerce_enable_myaccount_registration', $registration_enabled );
+		update_option( 'woocommerce_enable_signup_and_login_from_checkout', 'yes' );
+		add_filter( 'woocommerce_registration_auth_new_customer', '__return_false' );
+		add_filter( 'pre_wp_mail', '__return_true' );
+
+		$_POST             = array(
+			'register'                   => 'Register',
+			'email'                      => 'registration-policy@example.com',
+			'woocommerce-register-nonce' => wp_create_nonce( 'woocommerce-register' ),
+		);
+		$created_customers = did_action( 'woocommerce_created_customer' );
+
+		WC_Form_Handler::process_registration();
+
+		$this->assertSame( $expected_customer, get_user_by( 'email', 'registration-policy@example.com' ) instanceof WP_User, 'The stored customer must reflect the My Account registration setting.' );
+		$this->assertSame( $created_customers + ( $expected_customer ? 1 : 0 ), did_action( 'woocommerce_created_customer' ), 'Disabled registration must not notify customer-creation consumers.' );
+		$this->assertSame( $expected_customer ? 0 : 1, wc_notice_count( 'error' ), 'Only disabled registration should produce an error.' );
+		if ( ! $expected_customer ) {
+			$this->assertTrue( wc_has_notice( 'Registration is disabled.', 'error' ), 'The registration policy error should be shown.' );
+		}
 	}
 
 	/**
@@ -125,7 +168,9 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	public function test_pay_action_processes_payable_orders_but_not_checkout_drafts( string $status, bool $expect_processed ): void {
 		global $wp;
 
-		$order = WC_Helper_Order::create_order( 0 );
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+		$order = WC_Helper_Order::create_order( $customer_id );
 		$order->set_status( $status );
 		$order->save();
 
@@ -1349,6 +1394,525 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * The request is for a cart shortcode page other than the configured cart page, as remove links point at the page they are shown on.
+	 *
+	 * @testdox update_cart_action() removes the item and redirects to a clean URL, with or without a referer ("$referer_path", "$request_path").
+	 *
+	 * @testWith ["", "/other-cart/", "/other-cart/?removed_item=1"]
+	 *           ["/shop/?remove_item=stale&add-to-cart=12", "/other-cart/", "/shop/?removed_item=1"]
+	 *           ["", "//example.net/other-cart/", "/example.net/other-cart/?removed_item=1"]
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 *
+	 * @param string $referer_path  Referer path, or an empty string for no referer.
+	 * @param string $request_path  Path of the remove link that was followed.
+	 * @param string $expected_path Expected redirect path.
+	 */
+	public function test_update_cart_action_redirects_after_removing_item( string $referer_path, string $request_path, string $expected_path ): void {
+		$this->create_cart_page();
+		$product       = WC_Helper_Product::create_simple_product();
+		$cart_item_key = WC()->cart->add_to_cart( $product->get_id() );
+		$nonce         = wp_create_nonce( 'woocommerce-cart' );
+
+		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'] );
+		if ( '' !== $referer_path ) {
+			$_SERVER['HTTP_REFERER'] = home_url( $referer_path );
+		}
+		$_SERVER['REQUEST_URI'] = "{$request_path}?remove_item={$cart_item_key}&_wpnonce={$nonce}";
+		$_GET                   = array( 'remove_item' => $cart_item_key );
+		$_REQUEST               = array(
+			'remove_item' => $cart_item_key,
+			'_wpnonce'    => $nonce,
+		);
+
+		$redirect = $this->dispatch_update_cart_action_expecting_redirect();
+
+		// A referer is absolute, while the requested URI is relative to the host.
+		$expected = '' === $referer_path ? $expected_path : home_url( $expected_path );
+		$this->assertSame( $expected, $redirect, 'Removing an item should redirect to a URL without the remove link arguments.' );
+		$this->assertEmpty( WC()->cart->get_cart_item( $cart_item_key ), 'The item should be removed from the cart.' );
+		$this->assertStringContainsString( 'class="restore-item" rel="nofollow"', wc_get_notices( 'success' )[0]['notice'] ?? '', 'The undo link should tell crawlers not to follow it.' );
+	}
+
+	/**
+	 * @testdox update_cart_action() redirects a remove link for an item that is no longer in the cart without flagging a removal.
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 */
+	public function test_update_cart_action_redirects_stale_remove_link_without_removed_flag(): void {
+		$this->create_cart_page();
+		$nonce = wp_create_nonce( 'woocommerce-cart' );
+
+		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'] );
+		$_SERVER['REQUEST_URI'] = "/other-cart/?remove_item=unknown&_wpnonce={$nonce}";
+		$_GET                   = array( 'remove_item' => 'unknown' );
+		$_REQUEST               = array(
+			'remove_item' => 'unknown',
+			'_wpnonce'    => $nonce,
+		);
+
+		$redirect = $this->dispatch_update_cart_action_expecting_redirect();
+
+		$this->assertSame( '/other-cart/', $redirect, 'A remove link for an unknown item should redirect to the page without the removed_item flag.' );
+		$this->assertSame( 0, wc_notice_count(), 'No notice should be queued when nothing was removed.' );
+	}
+
+	/**
+	 * @testdox update_cart_action() restores the item and redirects to a clean URL, with or without a referer ("$referer_path", "$expected_path").
+	 *
+	 * @testWith ["", "/other-cart/"]
+	 *           ["/cart/?removed_item=1", "/cart/"]
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 *
+	 * @param string $referer_path  Referer path, or an empty string for no referer.
+	 * @param string $expected_path Expected redirect path.
+	 */
+	public function test_update_cart_action_redirects_after_undo( string $referer_path, string $expected_path ): void {
+		$this->create_cart_page();
+		$product       = WC_Helper_Product::create_simple_product();
+		$cart_item_key = WC()->cart->add_to_cart( $product->get_id() );
+		WC()->cart->remove_cart_item( $cart_item_key );
+
+		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'] );
+		if ( '' !== $referer_path ) {
+			$_SERVER['HTTP_REFERER'] = home_url( $referer_path );
+		}
+		$query                  = array(
+			'undo_item' => $cart_item_key,
+			'_wpnonce'  => wp_create_nonce( 'woocommerce-cart' ),
+		);
+		$_GET                   = $query;
+		$_REQUEST               = $query;
+		$_SERVER['REQUEST_URI'] = '/other-cart/?' . http_build_query( $query );
+
+		$redirect = $this->dispatch_update_cart_action_expecting_redirect();
+
+		// A referer is absolute, while the requested URI is relative to the host.
+		$expected = '' === $referer_path ? $expected_path : home_url( $expected_path );
+		$this->assertSame( $expected, $redirect, 'Undoing a removal should redirect to a URL without the undo link arguments or the removed_item flag.' );
+		$this->assertNotEmpty( WC()->cart->get_cart_item( $cart_item_key ), 'The item should be back in the cart.' );
+	}
+
+	/**
+	 * @testdox A $link_arg link with an invalid nonce is redirected to a clean URL on the cart page ($on_cart_page) and left alone elsewhere.
+	 *
+	 * @testWith ["remove_item", true]
+	 *           ["remove_item", false]
+	 *           ["undo_item", true]
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 * @covers WC_Form_Handler::redirect_invalid_cart_item_link()
+	 *
+	 * @param string $link_arg     Query argument of the cart item link: remove_item or undo_item.
+	 * @param bool   $on_cart_page Whether the request is for the cart page.
+	 */
+	public function test_invalid_cart_item_link_is_redirected_only_on_cart_page( string $link_arg, bool $on_cart_page ): void {
+		$cart_page_url = $this->create_cart_page();
+		$page_url      = $on_cart_page ? $cart_page_url : get_permalink( self::factory()->post->create( array( 'post_type' => 'page' ) ) );
+
+		$this->go_to(
+			add_query_arg(
+				array(
+					$link_arg     => 'stale',
+					'_wpnonce'    => 'invalid',
+					'add-to-cart' => '12',
+				),
+				$page_url
+			)
+		);
+		$_REQUEST = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Mirrors PHP building the request from the query string.
+
+		// Only the handler under test should react to template_redirect; the hook snapshot is restored on teardown.
+		remove_all_actions( 'template_redirect' );
+		WC_Form_Handler::update_cart_action();
+
+		$redirect = null;
+		try {
+			do_action( 'template_redirect' );
+		} catch ( RuntimeException $e ) {
+			$redirect = $e->getMessage();
+		}
+
+		$this->assertSame( $on_cart_page ? wp_make_link_relative( $cart_page_url ) : null, $redirect, 'Only cart page requests should be redirected to a URL without the link arguments.' );
+	}
+
+	/**
+	 * Creates a page and sets it as the cart page.
+	 *
+	 * @return string Cart page URL.
+	 */
+	private function create_cart_page(): string {
+		$page_id = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		update_option( 'woocommerce_cart_page_id', $page_id );
+
+		return (string) get_permalink( $page_id );
+	}
+
+	/**
+	 * Runs update_cart_action() and returns the URL it redirects to.
+	 *
+	 * @return string Redirect URL.
+	 */
+	private function dispatch_update_cart_action_expecting_redirect(): string {
+		try {
+			WC_Form_Handler::update_cart_action();
+		} catch ( RuntimeException $e ) {
+			return $e->getMessage();
+		}
+
+		$this->fail( 'Expected update_cart_action() to redirect.' );
+	}
+
+	/**
+	 * @testdox Payment authorization rejects other customers before any payment side effects.
+	 * @testWith ["owner", true]
+	 *           ["other", false]
+	 *           ["guest", false]
+	 * @param string $visitor Visitor identity.
+	 * @param bool   $allowed Whether payment should reach the gateway.
+	 */
+	public function test_pay_action_checks_order_owner( string $visitor, bool $allowed ): void {
+		$owner = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$order = $this->create_payment_order( $owner );
+		wp_set_current_user( 'owner' === $visitor ? $owner : ( 'other' === $visitor ? self::factory()->user->create( array( 'role' => 'customer' ) ) : 0 ) );
+
+		$this->assert_payment_authorization( $order, $allowed );
+	}
+
+	/**
+	 * @testdox A denied payment shows only the order-pay page's own reason.
+	 * @testWith ["other", "This order cannot be paid for", 1]
+	 *           ["logged_out", "Please log in to your account below", 0]
+	 *           ["unverified_guest", "verify the email address associated with the order", 0]
+	 * @param string $visitor Visitor identity.
+	 * @param string $reason Text the page shows for this refusal.
+	 * @param int    $refusals Times "This order cannot be paid for" should appear.
+	 */
+	public function test_denied_payment_page_shows_one_reason( string $visitor, string $reason, int $refusals ): void {
+		$owner = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$order = $this->create_payment_order( 'unverified_guest' === $visitor ? 0 : $owner );
+		wp_set_current_user( 'other' === $visitor ? self::factory()->user->create( array( 'role' => 'customer' ) ) : 0 );
+		if ( 'unverified_guest' === $visitor ) {
+			WC()->session = new WC_Mock_Session_Handler();
+		}
+
+		$this->assert_payment_authorization( $order, false );
+
+		$original_query_vars                    = $GLOBALS['wp']->query_vars;
+		$GLOBALS['wp']->query_vars['order-pay'] = $order->get_id();
+		$_GET                                   = array(
+			'pay_for_order' => 'true',
+			'key'           => $order->get_order_key(),
+		);
+		try {
+			ob_start();
+			WC_Shortcode_Checkout::output( array() );
+			$page = ob_get_clean();
+		} finally {
+			$GLOBALS['wp']->query_vars = $original_query_vars;
+		}
+
+		$this->assertStringContainsString( $reason, $page );
+		$this->assertSame( $refusals, substr_count( $page, 'This order cannot be paid for' ) );
+	}
+
+	/**
+	 * @testdox Verified payment proof survives storage and restoration through the production session handler.
+	 */
+	public function test_pay_action_restores_verified_guest_session(): void {
+		wp_set_current_user( 0 );
+		$original_cookies = $_COOKIE;
+		$order            = $this->create_payment_order();
+		$cookie_name      = '';
+		$cookie_value     = '';
+		$capture_cookie   = static function ( $enabled, $name, $value ) use ( &$cookie_name, &$cookie_value ) {
+			if ( false !== strpos( $name, 'woocommerce_session' ) ) {
+				$cookie_name  = $name;
+				$cookie_value = $value;
+			}
+			return false;
+		};
+		add_filter( 'woocommerce_set_cookie_enabled', $capture_cookie, 10, 3 );
+
+		try {
+			$_COOKIE      = array();
+			WC()->session = new WC_Session_Handler();
+			WC()->session->init_session_cookie();
+			WC()->session->set_customer_session_cookie( true );
+			$this->assertNotSame( '', $cookie_value, 'The production handler should issue a signed session cookie.' );
+			$this->assertFalse( \Automattic\WooCommerce\Internal\Utilities\Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' ) );
+			$customer_id = WC()->session->get_customer_id();
+			WC()->session->save_data();
+			wp_cache_delete( WC_Cache_Helper::get_cache_prefix( WC_SESSION_CACHE_GROUP ) . $customer_id, WC_SESSION_CACHE_GROUP );
+
+			// Emulate the next request with the signed cookie and a fresh handler loading the database.
+			$_COOKIE[ $cookie_name ] = $cookie_value;
+			WC()->session            = new WC_Session_Handler();
+			WC()->session->init_session_cookie();
+			$this->assertSame( $customer_id, WC()->session->get_customer_id() );
+			$this->assertIsArray( WC()->session->get( 'order_pay_email_verification' ) );
+			$this->assert_payment_authorization( $order, true );
+		} finally {
+			WC()->session->destroy_session();
+			$_COOKIE = $original_cookies;
+			remove_filter( 'woocommerce_set_cookie_enabled', $capture_cookie );
+		}
+	}
+
+	/**
+	 * @testdox Guest payment requires a valid challenge carried forward to the separate payment form.
+	 * @testWith ["verified", true]
+	 *           ["unverified", false]
+	 *           ["wrong_email", false]
+	 *           ["wrong_nonce", false]
+	 *           ["changed_key", false]
+	 *           ["changed_email", false]
+	 *           ["other_order", false]
+	 *           ["expired", false]
+	 *           ["invalid_proof", false]
+	 *           ["other_session", false]
+	 *           ["required_filter", false]
+	 *           ["grace_period", true]
+	 *           ["grace_disabled", false]
+	 *           ["no_email", true]
+	 *           ["verification_disabled", true]
+	 *           ["session_email", true]
+	 * @param string $scenario Verification scenario.
+	 * @param bool   $allowed Whether payment should reach the gateway.
+	 */
+	public function test_pay_action_checks_guest_verification( string $scenario, bool $allowed ): void {
+		wp_set_current_user( 0 );
+		WC()->session = new WC_Mock_Session_Handler();
+		$order        = $this->create_payment_order();
+
+		if ( ! in_array( $scenario, array( 'unverified', 'grace_period', 'grace_disabled', 'no_email', 'verification_disabled', 'session_email' ), true ) ) {
+			$_POST                     = array(
+				'check_submission' => 'wrong_nonce' === $scenario ? 'invalid' : wp_create_nonce( 'wc_verify_email' ),
+				'email'            => 'wrong_email' === $scenario ? 'other@example.org' : strtoupper( $order->get_billing_email() ),
+			);
+			$original_query_vars       = $GLOBALS['wp']->query_vars;
+			$original_customer         = WC()->customer;
+			WC()->customer             = new WC_Customer( 0, true );
+			$GLOBALS['wp']->query_vars = array( 'order-pay' => $order->get_id() );
+			$_GET                      = array(
+				'pay_for_order' => 'true',
+				'key'           => $order->get_order_key(),
+			);
+			ob_start();
+			try {
+				WC_Shortcode_Checkout::output( array() );
+				$output = (string) ob_get_contents();
+			} finally {
+				ob_end_clean();
+				$GLOBALS['wp']->query_vars = $original_query_vars;
+				WC()->customer             = $original_customer;
+			}
+			if ( in_array( $scenario, array( 'wrong_email', 'wrong_nonce' ), true ) ) {
+				$this->assertStringContainsString( 'woocommerce-verify-email', $output );
+				$this->assertNull( WC()->session->get( 'order_pay_email_verification' ) );
+			} else {
+				$this->assertStringContainsString( 'id="order_review"', $output );
+				$this->assertIsArray( WC()->session->get( 'order_pay_email_verification' ) );
+			}
+		}
+
+		switch ( $scenario ) {
+			case 'no_email':
+				$order->set_billing_email( '' );
+				break;
+			case 'invalid_proof':
+				WC()->session->set(
+					'order_pay_email_verification',
+					array(
+						'hash'    => 'invalid',
+						'expires' => time() + HOUR_IN_SECONDS,
+					)
+				);
+				break;
+			case 'changed_key':
+				$order->set_order_key( 'wc_order_replaced_key' );
+				break;
+			case 'changed_email':
+				$order->set_billing_email( 'changed@example.org' );
+				break;
+			case 'other_order':
+				$order = $this->create_payment_order();
+				break;
+			case 'expired':
+				$proof            = WC()->session->get( 'order_pay_email_verification' );
+				$proof['expires'] = time() - 1;
+				WC()->session->set( 'order_pay_email_verification', $proof );
+				break;
+			case 'other_session':
+				$proof        = WC()->session->get( 'order_pay_email_verification' );
+				WC()->session = $this->getMockBuilder( WC_Mock_Session_Handler::class )->onlyMethods( array( 'get_customer_id' ) )->getMock();
+				WC()->session->method( 'get_customer_id' )->willReturn( 'different-session' );
+				WC()->session->set( 'order_pay_email_verification', $proof );
+				break;
+			case 'required_filter':
+				add_filter( 'woocommerce_order_email_verification_required', '__return_true' );
+				break;
+			case 'grace_disabled':
+				add_filter(
+					'woocommerce_order_email_verification_grace_period',
+					static function () {
+						return -1;
+					}
+				);
+				// Fall through to create a new order with verification still required.
+			case 'grace_period':
+				$order->set_date_created( time() );
+				break;
+			case 'verification_disabled':
+				add_filter( 'woocommerce_order_email_verification_required', '__return_false' );
+				break;
+			case 'session_email':
+				WC()->session->set(
+					'customer',
+					array(
+						'id'            => '0',
+						'date_modified' => '',
+						'email'         => $order->get_billing_email(),
+					)
+				);
+				break;
+		}
+		$order->save();
+
+		if ( 'verified' === $scenario ) {
+			$this->assertTrue( \Automattic\WooCommerce\Internal\Utilities\Users::should_user_verify_order_email( $order->get_id(), null, 'order-received' ), 'Payment proof must not authorize another context.' );
+		}
+		$this->assert_payment_authorization( $order, $allowed );
+	}
+
+	/**
+	 * @testdox Invalid order identifiers, keys and payment states never reach payment hooks or gateways.
+	 * @testWith ["missing_id"]
+	 *           ["zero_id"]
+	 *           ["invalid_id"]
+	 *           ["invalid_key"]
+	 *           ["paid"]
+	 * @param string $scenario Invalid payment request.
+	 */
+	public function test_pay_action_rejects_invalid_orders( string $scenario ): void {
+		$order = $this->create_payment_order();
+		if ( 'paid' === $scenario ) {
+			$order->set_status( OrderStatus::COMPLETED );
+			$order->save();
+		}
+		$this->assert_payment_authorization( $order, false, $scenario );
+	}
+
+	/**
+	 * Create a payable order outside the email verification grace period.
+	 *
+	 * @param int $customer_id Order owner, or zero for a guest.
+	 * @return WC_Order
+	 */
+	private function create_payment_order( int $customer_id = 0 ): WC_Order {
+		$order = new WC_Order();
+		$order->set_customer_id( $customer_id );
+		$order->set_billing_email( 'payer@example.org' );
+		$order->set_billing_country( 'US' );
+		$order->set_billing_state( 'NY' );
+		$order->set_billing_city( 'New York' );
+		$order->set_billing_postcode( '10001' );
+		$order->set_date_created( time() - DAY_IN_SECONDS );
+		$order->set_payment_method( 'bacs' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+		$order->add_product( $product, 1 );
+		$order->set_total( 10 );
+		$order->save();
+		return $order;
+	}
+
+	/**
+	 * Dispatch a payment POST and assert the gateway boundary and denied-request state.
+	 *
+	 * @param WC_Order $order Order to pay.
+	 * @param bool     $allowed Whether payment is authorized.
+	 * @param string   $scenario Optional invalid request scenario.
+	 */
+	private function assert_payment_authorization( WC_Order $order, bool $allowed, string $scenario = '' ): void {
+		$gateway     = $this->getMockBuilder( WC_Payment_Gateway::class )
+			->onlyMethods( array( 'validate_fields', 'process_payment' ) )
+			->getMockForAbstractClass();
+		$gateway->id = 'authorization_test';
+		$gateway->expects( $allowed ? $this->once() : $this->never() )->method( 'validate_fields' );
+		$gateway->expects( $allowed ? $this->once() : $this->never() )->method( 'process_payment' )
+			->with( $order->get_id() )->willReturn( array( 'result' => 'failure' ) );
+		$gateway_selections = 0;
+		add_filter(
+			'woocommerce_available_payment_gateways',
+			static function () use ( $gateway, &$gateway_selections ) {
+				++$gateway_selections;
+				return array( $gateway->id => $gateway );
+			}
+		);
+
+		$original_customer   = WC()->customer;
+		$original_query_vars = $GLOBALS['wp']->query_vars;
+		WC()->customer       = new WC_Customer( 0, true );
+		WC()->customer->set_billing_country( 'CA' );
+		WC()->customer->set_billing_state( 'ON' );
+		WC()->customer->set_billing_city( 'Toronto' );
+		WC()->customer->set_billing_postcode( 'M5V 1A1' );
+		WC()->customer->save();
+		$customer_before  = WC()->session->get( 'customer' );
+		$before_actions   = did_action( 'woocommerce_before_pay_action' );
+		$after_actions    = did_action( 'woocommerce_after_pay_action' );
+		$status           = $order->get_status();
+		$stock_reduced    = $order->get_data_store()->get_stock_reduced( $order->get_id() );
+		$stock_quantities = array();
+		foreach ( $order->get_items() as $item ) {
+			$stock_quantities[ $item->get_product_id() ] = $item->get_product()->get_stock_quantity();
+		}
+
+		$GLOBALS['wp']->query_vars['order-pay'] = $order->get_id();
+		if ( 'missing_id' === $scenario ) {
+			unset( $GLOBALS['wp']->query_vars['order-pay'] );
+		} elseif ( 'zero_id' === $scenario ) {
+			$GLOBALS['wp']->query_vars['order-pay'] = 0;
+		} elseif ( 'invalid_id' === $scenario ) {
+			$GLOBALS['wp']->query_vars['order-pay'] = PHP_INT_MAX;
+		}
+		$_GET         = array( 'key' => 'invalid_key' === $scenario ? 'invalid' : $order->get_order_key() );
+		$_POST        = array(
+			'woocommerce_pay' => '1',
+			'payment_method'  => $gateway->id,
+		);
+		$_REQUEST     = array( 'woocommerce-pay-nonce' => wp_create_nonce( 'woocommerce-pay' ) );
+		$buffer_level = ob_get_level();
+		try {
+			WC_Form_Handler::pay_action();
+			$this->assertSame( $allowed ? 1 : 0, $gateway_selections );
+			$this->assertSame( $before_actions + ( $allowed ? 1 : 0 ), did_action( 'woocommerce_before_pay_action' ) );
+			$this->assertSame( $after_actions + ( $allowed ? 1 : 0 ), did_action( 'woocommerce_after_pay_action' ) );
+			if ( ! $allowed ) {
+				$this->assertSame( 0, wc_notice_count( 'error' ), 'The order-pay page explains a denied payment; the handler must not queue a second notice.' );
+				$this->assertSame( $customer_before, WC()->session->get( 'customer' ), 'Denied payment must not copy the order billing location into the session.' );
+				$saved_order = wc_get_order( $order->get_id() );
+				$this->assertSame( 'bacs', $saved_order->get_payment_method() );
+				$this->assertSame( $status, $saved_order->get_status() );
+				$this->assertSame( $stock_reduced, $saved_order->get_data_store()->get_stock_reduced( $order->get_id() ) );
+				foreach ( $saved_order->get_items() as $item ) {
+					$this->assertSame( $stock_quantities[ $item->get_product_id() ], $item->get_product()->get_stock_quantity() );
+				}
+			}
+		} finally {
+			while ( ob_get_level() > $buffer_level ) {
+				ob_end_clean();
+			}
+			WC()->customer             = $original_customer;
+			$GLOBALS['wp']->query_vars = $original_query_vars;
+		}
+	}
+
+	/**
 	 * @testdox add_to_cart_action() validates the same product ID it adds for each item of a grouped product form.
 	 *
 	 * @covers WC_Form_Handler::add_to_cart_action()
@@ -1387,6 +1951,117 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$this->assertSame( array( $protected->get_id() ), $validated_ids, 'Validation should see the ID WC_Cart::add_to_cart() would add.' );
 		$this->assertCount( 0, WC()->cart->get_cart(), 'The protected product should not be added to the cart.' );
 		$this->assertSame( 1, wc_notice_count( 'error' ), 'The form should display the protected-product notice.' );
+	}
+
+	/**
+	 * @testdox Adding a variable product without a variation links to the product unless the request is for its own page.
+	 *
+	 * @dataProvider provide_variable_product_notice_requests
+	 * @covers WC_Form_Handler::add_to_cart_action()
+	 * @covers WC_Form_Handler::add_to_cart_handler_variable()
+	 * @covers WC_Form_Handler::is_request_for_product_page()
+	 *
+	 * @param string $permalink_structure Permalink structure for the store.
+	 * @param string $requested_page      Page the request is for: 'own', 'own-with-args', 'own-unslashed', 'own-draft', 'own-non-ascii', 'other', 'home', or 'none' for no request URI.
+	 * @param bool   $expect_link         Whether the notice should link to the product.
+	 */
+	public function test_variable_product_notice_links_to_the_product_unless_on_its_page( string $permalink_structure, string $requested_page, bool $expect_link ): void {
+		$original_permalink_structure = (string) get_option( 'permalink_structure' );
+		$this->use_permalink_structure( $permalink_structure );
+
+		try {
+			$product = WC_Helper_Product::create_variation_product();
+
+			if ( 'own-draft' === $requested_page ) {
+				// A draft's permalink is ?post_type=product&p=<id>, and only users who can edit it may view it.
+				wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+				$product->set_status( ProductStatus::DRAFT );
+				$product->save();
+			} elseif ( 'own-non-ascii' === $requested_page ) {
+				// WordPress stores the slug percent-encoded, and the product page's form posts to that permalink.
+				$product->set_slug( 'пальто' );
+				$product->save();
+			}
+
+			$product_url = get_permalink( $product->get_id() );
+
+			if ( 'own' === $requested_page || 'own-draft' === $requested_page || 'own-non-ascii' === $requested_page ) {
+				$_SERVER['REQUEST_URI'] = wp_make_link_relative( $product_url );
+			} elseif ( 'own-with-args' === $requested_page ) {
+				// The form request carries add-to-cart, and shared links often carry tracking args.
+				$_SERVER['REQUEST_URI'] = wp_make_link_relative(
+					add_query_arg(
+						array(
+							'add-to-cart' => $product->get_id(),
+							'utm_source'  => 'newsletter',
+						),
+						$product_url
+					)
+				);
+			} elseif ( 'own-unslashed' === $requested_page ) {
+				// The handler runs before the canonical redirect adds the slash back.
+				$_SERVER['REQUEST_URI'] = wp_make_link_relative( untrailingslashit( $product_url ) );
+			} elseif ( 'other' === $requested_page ) {
+				$_SERVER['REQUEST_URI'] = wp_make_link_relative( get_permalink( WC_Helper_Product::create_variation_product()->get_id() ) );
+			} elseif ( 'home' === $requested_page ) {
+				$_SERVER['REQUEST_URI'] = wp_make_link_relative( home_url( '/' ) );
+			} else {
+				unset( $_SERVER['REQUEST_URI'] );
+			}
+			$_REQUEST['add-to-cart'] = $product->get_id();
+
+			WC_Form_Handler::add_to_cart_action();
+		} finally {
+			$this->use_permalink_structure( $original_permalink_structure );
+		}
+
+		$notices = wc_get_notices( 'error' );
+		$this->assertCount( 1, $notices, 'Adding the parent product should add one error notice.' );
+
+		if ( $expect_link ) {
+			$this->assertStringContainsString( 'href="' . esc_url( $product_url ) . '"', $notices[0]['notice'], 'The notice should link to the product.' );
+		} else {
+			$this->assertStringContainsString( 'Please choose product options for', $notices[0]['notice'], 'The notice should name the product without linking to it.' );
+			$this->assertStringNotContainsString( '<a ', $notices[0]['notice'], 'The notice should not link to the page the shopper is on.' );
+		}
+	}
+
+	/**
+	 * Requests for the variable product notice test.
+	 *
+	 * @return array<string, array{string, string, bool}>
+	 */
+	public static function provide_variable_product_notice_requests(): array {
+		return array(
+			'plain permalinks, own product page'      => array( '', 'own', false ),
+			'plain permalinks, own page, extra args'  => array( '', 'own-with-args', false ),
+			'plain permalinks, own draft page'        => array( '', 'own-draft', false ),
+			'plain permalinks, own non-ASCII page'    => array( '', 'own-non-ascii', false ),
+			'plain permalinks, another product page'  => array( '', 'other', true ),
+			'plain permalinks, home page'             => array( '', 'home', true ),
+			'pretty permalinks, own product page'     => array( '/%postname%/', 'own', false ),
+			'pretty permalinks, own non-ASCII page'   => array( '/%postname%/', 'own-non-ascii', false ),
+			'pretty permalinks, another product page' => array( '/%postname%/', 'other', true ),
+			'pretty permalinks, own page, no slash'   => array( '/%postname%/', 'own-unslashed', false ),
+			'no request URI'                          => array( '/%postname%/', 'none', true ),
+		);
+	}
+
+	/**
+	 * Switch the permalink structure, re-registering products so their permalinks follow it.
+	 *
+	 * @param string $structure Permalink structure.
+	 */
+	private function use_permalink_structure( string $structure ): void {
+		$product_taxonomies = get_object_taxonomies( 'product' );
+
+		$this->set_permalink_structure( $structure );
+		unregister_post_type( 'product' );
+		WC_Post_Types::register_post_types();
+
+		foreach ( $product_taxonomies as $taxonomy ) {
+			register_taxonomy_for_object_type( $taxonomy, 'product' );
+		}
 	}
 
 	/**
@@ -1639,7 +2314,9 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	public function test_pay_action_names_the_payment_problem( array $available, string $posted, string $expected ): void {
 		global $wp;
 
-		$order = WC_Helper_Order::create_order();
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+		$order = WC_Helper_Order::create_order( $customer_id );
 		add_filter(
 			'woocommerce_available_payment_gateways',
 			function () use ( $available ) {

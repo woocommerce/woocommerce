@@ -15,6 +15,7 @@ import {
 	MiniCartUtils,
 	PageUtils,
 	PerformanceUtils,
+	PostCompiler,
 	RequestUtils,
 	ShippingUtils,
 	WPTemplate,
@@ -108,7 +109,11 @@ function observeConsoleLogging( message: ConsoleMessage ) {
 	console[ logFunction ]( text );
 }
 
-export type ProductTemplate = { template: WPTemplate; productUrl: string };
+export type ProductTemplate = {
+	template: WPTemplate;
+	productUrl: string;
+	product: { id: number; name: string; slug: string };
+};
 
 type WCProduct = {
 	id: number;
@@ -119,6 +124,7 @@ type WCProduct = {
 	attributes: unknown[];
 	default_attributes: unknown[];
 	images: { id: number }[];
+	grouped_products: number[];
 	image?: { id: number } | null;
 };
 
@@ -142,6 +148,10 @@ const test = base.extend<
 		createHiddenProduct: (
 			data: Record< string, unknown >
 		) => Promise< { id: number } >;
+		createPost: (
+			name: string,
+			data?: unknown
+		) => ReturnType< PostCompiler[ 'compile' ] >;
 	},
 	{
 		requestUtils: RequestUtils;
@@ -307,6 +317,7 @@ const test = base.extend<
 					attributes: source.attributes,
 					default_attributes: source.default_attributes,
 					images: source.images.map( ( { id } ) => ( { id } ) ),
+					grouped_products: source.grouped_products,
 					catalog_visibility: 'hidden',
 				},
 			} );
@@ -343,7 +354,7 @@ const test = base.extend<
 			) ) as WPTemplate;
 			templateIds.push( template.id );
 
-			return { template, productUrl: product.permalink };
+			return { template, productUrl: product.permalink, product };
 		} );
 
 		await Promise.allSettled(
@@ -420,6 +431,22 @@ const test = base.extend<
 				console.warn( 'Test cleanup failed:', result.reason );
 			}
 		}
+	},
+	// Publishes a post from `content-templates/blocks/post_<name>.handlebars`
+	// and deletes it after the test.
+	createPost: async ( { requestUtils, cleanup }, use ) => {
+		await use( async ( name, data ) => {
+			const compiler = await requestUtils.createPostFromFile( name );
+			const post = await compiler.compile( data );
+			cleanup( () =>
+				requestUtils.rest( {
+					method: 'DELETE',
+					path: `/wp/v2/posts/${ post.id }`,
+					params: { force: true },
+				} )
+			);
+			return post;
+		} );
 	},
 	requestUtils: [
 		async ( {}, use, workerInfo ) => {
