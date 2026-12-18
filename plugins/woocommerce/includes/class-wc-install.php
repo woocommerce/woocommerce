@@ -1160,7 +1160,9 @@ class WC_Install {
 	 * Set the DB version from the scheduled `woocommerce_update_db_to_current_version` action.
 	 *
 	 * A version lower than the stored one is ignored: the action can be left from an earlier
-	 * upgrade and run after a later upgrade has finished.
+	 * upgrade and run after a later upgrade has finished. The stored version is read from the
+	 * database, and the write only applies if it is still that value, so a concurrent update
+	 * (such as `wp wc update`) is never overwritten with an older version.
 	 *
 	 * @since 11.5.0
 	 * @internal Callback for the scheduled action; not part of the public API.
@@ -1170,14 +1172,43 @@ class WC_Install {
 	 * @return void
 	 */
 	public static function update_db_version_from_scheduled_action( $version = null ): void {
-		$stored_version = get_option( 'woocommerce_db_version' );
-		$is_downgrade   = is_string( $stored_version ) && '' !== $stored_version && is_string( $version ) && version_compare( $version, $stored_version, '<' );
+		global $wpdb;
 
-		if ( $is_downgrade ) {
+		if ( ! is_string( $version ) || '' === $version ) {
+			self::update_db_version( $version );
 			return;
 		}
 
-		self::update_db_version( $version );
+		$max_attempts = 3;
+		for ( $attempt = 0; $attempt < $max_attempts; $attempt++ ) {
+			$stored_version = $wpdb->get_var(
+				$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'woocommerce_db_version' )
+			);
+
+			if ( ! is_string( $stored_version ) || '' === $stored_version ) {
+				self::update_db_version( $version );
+				return;
+			}
+
+			if ( version_compare( $version, $stored_version, '<=' ) ) {
+				return;
+			}
+
+			$updated = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s",
+					$version,
+					'woocommerce_db_version',
+					$stored_version
+				)
+			);
+
+			if ( $updated ) {
+				wp_cache_delete( 'woocommerce_db_version', 'options' );
+				wp_cache_delete( 'alloptions', 'options' );
+				return;
+			}
+		}
 	}
 
 	/**
