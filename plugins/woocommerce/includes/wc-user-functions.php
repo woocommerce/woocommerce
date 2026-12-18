@@ -709,6 +709,9 @@ function wc_modify_editable_roles( $roles ) {
 		return $roles;
 	}
 
+	// Core's REST user creation accepts a role from anyone with `create_users`, checked only against this list.
+	// Until core requires `promote_users` there, keep roles that have it off the list for users who don't:
+	// https://github.com/WordPress/wordpress-develop/pull/13096.
 	foreach ( $roles as $role => $details ) {
 		if ( 'administrator' === $role || ! empty( $details['capabilities']['promote_users'] ) ) {
 			unset( $roles[ $role ] );
