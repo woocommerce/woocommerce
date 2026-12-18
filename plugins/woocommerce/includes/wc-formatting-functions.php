@@ -106,6 +106,7 @@ function wc_get_filename_from_url( $file_url ) {
 
 /**
  * Normalise dimensions, unify to cm then convert to wanted unit value.
+ * Yards and inches are converted directly, as their ratio is exact.
  *
  * Usage:
  * wc_get_dimension( 55, 'in' );
@@ -126,8 +127,13 @@ function wc_get_dimension( $dimension, $to_unit, $from_unit = '' ) {
 		$from_unit = strtolower( get_option( 'woocommerce_dimension_unit' ) );
 	}
 
-	// Unify all units to cm first.
-	if ( $from_unit !== $to_unit ) {
+	if ( 'yd' === $from_unit && 'in' === $to_unit ) {
+		// Yards and inches have an exact ratio, so don't go through cm.
+		$dimension *= 36;
+	} elseif ( 'in' === $from_unit && 'yd' === $to_unit ) {
+		$dimension /= 36;
+	} elseif ( $from_unit !== $to_unit ) {
+		// Unify all other units to cm first.
 		switch ( $from_unit ) {
 			case 'in':
 				$dimension *= 2.54;
@@ -165,6 +171,7 @@ function wc_get_dimension( $dimension, $to_unit, $from_unit = '' ) {
 
 /**
  * Normalise weights, unify to kg then convert to wanted unit value.
+ * Pounds and ounces are converted directly, as their ratio is exact.
  *
  * Usage:
  * wc_get_weight(55, 'kg');
@@ -186,8 +193,13 @@ function wc_get_weight( $weight, $to_unit, $from_unit = '' ) {
 		$from_unit = strtolower( get_option( 'woocommerce_weight_unit' ) );
 	}
 
-	// Unify all units to kg first.
-	if ( $from_unit !== $to_unit ) {
+	if ( WeightUnit::POUND === $from_unit && WeightUnit::OUNCE === $to_unit ) {
+		// Pounds and ounces have an exact ratio, so don't go through kg.
+		$weight *= 16;
+	} elseif ( WeightUnit::OUNCE === $from_unit && WeightUnit::POUND === $to_unit ) {
+		$weight /= 16;
+	} elseif ( $from_unit !== $to_unit ) {
+		// Unify all other units to kg first.
 		switch ( $from_unit ) {
 			case WeightUnit::GRAM:
 				$weight *= 0.001;

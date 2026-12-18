@@ -375,4 +375,52 @@ class WC_Formatting_Functions_Test extends \WC_Unit_Test_Case {
 
 		wp_clear_scheduled_hook( 'woocommerce_cancel_unpaid_orders' );
 	}
+
+	/**
+	 * @testdox Converting weights between pounds and ounces is exact.
+	 * @dataProvider provider_imperial_weights
+	 *
+	 * @param float  $weight    Weight to convert.
+	 * @param string $to_unit   Unit to convert to.
+	 * @param string $from_unit Unit to convert from.
+	 * @param float  $expected  Exact result.
+	 */
+	public function test_wc_get_weight_is_exact_between_pounds_and_ounces( float $weight, string $to_unit, string $from_unit, float $expected ): void {
+		$this->assertSame( $expected, wc_get_weight( $weight, $to_unit, $from_unit ) );
+	}
+
+	/**
+	 * Data provider for test_wc_get_weight_is_exact_between_pounds_and_ounces.
+	 *
+	 * @return array<string, array{float, string, string, float}>
+	 */
+	public function provider_imperial_weights(): array {
+		return array(
+			'1 lb in oz'       => array( 1.0, 'oz', 'lbs', 16.0 ),
+			'0.5625 lb in oz'  => array( 0.5625, 'oz', 'lbs', 9.0 ),
+			'0.8125 lb in oz'  => array( 0.8125, 'oz', 'lbs', 13.0 ),
+			'16 oz in lbs'     => array( 16.0, 'lbs', 'oz', 1.0 ),
+			'9 oz in lbs'      => array( 9.0, 'lbs', 'oz', 0.5625 ),
+			'upper case units' => array( 1.0, 'OZ', 'lbs', 16.0 ),
+		);
+	}
+
+	/**
+	 * @testdox Converting dimensions between yards and inches is exact.
+	 */
+	public function test_wc_get_dimension_is_exact_between_yards_and_inches(): void {
+		$this->assertEquals( 36, wc_get_dimension( 1, 'in', 'yd' ) );
+		$this->assertEquals( 1, wc_get_dimension( 36, 'yd', 'in' ) );
+		$this->assertEquals( 0.5, wc_get_dimension( 18, 'yd', 'in' ) );
+	}
+
+	/**
+	 * @testdox Negative values still convert to 0 between imperial units.
+	 */
+	public function test_negative_imperial_values_convert_to_zero(): void {
+		$this->assertEquals( 0, wc_get_weight( -1, 'oz', 'lbs' ) );
+		$this->assertEquals( 0, wc_get_weight( -1, 'lbs', 'oz' ) );
+		$this->assertEquals( 0, wc_get_dimension( -1, 'in', 'yd' ) );
+		$this->assertEquals( 0, wc_get_dimension( -1, 'yd', 'in' ) );
+	}
 }
