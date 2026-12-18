@@ -485,17 +485,25 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox Checkout reports an order whose payment was not stored, and shows the confirmation when $hook throws after the payment was stored.
 	 *
-	 * @testWith ["woocommerce_before_order_object_save", false]
-	 *           ["woocommerce_payment_complete", true]
+	 * @testWith ["woocommerce_before_order_object_save", false, "processing"]
+	 *           ["woocommerce_payment_complete", true, "processing"]
+	 *           ["woocommerce_payment_complete", true, "on-hold"]
 	 *
-	 * @param string $hook   The hook whose listener throws.
-	 * @param bool   $stored Whether the payment is stored before that hook throws.
+	 * @param string $hook        The hook whose listener throws.
+	 * @param bool   $stored      Whether the payment is stored before that hook throws.
+	 * @param string $paid_status The status payment_complete() sets.
 	 */
-	public function test_process_order_without_payment_reports_only_a_payment_that_was_not_stored( string $hook, bool $stored ): void {
+	public function test_process_order_without_payment_reports_only_a_payment_that_was_not_stored( string $hook, bool $stored, string $paid_status ): void {
 		$order = wc_create_order();
 		$order->set_total( 10 );
 		$order->set_status( OrderStatus::PENDING );
 		$order->save();
+		add_filter(
+			'woocommerce_payment_complete_order_status',
+			static function () use ( $paid_status ) {
+				return $paid_status;
+			}
+		);
 		add_action(
 			$hook,
 			static function () {
@@ -519,7 +527,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 			$this->assertSame( 'Unable to process this order. Please try again.', $exception->getMessage() );
 		}
 
-		$this->assertSame( $stored, wc_get_order( $order->get_id() )->is_paid(), 'The stored order should match.' );
+		$this->assertSame( $stored, (bool) wc_get_order( $order->get_id() )->get_date_paid(), 'The stored order should match.' );
 	}
 
 	/**
