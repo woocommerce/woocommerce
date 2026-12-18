@@ -606,8 +606,10 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 				wp_localize_script( 'wc-admin-variation-meta-boxes', 'woocommerce_admin_meta_boxes_variations', $params );
 			}
 			/* phpcs: enable */
-			if ( $this->is_order_meta_box_screen( $screen_id ) ) {
-				$default_location = wc_get_customer_default_location();
+if ( $this->is_order_meta_box_screen( $screen_id ) ) {
+    add_thickbox();
+
+    $default_location = wc_get_customer_default_location();
 
 				wp_enqueue_script( 'wc-admin-order-meta-boxes', WC()->plugin_url() . '/assets/js/admin/meta-boxes-order' . $suffix . '.js', array( 'wc-admin-meta-boxes', 'wc-backbone-modal', 'selectWoo', 'wc-clipboard', 'wp-a11y', 'wp-i18n' ), $version );
 				wp_set_script_translations( 'wc-admin-order-meta-boxes', 'woocommerce' );
