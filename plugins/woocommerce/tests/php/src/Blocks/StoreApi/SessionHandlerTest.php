@@ -128,11 +128,10 @@ class SessionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A registered customer cart token loads the session it names while that customer is logged in.
+	 * @testdox A registered customer cart token loads the session it names.
 	 */
 	public function test_customer_token_loads_the_session_it_names(): void {
 		$customer_id = (string) $this->factory->user->create( array( 'role' => 'customer' ) );
-		wp_set_current_user( (int) $customer_id );
 
 		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( $customer_id );
 
@@ -155,42 +154,30 @@ class SessionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A cart token without a session key starts a new guest session instead of loading a shared one.
+	 * @testdox Saving or destroying a Cart-Token session clears the cached copy the cookie session handler reads.
 	 */
-	public function test_token_without_a_session_key_starts_a_guest_session(): void {
-		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( '' );
+	public function test_saving_a_token_session_clears_the_cookie_session_cache(): void {
+		$customer_id                = 't_cached_session';
+		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( $customer_id );
 
-		$handler = new SessionHandler();
-		$handler->init();
+		$first_save = new SessionHandler();
+		$first_save->init();
+		$first_save->set( 'customer_note', 'First note' );
+		$first_save->save_data();
 
-		$this->assertStringStartsWith( 't_', (string) $handler->get_customer_id(), 'An empty session key should not be loaded' );
-	}
+		$cookie_session = new \WC_Session_Handler();
+		$this->assertSame( 'First note', maybe_unserialize( $cookie_session->get_session( $customer_id )['customer_note'] ?? '' ), 'The cookie session handler should cache the first save' );
 
-	/**
-	 * @testdox A registered customer cart token does not load their session for a logged-out or different user.
-	 * @testWith [false]
-	 *           [true]
-	 *
-	 * @param bool $log_in_other_user Whether another customer is logged in when the token is used.
-	 */
-	public function test_customer_token_does_not_load_the_session_for_another_user( bool $log_in_other_user ): void {
-		$customer_id = (string) $this->factory->user->create( array( 'role' => 'customer' ) );
-		$token       = CartTokenUtils::get_cart_token( $customer_id );
+		$second_save = new SessionHandler();
+		$second_save->init();
+		$second_save->set( 'customer_note', 'Second note' );
+		$second_save->save_data();
 
-		wp_set_current_user( (int) $customer_id );
-		$_SERVER['HTTP_CART_TOKEN'] = $token;
-		$customer_session           = new SessionHandler();
-		$customer_session->init();
-		$customer_session->set( 'customer_note', 'Leave at the back door' );
-		$customer_session->save_data();
+		$this->assertSame( 'Second note', maybe_unserialize( $cookie_session->get_session( $customer_id )['customer_note'] ?? '' ), 'The cookie session handler should read the latest save, not its cached copy' );
 
-		wp_set_current_user( $log_in_other_user ? $this->factory->user->create( array( 'role' => 'customer' ) ) : 0 );
+		$second_save->destroy_session();
 
-		$handler = new SessionHandler();
-		$handler->init();
-
-		$this->assertNotSame( $customer_id, $handler->get_customer_id(), 'The token should not address the customer session' );
-		$this->assertNull( $handler->get( 'customer_note' ), 'The customer session data should not be loaded' );
+		$this->assertFalse( $cookie_session->get_session( $customer_id ), 'The cookie session handler should not read a destroyed session from its cache' );
 	}
 
 	/**

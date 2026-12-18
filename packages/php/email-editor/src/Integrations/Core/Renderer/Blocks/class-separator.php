@@ -88,55 +88,7 @@ class Separator extends Abstract_Block_Renderer {
 		$styles = Styles_Helper::get_block_styles( $attributes, $rendering_context, array( 'background-color' ) );
 		$color  = (string) ( $styles['declarations']['background-color'] ?? $email_attrs['color'] ?? '#000000' );
 
-		// Outlook can’t read alpha, so output plain 6-digit hex, blending a see-through color onto the
-		// email background. That’s the email background, not a parent Group’s: preprocessors don’t
-		// pass that down.
-		$rgba = $this->parse_color( $color );
-		if ( null === $rgba ) {
-			return Html_Processing_Helper::sanitize_color( $color );
-		}
-		$theme_styles = $rendering_context->get_theme_styles();
-		$background   = (string) ( $theme_styles['color']['background'] ?? '' );
-		// A palette background is stored as a preset reference; look its slug up in the palette.
-		if ( preg_match( '/^(?:var:preset\|color\||var\(--wp--preset--color--)([a-z0-9-]+)\)?$/i', $background, $matches ) ) {
-			$background = $rendering_context->translate_slug_to_color( $matches[1] );
-		}
-		$background = $this->parse_color( $background ) ?? array( 255, 255, 255, 1.0 );
-		$hex        = '#';
-		for ( $i = 0; $i < 3; $i++ ) {
-			$hex .= sprintf( '%02x', (int) round( $rgba[ $i ] * $rgba[3] + $background[ $i ] * ( 1 - $rgba[3] ) ) );
-		}
-		return $hex;
-	}
-
-	/**
-	 * Reads a hex or rgb()/rgba() color as [ red, green, blue, alpha ], or null for any other format.
-	 *
-	 * @param string $color Color.
-	 * @return array{0: int, 1: int, 2: int, 3: float}|null
-	 */
-	private function parse_color( string $color ): ?array {
-		$color = trim( $color );
-		if ( preg_match( '/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i', $color, $matches ) ) {
-			$hex = $matches[1];
-			if ( strlen( $hex ) <= 4 ) {
-				$hex = preg_replace( '/(.)/', '$1$1', $hex ) ?? $hex;
-			}
-			return array(
-				(int) hexdec( substr( $hex, 0, 2 ) ),
-				(int) hexdec( substr( $hex, 2, 2 ) ),
-				(int) hexdec( substr( $hex, 4, 2 ) ),
-				8 === strlen( $hex ) ? hexdec( substr( $hex, 6, 2 ) ) / 255 : 1.0,
-			);
-		}
-		if ( preg_match( '/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(\d*\.?\d+)\s*)?\)$/i', $color, $matches ) ) {
-			return array(
-				min( 255, (int) $matches[1] ),
-				min( 255, (int) $matches[2] ),
-				min( 255, (int) $matches[3] ),
-				isset( $matches[4] ) ? min( 1.0, (float) $matches[4] ) : 1.0,
-			);
-		}
-		return null;
+		// The opaque color postprocessor blends a see-through color, since Outlook can’t read alpha.
+		return Html_Processing_Helper::sanitize_color( $color );
 	}
 }

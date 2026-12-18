@@ -428,8 +428,7 @@
 					},
 					"script": {
 						"type": "string",
-						"default": "test:php:unit",
-						"description": "Composer script the leg runs."
+						"description": "Composer script the leg runs. Defaults to test:php when test:php:unit aliases @test:php in composer.json, otherwise test:php:unit."
 					},
 					"coverage": {
 						"type": "boolean",

@@ -16,10 +16,12 @@ use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDat
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
+use Automattic\WooCommerce\Tests\Internal\Abilities\TestCreditOrderItem;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
@@ -496,7 +498,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		try {
 			$tagged = array();
 			foreach ( array( 'gift', 'gift', 'plain' ) as $tag ) {
-				$order = \WC_Helper_Order::create_order();
+				$order = wc_create_order();
 				$order->update_meta_data( '_test_tag', $tag );
 				$order->save();
 				if ( 'gift' === $tag ) {
@@ -564,8 +566,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				$order->save();
 				$orders[ $tag ] = $order->get_id();
 			}
-			$other = \WC_Helper_Order::create_order();
-			$other->save();
+			$other   = wc_create_order();
 			$filters = static fn( array $values ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => $values ) ) );
 
 			$contains = $this->run_ability( 'woocommerce/orders-query', $filters( array( 'contains_product' => $coffee->get_id() ) ) );
@@ -1153,7 +1154,67 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should call the $resource_name prime callbacks once with the full list, and pass each object its own entry.
+	 * @testdox Should return the items of an order item type that an extension registers in custom_lines, with their type and order item fields.
+	 */
+	public function test_custom_order_item_types_are_returned_with_their_fields(): void {
+		$this->add_test_filter( 'woocommerce_order_type_to_group', static fn( array $groups ) => $groups + array( 'test_credit' => 'test_credit_lines' ) );
+		$this->add_test_filter( 'woocommerce_data_stores', static fn( array $stores ) => $stores + array( 'order-item-test_credit' => 'WC_Order_Item_Fee_Data_Store' ) );
+		$this->add_test_filter(
+			'woocommerce_get_order_item_classname',
+			static fn( $classname, string $item_type ) => 'test_credit' === $item_type ? TestCreditOrderItem::class : $classname,
+			10,
+			2
+		);
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'order_item',
+						'namespace'     => 'test-ext',
+						'field'         => 'credit_code',
+						'output_schema' => array( 'type' => 'string' ),
+						'object_types'  => array( 'include' => array( 'test_credit' ) ),
+						'get_callback'  => static fn() => 'GC-1',
+					)
+				);
+			}
+		);
+		$order  = wc_create_order();
+		$credit = new TestCreditOrderItem();
+		$credit->set_name( 'Gift card GC-1' );
+		$order->add_item( $credit );
+		$order->save();
+
+		$listed = $this->run_ability(
+			'woocommerce/orders-query',
+			array(
+				'id'            => $order->get_id(),
+				'include_lines' => true,
+			)
+		)['orders'][0];
+
+		$this->assertSame(
+			array(
+				array(
+					'id'         => $credit->get_id(),
+					'type'       => 'test_credit',
+					'name'       => 'Gift card GC-1',
+					'extensions' => array(
+						'test-ext' => array(
+							'gift'        => 'item-' . $credit->get_id(),
+							'credit_code' => 'GC-1',
+						),
+					),
+				),
+			),
+			$listed['custom_lines']
+		);
+		$this->assertSame( array(), $listed['fee_lines'], 'A custom item should not be listed as a fee.' );
+	}
+
+	/**
+	 * @testdox Should call the $resource_name prime callbacks of each extension once with the full list, in registration order.
 	 * @dataProvider provide_list_abilities
 	 *
 	 * @param string   $resource_name Resource the ability lists.
@@ -1349,7 +1410,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should have a prime test for every Core resource.
 	 */
 	public function test_every_core_resource_has_a_prime_test(): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
 		$resources->setAccessible( true );
 
@@ -1868,7 +1929,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'output_schema' => array( 'type' => 'string' ),
 			'get_callback'  => static fn() => 'second',
 		);
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$this->register_test_fields();
 
 		ExtensibleAbilities::register_field( $valid );
@@ -1890,7 +1951,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		ExtensibleAbilities::register_field( array_merge( $valid, array( 'field' => 'other' ), array( 'output_schema' => array( 'type' => 'null' ) ) ) );
 		ExtensibleAbilities::register_field( array_merge( $valid, array( 'namespace' => '0' ) ) );
 		ExtensibleAbilities::register_field( array_merge( $valid, array( 'field' => '123' ) ) );
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$this->assertSame(
 			array( 'test-ext' => array( 'note' => 'order-' . $order->get_id() ) ),
@@ -1905,7 +1966,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_refused_output_schema_does_not_register_the_field( array $schema ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -1942,7 +2003,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_malformed_schema_is_refused( array $schema ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_query_filter' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2048,7 +2109,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		};
 		$this->add_test_action( 'doing_it_wrong_run', $capture, 10, 2 );
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2074,7 +2135,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_top_level_type_list_in_an_input_schema_is_refused( $type ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2098,7 +2159,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_nested_type_list_in_an_output_schema_is_refused( array $schema ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2156,7 +2217,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @param array $schema Output schema.
 	 */
 	public function test_a_nested_null_in_an_output_schema_is_registered( array $schema ): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2202,7 +2263,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_nested_type_list_in_an_input_schema_is_refused( array $schema ): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2261,7 +2322,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should register a field with nested output properties that are not nullable and a nested input anyOf with a null branch.
 	 */
 	public function test_a_nested_schema_without_type_lists_is_registered(): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2477,7 +2538,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_query_filter_schema_needs_a_type_even_with_an_any_of(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_query_filter' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 
 		ExtensibleAbilities::register_query_filter(
 			array(
@@ -2725,7 +2786,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_field_needs_complete_arguments(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$base = array(
 			'resource'  => 'order',
 			'namespace' => 'refused',
@@ -2834,7 +2895,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should leave a namespace with no readable field out of the output schema, and keep the schema when no namespace has one.
 	 */
 	public function test_a_namespace_with_only_write_only_fields_is_not_in_the_output_schema(): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$schema = array( 'type' => 'object' );
 		ExtensibleAbilities::register_field(
 			array(
@@ -3181,7 +3242,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should cast a value to its schema type, and leave out a null.
 	 */
 	public function test_field_values_follow_their_schema(): void {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		$this->register_test_fields();
 		$fields = array(
 			'count' => array(
@@ -3202,7 +3263,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				) + $args
 			);
 		}
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$output = ExtensibleAbilities::add_fields_to_object( array(), 'order', $order );
 
@@ -3263,7 +3324,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_an_order_note_that_saves_before_a_field_fails_names_the_saved_note(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$this->register_invalid_field( 'order', array( 'type' => 'integer' ), 'many' );
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$result = wp_get_ability( 'woocommerce/order-add-note' )->execute(
 			array(
@@ -3287,7 +3348,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_refund_that_saves_before_a_field_fails_names_the_saved_refund(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$this->register_invalid_field( 'order_refund', array( 'type' => 'integer' ), 'many' );
-		$order = \WC_Helper_Order::create_order();
+		$order = self::create_order_with_total();
 		$order->set_status( OrderStatus::PROCESSING );
 		$order->save();
 
@@ -3354,7 +3415,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$gateways          = WC()->payment_gateways();
 		$original_gateways = $gateways->payment_gateways;
 		$gateways->payment_gateways['field_test_gateway'] = $gateway;
-		$order = \WC_Helper_Order::create_order();
+		$order = self::create_order_with_total();
 		$order->set_payment_method( 'field_test_gateway' );
 		$order->set_status( OrderStatus::PROCESSING );
 		$order->save();
@@ -3390,7 +3451,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_an_order_status_that_saves_before_a_field_fails_names_the_saved_order(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$this->register_invalid_field( 'order', array( 'type' => 'integer' ), 'many' );
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$result = wp_get_ability( 'woocommerce/order-update-status' )->execute(
 			array(
@@ -3454,7 +3515,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				);
 			}
 		);
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$result = wp_get_ability( 'woocommerce/orders-query' )->execute( array( 'id' => $order->get_id() ) );
 
@@ -3611,7 +3672,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save( 'order', 'test-ext', $count );
 		$this->register_after_complete( 'order', 'test-ext', $count );
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
 		$order   = \WC_Helper_Order::create_order();
 
@@ -3740,7 +3801,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
 
 		$result = wp_get_ability( 'woocommerce/product-update' )->validate_input(
@@ -3854,7 +3915,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$input = $this->get_shirt_input();
 
 		$input['variations'][0]['extensions'] = array( 'typed-ext' => array( 'typo' => 'x' ) );
@@ -4331,7 +4392,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 		}
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$ability = new class(
 			'test-ext/ticket-delete',
 			array(
@@ -4524,7 +4585,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_after_save_callback_refusal_drops_the_cache_of_the_order(): void {
 		$this->register_order_status_ability();
-		$order   = \WC_Helper_Order::create_order();
+		$order   = wc_create_order();
 		$cleaned = array();
 		$record  = static function ( $id ) use ( &$cleaned ) {
 			$cleaned[] = (int) $id;
@@ -4823,7 +4884,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$refused = $this->run_ability_response(
 			'woocommerce/product-update',
@@ -4888,7 +4949,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$input = array(
 			'id'   => $created['product']['id'],
 			'type' => 'simple',
@@ -4929,7 +4990,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$input = array(
 			'id'    => $created['product']['id'],
 			'force' => true,
@@ -4954,7 +5015,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should let an order validator refuse a trash and a permanent delete, and give the after-save callbacks the removed order.
 	 */
 	public function test_a_validator_can_refuse_deleting_an_order(): void {
-		$order    = \WC_Helper_Order::create_order();
+		$order    = wc_create_order();
 		$order_id = $order->get_id();
 		$refuse   = true;
 		$seen     = array();
@@ -4981,7 +5042,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$refused_trash  = $this->run_ability_response( 'woocommerce/order-delete', array( 'id' => $order_id ) );
 		$refused_delete = $this->run_ability_response(
@@ -5025,7 +5086,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should run validators on the refunds of a force-deleted order, delete nothing when one refuses, and give the after-save callbacks the deleted refunds.
 	 */
 	public function test_a_validator_can_refuse_deleting_the_refunds_of_an_order(): void {
-		$order     = \WC_Helper_Order::create_order();
+		$order     = self::create_order_with_total();
 		$order_id  = $order->get_id();
 		$refund_id = wc_create_refund(
 			array(
@@ -5053,7 +5114,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$input = array(
 			'id'    => $order_id,
 			'force' => true,
@@ -5082,8 +5143,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->toggle_cot_feature_and_usage( true );
 
 		try {
-			$order_id = \WC_Helper_Order::create_order()->get_id();
-			$child    = \WC_Helper_Order::create_order();
+			$order_id = wc_create_order()->get_id();
+			$child    = self::create_order_with_total();
 			$child->set_parent_id( $order_id );
 			$child->save();
 			$child_id      = $child->get_id();
@@ -5113,7 +5174,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 			$input = array(
 				'id'    => $order_id,
 				'force' => true,
@@ -5154,7 +5215,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->toggle_cot_feature_and_usage( $hpos );
 
 		try {
-			$order_id  = \WC_Helper_Order::create_order()->get_id();
+			$order_id  = self::create_order_with_total()->get_id();
 			$refund_id = 0;
 			$this->register_validator(
 				'order',
@@ -5173,7 +5234,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 
 			$result = $this->run_ability_response(
 				'woocommerce/order-delete',
@@ -5280,7 +5341,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 
 			$result = $this->run_ability(
 				'woocommerce/order-delete',
@@ -5386,7 +5447,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				}
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 
 			$result = $this->run_ability(
 				'woocommerce/order-delete',
@@ -5425,7 +5486,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_forced_order_delete_removes_its_listeners( bool $throws ): void {
 		global $wp_filter;
 
-		$order_id = \WC_Helper_Order::create_order()->get_id();
+		$order_id = wc_create_order()->get_id();
 		if ( $throws ) {
 			add_action(
 				'woocommerce_delete_order',
@@ -5584,7 +5645,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		}
 
 		try {
-			$order  = \WC_Helper_Order::create_order();
+			$order  = self::create_order_with_total();
 			$status = $order->get_status();
 			$refund = wc_create_refund(
 				array(
@@ -5598,7 +5659,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				static fn() => new \WP_Error( 'test_ledger_down', 'Ledger is down.' )
 			);
 			$this->reset_registries();
-			AbilitiesLoader::init_extensions();
+			ExtensibleAbilitiesLoader::init_extensions();
 
 			$trash = $this->run_ability_response( 'woocommerce/order-delete', array( 'id' => $order->get_id() ) );
 			$after = wc_get_order( $order->get_id() );
@@ -5679,7 +5740,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save( 'product', 'test-ext', $count );
 		$this->register_after_complete( 'product', 'test-ext', $count );
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$this->set_feature( false );
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 
@@ -5731,7 +5792,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			);
 		}
 		$product = \WC_Helper_Product::create_simple_product();
-		$order   = OrderHelper::create_order();
+		$order   = wc_create_order();
 
 		$this->run_ability( 'woocommerce/product-delete', array( 'id' => $product->get_id() ) );
 		$this->run_ability( 'woocommerce/order-delete', array( 'id' => $order->get_id() ) );
@@ -5761,7 +5822,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save( 'refund', 'test-ext', '__return_null' );
 		$this->register_after_complete( 'refund', 'test-ext', '__return_null' );
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$this->assertEmpty( ExtensibleAbilities::get_after_save( 'refund' ) );
 		$this->assertEmpty( ExtensibleAbilities::get_after_complete( 'refund' ) );
@@ -6112,7 +6173,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->set_feature( $enabled );
 			$this->reset_registries();
 			$order_class::$calls = 0;
-			$order               = \WC_Helper_Order::create_order();
+			$order               = wc_create_order();
 
 			$response = $this->run_ability_response(
 				'woocommerce/order-update-status',
@@ -6380,7 +6441,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertInstanceOf( TestThrowingOrderAbility::class, $ability );
 		$ability->failure = $failure;
 
-		$order  = \WC_Helper_Order::create_order();
+		$order  = wc_create_order();
 		$logger = $this->getMockBuilder( \WC_Logger_Interface::class )->getMock();
 		$log    = $logger->expects( $this->once() )->method( 'error' )->with(
 			'Ability "test-ext/order-status" failed during change: ' . $failure->getMessage(),
@@ -6406,7 +6467,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_failed_order_write_returns_a_fixed_error(): void {
 		$this->register_order_status_ability();
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 		$order->set_status( 'pending' );
 		$order->save();
 		$throw = static function () {
@@ -7050,7 +7111,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$input         = $this->get_shirt_input();
 		$input['type'] = $type;
@@ -7088,18 +7149,37 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should delete the variations on a change from variable to a variable type of an extension, unless the filter keeps them for the new product.
+	 * @testdox Should keep the variations on a change from variable to a variable type of an extension, unless the filter deletes them for the new product.
 	 */
 	public function test_a_change_between_two_variable_types_follows_the_filter(): void {
 		$this->register_variation_subclass();
-		$input   = $this->get_shirt_input();
-		$deleted = $this->run_ability( 'woocommerce/product-create', $input );
+		$input = $this->get_shirt_input();
+		$kept  = $this->run_ability( 'woocommerce/product-create', $input );
 
 		$input['variations'][0]['sku'] = 'other-s';
 		$input['variations'][1]['sku'] = 'other-m';
 
-		$kept = $this->run_ability( 'woocommerce/product-create', $input );
+		$deleted = $this->run_ability( 'woocommerce/product-create', $input );
 
+		$kept_change = $this->run_ability(
+			'woocommerce/product-update',
+			array(
+				'id'         => $kept['product']['id'],
+				'type'       => 'test-variable',
+				'variations' => array(
+					array(
+						'id'            => $kept['product']['variation_ids'][0],
+						'regular_price' => '9.00',
+					),
+				),
+			)
+		);
+		$this->add_test_action(
+			'woocommerce_delete_variations_on_product_type_change',
+			static fn( $delete, $product ) => $product instanceof TestVariableProduct ? true : $delete,
+			10,
+			2
+		);
 		$with_items = $this->run_ability_response(
 			'woocommerce/product-update',
 			array(
@@ -7120,33 +7200,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'type' => 'test-variable',
 			)
 		);
-		$this->add_test_action(
-			'woocommerce_delete_variations_on_product_type_change',
-			static fn( $delete, $product ) => $product instanceof TestVariableProduct ? false : $delete,
-			10,
-			2
-		);
-		$kept_change = $this->run_ability(
-			'woocommerce/product-update',
-			array(
-				'id'         => $kept['product']['id'],
-				'type'       => 'test-variable',
-				'variations' => array(
-					array(
-						'id'            => $kept['product']['variation_ids'][0],
-						'regular_price' => '9.00',
-					),
-				),
-			)
-		);
 
+		$this->assertSame( 'test-variable', $kept_change['product']['type'] );
+		$this->assertEqualsCanonicalizing( $kept['product']['variation_ids'], $kept_change['product']['variation_ids'] );
+		$this->assertSame( '9.00', $kept_change['variations'][0]['regular_price'] );
 		$this->assertSame( 400, $with_items->get_status() );
 		$this->assertSame( 'test-variable', $changed['product']['type'] );
 		$this->assertSame( array(), $changed['product']['variation_ids'] );
 		$this->assertNull( get_post( $deleted['product']['variation_ids'][0] ) );
-		$this->assertSame( 'test-variable', $kept_change['product']['type'] );
-		$this->assertEqualsCanonicalizing( $kept['product']['variation_ids'], $kept_change['product']['variation_ids'] );
-		$this->assertSame( '9.00', $kept_change['variations'][0]['regular_price'] );
 	}
 
 	/**
@@ -7198,7 +7259,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$refused = $this->run_ability_response(
 			'woocommerce/product-update',
@@ -7300,7 +7361,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '17' ) );
 		$input   = array(
 			'id'   => $product->get_id(),
@@ -7334,7 +7395,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$created = $this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
 
 		$this->run_ability(
@@ -7621,8 +7682,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
-		$order  = \WC_Helper_Order::create_order();
+		ExtensibleAbilitiesLoader::init_extensions();
+		$order  = wc_create_order();
 		$hooked = false;
 		$this->add_test_action(
 			'woocommerce_update_order',
@@ -7669,7 +7730,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$variation_id = $created['product']['variation_ids'][0];
 
 		// Writing a field loads each object's meta, so a response from the changed objects would miss the values of the after-save callback.
@@ -7898,7 +7959,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_validator_refuses_a_status_change(): void {
 		$this->register_order_status_ability();
-		$order = \WC_Helper_Order::create_order();
+		$order = wc_create_order();
 		$order->update_meta_data( '_test_locked', 'yes' );
 		$order->save();
 		$this->register_validator(
@@ -8409,7 +8470,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 		$this->set_feature( false );
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 
@@ -8454,7 +8515,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		$this->assertEmpty( ExtensibleAbilities::get_validators( 'order' ) );
 		$this->assertEmpty( ExtensibleAbilities::get_validators( 'refund' ) );
@@ -8466,7 +8527,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_late_validator_is_refused(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_validator' );
 		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
+		ExtensibleAbilitiesLoader::init_extensions();
 
 		ExtensibleAbilities::register_validator(
 			array(
@@ -8480,13 +8541,26 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Create an order without lines whose total leaves room for small refunds.
+	 *
+	 * @return \WC_Order
+	 */
+	private static function create_order_with_total(): \WC_Order {
+		$order = wc_create_order();
+		$order->set_total( '10' );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
 	 * Register fields on the order resource and read their values.
 	 *
 	 * @param array<string, array{0: array<string, mixed>, 1: mixed}> $fields Schema and value, keyed by field.
 	 * @return array<string, mixed> The values under the namespace.
 	 */
 	private function read_field_values( array $fields ): array {
-		AbilitiesLoader::register_core_resources();
+		ExtensibleAbilitiesLoader::register_core_resources();
 		foreach ( $fields as $field => list( $schema, $value ) ) {
 			ExtensibleAbilities::register_field(
 				array(
@@ -8499,7 +8573,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			);
 		}
 
-		$output = ExtensibleAbilities::add_fields_to_object( array(), 'order', \WC_Helper_Order::create_order() );
+		$output = ExtensibleAbilities::add_fields_to_object( array(), 'order', wc_create_order() );
 		return $output['extensions']['values'];
 	}
 

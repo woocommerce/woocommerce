@@ -232,7 +232,8 @@ class ExtensibleAbilities {
 	 *                                  write is checked against the type after Core's changes and before any field is
 	 *                                  staged, so a type that a `stage_callback` sets does not count. A rule about the
 	 *                                  final type goes in a validator. Omit it for every type: an `order_item` field
-	 *                                  without it is then read on product, shipping, fee and coupon lines, so its
+	 *                                  without it is then read on product, shipping, fee and coupon lines and on the
+	 *                                  items of the types that extensions register, such as `gift_card`, so its
 	 *                                  `get_callback` must accept each of them.
 	 *     @type callable $get_callback Optional. Receives the object and the entry that the prime callback of the
 	 *                                  same namespace returned for it, and returns the value. The entry is null

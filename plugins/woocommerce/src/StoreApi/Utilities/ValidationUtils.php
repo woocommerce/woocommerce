@@ -27,14 +27,12 @@ class ValidationUtils {
 	 */
 	public function validate_state( $state, $country ) {
 		$states = $this->get_states_for_country( $country );
-
-		if ( count( $states ) && ! in_array( \wc_strtoupper( $state ), array_map( '\wc_strtoupper', array_keys( $states ) ), true ) ) {
+		if ( ! empty( $states ) && ! in_array( \wc_strtoupper( $state ), array_map( '\wc_strtoupper', array_keys( $states ) ), true ) ) {
 			return false;
 		}
 
 		return true;
 	}
-
 
 	/**
 	 * Format a state based on the country. If country has defined states, will return a valid upper case state code.
@@ -46,7 +44,7 @@ class ValidationUtils {
 	public function format_state( $state, $country ) {
 		$states = $this->get_states_for_country( $country );
 
-		if ( count( $states ) ) {
+		if ( ! empty( $states ) ) {
 			$state        = \wc_strtoupper( $state );
 			$state_values = array_map( '\wc_strtoupper', array_flip( array_map( '\wc_strtoupper', $states ) ) );
 
