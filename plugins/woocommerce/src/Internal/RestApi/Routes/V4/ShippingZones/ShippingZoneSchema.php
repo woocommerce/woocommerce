@@ -162,7 +162,8 @@ class ShippingZoneSchema extends AbstractSchema {
 	 * @return array
 	 */
 	protected function get_formatted_zone_methods( $zone ) {
-		$methods           = $zone->get_shipping_methods( false, 'json' );
+		// Method instances rather than their JSON copies, so a method can report the settings in effect.
+		$methods           = $zone->get_shipping_methods( false );
 		$formatted_methods = array();
 
 		foreach ( $methods as $method ) {
