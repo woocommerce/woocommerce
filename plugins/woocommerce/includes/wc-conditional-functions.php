@@ -332,7 +332,7 @@ if ( ! function_exists( 'is_ajax' ) ) {
 	 * @return bool
 	 */
 	function is_ajax() {
-		return function_exists( 'wp_doing_ajax' ) ? wp_doing_ajax() : Constants::is_defined( 'DOING_AJAX' );
+		return wp_doing_ajax();
 	}
 }
 
@@ -620,7 +620,7 @@ function wc_current_theme_supports_woocommerce_or_fse() {
  * @return string
  */
 function wc_wp_theme_get_element_class_name( $element ) {
-	if ( wp_is_block_theme() && function_exists( 'wp_theme_get_element_class_name' ) ) {
+	if ( wp_is_block_theme() ) {
 		return wp_theme_get_element_class_name( $element );
 	}
 

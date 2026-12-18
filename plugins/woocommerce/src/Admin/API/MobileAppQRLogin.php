@@ -467,8 +467,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 	 * @return bool
 	 */
 	private function are_application_passwords_available() {
-		return function_exists( 'wp_is_application_passwords_available' )
-			&& wp_is_application_passwords_available();
+		return wp_is_application_passwords_available();
 	}
 
 	/**
@@ -535,8 +534,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 
 		$site_url     = $this->get_secure_site_url();
 		$https_ok     = ! is_wp_error( $site_url );
-		$ap_supported = function_exists( 'wp_is_application_passwords_supported' )
-			&& wp_is_application_passwords_supported();
+		$ap_supported = wp_is_application_passwords_supported();
 		$ap_available = $this->are_application_passwords_available();
 
 		$https_ok  = is_ssl() && $https_ok;
