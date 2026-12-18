@@ -7542,6 +7542,56 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Checkout needs the customer's own authentication for their Cart-Token cart, and returns none of their details without it.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $customer_authenticated Whether the request is authenticated as the customer.
+	 */
+	public function test_checkout_requires_the_customer_for_their_cart( bool $customer_authenticated ): void {
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		update_user_meta( $customer_id, 'billing_email', 'cart-owner@example.com' );
+		wp_set_current_user( $customer_authenticated ? $customer_id : 0 );
+
+		$old_server   = $_SERVER;
+		$old_session  = WC()->session;
+		$old_customer = WC()->customer;
+		$old_cart     = WC()->cart;
+		$load_count   = $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] ?? null;
+
+		try {
+			$_SERVER['HTTP_CART_TOKEN'] = \Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils::get_cart_token( (string) $customer_id );
+
+			// Start the request without the harness's guest cart, so the route loads the session the token names.
+			WC()->session  = null;
+			WC()->customer = null;
+			WC()->cart     = null;
+			unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
+
+			$response = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/checkout' ) );
+			$data     = $response->get_data();
+
+			if ( $customer_authenticated ) {
+				$this->assertSame( 200, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
+				$this->assertSame( 'cart-owner@example.com', ( (array) $data['billing_address'] )['email'] ?? null, 'The customer should see their own details' );
+			} else {
+				$this->assertSame( 401, $response->get_status(), 'Checkout should refuse a customer cart opened by a Cart-Token alone' );
+				$this->assertSame( 'woocommerce_rest_checkout_customer_login_required', $data['code'] ?? null );
+				$this->assertStringNotContainsString( 'cart-owner@example.com', (string) wp_json_encode( $data ), 'The customer details should not be returned' );
+			}
+		} finally {
+			$_SERVER       = $old_server;
+			WC()->session  = $old_session;
+			WC()->customer = $old_customer;
+			WC()->cart     = $old_cart;
+			if ( null !== $load_count ) {
+				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the action count changed by the test.
+				$GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] = $load_count;
+			}
+		}
+	}
+
+	/**
 	 * Replaces BACS with a gateway whose process_payment() returns nothing, as legacy gateways do when they bail out early.
 	 *
 	 * @param string|null $notice           Error notice the gateway adds before returning, or null for none.
