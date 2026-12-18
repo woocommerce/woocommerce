@@ -25,7 +25,7 @@ class WC_REST_Product_Categories_V1_Controller extends WC_REST_Terms_Controller 
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v1';
 
