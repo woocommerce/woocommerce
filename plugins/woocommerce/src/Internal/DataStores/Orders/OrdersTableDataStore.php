@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Caching\WPCacheEngine;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Internal\Admin\Orders\EditLock;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -2367,39 +2368,56 @@ FROM $order_meta_table
 	 * @param \WC_Abstract_Order $order            The order.
 	 * @param bool               $force_all_fields Force saving all fields to DB and just changed.
 	 *
-	 * @throws \Exception If order data is not valid.
+	 * @throws \Exception If order data is not valid, or a row could not be written.
+	 * @throws \Throwable What a callback during the write throws, after the rollback.
 	 *
 	 * @since 6.8.0
 	 */
 	protected function persist_order_to_db( &$order, bool $force_all_fields = false ) {
-		$context = ( 0 === absint( $order->get_id() ) ) ? 'create' : 'update';
-
-		if ( 'create' === $context ) {
-			$post_id = $this->maybe_create_backup_post( $order, 'create' );
-			if ( ! $post_id ) {
-				throw new \Exception( esc_html__( 'Could not create order in posts table.', 'woocommerce' ) );
-			}
-
-			$order->set_id( $post_id );
-		}
-
+		$context      = ( 0 === absint( $order->get_id() ) ) ? 'create' : 'update';
 		$only_changes = ! $force_all_fields && 'update' === $context;
-		// Figure out what needs to be updated in the database.
-		$db_updates = $this->get_db_rows_for_order( $order, $context, $only_changes );
 
-		$this->validate_db_row_lengths( $db_updates );
+		// The backup post and the rows are written together, so a failed row leaves none of the others stored.
+		try {
+			$persisted = DatabaseTransaction::run(
+				function () use ( $order, $context, $only_changes ) {
+					if ( 'create' === $context ) {
+						$post_id = $this->maybe_create_backup_post( $order, 'create' );
+						if ( ! $post_id ) {
+							throw new \Exception( esc_html__( 'Could not create order in posts table.', 'woocommerce' ) );
+						}
 
-		// Persist changes.
-		foreach ( $db_updates as $update ) {
-			// Make sure 'data' and 'format' entries match before passing to $wpdb.
-			ksort( $update['data'] );
-			ksort( $update['format'] );
+						$order->set_id( $post_id );
+					}
 
-			$result = $this->persist_db_row( $update );
-			if ( false === $result ) {
-				// translators: %s is a table name.
-				throw new \Exception( esc_html( sprintf( __( 'Could not persist order to database table "%s".', 'woocommerce' ), $update['table'] ) ) );
+					// Figure out what needs to be updated in the database.
+					$db_updates = $this->get_db_rows_for_order( $order, $context, $only_changes );
+
+					$this->validate_db_row_lengths( $db_updates );
+
+					foreach ( $db_updates as $update ) {
+						// Make sure 'data' and 'format' entries match before passing to $wpdb.
+						ksort( $update['data'] );
+						ksort( $update['format'] );
+
+						$result = $this->persist_db_row( $update );
+						if ( false === $result ) {
+							// translators: %s is a table name.
+							throw new \Exception( esc_html( sprintf( __( 'Could not persist order to database table "%s".', 'woocommerce' ), $update['table'] ) ) );
+						}
+					}
+					return true;
+				}
+			);
+		} catch ( \Throwable $e ) {
+			// The rollback removed the backup post, so the order is new again and a retry writes all of its fields.
+			if ( 'create' === $context && DatabaseTransaction::is_enabled() ) {
+				$order->set_id( 0 );
 			}
+			throw $e;
+		}
+		if ( is_wp_error( $persisted ) ) {
+			throw new \Exception( esc_html( $persisted->get_error_message() ) );
 		}
 
 		$changes = $order->get_changes();

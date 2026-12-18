@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep an order's stored data consistent when part of its save to the HPOS tables fails.
