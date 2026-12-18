@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Resources;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
-
 
 defined( 'ABSPATH' ) || exit;
 
@@ -25,7 +25,7 @@ abstract class AbstractResource {
 	/**
 	 * Slug of the resource, such as `product`.
 	 *
-	 * @return string
+	 * @return ExtensibleAbilitiesResource::*
 	 */
 	abstract protected static function get_name(): string;
 
