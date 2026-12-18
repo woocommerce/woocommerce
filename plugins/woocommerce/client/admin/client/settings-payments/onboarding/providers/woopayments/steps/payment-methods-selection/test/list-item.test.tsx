@@ -454,20 +454,10 @@ describe( 'PaymentMethodListItem', () => {
 			expect(
 				screen.getByRole( 'checkbox', { name: expectedName } )
 			).toBeInTheDocument();
-		} );
-
-		it( 'keeps the switch name out of sight', () => {
-			render(
-				<PaymentMethodListItem
-					{ ...defaultProps }
-					method={ createMethod() }
-				/>
-			);
-
-			// The role query above also passes with a visible label, so this
-			// is the check that the name stays inside VisuallyHidden.
+			// The role query also passes with a visible label, so this is the
+			// check that the name stays inside VisuallyHidden.
 			expect( screen.getByTestId( 'visually-hidden' ) ).toHaveTextContent(
-				'Test Method'
+				expectedName
 			);
 		} );
 	} );
