@@ -182,6 +182,7 @@ class SignupService {
 				 * @param Notification $notification The notification.
 				 */
 				do_action( 'woocommerce_customer_stock_notifications_signup', $notification );
+				$this->send_verified_email( $notification );
 				return new SignupResult( self::SIGNUP_SUCCESS, $notification );
 			}
 		}
@@ -232,10 +233,29 @@ class SignupService {
 
 		if ( Config::requires_double_opt_in() && NotificationStatus::PENDING === $notification->get_status() ) {
 			$this->email_manager->send_verify_email( $notification );
+		} elseif ( NotificationStatus::ACTIVE === $notification->get_status() ) {
+			$this->send_verified_email( $notification );
 		}
 
 		$signup_code = Config::requires_double_opt_in() ? self::SIGNUP_SUCCESS_DOUBLE_OPT_IN : self::SIGNUP_SUCCESS;
 		return new SignupResult( $signup_code, $notification );
+	}
+
+	/**
+	 * Send the sign-up confirmation email. A send failure is logged, not thrown, because the sign-up is already saved.
+	 *
+	 * @param Notification $notification The active notification.
+	 * @return void
+	 */
+	private function send_verified_email( Notification $notification ): void {
+		try {
+			$this->email_manager->send_verified_email( $notification );
+		} catch ( \Throwable $e ) {
+			$this->logger->error(
+				sprintf( 'Could not send the stock notification sign-up confirmation email for notification #%d: %s', $notification->get_id(), $e->getMessage() ),
+				array( 'source' => 'stock-notifications-signup-errors' )
+			);
+		}
 	}
 
 	/**
