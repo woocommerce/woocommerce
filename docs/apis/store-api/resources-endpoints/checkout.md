@@ -4,6 +4,8 @@ The checkout API facilitates the creation of orders (from the current cart) and 
 
 All checkout endpoints require either a [Nonce Token](/docs/apis/store-api/nonce-tokens) or a [Cart Token](/docs/apis/store-api/cart-tokens) otherwise these endpoints will return an error.
 
+For the final validation action and its arguments, see [Order validation hooks by checkout flow](/docs/block-development/reference/hooks/order-validation).
+
 ## Get Checkout Data
 
 Returns data required for the checkout. This includes a draft order (created from the current cart) and customer billing and shipping addresses. The payment information will be empty, as it's only persisted when the order gets updated via POST requests (right before payment processing).
