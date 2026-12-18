@@ -1581,8 +1581,7 @@ class FulfillmentsCsvImporter {
 		$cells = array();
 		foreach ( $record as $value ) {
 			$cell = is_scalar( $value ) ? trim( (string) $value ) : '';
-			// wp_is_valid_utf8() ships with WordPress 6.9, which the PHPStan WordPress stubs predate.
-			if ( '' !== $cell && ! wp_is_valid_utf8( $cell ) ) { // @phpstan-ignore function.notFound
+			if ( '' !== $cell && ! wp_is_valid_utf8( $cell ) ) {
 				$converted = $this->convert_windows_1252( $cell );
 				if ( null === $converted ) {
 					$this->conversion_failed = true;
