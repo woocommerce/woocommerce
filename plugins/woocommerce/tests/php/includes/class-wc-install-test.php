@@ -532,6 +532,51 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Scheduling DB updates again keeps a pending DB version action that already targets the current version.
+	 */
+	public function test_update_keeps_pending_db_version_action_for_current_version(): void {
+		update_option( 'woocommerce_db_version', '11.3.0' );
+		WC_Install::run_manual_database_update();
+		$pending_actions = WC()->queue()->search(
+			array(
+				'hook'   => 'woocommerce_update_db_to_current_version',
+				'status' => 'pending',
+			)
+		);
+		$first_id        = array_key_first( $pending_actions );
+
+		WC_Install::run_manual_database_update();
+
+		$pending_ids = WC()->queue()->search(
+			array(
+				'hook'   => 'woocommerce_update_db_to_current_version',
+				'status' => 'pending',
+			),
+			'ids'
+		);
+		$this->assertSame( array( (int) $first_id ), array_map( 'intval', array_values( $pending_ids ) ), 'A retry must keep the existing DB version action rather than replace it.' );
+	}
+
+	/**
+	 * @testdox A stale DB version action is kept when the action for the current version cannot be scheduled.
+	 */
+	public function test_update_keeps_stale_db_version_action_when_scheduling_fails(): void {
+		$stale_args = array( 'version' => '1.0.0' );
+		WC()->queue()->schedule_single( time() + HOUR_IN_SECONDS, 'woocommerce_update_db_to_current_version', $stale_args, 'woocommerce-db-updates' );
+		update_option( 'woocommerce_db_version', '11.3.0' );
+		add_filter(
+			'pre_as_schedule_single_action',
+			fn( $pre, $timestamp, $hook ) => 'woocommerce_update_db_to_current_version' === $hook ? 0 : $pre,
+			10,
+			3
+		);
+
+		WC_Install::run_manual_database_update();
+
+		$this->assertNotNull( WC()->queue()->get_next( 'woocommerce_update_db_to_current_version', $stale_args ), 'The stale action must only be cancelled once its replacement is queued.' );
+	}
+
+	/**
 	 * @testdox Stores already on 11.3 schedule the MPN schema migration when upgrading.
 	 */
 	public function test_mpn_migration_is_scheduled_after_113(): void {

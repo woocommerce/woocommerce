@@ -1076,22 +1076,25 @@ class WC_Install {
 		}
 
 		// After the callbacks finish, update the db version to the current WC db version.
-		$wc_db_version = array_key_last( $updates );
+		$wc_db_version = (string) array_key_last( $updates );
 		$wc_db_version = version_compare( WC()->version, $wc_db_version, '>' ) ? WC()->version : $wc_db_version;
 
 		$success = true;
 		if ( version_compare( $current_db_version, $wc_db_version, '<' ) ) {
-			// A pending action can carry an older target version from an earlier upgrade.
-			WC()->queue()->cancel_all( 'woocommerce_update_db_to_current_version' );
+			$version_args = array( 'version' => $wc_db_version );
 
-			$success = WC()->queue()->schedule_single(
-				$scheduled_time + $loop,
-				'woocommerce_update_db_to_current_version',
-				array(
-					'version' => $wc_db_version,
-				),
-				'woocommerce-db-updates'
-			) > 0;
+			if ( ! WC()->queue()->get_next( 'woocommerce_update_db_to_current_version', $version_args, 'woocommerce-db-updates' ) ) {
+				$success = WC()->queue()->schedule_single(
+					$scheduled_time + $loop,
+					'woocommerce_update_db_to_current_version',
+					$version_args,
+					'woocommerce-db-updates'
+				) > 0;
+			}
+
+			if ( $success ) {
+				self::cancel_stale_db_version_actions( $wc_db_version );
+			}
 		}
 
 		if ( ! $success ) {
@@ -1106,6 +1109,35 @@ class WC_Install {
 		}
 
 		wc_get_logger()->info( 'Database updates scheduled.', array( 'source' => 'wc-updater' ) );
+	}
+
+	/**
+	 * Cancel pending DB version actions whose version differs from the target version.
+	 *
+	 * Called only once an action for the target version is queued, so a failed schedule
+	 * never leaves the update without a final version action.
+	 *
+	 * @param string $target_version The DB version the queued update ends on.
+	 *
+	 * @return void
+	 */
+	private static function cancel_stale_db_version_actions( string $target_version ): void {
+		$pending_actions = WC()->queue()->search(
+			array(
+				'hook'     => 'woocommerce_update_db_to_current_version',
+				'group'    => 'woocommerce-db-updates',
+				'status'   => ActionScheduler_Store::STATUS_PENDING,
+				'per_page' => -1,
+			)
+		);
+
+		foreach ( $pending_actions as $action ) {
+			$action_args = $action->get_args();
+
+			if ( ( $action_args['version'] ?? null ) !== $target_version ) {
+				WC()->queue()->cancel( 'woocommerce_update_db_to_current_version', $action_args, 'woocommerce-db-updates' );
+			}
+		}
 	}
 
 	/**

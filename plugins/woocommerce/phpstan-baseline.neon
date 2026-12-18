@@ -11577,7 +11577,7 @@ parameters:
 		-
 			message: '#^Parameter \#2 \$version2 of function version_compare expects string, int\|string\|null given\.$#'
 			identifier: argument.type
-			count: 4
+			count: 2
 			path: includes/class-wc-install.php
 
 		-
