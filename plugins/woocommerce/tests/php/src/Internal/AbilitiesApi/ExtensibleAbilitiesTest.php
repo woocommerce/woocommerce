@@ -3664,6 +3664,45 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should create the order with the status that a stage_callback sets, instead of the status that the input sent.
+	 */
+	public function test_order_create_keeps_the_status_that_a_stage_callback_sets(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'review',
+						'output_schema'  => array( 'type' => 'boolean' ),
+						'input_schema'   => array( 'type' => 'boolean' ),
+						'get_callback'   => static fn(): bool => false,
+						'stage_callback' => static function ( \WC_Order $order ): void {
+							$order->stage_status( OrderStatus::ON_HOLD );
+						},
+					)
+				);
+			}
+		);
+		$this->reset_registries();
+		ExtensibleAbilitiesLoader::init_extensions();
+		$product = \WC_Helper_Product::create_simple_product();
+
+		$created = $this->run_ability(
+			'woocommerce/order-create',
+			array(
+				'status'     => OrderStatus::PROCESSING,
+				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
+				'extensions' => array( 'test-ext' => array( 'review' => true ) ),
+			)
+		);
+
+		$this->assertSame( OrderStatus::ON_HOLD, $created['order']['status'] );
+		$this->assertSame( OrderStatus::ON_HOLD, wc_get_order( $created['order']['id'] )->get_status() );
+	}
+
+	/**
 	 * @testdox Should keep backslashes and quotes in the name and descriptions of a created product.
 	 */
 	public function test_product_create_keeps_backslashes_in_post_fields(): void {

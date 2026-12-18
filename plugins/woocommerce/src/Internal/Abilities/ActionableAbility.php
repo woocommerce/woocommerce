@@ -251,7 +251,11 @@ abstract class ActionableAbility extends Ability {
 			return $this->run_change( $input, $kept );
 		} finally {
 			if ( ! $kept && is_array( $wc_queued_webhooks ) ) {
-				array_splice( $wc_queued_webhooks, $queued );
+				foreach ( array_splice( $wc_queued_webhooks, $queued ) as $dropped ) {
+					if ( ( $dropped['webhook'] ?? null ) instanceof \WC_Webhook ) {
+						$dropped['webhook']->forget_processed( $dropped['original_arg'] ?? $dropped['arg'] ?? null );
+					}
+				}
 			}
 		}
 	}
@@ -367,7 +371,12 @@ abstract class ActionableAbility extends Ability {
 					if ( is_wp_error( $saved ) || ! $enabled ) {
 						return $saved;
 					}
-					return $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent );
+					$failed = $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent );
+					// Without a transaction, the save stays, so the caller needs its ID to not send the change again.
+					if ( null !== $failed && ! DatabaseTransaction::is_enabled() ) {
+						return ExtensibleAbilitiesRuntime::saved_write_error( $failed, $this->get_resource(), ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ) );
+					}
+					return $failed;
 				}
 			);
 		} catch ( \Throwable $e ) {

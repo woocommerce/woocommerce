@@ -8,6 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -50,6 +51,13 @@ class OrderCreate extends ActionableAbility {
 	 * @var string
 	 */
 	private string $status = '';
+
+	/**
+	 * Whether change() staged the status. The save then keeps the staged status, which a stage_callback may have changed.
+	 *
+	 * @var bool
+	 */
+	private bool $staged = false;
 
 	/**
 	 * True while the current call holds its emails in a HeldEmails frame that is still open.
@@ -171,6 +179,7 @@ class OrderCreate extends ActionableAbility {
 	 */
 	public function change( $subject, array $input ) {
 		$this->reset_line_changes();
+		$this->staged = $subject->is_staged();
 		$this->status = $input['status'] ?? $subject->get_status();
 		// Start at pending without recording a transition, so a filtered default such as on-hold still runs its status hooks.
 		$subject->set_object_read( false );
@@ -230,7 +239,7 @@ class OrderCreate extends ActionableAbility {
 		}
 
 		// On a staged order, the status is staged, so save() finds it set. Not a manual change, as in REST and wc_create_order().
-		if ( $subject->is_staged() && $subject->get_status() !== $this->status ) {
+		if ( $this->staged && $subject->get_status() !== $this->status ) {
 			$subject->stage_status( $this->status );
 		}
 
@@ -239,7 +248,8 @@ class OrderCreate extends ActionableAbility {
 
 	/**
 	 * Save the order. The order saves as pending with its lines, is recalculated with the methods that save,
-	 * and then moves to its status with WC_Order::update_status(), which needs an order ID.
+	 * and then moves to its status with WC_Order::update_status(), which needs an order ID. A staged order
+	 * keeps the status it saved with.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @return null|\WP_Error
@@ -251,21 +261,17 @@ class OrderCreate extends ActionableAbility {
 			return $saved;
 		}
 
-		$recalculated = $this->recalculate_saved_order( $subject );
-		if ( is_wp_error( $recalculated ) ) {
-			return $recalculated;
+		$failed = $this->recalculate_saved_order( $subject );
+		if ( null === $failed && ! $this->staged && $subject->get_status() !== $this->status && ! $subject->update_status( $this->status ) ) {
+			$failed = new \WP_Error(
+				'woocommerce_order_status_update_failed',
+				__( 'The status of the order could not be set.', 'woocommerce' ),
+				array( 'status' => 500 )
+			);
 		}
 
-		if ( $subject->get_status() === $this->status ) {
-			return null;
-		}
-
-		// The error rolls back the pending order that parent::save() wrote.
-		return $subject->update_status( $this->status ) ? null : new \WP_Error(
-			'woocommerce_order_status_update_failed',
-			__( 'The order was not created, because its status could not be set.', 'woocommerce' ),
-			array( 'status' => 500 )
-		);
+		// A transaction rolls back the pending order that parent::save() wrote. Without one, the order stays, so the caller needs its ID.
+		return null !== $failed && ! DatabaseTransaction::is_enabled() ? ExtensibleAbilitiesRuntime::saved_write_error( $failed, $this->get_resource(), $subject->get_id() ) : $failed;
 	}
 
 	/**
