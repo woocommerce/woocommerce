@@ -478,12 +478,7 @@ class WC_Tracker {
 			$memory = max( $memory, wp_convert_hr_to_bytes( '-1' === $system_memory ? '32G' : $system_memory ) );
 		}
 
-		// WordPress 5.5+ environment type specification.
-		// 'production' is the default in WP, thus using it as a default here, too.
-		$environment_type = 'production';
-		if ( function_exists( 'wp_get_environment_type' ) ) {
-			$environment_type = wp_get_environment_type();
-		}
+		$environment_type = wp_get_environment_type();
 
 		$wp_data['memory_limit'] = size_format( $memory );
 		$wp_data['debug_mode']   = ( defined( 'WP_DEBUG' ) && WP_DEBUG ) ? 'Yes' : 'No';

@@ -364,7 +364,7 @@ class WCEmailTemplateChangeSummary {
 	 * different admins on the same site each see their own translation.
 	 */
 	private static function current_locale(): string {
-		$user_locale = function_exists( 'get_user_locale' ) ? (string) get_user_locale() : '';
+		$user_locale = (string) get_user_locale();
 		return '' !== $user_locale ? $user_locale : (string) get_locale();
 	}
 
