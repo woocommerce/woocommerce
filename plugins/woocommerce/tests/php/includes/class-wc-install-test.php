@@ -476,7 +476,7 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The DB version only moves forward when an explicit version is given.
+	 * @testdox The scheduled DB version action only moves the stored version forward.
 	 *
 	 * @testWith ["11.1.0", "11.4.0", "11.4.0"]
 	 *           ["11.4.0", "11.4.0", "11.4.0"]
@@ -484,19 +484,30 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	 *           ["", "11.1.0", "11.1.0"]
 	 *
 	 * @param string $stored   The stored database version, empty for none.
-	 * @param string $version  The version passed to update_db_version().
+	 * @param string $version  The version the scheduled action carries.
 	 * @param string $expected The stored database version afterwards.
 	 */
-	public function test_update_db_version_with_explicit_version( string $stored, string $version, string $expected ): void {
+	public function test_scheduled_db_version_action_only_moves_forward( string $stored, string $version, string $expected ): void {
 		if ( '' === $stored ) {
 			delete_option( 'woocommerce_db_version' );
 		} else {
 			update_option( 'woocommerce_db_version', $stored );
 		}
 
-		WC_Install::update_db_version( $version );
+		WC_Install::update_db_version_from_scheduled_action( $version );
 
-		$this->assertSame( $expected, get_option( 'woocommerce_db_version' ), 'An explicit version must only move the stored database version forward.' );
+		$this->assertSame( $expected, get_option( 'woocommerce_db_version' ), 'The scheduled action must only move the stored database version forward.' );
+	}
+
+	/**
+	 * @testdox A direct call with an explicit version stores it even when it is lower.
+	 */
+	public function test_update_db_version_stores_lower_explicit_version(): void {
+		update_option( 'woocommerce_db_version', '11.4.0' );
+
+		WC_Install::update_db_version( '11.1.0' );
+
+		$this->assertSame( '11.1.0', get_option( 'woocommerce_db_version' ), 'Direct callers keep the ability to set any version.' );
 	}
 
 	/**

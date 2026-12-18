@@ -431,7 +431,7 @@ class WC_Install {
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_ai_shopping_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_updated', array( __CLASS__, 'enable_email_improvements_for_existing_merchants' ), 20 );
 		add_action( 'woocommerce_run_update_callback', array( __CLASS__, 'run_update_callback' ) );
-		add_action( 'woocommerce_update_db_to_current_version', array( __CLASS__, 'update_db_version' ) );
+		add_action( 'woocommerce_update_db_to_current_version', array( __CLASS__, 'update_db_version_from_scheduled_action' ) );
 		add_action( 'admin_init', array( __CLASS__, 'install_actions' ) );
 		add_action( 'woocommerce_page_created', array( __CLASS__, 'page_created' ), 10, 2 );
 		add_filter( 'plugin_action_links_' . WC_PLUGIN_BASENAME, array( __CLASS__, 'plugin_action_links' ) );
@@ -1143,9 +1143,6 @@ class WC_Install {
 	/**
 	 * Update the stored DB version, or set it to the current version when none is given.
 	 *
-	 * An explicit version lower than the stored one is ignored. Update actions queued by an
-	 * earlier upgrade can still run after a later upgrade has finished.
-	 *
 	 * @param string|null $version New WooCommerce DB version or null.
 	 *
 	 * @return void
@@ -1154,16 +1151,33 @@ class WC_Install {
 		if ( is_null( $version ) ) {
 			$last_db_version = array_key_last( self::$db_updates );
 			$version         = version_compare( WC()->version, $last_db_version, '>' ) ? WC()->version : $last_db_version;
-		} else {
-			$stored_version = get_option( 'woocommerce_db_version' );
-			$is_downgrade   = is_string( $stored_version ) && '' !== $stored_version && is_string( $version ) && version_compare( $version, $stored_version, '<' );
-
-			if ( $is_downgrade ) {
-				return;
-			}
 		}
 
 		update_option( 'woocommerce_db_version', $version );
+	}
+
+	/**
+	 * Set the DB version from the scheduled `woocommerce_update_db_to_current_version` action.
+	 *
+	 * A version lower than the stored one is ignored: the action can be left from an earlier
+	 * upgrade and run after a later upgrade has finished.
+	 *
+	 * @since 11.5.0
+	 * @internal Callback for the scheduled action; not part of the public API.
+	 *
+	 * @param mixed $version The DB version the scheduled update ends on.
+	 *
+	 * @return void
+	 */
+	public static function update_db_version_from_scheduled_action( $version = null ): void {
+		$stored_version = get_option( 'woocommerce_db_version' );
+		$is_downgrade   = is_string( $stored_version ) && '' !== $stored_version && is_string( $version ) && version_compare( $version, $stored_version, '<' );
+
+		if ( $is_downgrade ) {
+			return;
+		}
+
+		self::update_db_version( $version );
 	}
 
 	/**
