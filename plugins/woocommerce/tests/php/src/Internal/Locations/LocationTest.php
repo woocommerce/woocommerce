@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Locations;
 
 use Automattic\WooCommerce\Internal\Locations\Location;
+use Automattic\WooCommerce\Internal\Locations\LocationCapability;
 use Automattic\WooCommerce\Internal\Locations\LocationDataStore;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use WC_Unit_Test_Case;
@@ -30,8 +31,8 @@ class LocationTest extends WC_Unit_Test_Case {
 	 */
 	public function test_location_create_read_update_round_trip(): void {
 		$location = new Location();
-		$location->set_name( 'Warehouse One' );
-		$location->set_type( 'pos' );
+		$location->set_name( 'Shop One' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->set_city( 'Leeds' );
 		$location->save();
 
@@ -39,8 +40,8 @@ class LocationTest extends WC_Unit_Test_Case {
 		$this->assertGreaterThan( 0, $id );
 
 		$read = new Location( $id );
-		$this->assertEquals( 'Warehouse One', $read->get_name() );
-		$this->assertEquals( 'pos', $read->get_type() );
+		$this->assertEquals( 'Shop One', $read->get_name() );
+		$this->assertSame( array( LocationCapability::POS ), $read->get_capabilities() );
 		$this->assertEquals( 'Leeds', $read->get_city() );
 
 		$read->set_name( 'Renamed' );
@@ -49,12 +50,93 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox set_type() rejects a value outside the allowlist.
+	 * @testdox set_capabilities() rejects a value outside the allowlist.
 	 */
-	public function test_set_type_rejects_invalid_value(): void {
+	public function test_set_capabilities_rejects_invalid_value(): void {
 		$location = new Location();
 		$this->expectException( \WC_Data_Exception::class );
-		$location->set_type( 'warehouse' );
+		$location->set_capabilities( array( LocationCapability::POS, 'teleporter' ) );
+	}
+
+	/**
+	 * @testdox set_capabilities() removes duplicates, and has_capability() reflects the set.
+	 */
+	public function test_set_capabilities_normalizes(): void {
+		$location = new Location();
+		$this->assertFalse( $location->has_capability( LocationCapability::POS ), 'A new location has no capabilities.' );
+
+		$location->set_capabilities( array( LocationCapability::POS, LocationCapability::POS ) );
+
+		$this->assertSame( array( LocationCapability::POS ), $location->get_capabilities() );
+		$this->assertTrue( $location->has_capability( LocationCapability::POS ) );
+	}
+
+	/**
+	 * @testdox remove_capability() and add_capability() changes are saved.
+	 */
+	public function test_capability_changes_are_saved(): void {
+		$location = new Location();
+		$location->set_name( 'Shop' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
+		$location->save();
+		$id = $location->get_id();
+
+		$read = new Location( $id );
+		$read->remove_capability( LocationCapability::POS );
+		$read->save();
+		$this->assertSame( array(), $read->get_capabilities(), 'The object must not keep a removed capability after save.' );
+		$this->assertSame( array(), ( new Location( $id ) )->get_capabilities(), 'The removal must be saved.' );
+
+		$read->add_capability( LocationCapability::POS );
+		$read->save();
+		$this->assertSame( array( LocationCapability::POS ), ( new Location( $id ) )->get_capabilities(), 'The addition must be saved.' );
+	}
+
+	/**
+	 * @testdox delete() also removes the location's capability rows.
+	 */
+	public function test_delete_removes_capability_rows(): void {
+		global $wpdb;
+
+		$location = new Location();
+		$location->set_name( 'Short-lived' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
+		$location->save();
+		$id = $location->get_id();
+
+		$location->delete();
+
+		$table = wc_get_container()->get( LocationsController::class )->get_capabilities_table_name();
+		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE location_id = %d", $id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$this->assertSame( 0, $count );
+	}
+
+	/**
+	 * @testdox get_location_ids_with_capability() returns active locations with that capability only.
+	 */
+	public function test_get_location_ids_with_capability(): void {
+		$data_store = new LocationDataStore();
+
+		$shop = new Location();
+		$shop->set_name( 'Shop' );
+		$shop->set_capabilities( array( LocationCapability::POS ) );
+		$shop->save();
+
+		$no_capabilities = new Location();
+		$no_capabilities->set_name( 'No capabilities' );
+		$no_capabilities->save();
+
+		$closed = new Location();
+		$closed->set_name( 'Closed shop' );
+		$closed->set_capabilities( array( LocationCapability::POS ) );
+		$closed->save();
+		$closed_id = $closed->get_id();
+		$closed->delete();
+
+		$pos_ids = $data_store->get_location_ids_with_capability( LocationCapability::POS );
+		$this->assertContains( $shop->get_id(), $pos_ids );
+		$this->assertNotContains( $no_capabilities->get_id(), $pos_ids );
+		$this->assertNotContains( $closed_id, $pos_ids, 'Deleted locations must be excluded.' );
 	}
 
 	/**
@@ -63,7 +145,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	public function test_delete_removes_row_and_fires_action(): void {
 		$location = new Location();
 		$location->set_name( 'To Delete' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 		$id = $location->get_id();
 
@@ -91,7 +173,7 @@ class LocationTest extends WC_Unit_Test_Case {
 
 		$location = new Location();
 		$location->set_name( 'Dated' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->set_date_created( $created );
 		$location->save();
 		$modified = $location->get_date_modified()->getTimestamp();
@@ -107,7 +189,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	public function test_update_saves_changed_date_created(): void {
 		$location = new Location();
 		$location->set_name( 'Backdated' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 
 		$location->set_date_created( 1600000000 );
@@ -122,7 +204,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	public function test_update_rejects_empty_date_created(): void {
 		$location = new Location();
 		$location->set_name( 'Dated' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->set_date_created( 1700000000 );
 		$location->save();
 
@@ -149,7 +231,7 @@ class LocationTest extends WC_Unit_Test_Case {
 		try {
 			$location = new Location();
 			$location->set_name( 'Depot' );
-			$location->set_type( 'pos' );
+			$location->set_capabilities( array( LocationCapability::POS ) );
 			$location->save();
 			$this->assertSame( 'Depot', ( new Location( $location->get_id() ) )->get_name( 'edit' ), 'create() must save the raw value.' );
 			$location->set_name( 'Depot 2' );
@@ -167,7 +249,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	public function test_update_does_not_overwrite_unchanged_props(): void {
 		$location = new Location();
 		$location->set_name( 'Old' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->set_city( 'Leeds' );
 		$location->save();
 
@@ -190,7 +272,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	public function test_update_throws_on_database_failure(): void {
 		$location = new Location();
 		$location->set_name( 'Stable' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 
 		$location->set_name( 'Changed' );
@@ -209,7 +291,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	public function test_delete_throws_on_database_failure(): void {
 		$location = new Location();
 		$location->set_name( 'Sticky' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 		$id = $location->get_id();
 
@@ -263,12 +345,12 @@ class LocationTest extends WC_Unit_Test_Case {
 
 		$kept = new Location();
 		$kept->set_name( 'Kept' );
-		$kept->set_type( 'pos' );
+		$kept->set_capabilities( array( LocationCapability::POS ) );
 		$kept->save();
 
 		$removed = new Location();
 		$removed->set_name( 'Removed' );
-		$removed->set_type( 'pos' );
+		$removed->set_capabilities( array( LocationCapability::POS ) );
 		$removed->save();
 		$removed_id = $removed->get_id();
 		$removed->delete();

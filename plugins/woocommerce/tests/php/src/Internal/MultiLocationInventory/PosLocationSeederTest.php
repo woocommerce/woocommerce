@@ -4,6 +4,8 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\MultiLocationInventory;
 
 use Automattic\WooCommerce\Internal\Locations\Location;
+use Automattic\WooCommerce\Internal\Locations\LocationCapability;
+use Automattic\WooCommerce\Internal\Locations\LocationDataStore;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\PosLocationSeeder;
 use WC_Unit_Test_Case;
@@ -65,11 +67,11 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 
 		$this->sut->maybe_seed();
 
-		$id = $this->locations_controller->get_default_location_id( 'pos' );
+		$id = $this->locations_controller->get_default_location_id( LocationCapability::POS );
 		$this->assertGreaterThan( 0, $id );
 
 		$location = new Location( $id );
-		$this->assertEquals( 'pos', $location->get_type() );
+		$this->assertSame( array( LocationCapability::POS ), $location->get_capabilities() );
 		$this->assertEquals( 'My POS', $location->get_name() );
 		$this->assertEquals( '123 Test St', $location->get_address_1() );
 		$this->assertEquals( 'Unit 4', $location->get_address_2() );
@@ -83,8 +85,6 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 	 * @testdox maybe_seed() is idempotent and keeps the first snapshot when store settings change.
 	 */
 	public function test_seed_is_idempotent(): void {
-		global $wpdb;
-
 		update_option( 'woocommerce_pos_store_name', 'First name' );
 		$this->sut->maybe_seed();
 		$first_id = $this->locations_controller->get_default_location_id( 'pos' );
@@ -95,18 +95,14 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 		$this->assertSame( $first_id, $this->locations_controller->get_default_location_id( 'pos' ) );
 		$this->assertSame( 'First name', ( new Location( $first_id ) )->get_name() );
 
-		$count = (int) $wpdb->get_var(
-			$wpdb->prepare( "SELECT COUNT(*) FROM {$this->locations_controller->get_table_name()} WHERE type = %s", 'pos' ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
-		);
-		$this->assertEquals( 1, $count );
+		$pos_ids = ( new LocationDataStore() )->get_location_ids_with_capability( LocationCapability::POS );
+		$this->assertCount( 1, $pos_ids );
 	}
 
 	/**
 	 * @testdox When the default cannot be saved, maybe_seed() removes its new location, so a retry seeds exactly one.
 	 */
 	public function test_failed_default_write_then_retry_seeds_one_location(): void {
-		global $wpdb;
-
 		$block_write = function ( $value, $old_value ) {
 			return $old_value;
 		};
@@ -126,10 +122,7 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 		$this->sut->maybe_seed();
 
 		$this->assertGreaterThan( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
-		$count = (int) $wpdb->get_var(
-			$wpdb->prepare( "SELECT COUNT(*) FROM {$this->locations_controller->get_table_name()} WHERE type = %s", 'pos' ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
-		);
-		$this->assertSame( 1, $count );
+		$this->assertCount( 1, ( new LocationDataStore() )->get_location_ids_with_capability( LocationCapability::POS ) );
 	}
 
 	/**
@@ -140,7 +133,7 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 
 		$this->sut->maybe_seed();
 
-		$this->assertSame( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
+		$this->assertSame( 0, $this->locations_controller->get_default_location_id( LocationCapability::POS ) );
 	}
 
 	/**
@@ -156,6 +149,6 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 		 */
 		do_action( LocationsController::LOCATIONS_READY_ACTION );
 
-		$this->assertGreaterThan( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
+		$this->assertGreaterThan( 0, $this->locations_controller->get_default_location_id( LocationCapability::POS ) );
 	}
 }

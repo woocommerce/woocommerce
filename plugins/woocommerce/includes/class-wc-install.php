@@ -2315,6 +2315,7 @@ $stock_notifications_table_schema;
 
 			// Multi-location inventory. Created only when the feature is enabled; see AbstractFeatureTablesInstaller.
 			"{$wpdb->prefix}wc_locations",
+			"{$wpdb->prefix}wc_location_capabilities",
 			"{$wpdb->prefix}wc_product_inventory",
 
 			/*
