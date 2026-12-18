@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\StagedOrderChangeTrait;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 
@@ -26,6 +27,7 @@ class OrderUpdate extends ActionableAbility {
 
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
+	use StagedOrderChangeTrait;
 	use OrderEditTrait;
 
 	/**
@@ -80,15 +82,6 @@ class OrderUpdate extends ActionableAbility {
 	 */
 	public function get_resource(): string {
 		return 'order';
-	}
-
-	/**
-	 * The ability writes no extension fields and runs no validators for now, with the feature on or off.
-	 *
-	 * @return bool
-	 */
-	protected function is_extensible(): bool {
-		return false;
 	}
 
 	/**

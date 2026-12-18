@@ -402,6 +402,20 @@ class WC_Webhook extends WC_Legacy_Webhook {
 	}
 
 	/**
+	 * Forget that the webhook processed an argument in this request, so a later change of the same resource queues it again.
+	 *
+	 * @internal Only ability writes call it, for the deliveries they drop when their write is refused or rolled back.
+	 * @since 11.5.0
+	 * @param mixed $arg First hook argument.
+	 */
+	public function forget_processed( $arg ): void {
+		$key = array_search( $arg, $this->processed, true );
+		if ( false !== $key ) {
+			unset( $this->processed[ $key ] );
+		}
+	}
+
+	/**
 	 * Deliver the webhook payload using wp_safe_remote_request().
 	 *
 	 * @since 2.2.0

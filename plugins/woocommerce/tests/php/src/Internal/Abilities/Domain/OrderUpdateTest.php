@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -544,6 +545,159 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
 
 		return $result;
+	}
+
+	/**
+	 * @testdox Should leave an order whose status change a validator refused free to fire its status hooks on a later save.
+	 */
+	public function test_refused_status_change_does_not_hold_the_order(): void {
+		$captured = null;
+		$this->enable_extensible_abilities(
+			static function () use ( &$captured ): void {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$captured ) {
+							$captured = $context->object();
+							return new \WP_Error( 'test_refused', 'Refused.' );
+						},
+					)
+				);
+			}
+		);
+		$order = wc_create_order();
+
+		$result  = wp_get_ability( 'woocommerce/order-update-status' )->execute(
+			array(
+				'id'     => $order->get_id(),
+				'status' => OrderStatus::COMPLETED,
+			)
+		);
+		$changed = did_action( 'woocommerce_order_status_changed' );
+		$captured->set_status( OrderStatus::ON_HOLD );
+		$captured->save();
+
+		$this->assertWPError( $result );
+		$this->assertSame( $changed + 1, did_action( 'woocommerce_order_status_changed' ), 'A later save should fire the status hooks.' );
+	}
+
+	/**
+	 * @testdox Should fire the status hooks of a stored status when an after-save callback refuses without transactions.
+	 */
+	public function test_refused_change_without_transactions_keeps_its_status_hooks(): void {
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', false );
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'test_refused', 'Refused.' ),
+					)
+				);
+			}
+		);
+		$order     = wc_create_order();
+		$completed = did_action( 'woocommerce_order_status_completed' );
+
+		$result = wp_get_ability( 'woocommerce/order-update-status' )->execute(
+			array(
+				'id'     => $order->get_id(),
+				'status' => OrderStatus::COMPLETED,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $order->get_id() )->get_status(), 'Nothing rolls back without transactions.' );
+		$this->assertSame( $completed + 1, did_action( 'woocommerce_order_status_completed' ), 'The stored status should fire its hooks.' );
+	}
+
+	/**
+	 * @testdox Should drop the webhooks queued during a write that an after-save callback refuses, keep the earlier ones, and queue the webhook again when the same change is sent again.
+	 */
+	public function test_drops_webhooks_queued_by_a_refused_write(): void {
+		global $wc_queued_webhooks;
+		$refuse = true;
+		$this->enable_extensible_abilities(
+			static function () use ( &$refuse ): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function () use ( &$refuse ) {
+							return $refuse ? new \WP_Error( 'test_refused', 'Refused.' ) : null;
+						},
+					)
+				);
+			}
+		);
+		$order   = wc_create_order();
+		$webhook = new \WC_Webhook();
+		$webhook->set_status( 'active' );
+		$webhook->set_topic( 'order.updated' );
+		$webhook->set_delivery_url( 'https://example.com/webhook' );
+		$webhook->save();
+		$webhook->enqueue();
+		$wc_queued_webhooks = array( array( 'earlier' ) );
+		$input              = array(
+			'id'     => $order->get_id(),
+			'status' => OrderStatus::COMPLETED,
+		);
+
+		try {
+			wp_get_ability( 'woocommerce/order-update-status' )->execute( $input );
+			$after_refusal = count( $wc_queued_webhooks );
+			$refuse        = false;
+			wp_get_ability( 'woocommerce/order-update-status' )->execute( $input );
+			$after_retry = count( $wc_queued_webhooks );
+		} finally {
+			$wc_queued_webhooks = null;
+		}
+
+		$this->assertSame( 1, $after_refusal );
+		$this->assertSame( 2, $after_retry );
+	}
+
+	/**
+	 * @testdox Should report a status hook that throws after the commit as an error on a saved change, and still run the after-complete callbacks.
+	 */
+	public function test_status_hook_throwing_after_the_commit_returns_a_saved_error(): void {
+		$completed = 0;
+		$this->enable_extensible_abilities(
+			static function () use ( &$completed ): void {
+				ExtensibleAbilities::register_after_complete(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function () use ( &$completed ) {
+							++$completed;
+						},
+					)
+				);
+			}
+		);
+		$order = wc_create_order();
+		$throw = static function () {
+			throw new \Error( 'Listener failed.' );
+		};
+		add_action( 'woocommerce_order_status_completed', $throw );
+
+		try {
+			$result = wp_get_ability( 'woocommerce/order-update-status' )->execute(
+				array(
+					'id'     => $order->get_id(),
+					'status' => OrderStatus::COMPLETED,
+				)
+			);
+		} finally {
+			remove_action( 'woocommerce_order_status_completed', $throw );
+		}
+
+		$this->assertWPError( $result );
+		$this->assertTrue( $result->get_error_data()['saved'] ?? false, 'The error should say the change is saved.' );
+		$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $completed, 'The after-complete callbacks should still run.' );
 	}
 
 	/**

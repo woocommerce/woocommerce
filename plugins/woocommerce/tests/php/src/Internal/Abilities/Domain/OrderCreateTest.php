@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
+use Automattic\Jetpack\Constants;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -209,6 +210,43 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should roll back the order when an after-save callback throws, or name the saved order when there is no transaction.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $transactions Whether WC_USE_TRANSACTIONS is on.
+	 */
+	public function test_reports_the_saved_order_when_an_after_save_callback_throws( bool $transactions ): void {
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', $transactions );
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function (): void {
+							throw new \Exception( 'Forced after-save failure' );
+						},
+					)
+				);
+			}
+		);
+		$before  = $this->get_order_ids();
+		$product = WC_Helper_Product::create_simple_product();
+
+		$error = $this->execute_error(
+			array(
+				'status'     => OrderStatus::PROCESSING,
+				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
+			)
+		);
+
+		$created = array_values( array_diff( $this->get_order_ids(), $before ) );
+		$this->assertCount( $transactions ? 0 : 1, $created );
+		$this->assertSame( $created[0] ?? null, $error->get_error_data()['id'] ?? null );
+	}
+
+	/**
 	 * @testdox Should refuse every bad customer, address, payment method and line in one error, and create no order.
 	 *
 	 * @dataProvider feature_states
@@ -354,9 +392,14 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should roll back the saved order when its status cannot be set with the feature off.
+	 * @testdox Should roll back the order when its status cannot be set, or name the saved order when there is no transaction.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $transactions Whether WC_USE_TRANSACTIONS is on.
 	 */
-	public function test_rolls_back_the_order_when_the_status_change_fails(): void {
+	public function test_rolls_back_or_reports_the_order_when_its_status_change_fails( bool $transactions ): void {
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', $transactions );
 		$this->set_feature( false );
 		$before  = $this->get_order_ids();
 		$product = WC_Helper_Product::create_simple_product();
@@ -376,8 +419,10 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			)
 		);
 
+		$created = array_values( array_diff( $this->get_order_ids(), $before ) );
 		$this->assertSame( 'woocommerce_order_status_update_failed', $error->get_error_code() );
-		$this->assertEqualsCanonicalizing( $before, $this->get_order_ids() );
+		$this->assertCount( $transactions ? 0 : 1, $created );
+		$this->assertSame( $created[0] ?? null, $error->get_error_data()['id'] ?? null );
 	}
 
 	/**
