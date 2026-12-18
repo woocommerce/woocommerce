@@ -44,8 +44,7 @@ final class MenuIcons {
 	 * @return void
 	 */
 	public function handle_admin_menu_registration() {
-		// Keep explicit API checks until the WordPress PHPStan stubs include the icon API.
-		if ( ! $this->is_supported() || ! class_exists( '\WP_Icon_Collections_Registry' ) || ! class_exists( '\WP_Icons_Registry' ) ) {
+		if ( ! $this->is_supported() ) {
 			return;
 		}
 
@@ -86,7 +85,7 @@ final class MenuIcons {
 	 * @return string
 	 */
 	public function get_icon( string $icon_name, string $fallback ): string {
-		return $this->is_supported() && class_exists( '\WP_Icons_Registry' ) && \WP_Icons_Registry::get_instance()->is_registered( $icon_name ) ? $icon_name : $fallback;
+		return $this->is_supported() && \WP_Icons_Registry::get_instance()->is_registered( $icon_name ) ? $icon_name : $fallback;
 	}
 
 	/**
