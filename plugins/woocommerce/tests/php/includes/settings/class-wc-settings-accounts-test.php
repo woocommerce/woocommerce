@@ -53,8 +53,8 @@ class WC_Settings_Accounts_Test extends WC_Settings_Unit_Test_Case {
 			'woocommerce_enable_checkout_login_reminder'   => 'checkbox',
 			'woocommerce_enable_signup_and_login_from_checkout' => 'checkbox',
 			'woocommerce_enable_myaccount_registration'    => 'checkbox',
-			'woocommerce_registration_generate_username'   => 'checkbox',
 			'woocommerce_registration_generate_password'   => 'checkbox',
+			'woocommerce_registration_generate_username'   => 'checkbox',
 			'woocommerce_erasure_request_removes_order_data' => 'checkbox',
 			'woocommerce_erasure_request_removes_download_data' => 'checkbox',
 			'woocommerce_allow_bulk_remove_personal_data'  => 'checkbox',
@@ -77,6 +77,61 @@ class WC_Settings_Accounts_Test extends WC_Settings_Unit_Test_Case {
 		}
 
 		$this->assertEquals( $expected, $setting_ids_and_types );
+	}
+
+	/**
+	 * @testdox The removed generated-password option always reads "yes" and reports that it is deprecated once per request.
+	 */
+	public function test_generate_password_option_always_reads_yes(): void {
+		$this->setExpectedDeprecated( 'get_option' );
+		$notices = 0;
+		$count   = static function ( $function_name ) use ( &$notices ): void {
+			if ( 'get_option' === $function_name ) {
+				++$notices;
+			}
+		};
+		add_action( 'deprecated_argument_run', $count );
+
+		update_option( 'woocommerce_registration_generate_password', 'no' );
+		get_option( 'woocommerce_registration_generate_password' );
+
+		$this->assertSame( 'yes', get_option( 'woocommerce_registration_generate_password' ), 'Extensions read this option, so it should say passwords are generated.' );
+		$this->assertSame( 1, $notices, 'Extensions read the option on every page, so the notice should fire once.' );
+	}
+
+	/**
+	 * @testdox The removed "Send password setup link" setting shows as checked and disabled, and is not saved.
+	 */
+	public function test_removed_generate_password_setting_shows_as_checked_and_disabled(): void {
+		$settings = ( new WC_Settings_Accounts() )->get_settings_for_section( '' );
+		$setting  = current( wp_list_filter( $settings, array( 'id' => 'woocommerce_registration_generate_password' ) ) );
+
+		$this->assertSame( 'yes', $setting['value'] );
+		$this->assertTrue( $setting['disabled'] );
+		$this->assertFalse( $setting['is_option'], 'The setting no longer saves, so the stored value stays as it is.' );
+	}
+
+	/**
+	 * @testdox The removed "Send password setup link" setting is left out of the REST settings, so reading it does not log a deprecation notice.
+	 */
+	public function test_removed_generate_password_setting_is_not_in_rest_settings(): void {
+		$registration = new WC_Register_WP_Admin_Settings( new WC_Settings_Accounts(), 'page' );
+		$rest_ids     = wp_list_pluck( $registration->register_page_settings( array() ), 'id' );
+
+		$this->assertContains( 'woocommerce_registration_generate_username', $rest_ids );
+		$this->assertNotContains( 'woocommerce_registration_generate_password', $rest_ids );
+	}
+
+	/**
+	 * @testdox The removed "Send password setup link" setting is deleted after three releases.
+	 */
+	public function test_removed_generate_password_setting_is_deleted_by_11_8(): void {
+		$version = explode( '-', WC()->version )[0];
+
+		$this->assertTrue(
+			version_compare( $version, '11.8.0', '<' ),
+			'Remove the woocommerce_registration_generate_password field from WC_Settings_Accounts, its REST skip in WC_Register_WP_Admin_Settings, and their tests. The setting was removed in 11.5.0 and shown as disabled for three releases.'
+		);
 	}
 
 	/**
