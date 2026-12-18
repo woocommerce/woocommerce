@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Update the DOMPurify library used by WooCommerce Admin and blocks to 3.5.1, which includes upstream security fixes.
