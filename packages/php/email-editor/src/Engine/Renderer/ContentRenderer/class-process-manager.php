@@ -50,7 +50,7 @@ class Process_Manager {
 	 * @param Highlighting_Postprocessor      $highlighting_postprocessor Highlighting postprocessor.
 	 * @param Variables_Postprocessor         $variables_postprocessor Variables postprocessor.
 	 * @param Border_Style_Postprocessor      $border_style_postprocessor Border style postprocessor.
-	 * @param Opaque_Color_Postprocessor|null $opaque_color_postprocessor Opaque color postprocessor. Optional, so code that builds this class itself keeps working.
+	 * @param Opaque_Color_Postprocessor|null $opaque_color_postprocessor Opaque color postprocessor. Optional, so code that builds this class itself keeps working; a default one is used then.
 	 */
 	public function __construct(
 		Cleanup_Preprocessor $cleanup_preprocessor,
@@ -75,9 +75,7 @@ class Process_Manager {
 		$this->register_postprocessor( $border_style_postprocessor );
 		$this->register_postprocessor( $variables_postprocessor );
 		// Runs after the variables postprocessor, since a theme color can be a variable.
-		if ( $opaque_color_postprocessor ) {
-			$this->register_postprocessor( $opaque_color_postprocessor );
-		}
+		$this->register_postprocessor( $opaque_color_postprocessor ?? new Opaque_Color_Postprocessor() );
 	}
 
 	/**
