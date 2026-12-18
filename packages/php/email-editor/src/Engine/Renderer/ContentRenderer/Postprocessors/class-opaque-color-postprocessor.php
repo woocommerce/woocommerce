@@ -39,16 +39,16 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 	/**
 	 * Theme controller.
 	 *
-	 * @var Theme_Controller|null
+	 * @var Theme_Controller
 	 */
-	private ?Theme_Controller $theme_controller;
+	private Theme_Controller $theme_controller;
 
 	/**
 	 * Constructor.
 	 *
-	 * @param Theme_Controller|null $theme_controller Theme controller. When not given, one is made for each email that needs it.
+	 * @param Theme_Controller $theme_controller Theme controller.
 	 */
-	public function __construct( ?Theme_Controller $theme_controller = null ) {
+	public function __construct( Theme_Controller $theme_controller ) {
 		$this->theme_controller = $theme_controller;
 	}
 
@@ -210,8 +210,7 @@ class Opaque_Color_Postprocessor implements Postprocessor {
 	 * @return float[]
 	 */
 	private function get_email_background(): array {
-		// A controller made here is not kept: it starts after `init`, so it never hears a theme or site switch.
-		$styles = ( $this->theme_controller ?? new Theme_Controller() )->get_styles();
+		$styles = $this->theme_controller->get_styles();
 		$rgba   = self::parse_color( (string) ( $styles['color']['background'] ?? '' ) ) ?? array( 255.0, 255.0, 255.0, 1.0 );
 		return self::blend( $rgba, self::WHITE );
 	}
