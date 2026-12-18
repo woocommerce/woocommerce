@@ -128,6 +128,9 @@ const serialRunSpecs = [
 	'**/tests/onboarding/**/*.spec.ts',
 	// Toggles the global `woocommerce_downloads_grant_access_after_payment` setting.
 	'**/tests/order/order-edit.spec.ts',
+	// Turns on the global fulfillments feature, which changes the orders list,
+	// the order screen and the customer order details that other specs read.
+	'**/tests/order/order-fulfillments-import.spec.ts',
 	// Submits and deletes product reviews via the Review Order form while it runs;
 	// that concurrent churn on the shared reviews list makes `product-reviews`'
 	// trash/undo/re-trash flow intermittently fail (proven by bisect: moving it
@@ -224,9 +227,9 @@ const blocksSerialSpecs = [
 	// spec that visits those pages reads them.
 
 	// Saves the Single Product template and the Add to Cart + Options template
-	// part for variable products, creates and changes visible products,
-	// activates two test plugins, and turns off AJAX add to cart and turns on
-	// the redirect to the cart.
+	// part for variable products, creates visible products and a global
+	// attribute, turns on the wishlist, and turns off AJAX add to cart and turns
+	// on the redirect to the cart.
 	'**/tests/blocks/add-to-cart-with-options/add-to-cart-with-options.block_theme.spec.ts',
 	// Sets the option to false and saves the Product Catalog template, to check
 	// the Filter by Attribute block with the classic template on `/shop`.
@@ -328,7 +331,6 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 		contextOptions: {
 			reducedMotion: 'reduce',
 		},
-		channel: 'chromium',
 		...devices[ 'Desktop Chrome' ],
 	},
 	snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}',

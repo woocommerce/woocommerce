@@ -4,12 +4,11 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
 
 use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
-use Automattic\WooCommerce\StoreApi\Utilities\QuantityLimits;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Serves the traced carts and keeps what the checks read: the trace, the callback check's findings at the end of each
- * request, the exchanges, the data of the store's products, and the cart routes the Store API registers.
+ * request, the exchanges, and the cart routes the Store API registers.
  *
  * It serves them only in a test that runs in a PHP process of its own, so function statics, caches and callbacks
  * that other tests left behind do not reach the trace. That test exports the run, and the checks import it.
@@ -38,21 +37,11 @@ class TracedRun {
 	public $callback_findings = array();
 
 	/**
-	 * Each traced request, with the cart before it and its response, as TracedCarts records them.
+	 * Each traced request and its response, as TracedCarts records them.
 	 *
 	 * @var array
 	 */
 	public $exchanges = array();
-
-	/**
-	 * The data a client has of each product of the store, by product ID, as the Store API's product data gives it: its
-	 * add-to-cart limits, the product it belongs to, for a variation its attributes ("" for any value), and for a
-	 * variable product the attributes its variations use (the key a variation's attributes use, the label, the name, and
-	 * whether it is a taxonomy) and the variations a shopper can choose, in order.
-	 *
-	 * @var array<int, array{add_to_cart: array{minimum: int|float, maximum: int|float, multiple_of: int|float}, parent: int, attributes: array<string, string>, variation_attributes: array<int, array{key: string, label: string, name: string, taxonomy: bool}>, variations: int[]}>
-	 */
-	public $products = array();
 
 	/**
 	 * The Store API's cart routes and the batch route that any traced request's REST server held, each with the methods
@@ -92,9 +81,8 @@ class TracedRun {
 		foreach ( get_post_types( array(), 'objects' ) as $post_type ) {
 			$post_type->add_rewrite_rules();
 		}
-		$run->products = $run->product_data( $carts->products );
-		$checks        = new Checks( ( new Model() )->get(), $run->scanner );
-		$harness       = new RequestHarness( $run->recorder, true );
+		$checks  = new Checks( ( new Model() )->get(), $run->scanner );
+		$harness = new RequestHarness( $run->recorder, true );
 		$harness->begin();
 		try {
 			$carts->run(
@@ -133,7 +121,6 @@ class TracedRun {
 			),
 			'callback_findings' => $this->callback_findings,
 			'exchanges'         => $this->exchanges,
-			'products'          => $this->products,
 			'routes'            => $this->routes,
 		);
 	}
@@ -153,45 +140,8 @@ class TracedRun {
 		}
 		$run->callback_findings = $data['callback_findings'];
 		$run->exchanges         = $data['exchanges'];
-		$run->products          = $data['products'];
 		$run->routes            = $data['routes'];
 		return $run;
-	}
-
-	/**
-	 * The data a client has of each product and variation, as the Store API's product responses give it: the
-	 * add-to-cart limits come from the same QuantityLimits the product schema reads.
-	 *
-	 * @param \WC_Product[] $products The store's products.
-	 * @return array
-	 */
-	private function product_data( array $products ): array {
-		$limits = new QuantityLimits();
-		$data   = array();
-		foreach ( $products as $product ) {
-			foreach ( array_merge( array( $product->get_id() ), $product->get_children() ) as $id ) {
-				$item                 = wc_get_product( $id );
-				$variation_attributes = array();
-				foreach ( $item instanceof \WC_Product_Variation ? array() : $item->get_attributes() as $attribute ) {
-					if ( $attribute instanceof \WC_Product_Attribute && $attribute->get_variation() ) {
-						$variation_attributes[] = array(
-							'key'      => sanitize_title( $attribute->get_name() ),
-							'label'    => wc_attribute_label( $attribute->get_name() ),
-							'name'     => $attribute->get_name(),
-							'taxonomy' => $attribute->is_taxonomy(),
-						);
-					}
-				}
-				$data[ $id ] = array(
-					'add_to_cart'          => $limits->get_add_to_cart_limits( $item ),
-					'parent'               => $item->get_parent_id(),
-					'attributes'           => $item instanceof \WC_Product_Variation ? $item->get_variation_attributes( false ) : array(),
-					'variation_attributes' => $variation_attributes,
-					'variations'           => $item instanceof \WC_Product_Variable ? array_map( 'intval', $item->get_visible_children() ) : array(),
-				);
-			}
-		}
-		return $data;
 	}
 
 	/**

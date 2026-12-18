@@ -433,7 +433,6 @@
 				"@wordpress/dataviews",
 				"@wordpress/fields",
 				"@wordpress/icons",
-				"@wordpress/interface",
 				"@wordpress/style-runtime",
 				"@wordpress/theme",
 				"@wordpress/ui",
@@ -516,7 +515,7 @@
 			"packages": [
 				"**"
 			],
-			"pinVersion": "3.4.17"
+			"pinVersion": "3.5.1"
 		},
 		{
 			"dependencies": [

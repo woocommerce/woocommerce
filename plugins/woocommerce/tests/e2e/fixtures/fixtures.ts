@@ -98,6 +98,7 @@ export const tags = {
 	SKIP_ON_EXTERNAL_ENV: '@skip-on-external-env',
 	SKIP_ON_WPCOM: '@skip-on-wpcom',
 	SKIP_ON_PRESSABLE: '@skip-on-pressable',
+	SKIP_ON_QIT: '@skip-on-qit',
 	COULD_BE_LOWER_LEVEL_TEST: '@could-be-lower-level-test',
 	NON_CRITICAL: '@non-critical',
 	TO_BE_REMOVED: '@to-be-removed',
@@ -125,6 +126,12 @@ export const locks = {
 	LAST_PRODUCT_BY_TITLE: 'last-product-by-title',
 	// `woocommerce_pickup_location_settings` and `pickup_location_pickup_locations`.
 	LOCAL_PICKUP: 'local-pickup',
+	// The `taxonomy-product_cat-music` template. Each test creates it and
+	// deletes it.
+	MUSIC_CATEGORY_TEMPLATE: 'music-category-template',
+	// The `taxonomy-product_tag-recommended` template. Each test creates it and
+	// deletes it.
+	RECOMMENDED_TAG_TEMPLATE: 'recommended-tag-template',
 	// The Back in Stock feature flag and `woocommerce_customer_stock_notifications_*`.
 	// Concurrent writes of the same value make `e2e-options/update` return 400.
 	STOCK_NOTIFICATIONS: 'stock-notifications',
