@@ -88,13 +88,15 @@ export const PaymentMethodListItem = ( {
 		return null;
 	}
 
+	const title = decodeEntities( method.title );
+
 	// Both the wrapper's name and the tooltip text. Screen readers reach the
 	// wrapper by Tab, away from the title, so it names the method.
 	const requiredLabel = isRequired
 		? sprintf(
 				/* translators: %s: Payment method name, e.g. "Credit/debit card". */
 				__( '%s is required and can’t be turned off.', 'woocommerce' ),
-				decodeEntities( method.title )
+				title
 			)
 		: '';
 
@@ -108,10 +110,10 @@ export const PaymentMethodListItem = ( {
 						'two payment method names, used as a switch label for screen readers',
 						'woocommerce'
 					),
-					decodeEntities( method.title ),
+					title,
 					decodeEntities( method.extraTitle )
 				)
-			: decodeEntities( method.title );
+			: title;
 
 	const toggle = (
 		<ToggleControl
