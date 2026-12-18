@@ -13,7 +13,8 @@ defined( 'ABSPATH' ) || exit;
  * Tells store managers to update the MCP Adapter plugin when its version cannot run WooCommerce abilities correctly.
  *
  * The notice shows only after an MCP client has listed tools through the outdated adapter. A plugin can bundle the adapter
- * without serving MCP, and its store does not need the update.
+ * without serving MCP, and its store does not need the update. Adapters before 0.5.0 do not report tool lists, so they
+ * always get the notice.
  *
  * MCP Adapter 0.7.2 prepares the ability input before it checks permissions. Older versions pass raw input
  * to the permission callbacks of WooCommerce abilities.
@@ -44,6 +45,13 @@ class McpAdapterVersionNotice {
 	 * @var string
 	 */
 	public const IN_USE_OPTION = 'woocommerce_mcp_adapter_outdated_in_use';
+
+	/**
+	 * The first MCP Adapter version that fires the mcp_adapter_tools_list filter.
+	 *
+	 * @var string
+	 */
+	private const TOOLS_LIST_FILTER_VERSION = '0.5.0';
 
 	/**
 	 * Constructor.
@@ -78,7 +86,7 @@ class McpAdapterVersionNotice {
 	 */
 	public function handle_admin_notices(): void {
 		$version = self::get_active_version();
-		if ( ! self::is_outdated( $version ) || 'yes' !== get_option( self::IN_USE_OPTION ) || ! current_user_can( 'manage_woocommerce' ) || \WC_Admin_Notices::user_has_dismissed_notice( self::NOTICE ) ) {
+		if ( ! self::is_outdated( $version ) || ! self::is_in_use( (string) $version ) || ! current_user_can( 'manage_woocommerce' ) || \WC_Admin_Notices::user_has_dismissed_notice( self::NOTICE ) ) {
 			return;
 		}
 
@@ -117,6 +125,16 @@ class McpAdapterVersionNotice {
 			. '<p>' . $message . '</p>'
 			. '</div>'
 		);
+	}
+
+	/**
+	 * Check whether MCP clients use the loaded MCP Adapter.
+	 *
+	 * @param string $version The active MCP Adapter version.
+	 * @return bool True once a client listed tools, and always for adapters that cannot report it.
+	 */
+	private static function is_in_use( string $version ): bool {
+		return version_compare( $version, self::TOOLS_LIST_FILTER_VERSION, '<' ) || 'yes' === get_option( self::IN_USE_OPTION );
 	}
 
 	/**
