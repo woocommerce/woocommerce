@@ -58,12 +58,8 @@ class WC_Brands_Import_Export {
 	public static function add_formatting_callback( $callbacks, $importer ) {
 		$mapped_keys = $importer->get_mapped_keys();
 
-		// Find the index of brand_ids in the mapped keys.
-		$brand_ids_index = array_search( 'brand_ids', $mapped_keys, true );
-
-		// If brand_ids exists in the mapping, add our custom parser.
-		if ( false !== $brand_ids_index ) {
-			$callbacks[ $brand_ids_index ] = array( __CLASS__, 'parse_brands_field' );
+		foreach ( array_keys( $mapped_keys, 'brand_ids', true ) as $index ) {
+			$callbacks[ $index ] = array( __CLASS__, 'parse_brands_field' );
 		}
 
 		return $callbacks;

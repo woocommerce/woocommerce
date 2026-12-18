@@ -438,6 +438,32 @@ class ProductImporterTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should parse every column mapped to brands, not only the first.
+	 */
+	public function test_run_parses_every_column_mapped_to_brands(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$results = $this->sut->run(
+			$this->write_csv( "Type,SKU,Name,Brands,More brands\nsimple,IMPORT-RUNNER-TWO-BRANDS,Branded,First Brand,Second Brand\n" ),
+			array(
+				'mapping' => array_merge(
+					$this->get_simple_mapping(),
+					array(
+						'Brands'      => 'brand_ids',
+						'More brands' => 'brand_ids',
+					)
+				),
+			)
+		);
+
+		$this->assertSame( 1, $results['imported'] );
+		$this->assertSame(
+			array( 'Second Brand' ),
+			wp_get_post_terms( wc_get_product_id_by_sku( 'IMPORT-RUNNER-TWO-BRANDS' ), 'product_brand', array( 'fields' => 'names' ) )
+		);
+	}
+
+	/**
 	 * @testdox Should accept a GTIN column as the only identifying column.
 	 */
 	public function test_run_accepts_a_gtin_column_as_the_identifier(): void {
