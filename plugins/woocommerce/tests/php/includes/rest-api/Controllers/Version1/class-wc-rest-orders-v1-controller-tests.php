@@ -559,7 +559,7 @@ class WC_REST_Orders_V1_Controller_Tests extends WC_REST_Unit_Test_Case {
 		);
 		$order_id = $this->server->dispatch( $request )->get_data()['id'];
 
-		foreach ( array( 2, 3 ) as $quantity ) {
+		foreach ( array( array( 2, 19.98 ), array( 3, 29.97 ) ) as list( $quantity, $expected_total ) ) {
 			$request = new WP_REST_Request( 'GET', '/wc/v1/orders/' . $order_id );
 			$request->set_query_params( array( 'dp' => 8 ) );
 			$line = $this->server->dispatch( $request )->get_data()['line_items'][0];
@@ -581,7 +581,7 @@ class WC_REST_Orders_V1_Controller_Tests extends WC_REST_Unit_Test_Case {
 			);
 			$this->assertSame( 200, $this->server->dispatch( $request )->get_status(), 'Updating the order should return HTTP 200.' );
 
-			$this->assertEquals( 9.99 * $quantity, (float) wc_get_order( $order_id )->get_total(), "The order total should be the entered price times $quantity." );
+			$this->assertEqualsWithDelta( $expected_total, (float) wc_get_order( $order_id )->get_total(), 0.0001, "The order total at quantity $quantity should be the entered price times $quantity." );
 		}
 	}
 }

@@ -533,14 +533,14 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		$order_id = $this->create_order_with_product( $product );
 
-		foreach ( array( 2, 3, 2 ) as $quantity ) {
+		foreach ( array( array( 2, 19.98 ), array( 3, 29.97 ), array( 2, 19.98 ) ) as list( $quantity, $expected_total ) ) {
 			$line = $this->get_order_line_response( $order_id );
 			// As the mobile apps do: the unit price from the response, multiplied by the new quantity.
 			$amount = (string) ( (float) $line['subtotal'] / $line['quantity'] * $quantity );
 
 			$order = $this->update_order_line( $order_id, $line['id'], $quantity, $amount );
 
-			$this->assertEquals( 9.99 * $quantity, (float) $order->get_total(), "The order total should be the entered price times $quantity." );
+			$this->assertEqualsWithDelta( $expected_total, (float) $order->get_total(), 0.0001, "The order total at quantity $quantity should be the entered price times $quantity." );
 		}
 
 		$item = current( $order->get_items() );
@@ -587,13 +587,12 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * @param string $discount_type  Coupon type.
 	 * @param string $coupon_amount  Coupon amount.
 	 * @param int    $start_quantity Quantity the order is created with.
-	 * @param int[]  $quantities     Quantities to change the line to, in order.
-	 * @param float  $discount       Discount including tax, which the line should keep.
+	 * @param array  $steps          Quantity to change the line to, and the expected order total, in order.
 	 */
-	public function test_orders_update_quantity_with_fixed_discount_keeps_tax_inclusive_price( string $discount_type, string $coupon_amount, int $start_quantity, array $quantities, float $discount ): void {
+	public function test_orders_update_quantity_with_fixed_discount_keeps_tax_inclusive_price( string $discount_type, string $coupon_amount, int $start_quantity, array $steps ): void {
 		$order_id = $this->create_order_with_coupon( $this->create_tax_inclusive_order_product(), $discount_type, $coupon_amount, $start_quantity );
 
-		foreach ( $quantities as $quantity ) {
+		foreach ( $steps as list( $quantity, $expected_total ) ) {
 			$line = $this->get_order_line_response( $order_id );
 			// As the Android app does: the new subtotal less the line's current discount.
 			$subtotal = (float) $line['subtotal'] / $line['quantity'] * $quantity;
@@ -601,7 +600,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 			$order = $this->update_order_line( $order_id, $line['id'], $quantity, (string) $subtotal, (string) $total );
 
-			$this->assertEqualsWithDelta( 9.99 * $quantity - $discount, (float) $order->get_total(), 0.0001, "The order total should be the entered price times $quantity, less the $discount discount." );
+			$this->assertEqualsWithDelta( $expected_total, (float) $order->get_total(), 0.0001, "The order total at quantity $quantity should keep the entered price and the fixed discount." );
 		}
 	}
 
@@ -612,8 +611,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 */
 	public function fixed_discount_quantity_cases(): array {
 		return array(
-			'10% coupon'                => array( 'percent', '10', 1, array( 2, 3 ), 1.0 ),
-			'0.05 coupon on 10 or more' => array( 'fixed_cart', '0.05', 10, array( 11, 12 ), 0.05 ),
+			'10% coupon'                => array( 'percent', '10', 1, array( array( 2, 18.98 ), array( 3, 28.97 ) ) ),
+			'0.05 coupon on 10 or more' => array( 'fixed_cart', '0.05', 10, array( array( 11, 109.84 ), array( 12, 119.83 ) ) ),
 		);
 	}
 
