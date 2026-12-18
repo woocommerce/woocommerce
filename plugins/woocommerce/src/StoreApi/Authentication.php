@@ -11,6 +11,13 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
  */
 class Authentication {
 	/**
+	 * Whether apply_rate_limiting() sends RateLimit headers.
+	 *
+	 * @var bool
+	 */
+	private $send_rate_limit_headers = true;
+
+	/**
 	 * Hook into WP lifecycle events. This is hooked by the StoreAPI class on `rest_api_init`.
 	 */
 	public function init() {
@@ -330,9 +337,12 @@ class Authentication {
 		}
 
 		add_filter( 'woocommerce_store_api_rate_limit_options', $options_callback, 1, 1 );
+		// Inside a batch the headers would land on the batch response, so send them only when the URL is the checkout route.
+		$this->send_rate_limit_headers = $this->is_store_api_checkout_route( $GLOBALS['wp']->query_vars['rest_route'] ?? '' );
 		try {
 			return $this->apply_rate_limiting( $result );
 		} finally {
+			$this->send_rate_limit_headers = true;
 			remove_filter( 'woocommerce_store_api_rate_limit_options', $options_callback, 1 );
 		}
 	}
@@ -372,12 +382,16 @@ class Authentication {
 
 			$retry  = RateLimits::is_exceeded_retry_after( $action_id );
 			$server = rest_get_server();
-			$server->send_header( 'RateLimit-Limit', $rate_limiting_options->limit );
+			if ( $this->send_rate_limit_headers ) {
+				$server->send_header( 'RateLimit-Limit', $rate_limiting_options->limit );
+			}
 
 			if ( false !== $retry ) {
-				$server->send_header( 'RateLimit-Remaining', 0 );
-				$server->send_header( 'RateLimit-Retry-After', $retry );
-				$server->send_header( 'RateLimit-Reset', time() + $retry );
+				if ( $this->send_rate_limit_headers ) {
+					$server->send_header( 'RateLimit-Remaining', 0 );
+					$server->send_header( 'RateLimit-Retry-After', $retry );
+					$server->send_header( 'RateLimit-Reset', time() + $retry );
+				}
 
 				/**
 				 * Fires when the rate limit is exceeded.
@@ -405,8 +419,10 @@ class Authentication {
 			}
 
 			$rate_limit = RateLimits::update_rate_limit( $action_id );
-			$server->send_header( 'RateLimit-Remaining', $rate_limit->remaining );
-			$server->send_header( 'RateLimit-Reset', $rate_limit->reset );
+			if ( $this->send_rate_limit_headers ) {
+				$server->send_header( 'RateLimit-Remaining', $rate_limit->remaining );
+				$server->send_header( 'RateLimit-Reset', $rate_limit->reset );
+			}
 		}
 
 		return $result;
