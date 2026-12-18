@@ -591,12 +591,29 @@ class Batch extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox Should not count a checkout request again when the limit was already applied from its URL.
+	 * @testdox Should not send the checkout rate limit headers on the batch response.
+	 */
+	public function test_batch_checkout_requests_do_not_send_rate_limit_headers(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+
+		$statuses = $this->get_batched_statuses( 'POST', '/wc/store/v1/checkout', 5 );
+
+		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
+		/** @var \Spy_REST_Server $server */
+		$server = rest_get_server();
+		$this->assertSame( array(), preg_grep( '/^RateLimit-/i', array_keys( $server->sent_headers ) ) );
+	}
+
+	/**
+	 * @testdox Should count a checkout request sent to the checkout URL once, when it is authenticated and when it is dispatched.
 	 */
 	public function test_direct_checkout_request_is_not_rate_limited_twice(): void {
 		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
 
-		$this->assertNotContains( 429, $this->get_direct_checkout_statuses( 'POST', 5 ) );
+		$statuses = $this->get_direct_checkout_statuses( 'POST', 5, true );
+
+		$this->assertNotContains( 429, array_slice( $statuses, 0, 3 ), 'The first three checkout requests should be allowed.' );
+		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
 	}
 
 	/**
@@ -609,6 +626,9 @@ class Batch extends ControllerTestCase {
 
 		$this->assertNotContains( 429, array_slice( $statuses, 0, 3 ), 'The first three checkout requests should be allowed.' );
 		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
+		/** @var \Spy_REST_Server $server */
+		$server = rest_get_server();
+		$this->assertSame( 3, $server->sent_headers['RateLimit-Limit'] ?? null, 'A checkout request sent to the checkout URL should get the rate limit headers.' );
 	}
 
 	/**
@@ -623,19 +643,31 @@ class Batch extends ControllerTestCase {
 	/**
 	 * Dispatch checkout requests as a request to the checkout URL would, and return the status of each one.
 	 *
-	 * @param string $sent_method Method the client sent. The dispatched requests are always POST.
-	 * @param int    $count       Number of checkout requests.
+	 * @param string $sent_method   Method the client sent. The dispatched requests are always POST.
+	 * @param int    $count         Number of checkout requests.
+	 * @param bool   $authenticate  Whether to run the authentication check, which applies the rate limit, before each dispatch.
 	 * @return int[]
 	 */
-	private function get_direct_checkout_statuses( string $sent_method, int $count ): array {
+	private function get_direct_checkout_statuses( string $sent_method, int $count, bool $authenticate = false ): array {
 		$original_server                         = $_SERVER;
 		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/checkout';
 		$_SERVER['REQUEST_METHOD']               = $sent_method;
 
 		try {
-			StoreApi::container()->get( Authentication::class )->opt_in_checkout_endpoint( null );
+			$authentication = StoreApi::container()->get( Authentication::class );
+			$authentication->opt_in_checkout_endpoint( null );
 
-			return $this->get_checkout_statuses( $count );
+			if ( ! $authenticate ) {
+				return $this->get_checkout_statuses( $count );
+			}
+
+			$statuses = array();
+			for ( $i = 0; $i < $count; $i++ ) {
+				$result     = $authentication->check_authentication( null );
+				$statuses[] = is_wp_error( $result ) ? $result->get_error_data()['status'] : $this->get_checkout_statuses( 1 )[0];
+			}
+
+			return $statuses;
 		} finally {
 			unset( $GLOBALS['wp']->query_vars['rest_route'] );
 			$_SERVER = $original_server;
