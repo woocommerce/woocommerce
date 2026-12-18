@@ -469,6 +469,7 @@
 						'woocommerce_free_shipping_min_amount',
 						'woocommerce_flat_rate_cost',
 						'woocommerce_flat_rate_no_class_cost',
+						'woocommerce_local_pickup_cost',
 					];
 					const flatRateClassCostIdPrefix = 'woocommerce_flat_rate_class_cost_';
 
