@@ -1,0 +1,4 @@
+Significance: minor
+Type: dev
+
+Deprecate the second argument of OrderController::validate_selected_shipping_methods(); the chosen shipping methods are now read from the session.

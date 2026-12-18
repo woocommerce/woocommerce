@@ -32,12 +32,21 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	private $sut;
 
 	/**
+	 * The chosen shipping methods the session held before the test.
+	 *
+	 * @var mixed
+	 */
+	private $original_chosen_shipping_methods;
+
+	/**
 	 * Set up before test.
 	 *
 	 * @return void
 	 */
 	public function setUp(): void {
 		parent::setUp();
+
+		$this->original_chosen_shipping_methods = WC()->session->get( 'chosen_shipping_methods' );
 
 		// The fixtures in this class do not provide phone numbers, so make the
 		// phone field optional as other Store API test classes do. Without this
@@ -69,6 +78,8 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	public function tearDown(): void {
 		global $wpdb;
 
+		WC()->session->set( 'chosen_shipping_methods', $this->original_chosen_shipping_methods );
+
 		try {
 			$this->unlock_orders();
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -90,29 +101,67 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * test_validate_selected_shipping_methods_throws
+	 * @testdox validate_selected_shipping_methods() refuses an order when the session holds no usable shipping method.
+	 * @dataProvider provider_unusable_chosen_shipping_methods
+	 *
+	 * @param mixed $chosen_shipping_methods Value stored in the session.
 	 */
-	public function test_validate_selected_shipping_methods_throws() {
+	public function test_validate_selected_shipping_methods_throws( $chosen_shipping_methods ): void {
+		$this->add_flat_rate_to_default_zone();
+		$this->add_product_to_cart_and_rate_shipping();
+		WC()->session->set( 'chosen_shipping_methods', $chosen_shipping_methods );
+
 		$this->expectException( RouteException::class );
-		$this->sut->validate_selected_shipping_methods( true, array( false ) );
-		$this->sut->validate_selected_shipping_methods( true, null );
+		$this->sut->validate_selected_shipping_methods( true );
 	}
 
 	/**
-	 * test_validate_selected_shipping_methods.
+	 * Session values that do not name a rate for the first package.
+	 *
+	 * @return array<string, array<mixed>>
 	 */
-	public function test_validate_selected_shipping_methods() {
-		// Add a flat rate to the default zone.
-		$flat_rate    = WC()->shipping()->get_shipping_methods()['flat_rate'];
-		$default_zone = \WC_Shipping_Zones::get_zone( 0 );
-		$default_zone->add_shipping_method( $flat_rate->id );
-		$default_zone->save();
+	public function provider_unusable_chosen_shipping_methods(): array {
+		return array(
+			'nothing stored'             => array( null ),
+			'empty list'                 => array( array() ),
+			'false for the package'      => array( array( false ) ),
+			'no entry for the package'   => array( array( 1 => 'flat_rate:1' ) ),
+			'rate the zone never offers' => array( array( 'local_pickup:9999' ) ),
+		);
+	}
 
-		$registered_methods = \WC_Shipping_Zones::get_zone( 0 )->get_shipping_methods();
-		$valid_method       = array_shift( $registered_methods );
+	/**
+	 * @testdox validate_selected_shipping_methods() reads the chosen shipping method from the session.
+	 */
+	public function test_validate_selected_shipping_methods(): void {
+		$this->add_flat_rate_to_default_zone();
+		$offered_rate_id = $this->add_product_to_cart_and_rate_shipping();
+		WC()->session->set( 'chosen_shipping_methods', array( $offered_rate_id ) );
 
-		$this->assertNull( $this->sut->validate_selected_shipping_methods( true, array( $valid_method->id . ':' . $valid_method->instance_id ) ) );
-		$this->assertNull( $this->sut->validate_selected_shipping_methods( false, array( 'free-shipping' ) ) );
+		$this->assertNull( $this->sut->validate_selected_shipping_methods( true ) );
+	}
+
+	/**
+	 * @testdox validate_selected_shipping_methods() skips the check when the order does not need shipping.
+	 */
+	public function test_validate_selected_shipping_methods_skips_orders_without_shipping(): void {
+		WC()->session->set( 'chosen_shipping_methods', array() );
+
+		$this->assertNull( $this->sut->validate_selected_shipping_methods( false ) );
+	}
+
+	/**
+	 * @testdox validate_selected_shipping_methods() still uses a passed list of shipping methods, with a deprecation notice.
+	 */
+	public function test_validate_selected_shipping_methods_deprecated_argument(): void {
+		$this->add_flat_rate_to_default_zone();
+		$offered_rate_id = $this->add_product_to_cart_and_rate_shipping();
+		WC()->session->set( 'chosen_shipping_methods', array( 'local_pickup:9999' ) );
+
+		$this->setExpectedDeprecated( 'chosen_shipping_methods' );
+
+		// The session holds a rate the package does not offer, so this only passes if the passed list is used.
+		$this->assertNull( $this->sut->validate_selected_shipping_methods( true, array( $offered_rate_id ) ) );
 	}
 
 	/**
@@ -890,6 +939,28 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 
 		// Any value will do: with no packages calculated, only its presence is checked.
 		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+	}
+
+	/**
+	 * Put a shippable product in the cart and rate it against a complete US address, so the
+	 * package offers a real rate to validate against.
+	 *
+	 * @return string The id of the rate the package offers.
+	 */
+	private function add_product_to_cart_and_rate_shipping(): string {
+		WC()->customer->set_shipping_city( 'San Francisco' );
+		WC()->customer->set_shipping_postcode( '94103' );
+
+		$product = WC_Helper_Product::create_simple_product();
+		wc_empty_cart();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		WC()->cart->calculate_totals();
+
+		$packages = WC()->shipping()->get_packages();
+		$rate_ids = array_values( wp_list_pluck( $packages[0]['rates'] ?? array(), 'id' ) );
+		$this->assertCount( 1, $rate_ids, 'The cart should offer exactly the flat rate under test.' );
+
+		return $rate_ids[0];
 	}
 
 	/**

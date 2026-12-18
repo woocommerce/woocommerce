@@ -343,12 +343,11 @@ class OrderController {
 	 * @param \WC_Order $order Order object.
 	 */
 	public function validate_order_before_payment( \WC_Order $order ) {
-		$needs_shipping          = wc()->cart->needs_shipping();
-		$chosen_shipping_methods = wc()->session->get( 'chosen_shipping_methods', [] );
+		$needs_shipping = wc()->cart->needs_shipping();
 
 		$this->validate_coupons( $order );
 		$this->validate_email( $order );
-		$this->validate_selected_shipping_methods( $needs_shipping, $chosen_shipping_methods );
+		$this->validate_selected_shipping_methods( $needs_shipping );
 		$this->validate_addresses( $order, $needs_shipping );
 		$this->validate_shipping_was_not_skipped_for_missing_address( $needs_shipping );
 
@@ -1127,11 +1126,20 @@ class OrderController {
 	/**
 	 * Check there is a shipping method if it requires shipping.
 	 *
+	 * The chosen rates are read from the session. A second argument holding them is deprecated
+	 * since 11.5.0, but is still used when passed.
+	 *
 	 * @throws RouteException Exception if invalid data is detected.
 	 * @param boolean $needs_shipping Current order needs shipping.
-	 * @param array   $chosen_shipping_methods Array of shipping methods.
 	 */
-	public function validate_selected_shipping_methods( $needs_shipping, $chosen_shipping_methods = array() ) {
+	public function validate_selected_shipping_methods( $needs_shipping ) {
+		if ( func_num_args() > 1 ) {
+			wc_deprecated_argument( 'chosen_shipping_methods', '11.5.0', 'The chosen shipping methods are read from the session.' );
+			$chosen_shipping_methods = func_get_arg( 1 );
+		} else {
+			$chosen_shipping_methods = wc()->session->get( 'chosen_shipping_methods', array() );
+		}
+
 		if ( ! $needs_shipping ) {
 			return;
 		}
@@ -1150,7 +1158,7 @@ class OrderController {
 		// Validate that the chosen shipping methods are valid according to the returned package rates.
 		$packages = WC()->shipping()->get_packages();
 		foreach ( $packages as $package_id => $package ) {
-			$chosen_rate_for_package    = $chosen_shipping_methods[ $package_id ];
+			$chosen_rate_for_package    = $chosen_shipping_methods[ $package_id ] ?? null;
 			$valid_rate_ids_for_package = wp_list_pluck( $package['rates'], 'id' );
 
 			if ( ! is_string( $chosen_rate_for_package ) || ! ArrayUtils::string_contains_array( $chosen_rate_for_package, $valid_rate_ids_for_package ) ) {
