@@ -7,7 +7,7 @@ namespace Automattic\WooCommerce\Enums;
 /**
  * Flat-rate shipping behavior for a product shipping class.
  *
- * @since 11.3.0
+ * @since 11.5.0
  */
 final class ShippingClassCostBehavior {
 

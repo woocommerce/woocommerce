@@ -72,7 +72,7 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 	/**
 	 * Get an option, deriving unset class behavior from its effective cost.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 * @param string $key Option key.
 	 * @param mixed  $empty_value Value to use when the option is empty.
 	 * @return mixed
@@ -411,7 +411,7 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 	/**
 	 * Validate the shipping class behavior selected in method settings.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @param mixed $value Submitted behavior.
 	 * @return string
