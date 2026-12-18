@@ -17,21 +17,23 @@
 	flex-wrap: wrap;
 
 	.wc-block-components-text-input.wc-block-components-totals-coupon__input {
-		margin: 0;
-	}
-
-	.wc-block-components-totals-coupon__input,
-	.wc-block-components-totals-coupon__button {
-		margin: 0;
-	}
-
-	.wc-block-components-totals-coupon__input {
 		flex: 3 1 120px;
+		margin: 0;
+
+		> input {
+			min-height: 100%;
+		}
+
+		&:not(.is-active) > label {
+			top: 50%;
+		}
 	}
 
 	.wc-block-components-totals-coupon__button {
-		white-space: nowrap;
 		flex: 1 1 auto;
+		margin: 0;
+		height: 100%;
+		white-space: nowrap;
 
 		// Hides labels when the spinner is shown.
 		&--loading {
