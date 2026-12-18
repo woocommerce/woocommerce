@@ -48,36 +48,25 @@ class McpAdapterVersionNotice {
 	 * @internal
 	 */
 	public function handle_admin_notices(): void {
-		$version = defined( 'WP_MCP_VERSION' ) ? (string) WP_MCP_VERSION : null;
-		$bundled = null === $version;
-		// A plugin that loads a bundled adapter only on rest_api_init gets no notice, because admin pages never load the class.
-		if ( $bundled && class_exists( 'WP\MCP\Core\McpAdapter', false ) ) {
-			$version = (string) constant( 'WP\MCP\Core\McpAdapter::VERSION' );
-		}
+		// A plugin that loads the adapter only on rest_api_init gets no notice, because admin pages never load the class.
+		$version = class_exists( 'WP\MCP\Core\McpAdapter', false ) ? (string) constant( 'WP\MCP\Core\McpAdapter::VERSION' ) : null;
 		if ( ! self::is_outdated( $version ) || ! current_user_can( 'manage_woocommerce' ) || \WC_Admin_Notices::user_has_dismissed_notice( self::NOTICE ) ) {
 			return;
 		}
 
-		$bundled_by = $bundled ? self::get_bundling_plugin_name() : null;
-		if ( null !== $bundled_by ) {
+		$loaded_by = self::get_adapter_plugin_name();
+		if ( null !== $loaded_by ) {
 			$message = sprintf(
 				/* translators: 1: Required MCP Adapter version, 2: Plugin name, 3: Active MCP Adapter version. */
 				__( 'WooCommerce abilities need MCP Adapter %1$s or later, but %2$s loads version %3$s. Update %2$s so MCP clients can keep using WooCommerce.', 'woocommerce' ),
 				self::MIN_VERSION,
-				$bundled_by,
-				$version
-			);
-		} elseif ( $bundled ) {
-			$message = sprintf(
-				/* translators: 1: Required MCP Adapter version, 2: Active MCP Adapter version. */
-				__( 'WooCommerce abilities need MCP Adapter %1$s or later, but another plugin loads version %2$s. Update the plugin that includes MCP Adapter so MCP clients can keep using WooCommerce.', 'woocommerce' ),
-				self::MIN_VERSION,
+				$loaded_by,
 				$version
 			);
 		} else {
 			$message = sprintf(
 				/* translators: 1: Required MCP Adapter version, 2: Active MCP Adapter version. */
-				__( 'WooCommerce abilities need MCP Adapter %1$s or later, but version %2$s is active. Update the MCP Adapter plugin so MCP clients can keep using WooCommerce.', 'woocommerce' ),
+				__( 'WooCommerce abilities need MCP Adapter %1$s or later, but another plugin loads version %2$s. Update the plugin that includes MCP Adapter so MCP clients can keep using WooCommerce.', 'woocommerce' ),
 				self::MIN_VERSION,
 				$version
 			);
@@ -103,11 +92,14 @@ class McpAdapterVersionNotice {
 	}
 
 	/**
-	 * Get the name of the plugin that bundles the loaded MCP Adapter class.
+	 * Get the name of the plugin whose folder holds the loaded MCP Adapter class.
+	 *
+	 * This is the MCP Adapter plugin itself, or a plugin that bundles the adapter as a library. The adapter defines
+	 * WP_MCP_VERSION in both cases, so the constant cannot tell them apart.
 	 *
 	 * @return string|null The plugin name, or null when the class does not load from a regular plugin.
 	 */
-	private static function get_bundling_plugin_name(): ?string {
+	private static function get_adapter_plugin_name(): ?string {
 		// @phpstan-ignore-next-line class.notFound -- MCP Adapter is an optional plugin, and only a loaded class reaches this method.
 		$file        = wp_normalize_path( (string) ( new \ReflectionClass( \WP\MCP\Core\McpAdapter::class ) )->getFileName() );
 		$plugins_dir = trailingslashit( wp_normalize_path( WP_PLUGIN_DIR ) );

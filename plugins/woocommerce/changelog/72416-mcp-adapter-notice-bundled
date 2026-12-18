@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Name the plugin that bundles an outdated MCP Adapter in the admin notice, instead of asking to update an MCP Adapter plugin that is not installed.
