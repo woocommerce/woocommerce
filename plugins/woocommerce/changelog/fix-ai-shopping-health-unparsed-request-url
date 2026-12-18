@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI shopping health drops a failed request URL that cannot be parsed, and a token after a comma in its query.
