@@ -418,6 +418,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	 * @testdox Should refuse settings the method rejects, and leave no method behind.
 	 * @testWith ["flat_rate", {"min_amount": "50"}, "woocommerce_ability_shipping_method_setting_unknown"]
 	 *           ["flat_rate", {"cost": "10 +"}, "woocommerce_ability_shipping_method_setting_invalid"]
+	 *           ["flat_rate", {"cost": "5,50"}, "woocommerce_ability_shipping_method_setting_invalid"]
+	 *           ["local_pickup", {"cost": "5,50"}, "woocommerce_ability_shipping_method_setting_invalid"]
+	 *           ["free_shipping", {"min_amount": "5,50"}, "woocommerce_ability_shipping_method_setting_invalid"]
 	 *           ["free_shipping", {"min_amount": "-5"}, "woocommerce_ability_shipping_method_setting_invalid"]
 	 *           ["free_shipping", {"min_amount": ","}, "woocommerce_ability_shipping_method_setting_invalid"]
 	 *           ["free_shipping", {"min_amount": ""}, "woocommerce_ability_shipping_method_setting_invalid"]
@@ -441,6 +444,45 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( $code, $result->get_error_code() );
 		$this->assertSame( array(), ( new \WC_Shipping_Zone( $zone_id ) )->get_shipping_methods(), 'The method should be removed again.' );
+	}
+
+	/**
+	 * @testdox A rejected shipping amount leaves the previous amount in place.
+	 *
+	 * @testWith ["flat_rate", "cost", ".", ",", "5,50"]
+	 *           ["local_pickup", "cost", ".", ",", "5,50"]
+	 *           ["free_shipping", "min_amount", ".", ",", "5,50"]
+	 *           ["flat_rate", "cost", ",", " ", "5 50"]
+	 *           ["local_pickup", "cost", ".", "'", "5'50"]
+	 *           ["free_shipping", "min_amount", ",", ".", "1.234.50"]
+	 *
+	 * @param string $method_id          Method to update.
+	 * @param string $field              Setting to change.
+	 * @param string $decimal_separator  Store decimal separator.
+	 * @param string $thousand_separator Store thousands separator.
+	 * @param string $amount             Invalid amount.
+	 */
+	public function test_refuses_invalid_amount_without_changing_the_method( string $method_id, string $field, string $decimal_separator, string $thousand_separator, string $amount ): void {
+		update_option( 'woocommerce_price_decimal_sep', $decimal_separator );
+		update_option( 'woocommerce_price_thousand_sep', $thousand_separator );
+		$instance_id = $this->add_method( $this->create_germany_zone(), $method_id, array( 'settings' => array( $field => "7{$decimal_separator}50" ) ) );
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $instance_id,
+				'enabled'     => false,
+				'settings'    => array( $field => $amount ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_shipping_method_setting_invalid', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+		$this->assertSame( '7.50', get_option( "woocommerce_{$method_id}_{$instance_id}_settings" )[ $field ] );
+
+		$rates = $this->rates_for_cart_of( 40 );
+		$this->assertSame( 'free_shipping' === $method_id ? '0' : '7.50', $rates[ $method_id ] ?? null, 'Checkout should still offer the original rate.' );
 	}
 
 	/**

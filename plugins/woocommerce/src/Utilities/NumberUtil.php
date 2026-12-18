@@ -134,7 +134,7 @@ final class NumberUtil {
 		$currency_symbol_encoded    = get_woocommerce_currency_symbol();
 		$currency_symbol_variations = array( $currency_symbol_encoded, wp_kses_normalize_entities( $currency_symbol_encoded ), html_entity_decode( $currency_symbol_encoded, ENT_COMPAT ) );
 
-		$value = str_replace( $currency_symbol_variations, '', $value );
+		$value = trim( str_replace( $currency_symbol_variations, '', $value ) );
 
 		// Count the number of decimal points.
 		$decimal_point_count = substr_count( $value, '.' );
@@ -167,19 +167,18 @@ final class NumberUtil {
 			);
 		}
 
+		// A space left by the currency symbol is padding, even when a non-breaking space groups thousands.
+		$value = preg_replace( '/^\h+|(?<!\h)\h+$/u', '', $value ) ?? $value;
+
 		// Validate decimal and thousand separator positions.
-		$decimal_separator  = wc_get_price_decimal_separator();
-		$thousand_separator = wc_get_price_thousand_separator();
+		$decimal_separator      = wc_get_price_decimal_separator();
+		$thousand_separator     = wc_get_price_thousand_separator();
+		$decimal_position       = strpos( $value, $decimal_separator );
+		$last_thousand_position = '' !== $thousand_separator ? strrpos( $value, $thousand_separator ) : false;
 
 		if (
-			// Check that there is only 1 decimal separator.
 			substr_count( $value, $decimal_separator ) > 1 ||
-			(
-				// Check that decimal separator appears after thousand separator if both exist.
-				false !== strpos( $value, $thousand_separator ) &&
-				false !== strpos( $value, $decimal_separator ) &&
-				strpos( $value, $decimal_separator ) <= strpos( $value, $thousand_separator )
-			)
+			( false !== $decimal_position && false !== $last_thousand_position && $decimal_position <= $last_thousand_position )
 		) {
 			throw new \InvalidArgumentException(
 				esc_html(
@@ -187,6 +186,23 @@ final class NumberUtil {
 						/* translators: %s: Invalid value that was input by the user */
 						__( '%s is not a valid numeric value: there should be one decimal separator and it has to be after the thousands separator.', 'woocommerce' ),
 						$value
+					)
+				)
+			);
+		}
+
+		// Like the shipping modal, check only the final group so a misplaced decimal like 5,50 cannot become 550.
+		if (
+			false === $decimal_position && false !== $last_thousand_position &&
+			! preg_match( '/[0-9]' . preg_quote( $thousand_separator, '/' ) . '[0-9]{3}$/D', $value )
+		) {
+			throw new \InvalidArgumentException(
+				esc_html(
+					sprintf(
+						/* translators: %1$s: Invalid amount, %2$s: Store decimal separator. */
+						__( '%1$s is not a valid numeric value. Use the store’s decimal separator (%2$s).', 'woocommerce' ),
+						$value,
+						$decimal_separator
 					)
 				)
 			);
