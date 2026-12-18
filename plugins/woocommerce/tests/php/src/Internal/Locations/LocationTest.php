@@ -127,12 +127,15 @@ class LocationTest extends WC_Unit_Test_Case {
 		$location->save();
 
 		$location->set_date_created( null );
+		$caught = null;
 		try {
 			$location->save();
-			$this->fail( 'save() must throw when the creation date was cleared.' );
 		} catch ( \Exception $e ) {
-			$this->assertSame( 1700000000, ( new Location( $location->get_id() ) )->get_date_created()->getTimestamp() );
+			$caught = $e;
 		}
+
+		$this->assertNotNull( $caught, 'save() must throw when the creation date was cleared.' );
+		$this->assertSame( 1700000000, ( new Location( $location->get_id() ) )->get_date_created()->getTimestamp() );
 	}
 
 	/**
@@ -210,6 +213,7 @@ class LocationTest extends WC_Unit_Test_Case {
 		$location->save();
 		$id = $location->get_id();
 
+		$caught = null;
 		try {
 			$this->with_failing_queries(
 				'DELETE',
@@ -217,11 +221,13 @@ class LocationTest extends WC_Unit_Test_Case {
 					$location->delete();
 				}
 			);
-			$this->fail( 'delete() must throw when the query fails.' );
 		} catch ( \Exception $e ) {
-			$this->assertSame( $id, $location->get_id() );
-			$this->assertTrue( ( new LocationDataStore() )->location_exists( $id ) );
+			$caught = $e;
 		}
+
+		$this->assertNotNull( $caught, 'delete() must throw when the query fails.' );
+		$this->assertSame( $id, $location->get_id() );
+		$this->assertTrue( ( new LocationDataStore() )->location_exists( $id ) );
 	}
 
 	/**

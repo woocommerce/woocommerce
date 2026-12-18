@@ -183,6 +183,30 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox maybe_install() logs a PHP Error from the post-create step and leaves the latch unset to retry.
+	 */
+	public function test_maybe_install_survives_php_error(): void {
+		delete_option( LocationsController::TABLES_CREATED_OPTION );
+		$broken = new class() extends LocationsController {
+			// phpcs:disable Squiz.Commenting.FunctionComment.Missing
+			public function is_enabled(): bool {
+				return true;
+			}
+			public function tables_exist(): bool {
+				return true;
+			}
+			protected function after_tables_created(): void {
+				throw new \TypeError( 'Broken callback.' );
+			}
+			// phpcs:enable Squiz.Commenting.FunctionComment.Missing
+		};
+
+		$broken->maybe_install();
+
+		$this->assertFalse( get_option( LocationsController::TABLES_CREATED_OPTION ) );
+	}
+
+	/**
 	 * @testdox update_tables() runs dbDelta again on installed tables, so schema additions reach them.
 	 */
 	public function test_update_tables_reapplies_schema_when_installed(): void {
@@ -210,7 +234,11 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 
 		$installed->update_tables();
 
-		$this->assertSame( 1, $installed->create_calls );
+		$this->assertSame( 1, $installed->create_calls, 'A WooCommerce update must apply the schema.' );
+
+		$installed->on_feature_enabled_changed( 'multi_location_inventory', true );
+
+		$this->assertSame( 2, $installed->create_calls, 'Turning the feature on must apply the schema, because updates skip it while the feature is off.' );
 		$this->assertSame( $announced, did_action( LocationsController::LOCATIONS_READY_ACTION ), 'An installed feature must not be announced again.' );
 	}
 

@@ -99,7 +99,7 @@ abstract class AbstractFeatureTablesInstaller {
 				$this->check_tables_created();
 			}
 			$this->after_tables_created();
-		} catch ( \Exception $e ) {
+		} catch ( \Throwable $e ) {
 			wc_get_logger()->error(
 				'Multi-location install/seed failed: ' . $e->getMessage(),
 				array( 'source' => 'multi-location-inventory' )
@@ -110,9 +110,9 @@ abstract class AbstractFeatureTablesInstaller {
 	}
 
 	/**
-	 * Apply schema changes after a WooCommerce update, then install if needed. Core runs dbDelta()
-	 * for its own tables on every update; this does the same, so a column or key added to
-	 * get_database_schema() reaches existing tables without a migration.
+	 * Apply schema changes to existing tables, then install if needed. Runs on every WooCommerce
+	 * update, as core does for its own tables, and when the feature is turned on, because updates
+	 * skip the tables while it is off.
 	 */
 	public function update_tables(): void {
 		if ( $this->is_enabled() && $this->tables_exist() ) {
@@ -140,7 +140,7 @@ abstract class AbstractFeatureTablesInstaller {
 	 */
 	public function on_feature_enabled_changed( $feature_id, $enabled ): void {
 		if ( $enabled && $this->handles_feature( (string) $feature_id ) ) {
-			$this->maybe_install();
+			$this->update_tables();
 		}
 	}
 

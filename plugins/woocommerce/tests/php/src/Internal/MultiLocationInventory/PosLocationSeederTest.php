@@ -111,14 +111,17 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 			return $old_value;
 		};
 		add_filter( 'pre_update_option_' . LocationsController::DEFAULT_LOCATIONS_OPTION, $block_write, 10, 2 );
+		$caught = null;
 		try {
 			$this->sut->maybe_seed();
-			$this->fail( 'maybe_seed() must throw when the default is not saved.' );
 		} catch ( \Exception $e ) {
-			$this->assertSame( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
+			$caught = $e;
 		} finally {
 			remove_filter( 'pre_update_option_' . LocationsController::DEFAULT_LOCATIONS_OPTION, $block_write, 10 );
 		}
+
+		$this->assertNotNull( $caught, 'maybe_seed() must throw when the default is not saved.' );
+		$this->assertSame( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
 
 		$this->sut->maybe_seed();
 
