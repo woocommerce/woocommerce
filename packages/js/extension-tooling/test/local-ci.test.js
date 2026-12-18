@@ -206,6 +206,21 @@ test( 'plans PHP jobs without frontend or docs filters', ( context ) => {
 	assert.deepEqual( plan( directory, code ), [] );
 } );
 
+test( 'skips JavaScript jobs without a base when frontend and docs filters are missing', ( context ) => {
+	const { directory } = plugin( context, { jsCoverage: false } );
+	write(
+		directory,
+		'.github/paths-filter.yml',
+		'php: ["**/*.php"]\nworkflows: [".github/**"]\n'
+	);
+	commit( directory );
+
+	assert.deepEqual(
+		plan( directory ).map( ( job ) => job.name ),
+		[ spelling, lint( '8.4' ), phpstan ]
+	);
+} );
+
 test( 'plans jobs when changed paths exceed the Git output buffer', ( context ) => {
 	const { directory, base } = plugin( context );
 	for ( let index = 0; index < 5_000; index++ ) {
