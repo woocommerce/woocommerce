@@ -703,7 +703,7 @@ class OrderController {
 				$error_code = 'woocommerce_rest_cart_coupon_errors';
 
 				foreach ( $coupon_errors as $coupon_code => $message ) {
-					wc()->cart->remove_coupon( $coupon_code );
+					wc()->cart->remove_coupon_rejected_at_checkout( $coupon_code );
 				}
 
 				// Recalculate totals.

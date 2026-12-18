@@ -1702,6 +1702,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		} catch ( Exception $e ) {
 			$error = $e;
+
+			// The customer cannot remove an auto-apply coupon, so take the one that failed off the cart, or every retry fails the same way.
+			if ( $coupon->get_auto_apply() && WC()->cart instanceof WC_Cart ) {
+				WC()->cart->remove_coupon_rejected_at_checkout( $coupon->get_code() );
+			}
 		} finally {
 			// Even in case of error, we will save keys for whatever coupons that were held so our data remains accurate.
 			// We save them in bulk instead of one by one for performance reasons.

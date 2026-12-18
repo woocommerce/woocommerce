@@ -168,6 +168,7 @@ All endpoints under `/cart` (listed in this doc) return responses in the same fo
 		{
 			"code": "test",
 			"discount_type": "percent",
+			"is_removable": true,
 			"totals": {
 				"total_discount": "1095",
 				"total_discount_tax": "109",
@@ -561,6 +562,8 @@ POST /cart/remove-coupon/
 | Attribute | Type   | Required | Description                                       |
 | :-------- | :----- | :------: | :------------------------------------------------ |
 | `code`    | string |   Yes    | The coupon code you wish to remove from the cart. |
+
+A coupon the store applies automatically can't be removed. The request returns a `403` error with the code `woocommerce_rest_cart_coupon_not_removable`.
 
 ```sh
 curl --header "Nonce: 12345" --request POST https://example-store.com/wp-json/wc/store/v1/cart/remove-coupon?code=20off

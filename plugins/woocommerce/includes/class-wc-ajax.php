@@ -323,6 +323,8 @@ class WC_AJAX {
 
 		if ( StringUtil::is_null_or_whitespace( $coupon ) ) {
 			wc_add_notice( __( 'Sorry there was a problem removing this coupon.', 'woocommerce' ), 'error' );
+		} elseif ( WC()->cart->is_auto_applied_coupon( (string) $coupon ) ) {
+			wc_add_notice( __( 'This coupon is applied automatically and cannot be removed.', 'woocommerce' ), 'error' );
 		} else {
 			WC()->cart->remove_coupon( $coupon );
 			( new WC_Coupon( $coupon ) )->add_coupon_message( WC_Coupon::WC_COUPON_REMOVED );

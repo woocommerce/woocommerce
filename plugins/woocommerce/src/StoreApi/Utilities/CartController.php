@@ -1031,6 +1031,15 @@ class CartController {
 			 * @return boolean
 			 */
 			if ( false === apply_filters( 'woocommerce_apply_with_individual_use_coupon', false, $coupon, $individual_use_coupon, $applied_coupons ) ) {
+				// The customer can't remove an auto-apply coupon, so it yields instead of blocking theirs.
+				if ( $individual_use_coupon->get_auto_apply() ) {
+					$cart->remove_coupon( $code );
+
+					// $applied_coupons is written back to the cart below, so the coupon has to leave it too.
+					$applied_coupons = array_diff( $applied_coupons, array( $code ) );
+					continue;
+				}
+
 				throw new RouteException(
 					'woocommerce_rest_cart_coupon_error',
 					sprintf(
