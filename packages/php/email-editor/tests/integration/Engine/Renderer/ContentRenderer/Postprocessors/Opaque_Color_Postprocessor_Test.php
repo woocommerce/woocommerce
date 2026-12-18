@@ -9,7 +9,16 @@ declare(strict_types = 1);
 
 namespace Automattic\WooCommerce\EmailEditor\Tests\Integration\Engine\Renderer\ContentRenderer\Postprocessors;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Border_Style_Postprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Highlighting_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Opaque_Color_Postprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Variables_Postprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors\Blocks_Width_Preprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors\Cleanup_Preprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors\Quote_Preprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors\Spacing_Preprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors\Typography_Preprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Process_Manager;
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 
 /**
@@ -147,6 +156,24 @@ class Opaque_Color_Postprocessor_Test extends \Email_Editor_Integration_Test_Cas
 		$this->iniSet( 'pcre.backtrack_limit', '1000' );
 
 		$this->assertSame( '<p style="color:#7f7f7f">Hi</p>' . $comment, $this->postprocess_html( '<p style="color:#00000080">Hi</p>' . $comment ) );
+	}
+
+	/**
+	 * A Process_Manager built without the postprocessor, as code written before it existed does, still converts colors.
+	 */
+	public function testItConvertsColorsInProcessManagerBuiltWithoutIt(): void {
+		$process_manager = new Process_Manager(
+			$this->di_container->get( Cleanup_Preprocessor::class ),
+			$this->di_container->get( Blocks_Width_Preprocessor::class ),
+			$this->di_container->get( Typography_Preprocessor::class ),
+			$this->di_container->get( Spacing_Preprocessor::class ),
+			$this->di_container->get( Quote_Preprocessor::class ),
+			$this->di_container->get( Highlighting_Postprocessor::class ),
+			$this->di_container->get( Variables_Postprocessor::class ),
+			$this->di_container->get( Border_Style_Postprocessor::class )
+		);
+
+		$this->assertSame( '<td style="border-top:2px solid #e79696">Hi</td>', $process_manager->postprocess( '<td style="border-top:2px solid #cf2e2e80">Hi</td>' ) );
 	}
 
 	/**
