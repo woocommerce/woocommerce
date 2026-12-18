@@ -180,6 +180,37 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A staged payment followed by a staged cancellation fires woocommerce_payment_complete once, before the cancellation restores the stock it reduced.
+	 */
+	public function test_staged_payment_then_cancellation_restores_stock(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+		$order = new WC_Order();
+		$order->add_product( $product, 1 );
+		$order->save();
+		$completed = 0;
+		$count     = static function () use ( &$completed ) {
+			++$completed;
+		};
+		add_action( 'woocommerce_payment_complete', $count );
+
+		$order->set_staged( true );
+		$order->stage_payment_complete( 'txn-1' );
+		$order->stage_status( OrderStatus::CANCELLED );
+		$order->set_staged( false );
+		try {
+			$order->save();
+		} finally {
+			remove_action( 'woocommerce_payment_complete', $count );
+		}
+
+		$this->assertSame( 1, $completed );
+		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
 	 * @testdox The work of a stage method waits for the next save of its order, and a clone of the order does not run it.
 	 */
 	public function test_staged_work_waits_for_the_save_of_its_order(): void {
