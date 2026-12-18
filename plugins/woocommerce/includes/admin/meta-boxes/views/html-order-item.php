@@ -27,16 +27,17 @@ if ( $product && $thumbnail ) {
         );
 
         if ( $full_image ) {
-            $thumbnail = sprintf(
-                '<a href="%1$s" class="thickbox" title="%2$s">%3$s</a>',
-                esc_url( $full_image ),
-                esc_attr( $item->get_name() ),
-                $thumbnail
-            );
+            if ( ! preg_match( '/<a\b/i', $thumbnail ) ) {
+                $thumbnail = sprintf(
+                    '<a href="%1$s" class="thickbox">%2$s</a>',
+                    esc_url( $full_image ),
+                    $thumbnail
+                );
+            }
         }
     }
 }
-$row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empty( $class ) ? $class : '', $item, $order );
+    $row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empty( $class ) ? $class : '', $item, $order );
 $wc_price_arg = array( 'currency' => $order->get_currency() );
 $is_visible   = $product && $product->is_visible();
 
