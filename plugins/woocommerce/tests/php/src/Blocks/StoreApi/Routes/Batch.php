@@ -600,8 +600,14 @@ class Batch extends ControllerTestCase {
 
 		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
 		/** @var \Spy_REST_Server $server */
-		$server = rest_get_server();
-		$this->assertSame( array(), preg_grep( '/^RateLimit-/i', array_keys( $server->sent_headers ) ) );
+		$server             = rest_get_server();
+		$rate_limit_headers = array();
+		foreach ( array_keys( $server->sent_headers ) as $name ) {
+			if ( 0 === stripos( $name, 'RateLimit-' ) ) {
+				$rate_limit_headers[] = $name;
+			}
+		}
+		$this->assertSame( array(), $rate_limit_headers, 'The batch response should not send rate limit headers, but sent: ' . implode( ', ', $rate_limit_headers ) );
 	}
 
 	/**
