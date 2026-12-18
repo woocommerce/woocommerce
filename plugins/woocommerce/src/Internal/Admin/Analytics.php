@@ -1347,7 +1347,7 @@ class Analytics {
 				'parent' => 'woocommerce-analytics',
 				'path'   => '/analytics/stock',
 			) : null,
-			StockNotifications::is_enabled_before_init() ? array(
+			StockNotifications::is_enabled() ? array(
 				'id'     => 'woocommerce-analytics-stock-notifications',
 				'title'  => __( 'Stock notifications', 'woocommerce' ),
 				'parent' => 'woocommerce-analytics',
