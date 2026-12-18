@@ -713,7 +713,8 @@ add_filter( 'editable_roles', 'wc_modify_editable_roles' );
 /**
  * Modify capabilities to prevent non-admin users editing admin users.
  *
- * $args[0] will be the user being edited in this case.
+ * $args[0] will be the user being edited in this case, and $user_id the user the check is for, who is not always
+ * the logged-in user.
  *
  * @param  array  $caps    Array of caps.
  * @param  string $cap     Name of the cap we are checking.
@@ -722,7 +723,7 @@ add_filter( 'editable_roles', 'wc_modify_editable_roles' );
  * @return array
  */
 function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
-	if ( is_multisite() && is_super_admin() ) {
+	if ( is_multisite() && is_super_admin( $user_id ) ) {
 		return $caps;
 	}
 	switch ( $cap ) {
@@ -732,10 +733,10 @@ function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
 		case 'delete_user':
 			if ( ! isset( $args[0] ) || $args[0] === $user_id ) {
 				break;
-			} elseif ( ! wc_current_user_has_role( 'administrator' ) ) {
+			} elseif ( ! wc_user_has_role( $user_id, 'administrator' ) ) {
 				if ( wc_user_has_role( $args[0], 'administrator' ) ) {
 					$caps[] = 'do_not_allow';
-				} elseif ( wc_current_user_has_role( 'shop_manager' ) ) {
+				} elseif ( wc_user_has_role( $user_id, 'shop_manager' ) ) {
 					// Shop managers can only edit customer info.
 					$userdata = get_userdata( $args[0] );
 					if ( ! $userdata instanceof WP_User ) {

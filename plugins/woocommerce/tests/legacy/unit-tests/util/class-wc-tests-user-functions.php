@@ -158,6 +158,23 @@ class WC_Tests_User_Functions extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The capability guard judges the user a check is for, not the logged-in user.
+	 */
+	public function test_wc_modify_map_meta_cap_judges_the_checked_user(): void {
+		$admin_id       = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$other_admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$manager_id     = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		$editor_id      = self::factory()->user->create( array( 'role' => 'editor' ) );
+
+		wp_set_current_user( $admin_id );
+		$this->assertFalse( user_can( $manager_id, 'edit_user', $other_admin_id ), 'A shop manager should not edit administrators, whoever is logged in' );
+		$this->assertFalse( user_can( $manager_id, 'edit_user', $editor_id ), 'A shop manager should only edit customers, whoever is logged in' );
+
+		wp_set_current_user( $manager_id );
+		$this->assertTrue( user_can( $admin_id, 'edit_user', $other_admin_id ), 'An administrator should edit other administrators, whoever is logged in' );
+	}
+
+	/**
 	 * Data provider for test_wc_modify_map_meta_cap_invalid_user_id.
 	 *
 	 * @return array[]
