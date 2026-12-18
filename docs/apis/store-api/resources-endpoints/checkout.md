@@ -158,8 +158,11 @@ POST /wc/store/v1/checkout
 | `payment_data`      | array  |    No    | Data to pass through to the payment method when processing payment. |
 | `customer_password` | string |    No    | Optionally define a password for new accounts.                      |
 | `expected_total`    | string |    No    | Total the shopper confirmed, in minor units. See note below.        |
+| `untouched_additional_fields` | array | No | IDs of visible optional contact and order text or checkbox fields left untouched. |
 
 `expected_total` is a string in the smallest unit of the store currency (e.g. cents), matching the cart `totals.total_price` format. When provided, the order is rejected with a `409` (`woocommerce_rest_checkout_total_mismatch`) if the total the server calculates for the request no longer matches it, and the refreshed cart is returned so the client can display the updated total. Omit it to skip the check — e.g. for flows that cannot know the final total up front, such as some express payment methods.
+
+The standard Checkout block sends `untouched_additional_fields` separately from shopper-entered values. Eligible text fields are saved as empty strings and checkboxes as unchecked on the order, without affecting conditional rules or replacing existing values. Express checkout omits this argument.
 
 ```sh
 curl --header "Nonce: 12345" --request POST https://example-store.com/wp-json/wc/store/v1/checkout?payment_method=paypal&payment_data[0][key]=test-key&payment_data[0][value]=test-value
