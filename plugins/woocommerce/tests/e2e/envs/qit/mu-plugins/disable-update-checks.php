@@ -37,10 +37,12 @@ add_filter(
 add_filter(
 	'pre_site_transient_update_core',
 	function ( $value ) {
+		// Without version_checked, wp_version_check() drops this object and calls WordPress.org.
 		return $value ? $value : (object) array(
-			'last_checked' => time(),
-			'updates'      => array(),
-			'translations' => array(),
+			'last_checked'    => time(),
+			'version_checked' => get_bloginfo( 'version' ),
+			'updates'         => array(),
+			'translations'    => array(),
 		);
 	}
 );
