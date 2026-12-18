@@ -84,7 +84,7 @@ Current limit information can be observed via custom response headers:
 * `RateLimit-Reset` _Unix timestamp of next time frame reset._
 * `RateLimit-Retry-After` _Seconds until requests are unblocked again. Only shown when the limit is reached._
 
-Checkout requests sent inside a `POST /batch` request do not add these headers to the batch response.
+Checkout requests sent inside a `POST /batch` request do not add the checkout limit's headers to the batch response. The batch response carries only the general limit's headers, when that limit is enabled.
 
 ### Response headers example
 
