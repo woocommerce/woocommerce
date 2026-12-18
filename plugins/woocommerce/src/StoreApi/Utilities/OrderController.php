@@ -1126,16 +1126,16 @@ class OrderController {
 	/**
 	 * Check there is a shipping method if it requires shipping.
 	 *
-	 * The chosen rates are read from the session. A second argument holding them is deprecated
-	 * since 11.5.0, but is still used when passed.
+	 * The chosen rates are read from the session. Passing them is deprecated since 11.5.0; a
+	 * non-empty list is still used, an empty one is treated as not passed.
 	 *
 	 * @throws RouteException Exception if invalid data is detected.
 	 * @param boolean $needs_shipping Current order needs shipping.
+	 * @param array   $chosen_shipping_methods Deprecated. Array of shipping methods.
 	 */
-	public function validate_selected_shipping_methods( $needs_shipping ) {
-		if ( func_num_args() > 1 ) {
+	public function validate_selected_shipping_methods( $needs_shipping, $chosen_shipping_methods = array() ) {
+		if ( ! empty( $chosen_shipping_methods ) ) {
 			wc_deprecated_argument( 'chosen_shipping_methods', '11.5.0', 'The chosen shipping methods are read from the session.' );
-			$chosen_shipping_methods = func_get_arg( 1 );
 		} else {
 			$chosen_shipping_methods = wc()->session->get( 'chosen_shipping_methods', array() );
 		}

@@ -165,6 +165,33 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * A subclass written against the old signature forwards its own default, an empty list, to
+	 * the parent. That must behave like a call without the argument, or every checkout that needs
+	 * shipping would be refused.
+	 *
+	 * @testdox validate_order_before_payment() reads the session when a subclass forwards the old default argument.
+	 */
+	public function test_validate_order_before_payment_with_subclass_forwarding_old_argument(): void {
+		$this->add_flat_rate_to_default_zone();
+		$offered_rate_id = $this->add_product_to_cart_and_rate_shipping();
+		WC()->session->set( 'chosen_shipping_methods', array( $offered_rate_id ) );
+
+		$sut = new class() extends OrderController {
+			/**
+			 * Old two-parameter signature, forwarding both arguments.
+			 *
+			 * @param boolean $needs_shipping Current order needs shipping.
+			 * @param array   $chosen_shipping_methods Array of shipping methods.
+			 */
+			public function validate_selected_shipping_methods( $needs_shipping, $chosen_shipping_methods = array() ) {
+				parent::validate_selected_shipping_methods( $needs_shipping, $chosen_shipping_methods );
+			}
+		};
+
+		$this->assertNull( $sut->validate_order_before_payment( $this->create_order_with_full_shipping_address() ) );
+	}
+
+	/**
 	 * The guard exists because an address the cart judges incomplete leaves no packages for
 	 * validate_selected_shipping_methods() to inspect, so without it an order is placed with no
 	 * shipping line. It mirrors WC_Checkout::is_shipping_withheld_for_missing_address().
