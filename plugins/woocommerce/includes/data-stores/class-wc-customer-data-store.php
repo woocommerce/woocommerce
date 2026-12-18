@@ -258,29 +258,12 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 	 * @param WC_Customer $customer Customer object.
 	 */
 	private function update_user_meta( $customer ) {
-		$updated_props = array();
-		$changed_props = $customer->get_changes();
-
-		$meta_key_to_props = array(
+		$meta_key_to_props      = array(
 			'paying_customer' => 'is_paying_customer',
 			'first_name'      => 'first_name',
 			'last_name'       => 'last_name',
 		);
-
-		foreach ( $meta_key_to_props as $meta_key => $prop ) {
-			if ( ! array_key_exists( $prop, $changed_props ) ) {
-				continue;
-			}
-
-			$value = $customer->{"get_$prop"}( 'edit' );
-			$value = is_string( $value ) ? wp_slash( $value ) : $value;
-
-			if ( update_user_meta( $customer->get_id(), $meta_key, $value ) ) {
-				$updated_props[] = $prop;
-			}
-		}
-
-		$billing_address_props = array(
+		$billing_address_props  = array(
 			'billing_first_name' => 'billing_first_name',
 			'billing_last_name'  => 'billing_last_name',
 			'billing_company'    => 'billing_company',
@@ -293,22 +276,6 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'billing_email'      => 'billing_email',
 			'billing_phone'      => 'billing_phone',
 		);
-
-		foreach ( $billing_address_props as $meta_key => $prop ) {
-			$prop_key = substr( $prop, 8 );
-
-			if ( ! isset( $changed_props['billing'] ) || ! array_key_exists( $prop_key, $changed_props['billing'] ) ) {
-				continue;
-			}
-
-			$value = $customer->{"get_$prop"}( 'edit' );
-			$value = is_string( $value ) ? wp_slash( $value ) : $value;
-
-			if ( update_user_meta( $customer->get_id(), $meta_key, $value ) ) {
-				$updated_props[] = $prop;
-			}
-		}
-
 		$shipping_address_props = array(
 			'shipping_first_name' => 'shipping_first_name',
 			'shipping_last_name'  => 'shipping_last_name',
@@ -322,21 +289,33 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			'shipping_phone'      => 'shipping_phone',
 		);
 
-		foreach ( $shipping_address_props as $meta_key => $prop ) {
-			$prop_key = substr( $prop, 9 );
+		$id              = $customer->get_id();
+		$changes         = $customer->get_changes();
+		$planned_updates = empty( $changes ) ? array() : array_merge(
+			array_filter( $meta_key_to_props, static fn( $prop ) => array_key_exists( $prop, $changes ) ),
+			array_filter( $billing_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 8 ), $changes['billing'] ?? array() ) ),
+			array_filter( $shipping_address_props, static fn( $prop ) => array_key_exists( substr( $prop, 9 ), $changes['shipping'] ?? array() ) ),
+		);
 
-			if ( ! isset( $changed_props['shipping'] ) || ! array_key_exists( $prop_key, $changed_props['shipping'] ) ) {
-				continue;
-			}
-
+		// Performance note: update_metadata/add_metadata in the exact order - to keep meta-cache repopulation attempts rate lowest possible.
+		$processed = array();
+		$update    = array_filter( $planned_updates, static fn( $meta_key ) => metadata_exists( 'user', $id, $meta_key ), ARRAY_FILTER_USE_KEY );
+		foreach ( $update as $meta_key => $prop ) {
 			$value = $customer->{"get_$prop"}( 'edit' );
-			$value = is_string( $value ) ? wp_slash( $value ) : $value;
-
-			if ( update_user_meta( $customer->get_id(), $meta_key, $value ) ) {
-				$updated_props[] = $prop;
+			if ( update_metadata( 'user', $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
+				$processed[] = $prop;
+			}
+		}
+		$add = array_diff_key( $planned_updates, $update );
+		foreach ( $add as $meta_key => $prop ) {
+			$value = $customer->{"get_$prop"}( 'edit' );
+			if ( add_metadata( 'user', $id, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
+				$processed[] = $prop;
 			}
 		}
 
+		// Dispatch into the action updates in their originally planned sequence (for backward compatibility).
+		$updated_props = array_values( array_filter( $planned_updates, static fn( $prop ) => in_array( $prop, $processed, true ) ) );
 		do_action( 'woocommerce_customer_object_updated_props', $customer, $updated_props );
 	}
 
