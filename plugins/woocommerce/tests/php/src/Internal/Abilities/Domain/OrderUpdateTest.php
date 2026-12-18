@@ -614,6 +614,51 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should drop the webhooks queued during a write that an after-save callback refuses, and keep the earlier ones.
+	 * @testWith [true, 2]
+	 *           [false, 1]
+	 *
+	 * @param bool $accept Whether the after-save callback accepts the change.
+	 * @param int  $queued Webhooks queued after the call.
+	 */
+	public function test_drops_webhooks_queued_by_a_refused_write( bool $accept, int $queued ): void {
+		global $wc_queued_webhooks;
+		$this->enable_extensible_abilities(
+			static function () use ( $accept ): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => $accept ? null : new \WP_Error( 'test_refused', 'Refused.' ),
+					)
+				);
+			}
+		);
+		$order   = wc_create_order();
+		$webhook = new \WC_Webhook();
+		$webhook->set_status( 'active' );
+		$webhook->set_topic( 'order.updated' );
+		$webhook->set_delivery_url( 'https://example.com/webhook' );
+		$webhook->save();
+		$webhook->enqueue();
+		$wc_queued_webhooks = array( array( 'earlier' ) );
+
+		try {
+			wp_get_ability( 'woocommerce/order-update-status' )->execute(
+				array(
+					'id'     => $order->get_id(),
+					'status' => OrderStatus::COMPLETED,
+				)
+			);
+			$count = count( $wc_queued_webhooks );
+		} finally {
+			$wc_queued_webhooks = null;
+		}
+
+		$this->assertSame( $queued, $count );
+	}
+
+	/**
 	 * @testdox Should report a status hook that throws after the commit as an error on a saved change, and still run the after-complete callbacks.
 	 */
 	public function test_status_hook_throwing_after_the_commit_returns_a_saved_error(): void {
