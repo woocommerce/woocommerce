@@ -48,7 +48,7 @@ if ( $product && $thumbnail ) {
 
 			$is_supported_image = is_string( $image_path )
 				&& (bool) preg_match(
-					'/\.(jpe?g|png|gif|bmp)$/i',
+					'/\.(jpe?g|png|gif|bmp|webp|avif)$/i',
 					$image_path
 				);
 
