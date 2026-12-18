@@ -12,9 +12,9 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Tells store managers to update the MCP Adapter plugin when its version cannot run WooCommerce abilities correctly.
  *
- * The notice shows only after an MCP client has listed tools through the outdated adapter. A plugin can bundle the adapter
- * without serving MCP, and its store does not need the update. Adapters before 0.5.0 do not report tool lists, so they
- * always get the notice.
+ * The notice shows only after an MCP client has listed or called tools through the outdated adapter. A plugin can bundle
+ * the adapter without serving MCP, and its store does not need the update. Adapters before 0.5.0 do not report tool
+ * requests, so they always get the notice.
  *
  * MCP Adapter 0.7.2 prepares the ability input before it checks permissions. Older versions pass raw input
  * to the permission callbacks of WooCommerce abilities.
@@ -40,43 +40,44 @@ class McpAdapterVersionNotice {
 	public const NOTICE = 'mcp_adapter_outdated';
 
 	/**
-	 * Option set to 'yes' once an MCP client lists tools through an outdated MCP Adapter.
+	 * Option set to 'yes' once an MCP client lists or calls tools through an outdated MCP Adapter.
 	 *
 	 * @var string
 	 */
 	public const IN_USE_OPTION = 'woocommerce_mcp_adapter_outdated_in_use';
 
 	/**
-	 * The first MCP Adapter version that fires the mcp_adapter_tools_list filter.
+	 * The first MCP Adapter version that fires the mcp_adapter_tools_list and mcp_adapter_pre_tool_call filters.
 	 *
 	 * @var string
 	 */
-	private const TOOLS_LIST_FILTER_VERSION = '0.5.0';
+	private const TOOL_FILTERS_VERSION = '0.5.0';
 
 	/**
 	 * Constructor.
 	 */
 	public function __construct() {
 		add_action( 'admin_notices', array( $this, 'handle_admin_notices' ) );
-		add_filter( 'mcp_adapter_tools_list', array( $this, 'handle_mcp_adapter_tools_list' ) );
+		add_filter( 'mcp_adapter_tools_list', array( $this, 'handle_mcp_adapter_tools_request' ) );
+		add_filter( 'mcp_adapter_pre_tool_call', array( $this, 'handle_mcp_adapter_tools_request' ) );
 	}
 
 	/**
-	 * Handle the mcp_adapter_tools_list filter.
+	 * Handle the mcp_adapter_tools_list and mcp_adapter_pre_tool_call filters.
 	 *
-	 * MCP clients list tools when they connect, so this records that the outdated adapter serves MCP clients.
+	 * Records that the outdated adapter serves MCP clients. Clients can call a tool without listing tools first.
 	 *
 	 * @internal
 	 *
-	 * @param mixed $tools The tools the adapter returns to the client.
-	 * @return mixed The tools, unchanged.
+	 * @param mixed $value The tools list or the tool arguments.
+	 * @return mixed The value, unchanged.
 	 */
-	public function handle_mcp_adapter_tools_list( $tools ) {
+	public function handle_mcp_adapter_tools_request( $value ) {
 		if ( self::is_outdated( self::get_active_version() ) && 'yes' !== get_option( self::IN_USE_OPTION ) ) {
 			update_option( self::IN_USE_OPTION, 'yes', true );
 		}
 
-		return $tools;
+		return $value;
 	}
 
 	/**
@@ -131,10 +132,10 @@ class McpAdapterVersionNotice {
 	 * Check whether MCP clients use the loaded MCP Adapter.
 	 *
 	 * @param string $version The active MCP Adapter version.
-	 * @return bool True once a client listed tools, and always for adapters that cannot report it.
+	 * @return bool True once a client listed or called tools, and always for adapters that cannot report it.
 	 */
 	private static function is_in_use( string $version ): bool {
-		return version_compare( $version, self::TOOLS_LIST_FILTER_VERSION, '<' ) || 'yes' === get_option( self::IN_USE_OPTION );
+		return version_compare( $version, self::TOOL_FILTERS_VERSION, '<' ) || 'yes' === get_option( self::IN_USE_OPTION );
 	}
 
 	/**
