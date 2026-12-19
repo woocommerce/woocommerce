@@ -474,10 +474,22 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 		}
 
 		if ( ! empty( $data['image_alt_text'] ) && is_array( $data['image_alt_text'] ) ) {
-			// Alt texts follow the Images cell: the featured image first, then the gallery, keeping the gaps of skipped values.
-			$image_ids = array( (int) $product->get_image_id( 'edit' ) );
-			foreach ( $gallery_by_position ?? array_values( $product->get_gallery_image_ids( 'edit' ) ) as $position => $attachment_id ) {
-				$image_ids[ $position + 1 ] = (int) $attachment_id;
+			if ( null !== $gallery_by_position ) {
+				// Alt texts follow the Images cell: the featured image first, then the gallery, keeping the gaps of skipped values.
+				$image_ids = array( (int) $product->get_image_id( 'edit' ) );
+				foreach ( $gallery_by_position as $position => $attachment_id ) {
+					$image_ids[ $position + 1 ] = (int) $attachment_id;
+				}
+			} else {
+				// Without an Images cell, follow the product's images as the exporter lists them, skipping those it skips.
+				$image_ids = array_values(
+					array_filter(
+						array_map( 'intval', array_merge( array( $product->get_image_id( 'edit' ) ), $product->get_gallery_image_ids( 'edit' ) ) ),
+						static function ( int $image_id ): bool {
+							return $image_id && wp_get_attachment_image_src( $image_id, 'full' );
+						}
+					)
+				);
 			}
 
 			$this->set_image_alt_text( $image_ids, $data['image_alt_text'] );

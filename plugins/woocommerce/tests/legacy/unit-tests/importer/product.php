@@ -417,6 +417,7 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	 */
 	public function test_update_without_new_alt_text_preserves_image_alt_text( string $csv ): void {
 		$image_id = $this->create_sourced_attachment( 'http://example.com/kept.jpg' );
+		update_post_meta( $image_id, '_wp_attached_file', '2026/12/kept.jpg' );
 		update_post_meta( $image_id, '_wp_attachment_image_alt', 'Existing text' );
 
 		$product = WC_Helper_Product::create_simple_product();
@@ -430,6 +431,55 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		$this->assertArrayNotHasKey( 'warnings', $results, 'Nothing changed, so nothing should be reported.' );
 		$this->assertSame( 'Existing text', get_post_meta( $image_id, '_wp_attachment_image_alt', true ) );
 		$this->assertSame( '20', wc_get_product( $product->get_id() )->get_regular_price(), 'The rest of the row should still apply.' );
+	}
+
+	/**
+	 * @testdox Without an Images column, alt text follows the product's images as the export lists them, skipping a missing featured image and a deleted gallery image.
+	 */
+	public function test_alt_text_without_images_column_matches_exported_image_order(): void {
+		$image_ids = array();
+		foreach ( array( 'back', 'side' ) as $name ) {
+			$image_ids[ $name ] = $this->create_sourced_attachment( "http://example.com/{$name}.jpg" );
+			update_post_meta( $image_ids[ $name ], '_wp_attached_file', "2026/12/{$name}.jpg" );
+		}
+		$deleted_id = $this->create_sourced_attachment( 'http://example.com/deleted.jpg' );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_sku( 'ALT-4' );
+		$product->set_gallery_image_ids( array( $deleted_id, $image_ids['back'], $image_ids['side'] ) );
+		$product->save();
+		wp_delete_attachment( $deleted_id, true );
+
+		$results = $this->import_csv( "SKU,Image alt text\nALT-4,\"Back view, Side view\"\n", true );
+
+		$this->assertCount( 1, $results['updated'], 'The row should update the product.' );
+		$this->assertSame( 'Back view', get_post_meta( $image_ids['back'], '_wp_attachment_image_alt', true ), 'The first exported image should get the first alt text.' );
+		$this->assertSame( 'Side view', get_post_meta( $image_ids['side'], '_wp_attachment_image_alt', true ), 'The second exported image should get the second alt text.' );
+	}
+
+	/**
+	 * @testdox A row that fails to save still reports the image alt text it replaced.
+	 */
+	public function test_failed_row_still_reports_replaced_image_alt_text(): void {
+		$image_id = $this->create_sourced_attachment( 'http://example.com/failed.jpg' );
+		update_post_meta( $image_id, '_wp_attachment_image_alt', 'Existing text' );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_sku( 'ALT-5' );
+		$product->save();
+
+		add_filter(
+			'woocommerce_product_import_pre_insert_product_object',
+			static function () {
+				throw new Exception( 'Save refused.' );
+			}
+		);
+
+		$results = $this->import_csv( "SKU,Images,Image alt text\nALT-5,http://example.com/failed.jpg,CSV text\n", true );
+
+		$this->assertCount( 1, $results['failed'], 'The row should fail.' );
+		$this->assertSame( 'CSV text', get_post_meta( $image_id, '_wp_attachment_image_alt', true ), 'The alt text is written before the product is saved.' );
+		$this->assertSame( 'woocommerce_product_importer_image_alt_text_replaced', ( $results['warnings'][0] ?? null ) ? $results['warnings'][0]->get_error_code() : null, 'The replaced alt text should still be reported.' );
 	}
 
 	/**

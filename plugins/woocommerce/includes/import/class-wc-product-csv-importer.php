@@ -1904,7 +1904,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 
 			$result = is_wp_error( $relationships ) ? $relationships : $this->process_item( $parsed_data );
 
-			$row_warnings = array_merge( $row_warnings, $this->take_image_alt_text_warnings() );
+			// Image alt text is already written when a row fails to save, so its warnings are kept either way.
+			$alt_text_warnings = $this->take_image_alt_text_warnings();
 
 			if ( is_wp_error( $result ) ) {
 				if ( $id_exists && $sku_exists && $id !== $id_from_sku ) {
@@ -1920,7 +1921,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 				$data['imported'][] = $result['id'];
 			}
 
-			if ( $row_warnings && ! $result instanceof WP_Error ) {
+			$row_warnings = $result instanceof WP_Error ? $alt_text_warnings : array_merge( $row_warnings, $alt_text_warnings );
+			if ( $row_warnings ) {
 				$warning_data = array(
 					'row'      => $this->get_row_id( $parsed_data ),
 					'severity' => 'warning',
