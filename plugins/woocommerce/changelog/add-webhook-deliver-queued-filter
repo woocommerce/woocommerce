@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add the woocommerce_webhook_deliver_queued filter to skip a queued webhook delivery at the end of the request.
