@@ -16,7 +16,53 @@ use Automattic\WooCommerce\Utilities\NumberUtil;
 $product      = $item->get_product();
 $product_link = $product ? admin_url( 'post.php?post=' . $item->get_product_id() . '&action=edit' ) : '';
 $thumbnail    = $product ? apply_filters( 'woocommerce_admin_order_item_thumbnail', $product->get_image( 'thumbnail', array( 'title' => '' ), false ), $item_id, $item ) : '';
-$row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empty( $class ) ? $class : '', $item, $order );
+// Allow order item thumbnails to open a full-size image preview.
+if ( $product && $thumbnail ) {
+	$image_id = $product->get_image_id();
+
+	if ( $image_id ) {
+		$thumbnail_url = wp_get_attachment_image_url( $image_id, 'thumbnail' );
+		$full_image    = wp_get_attachment_image_url( $image_id, 'full' );
+
+		if ( $thumbnail_url && $full_image ) {
+			$processor     = new WP_HTML_Tag_Processor( $thumbnail );
+			$displayed_url = '';
+			$has_link      = false;
+
+			while ( $processor->next_tag() ) {
+				if ( 'A' === $processor->get_tag() ) {
+					$has_link = true;
+					break;
+				}
+
+				if ( 'IMG' === $processor->get_tag() && ! $displayed_url ) {
+					$src = $processor->get_attribute( 'src' );
+
+					if ( is_string( $src ) ) {
+						$displayed_url = $src;
+					}
+				}
+			}
+
+			$image_path = wp_parse_url( $full_image, PHP_URL_PATH );
+
+			$is_supported_image = is_string( $image_path )
+				&& (bool) preg_match(
+					'/\.(jpe?g|png|gif|bmp|webp|avif)$/i',
+					$image_path
+				);
+
+			if ( ! $has_link && $is_supported_image && $displayed_url === $thumbnail_url ) {
+				$thumbnail = sprintf(
+					'<a href="%1$s" class="thickbox">%2$s</a>',
+					esc_url( $full_image ),
+					$thumbnail
+				);
+			}
+		}
+	}
+}
+    $row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empty( $class ) ? $class : '', $item, $order );
 $wc_price_arg = array( 'currency' => $order->get_currency() );
 $is_visible   = $product && $product->is_visible();
 
