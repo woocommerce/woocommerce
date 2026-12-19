@@ -166,3 +166,21 @@ h2.wc-block-mini-cart__title {
 		margin-top: $gap;
 	}
 }
+
+// Core Button sets `word-break: break-word`, which splits short labels such as "Checkout" mid-word in a narrow drawer.
+:where(.wc-block-mini-cart__footer-actions) .wp-block-button__link.wc-block-components-button {
+	word-break: normal;
+	overflow-wrap: normal;
+}
+
+// Classic themes such as Storefront style `.wc-block-components-button` above Core's outline rules, which removes the Cart button's outline.
+// The drawer only exists on the storefront, so this never overrides a theme's outline styles in the editor.
+body:not(.woocommerce-block-theme-has-button-styles) .wc-block-mini-cart__drawer .wc-block-mini-cart__footer-actions .is-style-outline > .wc-block-components-button {
+	&:not(.has-background) {
+		background: transparent;
+	}
+
+	&:not(.has-text-color) {
+		color: currentColor;
+	}
+}
