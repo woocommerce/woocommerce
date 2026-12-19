@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop a leftover database update task from an earlier upgrade from setting the database version back and re-running updates.
