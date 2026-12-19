@@ -41,7 +41,7 @@ input[type="checkbox"].wc-block-product-filter-checkbox-list__input {
 	border: 1px solid
 		var(
 			--wc-product-filter-checkbox-list-option-element-border,
-			transparent
+			#{$universal-border-medium}
 		);
 	color: inherit;
 	display: block;
