@@ -1822,7 +1822,7 @@ CartController::add_to_cart only expects the keys id, quantity, variation, and c
 
 ### Source
 
-- [StoreApi/Routes/V1/CartAddItem.php](../../../../../../src/StoreApi/Routes/V1/CartAddItem.php)
+- [StoreApi/Utilities/AddItemToCartTrait.php](../../../../../../src/StoreApi/Utilities/AddItemToCartTrait.php)
 
 ---
 
