@@ -57,6 +57,8 @@ use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\StoreSettingsGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\SetupTaskDismiss;
+use Automattic\WooCommerce\Internal\Abilities\Domain\SetupTasksQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsGroupsQuery;
 
 defined( 'ABSPATH' ) || exit;
@@ -127,6 +129,8 @@ class AbilitiesLoader {
 		SettingsQuery::class,
 		SettingsUpdate::class,
 		SettingsGroupsQuery::class,
+		SetupTasksQuery::class,
+		SetupTaskDismiss::class,
 		CustomerUpdate::class,
 	);
 
