@@ -109,7 +109,7 @@ const Edit = ( {
 				className="wc-block-components-drawer__screen-overlay"
 				aria-hidden="true"
 			></div>
-			<div className="wc-block-editor-mini-cart-contents__wrapper">
+			<div className="wc-block-mini-cart__drawer wc-block-editor-mini-cart-contents__wrapper">
 				<div { ...blockProps }>
 					<EditorProvider currentView={ currentView }>
 						<InnerBlocks
@@ -127,7 +127,7 @@ const Edit = ( {
 
 export default Edit;
 
-export const Save = (): JSX.Element => {
+export const Save = (): ReactElement => {
 	return (
 		<div { ...useBlockProps.save() }>
 			<InnerBlocks.Content />
