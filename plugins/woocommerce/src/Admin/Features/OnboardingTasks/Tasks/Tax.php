@@ -220,18 +220,16 @@ class Tax extends Task {
 	}
 
 	/**
-	 * Get an array of countries that support automated tax.
+	 * Get an array of countries where WooCommerce Tax is recommended for automated tax.
+	 *
+	 * WooCommerce Tax is designed for stores based in the United States. The tax service
+	 * behind it no longer officially supports other countries, so it is recommended to
+	 * US stores only. Stores elsewhere that already use it can keep using it.
 	 *
 	 * @return array
 	 */
 	public static function get_automated_support_countries() {
-		// https://developers.taxjar.com/api/reference/#countries .
-		$tax_supported_countries = array_merge(
-			array( 'US', 'CA', 'AU', 'GB' ),
-			WC()->countries->get_european_union_countries()
-		);
-
-		return $tax_supported_countries;
+		return array( 'US' );
 	}
 
 	/**
