@@ -21,7 +21,7 @@ class ProductForm extends \WC_REST_Data_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-admin';
 
