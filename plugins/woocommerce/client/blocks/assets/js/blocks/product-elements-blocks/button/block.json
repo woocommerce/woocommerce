@@ -17,10 +17,6 @@
 			"type": "number",
 			"default": 0
 		},
-		"textAlign": {
-			"type": "string",
-			"default": ""
-		},
 		"width": {
 			"type": "number"
 		}
@@ -36,9 +32,22 @@
 		},
 		"interactivity": true,
 		"html": false,
+		"layout": {
+			"allowSwitching": false,
+			"allowInheriting": false,
+			"allowOrientation": false,
+			"allowVerticalAlignment": false,
+			"allowSizingOnChildren": false,
+			"default": {
+				"type": "flex",
+				"orientation": "vertical",
+				"justifyContent": "center"
+			}
+		},
 		"typography": {
 			"fontSize": true,
 			"lineHeight": true,
+			"textAlign": true,
 			"__experimentalFontWeight": true,
 			"__experimentalFontFamily": true,
 			"__experimentalFontStyle": true,

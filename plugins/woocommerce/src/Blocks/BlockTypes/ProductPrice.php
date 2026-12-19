@@ -58,6 +58,7 @@ class ProductPrice extends AbstractBlock {
 
 		if ( $product ) {
 			$styles_and_classes = StyleAttributesUtils::get_manual_serialization_styles( $attributes, $block->block_type );
+			// Content saved before the block used core's text align still has its own attribute until it's edited.
 			if ( ! empty( $attributes['textAlign'] ) && is_string( $attributes['textAlign'] ) ) {
 				$styles_and_classes['classes'] .= ' has-text-align-' . $attributes['textAlign'];
 			}
