@@ -7376,8 +7376,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 400, $refused->get_status() );
 		$this->assertFalse( $cached, 'The rollback should drop the cached lookup row that the refused call wrote.' );
 		$lookup = $wpdb->get_row( $wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product->get_id() ), ARRAY_A );
-		$this->assertSame( '0.0000', $lookup['min_price'] );
-		$this->assertSame( '0.0000', $lookup['max_price'] );
+		$this->assertNull( $lookup['min_price'] );
+		$this->assertNull( $lookup['max_price'] );
 	}
 
 	/**
