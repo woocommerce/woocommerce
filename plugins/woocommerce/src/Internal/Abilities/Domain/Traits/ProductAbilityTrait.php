@@ -173,6 +173,19 @@ trait ProductAbilityTrait {
 	}
 
 	/**
+	 * Get the default selections of a variable product.
+	 *
+	 * @return array
+	 */
+	private static function get_default_attributes_schema(): array {
+		$schema                      = self::get_product_attributes_schema( true );
+		$schema['description']       = __( 'Preselected variation options by attribute name or global attribute ID. Use the term slug for a global option. An empty list clears all defaults.', 'woocommerce' );
+		$schema['items']['required'] = array( 'option' );
+
+		return $schema;
+	}
+
+	/**
 	 * Get the schema of the `id` of an attribute.
 	 *
 	 * @return array
@@ -287,6 +300,7 @@ trait ProductAbilityTrait {
 				'minimum'     => 1,
 			),
 			'attributes'         => self::get_product_attributes_schema( $for_variation ),
+			'default_attributes' => self::get_default_attributes_schema(),
 			'variations'         => array( 'type' => 'array' ),
 			'sku'                => array( 'type' => 'string' ),
 			'global_unique_id'   => array(
@@ -327,6 +341,21 @@ trait ProductAbilityTrait {
 			'manage_stock'       => array(
 				'type'        => 'boolean',
 				'description' => __( 'Whether the product tracks its stock quantity. On a variable product, a variation that does not track its own stock uses the stock of the product.', 'woocommerce' ),
+			),
+			'backorders'         => array(
+				'type'        => 'string',
+				'enum'        => array( 'no', 'notify', 'yes' ),
+				'description' => __( 'Whether to allow backorders. Requires manage_stock. Use notify to allow backorders and notify the customer.', 'woocommerce' ),
+			),
+			'low_stock_amount'   => array(
+				'anyOf'       => array(
+					array(
+						'type'    => 'integer',
+						'minimum' => 0,
+					),
+					array( 'type' => 'null' ),
+				),
+				'description' => __( 'Low stock notification threshold. Requires manage_stock. Use null to clear the product threshold.', 'woocommerce' ),
 			),
 			'stock_quantity'     => array(
 				'type'        => self::get_product_stock_quantity_schema_type(),
@@ -380,6 +409,10 @@ trait ProductAbilityTrait {
 			'tax_status'         => array(
 				'type' => 'string',
 				'enum' => array( ProductTaxStatus::TAXABLE, ProductTaxStatus::SHIPPING, ProductTaxStatus::NONE ),
+			),
+			'tax_class'          => array(
+				'type'        => 'string',
+				'description' => __( 'Store tax class slug. Use an empty string for standard rates or "parent" on a variation to inherit its parent’s tax class.', 'woocommerce' ),
 			),
 			'sold_individually'  => array(
 				'type'        => 'boolean',
@@ -483,7 +516,7 @@ trait ProductAbilityTrait {
 	 */
 	protected static function get_variation_config(): array {
 		return array(
-			'fields'        => array( 'sku', 'global_unique_id', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
+			'fields'        => array( 'sku', 'global_unique_id', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'tax_class', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'backorders', 'low_stock_amount', 'stock_status' ),
 			'product_props' => array(),
 		);
 	}
@@ -515,8 +548,8 @@ trait ProductAbilityTrait {
 
 		$fields        = self::get_common_product_mutation_fields();
 		$product_props = array();
-		$price_fields  = array( 'regular_price', 'sale_price', 'date_on_sale_from', 'date_on_sale_to', 'tax_status' );
-		$stock_fields  = array( 'manage_stock', 'stock_quantity', 'stock_status' );
+		$price_fields  = array( 'regular_price', 'sale_price', 'date_on_sale_from', 'date_on_sale_to', 'tax_status', 'tax_class' );
+		$stock_fields  = array( 'manage_stock', 'stock_quantity', 'backorders', 'low_stock_amount', 'stock_status' );
 
 		if ( is_a( $classname, \WC_Product_Variation::class, true ) ) {
 			$fields = self::get_variation_config()['fields'];
@@ -526,7 +559,7 @@ trait ProductAbilityTrait {
 				$fields = array_values( array_diff( $fields, array( 'attributes' ) ) );
 			}
 		} elseif ( is_a( $classname, \WC_Product_Variable::class, true ) ) {
-			$fields        = array_merge( $fields, array( 'attributes', 'variations', 'tax_status', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity' ) );
+			$fields        = array_merge( $fields, array( 'attributes', 'default_attributes', 'variations', 'tax_status', 'tax_class', 'sold_individually', 'weight', 'dimensions', 'shipping_class', 'manage_stock', 'stock_quantity', 'backorders', 'low_stock_amount' ) );
 			$product_props = array(
 				'date_on_sale_from' => null,
 				'date_on_sale_to'   => null,
@@ -745,12 +778,15 @@ trait ProductAbilityTrait {
 			'virtual'            => 'set_virtual',
 			'downloadable'       => 'set_downloadable',
 			'manage_stock'       => 'set_manage_stock',
+			'backorders'         => 'set_backorders',
+			'low_stock_amount'   => 'set_low_stock_amount',
 			'stock_quantity'     => 'set_stock_quantity',
 			'stock_status'       => 'set_stock_status',
 			'external_url'       => 'set_product_url',
 			'button_text'        => 'set_button_text',
 			'grouped_products'   => 'set_children',
 			'attributes'         => 'set_attributes',
+			'default_attributes' => 'set_default_attributes',
 			'categories'         => 'set_category_ids',
 			'tags'               => 'set_tag_ids',
 			'brands'             => 'set_brand_ids',
@@ -761,6 +797,7 @@ trait ProductAbilityTrait {
 			'date_on_sale_from'  => 'set_date_on_sale_from',
 			'date_on_sale_to'    => 'set_date_on_sale_to',
 			'tax_status'         => 'set_tax_status',
+			'tax_class'          => 'set_tax_class',
 			'sold_individually'  => 'set_sold_individually',
 			'weight'             => 'set_weight',
 			'shipping_class'     => 'set_shipping_class_id',
@@ -782,9 +819,7 @@ trait ProductAbilityTrait {
 				continue;
 			}
 
-			$prepared_value = 'attributes' === $field
-				? self::prepare_product_attributes( $product, $input[ $field ] )
-				: self::prepare_product_field_value( $field, $input[ $field ], $current_image_ids );
+			$prepared_value = self::prepare_product_field_value( $product, $field, $input[ $field ], $current_image_ids );
 			if ( is_wp_error( $prepared_value ) ) {
 				$refused->merge_from( $prepared_value );
 				continue;
@@ -1486,6 +1521,50 @@ trait ProductAbilityTrait {
 	}
 
 	/**
+	 * Check defaults against the product's options, including attributes set in this request.
+	 * A default may cover just one attribute and need not match an existing variation.
+	 *
+	 * @param \WC_Product $product Product being changed.
+	 * @param array       $items   Default selections.
+	 * @return array<string, string>|\WP_Error
+	 */
+	private static function prepare_default_attributes( \WC_Product $product, array $items ) {
+		$attributes = $product->get_attributes( 'edit' );
+		$defaults   = array();
+		foreach ( $items as $item ) {
+			$key = empty( $item['id'] ) ? sanitize_title( $item['name'] ?? '' ) : wc_attribute_taxonomy_name_by_id( $item['id'] );
+			if ( ! isset( $attributes[ $key ] ) && empty( $item['id'] ) ) {
+				$key = wc_attribute_taxonomy_name( $key );
+			}
+			$attribute = $attributes[ $key ] ?? null;
+			if ( ! $attribute || ! $attribute->get_variation() || isset( $defaults[ $key ] ) ) {
+				return new \WP_Error(
+					'woocommerce_product_default_attributes_invalid',
+					__( 'Each entry in default_attributes must identify a different variation attribute of this product.', 'woocommerce' ),
+					array( 'status' => 400 )
+				);
+			}
+
+			$option = $attribute->is_taxonomy() ? sanitize_title( $item['option'] ) : $item['option'];
+			if ( '' === $option || ! in_array( $option, self::get_attribute_option_slugs( $attribute ), true ) ) {
+				return new \WP_Error(
+					'woocommerce_product_default_attributes_invalid',
+					sprintf(
+						/* translators: 1: attribute name, 2: selected option. */
+						__( 'The default_attributes option "%2$s" is not available for "%1$s" on this product.', 'woocommerce' ),
+						$attribute->get_name(),
+						$item['option']
+					),
+					array( 'status' => 400 )
+				);
+			}
+			$defaults[ $key ] = $option;
+		}
+
+		return $defaults;
+	}
+
+	/**
 	 * Check that a variation picks one option of every variation attribute of
 	 * its parent, and nothing else. An attribute name matches the parent's
 	 * local attribute first, then its global attribute. The variation then
@@ -1681,12 +1760,50 @@ trait ProductAbilityTrait {
 	/**
 	 * Prepare a product field value before passing it to the product setter.
 	 *
-	 * @param string $field             Field name.
-	 * @param mixed  $value             Field value.
-	 * @param int[]  $current_image_ids Image IDs already assigned to the product.
+	 * @param \WC_Product $product           Product being changed.
+	 * @param string      $field             Field name.
+	 * @param mixed       $value             Field value.
+	 * @param int[]       $current_image_ids Image IDs already assigned to the product.
 	 * @return mixed|\WP_Error
 	 */
-	private static function prepare_product_field_value( string $field, $value, array $current_image_ids ) {
+	private static function prepare_product_field_value( \WC_Product $product, string $field, $value, array $current_image_ids ) {
+		if ( 'attributes' === $field ) {
+			return self::prepare_product_attributes( $product, $value );
+		}
+
+		if ( 'default_attributes' === $field ) {
+			return self::prepare_default_attributes( $product, $value );
+		}
+
+		if ( 'backorders' === $field || 'low_stock_amount' === $field ) {
+			// A variation can use its parent's stock without tracking its own.
+			if ( ! $product->get_manage_stock( 'edit' ) || ! $product->managing_stock() ) {
+				return new \WP_Error(
+					'woocommerce_ability_product_stock_management_required',
+					sprintf(
+						/* translators: %s: product stock field. */
+						__( '%s requires stock management to be enabled in the store and manage_stock to be true on this product or variation.', 'woocommerce' ),
+						$field
+					),
+					array( 'status' => 400 )
+				);
+			}
+
+			return $value ?? '';
+		}
+
+		if ( 'tax_class' === $field ) {
+			if ( '' === $value || 'standard' === $value || ( 'parent' === $value && $product instanceof \WC_Product_Variation ) || in_array( $value, \WC_Tax::get_tax_class_slugs(), true ) ) {
+				return $value;
+			}
+
+			return new \WP_Error(
+				'woocommerce_ability_product_tax_class_not_found',
+				__( 'The tax_class must be an existing tax class slug or an empty string for standard rates.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		if ( in_array( $field, array( 'name', 'description', 'short_description' ), true ) && is_string( $value ) ) {
 			return wp_kses_post( $value );
 		}
@@ -2031,7 +2148,8 @@ trait ProductAbilityTrait {
 			}
 		}
 
-		$data = array(
+		$attributes = self::format_product_attributes( $product );
+		$data       = array(
 			'id'                 => $product->get_id(),
 			'name'               => $product->get_name(),
 			'slug'               => $product->get_slug(),
@@ -2075,9 +2193,24 @@ trait ProductAbilityTrait {
 			'tax_class'          => $product->get_tax_class(),
 			'backorders'         => $product->get_backorders(),
 			'parent_id'          => (int) $product->get_parent_id(),
-			'attributes'         => self::format_product_attributes( $product ),
+			'attributes'         => array_values( $attributes ),
 			'variation_ids'      => $product instanceof \WC_Product_Variable ? self::read_variation_children( $product, false )['all'] : array(),
 		);
+
+		if ( $product instanceof \WC_Product_Variable ) {
+			$data['default_attributes'] = array();
+			foreach ( $product->get_default_attributes() as $key => $option ) {
+				$attribute = $attributes[ $key ] ?? null;
+				if ( empty( $attribute['variation'] ) || '' === $option || ! in_array( $option, $attribute['options'], true ) ) {
+					continue;
+				}
+				$data['default_attributes'][] = array(
+					'id'     => $attribute['id'],
+					'name'   => $attribute['name'],
+					'option' => $option,
+				);
+			}
+		}
 
 		if ( false !== $permalink ) {
 			$data['permalink'] = $permalink;
@@ -2119,14 +2252,14 @@ trait ProductAbilityTrait {
 	 * `attributes` input: options on a parent, one option on a variation.
 	 *
 	 * @param \WC_Product $product Product object.
-	 * @return array<int, array<string, mixed>>
+	 * @return array<int|string, array<string, mixed>> Attributes keyed by slug.
 	 */
 	private static function format_product_attributes( \WC_Product $product ): array {
 		$output = array();
 
 		foreach ( $product->get_attributes() as $slug => $attribute ) {
 			if ( $attribute instanceof \WC_Product_Attribute ) {
-				$output[] = array(
+				$output[ $slug ] = array(
 					'id'        => $attribute->get_id(),
 					'name'      => wc_attribute_label( $attribute->get_name(), $product ),
 					'options'   => self::get_attribute_option_slugs( $attribute ),
@@ -2141,7 +2274,7 @@ trait ProductAbilityTrait {
 				if ( '' !== (string) $attribute ) {
 					$picked['option'] = (string) $attribute;
 				}
-				$output[] = $picked;
+				$output[ $slug ] = $picked;
 			}
 		}
 
@@ -2432,6 +2565,7 @@ trait ProductAbilityTrait {
 						'additionalProperties' => false,
 					),
 				),
+				'default_attributes' => self::get_default_attributes_schema(),
 				'categories'         => self::get_product_terms_output_schema(),
 				'tags'               => self::get_product_terms_output_schema(),
 				'brands'             => self::get_product_terms_output_schema(),
