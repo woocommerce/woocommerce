@@ -118,6 +118,14 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			);
 		}
 
+		if ( ! empty( $input['id'] ) && ! empty( $input['include'] ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_product_include_with_id',
+				__( 'Send either an id or include, not both.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		if ( ! empty( $input['id'] ) ) {
 			$product = self::get_product_from_input( $input );
 
@@ -140,7 +148,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		}
 
 		$page     = $input['page'] ?? 1;
-		$per_page = $input['per_page'] ?? 10;
+		$per_page = $input['per_page'] ?? ( empty( $input['include'] ) ? 10 : count( array_unique( $input['include'] ) ) );
 		$args     = array(
 			'limit'    => $per_page,
 			'page'     => $page,
@@ -181,7 +189,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$args['type']   = $args['type'] ?? ProductType::VARIATION;
 		}
 
-		if ( ! empty( $args['global_unique_id'] ) && ! isset( $args['type'] ) ) {
+		if ( ( ! empty( $args['global_unique_id'] ) || ! empty( $input['include'] ) ) && ! isset( $args['type'] ) ) {
 			$args['type'] = array_merge( array_keys( wc_get_product_types() ), array( ProductType::VARIATION ) );
 		}
 
@@ -208,6 +216,11 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				$extension_args[ $query_var ] = $extension_args[ $key ];
 				unset( $extension_args[ $key ] );
 			}
+		}
+
+		if ( ! empty( $input['include'] ) ) {
+			$include                    = isset( $extension_args['post__in'] ) ? array_intersect( $input['include'], $extension_args['post__in'] ) : $input['include'];
+			$extension_args['post__in'] = empty( $include ) ? array( 0 ) : array_values( $include );
 		}
 
 		foreach ( self::TERM_FILTERS as $field => $taxonomy ) {
@@ -473,6 +486,16 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 					'type'        => 'integer',
 					'description' => __( 'Look up one product by ID. Omit id to list or scan products.', 'woocommerce' ),
 					'minimum'     => 1,
+				),
+				'include'          => array(
+					'type'        => 'array',
+					'description' => __( 'Return only these product or variation IDs, up to 100. Without per_page, they come back in one page.', 'woocommerce' ),
+					'minItems'    => 1,
+					'maxItems'    => 100,
+					'items'       => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+					),
 				),
 				'search'           => array( 'type' => 'string' ),
 				'sku'              => array(

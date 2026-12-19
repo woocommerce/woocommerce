@@ -310,6 +310,33 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return only the included products and variations, in one page, and refuse include next to id.
+	 */
+	public function test_filters_by_include(): void {
+		$include = array(
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_variation_product()->get_children()[0],
+		);
+
+		$result = ProductsQuery::execute( array( 'include' => array_slice( $include, 1 ) ) );
+
+		$this->assertEqualsCanonicalizing( array_slice( $include, 1 ), array_column( $result['products'], 'id' ), 'A variation should be found by its ID.' );
+		$this->assertSame( 3, $result['total'] );
+		$this->assertSame( 1, $result['total_pages'], 'Without per_page, the included products should come back in one page.' );
+
+		$conflict = ProductsQuery::execute(
+			array(
+				'id'      => $include[0],
+				'include' => array( $include[1] ),
+			)
+		);
+		$this->assertWPError( $conflict );
+		$this->assertSame( 400, $conflict->get_error_data()['status'] );
+	}
+
+	/**
 	 * @testdox Should return the exact total of matching products on partial, empty and out-of-range pages.
 	 */
 	public function test_returns_total_across_pages(): void {

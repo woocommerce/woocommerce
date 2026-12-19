@@ -355,10 +355,7 @@ class OrderCreate extends ActionableAbility {
 								'type'    => 'integer',
 								'minimum' => 1,
 							),
-							'quantity'   => array(
-								'type'    => 'integer',
-								'minimum' => 1,
-							),
+							'quantity'   => self::get_line_item_quantity_input_schema(),
 						),
 						'required'             => array( 'product_id' ),
 						'additionalProperties' => false,

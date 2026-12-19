@@ -331,17 +331,23 @@ class OrderUpdate extends ActionableAbility {
 			);
 		}
 
+		$quantity_error = self::check_line_item_quantity( $line['quantity'] );
+		if ( null !== $quantity_error ) {
+			return $quantity_error;
+		}
+		$quantity = wc_stock_amount( $line['quantity'] );
+
 		try {
 			wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities(
 				$order,
-				array( 'order_item_qty' => array( $line['id'] => $line['quantity'] ) )
+				array( 'order_item_qty' => array( $line['id'] => $quantity ) )
 			);
 		} catch ( \Exception $exception ) {
 			return self::quantity_error( $exception );
 		}
 
 		$old_quantity = (float) $item->get_quantity();
-		$ratio        = $old_quantity > 0 ? $line['quantity'] / $old_quantity : 1;
+		$ratio        = $old_quantity > 0 ? $quantity / $old_quantity : 1;
 
 		$subtotal = (float) $item->get_subtotal() * $ratio;
 		// Total first: set_total() raises a lower subtotal, which a line split from its entered price can have.
@@ -356,7 +362,7 @@ class OrderUpdate extends ActionableAbility {
 				'total'    => array_map( $scale, (array) ( $taxes['total'] ?? array() ) ),
 			)
 		);
-		$item->set_quantity( $line['quantity'] );
+		$item->set_quantity( $quantity );
 
 		$this->changed_product_lines[] = $item;
 
@@ -395,10 +401,7 @@ class OrderUpdate extends ActionableAbility {
 								'type'    => 'integer',
 								'minimum' => 1,
 							),
-							'quantity'   => array(
-								'type'    => 'integer',
-								'minimum' => 1,
-							),
+							'quantity'   => self::get_line_item_quantity_input_schema(),
 						),
 						'additionalProperties' => false,
 					),

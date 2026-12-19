@@ -65,6 +65,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$expected_ids = array_map( 'strval', array_keys( ( new \WC_REST_System_Status_Tools_Controller() )->get_tools() ) );
 		$this->assertSame( $expected_ids, array_column( $result['tools'], 'id' ) );
+		$this->assertSame( count( $expected_ids ), $result['total'] );
 
 		$runnable = array_column( $result['tools'], 'runnable', 'id' );
 		$this->assertTrue( $runnable['clear_transients'] );
@@ -80,6 +81,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->query->execute( array( 'include' => array( 'delete_taxes' ) ) );
 
 		$this->assertCount( 1, $result['tools'] );
+		$this->assertSame( 1, $result['total'] );
 		$this->assertStringNotContainsString( '<', $result['tools'][0]['description'] );
 		$this->assertStringContainsString( 'tax rates', $result['tools'][0]['description'] );
 	}

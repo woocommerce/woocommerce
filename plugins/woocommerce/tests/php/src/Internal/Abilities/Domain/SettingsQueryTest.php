@@ -198,7 +198,7 @@ class SettingsQueryTest extends \WC_Unit_Test_Case {
 	 *           [["visible", "other_visible", "denied", "password", "shape", "missing", "section"], ["denied", "password", "shape"], 2]
 	 *           [["denied", "missing"], ["denied"], 0]
 	 *           [["missing", "section"], [], 0]
-	 * @param array $included_ids Requested IDs.
+	 * @param array $included_ids Requested IDs, or none to send no include.
 	 * @param array $omitted Expected omitted IDs.
 	 * @param int   $total Expected readable count.
 	 */
@@ -255,10 +255,12 @@ class SettingsQueryTest extends \WC_Unit_Test_Case {
 		$ability = wp_get_ability( 'woocommerce/settings-query' );
 		$input   = array(
 			'group'    => 'general',
-			'include'  => $included_ids,
 			'per_page' => 1,
 		);
-		$result  = $ability->execute( $input );
+		if ( $included_ids ) {
+			$input['include'] = $included_ids;
+		}
+		$result = $ability->execute( $input );
 		$this->assertSame( $omitted, $result['omitted'] );
 		$this->assertSame( $total, $result['total'] );
 		$this->assertStringNotContainsString( 'secret-sentinel', wp_json_encode( $result ) );

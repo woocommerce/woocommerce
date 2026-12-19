@@ -74,7 +74,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	/**
 	 * Set quantity.
 	 *
-	 * @param int $value Quantity.
+	 * @param int|float $value Quantity.
 	 */
 	public function set_quantity( $value ) {
 		$this->set_prop( 'quantity', wc_stock_amount( $value ) );

@@ -184,6 +184,12 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		$decimals       = wc_get_price_decimals();
 		$refund_payment = $input['refund_payment'] ?? false;
 
+		foreach ( $input['line_items'] ?? array() as $index => $line ) {
+			if ( isset( $line['quantity'] ) ) {
+				$input['line_items'][ $index ]['quantity'] = self::whole_quantity_as_int( $line['quantity'] );
+			}
+		}
+
 		$allowed_id    = $input['allow_duplicate_of'] ?? 0;
 		$allowed_found = false;
 		$recent        = self::find_recent_refunds( $order );
@@ -506,6 +512,16 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
+	 * The refund engine takes whole units as integers and refuses a fraction, so only a fraction stays a float.
+	 *
+	 * @param int|float $quantity Quantity sent by the client.
+	 * @return int|float
+	 */
+	private static function whole_quantity_as_int( $quantity ) {
+		return floor( (float) $quantity ) === (float) $quantity ? (int) $quantity : (float) $quantity;
+	}
+
+	/**
 	 * Hash of the call input with the lines sorted by ID, taken before the refund is checked, so a retry of a
 	 * refund that used up the order still matches it.
 	 *
@@ -519,7 +535,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		foreach ( $input['line_items'] ?? array() as $line ) {
 			$lines[] = array(
 				(int) $line['line_item_id'],
-				isset( $line['quantity'] ) ? (int) $line['quantity'] : null,
+				isset( $line['quantity'] ) ? self::whole_quantity_as_int( $line['quantity'] ) : null,
 				isset( $line['refund_total'] ) ? wc_format_decimal( NumberUtil::round( (float) $line['refund_total'], $decimals ), $decimals ) : null,
 			);
 		}
@@ -839,8 +855,9 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 								'minimum'     => 1,
 							),
 							'quantity'     => array(
-								'type'    => 'integer',
-								'minimum' => 1,
+								'type'        => 'number',
+								'description' => __( 'Whole units to refund, at least 1.', 'woocommerce' ),
+								'minimum'     => 1,
 							),
 							'refund_total' => array(
 								'type'        => 'number',
