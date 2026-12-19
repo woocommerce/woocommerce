@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Filters: sort subcategories by the filter's sort order, and stop pages from failing when categories have a parent loop.

@@ -6,7 +6,7 @@ import { InnerBlocks, useBlockProps } from '@wordpress/block-editor';
 /**
  * Internal dependencies
  */
-import { getBlockClassName } from '../utils.js';
+import { getBlockClassName } from '../utils';
 
 export default function save( { attributes } ) {
 	const dataAttributes = {};

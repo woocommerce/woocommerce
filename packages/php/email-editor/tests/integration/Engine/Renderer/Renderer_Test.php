@@ -260,6 +260,28 @@ class Renderer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test a see-through email text color reaches the body as hex instead of being dropped.
+	 */
+	public function testItKeepsTransparentBodyTextColor(): void {
+		$styles                = array(
+			'color' => array(
+				'background' => '#ffffff',
+				'text'       => 'rgba(17, 17, 17, 0.85)',
+			),
+		);
+		$theme_controller_mock = $this->createMock( Theme_Controller::class );
+		$theme_controller_mock->method( 'get_theme' )->willReturn( new \WP_Theme_JSON( array( 'version' => 3 ) ) );
+		$theme_controller_mock->method( 'get_styles' )->willReturn( $styles );
+		$theme_controller_mock->method( 'get_layout_settings' )->willReturn( array( 'contentSize' => '660px' ) );
+		$renderer = $this->getServiceWithOverrides( Renderer::class, array( 'theme_controller' => $theme_controller_mock ) );
+
+		$rendered = $renderer->render( $this->email_post, 'Subject', '', 'en' );
+		$style    = (string) $this->getStylesValueForTag( $rendered['html'], array( 'tag_name' => 'body' ) );
+
+		$this->assertMatchesRegularExpression( '/(^|;)\s*color: #[0-9a-f]{6};/', $style );
+	}
+
+	/**
 	 * Test it inlines wrapper styles.
 	 */
 	public function testItInlinesWrappersStyles(): void {
@@ -460,6 +482,44 @@ class Renderer_Test extends \Email_Editor_Integration_Test_Case {
 			$this->assertSame( $previous_context, $content_renderer->get_current_rendering_context() );
 		} finally {
 			$content_renderer->restore_rendering_context( null );
+		}
+	}
+
+	/**
+	 * Test render throws for a post assigned to a template that no longer exists, instead of falling back to the default template.
+	 */
+	public function testRenderThrowsWhenAssignedTemplateDoesNotExist(): void {
+		update_post_meta( $this->email_post->ID, '_wp_page_template', 'removed-template' );
+
+		try {
+			$this->renderer->render( $this->email_post, 'Subject', '', 'en' );
+			$this->fail( 'Expected TemplateNotFoundException was not thrown.' );
+		} catch ( TemplateNotFoundException $e ) {
+			$this->assertSame( 'removed-template', $e->getTemplateSlug() );
+		}
+	}
+
+	/**
+	 * Test render throws when the get_block_template filter returns something other than a block template.
+	 */
+	public function testRenderThrowsWhenTemplateLookupReturnsNonTemplate(): void {
+		$filter = static function () {
+			return new \WP_Error( 'broken-template', 'The template callback returned an error.' );
+		};
+		add_filter( 'get_block_template', $filter );
+
+		try {
+			$this->renderer->render_from_content(
+				'<!-- wp:paragraph --><p>Content</p><!-- /wp:paragraph -->',
+				'email-general',
+				'Subject',
+				'Preheader content'
+			);
+			$this->fail( 'Expected TemplateNotFoundException was not thrown.' );
+		} catch ( TemplateNotFoundException $e ) {
+			$this->assertSame( 'email-general', $e->getTemplateSlug() );
+		} finally {
+			remove_filter( 'get_block_template', $filter );
 		}
 	}
 

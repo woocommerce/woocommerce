@@ -3,7 +3,7 @@
  */
 import { render, screen } from '@testing-library/react';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
-import { type ReactNode } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
 type MockComponentProps = {
 	children?: ReactNode;
@@ -17,12 +17,36 @@ type MockComponentProps = {
 };
 
 jest.mock( '@wordpress/components', () => ( {
-	ToggleControl: ( { checked }: { checked?: boolean } ) => (
-		<input type="checkbox" checked={ checked } readOnly />
-	),
+	ToggleControl: ( {
+		checked,
+		disabled,
+		label,
+	}: {
+		checked?: boolean;
+		disabled?: boolean;
+		label?: ReactNode;
+	} ) => {
+		// Unique per render, so a test with several items gets no duplicate ids.
+		const id = jest.requireActual( 'react' ).useId();
+		return (
+			<>
+				<input
+					id={ id }
+					type="checkbox"
+					checked={ checked }
+					disabled={ disabled }
+					readOnly
+				/>
+				<label htmlFor={ id }>{ label }</label>
+			</>
+		);
+	},
 } ) );
 
 jest.mock( '@wordpress/ui', () => ( {
+	VisuallyHidden: ( { children }: MockComponentProps ) => (
+		<span data-testid="visually-hidden">{ children }</span>
+	),
 	Notice: {
 		Root: ( {
 			children,
@@ -62,6 +86,24 @@ jest.mock( '@wordpress/ui', () => ( {
 			</a>
 		),
 	},
+	Tooltip: {
+		Root: ( { children }: MockComponentProps ) => <>{ children }</>,
+		// Renders the `render` element, as the real trigger does.
+		Trigger: ( {
+			render: renderElement,
+			children,
+			...props
+		}: MockComponentProps & {
+			render: ReactElement;
+			[ key: string ]: unknown;
+		} ) =>
+			jest
+				.requireActual( 'react' )
+				.cloneElement( renderElement, props, children ),
+		Popup: ( { children }: MockComponentProps ) => (
+			<div data-testid="tooltip-popup">{ children }</div>
+		),
+	},
 } ) );
 
 /**
@@ -94,6 +136,69 @@ const defaultProps = {
 describe( 'PaymentMethodListItem', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
+	} );
+
+	describe( 'Required payment method', () => {
+		it( 'locks a required method with an accessible explanation', () => {
+			const method = createMethod( {
+				id: 'card',
+				enabled: true,
+				required: true,
+			} );
+
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ method }
+					paymentMethodsState={ { card: true } }
+				/>
+			);
+
+			expect( screen.getByTestId( 'tooltip-popup' ) ).toHaveTextContent(
+				'Test Method is required and can’t be turned off.'
+			);
+			const toggle = screen.getByRole( 'checkbox' );
+			expect( toggle ).toBeChecked();
+			expect( toggle ).toBeDisabled();
+			// The disabled toggle can't take focus, so its labelled wrapper must,
+			// and the label names the method for screen reader users.
+			const anchor = screen.getByRole( 'group', {
+				name: 'Test Method is required and can’t be turned off.',
+			} );
+			expect( anchor ).toHaveAttribute( 'tabindex', '0' );
+			// The "on" styling for required methods hangs off this wrapper.
+			expect( anchor ).toHaveClass(
+				'woocommerce-list__item-required-toggle'
+			);
+			expect( anchor ).toContainElement( toggle );
+		} );
+
+		it.each( [
+			[ 'idle', false ],
+			[ 'saving', true ],
+		] )(
+			'does not mark an optional method as required while %s',
+			( _state, isLoading ) => {
+				const method = createMethod( { required: false } );
+
+				render(
+					<PaymentMethodListItem
+						{ ...defaultProps }
+						method={ method }
+						isLoading={ isLoading }
+					/>
+				);
+
+				expect(
+					screen.queryByTestId( 'tooltip-popup' )
+				).not.toBeInTheDocument();
+				const toggle = screen.getByRole( 'checkbox' );
+				expect( toggle.disabled ).toBe( isLoading );
+				expect(
+					toggle.closest( '.woocommerce-list__item-required-toggle' )
+				).toBeNull();
+			}
+		);
 	} );
 
 	describe( 'Notice badge', () => {
@@ -299,6 +404,61 @@ describe( 'PaymentMethodListItem', () => {
 			expect(
 				screen.queryByRole( 'link', { name: /click here/i } )
 			).not.toBeInTheDocument();
+		} );
+	} );
+
+	describe( 'Toggle accessible name', () => {
+		it.each( [
+			[ 'a single method', {}, 'Test Method' ],
+			[
+				'the combined Apple Pay and Google Pay row',
+				{
+					id: 'apple_google',
+					title: 'Apple Pay',
+					extraTitle: 'Google Pay',
+				},
+				'Apple Pay and Google Pay',
+			],
+			[
+				'the combined row with no Google Pay title',
+				{ id: 'apple_google', title: 'Apple Pay', extraTitle: '' },
+				'Apple Pay',
+			],
+			[
+				'another method that has an extra title',
+				{ extraTitle: 'Other Method' },
+				'Test Method',
+			],
+			[
+				'a title with an HTML entity',
+				{ title: 'Pay &amp; Go' },
+				'Pay & Go',
+			],
+			[
+				'the combined row with HTML entities',
+				{
+					id: 'apple_google',
+					title: 'Apple&#8217;s Pay',
+					extraTitle: 'Google &amp; Co Pay',
+				},
+				'Apple’s Pay and Google & Co Pay',
+			],
+		] )( 'names the switch for %s', ( _case, overrides, expectedName ) => {
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ createMethod( overrides ) }
+				/>
+			);
+
+			expect(
+				screen.getByRole( 'checkbox', { name: expectedName } )
+			).toBeInTheDocument();
+			// The role query also passes with a visible label, so this is the
+			// check that the name stays inside VisuallyHidden.
+			expect( screen.getByTestId( 'visually-hidden' ) ).toHaveTextContent(
+				expectedName
+			);
 		} );
 	} );
 } );
