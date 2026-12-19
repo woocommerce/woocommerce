@@ -72,6 +72,7 @@ function wc_importer_default_english_mappings( $mappings ) {
 		'Tags'                                    => 'tag_ids',
 		'Shipping class'                          => 'shipping_class_id',
 		'Images'                                  => 'images',
+		'Image alt text'                          => 'image_alt_text',
 		'Download limit'                          => 'download_limit',
 		'Download expiry days'                    => 'download_expiry',
 		'Parent'                                  => 'parent_id',
