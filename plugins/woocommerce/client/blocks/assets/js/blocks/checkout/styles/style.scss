@@ -20,10 +20,10 @@
 
 		.wc-block-components-radio-control
 			.wc-block-components-radio-control__input {
-			// We want it to stick to the top, since it has position: absolute we
-			// can position it to be aligned with the top padding value.
-			top: $gap;
-			transform: none;
+			// Centre the radio on the option's first line, so it stays aligned
+			// regardless of the padding a theme applies to the option.
+			top: 50%;
+			transform: translate(0, -50%);
 		}
 	}
 	.wc-block-checkout__login-prompt {
