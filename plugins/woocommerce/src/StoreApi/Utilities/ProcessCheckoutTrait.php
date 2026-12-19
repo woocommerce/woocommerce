@@ -380,9 +380,6 @@ trait ProcessCheckoutTrait {
 	/**
 	 * Answers a submit that repeats one the gateway already took, with that order's received page.
 	 *
-	 * Both redirect fields are set, as on the normal success path: gateway client code reads the
-	 * redirect from the payment details rather than from redirect_url.
-	 *
 	 * @param \WC_Order                              $order   The order the gateway moved past payment.
 	 * @param \WP_REST_Request<array<string, mixed>> $request Request object.
 	 * @return \WP_REST_Response
@@ -390,9 +387,7 @@ trait ProcessCheckoutTrait {
 	private function get_repeat_submit_response( \WC_Order $order, \WP_REST_Request $request ) { // phpcs:ignore Squiz.Commenting.FunctionComment.IncorrectTypeHint
 		PaymentRecovery::record_repeat_submit( $order );
 
-		$payment_result = new PaymentResult( 'success' );
-		$payment_result->set_redirect_url( $order->get_checkout_order_received_url() );
-		$payment_result->set_payment_details( array( 'redirect' => $payment_result->get_redirect_url() ) );
+		$payment_result = $this->get_order_received_payment_result( $order );
 
 		wc_log_order_step(
 			'[Store API #2A] Repeat submit for an order that moved past payment, sending to the order received page',
