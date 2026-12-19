@@ -185,6 +185,25 @@ node tests/e2e/envs/qit/build-packages.mjs "$(mktemp -d)"
 
 The build fails before copying anything if a list has a blank, repeated or missing entry, or a path outside `tests/`.
 
+The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages, checks their manifests with the QIT CLI's parser and zips them on every pull request that touches the files they are built from. In `woocommerce/woocommerce` it also publishes them: both zips under each label in turn, then `package:show` must return each zip's checksum, and the run stops at the first failure.
+
+- Once a weekday, `trunk` publishes `nightly`.
+- A push to `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, and `x.y` too until the line has its first final tag `x.y.0`: QIT resolves a beta or RC store to `x.y`, and falls back to `nightly` while no `x.y` exists. Publishes for one branch run one at a time and only the newest waits, so pushes that land while one waits for approval skip their label.
+- Publishing a GitHub release for the tag `x.y.z` moves `x.y`, and `latest` too when x.y is the line of the stable version on WordPress.org. Beta and RC releases publish nothing themselves.
+
+A manual run on `trunk`, a release branch or a release tag publishes the same labels. The publish job waits for a `qit-publish` approval, then works out the labels. A tag that is no longer the newest of its line, or a release branch commit that is no longer the branch head, publishes nothing, so a late approval or a re-run never moves `x.y` or `latest` back.
+
+QIT runs a store on 11.5.2 against the `11.5` tests, so once the line has a final tag they follow its last release tag, not fixes still on the release branch. When a release is published before WordPress.org shows it as stable, `latest` stays on the previous line and the run says so. When `Release: Update stable tag` moves the stable tag to a new line whose release is already published, it starts a run from that line's newest release tag, which moves `latest` once approved. A release published after the stable tag moves `latest` from its own run. If WordPress.org still shows the old version when the publish runs, run the workflow from the tag again.
+
+CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
+
+Run the packaging tests from `plugins/woocommerce`. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
+
+```bash
+QIT_CLI_SRC=/path/to/qit-cli/src node --test tests/e2e/envs/qit/ci/*.test.mjs
+vendor/bin/phpunit --no-configuration tests/e2e/envs/qit/tests/RunPlaywrightTest.php
+```
+
 ## Writing e2e tests
 
 There are no hard rules for writing tests, but use your common sense when it comes to code duplication and layers of
