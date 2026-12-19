@@ -19,7 +19,10 @@ use Automattic\WooCommerce\SubscriptionsEngine\Integration\Ownership\ConsumerReg
  */
 class ConsumerRegistryTest extends EngineIntegrationTestCase {
 
-	private const REGISTER = 'Automattic\WooCommerce\SubscriptionsEngine\Integration\Ownership\ConsumerRegistry::register';
+	/**
+	 * Notices name the public facade method extensions call.
+	 */
+	private const REGISTER = 'Automattic\WooCommerce\SubscriptionsEngine\Api\Consumers::register';
 
 	public function set_up(): void {
 		parent::set_up();
