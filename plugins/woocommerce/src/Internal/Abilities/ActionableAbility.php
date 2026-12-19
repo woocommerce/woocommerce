@@ -5,66 +5,30 @@
 
 declare( strict_types=1 );
 
-namespace Automattic\WooCommerce\Abilities;
+namespace Automattic\WooCommerce\Internal\Abilities;
 
-use Automattic\WooCommerce\Internal\Abilities\Ability;
+use Automattic\WooCommerce\Abilities\AfterCompleteContext;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\ValidationContext;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * An ability that changes a primary object, and optionally secondary objects,
- * and saves them in one call. Register it with a subclass as the
- * `ability_class`. The execute callback loads the primary object, checks the
- * `extensions` input against the field input schemas, changes the objects in memory,
- * runs the `validate_callback` and then the `stage_callback` of each field, runs the
- * validators that ExtensibleAbilities::register_validator() adds, saves, runs the
- * `after_save_callback` of each field, and then prepares the response. A rejection before the save saves nothing. When prepare_response()
- * returns a WP_Error or throws, the change is already saved, so the error message names
- * the saved object, and the error data gets `saved` set to true and the `id`
- * of the object.
+ * Base class of Core's write abilities. It saves the changes of one call as a whole, and runs what extensions
+ * register with ExtensibleAbilities around that save.
  *
- * The input schema gets the `extensions` property of the resource, so the
- * ability accepts the fields with no extra code.
+ * A subclass implements get_resource(), load() to find the object, change() to change it in memory, and
+ * prepare_response() to build the output. save() writes a WC_Data object, and an ability for another kind of
+ * object overrides it. Around these steps, the base class applies the extension fields, runs the validators,
+ * runs the after-save callbacks in the same transaction as the save, and runs the after-complete callbacks once
+ * the change is final. A refusal before the save saves nothing, and a refusal or failure during the save rolls
+ * back every write of the call. The rollback covers only tables that support transactions, and does nothing when
+ * `WC_USE_TRANSACTIONS` is false.
  *
- * With the feature off, the input schema gets no `extensions` property and the
- * input is ignored. An ability whose own input schema sets
- * `additionalProperties` to false rejects it instead.
- *
- * Each ability saves its own object in save(). The ID and the type of an object
- * come from the callbacks of its resource, so the resource must be registered
- * with ExtensibleAbilities::register_resource(). The default save() saves a
- * `WC_Data` object. An ability for another object, such as a `WP_Term` or a
- * `WP_Comment`, sets its new values on the object in memory in change(), so the
- * validators see them. Its own save() writes the whole object when the input
- * changed it or when has_staged_fields() says a field's `stage_callback` ran on
- * it, so what the callback set is saved in the same write as Core's values.
- *
- * The object that load() returns is the primary object. An ability that saves
- * more objects returns them from change(). These are the secondary objects. The field
- * writes of every object run first, then the validators of each object's own
- * resource, before the first save. The objects that get_objects_to_delete() lists get the
- * validators too.
- *
- * Only save() saves, inside a database transaction. A WP_Error or an exception
- * from save() rolls back every row it wrote, so an ability that saves secondary
- * objects leaves nothing behind when a later save fails. After the last save,
- * still inside the transaction, the `after_save_callback` of each field writes the
- * value Core does not save with the object, such as a row in a table of the
- * extension. Then the callbacks that ExtensibleAbilities::register_after_save()
- * adds write what the saved objects imply elsewhere, such as the price range a
- * variable parent derives from its variations. They also see the objects the
- * call deleted and the field values the call sent. A refusal in either step rolls
- * the call back too. Once the change is final, the callbacks that
- * ExtensibleAbilities::register_after_complete() adds run, before prepare_response().
- * They may send email and make HTTP requests. When a query hits a
- * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
- * back and fails with a WP_Error instead of reporting the write. A rollback drops the
- * object caches of the objects the call saved or deleted. It does nothing when
- * WC_USE_TRANSACTIONS is false or on a table engine without transactions. The other
- * steps must not save, send email or make HTTP requests.
- *
- * The API is experimental while the `extensible_abilities` feature exists.
+ * @internal
  *
  * @since 11.3.0
  */
@@ -78,68 +42,65 @@ abstract class ActionableAbility extends Ability {
 	private ?\SplObjectStorage $staged = null;
 
 	/**
-	 * Resource that the ability changes, for example `product` or `order`. The fields of this resource are written.
+	 * The resource of the object the ability changes. Extensions register their fields and callbacks on it.
 	 *
 	 * @since 11.3.0
 	 *
-	 * @return string
+	 * @return ExtensibleAbilitiesResource::*
 	 */
 	abstract public function get_resource(): string;
 
 	/**
-	 * Load the object to change.
+	 * Find the object the call changes, or build a new one for a create.
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param array $input Ability input.
-	 * @return object|\WP_Error
+	 * @return object|\WP_Error The object, or a WP_Error when it cannot be found. Nothing is saved then.
 	 */
 	abstract protected function load( array $input );
 
 	/**
-	 * Change the primary object in memory, and build the secondary objects that
-	 * save() also writes. Return the secondary objects, each with its
-	 * `extensions` input and, when it differs from get_resource(), the name of
-	 * its resource. The field writes and the validators of that resource run on
-	 * each one after the primary object, before save(). An ability that saves
-	 * only the primary object returns null. The resource must be registered,
-	 * otherwise the call is refused with `woocommerce_ability_resource_unknown`
-	 * and nothing is saved.
+	 * Apply the input to the object in memory, without saving it.
+	 *
+	 * When the call also saves other objects, such as the variations of a product, change() builds them too and
+	 * returns them, so the extension fields and validators run on each one before save(). Each entry holds the
+	 * object, its `extensions` input, and its resource when it differs from get_resource(). That resource must be
+	 * registered, or the call is refused.
 	 *
 	 * @since 11.3.0
 	 *
-	 * @param object $subject Primary object to change.
+	 * @param object $subject Object to change.
 	 * @param array  $input   Ability input.
-	 * @return null|\WP_Error|array<int, array{0: object, 1: array, 2?: string}> A WP_Error rejects the change, and nothing is saved. The field writes and the validators of the primary object still run, so the client gets their refusals in the same error. An array lists the secondary objects.
+	 * @return null|\WP_Error|array<int, array{0: object, 1: array, 2?: string}> Null when the call saves only this object,
+	 *         the other objects to save, or a WP_Error to refuse the change. The extension fields and validators of
+	 *         the object still run after a WP_Error, so the client gets all refusals in one error.
 	 */
 	abstract protected function change( $subject, array $input );
 
 	/**
-	 * The ability output for the saved object. It must match the output schema
-	 * of the ability.
+	 * Build the output of the ability from the saved object. It must match the output schema of the ability.
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param object $subject Saved object.
-	 * @return mixed|\WP_Error A WP_Error fails the call, but the change stays saved.
+	 * @return mixed|\WP_Error The output, or a WP_Error. The change stays saved after a WP_Error.
 	 */
 	abstract protected function prepare_response( $subject );
 
 	/**
-	 * Save the changed object, and any secondary object. The default saves a
-	 * `WC_Data` object with WC_Data::save(). An order's save() catches a failed
-	 * write, so the default reads that error from
-	 * WC_Abstract_Order::get_last_save_error(). When the save fails or leaves
-	 * the object without an ID, it logs the error and returns a WP_Error with a
-	 * fixed message, so the exception text stays out of the response. An ability
-	 * for another kind of object, such as a `WP_Term`, overrides this method. It
-	 * writes the whole object when the input changed it or has_staged_fields() is true.
+	 * Write the changed object and the other objects of the call.
+	 *
+	 * The default saves a WC_Data object. An ability for another kind of object, such as a WP_Term, overrides it,
+	 * and writes the whole object when the input or a `stage_callback` changed it, as has_staged_fields() tells.
+	 * A failed save returns save_failed(), a WP_Error with a generic message, so error details stay out of the
+	 * response. An override does the same.
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param object $subject Changed object.
-	 * @return null|\WP_Error Null when the object was saved, a WP_Error when it was not.
-	 * @throws \BadMethodCallException When the object is not a `WC_Data` object and the ability does not override save().
+	 * @return null|\WP_Error Null when the object is saved, a WP_Error when it is not.
+	 * @throws \BadMethodCallException When the object is not WC_Data and the ability does not override save().
 	 */
 	protected function save( $subject ) {
 		if ( ! $subject instanceof \WC_Data ) {
@@ -165,9 +126,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether a field's `stage_callback` ran on the object in the current call. An ability whose
-	 * object is not `WC_Data` writes the whole object in save() when this is true, so what the
-	 * callback set is saved. A change made anywhere else than in a `stage_callback` is not saved.
+	 * Whether a field's `stage_callback` changed the object in this call. An ability for an object that is not
+	 * WC_Data reads it in save(), so it writes the object when only an extension field changed it.
 	 *
 	 * @since 11.5.0
 	 *
@@ -179,8 +139,7 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether the ability writes the extension fields of its resource. An
-	 * ability that does not, such as a delete, gets no `extensions` input.
+	 * Whether the ability accepts extension fields in its input. A delete returns false.
 	 *
 	 * @since 11.4.0
 	 *
@@ -191,11 +150,9 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether the ability runs the extensible abilities steps. When it returns
-	 * false, the ability runs as with the feature off: no `extensions` input,
-	 * no field writes, no validators and no save callbacks.
+	 * Whether the ability runs extension fields and callbacks at all. When it returns false, the ability runs as
+	 * with the feature off: no `extensions` input, no field writes, no validators and no save callbacks.
 	 *
-	 * @internal
 	 * @since 11.4.0
 	 *
 	 * @return bool
@@ -205,9 +162,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects that save() deleted for good, for the save callbacks. An ability that
-	 * deletes objects collects them in save() and returns them here. Each object
-	 * belongs to the resource of the ability, which gives its ID.
+	 * The objects that save() deleted for good, so the after-save and after-complete callbacks can clean up after
+	 * them. An ability that deletes collects them in save().
 	 *
 	 * @since 11.4.0
 	 *
@@ -218,9 +174,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects that save() moved to the trash, for the save callbacks. A trashed
-	 * object can be restored, so a callback keeps what a restore needs. Each object
-	 * belongs to the resource of the ability, which gives its ID.
+	 * The objects that save() moved to the trash, so the after-save and after-complete callbacks can act on them.
+	 * A trashed object can be restored, so a callback keeps what a restore needs.
 	 *
 	 * @since 11.4.0
 	 *
@@ -231,10 +186,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects that save() will delete or trash, for the validators. Each one
-	 * goes through the validators of the resource before the first save, with
-	 * `deleting` in the context, also when no other object of the call has it.
-	 * Its value is read after change().
+	 * The objects that save() will delete or trash, so the validators can check them before anything is saved.
+	 * It is read after change().
 	 *
 	 * @since 11.4.0
 	 *
@@ -254,19 +207,19 @@ abstract class ActionableAbility extends Ability {
 	 * @throws \Throwable When save() throws, after the rollback.
 	 */
 	public function execute_change( $input = null ) {
-		if ( ! ExtensibleAbilities::is_resource_registered( $this->get_resource() ) ) {
+		if ( ! ExtensibleAbilitiesRuntime::is_resource_registered( $this->get_resource() ) ) {
 			return $this->unknown_resource_error( $this->get_resource(), 'get_resource' );
 		}
 
 		$input = is_array( $input ) ? $input : array();
-		ExtensibleAbilities::forget_primed();
+		ExtensibleAbilitiesRuntime::forget_primed();
 		$subject = $this->load( $input );
 		if ( is_wp_error( $subject ) ) {
 			return $subject;
 		}
 		$this->staged = new \SplObjectStorage();
 
-		$enabled = ExtensibleAbilities::is_enabled() && $this->is_extensible();
+		$enabled = ExtensibleAbilitiesRuntime::is_enabled() && $this->is_extensible();
 		$writes  = $enabled && $this->writes_extension_fields();
 		$updates = $writes ? $this->prepare_fields( $input['extensions'] ?? array(), $this->get_resource() ) : array();
 		if ( is_wp_error( $updates ) ) {
@@ -291,7 +244,7 @@ abstract class ActionableAbility extends Ability {
 		$objects = array( array( $subject, $updates, $this->get_resource() ) );
 		foreach ( (array) $changed as $secondary ) {
 			$resource_name = $secondary[2] ?? $this->get_resource();
-			if ( ! ExtensibleAbilities::is_resource_registered( $resource_name ) ) {
+			if ( ! ExtensibleAbilitiesRuntime::is_resource_registered( $resource_name ) ) {
 				return $this->unknown_resource_error( $resource_name, 'change' );
 			}
 			$fields = $writes ? $this->prepare_fields( $secondary[1], $resource_name ) : array();
@@ -325,7 +278,7 @@ abstract class ActionableAbility extends Ability {
 			return self::join_refusals( $refused );
 		}
 
-		$id_before = ExtensibleAbilities::get_object_id( $subject, $this->get_resource() );
+		$id_before = ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() );
 		try {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled ) {
@@ -344,12 +297,12 @@ abstract class ActionableAbility extends Ability {
 			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			return $saved;
 		}
-		$id = max( ExtensibleAbilities::get_object_id( $subject, $this->get_resource() ), $id_before );
+		$id = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
 		if ( $enabled ) {
 			list( $own, $call ) = $this->get_save_context( $objects );
 			$failed             = self::after_complete( $own, $call, $sent );
 			if ( ! empty( $failed ) ) {
-				return ExtensibleAbilities::saved_write_error(
+				return ExtensibleAbilitiesRuntime::saved_write_error(
 					new \WP_Error( 'woocommerce_after_complete_failed', implode( ' ', $failed ) ),
 					$this->get_resource(),
 					$id
@@ -368,7 +321,7 @@ abstract class ActionableAbility extends Ability {
 			);
 		}
 		if ( is_wp_error( $response ) ) {
-			return ExtensibleAbilities::saved_write_error( $response, $this->get_resource(), $id );
+			return ExtensibleAbilitiesRuntime::saved_write_error( $response, $this->get_resource(), $id );
 		}
 
 		return $response;
@@ -386,7 +339,7 @@ abstract class ActionableAbility extends Ability {
 		wc_doing_it_wrong(
 			get_class( $this ) . '::' . $method,
 			sprintf(
-				'The "%s" resource is not registered, so the call is refused. Call ExtensibleAbilities::register_resource() first.',
+				'The "%s" resource is not registered, so the call is refused. Call ExtensibleAbilitiesRuntime::register_resource() first.',
 				$resource_name
 			),
 			'11.4.0'
@@ -417,10 +370,10 @@ abstract class ActionableAbility extends Ability {
 	 * @return int[]
 	 */
 	private function get_saved_keys( array $objects ): array {
-		$gone  = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+		$gone  = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilitiesRuntime::get_object_id( $item, $this->get_resource() ), array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 		$saved = array();
 		foreach ( $objects as $key => list( $object, , $resource_name ) ) {
-			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
+			$id = ExtensibleAbilitiesRuntime::get_object_id( $object, $resource_name );
 			if ( $id > 0 && ! in_array( $resource_name . ':' . get_class( $object ) . ':' . $id, $gone, true ) ) {
 				$saved[] = $key;
 			}
@@ -465,8 +418,8 @@ abstract class ActionableAbility extends Ability {
 	private function after_save( array $objects, array $sent ): ?\WP_Error {
 		list( $own, $call ) = $this->get_save_context( $objects );
 		foreach ( $own as $resource_name => $resource_saved ) {
-			foreach ( ExtensibleAbilities::get_after_save( $resource_name ) as $args ) {
-				$context  = new AfterSaveContext( $call['ability'], $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) );
+			foreach ( ExtensibleAbilitiesRuntime::get_after_save( $resource_name ) as $args ) {
+				$context  = new AfterSaveContext( $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) );
 				$rejected = self::run_callback( $args['callback'], array( $context ), array( 'namespace' => $args['namespace'] ) );
 				if ( null !== $rejected ) {
 					return $rejected;
@@ -490,11 +443,11 @@ abstract class ActionableAbility extends Ability {
 	private static function after_complete( array $own, array $call, array $sent ): array {
 		$failed = array();
 		foreach ( $own as $resource_name => $resource_saved ) {
-			foreach ( ExtensibleAbilities::get_after_complete( $resource_name ) as $args ) {
+			foreach ( ExtensibleAbilitiesRuntime::get_after_complete( $resource_name ) as $args ) {
 				try {
-					call_user_func( $args['callback'], new AfterCompleteContext( $call['ability'], $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) ) );
+					call_user_func( $args['callback'], new AfterCompleteContext( $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) ) );
 				} catch ( \Throwable $e ) {
-					ExtensibleAbilities::log_error( sprintf( 'After-complete callback of "%s" for "%s" failed: %s', $args['namespace'], $resource_name, $e->getMessage() ) );
+					ExtensibleAbilitiesRuntime::log_error( sprintf( 'After-complete callback of "%s" for "%s" failed: %s', $args['namespace'], $resource_name, $e->getMessage() ) );
 					$failed[] = sprintf(
 						/* translators: 1: Extension namespace, such as subscriptions. 2: Resource, such as product. */
 						__( 'The after-complete callback of "%1$s" for "%2$s" failed.', 'woocommerce' ),
@@ -509,8 +462,8 @@ abstract class ActionableAbility extends Ability {
 
 	/**
 	 * The saved objects of each resource that the call saved or deleted, and
-	 * the name of the ability, the primary object and the deleted and trashed
-	 * objects for the save contexts. A deleted or trashed object is not in the
+	 * the primary object and the deleted and trashed objects for the save
+	 * contexts. A deleted or trashed object is not in the
 	 * saved list, even when it was the primary object.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their resources.
@@ -526,7 +479,6 @@ abstract class ActionableAbility extends Ability {
 			}
 		}
 		$call = array(
-			'ability' => $this->get_name(),
 			'primary' => $objects[0][0],
 			'deleted' => array_values( $this->get_deleted_objects() ),
 			'trashed' => array_values( $this->get_trashed_objects() ),
@@ -546,9 +498,9 @@ abstract class ActionableAbility extends Ability {
 	private function clean_rolled_back_objects( array $objects, array $deleted = array() ): void {
 		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
 			try {
-				$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
+				$id = ExtensibleAbilitiesRuntime::get_object_id( $object, $resource_name );
 				if ( $id > 0 ) {
-					ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
+					ExtensibleAbilitiesRuntime::clean_object_cache( $object, $id, $resource_name );
 				}
 			} catch ( \Throwable $e ) {
 				try {
@@ -613,7 +565,7 @@ abstract class ActionableAbility extends Ability {
 	 * @return string[]
 	 */
 	protected static function describe_bad_fields( $values, string $resource_name, ?callable $field_filter = null ): array {
-		$registered = ExtensibleAbilities::get_fields( $resource_name );
+		$registered = ExtensibleAbilitiesRuntime::get_fields( $resource_name );
 		$refusals   = array();
 		foreach ( is_array( $values ) ? $values : array() as $namespace => $fields ) {
 			if ( ! isset( $registered[ $namespace ] ) ) {
@@ -687,7 +639,7 @@ abstract class ActionableAbility extends Ability {
 	 */
 	protected function prepare_properties( array $args ): array {
 		$args['execute_callback'] = array( $this, 'execute_change' );
-		if ( is_array( $args['input_schema'] ?? null ) && ExtensibleAbilities::is_enabled() && $this->is_extensible() && $this->writes_extension_fields() ) {
+		if ( is_array( $args['input_schema'] ?? null ) && ExtensibleAbilitiesRuntime::is_enabled() && $this->is_extensible() && $this->writes_extension_fields() ) {
 			$args['input_schema'] = $this->add_extensions_input_schema( $args['input_schema'] );
 		}
 		return parent::prepare_properties( $args );
@@ -703,7 +655,7 @@ abstract class ActionableAbility extends Ability {
 	 * @return array|\WP_Error A list of field arguments and value pairs, or a WP_Error when a value is rejected.
 	 */
 	private function prepare_fields( array $values, string $resource_name ) {
-		$registered = ExtensibleAbilities::get_fields( $resource_name );
+		$registered = ExtensibleAbilitiesRuntime::get_fields( $resource_name );
 		$updates    = array();
 		foreach ( $values as $namespace => $fields ) {
 			foreach ( (array) $fields as $field => $value ) {
@@ -743,15 +695,15 @@ abstract class ActionableAbility extends Ability {
 	 */
 	private static function validate_fields( $subject, array $updates, \WP_Error $refused ): array {
 		foreach ( $updates as $param => list( $args, $value ) ) {
-			if ( ! ExtensibleAbilities::field_applies_to( $args, $subject ) ) {
+			if ( ! ExtensibleAbilitiesRuntime::field_applies_to( $args, $subject ) ) {
 				$rejected = new \WP_Error(
 					'woocommerce_ability_field_object_type',
 					sprintf(
 						/* translators: 1: extension field, 2: object type, 3: sentence that lists the object types the field applies to. */
 						__( 'The %1$s field does not apply to the %2$s type. %3$s', 'woocommerce' ),
 						$param,
-						ExtensibleAbilities::get_object_type( $subject, $args['resource'] ),
-						ExtensibleAbilities::describe_object_types( $args )
+						ExtensibleAbilitiesRuntime::get_object_type( $subject, $args['resource'] ),
+						ExtensibleAbilitiesRuntime::describe_object_types( $args )
 					),
 					array( 'status' => 400 )
 				);
@@ -832,7 +784,7 @@ abstract class ActionableAbility extends Ability {
 	 * @param \WP_Error                                                      $refused           Collects the refusals.
 	 */
 	private function validate( $subject, string $resource_name, $primary, array $objects, array $objects_to_delete, array $sent, \WP_Error $refused ): void {
-		foreach ( ExtensibleAbilities::get_validators( $resource_name ) as $args ) {
+		foreach ( ExtensibleAbilitiesRuntime::get_validators( $resource_name ) as $args ) {
 			$context  = new ValidationContext( $subject, $primary, $objects, $objects_to_delete, self::get_sent_fields( $sent, $args['namespace'] ) );
 			$rejected = self::run_callback( $args['callback'], array( $context ), array( 'namespace' => $args['namespace'] ) );
 			if ( null !== $rejected ) {
@@ -924,7 +876,7 @@ abstract class ActionableAbility extends Ability {
 	 * @return array<string, mixed>
 	 */
 	private function add_extensions_input_schema( array $schema ): array {
-		$schema['properties']['extensions'] = ExtensibleAbilities::get_input_schema( $this->get_resource() );
+		$schema['properties']['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( $this->get_resource() );
 		foreach ( array( 'oneOf', 'anyOf', 'allOf' ) as $keyword ) {
 			foreach ( array_keys( $schema[ $keyword ] ?? array() ) as $index ) {
 				$schema[ $keyword ][ $index ]['properties']['extensions'] = array(

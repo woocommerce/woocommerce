@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -161,7 +161,7 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 
 		$attributes = wc_get_attribute_taxonomies();
 		if ( ! isset( $attributes[ 'id:' . $id ] ) ) {
-			return ExtensibleAbilities::saved_write_error(
+			return ExtensibleAbilitiesRuntime::saved_write_error(
 				new \WP_Error( 'woocommerce_ability_product_attribute_not_read_back', __( 'The attribute was created but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) ),
 				'product_attribute',
 				$id

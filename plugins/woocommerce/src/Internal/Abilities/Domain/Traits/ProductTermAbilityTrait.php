@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -193,7 +193,7 @@ trait ProductTermAbilityTrait {
 	 * @return array
 	 */
 	private static function get_product_term_output_schema(): array {
-		return ExtensibleAbilities::add_fields_schema( self::get_term_schema(), 'product_term' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( self::get_term_schema(), 'product_term' );
 	}
 
 	/**
@@ -209,7 +209,7 @@ trait ProductTermAbilityTrait {
 			unset( $schema['properties'][ $field ]['description'] );
 		}
 		$schema['properties']['image'] = array( 'type' => 'object' );
-		return ExtensibleAbilities::add_fields_schema( $schema, 'product_term' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'product_term' );
 	}
 
 	/**
@@ -262,7 +262,7 @@ trait ProductTermAbilityTrait {
 				}
 			}
 		}
-		return ExtensibleAbilities::add_fields_to_object( $output, 'product_term', $term );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $output, 'product_term', $term );
 	}
 
 	/**
