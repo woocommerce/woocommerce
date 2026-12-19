@@ -65,6 +65,11 @@ class Endpoint {
 	public const RETURN_QUERY_VAR = 'wc_review_return';
 
 	/**
+	 * Query arg marking that a new account would be able to review the order.
+	 */
+	private const REGISTER_QUERY_VAR = 'wc_review_register';
+
+	/**
 	 * Wire the endpoint into WordPress.
 	 *
 	 * Auto-called by the WC dependency container after instantiation. The
@@ -89,6 +94,8 @@ class Endpoint {
 		add_filter( 'woocommerce_create_pages', array( $this, 'inject_review_order_page' ) );
 		add_shortcode( self::SHORTCODE, array( $this, 'render_shortcode' ) );
 		add_filter( 'woocommerce_login_redirect', array( $this, 'maybe_return_to_review' ) );
+		add_filter( 'woocommerce_registration_redirect', array( $this, 'maybe_return_to_review' ) );
+		add_action( 'woocommerce_before_customer_login_form', array( $this, 'print_login_notice' ) );
 	}
 
 	/**
@@ -802,6 +809,11 @@ class Endpoint {
 			return false;
 		}
 
+		// A review needs an author email, and without one the order was never invited to review.
+		if ( ! is_email( $order->get_billing_email() ) ) {
+			return false;
+		}
+
 		/**
 		 * Filter the order statuses that are eligible to access the Review Order page.
 		 *
@@ -848,7 +860,7 @@ class Endpoint {
 		 * that customer to be signed in before it can be reviewed.
 		 *
 		 * Register it unconditionally: this runs both on the front end and in
-		 * `admin-ajax.php`, so an `is_admin()` guard around `add_filter()` would
+		 * `wc-ajax`, so an `is_admin()` guard around `add_filter()` would
 		 * open the page but leave every submission refused. Returning false does
 		 * not reopen the page on a store that also requires an account to
 		 * comment, since that requirement is checked separately.
@@ -863,8 +875,7 @@ class Endpoint {
 
 	/**
 	 * Whether the store's "users must be registered and logged in to comment"
-	 * setting blocks this visitor. `wp_new_comment()` never applies it, so this
-	 * flow has to ask for itself.
+	 * setting blocks this visitor, asked before the form is shown or submitted.
 	 *
 	 * @since 11.4.0
 	 *
@@ -872,6 +883,29 @@ class Endpoint {
 	 */
 	public static function requires_registered_account(): bool {
 		return ! is_user_logged_in() && (bool) get_option( 'comment_registration' );
+	}
+
+	/**
+	 * Tell a visitor sent here from a review link why they have to sign in.
+	 *
+	 * @internal
+	 */
+	public function print_login_notice(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only: only selects which fixed message to show.
+		if ( ! isset( $_GET[ self::RETURN_QUERY_VAR ] ) ) {
+			return;
+		}
+
+		// An order that belongs to an account cannot be reviewed from a new one.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- see above.
+		$can_register = isset( $_GET[ self::REGISTER_QUERY_VAR ] ) && 'yes' === get_option( 'woocommerce_enable_myaccount_registration' );
+
+		wc_print_notice(
+			$can_register
+				? esc_html__( 'Log in or create an account to review your order.', 'woocommerce' )
+				: esc_html__( 'Log in to review your order.', 'woocommerce' ),
+			'notice'
+		);
 	}
 
 	/**
@@ -941,9 +975,16 @@ class Endpoint {
 	private static function login_url( WC_Order $order ): string {
 		$account_page = wc_get_page_permalink( 'myaccount', '' );
 
-		return $account_page
-			? add_query_arg( self::RETURN_QUERY_VAR, rawurlencode( self::get_url( $order ) ), $account_page )
-			: wp_login_url( self::get_url( $order ) );
+		if ( ! $account_page ) {
+			return wp_login_url( self::get_url( $order ) );
+		}
+
+		$args = array( self::RETURN_QUERY_VAR => rawurlencode( self::get_url( $order ) ) );
+		if ( ! $order->get_customer_id() ) {
+			$args[ self::REGISTER_QUERY_VAR ] = '1';
+		}
+
+		return add_query_arg( $args, $account_page );
 	}
 
 	/**

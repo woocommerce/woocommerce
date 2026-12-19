@@ -237,6 +237,21 @@ class EndpointTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox 404s when the order has no billing email.
+	 */
+	public function test_404_when_billing_email_missing(): void {
+		$order = new \WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$_GET = array( 'key' => $order->get_order_key() );
+
+		$this->render( $order->get_id() );
+
+		global $wp_query;
+		$this->assertTrue( $wp_query->is_404 );
+	}
+
+	/**
 	 * @testdox 404s when the order status is not in the eligible set.
 	 */
 	public function test_404_when_status_ineligible(): void {
@@ -1489,6 +1504,13 @@ class EndpointTest extends WC_Unit_Test_Case {
 			(string) $target,
 			'Signing in has to come back to this order.'
 		);
+		$this->assertStringContainsString( 'wc_review_register=1', (string) $target, 'A guest order can be reviewed from a new account.' );
+
+		$order->set_customer_id( self::factory()->user->create() );
+		$order->save();
+		$this->stage_review_order_request( $order );
+
+		$this->assertStringNotContainsString( 'wc_review_register', (string) $this->capture_gate_redirect(), 'A new account cannot review an owned order.' );
 	}
 
 	/**
@@ -1653,5 +1675,35 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$this->assertNotNull( $target );
 		$this->assertFalse( has_filter( 'the_title', array( $this->endpoint, 'maybe_hide_page_title' ) ) );
 		$this->assertFalse( wp_script_is( 'wc-order-review', 'registered' ) );
+	}
+
+	/**
+	 * @testdox The login form says why the visitor is there, offering an account only when it would help.
+	 * @testWith [{"wc_review_return": "x", "wc_review_register": "1"}, "yes", "Log in or create an account to review your order."]
+	 *           [{"wc_review_return": "x", "wc_review_register": "1"}, "no", "Log in to review your order."]
+	 *           [{"wc_review_return": "x"}, "yes", "Log in to review your order."]
+	 *           [{}, "yes", ""]
+	 *
+	 * @param array  $query        Query args on the login page.
+	 * @param string $registration The My Account registration setting.
+	 * @param string $expected     Expected notice, or empty for none.
+	 */
+	public function test_login_notice( array $query, string $registration, string $expected ): void {
+		update_option( 'woocommerce_enable_myaccount_registration', $registration );
+		$_GET = $query;
+
+		ob_start();
+		$this->endpoint->print_login_notice();
+
+		$this->assertSame( $expected, trim( wp_strip_all_tags( (string) ob_get_clean() ) ) );
+	}
+
+	/**
+	 * @testdox Registering from a review link returns to the review, as logging in does.
+	 */
+	public function test_registration_returns_to_the_review(): void {
+		$this->endpoint->init();
+
+		$this->assertNotFalse( has_filter( 'woocommerce_registration_redirect', array( $this->endpoint, 'maybe_return_to_review' ) ) );
 	}
 }

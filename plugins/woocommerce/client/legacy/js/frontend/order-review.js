@@ -471,7 +471,7 @@
 	}
 
 	/**
-	 * Intercept form submit and POST it to admin-ajax.
+	 * Intercept form submit and POST it to wc-ajax.
 	 *
 	 * @param {HTMLFormElement} form
 	 * @param {function(): boolean} validate Returns true when the form is
