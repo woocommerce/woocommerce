@@ -477,6 +477,9 @@ final class WooCommerce {
 		$container->get( Automattic\WooCommerce\Internal\Admin\OrderTaxLookupMigrator::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\ProductDownloads\DownloadableFileAttachments::class )->register();
 		$container->get( ProductUtil::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Locations\LocationsController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\MultiLocationInventory\PosLocationSeeder::class )->register();
 
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\MainQueryController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\CacheController::class )->register();
