@@ -450,6 +450,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		} else {
 			$this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
 		}
+		$intervals_query['where_time_clause'] .= $this->get_intervals_where_clause( $data->intervals, $intervals_query['select_clause'] );
 		$segmenter->add_intervals_segments( $data, $intervals_query, $table_name );
 
 		return $data;
