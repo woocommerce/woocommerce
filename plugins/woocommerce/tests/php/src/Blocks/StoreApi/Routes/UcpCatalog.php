@@ -133,6 +133,35 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A store whose number of decimals isn't the currency's minor unit warns in a successful response, without changing the amounts, and not in an error.
+	 * @testWith ["USD", 2, 1450, null]
+	 *           ["USD", 0, 15, "Amounts in this response are in 0 decimals, but the minor unit of USD is 2 decimals, so they may be misread."]
+	 *           ["JPY", 2, 1450, "Amounts in this response are in 2 decimals, but the minor unit of JPY is 0 decimals, so they may be misread."]
+	 *           ["XYZ", 3, 14500, null]
+	 *
+	 * @param string      $currency Store currency.
+	 * @param int         $decimals Store's number of decimals.
+	 * @param int         $amount   Price amount expected, in the store's decimals.
+	 * @param string|null $expected Warning expected, or null for none.
+	 */
+	public function test_search_warns_when_decimals_differ_from_the_minor_unit( string $currency, int $decimals, int $amount, ?string $expected ): void {
+		update_option( 'woocommerce_currency', $currency );
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+
+		$data     = $this->post( '/catalog/search', array( 'query' => 'Nebula Mug' ) )->get_data();
+		$warnings = array_values( wp_list_filter( $data['messages'] ?? array(), array( 'code' => 'amounts_not_in_minor_unit' ) ) );
+
+		$this->assertSame( 'success', $data['ucp']['status'] );
+		$this->assertSame( $amount, $this->find_product( $data['products'], end( self::$product_ids ) )['price_range']['min']['amount'], 'Amounts stay in the store\'s decimals' );
+		$this->assertSame( null === $expected ? array() : array( 'warning' ), array_column( $warnings, 'type' ) );
+		$this->assertSame( null === $expected ? array() : array( $expected ), array_column( $warnings, 'content' ) );
+
+		$error = $this->post( '/catalog/lookup' )->get_data();
+		$this->assertSame( 'error', $error['ucp']['status'] );
+		$this->assertSame( array(), wp_list_filter( $error['messages'], array( 'code' => 'amounts_not_in_minor_unit' ) ), 'A response without amounts has no warning' );
+	}
+
+	/**
 	 * Price bounds are taken in minor units and applied against the stored price.
 	 */
 	public function test_search_price_filter_takes_minor_units(): void {

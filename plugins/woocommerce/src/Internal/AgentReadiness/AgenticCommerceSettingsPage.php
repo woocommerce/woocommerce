@@ -313,8 +313,9 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	 */
 	private static function requirements( array $checks, array $failing ): array {
 		$texts    = array(
-			'https'         => __( 'Needs HTTPS', 'woocommerce' ),
-			'ucp_discovery' => __( 'Needs a working connection URL', 'woocommerce' ),
+			'https'          => __( 'Needs HTTPS', 'woocommerce' ),
+			'ucp_discovery'  => __( 'Needs a working connection URL', 'woocommerce' ),
+			'price_decimals' => __( 'Needs your currency’s number of decimals', 'woocommerce' ),
 		);
 		$warnings = array();
 		foreach ( $checks as $check ) {
