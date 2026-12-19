@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a misleading console warning about unknown scripts on the block Checkout page for scripts that correctly declare their dependencies.
