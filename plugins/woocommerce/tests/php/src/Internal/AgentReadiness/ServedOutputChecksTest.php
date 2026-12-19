@@ -462,6 +462,19 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A name saved with a straight apostrophe, a spaced hyphen and an inch mark is found as WordPress prints titles, with typographic characters.
+	 */
+	public function test_name_as_wordpress_prints_titles(): void {
+		$this->product->set_name( 'Trainer\'s Kit - 3" Mug' );
+		$this->product->save();
+		$responses                          = $this->good_store();
+		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1>Trainer&#8217;s Kit &#8211; 3&#8243; Mug</h1><p class="price">&#36;10.00</p>' ) );
+		$this->serve( $responses );
+
+		$this->assertTrue( $this->results()['content_in_raw_html'] );
+	}
+
+	/**
 	 * @testdox When the home page times out, also after a redirect, nothing else is loaded and every served check is couldn't check. A product page that doesn't load leaves the page checks couldn't check; with no product, they read the home page alone.
 	 */
 	public function test_couldnt_check(): void {

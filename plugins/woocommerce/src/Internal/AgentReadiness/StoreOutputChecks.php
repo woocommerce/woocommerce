@@ -1192,7 +1192,7 @@ class StoreOutputChecks {
 			$responses,
 			static function ( string $html ) use ( $product ): bool {
 				$text = PageMarkup::text( $html );
-				if ( null === $product || ! str_contains( $text, html_entity_decode( $product->get_name(), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ) {
+				if ( null === $product || ! self::text_has_name( $text, $product->get_name() ) ) {
 					return false;
 				}
 				if ( '' === $product->get_price() ) {
@@ -1208,6 +1208,22 @@ class StoreOutputChecks {
 				return 1 === preg_match( '/(?<!\d)' . preg_quote( $amount, '/' ) . '(?!\d)/', $text );
 			}
 		);
+	}
+
+	/**
+	 * Whether the page text has the product name, as saved or as WordPress prints titles: wptexturize()
+	 * turns a straight apostrophe into a curly one, a spaced hyphen into an en dash, 3" into 3″ and so on.
+	 *
+	 * @param string $text Page text, as PageMarkup::text() reads it.
+	 * @param string $name Product name as saved.
+	 */
+	private static function text_has_name( string $text, string $name ): bool {
+		foreach ( array_unique( array( $name, wptexturize( $name ) ) ) as $printed ) {
+			if ( str_contains( $text, html_entity_decode( $printed, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
