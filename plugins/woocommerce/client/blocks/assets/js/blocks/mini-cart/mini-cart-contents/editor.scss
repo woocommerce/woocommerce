@@ -47,7 +47,7 @@
 	h2.wc-block-mini-cart__title {
 		font-size: 1.5rem;
 		mask-image: none;
-		// Simulate the space taken by notifications in the frontend.
+		// Match the top spacing of the title in the frontend.
 		margin-top: $gap;
 
 		// Because this block contains a rich editor div inside, it's displayed
