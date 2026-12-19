@@ -185,4 +185,29 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( '', wc_get_order( $order->get_id() )->get_payment_mode(), 'An unknown stored value should not be returned' );
 	}
+
+	/**
+	 * @testdox Should work out needs_processing from its own items for each order that has not been saved yet.
+	 */
+	public function test_needs_processing_is_not_shared_between_unsaved_orders(): void {
+		$physical_product = WC_Helper_Product::create_simple_product();
+
+		$digital_product = WC_Helper_Product::create_simple_product();
+		$digital_product->set_virtual( true );
+		$digital_product->set_downloadable( true );
+		$digital_product->save();
+
+		$physical_order = new WC_Order();
+		$physical_item  = new WC_Order_Item_Product();
+		$physical_item->set_product( $physical_product );
+		$physical_order->add_item( $physical_item );
+
+		$digital_order = new WC_Order();
+		$digital_item  = new WC_Order_Item_Product();
+		$digital_item->set_product( $digital_product );
+		$digital_order->add_item( $digital_item );
+
+		$this->assertTrue( $physical_order->needs_processing(), 'An unsaved order with a physical item should need processing' );
+		$this->assertFalse( $digital_order->needs_processing(), 'An unsaved order with only a virtual downloadable item should not reuse another unsaved order\'s result' );
+	}
 }
