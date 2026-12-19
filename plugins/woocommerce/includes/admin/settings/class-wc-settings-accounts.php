@@ -45,11 +45,7 @@ class WC_Settings_Accounts extends WC_Settings_Page {
 		$erasure_text = esc_html__( 'account erasure request', 'woocommerce' );
 		$privacy_text = esc_html__( 'privacy page', 'woocommerce' );
 		if ( current_user_can( 'manage_privacy_options' ) ) {
-			if ( version_compare( get_bloginfo( 'version' ), '5.3', '<' ) ) {
-				$erasure_text = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( 'tools.php?page=remove_personal_data' ) ), $erasure_text );
-			} else {
-				$erasure_text = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( 'erase-personal-data.php' ) ), $erasure_text );
-			}
+			$erasure_text = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( 'erase-personal-data.php' ) ), $erasure_text );
 			$privacy_text = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( 'options-privacy.php' ) ), $privacy_text );
 		}
 
