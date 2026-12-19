@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Set product image alt text in bulk with a new "Image alt text" column in product CSV imports and exports.

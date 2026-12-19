@@ -92,6 +92,13 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	protected $start_time = 0;
 
 	/**
+	 * Warnings about image alt text the current row kept or replaced.
+	 *
+	 * @var WP_Error[]
+	 */
+	private $image_alt_text_warnings = array();
+
+	/**
 	 * Get file raw headers.
 	 *
 	 * @return array
@@ -453,14 +460,121 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 		}
 
 		// Gallery image URLs need converting to IDs before inserting.
+		$gallery_by_position = null;
 		if ( isset( $data['raw_gallery_image_ids'] ) ) {
-			$gallery_image_ids = array();
+			$gallery_image_ids   = array();
+			$gallery_by_position = array();
 
-			foreach ( $data['raw_gallery_image_ids'] as $image_id ) {
-				$gallery_image_ids[] = $this->get_attachment_id_from_url( $image_id, $product->get_id() );
+			foreach ( $data['raw_gallery_image_ids'] as $position => $image_id ) {
+				$attachment_id                          = $this->get_attachment_id_from_url( $image_id, $product->get_id() );
+				$gallery_image_ids[]                    = $attachment_id;
+				$gallery_by_position[ (int) $position ] = $attachment_id;
 			}
 			$product->set_gallery_image_ids( $gallery_image_ids );
 		}
+
+		if ( ! empty( $data['image_alt_text'] ) && is_array( $data['image_alt_text'] ) ) {
+			if ( null !== $gallery_by_position ) {
+				// Alt texts follow the Images cell: the featured image first, then the gallery, keeping the gaps of skipped values.
+				$image_ids = array( (int) $product->get_image_id( 'edit' ) );
+				foreach ( $gallery_by_position as $position => $attachment_id ) {
+					$image_ids[ $position + 1 ] = (int) $attachment_id;
+				}
+			} else {
+				// Without an Images cell, follow the product's images as the exporter lists them, skipping those it skips.
+				$image_ids = array_values(
+					array_filter(
+						array_map( 'intval', array_merge( array( $product->get_image_id( 'edit' ) ), $product->get_gallery_image_ids( 'edit' ) ) ),
+						static function ( int $image_id ): bool {
+							return $image_id && wp_get_attachment_image_src( $image_id, 'full' );
+						}
+					)
+				);
+			}
+
+			$this->set_image_alt_text( $image_ids, $data['image_alt_text'] );
+		}
+	}
+
+	/**
+	 * Set the alt text of a row's images.
+	 *
+	 * Alt text belongs to the attachment, which other products can share. Empty alt text is filled in; text an image
+	 * already has is only replaced when updating existing products, and each replaced or kept text is reported.
+	 *
+	 * @param array<int, int>    $image_ids Attachment IDs keyed by their position in the Images cell.
+	 * @param array<int, string> $alt_texts Alt texts keyed by the same positions.
+	 */
+	private function set_image_alt_text( array $image_ids, array $alt_texts ): void {
+		foreach ( $image_ids as $position => $image_id ) {
+			$alt_text = isset( $alt_texts[ $position ] ) ? (string) $alt_texts[ $position ] : '';
+
+			if ( ! $image_id || '' === $alt_text ) {
+				continue;
+			}
+
+			$current = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true );
+
+			if ( $current === $alt_text ) {
+				continue;
+			}
+
+			if ( '' !== $current && empty( $this->params['update_existing'] ) ) {
+				$this->image_alt_text_warnings[] = new WP_Error(
+					'woocommerce_product_importer_image_alt_text_kept',
+					sprintf(
+						/* translators: 1: Image file name, 2: Alt text the image already has, 3: Alt text from the CSV row. */
+						esc_html__( 'Kept the alt text "%2$s" of image %1$s instead of "%3$s". To replace it, import with "Update existing products".', 'woocommerce' ),
+						esc_html( $this->get_image_label( $image_id ) ),
+						esc_html( $current ),
+						esc_html( $alt_text )
+					)
+				);
+				continue;
+			}
+
+			update_post_meta( $image_id, '_wp_attachment_image_alt', wp_slash( $alt_text ) );
+
+			if ( '' !== $current ) {
+				$this->image_alt_text_warnings[] = new WP_Error(
+					'woocommerce_product_importer_image_alt_text_replaced',
+					sprintf(
+						/* translators: 1: Image file name, 2: Alt text the image had, 3: Alt text from the CSV row. */
+						esc_html__( 'Replaced the alt text "%2$s" of image %1$s with "%3$s". The image shows this alt text everywhere it is used.', 'woocommerce' ),
+						esc_html( $this->get_image_label( $image_id ) ),
+						esc_html( $current ),
+						esc_html( $alt_text )
+					)
+				);
+			}
+		}
+	}
+
+	/**
+	 * Name an image in a warning: its file name, or its ID when it has no file.
+	 *
+	 * @param int $image_id Attachment ID.
+	 * @return string
+	 */
+	private function get_image_label( int $image_id ): string {
+		$file = get_attached_file( $image_id );
+
+		/* translators: %d: Attachment ID. */
+		return $file ? wp_basename( $file ) : sprintf( __( '#%d', 'woocommerce' ), $image_id );
+	}
+
+	/**
+	 * Return the image alt text warnings raised since the last call, and clear them.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return WP_Error[]
+	 */
+	protected function take_image_alt_text_warnings(): array {
+		$warnings                      = $this->image_alt_text_warnings;
+		$this->image_alt_text_warnings = array();
+
+		return $warnings;
 	}
 
 	/**

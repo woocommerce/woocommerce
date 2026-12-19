@@ -951,6 +951,27 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	}
 
 	/**
+	 * Parse the image alt text field, a list matched by position to the Images field.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $value Field value.
+	 * @return string[] Alt texts keyed by image position, or an empty array for an empty cell.
+	 */
+	public function parse_image_alt_text_field( $value ) {
+		$value = $this->unescape_data( (string) $value );
+
+		if ( '' === trim( $value ) ) {
+			return array();
+		}
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- The separator filter parse_images_field() applies, so both cells split alike.
+		$separator = apply_filters( 'woocommerce_product_import_image_separator', ',' );
+
+		return array_map( 'sanitize_text_field', $this->explode_values( $value, $separator ) );
+	}
+
+	/**
 	 * Parse dates from a CSV.
 	 * Dates requires the format YYYY-MM-DD and time is optional.
 	 *
@@ -1228,6 +1249,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			'tag_ids_spaces'    => array( $this, 'parse_tags_spaces_field' ),
 			'shipping_class_id' => array( $this, 'parse_shipping_class_field' ),
 			'images'            => array( $this, 'parse_images_field' ),
+			'image_alt_text'    => array( $this, 'parse_image_alt_text_field' ),
 			'sku'               => array( $this, 'parse_sku_field' ),
 			'parent_id'         => array( $this, 'parse_relative_field' ),
 			'grouped_products'  => array( $this, 'parse_relative_comma_field' ),
@@ -1882,6 +1904,9 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 
 			$result = is_wp_error( $relationships ) ? $relationships : $this->process_item( $parsed_data );
 
+			// Image alt text is already written when a row fails to save, so its warnings are kept either way.
+			$alt_text_warnings = $this->take_image_alt_text_warnings();
+
 			if ( is_wp_error( $result ) ) {
 				if ( $id_exists && $sku_exists && $id !== $id_from_sku ) {
 					$result = $this->add_sku_conflict_hint( $result, $id, (string) $sku, $id_from_sku );
@@ -1896,7 +1921,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 				$data['imported'][] = $result['id'];
 			}
 
-			if ( $row_warnings && ! $result instanceof WP_Error ) {
+			$row_warnings = $result instanceof WP_Error ? $alt_text_warnings : array_merge( $row_warnings, $alt_text_warnings );
+			if ( $row_warnings ) {
 				$warning_data = array(
 					'row'      => $this->get_row_id( $parsed_data ),
 					'severity' => 'warning',
