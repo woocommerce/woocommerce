@@ -220,9 +220,9 @@ class WC_Widget_Brand_Nav extends WC_Widget {
 		} elseif ( is_post_type_archive( 'product' ) || is_page( wc_get_page_id( 'shop' ) ) ) {
 			$link = get_post_type_archive_link( 'product' );
 		} elseif ( is_product_category() ) {
-			$link = get_term_link( get_query_var( 'product_cat' ), 'product_cat' );
+			$link = $this->get_queried_terms_url( 'product_cat' );
 		} elseif ( is_product_tag() ) {
-			$link = get_term_link( get_query_var( 'product_tag' ), 'product_tag' );
+			$link = $this->get_queried_terms_url( 'product_tag' );
 		} elseif ( is_tax() ) {
 			// Handle any taxonomy archive, including attributes
 			$queried_object = get_queried_object();
