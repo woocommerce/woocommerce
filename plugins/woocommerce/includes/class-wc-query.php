@@ -428,12 +428,17 @@ class WC_Query {
 			$shop_page = get_post( $shop_page_id );
 		} elseif ( ! $q->is_post_type_archive( 'product' ) && ! $q->is_tax( get_object_taxonomies( 'product' ) ) ) {
 			// Only apply to product categories, the product post archive, the shop page, product tags, and product attribute taxonomies.
-			if ( $q->is_search() ) {
-				// Exclude products flagged as hidden from search (catalog_visibility = hidden or catalog).
+			// A post_type list (e.g. ?post_type[]=product) isn't flagged as a post type archive by WP_Query.
+			$queries_products = in_array( 'product', (array) $q->get( 'post_type' ), true );
+
+			if ( $q->is_search() || $queries_products ) {
+				// Exclude products flagged as hidden from search (catalog_visibility = hidden or catalog),
+				// or from catalog listings (hidden or search only) when not searching.
 				// Applied inline rather than via get_tax_query() to avoid pulling in layered nav filters
 				// and the woocommerce_product_query_tax_query hook, which are scoped to product archives.
 				$product_visibility_terms = wc_get_product_visibility_term_ids();
-				$exclude_term_id          = isset( $product_visibility_terms['exclude-from-search'] ) ? (int) $product_visibility_terms['exclude-from-search'] : 0;
+				$exclude_term_key         = $q->is_search() ? 'exclude-from-search' : 'exclude-from-catalog';
+				$exclude_term_id          = isset( $product_visibility_terms[ $exclude_term_key ] ) ? (int) $product_visibility_terms[ $exclude_term_key ] : 0;
 
 				if ( $exclude_term_id > 0 ) {
 					$existing_tax_query   = $q->get( 'tax_query' );

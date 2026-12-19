@@ -486,4 +486,42 @@ class WC_Query_Test extends \WC_Unit_Test_Case {
 		$wp_the_query = $previous_wp_the_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$wp_query     = $previous_wp_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
+
+	/**
+	 * @testdox A non-search listing with a post_type list containing product excludes products hidden from the catalog.
+	 */
+	public function test_post_type_list_listing_excludes_products_hidden_from_catalog() {
+		$visible_product = WC_Helper_Product::create_simple_product();
+		$visible_product->set_catalog_visibility( 'visible' );
+		$visible_product->save();
+
+		$hidden_product = WC_Helper_Product::create_simple_product();
+		$hidden_product->set_catalog_visibility( 'hidden' );
+		$hidden_product->save();
+
+		$search_only_product = WC_Helper_Product::create_simple_product();
+		$search_only_product->set_catalog_visibility( 'search' );
+		$search_only_product->save();
+
+		global $wp_the_query, $wp_query;
+		$previous_wp_the_query = $wp_the_query;
+		$previous_wp_query     = $wp_query;
+
+		$query        = new WP_Query();
+		$wp_the_query = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp_query     = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$query->query( array( 'post_type' => array( 'product' ) ) );
+		$found_ids = wp_list_pluck( $query->posts, 'ID' );
+
+		$this->assertContains( $visible_product->get_id(), $found_ids, 'Visible products should be listed.' );
+		$this->assertNotContains( $hidden_product->get_id(), $found_ids, 'Hidden products should not be listed.' );
+		$this->assertNotContains( $search_only_product->get_id(), $found_ids, 'Search-only products should not be listed in a catalog listing.' );
+
+		$wp_the_query = $previous_wp_the_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp_query     = $previous_wp_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$visible_product->delete( true );
+		$hidden_product->delete( true );
+		$search_only_product->delete( true );
+	}
 }
