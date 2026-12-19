@@ -19,6 +19,9 @@ parameters:
 		- vendor/autoload.php
 		- tests/Tools/phpstan/AbilityClassRule.php
 		- tests/Tools/phpstan/AbilityRegistrationRule.php
+		- tests/Tools/phpstan/AbilitiesPathTrait.php
+		- tests/Tools/phpstan/AbilityErrorCodeRule.php
+		- tests/Tools/phpstan/AbilityDirectWriteRule.php
 		- tests/Tools/phpstan/SplObjectStorageMethodRule.php
 	scanDirectories:
 		- vendor/wordpress/abilities-api
@@ -69,6 +72,14 @@ services:
 			- phpstan.rules.rule
 	-
 		class: Automattic\WooCommerce\Testing\Tools\phpstan\AbilityRegistrationRule
+		tags:
+			- phpstan.rules.rule
+	-
+		class: Automattic\WooCommerce\Testing\Tools\phpstan\AbilityErrorCodeRule
+		tags:
+			- phpstan.rules.rule
+	-
+		class: Automattic\WooCommerce\Testing\Tools\phpstan\AbilityDirectWriteRule
 		tags:
 			- phpstan.rules.rule
 	-
