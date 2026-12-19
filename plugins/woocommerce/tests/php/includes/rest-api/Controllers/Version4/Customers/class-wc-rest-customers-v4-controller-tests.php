@@ -27,6 +27,8 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	/**
 	 * Administrator ID used to authenticate requests.
 	 *
+	 * Tests that edit or delete users switch to a super admin, because on multisite only super admins can do that.
+	 *
 	 * @var int
 	 */
 	private static $administrator_id;
@@ -352,6 +354,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * Test UPDATE endpoint updates customer with correct schema.
 	 */
 	public function test_customers_update_endpoint(): void {
+		wp_set_current_user( self::create_super_admin() );
 		$customer = $this->create_test_customer();
 
 		$update_data = array(
@@ -420,6 +423,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * Test DELETE endpoint removes customer.
 	 */
 	public function test_customers_delete_endpoint(): void {
+		wp_set_current_user( self::create_super_admin() );
 		$customer    = $this->create_test_customer();
 		$customer_id = $customer->get_id();
 
@@ -435,8 +439,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( $response_data['id'], $customer_id );
 
 		// Check the customer was actually deleted.
-		$customer_check = new WC_Customer( $customer_id );
-		$this->assertEmpty( $customer_check->get_id() );
+		$this->assert_user_deleted( $customer_id );
 	}
 
 	/**
@@ -939,6 +942,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * Test edge case: updating customer email to existing email.
 	 */
 	public function test_update_customer_email_to_existing(): void {
+		wp_set_current_user( self::create_super_admin() );
 		$customer1 = $this->create_test_customer();
 		$customer2 = $this->create_test_customer(
 			array(
@@ -962,6 +966,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * Test edge case: deleting customer without force parameter.
 	 */
 	public function test_delete_customer_without_force(): void {
+		wp_set_current_user( self::create_super_admin() );
 		$customer = $this->create_test_customer();
 
 		$request  = new WP_REST_Request( 'DELETE', '/wc/v4/customers/' . $customer->get_id() );
@@ -975,6 +980,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * Test edge case: updating administrator customer email.
 	 */
 	public function test_update_administrator_email(): void {
+		wp_set_current_user( self::create_super_admin() );
 		// Create an administrator user.
 		$admin_user = $this->factory->user->create(
 			array(
@@ -1000,6 +1006,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * Test edge case: deleting administrator customer.
 	 */
 	public function test_delete_administrator_customer(): void {
+		wp_set_current_user( self::create_super_admin() );
 		// Create an administrator user.
 		$admin_user = $this->factory->user->create(
 			array(
