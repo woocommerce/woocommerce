@@ -76,16 +76,13 @@ const PriceSliderEdit = ( {
 		return <>{ __( 'Loading…', 'woocommerce' ) }</>;
 	}
 
-	const { min, max, currentMin, currentMax } = rangeInput;
-	const formattedMinPrice = formatPrice(
-		currentMin,
-		getCurrency( { minorUnit: 0 } )
-	);
+	const { min, max, currentMin, currentMax, currency } = rangeInput;
+	// Format with the currency of the Store API response that gave the
+	// amounts. The store currency (wcSettings) can differ from it.
+	const sliderCurrency = getCurrency( { ...currency, minorUnit: 0 } );
+	const formattedMinPrice = formatPrice( currentMin, sliderCurrency );
 
-	const formattedMaxPrice = formatPrice(
-		currentMax,
-		getCurrency( { minorUnit: 0 } )
-	);
+	const formattedMaxPrice = formatPrice( currentMax, sliderCurrency );
 
 	const priceMin = showInputFields ? (
 		<input className="min" type="text" defaultValue={ formattedMinPrice } />
