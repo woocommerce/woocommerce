@@ -45,13 +45,13 @@ class StyleAttributesUtilsTest extends WC_Unit_Test_Case {
 	 * @return array<string, array{array<int, string>, array<int, string>, string, string}>
 	 */
 	public function provider_style_handler_dispatch(): array {
-		$all_classes = 'has-font-size has-large-font-size has-text-color has-vivid-red-color extra';
+		$all_classes = 'has-large-font-size has-text-color has-vivid-red-color extra';
 		$padding     = 'padding-top:8px;';
 
 		return array(
 			'empty properties'                 => array( array(), array(), $all_classes, $padding ),
-			'requested properties'             => array( array( 'font_size', 'extra_classes' ), array(), 'has-font-size has-large-font-size extra', '' ),
-			'exclude extra_classes'            => array( array(), array( 'extra_classes' ), 'has-font-size has-large-font-size has-text-color has-vivid-red-color', $padding ),
+			'requested properties'             => array( array( 'font_size', 'extra_classes' ), array(), 'has-large-font-size extra', '' ),
+			'exclude extra_classes'            => array( array(), array( 'extra_classes' ), 'has-large-font-size has-text-color has-vivid-red-color', $padding ),
 			'exclude font_size'                => array( array(), array( 'font_size' ), 'has-text-color has-vivid-red-color extra', $padding ),
 			'exclude padding'                  => array( array(), array( 'padding' ), $all_classes, '' ),
 			'requested and excluded font_size' => array( array( 'font_size' ), array( 'font_size' ), '', '' ),
@@ -142,7 +142,7 @@ class StyleAttributesUtilsTest extends WC_Unit_Test_Case {
 					'backgroundColor' => 'base',
 					'fontSize'        => 'small',
 				),
-				array( 'has-text-color', 'has-contrast-color', 'has-background', 'has-base-background-color', 'has-small-font-size', 'has-font-size' ),
+				array( 'has-text-color', 'has-contrast-color', 'has-background', 'has-base-background-color', 'has-small-font-size' ),
 				array(),
 			),
 			'custom gradient'                            => array(
@@ -202,7 +202,7 @@ class StyleAttributesUtilsTest extends WC_Unit_Test_Case {
 						'border'     => 'invalid',
 					),
 				),
-				array( 'has-text-color', 'has-contrast-color', 'has-small-font-size', 'has-font-size', 'has-border-color', 'has-contrast-border-color' ),
+				array( 'has-text-color', 'has-contrast-color', 'has-small-font-size', 'has-border-color', 'has-contrast-border-color' ),
 				array(),
 			),
 		);
