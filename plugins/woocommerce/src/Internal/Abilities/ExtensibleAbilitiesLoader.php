@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Internal\Abilities\Resources\CustomerResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderItemResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderRefundResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\ProductAttributeResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductReviewResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductTermResource;
@@ -71,6 +72,7 @@ class ExtensibleAbilitiesLoader {
 		CustomerResource::register();
 		ProductReviewResource::register();
 		ProductTermResource::register();
+		ProductAttributeResource::register();
 		ShippingMethodResource::register();
 	}
 
