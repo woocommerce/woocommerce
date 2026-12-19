@@ -79,6 +79,14 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	protected $cache_timeout = 3600;
 
 	/**
+	 * Maximum number of intervals a metric-sorted stats report may generate.
+	 *
+	 * @since 11.5.0
+	 * @var int
+	 */
+	protected const MAX_STATS_INTERVAL_COUNT = 500000;
+
+	/**
 	 * Cache identifier.
 	 *
 	 * @var string
@@ -146,6 +154,14 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @var array
 	 */
 	private $limit_parameters = array();
+
+	/**
+	 * Pagination and ordering context used while filling missing intervals.
+	 *
+	 * @since 11.5.0
+	 * @var array
+	 */
+	private $missing_interval_page_context = array();
 
 	/**
 	 * Data store context used to pass to filters.
@@ -512,7 +528,197 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	}
 
 	/**
+	 * Get pagination and ordering context for page-bounded missing-interval fabrication.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $query_args              Query parameters.
+	 * @param array $params                  Query limit parameters.
+	 * @param int   $db_interval_count       Database interval count.
+	 * @param int   $expected_interval_count Expected interval count.
+	 * @param bool  $exact_zero_fill         Whether exact zero-row ranking is required.
+	 * @return array
+	 */
+	protected function get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill = false ) {
+		return array(
+			'page_no'                 => (int) $query_args['page'],
+			'per_page'                => (int) $params['per_page'],
+			'db_interval_count'       => (int) $db_interval_count,
+			'expected_interval_count' => (int) $expected_interval_count,
+			'orderby'                 => (string) $query_args['orderby'],
+			'order'                   => (string) $query_args['order'],
+			'exact_zero_fill'         => (bool) $exact_zero_fill,
+		);
+	}
+
+	/**
+	 * Get all database interval IDs, with metric values when sorting by a metric.
+	 *
+	 * The clone removes pagination clauses some stores copy into the interval query before
+	 * enumerating intervals. Pagination is applied only to the data-row query afterwards.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $orderby Report orderby argument.
+	 * @return array{intervals: array, metric_values: array}
+	 */
+	protected function get_db_intervals_data( $orderby ) {
+		global $wpdb;
+
+		$interval_query = clone $this->interval_query;
+		$interval_query->clear_sql_clause( array( 'limit', 'order_by' ) );
+		$orderby       = (string) $orderby;
+		$metric_values = array();
+
+		if ( 'date' !== strtolower( $orderby ) && isset( $this->report_columns[ $orderby ] ) ) {
+			$interval_query->add_sql_clause( 'select', ', ' . $this->report_columns[ $orderby ] );
+			$rows = $wpdb->get_results(
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- cache ok, DB call ok, unprepared SQL ok.
+				$interval_query->get_query_statement(),
+				ARRAY_A
+			);
+
+			if ( ! is_array( $rows ) ) {
+				$rows = array();
+			}
+
+			$intervals = array();
+			foreach ( $rows as $row ) {
+				$intervals[]                            = $row['time_interval'];
+				$metric_values[ $row['time_interval'] ] = $row[ $orderby ] ?? null;
+			}
+		} else {
+			$intervals = $wpdb->get_col(
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- cache ok, DB call ok, unprepared SQL ok.
+				$interval_query->get_query_statement()
+			);
+
+			if ( ! is_array( $intervals ) ) {
+				$intervals = array();
+			}
+		}
+
+		return array(
+			'intervals'     => $intervals,
+			'metric_values' => $metric_values,
+		);
+	}
+
+	/**
+	 * Whether metric values include zero or negative intervals requiring exact zero-row ranking.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $metric_values Metric values keyed by time interval.
+	 * @return bool
+	 */
+	protected function metric_values_include_nonpositive( $metric_values ) {
+		foreach ( $metric_values as $metric_value ) {
+			if ( ( $metric_value <=> 0 ) <= 0 ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Update interval SQL pagination, fetching every database row when exact zero-row ranking needs them.
+	 *
+	 * Keeps the original update_intervals_sql_params() signature intact for subclasses overriding it.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array  $query_args              Query arguments.
+	 * @param int    $db_interval_count       Database interval count.
+	 * @param int    $expected_interval_count Expected interval count on the output.
+	 * @param string $table_name              Name of the db table relevant for the date constraint.
+	 * @param bool   $exact_zero_fill         Whether exact zero-row ranking needs every database row.
+	 */
+	protected function update_intervals_sql_params_for_zero_fill( &$query_args, $db_interval_count, $expected_interval_count, $table_name, $exact_zero_fill = false ): void {
+		$this->update_intervals_sql_params( $query_args, $db_interval_count, $expected_interval_count, $table_name );
+
+		if ( $exact_zero_fill && 'date' !== strtolower( (string) $query_args['orderby'] ) ) {
+			$this->interval_query->clear_sql_clause( 'limit' );
+		}
+	}
+
+	/**
+	 * Fills in interval gaps from DB with only the 0-filled objects needed for the requested page.
+	 *
+	 * Keeps the original fill_in_missing_intervals() signature intact for subclasses overriding it.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array     $db_intervals   Array of all intervals present in the db.
+	 * @param \DateTime $start_datetime Start date.
+	 * @param \DateTime $end_datetime   End date.
+	 * @param string    $time_interval  Time interval, e.g. day, week, month.
+	 * @param \stdClass $data           Data with SQL extracted intervals.
+	 * @param array     $page_context   Pagination and ordering context.
+	 * @return \stdClass
+	 */
+	protected function fill_in_missing_intervals_for_page( $db_intervals, $start_datetime, $end_datetime, $time_interval, &$data, $page_context ) {
+		$previous_context                    = $this->missing_interval_page_context;
+		$this->missing_interval_page_context = $page_context;
+
+		try {
+			return $this->fill_in_missing_intervals( $db_intervals, $start_datetime, $end_datetime, $time_interval, $data );
+		} finally {
+			$this->missing_interval_page_context = $previous_context;
+		}
+	}
+
+	/**
+	 * Assemble the requested interval page, including zero-fill, ordering, trimming,
+	 * and removal of an internally selected hidden orderby metric.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array     $db_intervals           Array of all intervals present in the db.
+	 * @param array     $query_args             Query parameters.
+	 * @param array     $params                 Query limit parameters.
+	 * @param \stdClass $data                   Data with SQL extracted intervals.
+	 * @param int       $db_interval_count      Database interval count.
+	 * @param int       $expected_interval_count Expected interval count on the output.
+	 * @param bool      $exact_zero_fill        Whether exact zero-row ranking is required.
+	 * @param bool      $hidden_orderby         Whether the orderby metric was selected only internally.
+	 * @return \stdClass
+	 */
+	protected function assemble_interval_page( $db_intervals, $query_args, $params, &$data, $db_interval_count, $expected_interval_count, $exact_zero_fill = false, $hidden_orderby = false ) {
+		if ( $exact_zero_fill || TimeInterval::intervals_missing( $expected_interval_count, $db_interval_count, $params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $data->intervals ) ) ) {
+			$this->fill_in_missing_intervals_for_page(
+				$db_intervals,
+				$query_args['adj_after'],
+				$query_args['adj_before'],
+				$query_args['interval'],
+				$data,
+				$this->get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill )
+			);
+			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
+			if ( count( $data->intervals ) > $params['per_page'] ) {
+				$this->remove_extra_records( $data, $query_args['page'], $params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
+			}
+		} else {
+			$this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
+		}
+
+		if ( $hidden_orderby ) {
+			unset( $data->totals->{$query_args['orderby']} );
+			foreach ( $data->intervals as $idx => $interval ) {
+				unset( $data->intervals[ $idx ][ $query_args['orderby'] ] );
+			}
+		}
+
+		return $data;
+	}
+
+	/**
 	 * Fills in interval gaps from DB with 0-filled objects.
+	 *
+	 * When called through fill_in_missing_intervals_for_page(), only the missing
+	 * intervals needed for the requested page are fabricated. Direct calls keep the
+	 * legacy behavior of filling the whole range.
 	 *
 	 * @param array     $db_intervals   Array of all intervals present in the db.
 	 * @param \DateTime $start_datetime Start date.
@@ -523,9 +729,38 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 */
 	protected function fill_in_missing_intervals( $db_intervals, $start_datetime, $end_datetime, $time_interval, &$data ) {
 		// @todo This is ugly and messy.
-		$local_tz = new \DateTimeZone( wc_timezone_string() );
-		// At this point, we don't know when we can stop iterating, as the ordering can be based on any value.
+		$local_tz     = new \DateTimeZone( wc_timezone_string() );
 		$time_ids     = array_flip( wp_list_pluck( $data->intervals, 'time_interval' ) );
+		$page_context = $this->missing_interval_page_context;
+
+		$missing_ordinal       = 0;
+		$missing_ordinal_start = 0;
+		$missing_ordinal_end   = null;
+		$limit_to_page         = false;
+
+		if ( ! empty( $page_context ) && 'date' !== strtolower( (string) $page_context['orderby'] ) ) {
+			$limit_to_page           = true;
+			$expected_interval_count = (int) $page_context['expected_interval_count'];
+			$db_interval_count       = (int) $page_context['db_interval_count'];
+			$items_per_page          = (int) $page_context['per_page'];
+			$page_no                 = (int) $page_context['page_no'];
+			$zero_interval_count     = max( 0, $expected_interval_count - $db_interval_count );
+			$page_start              = ( $page_no - 1 ) * $items_per_page;
+			$page_end                = min( $page_no * $items_per_page, $expected_interval_count ) - 1;
+			$zero_block_start        = 'asc' === strtolower( (string) $page_context['order'] ) ? 0 : $db_interval_count;
+			$zero_block_end          = $zero_block_start + $zero_interval_count - 1;
+			$fill_start              = max( $page_start, $zero_block_start );
+			$fill_end                = min( $page_end, $zero_block_end );
+
+			if ( $fill_start <= $fill_end ) {
+				$missing_ordinal_start = $fill_start - $zero_block_start;
+				$missing_ordinal_end   = $fill_end - $zero_block_start;
+			} else {
+				$missing_ordinal_start = 1;
+				$missing_ordinal_end   = 0;
+			}
+		}
+
 		$db_intervals = array_flip( $db_intervals );
 		// Totals object used to get all needed properties.
 		$totals_arr = get_object_vars( $data->totals );
@@ -534,6 +769,99 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 		}
 		// @todo Should 'products' be in intervals?
 		unset( $totals_arr['products'] );
+
+		if ( $limit_to_page && ! empty( $page_context['exact_zero_fill'] ) ) {
+			$this->update_interval_boundary_dates( $start_datetime, $end_datetime, $time_interval, $data->intervals );
+
+			$orderby                   = (string) $page_context['orderby'];
+			$direction                 = strtolower( (string) $page_context['order'] );
+			$before_zero_rows          = array();
+			$after_zero_rows           = array();
+			$zero_rows_by_time_id      = array();
+			$metric_compare_by_time_id = array();
+
+			foreach ( $data->intervals as $row ) {
+				$time_id           = $row['time_interval'];
+				$metric_comparison = isset( $row[ $orderby ] ) ? $row[ $orderby ] <=> 0 : 0;
+
+				$metric_compare_by_time_id[ $time_id ] = $metric_comparison;
+				if ( 0 === $metric_comparison ) {
+					$zero_rows_by_time_id[ $time_id ] = $row;
+				} elseif ( ( 'desc' === $direction && $metric_comparison > 0 ) || ( 'desc' !== $direction && $metric_comparison < 0 ) ) {
+					$before_zero_rows[] = $row;
+				} else {
+					$after_zero_rows[] = $row;
+				}
+			}
+
+			$before_zero_data = (object) array( 'intervals' => $before_zero_rows );
+			$this->sort_intervals( $before_zero_data, $orderby, $direction );
+			$before_zero_rows = $before_zero_data->intervals;
+
+			$after_zero_data = (object) array( 'intervals' => $after_zero_rows );
+			$this->sort_intervals( $after_zero_data, $orderby, $direction );
+			$after_zero_rows = $after_zero_data->intervals;
+
+			$before_zero_count = count( $before_zero_rows );
+			$after_zero_count  = count( $after_zero_rows );
+			$zero_row_count    = max( 0, $expected_interval_count - $before_zero_count - $after_zero_count );
+			$zero_block_start  = $before_zero_count;
+			$zero_block_end    = $zero_block_start + $zero_row_count - 1;
+
+			$before_page_end = min( $page_end, $before_zero_count - 1 );
+			$before_page     = $page_start <= $before_page_end ? array_slice( $before_zero_rows, $page_start, $before_page_end - $page_start + 1 ) : array();
+
+			$after_block_start = $zero_block_start + $zero_row_count;
+			$after_start       = max( 0, $page_start - $after_block_start );
+			$after_end         = min( $after_zero_count - 1, $page_end - $after_block_start );
+			$after_page        = $after_start <= $after_end ? array_slice( $after_zero_rows, $after_start, $after_end - $after_start + 1 ) : array();
+
+			$zero_page      = array();
+			$zero_ordinal   = 0;
+			$zero_fill_from = max( $page_start, $zero_block_start ) - $zero_block_start;
+			$zero_fill_to   = min( $page_end, $zero_block_end ) - $zero_block_start;
+			$current_time   = clone $start_datetime;
+
+			while ( $zero_fill_from <= $zero_fill_to && $current_time <= $end_datetime ) {
+				$next_start = TimeInterval::iterate( $current_time, $time_interval );
+				$time_id    = TimeInterval::time_interval_id( $time_interval, $current_time );
+
+				if ( 0 === ( $metric_compare_by_time_id[ $time_id ] ?? 0 ) ) {
+					if ( $zero_ordinal >= $zero_fill_from && $zero_ordinal <= $zero_fill_to ) {
+						if ( isset( $zero_rows_by_time_id[ $time_id ] ) ) {
+							$zero_page[] = $zero_rows_by_time_id[ $time_id ];
+						} else {
+							if ( $next_start > $end_datetime ) {
+								$interval_end = $end_datetime->format( 'Y-m-d H:i:s' );
+							} else {
+								$prev_end_timestamp = (int) $next_start->format( 'U' ) - 1;
+								$prev_end           = new \DateTime();
+								$prev_end->setTimestamp( $prev_end_timestamp );
+								$prev_end->setTimezone( $local_tz );
+								$interval_end = $prev_end->format( 'Y-m-d H:i:s' );
+							}
+
+							$record_arr                  = array();
+							$record_arr['time_interval'] = $time_id;
+							$record_arr['date_start']    = $current_time->format( 'Y-m-d H:i:s' );
+							$record_arr['date_end']      = $interval_end;
+							$zero_page[]                 = array_merge( $record_arr, $totals_arr );
+						}
+					}
+
+					++$zero_ordinal;
+					if ( $zero_ordinal > $zero_fill_to ) {
+						break;
+					}
+				}
+
+				$current_time = $next_start;
+			}
+
+			$data->intervals = array_merge( $before_page, $zero_page, $after_page );
+			return $data;
+		}
+
 		while ( $start_datetime <= $end_datetime ) {
 			$next_start = TimeInterval::iterate( $start_datetime, $time_interval );
 			$time_id    = TimeInterval::time_interval_id( $time_interval, $start_datetime );
@@ -552,15 +880,31 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 				$record               = &$data->intervals[ $time_ids[ $time_id ] ];
 				$record['date_start'] = $start_datetime->format( 'Y-m-d H:i:s' );
 				$record['date_end']   = $interval_end;
+				unset( $time_ids[ $time_id ] );
 			} elseif ( ! array_key_exists( $time_id, $db_intervals ) ) {
 				// For intervals present in the db outside of this time frame, do nothing.
-				// For intervals not present in the db, fabricate it.
-				$record_arr                  = array();
-				$record_arr['time_interval'] = $time_id;
-				$record_arr['date_start']    = $start_datetime->format( 'Y-m-d H:i:s' );
-				$record_arr['date_end']      = $interval_end;
-				$data->intervals[]           = array_merge( $record_arr, $totals_arr );
+				// For intervals not present in the db, fabricate only the ones the requested page can contain.
+				if (
+					! $limit_to_page
+					|| ( $missing_ordinal >= $missing_ordinal_start && $missing_ordinal <= $missing_ordinal_end )
+				) {
+					$record_arr                  = array();
+					$record_arr['time_interval'] = $time_id;
+					$record_arr['date_start']    = $start_datetime->format( 'Y-m-d H:i:s' );
+					$record_arr['date_end']      = $interval_end;
+					$data->intervals[]           = array_merge( $record_arr, $totals_arr );
+				}
+				++$missing_ordinal;
 			}
+
+			if (
+				$limit_to_page
+				&& empty( $time_ids )
+				&& $missing_ordinal > $missing_ordinal_end
+			) {
+				break;
+			}
+
 			$start_datetime = $next_start;
 		}
 		return $data;
@@ -775,7 +1119,7 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 			$this->clear_sql_clause( 'limit' );
 			$this->add_sql_clause( 'limit', 'LIMIT 0,' . $params['per_page'] );
 		} else {
-			if ( 'asc' === $query_args['order'] ) {
+			if ( 'asc' === strtolower( (string) $query_args['order'] ) ) {
 				$offset = ( ( $query_args['page'] - 1 ) * $params['per_page'] ) - ( $expected_interval_count - $db_interval_count );
 				$offset = $offset < 0 ? 0 : $offset;
 				$count  = $query_args['page'] * $params['per_page'] - ( $expected_interval_count - $db_interval_count );
@@ -784,11 +1128,13 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 				} elseif ( $count > $params['per_page'] ) {
 					$count = $params['per_page'];
 				}
-
-				$this->clear_sql_clause( 'limit' );
-				$this->add_sql_clause( 'limit', 'LIMIT ' . $offset . ',' . $count );
+			} else {
+				$offset = ( $query_args['page'] - 1 ) * $params['per_page'];
+				$count  = $params['per_page'];
 			}
-			// Otherwise no change in limit clause.
+
+			$this->clear_sql_clause( 'limit' );
+			$this->add_sql_clause( 'limit', 'LIMIT ' . $offset . ',' . $count );
 			// @todo - Do this without modifying $query_args?
 			$query_args['adj_after']  = $query_args['after'];
 			$query_args['adj_before'] = $query_args['before'];

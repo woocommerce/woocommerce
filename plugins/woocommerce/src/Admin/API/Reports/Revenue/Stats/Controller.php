@@ -77,10 +77,15 @@ class Controller extends GenericStatsController implements ExportableInterface {
 	 * Returns only the interval data.
 	 *
 	 * @param WP_REST_Request $request Request data.
-	 * @return WP_REST_Response
+	 * @return WP_REST_Response|\WP_Error
 	 */
 	public function get_export_items( $request ) {
-		$response  = $this->get_items( $request );
+		$response = $this->get_items( $request );
+
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
 		$data      = $response->get_data();
 		$intervals = $data['intervals'];
 

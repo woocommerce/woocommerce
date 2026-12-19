@@ -10,7 +10,6 @@ defined( 'ABSPATH' ) || exit;
 use Automattic\WooCommerce\Admin\API\Reports\DataStore as ReportsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\DataStoreInterface;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentUtils;
-use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use Automattic\WooCommerce\Admin\API\Reports\SqlQuery;
 use Automattic\WooCommerce\Admin\API\Reports\Cache as ReportsCache;
 use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDataStore;
@@ -353,7 +352,14 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		$this->initialize_queries();
 
-		$selections = $this->selected_columns( $query_args );
+		// ORDER BY needs the sort column selected, even when `fields` leaves it out.
+		$sql_args       = $query_args;
+		$hidden_orderby = is_array( $query_args['fields'] ?? null ) && isset( $this->report_columns[ $query_args['orderby'] ] ) && ! in_array( $query_args['orderby'], $query_args['fields'], true );
+		if ( $hidden_orderby ) {
+			$sql_args['fields'][] = $query_args['orderby'];
+		}
+
+		$selections = $this->selected_columns( $sql_args );
 		$this->add_time_period_sql_params( $query_args, $table_name );
 		$this->add_intervals_sql_params( $query_args, $table_name );
 		$this->add_order_by_sql_params( $query_args );
@@ -411,16 +417,17 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$this->interval_query->add_sql_clause( 'select', $this->get_sql_clause( 'select' ) . ' AS time_interval' );
 		$this->interval_query->add_sql_clause( 'left_join', $coupon_join );
 		$this->interval_query->add_sql_clause( 'where_time', $where_time );
-		$db_intervals = $wpdb->get_col(
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- cache ok, DB call ok, , unprepared SQL ok.
-			$this->interval_query->get_query_statement()
-		);
+		$db_interval_data = $this->get_db_intervals_data( $query_args['orderby'] );
+		$db_intervals     = $db_interval_data['intervals'];
 
 		$db_interval_count = count( $db_intervals );
+		$exact_zero_fill   = $db_interval_count < $expected_interval_count && $this->metric_values_include_nonpositive( $db_interval_data['metric_values'] );
 
-		$this->update_intervals_sql_params( $query_args, $db_interval_count, $expected_interval_count, $table_name );
+		$this->update_intervals_sql_params_for_zero_fill( $query_args, $db_interval_count, $expected_interval_count, $table_name, $exact_zero_fill );
 		$this->interval_query->add_sql_clause( 'order_by', $this->get_sql_clause( 'order_by' ) );
-		$this->interval_query->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
+		if ( ! $exact_zero_fill ) {
+			$this->interval_query->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
+		}
 		$this->interval_query->add_sql_clause( 'select', ", MAX({$table_name}.{$this->date_column_name}) AS datetime_anchor" );
 		if ( '' !== $selections ) {
 			$this->interval_query->add_sql_clause( 'select', ', ' . $selections );
@@ -443,13 +450,16 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$data->totals    = $totals;
 		$data->intervals = $intervals;
 
-		if ( TimeInterval::intervals_missing( $expected_interval_count, $db_interval_count, $params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
-			$this->fill_in_missing_intervals( $db_intervals, $query_args['adj_after'], $query_args['adj_before'], $query_args['interval'], $data );
-			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
-			$this->remove_extra_records( $data, $query_args['page'], $params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
-		} else {
-			$this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
-		}
+		$this->assemble_interval_page(
+			$db_intervals,
+			$query_args,
+			$params,
+			$data,
+			$db_interval_count,
+			$expected_interval_count,
+			$exact_zero_fill,
+			$hidden_orderby
+		);
 		$segmenter->add_intervals_segments( $data, $intervals_query, $table_name );
 
 		return $data;
