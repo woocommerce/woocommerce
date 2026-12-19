@@ -3760,6 +3760,106 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	}
 
 	/**
+	 * @testdox Updating one value of a multi-value meta key only changes that value in the posts table.
+	 */
+	public function test_update_meta_only_changes_the_matching_value_in_posts_table(): void {
+		$this->toggle_cot_authoritative( true );
+		$this->enable_cot_sync();
+
+		$order = WC_Helper_Order::create_order();
+		$order->add_meta_data( 'test_key', 'a' );
+		$order->add_meta_data( 'test_key', 'b' );
+		$order->save();
+
+		$order     = wc_get_order( $order->get_id() );
+		$meta_id_a = null;
+		foreach ( $order->get_meta( 'test_key', false ) as $meta ) {
+			if ( 'a' === $meta->value ) {
+				$meta_id_a = $meta->id;
+			}
+		}
+
+		// Skip the full save that would rewrite the posts meta, so the test checks the posts update itself.
+		add_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		try {
+			$order->update_meta_data( 'test_key', 'c', $meta_id_a );
+			$order->save_meta_data();
+		} finally {
+			remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		}
+
+		$hpos_values = wp_list_pluck( wc_get_order( $order->get_id() )->get_meta( 'test_key', false ), 'value' );
+		$post_values = get_post_meta( $order->get_id(), 'test_key', false );
+		sort( $hpos_values );
+		sort( $post_values );
+
+		$this->assertSame( array( 'b', 'c' ), $hpos_values );
+		$this->assertSame( array( 'b', 'c' ), $post_values );
+	}
+
+	/**
+	 * @testdox Updating metadata by ID preserves sibling values and order when the previous value is ambiguous.
+	 *
+	 * @testWith [["a", "a"], 0, ["c", "a"]]
+	 *           [["a", "a"], 1, ["a", "c"]]
+	 *           [["0", "b"], 0, ["c", "b"]]
+	 *           [["", "b"], 0, ["c", "b"]]
+	 *
+	 * @param string[] $initial_values Initial metadata values.
+	 * @param int      $index_to_update Index of the metadata row to update.
+	 * @param string[] $expected_values Expected ordered values after the update.
+	 */
+	public function test_update_meta_by_id_preserves_sibling_values_when_previous_value_is_ambiguous(
+		array $initial_values,
+		int $index_to_update,
+		array $expected_values
+	): void {
+		$this->toggle_cot_authoritative( true );
+		$this->enable_cot_sync();
+
+		$order = wc_create_order();
+
+		foreach ( $initial_values as $value ) {
+			$order->add_meta_data( 'test_key', $value, false );
+		}
+
+		$order->save();
+		$order     = wc_get_order( $order->get_id() );
+		$meta_rows = $order->get_meta( 'test_key', false );
+		usort(
+			$meta_rows,
+			static function ( $a, $b ) {
+				return (int) $a->id <=> (int) $b->id;
+			}
+		);
+		$meta_id = $meta_rows[ $index_to_update ]->id ?? null;
+
+		$this->assertNotNull( $meta_id, 'The metadata row to update should have an ID.' );
+
+		add_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+
+		try {
+			$order->update_meta_data( 'test_key', 'c', $meta_id );
+			$order->save_meta_data();
+		} finally {
+			remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		}
+
+		$hpos_meta = wc_get_order( $order->get_id() )->get_meta( 'test_key', false );
+		usort(
+			$hpos_meta,
+			static function ( $a, $b ) {
+				return (int) $a->id <=> (int) $b->id;
+			}
+		);
+		$hpos_values = wp_list_pluck( $hpos_meta, 'value' );
+		$post_values = get_post_meta( $order->get_id(), 'test_key', false );
+
+		$this->assertSame( $expected_values, $hpos_values );
+		$this->assertSame( $expected_values, $post_values );
+	}
+
+	/**
 	 * @testDox Test that date queries correctly handle timezones.
 	 */
 	public function test_timezone_date_query_support() {
