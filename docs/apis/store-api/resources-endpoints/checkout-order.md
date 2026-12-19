@@ -4,6 +4,8 @@ The checkout order API facilitates the processing of existing orders and handlin
 
 All checkout order endpoints require a [Nonce Token](/docs/apis/store-api/nonce-tokens) or a [Cart Token](/docs/apis/store-api/cart-tokens) otherwise these endpoints will return an error.
 
+For the final validation action on an existing order, see [Order validation hooks by checkout flow](/docs/block-development/reference/hooks/order-validation).
+
 ## Process Order and Payment
 
 Accepts the final chosen payment method, and any additional payment data, then attempts payment and
