@@ -2,7 +2,7 @@
 /**
  * Plans - the engine's public plan facade (reads and writes).
  *
- * Extensions create, update and read plans through explicit argument arrays: the engine records
+ * Extensions create, update, read and delete plans through explicit argument arrays: the engine records
  * the payloads it is given and interprets none of them. It checks integrity only (a
  * non-empty name, a registered status, object-shaped policies), then lets the plan's
  * owning extension validate the write through `woocommerce_subscriptions_engine_validate_plan`.
@@ -268,6 +268,30 @@ final class Plans {
 
 		return ( new PlanRepository() )->delete_meta( $plan_id, $extension_slug, $key, $value );
 	}
+
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/**
+	 * Delete a plan of the given extension and all its meta. A plan of another extension reads
+	 * as missing. No hook fires.
+	 *
+	 * @param int    $plan_id        Plan id.
+	 * @param string $extension_slug The expected owner (the plan's owning extension).
+	 * @return bool True when the plan and its meta were removed; false when no plan of that extension has the id.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug.
+	 * @throws RuntimeException If the delete fails.
+	 */
+	public static function delete( int $plan_id, string $extension_slug ): bool {
+		$validator = new ArgumentValidator();
+		$validator->get_extension_slug( 'extension_slug', $extension_slug );
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		return ( new PlanRepository() )->delete( $plan_id, $extension_slug );
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	/**
 	 * Read plan meta (WordPress `get_post_meta()` semantics), oldest value first.

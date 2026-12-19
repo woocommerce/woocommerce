@@ -1126,15 +1126,101 @@ class PlansTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox deleting a plan removes its meta.
+	 * Number of stored meta rows of a plan.
+	 *
+	 * @param int $id Plan id.
 	 */
-	public function test_deleting_a_plan_removes_its_meta(): void {
+	private function meta_row_count( int $id ): int {
+		global $wpdb;
+
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLAN_META );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE plan_id = %d", $id ) );
+	}
+
+	/**
+	 * @testdox delete removes the plan and its meta.
+	 */
+	public function test_delete_removes_the_plan_and_its_meta(): void {
+		$id = $this->create();
+		Plans::add_meta( $id, self::OWNER, 'note', 'one' );
+		Plans::add_meta( $id, self::OWNER, 'flag', 'on' );
+
+		$this->assertTrue( Plans::delete( $id, self::OWNER ) );
+
+		$this->assertNull( Plans::get( $id ) );
+		$this->assertSame( array(), Plans::get_meta( $id ) );
+		$this->assertSame( 0, $this->meta_row_count( $id ) );
+	}
+
+	/**
+	 * @testdox delete under another extension slug returns false and keeps the plan and its meta.
+	 */
+	public function test_delete_under_another_extension_slug_keeps_the_plan(): void {
 		$id = $this->create();
 		Plans::add_meta( $id, self::OWNER, 'note', 'one' );
 
-		$this->assertTrue( ( new PlanRepository() )->delete( $id ) );
+		$this->assertFalse( Plans::delete( $id, 'other-extension' ) );
 
-		$this->assertSame( array(), Plans::get_meta( $id, 'note' ) );
+		$this->assertInstanceOf( PlanView::class, Plans::get( $id ) );
+		$this->assertSame( array( 'one' ), Plans::get_meta( $id, 'note' ) );
+	}
+
+	/**
+	 * @testdox delete of a missing plan returns false.
+	 */
+	public function test_delete_of_a_missing_plan_returns_false(): void {
+		$this->assertFalse( Plans::delete( 999999, self::OWNER ) );
+	}
+
+	/**
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public function provide_invalid_delete_slugs(): array {
+		return array(
+			'empty'     => array( '', ValidationErrorCode::REQUIRED ),
+			'uppercase' => array( 'LITE', ValidationErrorCode::INVALID_PATTERN ),
+			'space'     => array( 'li te', ValidationErrorCode::INVALID_PATTERN ),
+			'too long'  => array( str_repeat( 'a', 65 ), ValidationErrorCode::INVALID_PATTERN ),
+		);
+	}
+
+	/**
+	 * @testdox delete with an invalid extension slug throws and keeps the plan.
+	 * @dataProvider provide_invalid_delete_slugs
+	 *
+	 * @param string $slug Invalid extension slug.
+	 * @param string $code Expected error code.
+	 */
+	public function test_delete_with_an_invalid_extension_slug_throws( string $slug, string $code ): void {
+		$id = $this->create();
+
+		$this->assert_validation_errors(
+			static function () use ( $id, $slug ): void {
+				Plans::delete( $id, $slug );
+			},
+			array( array( $code, 'extension_slug' ) )
+		);
+
+		$this->assertInstanceOf( PlanView::class, Plans::get( $id ) );
+	}
+
+	/**
+	 * @testdox a failed delete throws instead of reporting the plan missing, and keeps the plan.
+	 */
+	public function test_a_failed_delete_throws(): void {
+		$id = $this->create();
+
+		$this->fail_next_query( '/^\s*DELETE FROM \S*selling_plans\b/' );
+		try {
+			Plans::delete( $id, self::OWNER );
+			$this->fail( 'Expected delete() to throw.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( "Failed to delete plan {$id}", $e->getMessage() );
+		}
+
+		$this->assertInstanceOf( PlanView::class, Plans::get( $id ) );
 	}
 
 	/**
