@@ -274,6 +274,26 @@ final class ReadinessCopy {
 					_n( 'Add a main or short description to your product.', 'Add a main or short description to your products.', $count, 'woocommerce' )
 				);
 			case 'uncategorised':
+				// A store that renamed its default category, or made a real category the default, sees products
+				// flagged that show a category everywhere else, so say what the default means and how to change it.
+				$default = self::repurposed_default_category();
+				if ( '' !== $default ) {
+					return self::product(
+						/* translators: %s: name of the store's default product category, such as "Hoodies & Tops". */
+						sprintf( __( 'Make “%s” a regular category', 'woocommerce' ), $default ),
+						sprintf(
+							/* translators: 1: name of the store's default product category, such as "Hoodies & Tops". 2: number of products. */
+							_n( 'WooCommerce treats whichever category is set as the default as “no category” and doesn’t share it with AI shopping apps. “%1$s” is your default, so %2$s product reaches them with no category.', 'WooCommerce treats whichever category is set as the default as “no category” and doesn’t share it with AI shopping apps. “%1$s” is your default, so %2$s products reach them with no category.', $count, 'woocommerce' ),
+							$default,
+							$n
+						),
+						sprintf(
+							/* translators: %s: name of the store's default product category, such as "Hoodies & Tops". */
+							_n( 'In Products › Categories, create an empty category, such as “Uncategorized”, and click Make default on it. “%s” then counts like any other category. Or add another category to the product.', 'In Products › Categories, create an empty category, such as “Uncategorized”, and click Make default on it. “%s” then counts like any other category. Or add another category to each product.', $count, 'woocommerce' ),
+							$default
+						)
+					);
+				}
 				return self::product(
 					/* translators: %s: names of up to three products, such as "Blue hoodie and Red cap", or number of products. */
 					self::title( $count, $names, _n( 'Choose a category for %s', 'Choose a category for %s', $count, 'woocommerce' ), __( 'Choose a category for a product', 'woocommerce' ), sprintf( _n( 'Choose a category for %s product', 'Choose a category for %s products', $count, 'woocommerce' ), $n ) ),
@@ -300,6 +320,22 @@ final class ReadinessCopy {
 				);
 		}
 		return null;
+	}
+
+	/**
+	 * Name of the store's default product category, as Products › Categories shows it, when the store has
+	 * renamed it or made another category the default. '' while it is still named "Uncategorized", in
+	 * English or the site's language, or when the store has none. Goes by the name, which is what
+	 * merchants see: renaming a category in the admin keeps its slug.
+	 */
+	private static function repurposed_default_category(): string {
+		$term = get_term( (int) get_option( 'default_product_cat', 0 ), 'product_cat' );
+		if ( ! $term instanceof \WP_Term ) {
+			return '';
+		}
+		$name        = html_entity_decode( $term->name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$placeholder = array( 'uncategorized', wc_strtolower( _x( 'Uncategorized', 'Default category slug', 'woocommerce' ) ) );
+		return in_array( wc_strtolower( trim( $name ) ), $placeholder, true ) ? '' : $name;
 	}
 
 	/**

@@ -179,6 +179,31 @@ class ReadinessCopyTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A store whose default category is no longer "Uncategorized" is asked to make it a regular category, with why and how.
+	 */
+	public function test_category_copy_for_repurposed_default_category(): void {
+		$default = get_option( 'default_product_cat' );
+		$term    = wp_insert_term( 'Hoodies & Tops', 'product_cat' );
+		try {
+			$this->assertSame( 'Uncategorized', get_term( (int) $default, 'product_cat' )->name, 'The test store starts with WooCommerce\'s default category' );
+			$copy = ReadinessCopy::product_check( 'uncategorised', 2 );
+			$this->assertSame( 'Choose a category for 2 products', $copy['action'], 'Uncategorized keeps the usual copy' );
+			$this->assertSame( 'AI shopping apps narrow searches by category, so products left in “Uncategorized” are harder to find.', $copy['why'] );
+			$this->assertSame( '', $copy['fix'] );
+
+			update_option( 'default_product_cat', $term['term_id'] );
+			$copy = ReadinessCopy::product_check( 'uncategorised', 2 );
+			$this->assertSame( 'Make “Hoodies & Tops” a regular category', $copy['action'] );
+			$this->assertSame( 'WooCommerce treats whichever category is set as the default as “no category” and doesn’t share it with AI shopping apps. “Hoodies & Tops” is your default, so 2 products reach them with no category.', $copy['why'] );
+			$this->assertSame( 'In Products › Categories, create an empty category, such as “Uncategorized”, and click Make default on it. “Hoodies & Tops” then counts like any other category. Or add another category to each product.', $copy['fix'] );
+			$this->assertStringEndsWith( 'so 1 product reaches them with no category.', ReadinessCopy::product_check( 'uncategorised', 1 )['why'] );
+			$this->assertStringEndsWith( 'Or add another category to the product.', ReadinessCopy::product_check( 'uncategorised', 1 )['fix'] );
+		} finally {
+			update_option( 'default_product_cat', $default );
+		}
+	}
+
+	/**
 	 * @testdox The image size line names Google, the only AI app with the rule, and no date: rules.json moves it to can't be listed when the rule starts.
 	 */
 	public function test_image_size_line_names_google(): void {
