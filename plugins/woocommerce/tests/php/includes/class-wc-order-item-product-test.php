@@ -322,6 +322,125 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_formatted_meta_data shows other item meta, such as an add-on field, whose value also appears in the variation name.
+	 */
+	public function test_get_formatted_meta_data_shows_non_attribute_meta_that_matches_the_variation_name(): void {
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Gift Tee',
+			array( 'pa_colour' => 'black' ),
+			array( 'colour' => array( 'black', 'white' ) )
+		);
+
+		try {
+			$item_id = $this->order->add_product( $variation, 1 );
+			$item    = $this->order->get_item( $item_id );
+			$item->add_meta_data( 'Gift wrap', 'Black' );
+			$item->save();
+
+			$this->assertSame( 'Gift Tee - black', $item->get_name() );
+			$this->assertSame(
+				array( 'Gift wrap' ),
+				array_values( wp_list_pluck( $item->get_formatted_meta_data(), 'key' ) ),
+				'The colour is already in the item name, but the gift wrap field is not an attribute and must be shown.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * Attribute names that contain "attribute_", with the key set_variation() stores for each.
+	 *
+	 * @return array[]
+	 */
+	public function data_provider_attribute_names_containing_attribute(): array {
+		return array(
+			'"attribute_" inside the name'           => array( 'my_attribute_colour', 'my_colour' ),
+			'"attribute_" formed once it is removed' => array( 'attrattribute_ibute_colour', 'attribute_colour' ),
+		);
+	}
+
+	/**
+	 * @testdox get_formatted_meta_data still hides a variation attribute whose name contains "attribute_" when its value is in the item name.
+	 * @dataProvider data_provider_attribute_names_containing_attribute
+	 *
+	 * @param string $attribute_name The attribute name.
+	 * @param string $stored_key     The item meta key set_variation() stores.
+	 */
+	public function test_get_formatted_meta_data_hides_attribute_whose_name_contains_attribute( string $attribute_name, string $stored_key ): void {
+		list( $product, $variation ) = $this->create_variation_with_local_attribute( 'Attr Tee', $attribute_name );
+
+		try {
+			$item_id = $this->order->add_product( $variation, 1 );
+			$item    = $this->order->get_item( $item_id );
+
+			$this->assertSame( 'Attr Tee - Black', $item->get_name() );
+			$this->assertSame(
+				array( $stored_key ),
+				array_values( wp_list_pluck( $item->get_meta_data(), 'key' ) ),
+				'set_variation() stores the key without any "attribute_".'
+			);
+			$this->assertSame( array(), $item->get_formatted_meta_data(), 'The colour is already in the item name.' );
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * @testdox get_formatted_meta_data only removes a leading "attribute_" when matching keys: an attribute saved with that prefix is hidden, but a separate field whose key contains "attribute_" is shown.
+	 */
+	public function test_get_formatted_meta_data_matches_only_a_leading_attribute_prefix(): void {
+		list( $product, $variation ) = $this->create_variation_with_local_attribute( 'Prefix Tee', 'my_colour' );
+
+		try {
+			$item_id = $this->order->add_product( $variation, 1 );
+			$item    = $this->order->get_item( $item_id );
+			$item->add_meta_data( 'attribute_my_colour', 'Black' );
+			$item->add_meta_data( 'my_attribute_colour', 'Black' );
+			$item->save();
+
+			$this->assertSame( 'Prefix Tee - Black', $item->get_name() );
+			$this->assertSame(
+				array( 'my_attribute_colour' ),
+				array_values( wp_list_pluck( $item->get_formatted_meta_data(), 'key' ) ),
+				'Only the separate field is shown. The colour is in the item name, with or without the "attribute_" prefix.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * Creates a variable product with one custom (local) attribute, and its "Black" variation.
+	 *
+	 * @param string $product_name   The product name.
+	 * @param string $attribute_name The attribute name.
+	 * @return array The product and the variation.
+	 */
+	private function create_variation_with_local_attribute( $product_name, $attribute_name ) {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( $attribute_name );
+		$attribute->set_options( array( 'Black', 'White' ) );
+		$attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_name( $product_name );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( sanitize_title( $attribute_name ) => 'Black' ) );
+		$variation->set_regular_price( '10' );
+		$variation->save();
+
+		return array( $product, wc_get_product( $variation->get_id() ) );
+	}
+
+	/**
 	 * @testdox 'doing it wrong' is thrown, if the Cost of Goods Sold feature is disabled.
 	 */
 	public function test_get_refund_html_with_cogs_disabled() {
