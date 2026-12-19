@@ -304,4 +304,28 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 
 		$this->assertSame( \Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore::class, $store->get_current_class_name() );
 	}
+
+	/**
+	 * @testdox While an older Back In Stock Notifications extension is active, the feature can't be turned on and stays paused if already on.
+	 */
+	public function test_older_extension_pauses_the_feature(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Constants::set_constant( 'WC_BIS_VERSION', '3.3.6' );
+
+		try {
+			$this->assertFalse( StockNotifications::is_enabled_before_init() );
+			$this->init_stock_notifications_services();
+			$this->assertArrayNotHasKey( 'stock-notifications', wc_get_account_menu_items() );
+
+			ob_start();
+			wc_get_container()->get( StockNotifications::class )->handle_admin_notices();
+			$this->assertNotEmpty( ob_get_clean() );
+
+			update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+			$this->assertSame( 'no', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		} finally {
+			Constants::clear_single_constant( 'WC_BIS_VERSION' );
+		}
+	}
 }
