@@ -959,6 +959,35 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Test that an escaped comma stays in the brand name while a plain comma still separates brands.
+	 *
+	 * @since 11.5.0
+	 */
+	public function test_get_parsed_data_brands_with_escaped_comma() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$csv_file = get_temp_dir() . 'wc-brands-escaped-comma.csv';
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writes a test fixture.
+		file_put_contents( $csv_file, "Brands\n\"Acme\\, Inc, Other\"\n" );
+
+		$importer    = new WC_Product_CSV_Importer(
+			$csv_file,
+			array(
+				'mapping' => array( 'Brands' => 'brand_ids' ),
+				'parse'   => true,
+			)
+		);
+		$parsed_data = $importer->get_parsed_data();
+		wp_delete_file( $csv_file );
+
+		$brand_names = array_map(
+			fn( $brand_id ) => get_term( $brand_id, 'product_brand' )->name,
+			$parsed_data[0]['brand_ids']
+		);
+		$this->assertSame( array( 'Acme, Inc', 'Other' ), $brand_names );
+	}
+
+	/**
 	 * Provides a mocked response for all images that are imported together with the products.
 	 * This way it is not necessary to perform a regular request to an external server which would
 	 * significantly slow down the tests.
