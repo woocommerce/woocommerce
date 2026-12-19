@@ -332,6 +332,18 @@
 	font-style: normal;
 }
 
+/* ==========================================================================
+   WooCommerce — Cart
+   ========================================================================== */
+
+.wc-block-cart-item__quantity {
+	margin-top: var(--wp--preset--spacing--20);
+}
+
+/* ==========================================================================
+   WordPress fixes
+   ========================================================================== */
+
 /* Closed accordion panels are server-rendered without [hidden] (the
  * Interactivity API only applies it after hydration), so they flash open
  * on load. Collapse them from first paint via the server-rendered
@@ -344,6 +356,12 @@
 	}
 }
 
+/* @todo Remove once https://github.com/WordPress/gutenberg/pull/87262/
+ * has shipped in the minium WP supported version. */
+ .wp-block-navigation.wp-block-navigation .has-child .wp-block-navigation__submenu-container {
+	z-index: 11;
+}
+
 /*
  * WP doesn't support defining the cell border color.
  * See: https://github.com/WordPress/gutenberg/issues/50850
@@ -351,12 +369,4 @@
 .wp-block-table td,
 .wp-block-table th {
 	border-color: var(--wp--preset--color--theme-6);
-}
-
-/* ==========================================================================
-   WooCommerce — Cart
-   ========================================================================== */
-
-.wc-block-cart-item__quantity {
-	margin-top: var(--wp--preset--spacing--20);
 }
