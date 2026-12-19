@@ -834,8 +834,13 @@ class WC_Form_Handler {
 
 			// needs_payment() is true for a checkout-draft, but a draft has not passed checkout validation yet.
 			if ( $order instanceof WC_Order && $order_id === $order->get_id() && hash_equals( $order->get_order_key(), $order_key ) && $order->needs_payment() && ! $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
-				// The order-pay page explains the refusal: login form, ownership error or email verification.
-				if ( ! current_user_can( 'pay_for_order', $order_id ) || Users::should_user_verify_order_email( $order_id, null, 'order-pay' ) ) {
+				if ( ! current_user_can( 'pay_for_order', $order_id ) ) {
+					wc_add_notice( __( 'Your payment was not processed because you do not have permission to pay for this order.', 'woocommerce' ), 'error' );
+					return;
+				}
+
+				if ( Users::should_user_verify_order_email( $order_id, null, 'order-pay' ) ) {
+					wc_add_notice( __( 'Your payment was not processed. Please verify the email address associated with the order, then try again.', 'woocommerce' ), 'error' );
 					return;
 				}
 
