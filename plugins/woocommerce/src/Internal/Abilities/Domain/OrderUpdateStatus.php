@@ -101,7 +101,7 @@ class OrderUpdateStatus extends ActionableAbility {
 
 		if ( $status === $subject->get_status() ) {
 			return new \WP_Error(
-				'woocommerce_order_status_unchanged',
+				'woocommerce_ability_order_status_unchanged',
 				__(
 					'Order already has this status. Use the woocommerce/order-add-note ability to add a note without changing status.',
 					'woocommerce'
@@ -112,7 +112,7 @@ class OrderUpdateStatus extends ActionableAbility {
 
 		if ( ! $subject->is_valid_status( $status ) ) {
 			return new \WP_Error(
-				'woocommerce_order_status_invalid',
+				'woocommerce_ability_order_status_invalid',
 				/* translators: %s: order status slug. */
 				sprintf( __( 'This order cannot have the "%s" status.', 'woocommerce' ), $status ),
 				array( 'status' => 400 )
@@ -146,7 +146,7 @@ class OrderUpdateStatus extends ActionableAbility {
 			$updated = $order->update_status( $status, $note, true );
 		} catch ( \Exception $e ) {
 			return new \WP_Error(
-				'woocommerce_order_status_update_failed',
+				'woocommerce_ability_order_status_refused',
 				$e->getMessage(),
 				array( 'status' => 400 )
 			);
@@ -154,7 +154,7 @@ class OrderUpdateStatus extends ActionableAbility {
 
 		if ( ! $updated ) {
 			return new \WP_Error(
-				'woocommerce_order_status_update_failed',
+				'woocommerce_ability_order_status_update_failed',
 				__( 'Failed to update order status.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

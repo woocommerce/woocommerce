@@ -186,8 +186,13 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		$ability  = wp_get_ability( RunCheckAbility::NAME );
 		$external = WC_Helper_Product::create_external_product();
 
-		$this->assertSame( 'woocommerce_agent_readiness_product_not_checked', $ability->execute( array( 'product_id' => $external->get_id() ) )->get_error_code() );
-		$this->assertSame( 'woocommerce_agent_readiness_product_not_found', $ability->execute( array( 'product_id' => 999999 ) )->get_error_code() );
+		$not_eligible = $ability->execute( array( 'product_id' => $external->get_id() ) );
+		$not_found    = $ability->execute( array( 'product_id' => 999999 ) );
+
+		$this->assertSame( 'woocommerce_ability_agent_readiness_product_not_eligible', $not_eligible->get_error_code() );
+		$this->assertSame( 400, $not_eligible->get_error_data()['status'] );
+		$this->assertSame( 'woocommerce_ability_agent_readiness_product_not_found', $not_found->get_error_code() );
+		$this->assertSame( 404, $not_found->get_error_data()['status'] );
 	}
 
 	/**

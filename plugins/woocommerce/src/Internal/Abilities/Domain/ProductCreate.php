@@ -107,7 +107,7 @@ class ProductCreate extends ActionableAbility {
 
 		if ( ProductType::VARIATION !== $product_type && '' === trim( $input['name'] ?? '' ) ) {
 			return new \WP_Error(
-				'woocommerce_product_name_required',
+				'woocommerce_ability_product_name_required',
 				__( 'A product needs a name.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -122,7 +122,7 @@ class ProductCreate extends ActionableAbility {
 			$parent = wc_get_product( $input['parent_id'] ?? 0 );
 			if ( ! $parent instanceof \WC_Product_Variable ) {
 				return new \WP_Error(
-					'woocommerce_product_parent_invalid',
+					'woocommerce_ability_product_parent_invalid',
 					__( 'The parent must be a variable product.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
@@ -196,13 +196,13 @@ class ProductCreate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$error = self::save_product( $subject, 'woocommerce_product_create_failed' );
+		$error = self::save_product( $subject, 'woocommerce_ability_product_create_failed' );
 		if ( is_wp_error( $error ) ) {
 			return $error;
 		}
 
 		if ( $subject instanceof \WC_Product_Variable ) {
-			return self::save_variations( $subject, $this->variations, 'woocommerce_product_create_failed' );
+			return self::save_variations( $subject, $this->variations, 'woocommerce_ability_product_create_failed' );
 		}
 
 		if ( null !== $this->variation_parent ) {

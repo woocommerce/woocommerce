@@ -167,7 +167,7 @@ class ProductDelete extends ActionableAbility {
 
 		if ( ! $this->force && ! $supports_trash ) {
 			return new \WP_Error(
-				'woocommerce_trash_not_supported',
+				'woocommerce_ability_product_trash_not_supported',
 				__( 'Trash is disabled on this site. Pass force: true to permanently delete.', 'woocommerce' ),
 				array( 'status' => 501 )
 			);
@@ -231,7 +231,7 @@ class ProductDelete extends ActionableAbility {
 			|| ( ! $force && 'trash' !== get_post_status( $product_id ) )
 		) {
 			return new \WP_Error(
-				'woocommerce_product_delete_failed',
+				'woocommerce_ability_product_delete_failed',
 				__( 'Failed to delete product.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
