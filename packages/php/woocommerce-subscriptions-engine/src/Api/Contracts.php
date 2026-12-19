@@ -215,6 +215,20 @@ final class Contracts {
 	);
 
 	/**
+	 * Keys accepted by {@see self::list()} and {@see self::count()}.
+	 *
+	 * @var array<string, true>
+	 */
+	private const LIST_KEYS = array(
+		'limit'   => true,
+		'offset'  => true,
+		'status'  => true,
+		'orderby' => true,
+		'order'   => true,
+		'search'  => true,
+	);
+
+	/**
 	 * Keys accepted by {@see self::list_for_customer()}, as a key map.
 	 *
 	 * @var array<string, true>
@@ -677,23 +691,26 @@ final class Contracts {
 	 * List contracts for an admin list screen - newest first by default, or
 	 * filtered / sorted / paged / searched via a WooCommerce-style args array (cf.
 	 * `wc_get_orders()`). The status + search filter matches {@see self::count()}, so a page
-	 * and its total describe the same set.
+	 * and its total describe the same set. Unknown keys raise a `_doing_it_wrong()` notice and are ignored.
 	 *
 	 * @param array<string, mixed> $args {
 	 *     Optional. Query args.
 	 *
-	 *     @type int    $limit   Maximum contracts to return. Default 20.
-	 *     @type int    $offset  Contracts to skip (for paging). Default 0.
-	 *     @type string $status  Filter to one status ({@see \Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus}); ignored when empty or invalid.
-	 *     @type string $orderby One of id, next_payment, total, start; default id.
-	 *     @type string $order   ASC or DESC (case-insensitive); default DESC.
-	 *     @type string $search  Numeric term matches contract id or origin order id; text term matches the owning customer.
+	 *     @type int             $limit   Maximum contracts to return. Default 20.
+	 *     @type int             $offset  Contracts to skip (for paging). Default 0.
+	 *     @type string|string[] $status  An empty or unknown status string leaves the query unrestricted.
+	 *                                    A list of non-empty strings matches only its registered members, or nothing if none remain.
+	 *     @type string          $orderby One of id, next_payment, total, start; default id.
+	 *     @type string          $order   ASC or DESC (case-insensitive); default DESC.
+	 *     @type string          $search  Numeric term matches contract id or origin order id; text term matches the owning customer.
 	 * }
 	 * @return array<int, ContractView> Contracts in the requested order (children not loaded).
+	 * @throws ValidationException If the status filter has an invalid shape.
 	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function list( array $args = array() ): array {
-		return self::views( ( new ContractRepository() )->query( $args ) );
+		$filtered_args = self::get_list_args( $args, __METHOD__ );
+		return self::views( ( new ContractRepository() )->query( $filtered_args ) );
 	}
 
 	/**
@@ -715,10 +732,35 @@ final class Contracts {
 	 *
 	 * @param array<string, mixed> $args Query args (only `status` and `search` are read).
 	 * @return int The matching contract count.
+	 * @throws ValidationException If the status filter has an invalid shape.
 	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function count( array $args = array() ): int {
-		return ( new ContractRepository() )->count( $args );
+		$filtered_args = self::get_list_args( $args, __METHOD__ );
+		return ( new ContractRepository() )->count( $filtered_args );
+	}
+
+	/**
+	 * Keep single strings distinct from lists so an unknown string can still mean no filter.
+	 *
+	 * @param array<string, mixed> $args   Query arguments.
+	 * @param string               $method Calling method for unknown-key notices.
+	 * @return array<string, mixed>
+	 * @throws ValidationException If the status filter has an invalid shape.
+	 */
+	private static function get_list_args( array $args, string $method ): array {
+		$filtered_args = ArgumentFilter::filter_known_keys( $method, $args, self::LIST_KEYS );
+		if ( array_key_exists( 'status', $filtered_args ) && ! is_string( $filtered_args['status'] ) ) {
+			$validator               = new ArgumentValidator();
+			$filtered_args['status'] = $validator->get_string_list( 'status', $filtered_args['status'] );
+			try {
+				$validator->throw_errors();
+			} catch ( InvalidInputException $e ) {
+				throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+			}
+		}
+
+		return $filtered_args;
 	}
 
 	/**
