@@ -153,6 +153,41 @@ class WC_Product_CSV_Exporter_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Image alt text exports in the same order as the Images column, and as an empty cell when no image has any.
+	 */
+	public function test_get_column_value_image_alt_text(): void {
+		$image_ids = array();
+		foreach ( array( 'front', 'back', 'side' ) as $name ) {
+			$image_ids[ $name ] = wp_insert_attachment(
+				array(
+					'post_title'     => $name,
+					'post_mime_type' => 'image/jpeg',
+					'post_status'    => 'inherit',
+				)
+			);
+			update_post_meta( $image_ids[ $name ], '_wp_attached_file', "2026/12/{$name}.jpg" );
+		}
+		update_post_meta( $image_ids['front'], '_wp_attachment_image_alt', 'Front, folded' );
+		update_post_meta( $image_ids['side'], '_wp_attachment_image_alt', 'Side view' );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $image_ids['front'] );
+		$product->set_gallery_image_ids( array( $image_ids['back'], $image_ids['side'] ) );
+		$product->save();
+
+		$exporter = new WC_Product_CSV_Exporter();
+		$method   = new ReflectionMethod( $exporter, 'get_column_value_image_alt_text' );
+		$method->setAccessible( true );
+
+		$this->assertSame( 'Front\\, folded, , Side view', $method->invoke( $exporter, $product ), 'Each alt text should keep its image position, with commas escaped.' );
+
+		delete_post_meta( $image_ids['front'], '_wp_attachment_image_alt' );
+		delete_post_meta( $image_ids['side'], '_wp_attachment_image_alt' );
+
+		$this->assertSame( '', $method->invoke( $exporter, $product ), 'Images without alt text should export an empty cell.' );
+	}
+
+	/**
 	 * @testdox variations should use draft status from parent product
 	 */
 	public function test_get_column_value_published() {
