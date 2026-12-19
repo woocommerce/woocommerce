@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix outdated and broken links in the plugin readme: update developer documentation URLs, remove the retired HubSpot and Facebook integrations, and refresh the tax extensions, Google, Marketplace, best practices and theme recommendation links.
