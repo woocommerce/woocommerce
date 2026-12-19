@@ -204,6 +204,37 @@ class ReadinessCopyTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The default category still counts as "Uncategorized" in the site's language when the viewer's language differs.
+	 */
+	public function test_default_category_name_in_site_language(): void {
+		global $wp_locale_switcher;
+		$default   = get_option( 'default_product_cat' );
+		$term      = wp_insert_term( 'Non classé', 'product_cat' );
+		$languages = new \ReflectionProperty( \WP_Locale_Switcher::class, 'available_languages' );
+		$languages->setAccessible( true );
+		$available = $languages->getValue( $wp_locale_switcher );
+		// A French site, where WooCommerce named the category "Non classé", seen by someone using the admin in English.
+		$site      = static fn( string $locale ): string => is_locale_switched() ? $locale : 'fr_FR';
+		$viewer    = static fn( string $locale ): string => is_locale_switched() ? $locale : 'en_US';
+		$translate = static fn( string $translation, string $text, string $context ): string => 'Default category slug' === $context && 'fr_FR' === determine_locale() ? 'Non classé' : $translation;
+		$languages->setValue( $wp_locale_switcher, array_merge( $available, array( 'fr_FR' ) ) );
+		add_filter( 'locale', $site );
+		add_filter( 'determine_locale', $viewer );
+		add_filter( 'gettext_with_context_woocommerce', $translate, 10, 3 );
+		update_option( 'default_product_cat', $term['term_id'] );
+		try {
+			$this->assertSame( 'Choose a category for 2 products', ReadinessCopy::product_check( 'uncategorised', 2 )['action'] );
+			$this->assertFalse( is_locale_switched(), 'The viewer\'s language is restored' );
+		} finally {
+			update_option( 'default_product_cat', $default );
+			remove_filter( 'gettext_with_context_woocommerce', $translate, 10 );
+			remove_filter( 'determine_locale', $viewer );
+			remove_filter( 'locale', $site );
+			$languages->setValue( $wp_locale_switcher, $available );
+		}
+	}
+
+	/**
 	 * @testdox The image size line names Google, the only AI app with the rule, and no date: rules.json moves it to can't be listed when the rule starts.
 	 */
 	public function test_image_size_line_names_google(): void {

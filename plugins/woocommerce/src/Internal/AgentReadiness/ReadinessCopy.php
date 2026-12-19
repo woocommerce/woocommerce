@@ -325,8 +325,8 @@ final class ReadinessCopy {
 	/**
 	 * Name of the store's default product category, as Products › Categories shows it, when the store has
 	 * renamed it or made another category the default. '' while it is still named "Uncategorized", in
-	 * English or the site's language, or when the store has none. Goes by the name, which is what
-	 * merchants see: renaming a category in the admin keeps its slug.
+	 * English, the site's language or the viewer's, or when the store has none. Goes by the name, which is
+	 * what merchants see: renaming a category in the admin keeps its slug.
 	 */
 	private static function repurposed_default_category(): string {
 		$term = get_term( (int) get_option( 'default_product_cat', 0 ), 'product_cat' );
@@ -335,6 +335,12 @@ final class ReadinessCopy {
 		}
 		$name        = html_entity_decode( $term->name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		$placeholder = array( 'uncategorized', wc_strtolower( _x( 'Uncategorized', 'Default category slug', 'woocommerce' ) ) );
+		// WooCommerce named the category in the site's language, but the admin is translated into the
+		// viewer's. switch_to_locale() returns false when they're the same, and then there's nothing to restore.
+		if ( switch_to_locale( get_locale() ) ) {
+			$placeholder[] = wc_strtolower( _x( 'Uncategorized', 'Default category slug', 'woocommerce' ) );
+			restore_previous_locale();
+		}
 		return in_array( wc_strtolower( trim( $name ) ), $placeholder, true ) ? '' : $name;
 	}
 
