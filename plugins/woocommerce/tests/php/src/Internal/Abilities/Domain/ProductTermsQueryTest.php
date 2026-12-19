@@ -52,6 +52,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 	 * @testWith ["product_cat", "WC_REST_Product_Categories_Controller"]
 	 *           ["product_tag", "WC_REST_Product_Tags_Controller"]
 	 *           ["product_brand", "WC_REST_Product_Brands_Controller"]
+	 *           ["product_shipping_class", "WC_REST_Product_Shipping_Classes_Controller"]
 	 * @param string $taxonomy Taxonomy.
 	 * @param string $controller_class Existing read controller.
 	 */
@@ -524,6 +525,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 	 * @testWith ["product_cat"]
 	 *           ["product_tag"]
 	 *           ["product_brand"]
+	 *           ["product_shipping_class"]
 	 * @param string $taxonomy Taxonomy.
 	 */
 	public function test_extension_fields( string $taxonomy ): void {
@@ -728,7 +730,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 		$result = $ability->execute( array( 'taxonomy' => 'category' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
 	}
 
 	/**
