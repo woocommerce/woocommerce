@@ -114,6 +114,21 @@
 	.components-modal__content {
 		padding-bottom: 100px;
 	}
+
+	// The modal is centered vertically, so revealing the comments field for a low
+	// score would grow it and move every row up under the cursor. Pin its top edge
+	// near where a modal at its maximum height sits instead, so new content only
+	// extends it downwards.
+	&.components-modal__frame {
+		@include break-small() {
+			margin-top: $header-height;
+			margin-bottom: auto;
+		}
+
+		@include break-large() {
+			margin-top: 15vh;
+		}
+	}
 }
 
 .woocommerce-customer-effort-score__buttons {
