@@ -348,6 +348,50 @@ class SettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Preloaded options the wc-admin options endpoint denies the user are preloaded as false; others keep their value.
+	 *
+	 * @testWith ["administrator", "1700000000"]
+	 *           ["editor", false]
+	 *
+	 * @param string       $role     Role of the current user.
+	 * @param string|false $expected Expected preloaded value of an option the endpoint restricts.
+	 */
+	public function test_component_settings_preload_false_for_options_the_endpoint_denies( string $role, $expected ): void {
+		update_option( 'woocommerce_admin_install_timestamp', '1700000000' );
+		update_option( 'wc_test_preload_unlisted_option', 'unlisted value' );
+		$preload = function ( $options ) {
+			return array_merge( $options, array( 'woocommerce_admin_install_timestamp', 'wc_test_preload_unlisted_option' ) );
+		};
+		add_filter( 'woocommerce_admin_preload_options', $preload );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+		set_current_screen( 'dashboard' );
+
+		$preloaded = $this->sut->add_component_settings( array() )['preloadOptions'];
+
+		$this->assertSame( $expected, $preloaded['woocommerce_admin_install_timestamp'], 'An option the endpoint restricts should only be preloaded for users it lets read it.' );
+		$this->assertSame( 'unlisted value', $preloaded['wc_test_preload_unlisted_option'], 'An option the endpoint does not govern should be preloaded as before.' );
+	}
+
+	/**
+	 * @testdox A listed option the endpoint's permissions filter drops is preloaded as false, as the endpoint would deny it.
+	 */
+	public function test_component_settings_preload_false_for_listed_options_the_permissions_filter_drops(): void {
+		$this->setExpectedDeprecated( 'woocommerce_rest_api_option_permissions' );
+		update_option( 'woocommerce_admin_install_timestamp', '1700000000' );
+		$preload = function ( $options ) {
+			return array_merge( $options, array( 'woocommerce_admin_install_timestamp' ) );
+		};
+		add_filter( 'woocommerce_admin_preload_options', $preload );
+		add_filter( 'woocommerce_rest_api_option_permissions', '__return_empty_array' );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		set_current_screen( 'dashboard' );
+
+		$preloaded = $this->sut->add_component_settings( array() )['preloadOptions'];
+
+		$this->assertFalse( $preloaded['woocommerce_admin_install_timestamp'] );
+	}
+
+	/**
 	 * @testdox Saving an order status list that matches the default deletes the option, so the default filter keeps applying.
 	 */
 	public function test_saving_default_order_statuses_keeps_default_filter_applying(): void {
