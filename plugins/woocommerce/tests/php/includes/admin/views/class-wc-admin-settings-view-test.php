@@ -50,7 +50,8 @@ class WC_Admin_Settings_View_Test extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
-		unset( $_GET['zone_id'] );
+		unset( $_GET['zone_id'], $_GET['page'], $_GET['wc_settings_search'] );
+		delete_option( 'woocommerce_feature_settings_search_enabled' );
 		delete_option( 'woocommerce_show_marketplace_suggestions' );
 		delete_option( 'woocommerce_default_country' );
 		delete_option( 'woocommerce_onboarding_profile' );
@@ -171,6 +172,74 @@ class WC_Admin_Settings_View_Test extends WC_Unit_Test_Case {
 			$output,
 			'Marketplace URLs for unrelated settings tabs should not be affected.'
 		);
+	}
+
+	/**
+	 * @testdox Should render the regular settings screen for a settings search when the search feature is disabled.
+	 */
+	public function test_settings_search_is_ignored_when_the_feature_is_disabled(): void {
+		update_option( 'woocommerce_feature_settings_search_enabled', 'no' );
+		$_GET['page']               = 'wc-settings';
+		$_GET['wc_settings_search'] = 'stock';
+
+		$output = $this->render_settings_view( 'products' );
+
+		$this->assertStringContainsString( 'id="mainform"', $output );
+		$this->assertStringNotContainsString( 'wc-settings-search-screen', $output );
+	}
+
+	/**
+	 * @testdox Should render the search results in place of the settings form for a settings search.
+	 */
+	public function test_settings_search_results_replace_the_settings_form(): void {
+		update_option( 'woocommerce_feature_settings_search_enabled', 'yes' );
+		$_GET['page']               = 'wc-settings';
+		$_GET['wc_settings_search'] = 'stock';
+		// The payment extensions suggested in the Payments screen come with promotions that are fetched from WooCommerce.com.
+		add_filter(
+			'pre_http_request',
+			function ( $response, $args, $url ) {
+				return false === strpos( (string) $url, '/wcpay/incentives' ) ? $response : new \WP_Error( 'no_network', 'No network in tests.' );
+			},
+			10,
+			3
+		);
+
+		$output = $this->render_settings_view( 'products' );
+
+		$this->assertStringContainsString( 'wc-settings-search-screen', $output );
+		$this->assertStringNotContainsString( 'id="mainform"', $output );
+		$this->assertSame( substr_count( $output, '<div' ), substr_count( $output, '</div>' ) );
+	}
+
+	/**
+	 * @testdox Should render the regular settings screen, whole, when the settings search fails.
+	 */
+	public function test_settings_search_failure_falls_back_to_the_settings_form(): void {
+		update_option( 'woocommerce_feature_settings_search_enabled', 'yes' );
+		$_GET['page']               = 'wc-settings';
+		$_GET['wc_settings_search'] = 'stock';
+		$failing                    = new class() extends \Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchUI {
+			/**
+			 * Fail.
+			 *
+			 * @param array $tabs Tabs of the settings screen.
+			 * @throws \RuntimeException Always.
+			 */
+			public function get_results_screen( array $tabs ): ?string {
+				throw new \RuntimeException( 'Search is broken.' );
+			}
+		};
+		wc_get_container()->replace( \Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchUI::class, $failing );
+
+		try {
+			$output = $this->render_settings_view( 'products' );
+		} finally {
+			wc_get_container()->reset_all_replacements();
+		}
+
+		$this->assertStringContainsString( 'id="mainform"', $output );
+		$this->assertStringNotContainsString( 'wc-settings-search-screen', $output );
 	}
 
 	/**

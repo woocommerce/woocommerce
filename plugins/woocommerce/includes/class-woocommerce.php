@@ -437,6 +437,10 @@ final class WooCommerce {
 		$container->get( OpenGraph::class );
 		$container->get( SearchEngineVisibility::class );
 		$container->get( MenuIcons::class );
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\CoreSearchProviders::class );
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchUI::class );
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions::class );
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache::class );
 
 		/**
 		 * These classes have a register method for attaching hooks.
@@ -496,6 +500,8 @@ final class WooCommerce {
 					$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders\WooPayments\WooPaymentsRestController::class )->register();
 					$container->get( Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreviewRestController::class )->register();
 					$container->get( Automattic\WooCommerce\Internal\Admin\Emails\EmailListingRestController::class )->register();
+					// Settings search.
+					$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchRestController::class )->register();
 					// Agent readiness.
 					$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController::class )->register();
 				}

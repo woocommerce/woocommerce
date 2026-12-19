@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add an experimental search box to the WooCommerce settings screens, which can be enabled in Settings > Advanced > Features.
