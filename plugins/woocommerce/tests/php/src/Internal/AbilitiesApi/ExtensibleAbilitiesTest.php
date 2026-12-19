@@ -1414,7 +1414,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
 		$resources->setAccessible( true );
 
-		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'shipping_method' ) );
+		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'shipping_method', 'shipping_zone' ) );
 
 		$this->assertEqualsCanonicalizing( array_keys( $resources->getValue() ), $covered, 'Add the new resource to provide_list_abilities().' );
 	}
@@ -4475,6 +4475,106 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should give the deleted objects of another resource to the after-save and after-complete callbacks of that resource only.
+	 */
+	public function test_a_delete_reports_objects_of_another_resource_to_their_own_callbacks(): void {
+		$this->register_ticket_and_gadget();
+		$seen = array();
+		foreach ( array( 'ticket', 'gadget' ) as $resource_name ) {
+			$this->register_after_save(
+				$resource_name,
+				'test-ext',
+				static function ( AfterSaveContext $context ) use ( &$seen, $resource_name ) {
+					$seen[ $resource_name ]['after_save'] = array(
+						'saved'   => array_column( $context->saved(), 'id' ),
+						'deleted' => array_column( $context->deleted(), 'id' ),
+					);
+					return null;
+				}
+			);
+			$this->register_after_complete(
+				$resource_name,
+				'test-ext',
+				static function ( AfterCompleteContext $context ) use ( &$seen, $resource_name ) {
+					$seen[ $resource_name ]['after_complete'] = array_column( $context->deleted(), 'id' );
+				}
+			);
+		}
+		ExtensibleAbilitiesLoader::init_extensions();
+		$ability = $this->get_ticket_delete_ability( array( array( (object) array( 'id' => 3 ), 'gadget' ), array( (object) array( 'id' => 4 ), 'gadget' ) ) );
+
+		$result = $ability->execute_change( array() );
+
+		$this->assertSame( array(), $result );
+		$this->assertTrue( $ability->saved );
+		$this->assertSame(
+			array(
+				'saved'   => array(),
+				'deleted' => array( 7 ),
+			),
+			$seen['ticket']['after_save']
+		);
+		$this->assertSame(
+			array(
+				'saved'   => array(),
+				'deleted' => array( 3, 4 ),
+			),
+			$seen['gadget']['after_save'],
+			'A resource that only lost objects still gets its callbacks.'
+		);
+		$this->assertSame( array( 7 ), $seen['ticket']['after_complete'] );
+		$this->assertSame( array( 3, 4 ), $seen['gadget']['after_complete'] );
+	}
+
+	/**
+	 * @testdox Should let a validator of another resource refuse a delete, with the object it deletes in the context, before anything is saved.
+	 */
+	public function test_a_validator_of_another_resource_can_refuse_a_delete(): void {
+		$this->register_ticket_and_gadget();
+		$checked = array();
+		$this->register_validator(
+			'gadget',
+			'test-ext',
+			static function ( ValidationContext $context ) use ( &$checked ) {
+				$checked[] = array( $context->object()->id, $context->deleting(), array_column( $context->objects_to_delete(), 'id' ) );
+				return 4 === $context->object()->id ? new \WP_Error( 'test_keep', 'Keep gadget 4.' ) : null;
+			}
+		);
+		ExtensibleAbilitiesLoader::init_extensions();
+		$ability = $this->get_ticket_delete_ability( array( array( (object) array( 'id' => 3 ), 'gadget' ), array( (object) array( 'id' => 4 ), 'gadget' ) ) );
+
+		$result = $ability->execute_change( array() );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_keep', $result->get_error_code() );
+		$this->assertFalse( $ability->saved );
+		$this->assertSame(
+			array(
+				array( 3, true, array( 7, 3, 4 ) ),
+				array( 4, true, array( 7, 3, 4 ) ),
+			),
+			$checked
+		);
+	}
+
+	/**
+	 * @testdox Should refuse a delete and save nothing when a deleted object names a resource that is not registered.
+	 */
+	public function test_a_delete_refuses_a_deleted_object_of_an_unregistered_resource(): void {
+		$this->register_ticket_and_gadget();
+		ExtensibleAbilitiesLoader::init_extensions();
+		$ability = $this->get_ticket_delete_ability( array( array( (object) array( 'id' => 3 ), 'test_unregistered' ) ) );
+		$this->setExpectedIncorrectUsage( get_class( $ability ) . '::get_objects_to_delete' );
+
+		$result = $ability->execute_change( array() );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_resource_unknown', $result->get_error_code() );
+		$this->assertSame( 'test_unregistered', $result->get_error_data()['resource'] );
+		$this->assertFalse( $ability->saved );
+	}
+
+	/**
 	 * @testdox Should give an after-save callback the parent that a variation update saves.
 	 */
 	public function test_a_after_save_callback_gets_the_parent_of_an_updated_variation(): void {
@@ -6751,6 +6851,142 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->expectException( \LogicException::class );
 
 		ExtensibleAbilities::get_object_id( new \stdClass(), 'gadget' );
+	}
+
+	/**
+	 * Register the `ticket` and `gadget` test resources, which share their callbacks.
+	 */
+	private function register_ticket_and_gadget(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_resources_init',
+			static function () {
+				ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+				ExtensibleAbilities::register_resource( 'gadget', self::get_ticket_resource_args() );
+			}
+		);
+	}
+
+	/**
+	 * A test ability that deletes ticket 7 and, with it, the given objects of other resources.
+	 * Its `saved` property tells whether save() ran.
+	 *
+	 * @param array<int, array{0: object, 1: string}> $others Objects deleted with the ticket, with their resources.
+	 * @return ActionableAbility
+	 */
+	private function get_ticket_delete_ability( array $others ): ActionableAbility {
+		$ability         = new class(
+			'test-ext/ticket-delete-with-gadgets',
+			array(
+				'label'               => 'Delete ticket',
+				'description'         => 'Deletes a ticket and the gadgets that belong to it.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'array' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends ActionableAbility {
+			/**
+			 * Objects of other resources that the delete removes with the ticket.
+			 *
+			 * @var array<int, array{0: object, 1: string}>
+			 */
+			public array $others = array();
+
+			/**
+			 * Whether save() ran.
+			 *
+			 * @var bool
+			 */
+			public bool $saved = false;
+
+			/**
+			 * The ticket of the call.
+			 *
+			 * @var object|null
+			 */
+			private $ticket = null;
+
+			/**
+			 * The ticket resource.
+			 *
+			 * @return string
+			 */
+			public function get_resource(): string {
+				return 'ticket';
+			}
+
+			/**
+			 * A delete writes no extension fields.
+			 *
+			 * @return bool
+			 */
+			protected function writes_extension_fields(): bool {
+				return false;
+			}
+
+			/**
+			 * Load ticket 7.
+			 *
+			 * @param array $input Ability input.
+			 * @return object
+			 */
+			protected function load( array $input ) {
+				$this->ticket = (object) array( 'id' => 7 );
+				return $this->ticket;
+			}
+
+			/**
+			 * Change nothing.
+			 *
+			 * @param object $subject Ticket.
+			 * @param array  $input   Ability input.
+			 * @return null
+			 */
+			protected function change( $subject, array $input ) {
+				return null;
+			}
+
+			/**
+			 * Record the save.
+			 *
+			 * @param object $subject Ticket.
+			 * @return null
+			 */
+			protected function save( $subject ) {
+				$this->saved = true;
+				return null;
+			}
+
+			/**
+			 * The ticket, in the object-only form, and the other objects with their resources.
+			 *
+			 * @return array
+			 */
+			protected function get_objects_to_delete(): array {
+				return array_merge( array( $this->ticket ), $this->others );
+			}
+
+			/**
+			 * The same objects, once saved.
+			 *
+			 * @return array
+			 */
+			protected function get_deleted_objects(): array {
+				return $this->saved ? $this->get_objects_to_delete() : array();
+			}
+
+			/**
+			 * An empty response.
+			 *
+			 * @param object $subject Ticket.
+			 * @return array
+			 */
+			protected function prepare_response( $subject ) {
+				return array();
+			}
+		};
+		$ability->others = $others;
+
+		return $ability;
 	}
 
 	/**

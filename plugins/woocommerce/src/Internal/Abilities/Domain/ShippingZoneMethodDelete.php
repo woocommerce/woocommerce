@@ -223,15 +223,4 @@ class ShippingZoneMethodDelete extends ActionableAbility {
 			'remaining_enabled_methods' => count( ( new \WC_Shipping_Zone( $this->zone->get_id() ) )->get_shipping_methods( true ) ),
 		);
 	}
-
-	/**
-	 * Check shipping settings delete access, as the REST shipping zone methods endpoint does.
-	 *
-	 * @return bool
-	 *
-	 * @since 11.5.0
-	 */
-	public static function can_delete_shipping(): bool {
-		return (bool) wc_rest_check_manager_permissions( 'settings', 'delete' );
-	}
 }

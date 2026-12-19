@@ -14,7 +14,7 @@ use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
- * Tests for the shipping-zone-create and shipping-zone-method-create, -update and -delete abilities.
+ * Tests for the shipping-zone-create, -update and -delete and shipping-zone-method-create, -update and -delete abilities.
  */
 class ShippingWritesTest extends \WC_Unit_Test_Case {
 
@@ -478,6 +478,8 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	 * @testWith ["woocommerce/shipping-zone-method-create", {"zone_id": 999999, "method_id": "flat_rate"}, "woocommerce_ability_shipping_zone_not_found"]
 	 *           ["woocommerce/shipping-zone-method-update", {"instance_id": 999999, "enabled": true}, "woocommerce_ability_shipping_method_not_found"]
 	 *           ["woocommerce/shipping-zone-method-delete", {"instance_id": 999999}, "woocommerce_ability_shipping_method_not_found"]
+	 *           ["woocommerce/shipping-zone-update", {"id": 999999, "name": "Gone"}, "woocommerce_ability_shipping_zone_not_found"]
+	 *           ["woocommerce/shipping-zone-delete", {"id": 999999}, "woocommerce_ability_shipping_zone_not_found"]
 	 *
 	 * @param string $ability Ability name.
 	 * @param array  $input   Ability input.
@@ -1249,6 +1251,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_refuses_writes_while_shipping_is_disabled(): void {
 		$instance_id = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
+		$zone_id     = $this->create_germany_zone();
 		$zone_count  = count( \WC_Shipping_Zones::get_zones() );
 		update_option( 'woocommerce_ship_to_countries', 'disabled' );
 
@@ -1275,6 +1278,14 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 				)
 			),
 			$this->run_ability( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => $instance_id ) ),
+			$this->run_ability(
+				'woocommerce/shipping-zone-update',
+				array(
+					'id'   => $zone_id,
+					'name' => 'Renamed',
+				)
+			),
+			$this->run_ability( 'woocommerce/shipping-zone-delete', array( 'id' => $zone_id ) ),
 		);
 
 		foreach ( $results as $result ) {
@@ -1282,7 +1293,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			$this->assertSame( 'woocommerce_ability_shipping_disabled', $result->get_error_code() );
 		}
 		$this->assertStringNotContainsString( 'Turn it on', $results[3]->get_error_message(), 'A delete should not suggest turning shipping on for the whole store.' );
-		$this->assertCount( $zone_count, \WC_Shipping_Zones::get_zones(), 'No zone should be created.' );
+		$this->assertStringNotContainsString( 'Turn it on', $results[5]->get_error_message(), 'A zone delete should not suggest turning shipping on for the whole store.' );
+		$this->assertCount( $zone_count, \WC_Shipping_Zones::get_zones(), 'No zone should be created or deleted.' );
+		$this->assertSame( 'Germany', ( new \WC_Shipping_Zone( $zone_id ) )->get_zone_name(), 'The zone should keep its name.' );
 		$this->assertCount( 1, ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods(), 'No method should be added or removed.' );
 		$this->assertFalse( get_option( "woocommerce_flat_rate_{$instance_id}_settings" ), 'The flat rate settings should stay untouched.' );
 	}
@@ -1314,5 +1327,348 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
 		$this->assertGreaterThan( 0, $this->create_germany_zone() );
+	}
+
+	/**
+	 * @testdox Should replace the zone's regions, keep its name and methods, and return the old regions so sending them back undoes the change.
+	 */
+	public function test_updates_zone_locations_and_undoes_with_previous(): void {
+		$zone_id             = $this->create_germany_zone();
+		$flat_rate_id        = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+		$germany_and_austria = array_merge(
+			self::GERMANY,
+			array(
+				array(
+					'code' => 'at',
+					'type' => 'country',
+				),
+			)
+		);
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-update',
+			array(
+				'id'        => $zone_id,
+				'locations' => $germany_and_austria,
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( array( 'DE', 'AT' ), array_column( $result['zone']['locations'], 'code' ), 'Codes should be saved in stored form.' );
+		$this->assertSame( 'Germany', $result['zone']['name'] );
+		$this->assertSame( array( $flat_rate_id ), array_column( $result['zone']['methods'], 'instance_id' ) );
+		$this->assertEquals( (object) array( 'locations' => self::GERMANY ), $result['previous'], 'Previous should hold only the sent field, as stored before.' );
+
+		$undo = $this->run_ability(
+			'woocommerce/shipping-zone-update',
+			array_merge( array( 'id' => $zone_id ), (array) $result['previous'] )
+		);
+
+		$this->assertNotWPError( $undo );
+		$this->assertSame( self::GERMANY, $undo['zone']['locations'] );
+		$this->assertSame( array( 'flat_rate' => '5' ), $this->rates_for_cart_of( 40 ), 'Checkout in Germany should still offer the zone\'s rate.' );
+	}
+
+	/**
+	 * @testdox Should rename and reorder a zone without touching its regions.
+	 */
+	public function test_renames_and_reorders_a_zone(): void {
+		$zone_id = $this->create_germany_zone();
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-update',
+			array(
+				'id'    => $zone_id,
+				'name'  => ' Central <b>Europe</b> ',
+				'order' => 4,
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'Central Europe', $result['zone']['name'] );
+		$this->assertSame( 4, $result['zone']['order'] );
+		$this->assertSame( self::GERMANY, $result['zone']['locations'] );
+		$this->assertEquals(
+			(object) array(
+				'name'  => 'Germany',
+				'order' => 0,
+			),
+			$result['previous']
+		);
+		$stored = new \WC_Shipping_Zone( $zone_id );
+		$this->assertSame( array( 'Central Europe', 4 ), array( $stored->get_zone_name(), $stored->get_zone_order() ) );
+	}
+
+	/**
+	 * @testdox Should leave out of previous a stored value the input refuses, such as an empty region list.
+	 */
+	public function test_previous_leaves_out_values_that_are_not_valid_input(): void {
+		$zone = new \WC_Shipping_Zone( null );
+		$zone->set_zone_name( 'Unfinished' );
+		$zone->save();
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-update',
+			array(
+				'id'        => $zone->get_id(),
+				'name'      => 'Germany',
+				'locations' => self::GERMANY,
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$this->assertEquals( (object) array( 'name' => 'Unfinished' ), $result['previous'] );
+	}
+
+	/**
+	 * @testdox Should refuse an update that sends no change, or a bad name or region, and save nothing.
+	 * @testWith [{}, "woocommerce_ability_shipping_zone_no_fields"]
+	 *           [{"name": " <b></b> "}, "woocommerce_ability_shipping_zone_name_empty"]
+	 *           [{"name": "Renamed", "locations": [{"code": "UK", "type": "country"}]}, "woocommerce_ability_shipping_zone_location_invalid"]
+	 *
+	 * @param array  $input Input besides the zone ID.
+	 * @param string $code  Expected error code.
+	 */
+	public function test_refuses_bad_zone_updates( array $input, string $code ): void {
+		$zone_id = $this->create_germany_zone();
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-update', array_merge( array( 'id' => $zone_id ), $input ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( $code, $result->get_error_code() );
+		$stored = new \WC_Shipping_Zone( $zone_id );
+		$this->assertSame( 'Germany', $stored->get_zone_name() );
+		$this->assertSame( array( 'DE' ), array_column( $stored->get_zone_locations(), 'code' ) );
+	}
+
+	/**
+	 * @testdox Should refuse to change or delete the zone for locations no other zone covers, and keep its methods.
+	 * @testWith ["woocommerce/shipping-zone-update", {"id": 0, "name": "Elsewhere"}]
+	 *           ["woocommerce/shipping-zone-delete", {"id": 0}]
+	 *
+	 * @param string $ability Ability name.
+	 * @param array  $input   Ability input.
+	 */
+	public function test_refuses_the_rest_of_the_world_zone( string $ability, array $input ): void {
+		$instance_id = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
+
+		$result = $this->run_ability( $ability, $input );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_shipping_zone_rest_of_world', $result->get_error_code() );
+		$this->assertSame( 403, $result->get_error_data()['status'] );
+		$this->assertSame( array( $instance_id ), array_keys( ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods() ) );
+	}
+
+	/**
+	 * @testdox Should delete a zone with its methods and their settings, return what was deleted, and refuse a repeated call.
+	 */
+	public function test_deletes_a_zone_with_its_methods(): void {
+		$zone_id      = $this->create_germany_zone();
+		$flat_rate_id = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+		$this->assertSame( array( 'flat_rate' => '5' ), $this->rates_for_cart_of( 40 ), 'The fixture zone should offer its rate first.' );
+		$deleted = 0;
+		add_action(
+			'woocommerce_delete_shipping_zone',
+			static function () use ( &$deleted ): void {
+				++$deleted;
+			}
+		);
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-delete', array( 'id' => $zone_id ) );
+		$replay = $this->run_ability( 'woocommerce/shipping-zone-delete', array( 'id' => $zone_id ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( $zone_id, $result['zone']['id'] );
+		$this->assertSame( self::GERMANY, $result['zone']['locations'] );
+		$this->assertSame( array( $flat_rate_id ), array_column( $result['zone']['methods'], 'instance_id' ) );
+		$this->assertSame( '5', $result['zone']['methods'][0]['settings']->cost, 'The deleted method should be reported with its settings.' );
+		$this->assertFalse( \WC_Shipping_Zones::get_shipping_method( $flat_rate_id ), 'The method should be gone.' );
+		$this->assertFalse( get_option( "woocommerce_flat_rate_{$flat_rate_id}_settings" ), 'The method settings should be gone.' );
+		$this->assertSame( array(), $this->rates_for_cart_of( 40 ), 'Germany should fall back to the zone for uncovered locations, which has no methods.' );
+		$this->assertWPError( $replay );
+		$this->assertSame( 'woocommerce_ability_shipping_zone_not_found', $replay->get_error_code() );
+		$this->assertSame( 1, $deleted, 'The deleted hook should fire once.' );
+	}
+
+	/**
+	 * @testdox Should show the zone and method validators and after-save callbacks the zone delete, each with its own objects.
+	 */
+	public function test_zone_delete_runs_the_extension_steps(): void {
+		$seen = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$seen ): void {
+				$ids = array(
+					'shipping_zone'   => static fn( \WC_Shipping_Zone $zone ): int => (int) $zone->get_id(),
+					'shipping_method' => static fn( \WC_Shipping_Method $method ): int => $method->get_instance_id(),
+				);
+				foreach ( $ids as $resource => $id ) {
+					ExtensibleAbilities::register_validator(
+						array(
+							'resource'  => $resource,
+							'namespace' => 'test-ext',
+							'callback'  => static function ( ValidationContext $context ) use ( &$seen, $resource, $id ): void {
+								$seen[ $resource ]['validated'][] = array( $id( $context->object() ), $context->deleting() );
+							},
+						)
+					);
+					ExtensibleAbilities::register_after_save(
+						array(
+							'resource'  => $resource,
+							'namespace' => 'test-ext',
+							'callback'  => static function ( AfterSaveContext $context ) use ( &$seen, $resource, $id ): void {
+								$seen[ $resource ]['deleted'] = array_map( $id, $context->deleted() );
+							},
+						)
+					);
+				}
+			}
+		);
+		$zone_id      = $this->create_germany_zone();
+		$flat_rate_id = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+		$seen         = array();
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-delete', array( 'id' => $zone_id ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame(
+			array(
+				'shipping_zone'   => array(
+					'validated' => array( array( $zone_id, true ) ),
+					'deleted'   => array( $zone_id ),
+				),
+				'shipping_method' => array(
+					'validated' => array( array( $flat_rate_id, true ) ),
+					'deleted'   => array( $flat_rate_id ),
+				),
+			),
+			$seen
+		);
+	}
+
+	/**
+	 * @testdox Should let a shipping method validator refuse a zone delete, and then keep the zone and its methods.
+	 */
+	public function test_a_method_validator_can_refuse_a_zone_delete(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( ValidationContext $context ) => $context->deleting() ? new \WP_Error( 'test_keep', 'Keep it.' ) : null,
+					)
+				);
+			}
+		);
+		$zone_id      = $this->create_germany_zone();
+		$flat_rate_id = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-delete', array( 'id' => $zone_id ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_keep', $result->get_error_code() );
+		$this->assertSame( array( 'flat_rate' => '5' ), $this->rates_for_cart_of( 40 ), 'The zone and its method should stay.' );
+		$this->assertInstanceOf( \WC_Shipping_Method::class, \WC_Shipping_Zones::get_shipping_method( $flat_rate_id ) );
+	}
+
+	/**
+	 * @testdox Should restore the zone, its methods and their settings when an after-save callback refuses the zone delete.
+	 */
+	public function test_refused_zone_delete_rolls_back(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( AfterSaveContext $context ) => array() === $context->deleted() ? null : new \WP_Error( 'test_undo', 'Undo it.' ),
+					)
+				);
+			}
+		);
+		$zone_id      = $this->create_germany_zone();
+		$flat_rate_id = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-delete', array( 'id' => $zone_id ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_undo', $result->get_error_code() );
+		$this->assertSame( self::GERMANY, $this->run_ability( 'woocommerce/shipping-zones-query', array( 'include' => array( $zone_id ) ) )['zones'][0]['locations'] ?? null, 'The zone should be back.' );
+		$this->assertSame( '5', get_option( 'woocommerce_flat_rate_' . $flat_rate_id . '_settings' )['cost'] ?? null, 'The method settings should be back.' );
+		$this->assertSame( array( 'flat_rate' => '5' ), $this->rates_for_cart_of( 40 ), 'Checkout should offer the method again.' );
+	}
+
+	/**
+	 * @testdox Should let a shipping zone validator refuse a zone create or update, and then save nothing.
+	 */
+	public function test_a_zone_validator_can_refuse_a_zone_write(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'shipping_zone',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( ValidationContext $context ) => 'Blocked' === $context->object()->get_zone_name() ? new \WP_Error( 'test_block', 'No.' ) : null,
+					)
+				);
+			}
+		);
+		$zone_id = $this->create_germany_zone();
+
+		$update = $this->run_ability(
+			'woocommerce/shipping-zone-update',
+			array(
+				'id'   => $zone_id,
+				'name' => 'Blocked',
+			)
+		);
+		$create = $this->run_ability(
+			'woocommerce/shipping-zone-create',
+			array(
+				'name'      => 'Blocked',
+				'locations' => array(
+					array(
+						'code' => 'FR',
+						'type' => 'country',
+					),
+				),
+			)
+		);
+
+		$this->assertStringEndsWith( 'test_block', $update->get_error_code() );
+		$this->assertStringEndsWith( 'test_block', $create->get_error_code() );
+		$this->assertSame( array( $zone_id ), array_keys( \WC_Shipping_Zones::get_zones() ), 'No zone should be created.' );
+		$this->assertNotSame( 'Blocked', ( new \WC_Shipping_Zone( $zone_id ) )->get_zone_name() );
+	}
+
+	/**
+	 * @testdox Should refuse to delete a zone for a user who may edit shipping settings but not delete them.
+	 */
+	public function test_zone_delete_requires_settings_delete_permission(): void {
+		$zone_id = $this->create_germany_zone();
+		add_filter(
+			'woocommerce_rest_check_permissions',
+			static function ( $permission, $context ) {
+				return 'delete' === $context ? false : $permission;
+			},
+			10,
+			2
+		);
+
+		$result = $this->run_ability( 'woocommerce/shipping-zone-delete', array( 'id' => $zone_id ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertNotWPError(
+			$this->run_ability(
+				'woocommerce/shipping-zone-update',
+				array(
+					'id'   => $zone_id,
+					'name' => 'Still here',
+				)
+			),
+			'Editing should still be allowed.'
+		);
 	}
 }
