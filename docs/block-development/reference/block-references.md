@@ -100,7 +100,7 @@ Display the product title as a label or paragraph.
 - **Name:** woocommerce/add-to-cart-with-options-grouped-product-item-label
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/add-to-cart-with-options-grouped-product-item
-- **Supports:** color (background, gradients, text), layout (selfStretch), spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
+- **Supports:** color (background, gradients, text), interactivity (clientNavigation), layout (selfStretch), spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
 
 ## Grouped Product: Item Selector (Beta) - woocommerce/add-to-cart-with-options-grouped-product-item-selector
 
@@ -405,7 +405,7 @@ Displays the current category description.
 
 - **Name:** woocommerce/category-description
 - **Category:** woocommerce
-- **Supports:** color (background, gradients, link, text), spacing (margin, padding), typography (fontSize, lineHeight), ~~align~~, ~~html~~
+- **Supports:** color (background, gradients, link, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~align~~, ~~html~~
 - **Attributes:** textAlign
 
 ## Product Category Title - woocommerce/category-title
@@ -414,7 +414,7 @@ Displays the current category title and lets permitted users edit it.
 
 - **Name:** woocommerce/category-title
 - **Category:** woocommerce
-- **Supports:** color (background, gradients, link, text), spacing (margin, padding), typography (fontSize, lineHeight), ~~align~~, ~~html~~
+- **Supports:** color (background, gradients, link, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~align~~, ~~html~~
 - **Attributes:** isLink, level, linkTarget, rel, textAlign
 
 ## Checkout - woocommerce/checkout
@@ -671,7 +671,7 @@ Renders classic WooCommerce shortcodes.
 
 - **Name:** woocommerce/coming-soon
 - **Category:** woocommerce
-- **Supports:** color (background, text), ~~inserter~~
+- **Supports:** color (background, text), interactivity (clientNavigation), ~~inserter~~
 - **Attributes:** color, comingSoonPatternId, storeOnly
 
 ## Coupon Code - woocommerce/coupon-code
@@ -761,7 +761,7 @@ Display a Mini-Cart widget.
 
 - **Name:** woocommerce/mini-cart-contents
 - **Category:** woocommerce
-- **Supports:** color (background, link, text), ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
+- **Supports:** color (background, link, text), interactivity (clientNavigation), ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
 - **Attributes:** lock, width
 
 ## Empty Mini-Cart view - woocommerce/empty-mini-cart-contents-block
@@ -888,7 +888,7 @@ Display the list of additional field values from the current order.
 
 - **Name:** woocommerce/order-confirmation-additional-fields
 - **Category:** woocommerce
-- **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), interactivity (clientNavigation), spacing (margin, padding), ~~html~~, ~~multiple~~
 - **Attributes:** align, className
 
 ## Additional Fields - woocommerce/order-confirmation-additional-fields-wrapper
@@ -897,7 +897,7 @@ Display additional checkout fields from the 'contact' and 'order' locations.
 
 - **Name:** woocommerce/order-confirmation-additional-fields-wrapper
 - **Category:** woocommerce
-- **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), interactivity (clientNavigation), spacing (margin, padding), ~~html~~, ~~multiple~~
 - **Attributes:** heading
 
 ## Additional Information - woocommerce/order-confirmation-additional-information
@@ -906,7 +906,7 @@ Displays additional information provided by third-party extensions for the curre
 
 - **Name:** woocommerce/order-confirmation-additional-information
 - **Category:** woocommerce
-- **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), interactivity (clientNavigation), spacing (margin, padding), ~~html~~, ~~multiple~~
 - **Attributes:** align, className
 
 ## Billing Address - woocommerce/order-confirmation-billing-address
@@ -915,7 +915,7 @@ Display the order confirmation billing address.
 
 - **Name:** woocommerce/order-confirmation-billing-address
 - **Category:** woocommerce
-- **Supports:** align (full, wide), color (background, text), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~inserter~~, ~~multiple~~
+- **Supports:** align (full, wide), color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~inserter~~, ~~multiple~~
 - **Attributes:** align
 
 ## Billing Address Section - woocommerce/order-confirmation-billing-wrapper
@@ -924,7 +924,7 @@ Display the order confirmation billing section.
 
 - **Name:** woocommerce/order-confirmation-billing-wrapper
 - **Category:** woocommerce
-- **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), interactivity (clientNavigation), spacing (margin, padding), ~~html~~, ~~multiple~~
 - **Attributes:** heading
 
 ## Account Creation - woocommerce/order-confirmation-create-account
@@ -942,7 +942,7 @@ Display links to purchased downloads.
 
 - **Name:** woocommerce/order-confirmation-downloads
 - **Category:** woocommerce
-- **Supports:** align (full, wide), color (background, gradients, link, text), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), color (background, gradients, link, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~multiple~~
 - **Attributes:** align, className
 
 ## Downloads Section - woocommerce/order-confirmation-downloads-wrapper
@@ -951,7 +951,7 @@ Display the downloadable products section.
 
 - **Name:** woocommerce/order-confirmation-downloads-wrapper
 - **Category:** woocommerce
-- **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), interactivity (clientNavigation), spacing (margin, padding), ~~html~~, ~~multiple~~
 - **Attributes:** heading
 
 ## Shipping Address - woocommerce/order-confirmation-shipping-address
@@ -960,7 +960,7 @@ Display the order confirmation shipping address.
 
 - **Name:** woocommerce/order-confirmation-shipping-address
 - **Category:** woocommerce
-- **Supports:** align (full, wide), color (background, text), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~inserter~~, ~~multiple~~
+- **Supports:** align (full, wide), color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~inserter~~, ~~multiple~~
 - **Attributes:** align
 
 ## Shipping Address Section - woocommerce/order-confirmation-shipping-wrapper
@@ -969,7 +969,7 @@ Display the order confirmation shipping section.
 
 - **Name:** woocommerce/order-confirmation-shipping-wrapper
 - **Category:** woocommerce
-- **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), interactivity (clientNavigation), spacing (margin, padding), ~~html~~, ~~multiple~~
 - **Attributes:** heading
 
 ## Order Status - woocommerce/order-confirmation-status
@@ -978,7 +978,7 @@ Display a "thank you" message, or a sentence regarding the current order status.
 
 - **Name:** woocommerce/order-confirmation-status
 - **Category:** woocommerce
-- **Supports:** align (full, wide), color (background, gradients, text), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~multiple~~
 - **Attributes:** align, className
 
 ## Order Summary - woocommerce/order-confirmation-summary
@@ -987,7 +987,7 @@ Display the order summary on the order confirmation page.
 
 - **Name:** woocommerce/order-confirmation-summary
 - **Category:** woocommerce
-- **Supports:** align (full, wide), color (background, gradients, text), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~multiple~~
 - **Attributes:** align, className
 
 ## Order Totals - woocommerce/order-confirmation-totals
@@ -996,7 +996,7 @@ Display the items purchased and order totals.
 
 - **Name:** woocommerce/order-confirmation-totals
 - **Category:** woocommerce
-- **Supports:** align (full, wide), color (background, gradients, link, text), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), color (background, gradients, link, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~multiple~~
 - **Attributes:** align, className
 
 ## Order Totals Section - woocommerce/order-confirmation-totals-wrapper
@@ -1005,7 +1005,7 @@ Display the order details section.
 
 - **Name:** woocommerce/order-confirmation-totals-wrapper
 - **Category:** woocommerce
-- **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
+- **Supports:** align (full, wide), interactivity (clientNavigation), spacing (margin, padding), ~~html~~, ~~multiple~~
 - **Attributes:** heading
 
 ## WooCommerce Page - woocommerce/page-content-wrapper
@@ -1014,7 +1014,7 @@ Displays WooCommerce page content.
 
 - **Name:** woocommerce/page-content-wrapper
 - **Category:** woocommerce
-- **Supports:** ~~html~~, ~~inserter~~, ~~multiple~~
+- **Supports:** interactivity (clientNavigation), ~~html~~, ~~inserter~~, ~~multiple~~
 - **Attributes:** page
 
 ## Payment Method Icons - woocommerce/payment-method-icons
@@ -1023,7 +1023,7 @@ Display icons for available payment methods.
 
 - **Name:** woocommerce/payment-method-icons
 - **Category:** woocommerce
-- **Supports:** spacing (margin, padding)
+- **Supports:** interactivity (clientNavigation), spacing (margin, padding)
 - **Attributes:** numberOfIcons
 
 ## Filter by Price Controls - woocommerce/price-filter
@@ -1439,7 +1439,7 @@ Displays the contents of a product review.
 - **Name:** woocommerce/product-review-content
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-reviews
-- **Supports:** color (background, gradients, link, text), spacing (padding), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** color (background, gradients, link, text), interactivity (clientNavigation), spacing (padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** textAlign
 
 ## Review Date - woocommerce/product-review-date
@@ -1536,7 +1536,7 @@ Display product weight, dimensions, and attributes.
 - **Name:** woocommerce/product-specifications
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** align (full, wide), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** align (full, wide), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** showAttributes, showDimensions, showWeight
 
 ## Products by Tag - woocommerce/product-tag
@@ -1598,7 +1598,7 @@ Show a list of all product reviews.
 
 - **Name:** woocommerce/all-reviews
 - **Category:** woocommerce
-- **Supports:** color (text, ~~background~~), interactivity (clientNavigation), typography (fontSize), ~~html~~
+- **Supports:** color (text, ~~background~~), interactivity (~~clientNavigation~~), typography (fontSize), ~~html~~
 
 ## Reviews by Category - woocommerce/reviews-by-category
 
@@ -1606,7 +1606,7 @@ Show product reviews from specific categories.
 
 - **Name:** woocommerce/reviews-by-category
 - **Category:** woocommerce
-- **Supports:** color (text, ~~background~~), interactivity (clientNavigation), typography (fontSize), ~~html~~
+- **Supports:** color (text, ~~background~~), interactivity (~~clientNavigation~~), typography (fontSize), ~~html~~
 
 ## Reviews by Product - woocommerce/reviews-by-product
 
@@ -1614,7 +1614,7 @@ Display reviews for your products.
 
 - **Name:** woocommerce/reviews-by-product
 - **Category:** woocommerce
-- **Supports:** color (text, ~~background~~), interactivity (clientNavigation), typography (fontSize), ~~html~~
+- **Supports:** color (text, ~~background~~), interactivity (~~clientNavigation~~), typography (fontSize), ~~html~~
 
 ## Saved for Later - woocommerce/saved-for-later
 
