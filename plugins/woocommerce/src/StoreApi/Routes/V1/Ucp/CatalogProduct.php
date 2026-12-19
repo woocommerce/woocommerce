@@ -141,7 +141,7 @@ class CatalogProduct extends AbstractCatalogRoute {
 		}
 
 		$this->mapper()->begin_response( $this->price_bounds( $filters ) );
-		$product = $this->mapper()->map_detail_product( $resolved['product'], $this->normalize_selected( $selected ), (int) $resolved['variation_id'] );
+		$product = $this->mapper()->map_detail_product( $resolved['product'], $this->normalize_selected( $selected ), $resolved['variant_id'] );
 
 		// `variants` cannot be empty, so a product the filters leave nothing of is an error.
 		if ( empty( $product['variants'] ) ) {
