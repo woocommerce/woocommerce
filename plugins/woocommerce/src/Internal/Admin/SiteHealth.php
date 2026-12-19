@@ -290,12 +290,12 @@ class SiteHealth {
 					'description' => function ( ?array $context ) {
 						if ( $this->uses_redirect_download_method() ) {
 							return ! empty( $context['unverified'] )
-								? __( 'A loopback request to the WooCommerce uploads directory failed, so WooCommerce could not confirm whether directory browsing is disabled. Check your server configuration or try again later.', 'woocommerce' )
+								? __( 'WooCommerce could not confirm whether the WooCommerce uploads directory can be browsed from the web. This happens when WooCommerce cannot create a test folder in the directory, a test request to your site fails, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later, or check it yourself.', 'woocommerce' )
 								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 						}
 
 						if ( ! empty( $context['unverified'] ) ) {
-							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login.', 'woocommerce' );
+							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, a test request to your site fails, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later, or check it yourself.', 'woocommerce' );
 						}
 
 						if ( ! empty( $context['products_unknown'] ) ) {
@@ -326,6 +326,11 @@ class SiteHealth {
 								? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/'
 								: '',
 							'label'   => __( 'NGINX configuration guide', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) ? '' : $this->get_uploads_protection_check_guide_url(),
+							'label'   => __( 'How to check it yourself', 'woocommerce' ),
 							'new_tab' => true,
 						),
 					),
@@ -888,30 +893,100 @@ class SiteHealth {
 	}
 
 	/**
+	 * Get the link to the manual checks in the uploads protection guide for this site's web server.
+	 *
+	 * @return string The URL, or '' when there's no guide for the web server.
+	 */
+	private function get_uploads_protection_check_guide_url(): string {
+		if ( ! empty( $GLOBALS['is_apache'] ) ) {
+			return 'https://developer.woocommerce.com/docs/code-snippets/using_apache_server_to_protect_your_uploads_directory/#check-your-configuration';
+		}
+
+		return ! empty( $GLOBALS['is_nginx'] )
+			? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/#check-your-configuration'
+			: '';
+	}
+
+	/**
 	 * Check whether the WooCommerce uploads directory lists its files when requested from the web.
 	 *
 	 * @return string 'protected', 'unprotected', or 'unverified'.
 	 */
 	private function get_uploads_directory_browsing_status(): string {
-		$uploads  = wp_get_upload_dir();
-		$response = wp_safe_remote_get(
-			esc_url_raw( $uploads['baseurl'] . '/woocommerce_uploads/' ),
-			array(
-				'redirection' => 0,
-			)
-		);
+		$is_listed = $this->is_uploads_directory_listed();
 
-		if ( is_wp_error( $response ) ) {
+		if ( null === $is_listed ) {
 			return 'unverified';
 		}
 
-		$response_code = intval( wp_remote_retrieve_response_code( $response ) );
-
-		if ( 0 === $response_code ) {
-			return 'unverified';
+		if ( $is_listed ) {
+			return 'unprotected';
 		}
 
-		return ( 200 !== $response_code || empty( wp_remote_retrieve_body( $response ) ) ) ? 'protected' : 'unprotected';
+		// A folder that isn't listed only shows protection if an ordinary upload is served. Offloaded uploads, a
+		// site-wide login, or a firewall would hide a listing too.
+		return true === $this->is_uploads_test_file_served( '' ) ? 'protected' : 'unverified';
+	}
+
+	/**
+	 * Create a temporary folder and files in the WooCommerce uploads directory, request the directory and the folder, and delete them.
+	 *
+	 * Files can be stored in the directory itself or in its year/month folders, so both are checked. Only a listing names the
+	 * temporary files or folder, so a page served instead, such as a replaced index.html or a theme 404, doesn't count.
+	 *
+	 * @return bool|null Whether either response listed its contents, or null if the check couldn't run or the answers can't be trusted.
+	 */
+	private function is_uploads_directory_listed(): ?bool {
+		try {
+			$folder_name  = 'wc-site-health-' . bin2hex( random_bytes( 6 ) );
+			$file_name    = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
+			$cache_buster = bin2hex( random_bytes( 6 ) );
+			$filesystem   = FilesystemUtil::get_wp_filesystem_direct();
+		} catch ( Exception $e ) {
+			return null;
+		}
+
+		$uploads     = wp_get_upload_dir();
+		$folder      = 'woocommerce_uploads/' . $folder_name . '/';
+		$folder_path = $uploads['basedir'] . '/' . $folder;
+		// Named like the folder, so a directory listing that shows only files names it too.
+		$directory_file_path = $uploads['basedir'] . '/woocommerce_uploads/' . $folder_name . '.txt';
+
+		if ( ! $filesystem->mkdir( $folder_path ) ) {
+			return null;
+		}
+
+		try {
+			if ( ! $filesystem->put_contents( $folder_path . $file_name, '' ) || ! $filesystem->put_contents( $directory_file_path, '' ) ) {
+				return null;
+			}
+
+			// Redirects are followed: a listing elsewhere still exposes the files. The query string gets past caches that keep
+			// the full URL, and doesn't contain the temporary names, so a page that repeats the URL can't name them.
+			$directory_response = wp_safe_remote_get( esc_url_raw( add_query_arg( 'wc-site-health', $cache_buster, $uploads['baseurl'] . '/woocommerce_uploads/' ) ) );
+			$folder_response    = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ) );
+		} finally {
+			$filesystem->delete( $folder_path . $file_name, false, 'f' );
+			$filesystem->delete( $directory_file_path, false, 'f' );
+			$filesystem->rmdir( $folder_path );
+		}
+
+		$directory_body = wp_remote_retrieve_body( $directory_response );
+		$folder_body    = wp_remote_retrieve_body( $folder_response );
+
+		if ( false !== strpos( $directory_body, $folder_name ) || false !== strpos( $folder_body, $file_name ) ) {
+			return true;
+		}
+
+		$directory_code = intval( wp_remote_retrieve_response_code( $directory_response ) );
+		$folder_code    = intval( wp_remote_retrieve_response_code( $folder_response ) );
+
+		if ( $this->is_inconclusive_response_code( $directory_code ) || $this->is_inconclusive_response_code( $folder_code ) ) {
+			return null;
+		}
+
+		// A page in place of both, such as a firewall challenge, hides a listing from this check but not from visitors.
+		return 200 === $directory_code && 200 === $folder_code && '' !== $directory_body && '' !== $folder_body ? null : false;
 	}
 
 	/**
@@ -923,7 +998,7 @@ class SiteHealth {
 	 * @return string 'protected', 'unprotected', or 'unverified'.
 	 */
 	private function get_uploads_file_access_status(): string {
-		$is_served = $this->is_uploads_test_file_served( 'woocommerce_uploads/' );
+		$is_served = $this->is_uploads_test_file_served( 'woocommerce_uploads/', true );
 
 		if ( null === $is_served ) {
 			return 'unverified';
@@ -941,13 +1016,19 @@ class SiteHealth {
 	/**
 	 * Write a temporary file to the uploads directory, request it from the web, and delete it.
 	 *
-	 * @param string $subdir Directory relative to the uploads base directory, with a trailing slash, or ''.
+	 * NGINX multisite rules (`rewrite ^(/[^/]+)?(/wp-.*) $2 last;`) strip one path segment before `/wp-`, and the
+	 * rewritten request passes `internal` locations. So when the file is blocked, it can also be requested once more
+	 * with an extra segment in that position.
+	 *
+	 * @param string $subdir              Directory relative to the uploads base directory, with a trailing slash, or ''.
+	 * @param bool   $check_prefixed_path Whether to also request the file with an extra path segment when it is blocked.
 	 * @return bool|null Whether the file's contents were served, or null if the check could not run.
 	 */
-	private function is_uploads_test_file_served( string $subdir ): ?bool {
+	private function is_uploads_test_file_served( string $subdir, bool $check_prefixed_path = false ): ?bool {
 		try {
 			$file_name  = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
 			$contents   = bin2hex( random_bytes( 16 ) );
+			$segment    = bin2hex( random_bytes( 6 ) );
 			$filesystem = FilesystemUtil::get_wp_filesystem_direct();
 		} catch ( Exception $e ) {
 			return null;
@@ -960,21 +1041,104 @@ class SiteHealth {
 			return null;
 		}
 
-		$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $subdir . $file_name ) );
-		$filesystem->delete( $file_path );
+		$url = $uploads['baseurl'] . '/' . $subdir . $file_name;
+
+		try {
+			$is_served = $this->is_url_serving_contents( $url, $contents );
+
+			// The rewritten path is checked even when the first request was inconclusive: serving the file there is still proof.
+			if ( true !== $is_served && $check_prefixed_path ) {
+				$is_prefixed_served = $this->is_prefixed_url_serving_contents( $url, $segment, $contents );
+
+				if ( false !== $is_prefixed_served ) {
+					$is_served = $is_prefixed_served;
+				}
+			}
+		} finally {
+			$filesystem->delete( $file_path );
+		}
+
+		return $is_served;
+	}
+
+	/**
+	 * Request a URL again with an extra path segment where NGINX multisite rewrites strip one, and check whether it returns the given contents.
+	 *
+	 * The segment goes before the first `/wp-`: /wp-content/... becomes /<segment>/wp-content/.... For a site in a folder like
+	 * /wp-shop, rewrites can be scoped to that folder instead, so /wp-shop/<segment>/wp-content/... is requested as well.
+	 *
+	 * @param string $url      The URL to request.
+	 * @param string $segment  The extra path segment.
+	 * @param string $contents The expected response body.
+	 * @return bool|null Whether any request returned the contents, null if none did and one could not complete, or false.
+	 */
+	private function is_prefixed_url_serving_contents( string $url, string $segment, string $contents ): ?bool {
+		$site_path = untrailingslashit( (string) wp_parse_url( site_url(), PHP_URL_PATH ) );
+		$patterns  = array( '#^(https?://[^/]+.*?)(/wp-)#i' );
+
+		if ( '' !== $site_path && 0 === strpos( (string) wp_parse_url( $url, PHP_URL_PATH ), $site_path . '/' ) ) {
+			$patterns[] = '#^(https?://[^/]+' . preg_quote( $site_path, '#' ) . '.*?)(/wp-)#i';
+		}
+
+		$prefixed_urls = array();
+		foreach ( $patterns as $pattern ) {
+			$prefixed_url = preg_replace( $pattern, '$1/' . $segment . '$2', $url, 1 );
+
+			if ( is_string( $prefixed_url ) && $prefixed_url !== $url ) {
+				$prefixed_urls[] = $prefixed_url;
+			}
+		}
+
+		$result = false;
+		foreach ( array_unique( $prefixed_urls ) as $prefixed_url ) {
+			$is_served = $this->is_url_serving_contents( $prefixed_url, $contents );
+
+			if ( true === $is_served ) {
+				return true;
+			}
+
+			if ( null === $is_served ) {
+				$result = null;
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Request a URL and check whether it returns the given contents.
+	 *
+	 * @param string $url      The URL to request.
+	 * @param string $contents The expected response body.
+	 * @return bool|null Whether the contents were served, or null if the request failed or its response code says nothing about protection.
+	 */
+	private function is_url_serving_contents( string $url, string $contents ): ?bool {
+		$response = wp_safe_remote_get( esc_url_raw( $url ) );
 
 		if ( is_wp_error( $response ) ) {
 			return null;
 		}
 
-		$response_code = intval( wp_remote_retrieve_response_code( $response ) );
-
-		if ( 0 === $response_code ) {
-			return null;
+		// Looking for the random contents means a login page or soft 404 doesn't count as served, while a file wrapped by a proxy does.
+		if ( false !== strpos( wp_remote_retrieve_body( $response ), $contents ) ) {
+			return true;
 		}
 
-		// Comparing contents means a login page or soft 404 reached through a redirect doesn't count as served.
-		return 200 === $response_code && trim( wp_remote_retrieve_body( $response ) ) === $contents;
+		return $this->is_inconclusive_response_code( intval( wp_remote_retrieve_response_code( $response ) ) ) ? null : false;
+	}
+
+	/**
+	 * Check whether a test request's response code says nothing about protection: no response, a redirect that wasn't
+	 * followed, a timeout, rate limiting, or a server error.
+	 *
+	 * @param int $response_code The response code, or 0 when there was no response.
+	 * @return bool
+	 */
+	private function is_inconclusive_response_code( int $response_code ): bool {
+		return 0 === $response_code
+			|| ( $response_code >= 300 && $response_code < 400 )
+			|| in_array( $response_code, array( 408, 425, 429 ), true )
+			|| $response_code >= 500;
 	}
 
 	/**
