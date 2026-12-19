@@ -682,7 +682,7 @@ class WC_Product_CSV_Importer_Controller {
 		$file_name           = isset( $_GET['file-name'] ) ? sanitize_text_field( wp_unslash( $_GET['file-name'] ) ) : '';
 		$errors              = array_filter( (array) get_user_option( 'product_import_error_log' ) );
 
-		include_once __DIR__ . '/views/html-csv-import-done.php';
+		include __DIR__ . '/views/html-csv-import-done.php';
 	}
 
 	/**
