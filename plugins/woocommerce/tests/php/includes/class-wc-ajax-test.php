@@ -84,6 +84,54 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Refunds use the order currency precision for amounts sent to the gateway.
+	 * @param string $store Store currency.
+	 * @param int    $decimals Store decimals.
+	 * @param string $currency Order currency.
+	 * @param float  $expected Expected refund amount.
+	 * @testWith ["JPY", 0, "USD", 5.25]
+	 *           ["JPY", 0, "JPY", 5.0]
+	 *           ["USD", 2, "USD", 5.25]
+	 */
+	public function test_refund_currency_precision( string $store, int $decimals, string $currency, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		update_option( 'woocommerce_currency', $store );
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+		$gateway           = $this->getMockBuilder( WC_Payment_Gateway::class )->onlyMethods( array( 'process_refund' ) )->getMock();
+		$gateway->id       = 'currency_test';
+		$gateway->supports = array( \Automattic\WooCommerce\Enums\PaymentGatewayFeature::REFUNDS );
+		$gateway->expects( $this->once() )->method( 'process_refund' )->with( $this->anything(), $expected )->willReturn( true );
+		$register = static function () use ( $gateway ) {
+			return array( $gateway );
+		};
+		add_filter( 'woocommerce_payment_gateways', $register );
+		WC()->payment_gateways()->init();
+		$order = wc_create_order();
+		$order->set_currency( $currency );
+		$order->set_payment_method( 'currency_test' );
+		$order->set_total( 18 );
+		$order->set_status( OrderStatus::PROCESSING );
+		$item = new WC_Order_Item_Product();
+		$item->set_total( 18 );
+		$item->set_subtotal( 18 );
+		$order->add_item( $item );
+		$order->save();
+		try {
+			$response = $this->do_refund_line_items_request( $order, $item->get_id(), 0, '5.25', true );
+			$this->assertTrue( $response['success'], wp_json_encode( $response ) );
+			$order   = wc_get_order( $order->get_id() );
+			$refunds = $order->get_refunds();
+			$this->assertCount( 1, $refunds );
+			$this->assertSame( $expected, (float) $refunds[0]->get_amount() );
+			$this->assertSame( -$expected, (float) $refunds[0]->get_total() );
+			$this->assertSame( 18 - $expected, (float) $order->get_remaining_refund_amount() );
+		} finally {
+			remove_filter( 'woocommerce_payment_gateways', $register );
+			WC()->payment_gateways()->init();
+		}
+	}
+
+	/**
 	 * @testdox Should return a rendered page of notes with pagination for an order editor.
 	 */
 	public function test_get_order_notes_page(): void {
@@ -3127,9 +3175,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @param int       $item_id Order item ID to refund.
 	 * @param int|float $qty     Quantity to refund.
 	 * @param string    $amount  Amount to refund, used for both the line and the refund total.
+	 * @param bool      $api_refund Whether to refund through the payment gateway.
 	 * @return array|null Decoded JSON response.
 	 */
-	private function do_refund_line_items_request( WC_Order $order, int $item_id, $qty, string $amount ): ?array {
+	private function do_refund_line_items_request( WC_Order $order, int $item_id, $qty, string $amount, bool $api_refund = false ): ?array {
 		$this->_setRole( 'administrator' );
 
 		$_POST['security']             = wp_create_nonce( 'order-item' );
@@ -3140,7 +3189,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['line_item_qtys']       = wp_json_encode( array( $item_id => $qty ) );
 		$_POST['line_item_totals']     = wp_json_encode( array( $item_id => $amount ) );
 		$_POST['line_item_tax_totals'] = wp_json_encode( array() );
-		$_POST['api_refund']           = 'false';
+		$_POST['api_refund']           = $api_refund ? 'true' : 'false';
 
 		try {
 			return $this->do_ajax( 'woocommerce_refund_line_items' );
@@ -4480,5 +4529,36 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->_last_response = false;
 
 		return $result;
+	}
+
+	/**
+	 * @testdox A remaining foreign-currency balance can be refunded without rounding its cap down.
+	 */
+	public function test_refund_currency_precision_remaining_cap(): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		$order = wc_create_order();
+		$order->set_currency( 'USD' );
+		$order->set_total( 18 );
+		$order->set_status( OrderStatus::PROCESSING );
+		$item = new WC_Order_Item_Product();
+		$item->set_total( 18 );
+		$item->set_subtotal( 18 );
+		$order->add_item( $item );
+		$order->save();
+		$first = wc_create_refund(
+			array(
+				'order_id' => $order->get_id(),
+				'amount'   => 5.75,
+			)
+		);
+		$this->assertInstanceOf( WC_Order_Refund::class, $first );
+
+		$response = $this->do_refund_line_items_request( wc_get_order( $order->get_id() ), $item->get_id(), 0, '12.25' );
+
+		$this->assertTrue( $response['success'], wp_json_encode( $response ) );
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( 18.0, (float) $order->get_total_refunded() );
+		$this->assertSame( 0.0, (float) $order->get_remaining_refund_amount() );
 	}
 }
