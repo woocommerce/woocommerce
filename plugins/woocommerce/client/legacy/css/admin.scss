@@ -1569,6 +1569,23 @@ body.woocommerce_page_wc-customer-stock-notifications {
 	}
 }
 
+.wc-order-item-lightbox {
+	position: fixed;
+	inset: 0;
+	z-index: 160000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.8);
+	cursor: zoom-out;
+
+	img {
+		max-width: 90%;
+		max-height: 90%;
+		object-fit: contain;
+	}
+}
+
 #woocommerce-order-items {
 
 	.inside {
@@ -1859,6 +1876,7 @@ body.woocommerce_page_wc-customer-stock-notifications {
 					}
 
 					img {
+						cursor: zoom-in;
 						width: 100%;
 						height: 100%;
 						margin: 0;
