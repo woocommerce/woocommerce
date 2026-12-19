@@ -29,9 +29,8 @@ final class PaymentRecovery {
 	/**
 	 * Session key holding the order last handed to a gateway, or completed without one when it was free.
 	 *
-	 * Unlike order_awaiting_payment, which WC_Order::payment_complete() clears before the status
-	 * change, this survives a request that dies inside that change, so a repeat submit can still
-	 * find the order. Emptying the cart clears it.
+	 * Unlike order_awaiting_payment, which WC_Order::payment_complete() clears once the payment is
+	 * stored, this stays set until the cart is emptied, so a repeat submit can still find the order.
 	 *
 	 * @var string
 	 */

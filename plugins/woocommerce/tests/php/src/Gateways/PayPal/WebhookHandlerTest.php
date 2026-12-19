@@ -202,6 +202,63 @@ class WebhookHandlerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should answer the capture webhook with an error only when the order did not store the payment, so PayPal sends it again, when $hook throws.
+	 *
+	 * @testWith ["woocommerce_before_order_object_save", false, "processing"]
+	 *           ["woocommerce_payment_complete", true, "processing"]
+	 *           ["woocommerce_payment_complete", true, "on-hold"]
+	 *
+	 * @param string $hook        The hook whose listener throws.
+	 * @param bool   $stored      Whether the payment is stored before that hook throws.
+	 * @param string $paid_status The status payment_complete() sets.
+	 */
+	public function test_process_payment_capture_completed_fails_only_when_the_payment_is_not_stored( string $hook, bool $stored, string $paid_status ): void {
+		$test_order = \WC_Helper_Order::create_order();
+		$test_order->set_payment_method( 'paypal' );
+		$test_order->update_meta_data( PayPalConstants::PAYPAL_ORDER_META_ADDRESSES_UPDATED, 'yes' );
+		$test_order->save();
+
+		$webhook_data = array(
+			'event_type' => 'PAYMENT.CAPTURE.COMPLETED',
+			'resource'   => array(
+				'id'        => 'CAPTURE_123',
+				'status'    => 'COMPLETED',
+				'custom_id' => wp_json_encode(
+					array(
+						'order_id'  => $test_order->get_id(),
+						'order_key' => $test_order->get_order_key(),
+						'site_url'  => 'https://example.com',
+						'site_id'   => 12345,
+					)
+				),
+			),
+		);
+		$this->mock_request->method( 'get_json_params' )->willReturn( $webhook_data );
+		add_filter(
+			'woocommerce_payment_complete_order_status',
+			static function () use ( $paid_status ) {
+				return $paid_status;
+			}
+		);
+		add_action(
+			$hook,
+			static function () {
+				throw new \Exception( 'Disk full.' );
+			}
+		);
+
+		$failed = false;
+		try {
+			$this->webhook_handler->process_webhook( $this->mock_request );
+		} catch ( \Exception $e ) {
+			$failed = true;
+		}
+
+		$this->assertSame( ! $stored, $failed, 'The webhook should fail only for a payment that was not stored' );
+		$this->assertSame( $stored, (bool) wc_get_order( $test_order->get_id() )->get_date_paid(), 'The stored order should match' );
+	}
+
+	/**
 	 * Test process_payment_capture_completed skips already processed orders.
 	 *
 	 * @return void

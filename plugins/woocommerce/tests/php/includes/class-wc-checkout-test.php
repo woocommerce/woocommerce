@@ -483,6 +483,55 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Checkout reports an order whose payment was not stored, and shows the confirmation when $hook throws after the payment was stored.
+	 *
+	 * @testWith ["woocommerce_before_order_object_save", false, "processing"]
+	 *           ["woocommerce_payment_complete", true, "processing"]
+	 *           ["woocommerce_payment_complete", true, "on-hold"]
+	 *
+	 * @param string $hook        The hook whose listener throws.
+	 * @param bool   $stored      Whether the payment is stored before that hook throws.
+	 * @param string $paid_status The status payment_complete() sets.
+	 */
+	public function test_process_order_without_payment_reports_only_a_payment_that_was_not_stored( string $hook, bool $stored, string $paid_status ): void {
+		$order = wc_create_order();
+		$order->set_total( 10 );
+		$order->set_status( OrderStatus::PENDING );
+		$order->save();
+		add_filter(
+			'woocommerce_payment_complete_order_status',
+			static function () use ( $paid_status ) {
+				return $paid_status;
+			}
+		);
+		add_action(
+			$hook,
+			static function () {
+				throw new Exception( 'Disk full.' );
+			}
+		);
+		add_filter(
+			'woocommerce_checkout_no_payment_needed_redirect',
+			function () {
+				throw new RuntimeException( 'Stop the test before checkout sends its redirect.' );
+			}
+		);
+
+		try {
+			$this->sut->process_order_without_payment( $order->get_id() );
+			$this->fail( 'Checkout should either report the order or reach its redirect.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertTrue( $stored, 'Checkout should reach its confirmation only for a stored payment.' );
+		} catch ( Exception $exception ) {
+			$this->assertFalse( $stored, 'Checkout should report only a payment that was not stored.' );
+			$this->assertSame( 'Unable to process this order. Please try again.', $exception->getMessage() );
+		}
+
+		$this->assertSame( $stored, (bool) wc_get_order( $order->get_id() )->get_date_paid(), 'The stored order should match.' );
+		$this->assertSame( $stored ? 0 : $order->get_id(), absint( WC()->session->get( 'order_awaiting_payment' ) ), 'Only an order whose payment was not stored should stay in the session for a retry.' );
+	}
+
+	/**
 	 * @testdox A logged in customer's cart stays empty after a zero-total order instead of coming back from the saved cart.
 	 */
 	public function test_process_order_without_payment_clears_logged_in_customers_saved_cart(): void {
