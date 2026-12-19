@@ -1,0 +1,106 @@
+{
+	"name": "woocommerce/run-agent-readiness-check",
+	"label": "Run agent readiness check",
+	"description": "Check one product again now, after fixing it, and get its failing checks and status per channel. Without a product id, queue a check of the whole store in the background; read the result with woocommerce/get-agent-readiness once scan_pending is false. When scan_stalled is true, scheduled actions are not running on the store and the check waits for them.",
+	"input_schema": {
+		"type": "object",
+		"properties": {
+			"product_id": {
+				"type": "integer",
+				"description": "Product or variation to check now. A variation is checked as its parent product.",
+				"minimum": 1
+			}
+		},
+		"additionalProperties": false,
+		"default": []
+	},
+	"output_schema": {
+		"type": "object",
+		"properties": {
+			"scan_pending": {
+				"type": "boolean",
+				"description": "Whole store: whether the queued check has not finished yet."
+			},
+			"scan_stalled": {
+				"type": "boolean",
+				"description": "Whole store: whether the queued check has not started because scheduled actions are not running on the store. It runs once they do; until then the report does not change."
+			},
+			"report_generated_at": {
+				"type": "string",
+				"description": "Whole store: when the report agents can read now was made; it changes when the queued check finishes. Left out before the first check."
+			},
+			"product": {
+				"type": "object",
+				"properties": {
+					"product_id": {
+						"type": "integer"
+					},
+					"edit_url": {
+						"type": "string"
+					},
+					"statuses": {
+						"type": "object",
+						"description": "Status by channel id: not_listable, with_gaps or complete.",
+						"additionalProperties": {
+							"type": "string",
+							"enum": [
+								"not_listable",
+								"with_gaps",
+								"complete"
+							]
+						}
+					},
+					"checks": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"label": {
+									"type": "string"
+								},
+								"fix": {
+									"type": "string"
+								},
+								"channels": {
+									"type": "object",
+									"description": "Feed field and effect by channel id: not_listable when the channel requires the field, gaps when the product lists with a gap. Empty for checks about the product page.",
+									"additionalProperties": {
+										"type": "object",
+										"properties": {
+											"field": {
+												"type": "string"
+											},
+											"effect": {
+												"type": "string",
+												"enum": [
+													"not_listable",
+													"gaps"
+												]
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	"meta": {
+		"annotations": {
+			"readonly": false,
+			"destructive": false,
+			"idempotent": false
+		},
+		"show_in_rest": true,
+		"mcp": {
+			"public": true,
+			"type": "tool"
+		},
+		"public": false
+	}
+}
