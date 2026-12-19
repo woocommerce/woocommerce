@@ -191,6 +191,48 @@ class Checkout extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A classic theme prints queued notices above the Checkout block and clears them.
+	 */
+	public function test_render_prints_queued_notices_in_classic_theme(): void {
+		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
+
+		$output = $this->render_checkout_with_theme( 'storefront' );
+
+		$this->assertStringContainsString( 'You cannot add another "Test" to your cart.', $output, 'The notice should be printed above the block.' );
+		$this->assertSame( 0, wc_notice_count(), 'Printed notices should be cleared from the session.' );
+	}
+
+	/**
+	 * @testdox A block theme leaves queued notices for the Store Notices block.
+	 */
+	public function test_render_leaves_queued_notices_in_block_theme(): void {
+		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
+
+		$output = $this->render_checkout_with_theme( 'twentytwentytwo' );
+
+		$this->assertStringNotContainsString( 'You cannot add another', $output, 'The block should not print notices in a block theme.' );
+		$this->assertSame( 1, wc_notice_count(), 'The notice should stay queued for the Store Notices block.' );
+	}
+
+	/**
+	 * Render the Checkout block with the given theme active.
+	 *
+	 * @param string $theme Theme slug.
+	 * @return string
+	 */
+	private function render_checkout_with_theme( string $theme ): string {
+		$previous_theme = get_stylesheet();
+		switch_theme( $theme );
+
+		try {
+			$checkout = new CheckoutMock( $this->asset_api, $this->registry, $this->integration_registry, 'checkout-mock' );
+			return $checkout->mock_render( '<div class="wp-block-woocommerce-checkout"></div>' );
+		} finally {
+			switch_theme( $previous_theme );
+		}
+	}
+
+	/**
 	 * Overrides the WC logger.
 	 *
 	 * @return mixed
