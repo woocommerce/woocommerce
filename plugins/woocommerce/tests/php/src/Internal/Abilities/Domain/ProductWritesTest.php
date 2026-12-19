@@ -2038,6 +2038,121 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Product update refuses to drop a local attribute named after a taxonomy, which clears its terms, without the assign terms permission.
+	 */
+	public function test_update_requires_the_assign_terms_permission_to_drop_a_local_attribute_named_after_a_taxonomy(): void {
+		list( $product, $tag_ids ) = $this->create_variable_product_with_local_tag_attribute();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertSame( $tag_ids, wp_get_object_terms( $product->get_id(), 'product_tag', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update keeps a local attribute named after a taxonomy without the assign terms permission.
+	 */
+	public function test_update_keeps_a_local_attribute_named_after_a_taxonomy_without_the_assign_terms_permission(): void {
+		list( $product, $tag_ids ) = $this->create_variable_product_with_local_tag_attribute();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'attributes' => array(
+					array(
+						'name'    => 'product_tag',
+						'options' => array( 'Big' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( $tag_ids, wp_get_object_terms( $product->get_id(), 'product_tag', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update refuses to drop a global attribute with a non-Latin name, stored under an encoded key, without the assign terms permission.
+	 */
+	public function test_update_requires_the_assign_terms_permission_to_drop_a_non_latin_global_attribute(): void {
+		list( $product, $term_ids, $taxonomy ) = $this->create_variable_product_with_global_attribute( 'размер' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( $term_ids, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update keeps a global attribute with a non-Latin name for a user who may assign its terms one by one.
+	 */
+	public function test_update_keeps_a_non_latin_global_attribute_with_the_assign_term_permission(): void {
+		list( $product, $term_ids, $taxonomy ) = $this->create_variable_product_with_global_attribute( 'размер' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+		add_filter( 'map_meta_cap', static fn( array $caps, string $cap ) => 'assign_term' === $cap ? array( 'exist' ) : $caps, 10, 2 );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'attributes' => array(
+					array(
+						'id'      => wc_attribute_taxonomy_id_by_name( $taxonomy ),
+						'options' => array( get_term( $term_ids[0] )->slug ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( $term_ids, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * A variable product with a global attribute set to its one term.
+	 *
+	 * @param string $name Attribute name.
+	 * @return array{0: \WC_Product_Variable, 1: int[], 2: string} The product, the attribute's term IDs and its taxonomy.
+	 */
+	private function create_variable_product_with_global_attribute( string $name ): array {
+		$created   = WC_Helper_Product::create_attribute( $name, array( 'one' ) );
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_id( $created['attribute_id'] );
+		$attribute->set_name( $created['attribute_taxonomy'] );
+		$attribute->set_options( $created['term_ids'] );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		return array( $product, $created['term_ids'], $created['attribute_taxonomy'] );
+	}
+
+	/**
+	 * A variable product with a tag and a local attribute whose key, `product_tag`, is also a taxonomy.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and its tag IDs.
+	 */
+	private function create_variable_product_with_local_tag_attribute(): array {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'product_tag' );
+		$attribute->set_options( array( 'Small' ) );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		$tag_ids = array( self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) ) );
+		wp_set_object_terms( $product->get_id(), $tag_ids, 'product_tag' );
+
+		return array( $product, $tag_ids );
+	}
+
+	/**
 	 * A variable product without variations, with the global attribute `pa_color` set to `red`.
 	 *
 	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and the attribute's term IDs.
