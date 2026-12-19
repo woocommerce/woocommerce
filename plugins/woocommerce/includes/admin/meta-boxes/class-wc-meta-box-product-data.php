@@ -373,7 +373,7 @@ class WC_Meta_Box_Product_Data {
 
 		$errors = $product->set_props(
 			array(
-				'sku'                       => isset( $_POST['_sku'] ) ? wc_clean( wp_unslash( $_POST['_sku'] ) ) : null,
+				'sku'                       => isset( $_POST['_sku'] ) ? wc_clean_sku( wp_unslash( $_POST['_sku'] ) ) : null,
 				'global_unique_id'          => isset( $_POST['_global_unique_id'] ) ? wc_clean( wp_unslash( $_POST['_global_unique_id'] ) ) : null,
 				'mpn'                       => isset( $_POST['_mpn'] ) ? wc_clean( wp_unslash( $_POST['_mpn'] ) ) : null,
 				'purchase_note'             => isset( $_POST['_purchase_note'] ) ? wp_kses_post( wp_unslash( $_POST['_purchase_note'] ) ) : '',
@@ -599,7 +599,7 @@ class WC_Meta_Box_Product_Data {
 						'stock_status'              => isset( $_POST['variable_stock_status'][ $i ] ) ? wc_clean( wp_unslash( $_POST['variable_stock_status'][ $i ] ) ) : null,
 						'image_id'                  => isset( $_POST['upload_image_id'][ $i ] ) ? wc_clean( wp_unslash( $_POST['upload_image_id'][ $i ] ) ) : null,
 						'attributes'                => self::prepare_set_attributes( $parent->get_attributes(), 'attribute_', $i ),
-						'sku'                       => isset( $_POST['variable_sku'][ $i ] ) ? wc_clean( wp_unslash( $_POST['variable_sku'][ $i ] ) ) : '',
+						'sku'                       => isset( $_POST['variable_sku'][ $i ] ) ? wc_clean_sku( wp_unslash( $_POST['variable_sku'][ $i ] ) ) : '',
 						'global_unique_id'          => isset( $_POST['variable_global_unique_id'][ $i ] ) ? wc_clean( wp_unslash( $_POST['variable_global_unique_id'][ $i ] ) ) : '',
 						'mpn'                       => isset( $_POST['variable_mpn'][ $i ] ) ? wc_clean( wp_unslash( $_POST['variable_mpn'][ $i ] ) ) : null,
 						'weight'                    => isset( $_POST['variable_weight'][ $i ] ) ? wc_clean( wp_unslash( $_POST['variable_weight'][ $i ] ) ) : '',
