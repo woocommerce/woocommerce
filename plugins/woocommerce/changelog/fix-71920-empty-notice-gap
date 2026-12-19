@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Collection: an empty store notices area no longer adds a gap above the first block inside the collection, with or without JavaScript.
