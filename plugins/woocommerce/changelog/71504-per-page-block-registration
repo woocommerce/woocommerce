@@ -1,0 +1,4 @@
+Significance: minor
+Type: performance
+
+On classic-theme front-end requests for a single post, page or product, register only the WooCommerce block types that post and site-wide sources (widgets, blocks rendered from code) use.
