@@ -108,7 +108,7 @@ class SupportReport {
 		$pending = $pending || $this->scheduled_scan->is_pending();
 		$live    = $this->store_conditions->all();
 		$lines   = array_merge(
-			$this->header( $report, $pending ),
+			$this->header( $report, $pending, $live ),
 			array( '' ),
 			$this->shopping( $report, $live ),
 			array( '' ),
@@ -123,11 +123,12 @@ class SupportReport {
 	/**
 	 * Site, versions, and when the last check ran and how it ended.
 	 *
-	 * @param array<string, mixed>|null $report  Stored report.
-	 * @param bool                      $pending Whether a scan is pending around the report read.
+	 * @param array<string, mixed>|null                                                                                                     $report  Stored report.
+	 * @param bool                                                                                                                          $pending Whether a scan is pending around the report read.
+	 * @param array<int, array{id:string,ok:bool,blocks:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string}> $live    Store conditions read now.
 	 * @return string[]
 	 */
-	private function header( ?array $report, bool $pending ): array {
+	private function header( ?array $report, bool $pending, array $live ): array {
 		$rules = $this->remote_rules->version();
 		if ( $pending && $this->scheduled_scan->is_stalled() ) {
 			$state = 'Checks can’t start because scheduled actions aren’t running on your site. Your hosting provider can usually turn them back on.';
@@ -135,6 +136,9 @@ class SupportReport {
 			$state = 'Checking your store';
 		} else {
 			$state = null === $report ? 'Not checked yet' : 'Finished';
+			if ( $this->readiness_page->slow_pages( $report, $live ) ) {
+				$state .= '. ' . ReadinessCheckPage::slow_pages_message();
+			}
 		}
 		$lines = array(
 			'### AI shopping health ###',
@@ -226,8 +230,9 @@ class SupportReport {
 		$shown    = $this->readiness_page->shown_check_ids( $report, $live );
 		$launched = (bool) ( array_column( $live, 'ok', 'id' )['launched'] ?? true );
 		$was_live = ReadinessCheckPage::checked_while_live( $report );
-		if ( ReadinessCheckPage::none_ran( array_values( array_filter( $scanned, static fn( array $check ): bool => in_array( $check['id'], $shown, true ) ) ) ) ) {
-			$copy    = ReadinessCheckPage::cant_check_copy( $launched, $was_live );
+		$on_page  = array_values( array_filter( $scanned, static fn( array $check ): bool => in_array( $check['id'], $shown, true ) ) );
+		if ( ReadinessCheckPage::none_ran( $on_page ) ) {
+			$copy    = ReadinessCheckPage::cant_check_reason( $launched, $was_live, ReadinessCheckPage::any_timed_out( $on_page ) );
 			$lines[] = $copy[0] . '. ' . $copy[1];
 			$lines[] = '';
 		}
@@ -258,7 +263,8 @@ class SupportReport {
 		} elseif ( $unchecked[0] ) {
 			$status = 'Not checked yet. ' . $unchecked[1];
 		} elseif ( null === $check['ok'] ) {
-			$status = 'Couldn’t check';
+			// A timeout is named: support can act on it.
+			$status = 'Couldn’t check' . ( ! empty( $check['timed_out'] ) ? '. ' . $unchecked[1] : '' );
 		} else {
 			$status = $check['ok'] ? '✔' : '❌ ' . trim( $found );
 		}

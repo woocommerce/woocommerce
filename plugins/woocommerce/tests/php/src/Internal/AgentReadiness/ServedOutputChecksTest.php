@@ -467,7 +467,7 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 	public function test_couldnt_check(): void {
 		$this->serve( array( '/' => null ) );
 		$this->assertSame( array_fill_keys( self::SERVED_CHECKS, null ), $this->results() );
-		$this->assertSame( array( '/' ), $this->requested, 'Nothing else is requested when the home page times out' );
+		$this->assertSame( array( '/', '/' ), $this->requested, 'The home page is tried once more with a longer timeout, then nothing else is requested' );
 
 		$this->serve(
 			array(
@@ -476,7 +476,7 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertSame( array_fill_keys( self::SERVED_CHECKS, null ), $this->results() );
-		$this->assertSame( array( '/', '/en/' ), $this->requested, 'Nothing else is requested when the redirected home page times out' );
+		$this->assertSame( array( '/', '/en/', '/en/' ), $this->requested, 'Nothing else is requested when the redirected home page times out, after one retry' );
 
 		$this->serve( array( '/' => $this->good_store()['/'] ) );
 		$results = $this->results();
@@ -690,7 +690,8 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 
 		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
 		$this->serve( $responses );
-		$answers = array( array( 403, '<html>Blocked</html>', array( 'content-type' => 'text/html' ) ), null );
+		// The scan's first timeout is tried once more with a longer timeout, so the retry times out twice.
+		$answers = array( array( 403, '<html>Blocked</html>', array( 'content-type' => 'text/html' ) ), null, null );
 		add_filter(
 			'pre_http_request',
 			function ( $pre, $args, $url ) use ( $search, &$answers ) {
@@ -726,6 +727,14 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertSame( '403', $counts['last_seen'], 'An unknown content type is left out' );
 		$this->assertSame( $today, $counts['last_seen_on'] );
 		$this->assertSame( array( 7, 6, 2 ), array( $counts['checks'], $counts['first_try_failed'], $counts['failed'] ) );
+
+		$slow                      = $responses;
+		$slow['/robots.txt']       = null;
+		$slow[ 'POST ' . $search ] = null;
+		$this->serve( $slow );
+		$this->sut->all();
+		$this->assertContains( 'POST ' . $search, $this->requested );
+		$this->assertSame( 8, StoreOutputChecks::search_counts()['checks'], 'A search that reaches the scan\'s timeout limit was still sent, so it is counted' );
 	}
 
 	/**
