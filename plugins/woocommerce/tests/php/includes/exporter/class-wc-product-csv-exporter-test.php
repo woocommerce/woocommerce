@@ -153,6 +153,49 @@ class WC_Product_CSV_Exporter_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Image alt text exports in the order of the Images column, separated by |, with a | inside text escaped.
+	 */
+	public function test_get_column_value_image_alt_text(): void {
+		$image_ids = array();
+		foreach ( array( 'front', 'back', 'side' ) as $name ) {
+			$image_ids[ $name ] = wp_insert_attachment(
+				array(
+					'post_title'     => $name,
+					'post_mime_type' => 'image/jpeg',
+					'post_status'    => 'inherit',
+				)
+			);
+			update_post_meta( $image_ids[ $name ], '_wp_attached_file', "2026/12/{$name}.jpg" );
+		}
+		update_post_meta( $image_ids['front'], '_wp_attachment_image_alt', 'Red shirt, "front" view' );
+		update_post_meta( $image_ids['side'], '_wp_attachment_image_alt', 'Side | folded' );
+		$missing_id = wp_insert_attachment( array( 'post_mime_type' => 'image/jpeg' ) );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $image_ids['front'] );
+		$product->set_gallery_image_ids( array( $missing_id, $image_ids['back'], $image_ids['side'] ) );
+		$product->save();
+
+		$exporter = new WC_Product_CSV_Exporter();
+		$method   = new ReflectionMethod( $exporter, 'get_column_value_image_alt_text' );
+		$method->setAccessible( true );
+
+		$this->assertSame( 'Red shirt, "front" view |  | Side \| folded', $method->invoke( $exporter, $product ), 'Alt texts should follow the images the Images column lists, skipping an image without a file.' );
+
+		$exporter->set_columns_to_export( array( 'sku', 'image_alt_text' ) );
+		$this->assertSame( '', $method->invoke( $exporter, $product ), 'Without the Images column, the alt text could not be matched to images on import.' );
+		$exporter->set_columns_to_export( array() );
+
+		add_filter( 'woocommerce_product_export_product_column_images', fn() => 'https://cdn.example/side.jpg' );
+		$this->assertSame( '', $method->invoke( $exporter, $product ), 'When an extension rewrites the Images column, alt text could not be matched to its images.' );
+		remove_all_filters( 'woocommerce_product_export_product_column_images' );
+
+		delete_post_meta( $image_ids['front'], '_wp_attachment_image_alt' );
+		delete_post_meta( $image_ids['side'], '_wp_attachment_image_alt' );
+		$this->assertSame( '', $method->invoke( $exporter, $product ), 'Images without alt text should export an empty cell.' );
+	}
+
+	/**
 	 * @testdox variations should use draft status from parent product
 	 */
 	public function test_get_column_value_published() {
