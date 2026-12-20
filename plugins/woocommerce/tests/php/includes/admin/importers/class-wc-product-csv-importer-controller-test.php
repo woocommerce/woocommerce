@@ -586,6 +586,40 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The import summary names image alt text warnings instead of calling every warning a skipped linked field.
+	 */
+	public function test_import_summary_names_image_alt_text_warnings(): void {
+		$warning = new WP_Error( 'woocommerce_product_importer_image_alt_text_replaced', 'Replaced the alt text of image front.jpg.' );
+		$warning->add_data(
+			array(
+				'row'      => 'Shirt, SKU ALT-1',
+				'severity' => 'warning',
+			)
+		);
+
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$this->assertIsInt( $user_id );
+		wp_set_current_user( $user_id );
+		update_user_option( $user_id, 'product_import_error_log', array( $warning ) );
+
+		$sut                  = new WC_Product_CSV_Importer_Controller();
+		$done                 = new ReflectionMethod( $sut, 'done' );
+		$_REQUEST['_wpnonce'] = wp_create_nonce( 'woocommerce-csv-importer' );
+		$done->setAccessible( true );
+		ob_start();
+		try {
+			$done->invoke( $sut );
+		} finally {
+			$html = (string) ob_get_clean();
+			unset( $_REQUEST['_wpnonce'] );
+		}
+
+		$this->assertStringContainsString( 'Some image alt text was replaced', $html );
+		$this->assertStringNotContainsString( 'Some linked product fields were skipped', $html, 'An alt text warning is not about linked products.' );
+		$this->assertStringContainsString( 'Replaced the alt text of image front.jpg.', $html, 'The log should list the warning.' );
+	}
+
+	/**
 	 * @testdox The import log shows warnings from earlier batches without counting the rows as skipped.
 	 */
 	public function test_import_log_shows_warnings_for_updated_products(): void {
