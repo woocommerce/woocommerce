@@ -859,9 +859,9 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 
 			$exists = metadata_exists( 'post', $product_id, $meta_key );
 			if ( in_array( $value, array( array(), '' ), true ) && ! in_array( $meta_key, $this->must_exist_meta_keys, true ) ) {
-				$callback            = static fn( $product_id, $meta_key, $meta_value ) => $exists && delete_post_meta( $product_id, $meta_key );
+				$callback            = static fn( $product_id, $meta_key, $meta_value ) => $exists && delete_post_meta( $product_id, $meta_key ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- expected signature
 				$delete[ $meta_key ] = array( $callback, $value, $prop );
-			} else if ( $exists ) {
+			} elseif ( $exists ) {
 				$callback            = static fn( $product_id, $meta_key, $meta_value ) => (bool) update_post_meta( $product_id, $meta_key, $meta_value );
 				$update[ $meta_key ] = array( $callback, $value, $prop );
 			} else {
