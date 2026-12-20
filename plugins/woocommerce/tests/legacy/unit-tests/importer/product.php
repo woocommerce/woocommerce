@@ -491,6 +491,32 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An alt text write that fails is not reported as a replacement.
+	 */
+	public function test_failed_image_alt_text_write_is_not_reported(): void {
+		$image_id = $this->create_sourced_attachment( 'http://example.com/locked.jpg' );
+		update_post_meta( $image_id, '_wp_attachment_image_alt', 'Existing text' );
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_sku( 'ALT-7' );
+		$product->set_image_id( $image_id );
+		$product->save();
+
+		add_filter(
+			'update_post_metadata',
+			static fn( $check, $object_id, $meta_key ) => '_wp_attachment_image_alt' === $meta_key ? false : $check,
+			10,
+			3
+		);
+
+		$results = $this->import_csv( "SKU,Images,Image alt text\nALT-7,http://example.com/locked.jpg,CSV text\n", true );
+
+		$this->assertCount( 1, $results['updated'], 'The row should still update its product.' );
+		$this->assertSame( 'Existing text', get_post_meta( $image_id, '_wp_attachment_image_alt', true ) );
+		$this->assertArrayNotHasKey( 'warnings', $results, 'Alt text that was not written should not be reported as replaced.' );
+	}
+
+	/**
 	 * @testdox A new product that fails to insert without an exception leaves image alt text unchanged.
 	 */
 	public function test_unsaved_product_leaves_image_alt_text_unchanged(): void {

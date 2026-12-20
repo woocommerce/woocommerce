@@ -540,9 +540,9 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 				continue;
 			}
 
-			update_post_meta( $image_id, '_wp_attachment_image_alt', wp_slash( $alt_text ) );
+			$updated = update_post_meta( $image_id, '_wp_attachment_image_alt', wp_slash( $alt_text ) );
 
-			if ( '' !== $current ) {
+			if ( '' !== $current && false !== $updated ) {
 				/* translators: 1: Image file name, 2: Alt text the image had, 3: Alt text from the CSV row. */
 				$message = __( 'Replaced the alt text "%2$s" of image %1$s with "%3$s". The image shows this alt text everywhere it is used.', 'woocommerce' );
 				$this->add_image_alt_text_warning( 'woocommerce_product_importer_image_alt_text_replaced', $message, $image_id, $current, $alt_text );
