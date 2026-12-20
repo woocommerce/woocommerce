@@ -117,6 +117,12 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 */
 	private static $refreshing_lookup_table = array();
 
+	/**
+	 * Callback for update_or_delete_post_meta to dynamically override its behaviour in backward-compatible way.
+	 *
+	 * @var callable|null
+	 */
+	private $update_or_delete_post_meta_override;
 
 	/**
 	 * Method to obtain DB lock on SKU to make sure we only
@@ -745,8 +751,14 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 * @return bool
 	 */
 	protected function update_or_delete_post_meta( $product, $meta_key, $meta_value ) {
-		// Performance note: overrides \WC_Data_Store_WP::update_or_delete_post_meta — adds metadata_exists() guard to skip DELETE when meta is absent.
 		$product_id = $product->get_id();
+
+		// Performance note: \WC_Product_Data_Store_CPT::update_post_meta orchestrates update/delete/add sequence for optimal DB throughput.
+		if ( isset( $this->update_or_delete_post_meta_override ) ) {
+			return (bool) ( $this->update_or_delete_post_meta_override )( $product_id, $meta_key, $meta_value );
+		}
+
+		// Performance note: overrides \WC_Data_Store_WP::update_or_delete_post_meta — adds metadata_exists() guard to skip DELETE when meta is absent.
 		if ( in_array( $meta_value, array( array(), '' ), true ) && ! in_array( $meta_key, $this->must_exist_meta_keys, true ) ) {
 			$updated = metadata_exists( 'post', $product_id, $meta_key ) && delete_post_meta( $product_id, $meta_key );
 		} else {
@@ -813,6 +825,10 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 
 		$props_to_update = $force ? $meta_key_to_props : $this->get_props_to_update( $product, $meta_key_to_props );
 
+		$product_id = $product->get_id();
+		$update     = array();
+		$delete     = array();
+		$add        = array();
 		foreach ( $props_to_update as $meta_key => $prop ) {
 			$value = $product->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
@@ -839,34 +855,48 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				case 'date_on_sale_to':
 					$value = $value ? $value->getTimestamp() : '';
 					break;
-				case 'stock_quantity':
-					// Fire actions to let 3rd parties know the stock is about to be changed.
-					if ( $product->is_type( ProductType::VARIATION ) ) {
-						/**
-						* Action to signal that the value of 'stock_quantity' for a variation is about to change.
-						*
-						* @since 4.9
-						*
-						* @param int $product The variation whose stock is about to change.
-						*/
-						do_action( 'woocommerce_variation_before_set_stock', $product );
-					} else {
-						/**
-						* Action to signal that the value of 'stock_quantity' for a product is about to change.
-						*
-						* @since 4.9
-						*
-						* @param int $product The product whose stock is about to change.
-						*/
-						do_action( 'woocommerce_product_before_set_stock', $product );
-					}
-					break;
 			}
 
-			$updated = $this->update_or_delete_post_meta( $product, $meta_key, $value );
+			$exists = metadata_exists( 'post', $product_id, $meta_key );
+			if ( in_array( $value, array( array(), '' ), true ) && ! in_array( $meta_key, $this->must_exist_meta_keys, true ) ) {
+				$callback            = static fn( $product_id, $meta_key, $meta_value ) => $exists && delete_post_meta( $product_id, $meta_key );
+				$delete[ $meta_key ] = array( $callback, $value, $prop );
+			} else if ( $exists ) {
+				$callback            = static fn( $product_id, $meta_key, $meta_value ) => (bool) update_post_meta( $product_id, $meta_key, $meta_value );
+				$update[ $meta_key ] = array( $callback, $value, $prop );
+			} else {
+				$callback         = static fn( $product_id, $meta_key, $meta_value ) => (bool) add_post_meta( $product_id, $meta_key, $meta_value );
+				$add[ $meta_key ] = array( $callback, $value, $prop );
+			}
+		}
 
-			if ( $updated ) {
-				$this->updated_props[] = $prop;
+		foreach ( array_merge( $update, $delete, $add ) as $meta_key => list( $callback, $value, $prop ) ) {
+			if ( 'stock_quantity' === $prop ) {
+				if ( $product->is_type( ProductType::VARIATION ) ) {
+					/**
+					 * Action to signal that the value of 'stock_quantity' for a variation is about to change.
+					 *
+					 * @since 4.9
+					 * @param int $product The variation whose stock is about to change.
+					 */
+					do_action( 'woocommerce_variation_before_set_stock', $product );
+				} else {
+					/**
+					 * Action to signal that the value of 'stock_quantity' for a product is about to change.
+					 *
+					 * @since 4.9
+					 * @param int $product The product whose stock is about to change.
+					 */
+					do_action( 'woocommerce_product_before_set_stock', $product );
+				}
+			}
+			try {
+				$this->update_or_delete_post_meta_override = $callback;
+				if ( $this->update_or_delete_post_meta( $product, $meta_key, $value ) ) {
+					$this->updated_props[] = $prop;
+				}
+			} finally {
+				$this->update_or_delete_post_meta_override = null;
 			}
 		}
 
