@@ -117,6 +117,12 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 */
 	private static $refreshing_lookup_table = array();
 
+	/**
+	 * Callback for update_or_delete_post_meta to dynamically override its behaviour in backward-compatible way.
+	 *
+	 * @var callable|null
+	 */
+	private $update_or_delete_post_meta_override;
 
 	/**
 	 * Method to obtain DB lock on SKU to make sure we only
@@ -745,8 +751,14 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 * @return bool
 	 */
 	protected function update_or_delete_post_meta( $product, $meta_key, $meta_value ) {
-		// Performance note: overrides \WC_Data_Store_WP::update_or_delete_post_meta — adds metadata_exists() guard to skip DELETE when meta is absent.
 		$product_id = $product->get_id();
+
+		// Performance note: \WC_Product_Data_Store_CPT::update_post_meta orchestrates update/delete/add sequence for optimal DB throughput.
+		if ( isset( $this->update_or_delete_post_meta_override ) ) {
+			return (bool) ( $this->update_or_delete_post_meta_override )( $product_id, $meta_key, $meta_value );
+		}
+
+		// Performance note: overrides \WC_Data_Store_WP::update_or_delete_post_meta — adds metadata_exists() guard to skip DELETE when meta is absent.
 		if ( in_array( $meta_value, array( array(), '' ), true ) && ! in_array( $meta_key, $this->must_exist_meta_keys, true ) ) {
 			$updated = metadata_exists( 'post', $product_id, $meta_key ) && delete_post_meta( $product_id, $meta_key );
 		} else {
@@ -813,6 +825,10 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 
 		$props_to_update = $force ? $meta_key_to_props : $this->get_props_to_update( $product, $meta_key_to_props );
 
+		$product_id = $product->get_id();
+		$update     = array();
+		$delete     = array();
+		$add        = array();
 		foreach ( $props_to_update as $meta_key => $prop ) {
 			$value = $product->{"get_$prop"}( 'edit' );
 			$value = is_string( $value ) ? wp_slash( $value ) : $value;
@@ -839,40 +855,52 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				case 'date_on_sale_to':
 					$value = $value ? $value->getTimestamp() : '';
 					break;
-				case 'stock_quantity':
-					// Fire actions to let 3rd parties know the stock is about to be changed.
-					if ( $product->is_type( ProductType::VARIATION ) ) {
-						/**
-						* Action to signal that the value of 'stock_quantity' for a variation is about to change.
-						*
-						* @since 4.9
-						*
-						* @param int $product The variation whose stock is about to change.
-						*/
-						do_action( 'woocommerce_variation_before_set_stock', $product );
-					} else {
-						/**
-						* Action to signal that the value of 'stock_quantity' for a product is about to change.
-						*
-						* @since 4.9
-						*
-						* @param int $product The product whose stock is about to change.
-						*/
-						do_action( 'woocommerce_product_before_set_stock', $product );
-					}
-					break;
 			}
 
-			$updated = $this->update_or_delete_post_meta( $product, $meta_key, $value );
+			$exists = metadata_exists( 'post', $product_id, $meta_key );
+			if ( in_array( $value, array( array(), '' ), true ) && ! in_array( $meta_key, $this->must_exist_meta_keys, true ) ) {
+				$callback            = static fn( $product_id, $meta_key, $meta_value ) => $exists && delete_post_meta( $product_id, $meta_key ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- expected signature
+				$delete[ $meta_key ] = array( $callback, $value, $prop );
+			} elseif ( $exists ) {
+				$callback            = static fn( $product_id, $meta_key, $meta_value ) => (bool) update_post_meta( $product_id, $meta_key, $meta_value );
+				$update[ $meta_key ] = array( $callback, $value, $prop );
+			} else {
+				$callback         = static fn( $product_id, $meta_key, $meta_value ) => (bool) add_post_meta( $product_id, $meta_key, $meta_value );
+				$add[ $meta_key ] = array( $callback, $value, $prop );
+			}
+		}
 
-			if ( $updated ) {
-				$this->updated_props[] = $prop;
+		foreach ( array_merge( $update, $delete, $add ) as $meta_key => list( $callback, $value, $prop ) ) {
+			if ( 'stock_quantity' === $prop ) {
+				if ( $product->is_type( ProductType::VARIATION ) ) {
+					/**
+					 * Action to signal that the value of 'stock_quantity' for a variation is about to change.
+					 *
+					 * @since 4.9
+					 * @param int $product The variation whose stock is about to change.
+					 */
+					do_action( 'woocommerce_variation_before_set_stock', $product );
+				} else {
+					/**
+					 * Action to signal that the value of 'stock_quantity' for a product is about to change.
+					 *
+					 * @since 4.9
+					 * @param int $product The product whose stock is about to change.
+					 */
+					do_action( 'woocommerce_product_before_set_stock', $product );
+				}
+			}
+			try {
+				$this->update_or_delete_post_meta_override = $callback;
+				if ( $this->update_or_delete_post_meta( $product, $meta_key, $value ) ) {
+					$this->updated_props[] = $prop;
+				}
+			} finally {
+				$this->update_or_delete_post_meta_override = null;
 			}
 		}
 
 		if ( $this->cogs_feature_is_enabled() ) {
-			$cogs_value = $product->get_cogs_value();
-
 			/**
 			 * Filter to customize the Cost of Goods Sold value that gets saved for a given product,
 			 * or to suppress the saving of the value (so that custom storage can be used).
@@ -880,15 +908,11 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			 * @since 9.5.0
 			 *
 			 * @param float|null|false $cogs_value The value to be written to the database. If returned as false, nothing will be written.
-			 * @param WC_Product $product The product for which the value is being saved.
+			 * @param WC_Product       $product    The product for which the value is being saved.
 			 */
-			$cogs_value = apply_filters( 'woocommerce_save_product_cogs_value', $cogs_value, $product );
-
-			if ( false !== $cogs_value ) {
-				$updated = $this->update_or_delete_post_meta( $product, '_cogs_total_value', is_null( $cogs_value ) ? '' : $cogs_value );
-				if ( $updated ) {
-					$this->updated_props[] = 'cogs_value';
-				}
+			$cogs_value = apply_filters( 'woocommerce_save_product_cogs_value', $product->get_cogs_value(), $product );
+			if ( false !== $cogs_value && $this->update_or_delete_post_meta( $product, '_cogs_total_value', $cogs_value ?? '' ) ) {
+				$this->updated_props[] = 'cogs_value';
 			}
 		}
 
@@ -897,15 +921,9 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			foreach ( $extra_data_keys as $key ) {
 				$meta_key = '_' . $key;
 				$function = 'get_' . $key;
-				if ( ! array_key_exists( $meta_key, $props_to_update ) ) {
-					continue;
-				}
-				if ( is_callable( array( $product, $function ) ) ) {
-					$value   = $product->{$function}( 'edit' );
-					$value   = is_string( $value ) ? wp_slash( $value ) : $value;
-					$updated = $this->update_or_delete_post_meta( $product, $meta_key, $value );
-
-					if ( $updated ) {
+				if ( array_key_exists( $meta_key, $props_to_update ) && is_callable( array( $product, $function ) ) ) {
+					$value = $product->{$function}( 'edit' );
+					if ( $this->update_or_delete_post_meta( $product, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
 						$this->updated_props[] = $key;
 					}
 				}
