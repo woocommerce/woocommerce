@@ -501,6 +501,36 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Product names with no visible characters that WordPress saves: it trims ordinary spaces from titles.
+	 *
+	 * @return array<string, array{0:string}>
+	 */
+	public function provide_names_of_only_spaces(): array {
+		return array(
+			'non-breaking space entity' => array( '&nbsp;' ),
+			'non-breaking space'        => array( "\u{00A0}" ),
+			'thin space'                => array( "\u{2009}" ),
+			'space in a tag'            => array( '<b>&nbsp;</b>' ),
+		);
+	}
+
+	/**
+	 * @testdox A product name of only spaces, such as a non-breaking or thin space, doesn't count as shown on a page with those spaces and the price.
+	 * @dataProvider provide_names_of_only_spaces
+	 *
+	 * @param string $name Product name.
+	 */
+	public function test_name_of_only_spaces( string $name ): void {
+		$this->product->set_name( $name );
+		$this->product->save();
+		$responses                          = $this->good_store();
+		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1>Our&nbsp;shop&thinsp;today</h1><p class="price">&#36;10.00</p>' ) );
+		$this->serve( $responses );
+
+		$this->assertFalse( $this->results()['content_in_raw_html'] );
+	}
+
+	/**
 	 * @testdox When the home page times out, also after a redirect, nothing else is loaded and every served check is couldn't check. A product page that doesn't load leaves the page checks couldn't check; with no product, they read the home page alone.
 	 */
 	public function test_couldnt_check(): void {
