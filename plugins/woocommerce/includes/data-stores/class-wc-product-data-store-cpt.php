@@ -901,8 +901,6 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 		}
 
 		if ( $this->cogs_feature_is_enabled() ) {
-			$cogs_value = $product->get_cogs_value();
-
 			/**
 			 * Filter to customize the Cost of Goods Sold value that gets saved for a given product,
 			 * or to suppress the saving of the value (so that custom storage can be used).
@@ -912,8 +910,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			 * @param float|null|false $cogs_value The value to be written to the database. If returned as false, nothing will be written.
 			 * @param WC_Product $product The product for which the value is being saved.
 			 */
-			$cogs_value = apply_filters( 'woocommerce_save_product_cogs_value', $cogs_value, $product );
-
+			$cogs_value = apply_filters( 'woocommerce_save_product_cogs_value', $product->get_cogs_value(), $product );
 			if ( false !== $cogs_value ) {
 				$updated = $this->update_or_delete_post_meta( $product, '_cogs_total_value', $cogs_value ?? '' );
 				if ( $updated ) {
