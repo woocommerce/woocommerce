@@ -190,6 +190,15 @@ class WC_Product_CSV_Exporter_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( '', $method->invoke( $exporter, $product ), 'When an extension rewrites the Images column, alt text could not be matched to its images.' );
 		remove_all_filters( 'woocommerce_product_export_product_column_images' );
 
+		$without_images = static fn( array $columns ): array => array_diff_key( $columns, array( 'images' => true ) );
+		add_filter( 'woocommerce_product_export_column_names', $without_images );
+		$this->assertSame( '', $method->invoke( $exporter, $product ), 'When an extension removes the Images column, alt text could not be matched to images on import.' );
+		remove_filter( 'woocommerce_product_export_column_names', $without_images );
+
+		$exporter->set_column_names( $without_images( $exporter->get_default_column_names() ) );
+		$this->assertSame( '', $method->invoke( $exporter, $product ), 'Column names set without Images should leave alt text out too.' );
+		$exporter->set_column_names( $exporter->get_default_column_names() );
+
 		delete_post_meta( $image_ids['front'], '_wp_attachment_image_alt' );
 		delete_post_meta( $image_ids['side'], '_wp_attachment_image_alt' );
 		$this->assertSame( '', $method->invoke( $exporter, $product ), 'Images without alt text should export an empty cell.' );

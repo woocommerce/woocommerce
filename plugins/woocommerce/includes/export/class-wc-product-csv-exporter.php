@@ -475,7 +475,7 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 	 */
 	protected function get_column_value_image_alt_text( $product ) {
 		// Alt text pairs with the Images column on import, so it is left out when that column is missing or rewritten by an extension.
-		if ( ! $this->is_column_exporting( 'images' ) || has_filter( "woocommerce_product_export_{$this->export_type}_column_images" ) ) {
+		if ( ! $this->is_column_exporting( 'images' ) || ! array_key_exists( 'images', $this->get_column_names() ) || has_filter( "woocommerce_product_export_{$this->export_type}_column_images" ) ) {
 			return '';
 		}
 
