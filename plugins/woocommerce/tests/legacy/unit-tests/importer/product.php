@@ -320,6 +320,176 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Import CSV text, mapping the columns these tests use.
+	 *
+	 * @param string $csv             CSV text, header row included.
+	 * @param bool   $update_existing Whether to update existing products.
+	 * @return array Import results.
+	 */
+	private function import_csv( string $csv, bool $update_existing = false ): array {
+		$file = get_temp_dir() . wp_unique_filename( get_temp_dir(), 'alt-text.csv' );
+		file_put_contents( $file, $csv ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		try {
+			$importer = new WC_Product_CSV_Importer(
+				$file,
+				array(
+					'mapping'          => array(
+						'Type'           => 'type',
+						'SKU'            => 'sku',
+						'Name'           => 'name',
+						'Regular price'  => 'regular_price',
+						'Images'         => 'images',
+						'Image alt text' => 'image_alt_text',
+					),
+					'parse'            => true,
+					'update_existing'  => $update_existing,
+					'prevent_timeouts' => false,
+				)
+			);
+
+			return $importer->import();
+		} finally {
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
+	 * @testdox Image alt text pairs with the Images cell by position, keeping gaps, with commas, quotes and escaped pipes as plain text.
+	 */
+	public function test_import_sets_image_alt_text_by_position(): void {
+		$image_ids = array();
+		foreach ( array( 'front', 'back', 'side' ) as $name ) {
+			$image_ids[ $name ] = $this->create_sourced_attachment( "http://example.com/{$name}.jpg" );
+		}
+
+		$results = $this->import_csv(
+			"Type,SKU,Name,Images,Image alt text\n" .
+			'simple,ALT-1,Shirt,"http://example.com/front.jpg, , http://example.com/back.jpg, http://example.com/side.jpg","Red shirt, ""front"" view | | | Side \| folded"' . "\n"
+		);
+
+		$this->assertCount( 1, $results['imported'], 'The row should import.' );
+		$this->assertArrayNotHasKey( 'warnings', $results, 'Filling empty alt text should not warn.' );
+		$this->assertSame( 'Red shirt, "front" view', get_post_meta( $image_ids['front'], '_wp_attachment_image_alt', true ), 'Commas and quotes are part of the text.' );
+		$this->assertSame( '', get_post_meta( $image_ids['back'], '_wp_attachment_image_alt', true ), 'An empty alt text should leave its image alone.' );
+		$this->assertSame( 'Side | folded', get_post_meta( $image_ids['side'], '_wp_attachment_image_alt', true ), 'Each alt text should keep the position of its image, gaps included.' );
+	}
+
+	/**
+	 * Rows importing alt text for an image that may already have some.
+	 *
+	 * @return array<string, array{string, bool, string, string, string|null}>
+	 */
+	public function data_provider_existing_image_alt_text(): array {
+		$row = "Type,SKU,Name,Images,Image alt text\nsimple,ALT-2,Shirt,http://example.com/shared.jpg,";
+
+		return array(
+			'a new import keeps it'                 => array( 'Existing text', false, $row . "CSV text\n", 'Existing text', 'woocommerce_product_importer_image_alt_text_kept' ),
+			'a new import fills spaces-only text'   => array( '   ', false, $row . "CSV text\n", 'CSV text', null ),
+			'an update replaces it'                 => array( 'Existing text', true, $row . "CSV text\n", 'CSV text', 'woocommerce_product_importer_image_alt_text_replaced' ),
+			'an update without the column'          => array( 'Existing text', true, "SKU,Regular price\nALT-2,20\n", 'Existing text', null ),
+			'an update with an empty cell'          => array( 'Existing text', true, $row . "\n", 'Existing text', null ),
+			'an update with the same text'          => array( 'Existing text', true, $row . "Existing text\n", 'Existing text', null ),
+			'an update with the same text, cleaned' => array( "Red  shirt\n", true, $row . "Red shirt\n", "Red  shirt\n", null ),
+		);
+	}
+
+	/**
+	 * @testdox Existing image alt text: $_dataName.
+	 *
+	 * @dataProvider data_provider_existing_image_alt_text
+	 *
+	 * @param string      $existing_alt    Alt text the image has before the import.
+	 * @param bool        $update_existing Whether to update the existing product.
+	 * @param string      $csv             CSV text, header row included.
+	 * @param string      $expected_alt    Alt text the image should have after the import.
+	 * @param string|null $expected_code   Code of the expected warning, or null when nothing should be reported.
+	 */
+	public function test_import_existing_image_alt_text( string $existing_alt, bool $update_existing, string $csv, string $expected_alt, ?string $expected_code ): void {
+		$image_id = $this->create_sourced_attachment( 'http://example.com/shared.jpg' );
+		update_post_meta( $image_id, '_wp_attached_file', '2026/12/shared.jpg' );
+		update_post_meta( $image_id, '_wp_attachment_image_alt', $existing_alt );
+
+		if ( $update_existing ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$product->set_sku( 'ALT-2' );
+			$product->set_image_id( $image_id );
+			$product->save();
+		}
+
+		$results  = $this->import_csv( $csv, $update_existing );
+		$warnings = $results['warnings'] ?? array();
+
+		$this->assertCount( 1, $results[ $update_existing ? 'updated' : 'imported' ], 'The row should be saved.' );
+		$this->assertSame( $expected_alt, get_post_meta( $image_id, '_wp_attachment_image_alt', true ) );
+		$this->assertSame( $expected_code ? array( $expected_code ) : array(), array_map( fn( WP_Error $warning ) => $warning->get_error_code(), $warnings ) );
+
+		if ( $expected_code ) {
+			$this->assertStringContainsString( 'shared.jpg', $warnings[0]->get_error_message(), 'The warning should name the image.' );
+			$this->assertSame( 'Shirt, SKU ALT-2', $warnings[0]->get_error_data()['row'] ?? null, 'The warning should name the CSV row.' );
+		}
+	}
+
+	/**
+	 * @testdox A row with alt text for a position that has no image in its Images cell sets none of it and warns.
+	 *
+	 * @testWith ["Type,SKU,Name,Images,Image alt text\nsimple,ALT-3,Shirt,\"http://example.com/a.jpg, http://example.com/b.jpg\",A | B | C\n"]
+	 *           ["Type,SKU,Name,Images,Image alt text\nsimple,ALT-3,Shirt,\"http://example.com/a.jpg, , http://example.com/b.jpg\",A | B\n"]
+	 *           ["Type,SKU,Name,Images,Image alt text\nsimple,ALT-3,Shirt,\", http://example.com/a.jpg\",Front | Back\n"]
+	 *           ["Type,SKU,Name,Images,Image alt text\nsimple,ALT-3,Shirt,,Front view\n"]
+	 *           ["Type,SKU,Name,Image alt text\nsimple,ALT-3,Shirt,Front view\n"]
+	 *
+	 * @param string $csv CSV text, header row included.
+	 */
+	public function test_import_skips_image_alt_text_without_matching_image( string $csv ): void {
+		$image_ids = array(
+			$this->create_sourced_attachment( 'http://example.com/a.jpg' ),
+			$this->create_sourced_attachment( 'http://example.com/b.jpg' ),
+		);
+
+		$results  = $this->import_csv( $csv );
+		$warnings = $results['warnings'] ?? array();
+
+		$this->assertCount( 1, $results['imported'], 'The rest of the row should still import.' );
+		$this->assertSame( array( 'woocommerce_product_importer_image_alt_text_skipped' ), array_map( fn( WP_Error $warning ) => $warning->get_error_code(), $warnings ) );
+		$this->assertSame( wp_unslash( $warnings[0]->get_error_message() ), $warnings[0]->get_error_message(), 'The message should survive the import log, which is saved unslashed.' );
+		foreach ( $image_ids as $image_id ) {
+			$this->assertSame( '', get_post_meta( $image_id, '_wp_attachment_image_alt', true ), 'No alt text from the row should be set.' );
+		}
+	}
+
+	/**
+	 * @testdox A row that fails to save leaves image alt text unchanged, and the next row does not write it either.
+	 */
+	public function test_failed_row_leaves_image_alt_text_unchanged(): void {
+		$image_id = $this->create_sourced_attachment( 'http://example.com/failed.jpg' );
+
+		foreach ( array( 'ALT-4', 'ALT-5' ) as $sku ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$product->set_sku( $sku );
+			$product->set_image_id( $image_id );
+			$product->save();
+		}
+
+		add_filter(
+			'woocommerce_product_import_pre_insert_product_object',
+			static function ( $product ) {
+				if ( 'ALT-4' === $product->get_sku() ) {
+					throw new Exception( 'Save refused.' );
+				}
+				return $product;
+			}
+		);
+
+		$results = $this->import_csv( "SKU,Images,Image alt text\nALT-4,http://example.com/failed.jpg,CSV text\nALT-5,,\n", true );
+
+		$this->assertCount( 1, $results['failed'], 'The first row should fail.' );
+		$this->assertCount( 1, $results['updated'], 'The second row should update its product.' );
+		$this->assertSame( '', get_post_meta( $image_id, '_wp_attachment_image_alt', true ), 'The image is shared, so a failed row should not change its alt text.' );
+		$this->assertArrayNotHasKey( 'warnings', $results, 'No alt text was changed, so nothing should be reported.' );
+	}
+
+	/**
 	 * Create an attachment whose source URL is recorded, so the importer can resolve it by URL.
 	 *
 	 * @param string $url Source URL of the image.

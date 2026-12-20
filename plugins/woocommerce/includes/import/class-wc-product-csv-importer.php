@@ -951,6 +951,29 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	}
 
 	/**
+	 * Parse the image alt text field: alt texts separated by |, matched by position to the Images field.
+	 *
+	 * Alt text is free text, so commas and quotes are kept as typed. A | inside alt text is written as \|.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $value Field value.
+	 * @return string[] Alt texts keyed by image position, or an empty array for an empty cell.
+	 */
+	public function parse_image_alt_text_field( $value ) {
+		$value = $this->unescape_data( (string) $value );
+
+		if ( '' === trim( $value ) ) {
+			return array();
+		}
+
+		return array_map(
+			fn( string $alt_text ): string => sanitize_text_field( str_replace( '::pipe::', '|', $alt_text ) ),
+			explode( '|', str_replace( '\\|', '::pipe::', $value ) )
+		);
+	}
+
+	/**
 	 * Parse dates from a CSV.
 	 * Dates requires the format YYYY-MM-DD and time is optional.
 	 *
@@ -1228,6 +1251,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			'tag_ids_spaces'    => array( $this, 'parse_tags_spaces_field' ),
 			'shipping_class_id' => array( $this, 'parse_shipping_class_field' ),
 			'images'            => array( $this, 'parse_images_field' ),
+			'image_alt_text'    => array( $this, 'parse_image_alt_text_field' ),
 			'sku'               => array( $this, 'parse_sku_field' ),
 			'parent_id'         => array( $this, 'parse_relative_field' ),
 			'grouped_products'  => array( $this, 'parse_relative_comma_field' ),
@@ -1896,6 +1920,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 				$data['imported'][] = $result['id'];
 			}
 
+			$row_warnings = array_merge( $row_warnings, $this->take_image_alt_text_warnings() );
 			if ( $row_warnings && ! $result instanceof WP_Error ) {
 				$warning_data = array(
 					'row'      => $this->get_row_id( $parsed_data ),
