@@ -488,13 +488,13 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A product name that is only tags doesn't count as shown on a page with just the price.
+	 * @testdox A product name that is only tags doesn't count as shown, even on a page that prints those tags as text.
 	 */
 	public function test_name_of_only_tags(): void {
 		$this->product->set_name( '<span></span>' );
 		$this->product->save();
 		$responses                          = $this->good_store();
-		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1></h1><p class="price">&#36;10.00</p>' ) );
+		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1>&lt;span&gt;&lt;/span&gt;</h1><p class="price">&#36;10.00</p>' ) );
 		$this->serve( $responses );
 
 		$this->assertFalse( $this->results()['content_in_raw_html'] );
@@ -511,11 +511,12 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 			'non-breaking space'        => array( "\u{00A0}" ),
 			'thin space'                => array( "\u{2009}" ),
 			'space in a tag'            => array( '<b>&nbsp;</b>' ),
+			'zero-width space'          => array( '&#8203;' ),
 		);
 	}
 
 	/**
-	 * @testdox A product name of only spaces, such as a non-breaking or thin space, doesn't count as shown on a page with those spaces and the price.
+	 * @testdox A product name of only spaces, such as a non-breaking, thin or zero-width space, doesn't count as shown on a page with those spaces and the price.
 	 * @dataProvider provide_names_of_only_spaces
 	 *
 	 * @param string $name Product name.
@@ -524,7 +525,7 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 		$this->product->set_name( $name );
 		$this->product->save();
 		$responses                          = $this->good_store();
-		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1>Our&nbsp;shop&thinsp;today</h1><p class="price">&#36;10.00</p>' ) );
+		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1>Our&nbsp;shop&thinsp;today&#8203;</h1><p class="price">&#36;10.00</p>' ) );
 		$this->serve( $responses );
 
 		$this->assertFalse( $this->results()['content_in_raw_html'] );
