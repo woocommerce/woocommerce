@@ -5,6 +5,7 @@ const os = require( 'node:os' );
 const path = require( 'node:path' );
 const { test } = require( 'node:test' );
 const jsReceiptCases = require( './fixtures/local-ci-js-receipts.json' );
+const routingCases = require( './fixtures/local-ci-routing.json' );
 
 const cli = path.join( __dirname, '../bin/woo-extension-tooling.js' );
 const spelling = 'CI / Spelling / Check for typos';
@@ -161,6 +162,60 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 		jobs.map( ( job ) => job.name )
 	);
 } );
+
+for ( const { plugin: slug, file, php, frontend } of routingCases ) {
+	test( `plans the owning checks for ${ slug } changes to ${ file }`, ( context ) => {
+		const { directory } = plugin( context, {
+			capabilities: { jsTests: true, isolated: true },
+			jsCoverage: false,
+		} );
+		write(
+			directory,
+			'.github/paths-filter.yml',
+			JSON.stringify( {
+				php: [ php || '**/*.php' ],
+				frontend: [ frontend || '**/*.js' ],
+				docs: [ '**/*.md' ],
+				workflows: [ '.github/**' ],
+			} )
+		);
+		let base = commit( directory );
+		const expected = [ spelling ];
+		if ( php ) {
+			expected.push( lint( '8.4' ), isolated( '8.4' ), phpstan );
+		}
+		if ( frontend ) {
+			expected.push( js );
+		}
+		const assertPlan = ( change ) => {
+			const head = commit( directory );
+			const jobs = plan( directory, base );
+			assert.deepEqual(
+				jobs.map( ( job ) => job.name ),
+				expected,
+				change
+			);
+			if ( frontend ) {
+				assert.equal(
+					JSON.parse( jobs.at( -1 ).command ).jsTests,
+					true
+				);
+			}
+			base = head;
+		};
+
+		write( directory, file, 'original content' );
+		assertPlan( 'add' );
+		write( directory, file, 'edited content' );
+		assertPlan( 'edit' );
+		git( directory, 'mv', file, 'renamed.txt' );
+		assertPlan( 'rename away' );
+		git( directory, 'mv', 'renamed.txt', file );
+		assertPlan( 'rename into place' );
+		fs.unlinkSync( path.join( directory, file ) );
+		assertPlan( 'delete' );
+	} );
+}
 
 test( 'gates private stubs and disabled suites while keeping ordinary PHP matches', ( context ) => {
 	const { directory, base } = plugin( context, {
