@@ -216,7 +216,7 @@ class ReadinessCopyTest extends WC_Unit_Test_Case {
 		// A French site, where WooCommerce named the category "Non classé", seen by someone using the admin in English.
 		$site      = static fn( string $locale ): string => is_locale_switched() ? $locale : 'fr_FR';
 		$viewer    = static fn( string $locale ): string => is_locale_switched() ? $locale : 'en_US';
-		$translate = static fn( string $translation, string $text, string $context ): string => 'Default category slug' === $context && 'fr_FR' === determine_locale() ? 'Non classé' : $translation;
+		$translate = static fn( string $translation, string $text, string $context ): string => 'Uncategorized' === $text && 'Default category slug' === $context && 'fr_FR' === determine_locale() ? 'Non classé' : $translation;
 		$languages->setValue( $wp_locale_switcher, array_merge( $available, array( 'fr_FR' ) ) );
 		add_filter( 'locale', $site );
 		add_filter( 'determine_locale', $viewer );
