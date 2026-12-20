@@ -90,6 +90,13 @@ class WC_Tests_Widget extends WC_Unit_Test_Case {
 				'slug'     => 'second',
 			)
 		);
+		// Slug sanitization turns "first,second" and "first+second" into "firstsecond".
+		self::factory()->term->create(
+			array(
+				'taxonomy' => $taxonomy,
+				'slug'     => 'firstsecond',
+			)
+		);
 		$slugs = "first{$separator}second";
 
 		$this->go_to( home_url( "/?{$taxonomy}={$slugs}" ) );

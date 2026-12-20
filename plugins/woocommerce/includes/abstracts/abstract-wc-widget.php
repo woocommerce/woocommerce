@@ -399,7 +399,13 @@ abstract class WC_Widget extends WP_Widget {
 	 */
 	protected function get_queried_terms_url( $taxonomy ) {
 		$slugs = get_query_var( $taxonomy );
-		$link  = get_term_link( $slugs, $taxonomy );
+
+		// Multiple slugs would be sanitized into a single, possibly different, term slug by get_term_link().
+		if ( is_string( $slugs ) && false !== strpbrk( $slugs, ',+' ) ) {
+			return add_query_arg( $taxonomy, $slugs, home_url( '/' ) );
+		}
+
+		$link = get_term_link( $slugs, $taxonomy );
 
 		return is_wp_error( $link ) ? add_query_arg( $taxonomy, $slugs, home_url( '/' ) ) : $link;
 	}
