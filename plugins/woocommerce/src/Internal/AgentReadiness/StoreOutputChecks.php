@@ -1213,14 +1213,18 @@ class StoreOutputChecks {
 	/**
 	 * Whether the page text has the product name, as saved or as WordPress prints titles: wptexturize()
 	 * turns a straight apostrophe into a curly one, a spaced hyphen into an en dash, 3" into 3″ and so on.
+	 * A name can hold tags such as <sub> or <em>, which the page text no longer has, so each form is also
+	 * compared without its tags.
 	 *
 	 * @param string $text Page text, as PageMarkup::text() reads it.
 	 * @param string $name Product name as saved.
 	 */
 	private static function text_has_name( string $text, string $name ): bool {
 		foreach ( array_unique( array( $name, wptexturize( $name ) ) ) as $printed ) {
-			if ( str_contains( $text, html_entity_decode( $printed, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ) {
-				return true;
+			foreach ( array_unique( array( html_entity_decode( $printed, ENT_QUOTES | ENT_HTML5, 'UTF-8' ), PageMarkup::text( $printed ) ) ) as $needle ) {
+				if ( '' !== $needle && str_contains( $text, $needle ) ) {
+					return true;
+				}
 			}
 		}
 		return false;
