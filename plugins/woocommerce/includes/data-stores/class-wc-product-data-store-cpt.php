@@ -921,15 +921,9 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			foreach ( $extra_data_keys as $key ) {
 				$meta_key = '_' . $key;
 				$function = 'get_' . $key;
-				if ( ! array_key_exists( $meta_key, $props_to_update ) ) {
-					continue;
-				}
-				if ( is_callable( array( $product, $function ) ) ) {
-					$value   = $product->{$function}( 'edit' );
-					$value   = is_string( $value ) ? wp_slash( $value ) : $value;
-					$updated = $this->update_or_delete_post_meta( $product, $meta_key, $value );
-
-					if ( $updated ) {
+				if ( array_key_exists( $meta_key, $props_to_update ) && is_callable( array( $product, $function ) ) ) {
+					$value = $product->{$function}( 'edit' );
+					if ( $this->update_or_delete_post_meta( $product, $meta_key, is_string( $value ) ? wp_slash( $value ) : $value ) ) {
 						$this->updated_props[] = $key;
 					}
 				}
