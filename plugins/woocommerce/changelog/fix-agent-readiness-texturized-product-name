@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Stop AI shopping health from reporting product names with apostrophes, dashes or inch marks as needing JavaScript.
+Stop AI shopping health from reporting product names with apostrophes, dashes, inch marks or formatting tags as needing JavaScript.
