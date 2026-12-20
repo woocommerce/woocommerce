@@ -15,6 +15,19 @@ $cardo_font_family = 'cardo';
 if ( 'twentytwentyfour' === $current_theme ) {
 	$inter_font_family = 'body';
 	$cardo_font_family = 'heading';
+} elseif ( wp_is_block_theme() && function_exists( 'wp_get_global_settings' ) ) {
+	// A theme can already provide Inter or Cardo under another slug. The bundled font is not added then, so use the theme's slug.
+	$theme_fonts = wp_get_global_settings( array( 'typography', 'fontFamilies', 'theme' ) );
+	foreach ( is_array( $theme_fonts ) ? $theme_fonts : array() as $theme_font ) {
+		if ( ! is_array( $theme_font ) || empty( $theme_font['slug'] ) || ! is_string( $theme_font['slug'] ) ) {
+			continue;
+		}
+		if ( 'Inter' === ( $theme_font['name'] ?? null ) ) {
+			$inter_font_family = $theme_font['slug'];
+		} elseif ( 'Cardo' === ( $theme_font['name'] ?? null ) ) {
+			$cardo_font_family = $theme_font['slug'];
+		}
+	}
 }
 
 ?>
