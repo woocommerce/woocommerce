@@ -911,11 +911,8 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			 * @param WC_Product $product The product for which the value is being saved.
 			 */
 			$cogs_value = apply_filters( 'woocommerce_save_product_cogs_value', $product->get_cogs_value(), $product );
-			if ( false !== $cogs_value ) {
-				$updated = $this->update_or_delete_post_meta( $product, '_cogs_total_value', $cogs_value ?? '' );
-				if ( $updated ) {
-					$this->updated_props[] = 'cogs_value';
-				}
+			if ( false !== $cogs_value && $this->update_or_delete_post_meta( $product, '_cogs_total_value', $cogs_value ?? '' ) ) {
+				$this->updated_props[] = 'cogs_value';
 			}
 		}
 
