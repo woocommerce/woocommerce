@@ -4,6 +4,8 @@ const fs = require( 'node:fs' );
 const os = require( 'node:os' );
 const path = require( 'node:path' );
 const { test } = require( 'node:test' );
+const yaml = require( 'js-yaml' );
+const picomatch = require( 'picomatch' );
 const jsReceiptCases = require( './fixtures/local-ci-js-receipts.json' );
 const routingCases = require( './fixtures/local-ci-routing.json' );
 
@@ -163,21 +165,47 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 	);
 } );
 
+const swwRepos = process.env.SWW_CI_REPOS_DIR;
+
 for ( const { plugin: slug, file, php, frontend } of routingCases ) {
 	test( `plans the owning checks for ${ slug } changes to ${ file }`, ( context ) => {
 		const { directory } = plugin( context, {
 			capabilities: { jsTests: true, isolated: true },
 			jsCoverage: false,
 		} );
+		let filters = {
+			php: [ php || '**/*.php' ],
+			frontend: [ frontend || '**/*.js' ],
+			docs: [ '**/*.md' ],
+			workflows: [ '.github/**' ],
+		};
+		if ( swwRepos ) {
+			const readFilter = ( name ) =>
+				yaml.load(
+					fs.readFileSync(
+						path.join(
+							swwRepos,
+							`woocommerce-${ slug }`,
+							'.github',
+							name
+						),
+						'utf8'
+					)
+				);
+			filters = readFilter( 'paths-filter.yml' );
+			const { product } = readFilter( 'product-filter.yml' );
+			assert.equal(
+				product.every( ( glob ) =>
+					picomatch( glob, { dot: true } )( 'README.md' )
+				),
+				false,
+				'A docs-only change skips the product build'
+			);
+		}
 		write(
 			directory,
 			'.github/paths-filter.yml',
-			JSON.stringify( {
-				php: [ php || '**/*.php' ],
-				frontend: [ frontend || '**/*.js' ],
-				docs: [ '**/*.md' ],
-				workflows: [ '.github/**' ],
-			} )
+			JSON.stringify( filters )
 		);
 		let base = commit( directory );
 		const expected = [ spelling ];
@@ -187,7 +215,24 @@ for ( const { plugin: slug, file, php, frontend } of routingCases ) {
 		if ( frontend ) {
 			expected.push( js );
 		}
-		const assertPlan = ( change ) => {
+		const assertPlan = ( change, paths = [ file ] ) => {
+			// GitHub's paths-filter matches any flat category glob and receives
+			// a rename as one removed path and one added path.
+			for ( const [ category, glob ] of Object.entries( {
+				php,
+				frontend,
+			} ) ) {
+				assert.equal(
+					filters[ category ].some( ( pattern ) => {
+						const matchPath = picomatch( pattern, { dot: true } );
+						return paths.some( ( filename ) =>
+							matchPath( filename )
+						);
+					} ),
+					Boolean( glob ),
+					`${ change } selects ${ category } in GitHub Actions`
+				);
+			}
 			const head = commit( directory );
 			const jobs = plan( directory, base );
 			assert.deepEqual(
@@ -209,9 +254,9 @@ for ( const { plugin: slug, file, php, frontend } of routingCases ) {
 		write( directory, file, 'edited content' );
 		assertPlan( 'edit' );
 		git( directory, 'mv', file, 'renamed.txt' );
-		assertPlan( 'rename away' );
+		assertPlan( 'rename away', [ file, 'renamed.txt' ] );
 		git( directory, 'mv', 'renamed.txt', file );
-		assertPlan( 'rename into place' );
+		assertPlan( 'rename into place', [ 'renamed.txt', file ] );
 		fs.unlinkSync( path.join( directory, file ) );
 		assertPlan( 'delete' );
 	} );
