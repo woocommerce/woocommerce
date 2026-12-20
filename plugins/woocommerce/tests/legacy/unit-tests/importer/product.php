@@ -389,6 +389,7 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 			'an update replaces it'                 => array( 'Existing text', true, $row . "CSV text\n", 'CSV text', 'woocommerce_product_importer_image_alt_text_replaced' ),
 			'an update without the column'          => array( 'Existing text', true, "SKU,Regular price\nALT-2,20\n", 'Existing text', null ),
 			'an update with an empty cell'          => array( 'Existing text', true, $row . "\n", 'Existing text', null ),
+			'an update with only no-break spaces'   => array( 'Existing text', true, $row . "\u{00A0}\u{00A0}\n", 'Existing text', null ),
 			'an update with the same text'          => array( 'Existing text', true, $row . "Existing text\n", 'Existing text', null ),
 			'an update with the same text, cleaned' => array( "Red  shirt\n", true, $row . "Red shirt\n", "Red  shirt\n", null ),
 		);

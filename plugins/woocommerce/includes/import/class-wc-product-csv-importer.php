@@ -968,7 +968,12 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 		}
 
 		return array_map(
-			fn( string $alt_text ): string => sanitize_text_field( str_replace( '::pipe::', '|', $alt_text ) ),
+			static function ( string $alt_text ): string {
+				$alt_text = sanitize_text_field( str_replace( '::pipe::', '|', $alt_text ) );
+
+				// sanitize_text_field() keeps no-break and other Unicode spaces, which would set invisible alt text.
+				return 1 === preg_match( '/^[\s\p{Z}]*$/u', $alt_text ) ? '' : $alt_text;
+			},
 			explode( '|', str_replace( '\\|', '::pipe::', $value ) )
 		);
 	}
