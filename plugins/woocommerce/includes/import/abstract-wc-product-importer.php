@@ -443,10 +443,11 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 			do_action( 'woocommerce_product_import_inserted_product_object', $object, $data );
 
 			// Images are shared with other products, so their alt text only changes once the row is saved.
-			if ( $this->pending_image_alt_text ) {
+			// A failed insert leaves the ID at 0 without throwing.
+			if ( $this->pending_image_alt_text && $object->get_id() ) {
 				$this->set_image_alt_text( ...$this->pending_image_alt_text );
-				$this->pending_image_alt_text = null;
 			}
+			$this->pending_image_alt_text = null;
 
 			return array(
 				'id'           => $object->get_id(),

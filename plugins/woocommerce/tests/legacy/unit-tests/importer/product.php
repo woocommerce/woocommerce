@@ -491,6 +491,24 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A new product that fails to insert without an exception leaves image alt text unchanged.
+	 */
+	public function test_unsaved_product_leaves_image_alt_text_unchanged(): void {
+		$image_id = $this->create_sourced_attachment( 'http://example.com/unsaved.jpg' );
+
+		add_filter(
+			'wp_insert_post_empty_content',
+			static fn( $maybe_empty, $postarr ) => 'product' === ( $postarr['post_type'] ?? '' ) ? true : $maybe_empty,
+			10,
+			2
+		);
+
+		$this->import_csv( "Type,SKU,Name,Images,Image alt text\nsimple,ALT-6,Shirt,http://example.com/unsaved.jpg,CSV text\n" );
+
+		$this->assertSame( '', get_post_meta( $image_id, '_wp_attachment_image_alt', true ), 'The image is shared, so a product that was not saved should not change its alt text.' );
+	}
+
+	/**
 	 * Create an attachment whose source URL is recorded, so the importer can resolve it by URL.
 	 *
 	 * @param string $url Source URL of the image.
