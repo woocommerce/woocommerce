@@ -876,8 +876,8 @@ class ComingSoonRequestHandlerTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_experimental_filter_theme_json_theme_prefers_child_theme_fonts_over_parent_slugs( array $child_fonts, array $parent_fonts, array $expected_fonts ): void {
 		$root   = get_theme_root();
-		$parent = 'wc-coming-soon-parent-fonts';
-		$child  = 'wc-coming-soon-child-fonts';
+		$parent = 'wc-coming-soon-parent-' . wp_generate_uuid4();
+		$child  = 'wc-coming-soon-child-' . wp_generate_uuid4();
 		$files  = array(
 			$parent => array(
 				'style.css'  => "/*\nTheme Name: Parent\n*/",
@@ -888,13 +888,6 @@ class ComingSoonRequestHandlerTest extends \WC_Unit_Test_Case {
 				'theme.json' => wp_json_encode( array( 'version' => 3, 'settings' => array( 'typography' => array( 'fontFamilies' => $child_fonts ) ) ) ), // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
 			),
 		);
-		foreach ( $files as $theme => $theme_files ) {
-			foreach ( $theme_files as $file => $contents ) {
-				$this->assertTrue( wp_mkdir_p( "{$root}/{$theme}" ) );
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Write only a fresh task-owned theme file fixture.
-				$this->assertNotFalse( file_put_contents( "{$root}/{$theme}/{$file}", $contents ) );
-			}
-		}
 
 		$use_child  = function () use ( $child ) {
 			return $child;
@@ -902,19 +895,33 @@ class ComingSoonRequestHandlerTest extends \WC_Unit_Test_Case {
 		$use_parent = function () use ( $parent ) {
 			return $parent;
 		};
-		add_filter( 'stylesheet', $use_child );
-		add_filter( 'template', $use_parent );
-		wp_clean_themes_cache();
 
+		// Start the cleanup scope before creating anything, so a failed setup step still removes what was created.
 		try {
+			foreach ( $files as $theme => $theme_files ) {
+				$this->assertTrue( wp_mkdir_p( "{$root}/{$theme}" ) );
+				foreach ( $theme_files as $file => $contents ) {
+					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Write only a fresh task-owned theme file fixture.
+					$this->assertNotFalse( file_put_contents( "{$root}/{$theme}/{$file}", $contents ) );
+				}
+			}
+
+			add_filter( 'stylesheet', $use_child );
+			add_filter( 'template', $use_parent );
+			wp_clean_themes_cache();
+
 			$this->assertNotFalse( wp_get_theme()->parent(), 'The fixture child theme should have a parent theme.' );
 			$fonts = $this->filter_theme_fonts( $child_fonts );
 		} finally {
 			remove_filter( 'stylesheet', $use_child );
 			remove_filter( 'template', $use_parent );
 			wp_clean_themes_cache();
-			$this->remove_fixture_tree( "{$root}/{$parent}" );
-			$this->remove_fixture_tree( "{$root}/{$child}" );
+			foreach ( array( $parent, $child ) as $theme ) {
+				// The names are unique to this run, so this only removes what this test created.
+				if ( is_dir( "{$root}/{$theme}" ) ) {
+					$this->remove_fixture_tree( "{$root}/{$theme}" );
+				}
+			}
 		}
 
 		$this->assertSame(
