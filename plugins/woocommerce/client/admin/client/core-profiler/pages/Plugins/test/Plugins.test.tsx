@@ -426,7 +426,7 @@ describe( 'computePluginsSelection', () => {
 describe( 'joinWithAnd', () => {
 	it( 'should fallback to en_US locale when current locale is invalid', () => {
 		const items = [ 'apple', 'banana', 'orange' ];
-		const result = joinWithAnd( items, 'invalid-locale' );
+		const result = joinWithAnd( items, 'invalid_locale' );
 
 		expect( result ).toEqual( [
 			{ type: 'element', value: 'apple' },
