@@ -34,6 +34,10 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 	 *           ["1e+3", 0, ".", "1000"]
 	 *           [".5e-2", 2, ".", "0.005"]
 	 *           ["0e-5", 2, ".", "0.00000"]
+	 *           ["1.5e3", 2, ".", "1500.00"]
+	 *           [".5e1", 2, ".", "5.00"]
+	 *           ["+1.5e1", 2, ",", "+15,00"]
+	 *           ["1e1001", 2, ".", "1e1001"]
 	 *
 	 * @param string $value     Stored amount.
 	 * @param int    $decimals  Currency decimals.
@@ -45,6 +49,29 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_price_decimal_sep', $separator );
 
 		$this->assertSame( $expected, WC_Meta_Box_Order_Items::format_price_for_editing( $value ) );
+	}
+
+	/**
+	 * @testdox A null total from an extension renders an empty price input.
+	 */
+	public function test_null_filtered_total_renders_empty_input(): void {
+		$order   = wc_create_order();
+		$item_id = $order->add_product( WC_Helper_Product::create_simple_product(), 1 );
+		add_filter( 'woocommerce_order_item_get_total', '__return_null' );
+
+		ob_start();
+		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
+		$xpath = $this->get_xpath_for_html( ob_get_clean() );
+		$input = $xpath->query( "//input[@name='line_total[$item_id]']" )->item( 0 );
+		$this->assertSame( '', $input->getAttribute( 'value' ) );
+	}
+
+	/**
+	 * @testdox A null localized price leaves the price input empty.
+	 */
+	public function test_null_localized_price(): void {
+		add_filter( 'woocommerce_format_localized_price', '__return_null' );
+		$this->assertSame( '', WC_Meta_Box_Order_Items::format_price_for_editing( '17.6' ) );
 	}
 
 	/**

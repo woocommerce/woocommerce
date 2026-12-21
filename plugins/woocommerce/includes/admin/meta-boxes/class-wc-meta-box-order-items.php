@@ -25,17 +25,37 @@ class WC_Meta_Box_Order_Items {
 	 * Pad editable prices to the currency decimals without rounding away stored precision.
 	 *
 	 * @internal
-	 * @since 11.3.0
-	 * @param string $value Decimal amount from an order item.
+	 * @since 11.5.0
+	 * @param mixed $value Filtered decimal amount from an order item.
 	 * @return string
 	 */
-	public static function format_price_for_editing( string $value ): string {
-		$decimals = wc_get_price_decimals();
+	public static function format_price_for_editing( $value ): string {
+		$amount    = is_scalar( $value ) ? (string) $value : '';
+		$localized = wc_format_localized_price( self::pad_price( $amount ) );
+		return is_scalar( $localized ) ? (string) $localized : '';
+	}
 
-		if ( preg_match( '/^([+-]?)(\d+\.?\d*|\.\d+)[eE]([+-]?\d+)$/D', $value, $matches ) ) {
-			$parts    = explode( '.', $matches[2], 2 );
+	/**
+	 * Expand scientific notation as text so padding never rounds significant digits.
+	 *
+	 * @param string $value Decimal amount.
+	 */
+	private static function pad_price( string $value ): string {
+		$decimals = wc_get_price_decimals();
+		$marker   = stripos( $value, 'e' );
+		if ( false !== $marker && is_numeric( $value ) ) {
+			$mantissa = ltrim( substr( $value, 0, $marker ) );
+			$exponent = (int) substr( $value, $marker + 1 );
+
+			// Limit padding from filtered strings while covering the full range of PHP floats.
+			if ( abs( $exponent ) > 1000 ) {
+				return $value;
+			}
+
+			$sign     = strspn( $mantissa, '+-' ) ? $mantissa[0] : '';
+			$parts    = explode( '.', ltrim( $mantissa, '+-' ), 2 );
 			$digits   = implode( '', $parts );
-			$position = strlen( $parts[0] ) + (int) $matches[3];
+			$position = strlen( $parts[0] ) + $exponent;
 
 			if ( $position <= 0 ) {
 				$value = '0.' . str_repeat( '0', -$position ) . $digits;
@@ -44,7 +64,7 @@ class WC_Meta_Box_Order_Items {
 			} else {
 				$value = substr( $digits, 0, $position ) . '.' . substr( $digits, $position );
 			}
-			$value = $matches[1] . $value;
+			$value = $sign . $value;
 		}
 
 		if ( '' !== $value && $decimals > 0 ) {
@@ -52,7 +72,7 @@ class WC_Meta_Box_Order_Items {
 			$value = $parts[0] . '.' . str_pad( $parts[1] ?? '', $decimals, '0' );
 		}
 
-		return wc_format_localized_price( $value );
+		return $value;
 	}
 
 	/**
