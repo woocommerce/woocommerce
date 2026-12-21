@@ -242,7 +242,7 @@ class SignupService {
 	}
 
 	/**
-	 * Send the sign-up confirmation email. A send failure is logged, not thrown, because the sign-up is already saved.
+	 * Send the sign-up confirmation email. Errors from building or sending the email are logged, not thrown, because the sign-up is already saved.
 	 *
 	 * @param Notification $notification The active notification.
 	 * @return void

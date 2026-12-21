@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\Frontend\SignupService;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\EligibilityService;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\StockManagementHelper;
+use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Tests\Internal\StockNotifications\StockNotificationsFeatureTrait;
 use WC_Helper_Product;
 use WC_Product_Attribute;
@@ -25,6 +26,7 @@ use WC_Product_Variation;
 class SignupServiceTests extends \WC_Unit_Test_Case {
 
 	use StockNotificationsFeatureTrait;
+	use LoggerSpyTrait;
 
 	/**
 	 * The System Under Test.
@@ -168,6 +170,8 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 		$this->assertSame( SignupService::SIGNUP_SUCCESS, $result->get_code(), 'The signup should report success' );
 		$saved = new Notification( $result->get_notification()->get_id() );
 		$this->assertSame( NotificationStatus::ACTIVE, $saved->get_status(), 'The sign-up should be saved as active' );
+		$this->assertCount( 1, $this->get_logs_by_level( 'error' ), 'The send error should be logged once' );
+		$this->assertLogged( 'error', 'Mailer failed', array( 'source' => 'stock-notifications-signup-errors' ) );
 	}
 
 	/**
