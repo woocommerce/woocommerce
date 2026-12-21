@@ -76,7 +76,7 @@ Store-wide conditions (`StoreConditions`) are reported first because they affect
 | `organization_schema` | The home page's JSON-LD has an Organization, or a type stores use for themselves such as OnlineStore. |
 | `ai_snippet_directives` | No robots meta tag or `X-Robots-Tag` header on the home or product page sets `nosnippet` or a `max-snippet` limit. |
 | `content_in_raw_html` | The product page's text, without scripts or comments, has the product's name and its price as a whole amount. |
-| `no_noindex_directives` | No robots meta tag or `X-Robots-Tag` header on the home or product page sets `noindex`, `none`, `noai` or `noimageai`. |
+| `no_noindex_directives` | No robots meta tag or `X-Robots-Tag` header on the home or product page sets `noindex` or `none`. `noai` and `noimageai` are AI training opt-outs and are not checked. |
 | `pages_public` | The home, shop and product page don't redirect to `wp-login.php` or My account. A 401 or 403 is "couldn't check": a firewall can refuse the store's request to itself. |
 | `sitemap_lastmod` | A sitemap listed in robots.txt, or `/wp-sitemap.xml`, `/sitemap_index.xml` or `/sitemap.xml`, has `lastmod` dates. An index that does not has its child sitemaps on this host opened, at any depth, up to five child requests. |
 | `rss_feed` | The home page links to an RSS or Atom feed. |

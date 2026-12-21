@@ -166,7 +166,7 @@ class RegressionGuardChecksTest extends WC_Unit_Test_Case {
 		$store['/'] = array( 200, '<html><head><meta name="robots" content="index, follow, max-image-preview: none, max-video-preview: none"></head></html>' );
 		$this->assertTrue( $this->results( $store )['no_noindex_directives'], 'none as a preview size, with a space, is not the none directive' );
 
-		foreach ( array( '<meta name="robots" content="noindex, follow">', '<meta name="robots" content="noindex nofollow">', '<meta name="googlebot" content="none">', '<meta name="googlebot-news" content="noindex">', '<meta name="robots" content="noai, noimageai">' ) as $tag ) {
+		foreach ( array( '<meta name="robots" content="noindex, follow">', '<meta name="robots" content="noindex nofollow">', '<meta name="googlebot" content="none">', '<meta name="googlebot-news" content="noindex">' ) as $tag ) {
 			remove_all_filters( 'pre_http_request' );
 			$store['/'] = array( 200, '<html><head>' . $tag . '</head></html>' );
 			$this->assertFalse( $this->results( $store )['no_noindex_directives'], $tag );
@@ -183,6 +183,24 @@ class RegressionGuardChecksTest extends WC_Unit_Test_Case {
 		$store['/']     = array( 200, '<html><head><meta name="robots" content="noindex"></head></html>' );
 		$store[ $path ] = array( 404, '' );
 		$this->assertFalse( $this->results( $store )['no_noindex_directives'], 'A noindex home page fails even when the product page did not load' );
+	}
+
+	/**
+	 * @testdox noai and noimageai are AI training opt-outs, not indexing rules, so they pass in a robots meta tag or an X-Robots-Tag header.
+	 */
+	public function test_noai_directives_do_not_fail_noindex_check(): void {
+		foreach ( array( '<meta name="robots" content="noai, noimageai">', '<meta name="robots" content="noai">', '<meta name="googlebot" content="noimageai">' ) as $tag ) {
+			remove_all_filters( 'pre_http_request' );
+			$store      = $this->healthy_store();
+			$store['/'] = array( 200, '<html><head>' . $tag . '</head></html>' );
+			$this->assertTrue( $this->results( $store )['no_noindex_directives'], $tag );
+		}
+
+		remove_all_filters( 'pre_http_request' );
+		$store             = $this->healthy_store();
+		$path              = self::path( $this->product->get_permalink() );
+		$store[ $path ][2] = array( 'x-robots-tag' => 'noai, noimageai' );
+		$this->assertTrue( $this->results( $store )['no_noindex_directives'], 'Header' );
 	}
 
 	/**
