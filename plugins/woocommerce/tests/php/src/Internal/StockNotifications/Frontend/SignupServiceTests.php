@@ -698,6 +698,29 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should ignore a variation's own password, since a variation opens its parent's page.
+	 */
+	public function test_signup_ignores_variation_own_password(): void {
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+
+		$parent    = \WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $parent->get_children()[0] );
+		$variation->set_stock_status( ProductStockStatus::OUT_OF_STOCK );
+		$variation->save();
+		wp_update_post(
+			array(
+				'ID'            => $variation->get_id(),
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertTrue( post_password_required( $variation->get_id() ) );
+
+		$result = $this->sut->signup( $variation->get_id(), 0, 'guest@example.com' );
+
+		$this->assertSame( SignupService::SIGNUP_SUCCESS, $result->get_code() );
+	}
+
+	/**
 	 * @testdox A user who can edit an unpublished product should still be able to sign up for it.
 	 */
 	public function test_signup_accepts_unpublished_product_for_user_who_can_edit_it(): void {
