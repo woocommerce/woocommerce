@@ -151,7 +151,7 @@ class RegressionGuardChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox noindex, noai and none fail in a robots meta tag or an X-Robots-Tag header; noarchive and a preview size of none don't.
+	 * @testdox noindex and none fail in a robots meta tag or an X-Robots-Tag header; noarchive and a preview size of none don't.
 	 */
 	public function test_noindex_directives(): void {
 		$store      = $this->healthy_store();

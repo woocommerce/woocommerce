@@ -407,8 +407,8 @@ class StoreOutputChecks {
 				'blocks'  => 'listing',
 				'name'    => __( 'Pages let search and AI crawlers index them', 'woocommerce' ),
 				'label'   => __( 'Pages ask search and AI crawlers not to index them', 'woocommerce' ),
-				'why'     => __( 'A noindex robots rule keeps your pages and products out of search and AI answers.', 'woocommerce' ),
-				'fix'     => __( 'Remove noindex from the robots settings in your SEO plugin, or ask your hosting provider about an X-Robots-Tag header.', 'woocommerce' ),
+				'why'     => __( 'A noindex or none robots rule keeps your pages and products out of search and AI answers.', 'woocommerce' ),
+				'fix'     => __( 'Remove noindex and none from the robots settings in your SEO plugin, or ask your hosting provider about an X-Robots-Tag header.', 'woocommerce' ),
 				'fix_url' => '',
 			),
 			array(
