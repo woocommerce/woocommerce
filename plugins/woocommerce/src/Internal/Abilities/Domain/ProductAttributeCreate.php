@@ -147,12 +147,13 @@ class ProductAttributeCreate extends ActionableAbility {
 			'type'                 => 'object',
 			'properties'           => array(
 				'name'         => array(
-					'description' => __( 'Label shown to shoppers, such as Color.', 'woocommerce' ),
+					'description' => __( 'Label shown to shoppers, such as Color. At most 200 characters.', 'woocommerce' ),
 					'type'        => 'string',
 					'minLength'   => 1,
+					'maxLength'   => 200,
 				),
 				'slug'         => array(
-					'description' => __( 'Slug without the pa_ prefix. Defaults to one made from the name.', 'woocommerce' ),
+					'description' => __( 'Slug, with or without the pa_ prefix. Defaults to one made from the name.', 'woocommerce' ),
 					'type'        => 'string',
 					'minLength'   => 1,
 				),

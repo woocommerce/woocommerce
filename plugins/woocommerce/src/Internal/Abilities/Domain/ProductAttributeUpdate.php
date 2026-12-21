@@ -209,9 +209,10 @@ class ProductAttributeUpdate extends ActionableAbility {
 					'minimum'     => 1,
 				),
 				'name'                => array(
-					'description' => __( 'Label shown to shoppers, such as Color.', 'woocommerce' ),
+					'description' => __( 'Label shown to shoppers, such as Color. At most 200 characters.', 'woocommerce' ),
 					'type'        => 'string',
 					'minLength'   => 1,
+					'maxLength'   => 200,
 				),
 				'slug'                => array(
 					'description' => __( 'New slug, with or without the pa_ prefix. Needs confirm_slug_change.', 'woocommerce' ),

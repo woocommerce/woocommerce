@@ -201,6 +201,24 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse a name longer than the 200 characters the attribute table stores.
+	 */
+	public function test_refuses_too_long_name(): void {
+		$before = count( wc_get_attribute_taxonomies() );
+
+		$result = $this->sut->execute(
+			array(
+				'name' => str_repeat( 'a', 201 ),
+				'slug' => 'long',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertCount( $before, wc_get_attribute_taxonomies(), 'Nothing is created.' );
+	}
+
+	/**
 	 * @testdox Should write and return an extension field of a created attribute, and stage a core value that the field sets.
 	 */
 	public function test_writes_extension_fields(): void {
