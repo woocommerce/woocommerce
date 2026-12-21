@@ -21,7 +21,7 @@ describe( 'Dependency Detection entry point', () => {
 
 	it( 'keeps the same proxy when a script assigns window.wc back to itself', () => {
 		jest.isolateModules( () => {
-			// eslint-disable-next-line @typescript-eslint/no-var-requires
+			// eslint-disable-next-line @typescript-eslint/no-require-imports -- Loads a fresh copy with the placeholders set.
 			require( '../index' );
 		} );
 
@@ -35,5 +35,38 @@ describe( 'Dependency Detection entry point', () => {
 		win.wc = win.wc || {};
 
 		expect( win.wc ).toBe( proxyBefore );
+	} );
+
+	it( 'wraps a new object assigned to window.wc', () => {
+		globals.__WC_GLOBAL_EXPORTS_PLACEHOLDER__ = {
+			blocksCheckout: 'wc-blocks-checkout',
+		};
+
+		jest.isolateModules( () => {
+			// eslint-disable-next-line @typescript-eslint/no-require-imports -- Loads a fresh copy with the placeholders set.
+			require( '../index' );
+		} );
+
+		expect( console ).toHaveInformed();
+
+		// Load an empty registry so the check runs straight away.
+		const updateRegistry = ( win.wc as Record< string, unknown > )
+			.wcUpdateDependencyRegistry as ( registry: unknown ) => void;
+		updateRegistry( {} );
+
+		const proxyBefore = win.wc;
+		const newWc = { blocksCheckout: {} };
+
+		win.wc = newWc;
+
+		expect( win.wc ).not.toBe( proxyBefore );
+		expect( win.wc ).not.toBe( newWc );
+
+		const blocksCheckout = ( win.wc as Record< string, unknown > )
+			.blocksCheckout;
+
+		expect( blocksCheckout ).toBe( newWc.blocksCheckout );
+		// The test caller is not a registered script, so the check warns.
+		expect( console ).toHaveWarned();
 	} );
 } );
