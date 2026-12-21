@@ -107,9 +107,9 @@ class ContractCustomerReadTest extends EngineIntegrationTestCase {
 		$this->assertSame( ContractStatus::SUSPENDED, $results[0]->get_status() );
 	}
 
-	public function test_customer_status_lists_ignore_unknown_members_and_empty_filters(): void {
-		$active = $this->seed( 12, ContractStatus::ACTIVE );
-		$debt   = $this->seed( 12, ContractStatus::PAST_DUE );
+	public function test_customer_status_lists_match_only_registered_members(): void {
+		$this->seed( 12, ContractStatus::ACTIVE );
+		$debt = $this->seed( 12, ContractStatus::PAST_DUE );
 		$this->seed( 13, ContractStatus::PAST_DUE );
 
 		$args = array( 'status' => array( ContractStatus::PAST_DUE, 'unknown', ContractStatus::PAST_DUE ) );
@@ -117,7 +117,7 @@ class ContractCustomerReadTest extends EngineIntegrationTestCase {
 
 		foreach ( array( array(), array( 'unknown' ) ) as $statuses ) {
 			$results = $this->sut->find_by_customer_id( 12, array( 'status' => $statuses ) );
-			$this->assertSame( array( $debt, $active ), $this->ids( $results ) );
+			$this->assertSame( array(), $results );
 		}
 	}
 

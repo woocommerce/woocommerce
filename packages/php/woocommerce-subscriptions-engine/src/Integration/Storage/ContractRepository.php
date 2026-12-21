@@ -1300,9 +1300,8 @@ final class ContractRepository {
 	 *
 	 *     @type int    $limit  Maximum contracts to return. Default 20.
 	 *     @type int    $offset Rows to skip (for paging). Default 0.
-	 *     @type string|string[] $status Optional status filter: one status or a list of them
-	 *                                   ({@see ContractStatus}). Unregistered values are dropped;
-	 *                                   ignored when none remain.
+	 *     @type string|string[] $status An empty or unknown string leaves the customer's contracts unfiltered by status.
+	 *                                   A list matches only its registered members, or nothing if none remain.
 	 *     @type string $extension_slug Optional owner filter: only contracts of this extension
 	 *                                  (binary, case-sensitive match, as the lock and write
 	 *                                  guards use). Absent: every extension.
@@ -1316,14 +1315,16 @@ final class ContractRepository {
 		$args     = $args ?? array();
 		$limit    = isset( $args['limit'] ) && is_numeric( $args['limit'] ) ? (int) $args['limit'] : 20;
 		$offset   = isset( $args['offset'] ) && is_numeric( $args['offset'] ) ? (int) $args['offset'] : 0;
-		$statuses = self::get_registered_statuses( (array) ( $args['status'] ?? array() ) );
+		$status   = $args['status'] ?? '';
+		$statuses = self::get_registered_statuses( (array) $status );
+		if ( array() === $statuses && is_array( $status ) ) {
+			return array();
+		}
 
 		$table  = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
 		$select = self::CONTRACT_SELECT;
 
-		// One query for every shape: the optional status and owner filters join the WHERE,
-		// and every value is a placeholder (table names cannot be bound, so the table is
-		// interpolated).
+		// Bind every filter value. The table name is interpolated because it cannot be bound.
 		$where  = 'customer_id = %d';
 		$params = array( $customer_id );
 		if ( array() !== $statuses ) {

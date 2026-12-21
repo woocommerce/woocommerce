@@ -2902,19 +2902,21 @@ class ContractsTest extends EngineIntegrationTestCase {
 	/**
 	 * @testdox Empty and unknown status strings leave the query unrestricted, but lists with no registered statuses match nothing.
 	 */
-	public function test_list_and_count_distinguish_status_strings_from_lists(): void {
-		$this->seed_list_contract();
+	public function test_contract_reads_distinguish_status_strings_from_lists(): void {
+		$this->seed_for_customer( 44 );
 
 		foreach ( array( '', 'unknown' ) as $status ) {
 			$args = array( 'status' => $status );
 			$this->assertCount( 1, Contracts::list( $args ) );
 			$this->assertSame( 1, Contracts::count( $args ) );
+			$this->assertCount( 1, Contracts::list_for_customer( 44, 20, 0, $args ) );
 		}
 
 		foreach ( array( array(), array( 'unknown' ) ) as $statuses ) {
 			$args = array( 'status' => $statuses );
 			$this->assertSame( array(), Contracts::list( $args ) );
 			$this->assertSame( 0, Contracts::count( $args ) );
+			$this->assertSame( array(), Contracts::list_for_customer( 44, 20, 0, $args ) );
 		}
 	}
 
@@ -3024,7 +3026,6 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$this->assertSame( array( $suspended ), $ids( Contracts::list_for_customer( 44, 1, 0, $args ) ) );
 		$this->assertSame( array( $active_old ), $ids( Contracts::list_for_customer( 44, 1, 1, $args ) ) );
 		$this->assertSame( array( $suspended ), $ids( Contracts::list_for_customer( 44, 20, 0, array( 'status' => ContractStatus::SUSPENDED ) ) ), 'A single status is accepted.' );
-		$this->assertCount( 4, Contracts::list_for_customer( 44, 20, 0, array( 'status' => array( 'nonsense' ) ) ), 'An unregistered status is dropped, leaving no filter.' );
 	}
 
 	/**

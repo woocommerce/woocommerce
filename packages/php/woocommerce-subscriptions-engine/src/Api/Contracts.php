@@ -797,8 +797,8 @@ final class Contracts {
 	 * @param array<string, mixed> $args {
 	 *     Optional. Query args.
 	 *
-	 *     @type string|string[] $status         One status or a list of them ({@see \Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus});
-	 *                                           unregistered values are dropped, and the filter is ignored when none remain.
+	 *     @type string|string[] $status         An empty or unknown string leaves the customer's contracts unfiltered by status.
+	 *                                           A list matches only its registered members, or nothing if none remain.
 	 *     @type string          $extension_slug Owning extension slug (exact, case-sensitive match; `any` is refused).
 	 *                                           Absent: every extension.
 	 * }
@@ -812,7 +812,7 @@ final class Contracts {
 		$query = array(
 			'limit'  => $limit,
 			'offset' => $offset,
-			'status' => $filtered_args['status'] ?? array(),
+			'status' => $filtered_args['status'] ?? '',
 		);
 		if ( array_key_exists( 'extension_slug', $filtered_args ) ) {
 			$validator      = new ArgumentValidator();
