@@ -48,6 +48,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $shares_split_line_taxes = false;
 
 	/**
+	 * Whether update_taxes() should also refresh the stored tax rate details (code, label, compound, percent)
+	 * from the current tax rate configuration. True only while calculate_taxes() runs it: recalculating taxes
+	 * is the one operation that intentionally adopts the current configuration. Every other caller (order
+	 * saves, refund creation) only aggregates amounts, and must keep the details the order was placed with.
+	 *
+	 * @var bool
+	 */
+	private $refresh_tax_metadata = false;
+
+	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
 	 *
 	 * @var string
@@ -2773,7 +2783,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		$this->update_taxes();
+		$previous_refresh_tax_metadata = $this->refresh_tax_metadata;
+		$this->refresh_tax_metadata    = true;
+		try {
+			$this->update_taxes();
+		} finally {
+			$this->refresh_tax_metadata = $previous_refresh_tax_metadata;
+		}
 	}
 
 	/**
@@ -2837,10 +2853,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
 
 			$tax->set_rate_id( $tax_rate_id );
-			$tax->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
-			$tax->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
-			$tax->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
-			$tax->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+			if ( $this->refresh_tax_metadata ) {
+				$tax->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
+				$tax->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
+				$tax->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
+				$tax->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+			}
 			$tax->set_tax_total( $cart_taxes[ $tax_rate_id ] ?? 0 );
 			$tax->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
