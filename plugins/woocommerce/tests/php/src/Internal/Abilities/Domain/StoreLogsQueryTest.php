@@ -14,6 +14,7 @@ use Automattic\WooCommerce\Internal\Admin\Logging\Settings;
 use WC_Admin_Log_Table_List;
 use WC_Log_Handler_DB;
 use WC_Log_Handler_Email;
+use WC_Log_Levels;
 
 /**
  * Tests for the store-logs-query ability.
@@ -345,6 +346,54 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 2, $result['total'] );
 		$this->assertStringNotContainsString( 'context-value', $json, 'The context column should never be read.' );
 		$this->assertStringNotContainsString( 'Declined', $json, 'Lines from extension sources should be left out.' );
+	}
+
+	/**
+	 * @testdox Should read the database log in log ID windows, each row once, and stop 50,000 IDs below the newest.
+	 */
+	public function test_reads_database_log_within_the_log_id_span(): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_logs_default_handler', WC_Log_Handler_DB::class );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}woocommerce_log" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$now = time();
+		foreach ( array( 5, 10001, 10002, 58001, 58002, 60001 ) as $log_id ) {
+			$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				"{$wpdb->prefix}woocommerce_log",
+				array(
+					'log_id'    => $log_id,
+					'timestamp' => gmdate( 'Y-m-d H:i:s', $now - 60001 + $log_id ),
+					'level'     => WC_Log_Levels::get_level_severity( 'info' ),
+					'source'    => 'wc_db_updates',
+					'message'   => "entry {$log_id}",
+				)
+			);
+		}
+
+		$result = $this->query();
+
+		$this->assertSame( array( 'entry 60001', 'entry 58002', 'entry 58001', 'entry 10002' ), array_column( $result['entries'], 'message' ), 'Rows on a window edge should be read once, and rows below the span not at all.' );
+		$this->assertSame( 4, $result['total'] );
+		$this->assertEquals( (object) array( 'info' => 4 ), $result['sources'][0]['counts'] );
+	}
+
+	/**
+	 * @testdox Should read an oversized log file from its newest part, keeping an entry that starts exactly at the cut.
+	 */
+	public function test_reads_the_newest_part_of_an_oversized_file(): void {
+		$time     = time();
+		$stamp    = gmdate( 'c', $time );
+		$kept     = gmdate( 'c', $time - 60 ) . " INFO kept entry\n";
+		$newest   = "{$stamp} INFO newest entry\n";
+		$filler   = str_repeat( 'x', 10 * MB_IN_BYTES - strlen( $kept ) - strlen( $newest ) - 1 ) . "\n";
+		$contents = "{$stamp} INFO old entry\n" . str_repeat( 'y', 100 ) . "\n" . $kept . $filler . $newest;
+		wc_get_container()->get( FileController::class )->write_to_file( 'wc_db_updates', $contents, $time );
+
+		$messages = array_column( $this->query()['entries'], 'message' );
+
+		$this->assertCount( 2, $messages, 'The old entry before the cut should not be read.' );
+		$this->assertSame( 'newest entry', $messages[0] );
+		$this->assertStringStartsWith( "kept entry\n", $messages[1] );
 	}
 
 	/**

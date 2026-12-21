@@ -105,14 +105,14 @@ class LogMessageMaskerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should cut long messages and strip invalid UTF-8.
+	 * @testdox Should cut long messages and replace invalid UTF-8.
 	 */
-	public function test_cuts_long_messages_and_strips_invalid_utf8(): void {
+	public function test_cuts_long_messages_and_replaces_invalid_utf8(): void {
 		$long = $this->sut->mask( str_repeat( 'a ', 2000 ) );
 
 		$this->assertSame( 1001, mb_strlen( $long ) );
 		$this->assertStringEndsWith( '…', $long );
-		$this->assertSame( 'ok  end', $this->sut->mask( "ok \xff\xfe end" ) );
+		$this->assertSame( "ok \u{FFFD}\u{FFFD} end", $this->sut->mask( "ok \xff\xfe end" ) );
 	}
 
 	/**
