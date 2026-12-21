@@ -1,7 +1,7 @@
 name: 'QIT test packages'
 
 on:
-    # Trunk publishes `nightly` once a weekday, so each publish needs only one approval.
+    # Trunk publishes `nightly` once a weekday.
     schedule:
         - cron: '23 5 * * 1-5'
     push:
@@ -96,7 +96,7 @@ jobs:
               working-directory: plugins/woocommerce
               run: bash tests/e2e/envs/qit/ci/zip-packages.sh "$RUNNER_TEMP/qit-packages"
 
-            # Kept as long as an Environment approval can stay pending.
+            # Kept as long as GitHub allows re-running the publish job.
             - name: 'Upload the packages'
               if: ${{ github.event_name != 'pull_request' }}
               uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -115,8 +115,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 20
         environment: qit-publish
-        # One publish per ref runs and only the newest waits: GitHub cancels a waiting one when another queues, so a
-        # release branch's intermediate pushes can skip their `x.y-rc-<sha>`. Builds never wait on it.
+        # One publish per ref runs at a time and only the newest queued one is kept: GitHub cancels a pending one when
+        # another queues, so a release branch's intermediate pushes can skip their `x.y-rc-<sha>`. Builds never wait on it.
         concurrency:
             group: qit-publish-${{ github.ref }}
             cancel-in-progress: false
@@ -162,8 +162,8 @@ jobs:
                   node-version-file: '.nvmrc'
                   cache: ''
 
-            # Read on every attempt, after the approval wait: a re-run, or a late approval, of an older patch release must
-            # not move `x.y` and `latest` back, and a release branch stops moving `x.y` once its line has a final tag.
+            # Read on every attempt, at publish time: a re-run of an older patch release must not move `x.y` and `latest`
+            # back, and a release branch stops moving `x.y` once its line has a final tag.
             - name: 'Read the newest release of the line'
               id: newest
               env:
@@ -183,7 +183,7 @@ jobs:
                       line=${tag%.*}
                   else
                       line=${REF#refs/heads/release/}
-                      # A re-run or late approval of an older commit must not move `x.y` back.
+                      # A re-run of an older commit must not move `x.y` back.
                       head=$(git ls-remote --heads "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$REF" | cut -f1)
                       if [ -z "$head" ]; then
                           echo "::error::Could not read the head of $REF."
@@ -209,7 +209,7 @@ jobs:
                       echo "::notice::$newest is newer than $tag, so this run publishes nothing."
                   fi
 
-            # After the approval wait, so `latest` follows the stable version at publish time.
+            # In the publish job, so a re-run's `latest` follows the stable version at publish time.
             - name: 'Compute the labels'
               id: labels
               if: ${{ steps.newest.outputs.publish == 'true' }}
