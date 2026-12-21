@@ -205,7 +205,7 @@ test.describe( 'Mini-Cart Block with its own template', () => {
 			document.documentElement.dataset.e2eMarker = 'kept';
 		} );
 		await guestPage.getByRole( 'link', { name: 'Next Page' } ).click();
-		await expect( guestPage ).toHaveURL( /query-0-page=2/ );
+		await expect( guestPage ).toHaveURL( /[?&]query-0-page=2(&|$)/ );
 		await expect( guestPage.locator( 'html' ) ).toHaveAttribute(
 			'data-e2e-marker',
 			'kept'
