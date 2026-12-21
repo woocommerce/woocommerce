@@ -346,6 +346,7 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * Records why the input schema would reject a scalar value the output schema allows.
+	 * Unions are compared by their scalar alternatives only, since a list or an object can go to a separate field, such as values.
 	 * An object the input takes as an ID, such as a term or an image, is left out by design.
 	 * Enum values are not compared, because outputs report internal states, such as trash or auto-draft, and extension types that writes don't take.
 	 *
@@ -355,7 +356,8 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	 * @param array<string, string> $violations Collected violations, by path.
 	 */
 	private static function compare_value( array $output, array $input, string $path, array &$violations ): void {
-		if ( isset( $input['anyOf'] ) || isset( $input['oneOf'] ) ) {
+		if ( isset( $input['anyOf'] ) || isset( $input['oneOf'] ) || isset( $output['anyOf'] ) || isset( $output['oneOf'] ) ) {
+			self::compare_scalar_alternatives( $output, $input, $path, $violations );
 			return;
 		}
 		$input_types  = self::get_types( $input );
@@ -367,7 +369,9 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 			return;
 		}
 		if ( in_array( 'array', $output_types, true ) ) {
-			if ( is_array( $output['items'] ?? null ) && is_array( $input['items'] ?? null ) ) {
+			if ( array() !== $input_types && ! in_array( 'array', $input_types, true ) ) {
+				$violations[ $path ] = 'returns array but accepts ' . implode( '|', $input_types );
+			} elseif ( is_array( $output['items'] ?? null ) && is_array( $input['items'] ?? null ) ) {
 				self::compare_value( $output['items'], $input['items'], "{$path}[]", $violations );
 			}
 			return;
@@ -395,5 +399,51 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 				$violations[ $path ] = "returns format {$format} but accepts only the pattern {$input['pattern']}";
 			}
 		}
+	}
+
+	/**
+	 * Records the scalar types a union output returns that no alternative of the input accepts.
+	 * An alternative without a type accepts any value.
+	 *
+	 * @param array                 $output     Schema of the returned value.
+	 * @param array                 $input      Schema of the accepted value.
+	 * @param string                $path       Path of the input value.
+	 * @param array<string, string> $violations Collected violations, by path.
+	 */
+	private static function compare_scalar_alternatives( array $output, array $input, string $path, array &$violations ): void {
+		$accepted = array();
+		foreach ( self::get_alternatives( $input ) as $alternative ) {
+			$types = self::get_types( $alternative );
+			if ( array() === $types ) {
+				return;
+			}
+			$accepted = array_merge( $accepted, $types );
+		}
+
+		$returned = array();
+		foreach ( self::get_alternatives( $output ) as $alternative ) {
+			$returned = array_merge( $returned, array_diff( self::get_types( $alternative ), array( 'null', 'array', 'object' ) ) );
+		}
+
+		$missing = array_filter(
+			array_unique( $returned ),
+			static function ( string $type ) use ( $accepted ): bool {
+				return ! in_array( $type, $accepted, true ) && ! ( 'integer' === $type && in_array( 'number', $accepted, true ) );
+			}
+		);
+		if ( array() !== $missing ) {
+			$violations[ $path ] = 'returns ' . implode( '|', $missing ) . ' but no alternative accepts it';
+		}
+	}
+
+	/**
+	 * The anyOf and oneOf branches of a schema, or the schema itself when it has none.
+	 *
+	 * @param array $schema Schema of one value.
+	 * @return array[]
+	 */
+	private static function get_alternatives( array $schema ): array {
+		$alternatives = array_filter( array_merge( (array) ( $schema['anyOf'] ?? array() ), (array) ( $schema['oneOf'] ?? array() ) ), 'is_array' );
+		return array() === $alternatives ? array( $schema ) : array_values( $alternatives );
 	}
 }
