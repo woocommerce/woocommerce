@@ -109,6 +109,7 @@ class ProductAttributeDeleteTest extends WC_Unit_Test_Case {
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertSame( 1, $result->get_error_data()['usage']['products'] );
 		$this->assertSame( 3, $result->get_error_data()['usage']['variations'] );
+		$this->assertStringContainsString( 'used by 1 product and 3 variations.', $result->get_error_message() );
 		$this->assertNotNull( wc_get_attribute( $id ) );
 	}
 

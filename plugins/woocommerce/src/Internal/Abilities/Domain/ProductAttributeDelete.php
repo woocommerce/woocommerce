@@ -197,11 +197,13 @@ class ProductAttributeDelete extends ActionableAbility {
 			return new \WP_Error(
 				'woocommerce_ability_product_attribute_in_use',
 				sprintf(
-					/* translators: 1: attribute name, 2: number of products, 3: number of variations. */
-					__( 'The attribute %1$s is used by %2$d products and %3$d variations. Deleting it removes it and its terms from all of them, and the variations lose the option they were sold by.', 'woocommerce' ),
+					/* translators: 1: attribute name, 2: number of products, such as "3 products", 3: number of variations, such as "1 variation". */
+					__( 'The attribute %1$s is used by %2$s and %3$s. Deleting it removes it and its terms from all of them, and the variations lose the option they were sold by.', 'woocommerce' ),
 					$subject->name,
-					$this->usage['products'],
-					$this->usage['variations']
+					/* translators: %d: number of products. */
+					sprintf( _n( '%d product', '%d products', $this->usage['products'], 'woocommerce' ), $this->usage['products'] ),
+					/* translators: %d: number of variations. */
+					sprintf( _n( '%d variation', '%d variations', $this->usage['variations'], 'woocommerce' ), $this->usage['variations'] )
 				) . ' ' . __( 'Tell the merchant how many products and variations it affects and ask them to agree, then send the call again with confirm_in_use set to true.', 'woocommerce' ),
 				array(
 					'status' => 409,
