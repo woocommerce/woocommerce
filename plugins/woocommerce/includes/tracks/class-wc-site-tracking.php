@@ -77,7 +77,7 @@ class WC_Site_Tracking {
 		 * @since 6.5.0
 		 */
 		$filtered_properties = apply_filters( 'woocommerce_tracks_event_properties', $client_tracking_properties, false );
-		$environment_type    = function_exists( 'wp_get_environment_type' ) ? wp_get_environment_type() : 'production';
+		$environment_type    = wp_get_environment_type();
 		?>
 		<!-- WooCommerce Tracks -->
 		<script type="text/javascript">

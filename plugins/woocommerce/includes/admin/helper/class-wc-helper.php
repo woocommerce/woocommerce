@@ -1399,13 +1399,12 @@ class WC_Helper {
 			do_action( 'woocommerce_helper_subscription_activate_error', $product_id, $product_key, $activation_response );
 
 			// Include HTTP status code and any extra data from the API response in the exception so callers can surface it.
-			$status_code = function_exists( 'wp_remote_retrieve_response_code' ) ? (int) wp_remote_retrieve_response_code( $activation_response ) : (int) ( $body['data']['status'] ?? 400 );
-			$error_data  = isset( $body['data'] ) && is_array( $body['data'] ) ? $body['data'] : array();
+			$error_data = isset( $body['data'] ) && is_array( $body['data'] ) ? $body['data'] : array();
 			throw new WC_Data_Exception(
 				esc_html( $body['code'] ?? 'unknown_error' ),
 				isset( $body['message'] ) ? esc_html( $body['message'] ) : esc_html__( 'Unknown error', 'woocommerce' ),
-				(int) $status_code,
-				function_exists( 'map_deep' ) ? map_deep( $error_data, 'esc_html' ) : array_map( 'esc_html', $error_data ),
+				(int) wp_remote_retrieve_response_code( $activation_response ),
+				map_deep( $error_data, 'esc_html' ),
 			);
 		}
 
@@ -1871,9 +1870,6 @@ class WC_Helper {
 	 * @return array
 	 */
 	public static function get_local_themes() {
-		if ( ! function_exists( 'wp_get_themes' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/theme.php';
-		}
 		$themes = wp_get_themes();
 
 		$output_themes = array();

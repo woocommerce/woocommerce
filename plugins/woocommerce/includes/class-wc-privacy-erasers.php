@@ -283,7 +283,7 @@ class WC_Privacy_Erasers {
 					continue;
 				}
 
-				$anon_value = function_exists( 'wp_privacy_anonymize_data' ) ? wp_privacy_anonymize_data( $data_type, $value ) : '';
+				$anon_value = wp_privacy_anonymize_data( $data_type, $value );
 
 				/**
 				 * Expose a way to control the anonymized value of a prop via 3rd party code.
@@ -322,7 +322,7 @@ class WC_Privacy_Erasers {
 					continue;
 				}
 
-				$anon_value = function_exists( 'wp_privacy_anonymize_data' ) ? wp_privacy_anonymize_data( $data_type, $value ) : '';
+				$anon_value = wp_privacy_anonymize_data( $data_type, $value );
 
 				/**
 				 * Expose a way to control the anonymized value of a value via 3rd party code.
