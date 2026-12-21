@@ -415,6 +415,86 @@ class WC_Email_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Plain-text emails are wrapped at 70 bytes by default, which can break CJK text between a name and its honorific.
+	 */
+	public function test_plain_email_is_wrapped_at_70_bytes_by_default(): void {
+		$email = $this->create_plain_email_with_content( '通知 - 山田 太郎 様の注文番号123はキャンセルされました。' );
+
+		$this->assertSame( "通知 - 山田 太郎\n様の注文番号123はキャンセルされました。", $email->get_content() );
+	}
+
+	/**
+	 * @testdox The plain-text wrap width filter receives the default width and the email, and changes the width.
+	 */
+	public function test_plain_text_wrap_width_filter_changes_width(): void {
+		$email  = $this->create_plain_email_with_content( 'one two three four' );
+		$seen   = array();
+		$filter = function ( $width, $filtered_email ) use ( &$seen ) {
+			$seen = array( $width, $filtered_email );
+			return 8;
+		};
+		add_filter( 'woocommerce_email_plain_text_wrap_width', $filter, 10, 2 );
+
+		try {
+			$this->assertSame( "one two\nthree\nfour", $email->get_content() );
+			$this->assertSame( array( 70, $email ), $seen );
+		} finally {
+			remove_filter( 'woocommerce_email_plain_text_wrap_width', $filter, 10 );
+		}
+	}
+
+	/**
+	 * @testdox A plain-text wrap width of 0 or less turns wrapping off, and one that is not numeric falls back to 70.
+	 *
+	 * @testWith [0, false]
+	 *           [-1, false]
+	 *           ["0", false]
+	 *           [null, true]
+	 *           ["abc", true]
+	 *
+	 * @param mixed $width   Filtered width.
+	 * @param bool  $wrapped Whether the text is still wrapped at 70.
+	 */
+	public function test_plain_text_wrap_width_filter_off_or_default( $width, bool $wrapped ): void {
+		$text   = '通知 - 山田 太郎 様の注文番号123はキャンセルされました。';
+		$email  = $this->create_plain_email_with_content( $text );
+		$filter = function () use ( $width ) {
+			return $width;
+		};
+		add_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+
+		try {
+			$this->assertSame( $wrapped ? wordwrap( $text, 70 ) : $text, $email->get_content() );
+		} finally {
+			remove_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+		}
+	}
+
+	/**
+	 * @testdox The text part of a multipart email gets the filter with a default width of 75.
+	 */
+	public function test_multipart_text_part_follows_wrap_width_filter(): void {
+		$text              = implode( ' ', array_fill( 0, 20, 'word' ) );
+		$email             = $this->create_plain_email_with_content( $text );
+		$email->email_type = 'multipart';
+		$email->sending    = true;
+		$seen              = null;
+		$filter            = function ( $width ) use ( &$seen ) {
+			$seen = $width;
+			return 0;
+		};
+		add_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+
+		try {
+			$mailer = $email->handle_multipart( new \PHPMailer\PHPMailer\PHPMailer() );
+			$this->assertSame( 75, $seen );
+			$this->assertSame( $text, $mailer->AltBody ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		} finally {
+			remove_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+		}
+	}
+
+	/**
 	 * Create a Completed order email for an order in the given currency.
 	 *
 	 * @param string $currency   Order currency.
