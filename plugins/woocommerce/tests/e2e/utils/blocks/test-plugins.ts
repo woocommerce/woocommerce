@@ -22,6 +22,7 @@ export const COOKIE_GATED_TEST_PLUGINS = [
 	'extension-cart-update',
 	'item-data-display',
 	'locale-hide-country',
+	'order-confirmation-filters',
 	'product-collection-compatibility-layer',
 	'quantity-constraints',
 	'register-product-collection',

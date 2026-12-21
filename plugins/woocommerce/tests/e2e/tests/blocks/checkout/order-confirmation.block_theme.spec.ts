@@ -1,12 +1,7 @@
 /**
  * External dependencies
  */
-import {
-	test as base,
-	expect,
-	guestFile,
-	BLOCK_THEME_SLUG,
-} from '@woocommerce/e2e-utils';
+import { test as base, expect, guestFile } from '@woocommerce/e2e-utils';
 
 /**
  * Internal dependencies
@@ -16,7 +11,6 @@ import {
 	FREE_SHIPPING_NAME,
 	FREE_SHIPPING_PRICE,
 	SIMPLE_PHYSICAL_PRODUCT_NAME,
-	SIMPLE_VIRTUAL_PRODUCT_NAME,
 	TEST_ADDRESS,
 } from './constants';
 
@@ -28,137 +22,6 @@ const test = base.extend< { checkoutPageObject: CheckoutPage } >( {
 		} );
 		await use( pageObject );
 	},
-} );
-
-test.describe( 'Shopper (logged-in) → Order Confirmation', () => {
-	test.beforeEach( async ( { admin, editor, localPickupUtils } ) => {
-		await localPickupUtils.disableLocalPickup();
-
-		await admin.visitSiteEditor( {
-			postId: `${ BLOCK_THEME_SLUG }//order-confirmation`,
-			postType: 'wp_template',
-			canvas: 'edit',
-		} );
-		await editor.transformIntoBlocks();
-	} );
-
-	test( 'Place order', async ( {
-		frontendUtils,
-		checkoutPageObject,
-		page,
-		requestUtils,
-	} ) => {
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( SIMPLE_PHYSICAL_PRODUCT_NAME );
-		await frontendUtils.addToCart( SIMPLE_VIRTUAL_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
-		expect(
-			await checkoutPageObject.selectAndVerifyShippingOption(
-				FREE_SHIPPING_NAME,
-				FREE_SHIPPING_PRICE
-			)
-		).toBe( true );
-		await checkoutPageObject.fillInCheckoutWithTestData( TEST_ADDRESS );
-		await checkoutPageObject.placeOrder();
-
-		// Confirm Order Confirmation Block sections are visible when logged in
-		// order data are visible and correct
-		await checkoutPageObject.verifyOrderConfirmationDetails();
-
-		// Store order received URL to use later
-		const orderReceivedURL = page.url();
-
-		// Confirm downloads section is visible when logged in
-		// Open order we created
-		const orderId = checkoutPageObject.getOrderId();
-		await page.goto( `wp-admin/post.php?post=${ orderId }&action=edit` );
-		// Update order status to 'Processing'
-		await page.locator( '#order_status' ).selectOption( 'wc-processing' );
-		await page.locator( 'button.save_order' ).click();
-		// Go back to order received page
-		await page.goto( orderReceivedURL );
-		// Confirm downloads section is visible
-		const DownloadSection = page.locator(
-			'[data-block-name="woocommerce/order-confirmation-downloads"]'
-		);
-		await expect( DownloadSection ).toBeVisible();
-
-		// Access page without order key (test visibility of default message, no order details)
-		const urlObj = new URL( orderReceivedURL );
-		urlObj.searchParams.delete( 'key' );
-		await page.goto( urlObj.toString() );
-		// Confirm default message is visible
-		await expect(
-			page.getByText(
-				'A confirmation will be sent to your email address. Have an account with us?'
-			)
-		).toBeVisible();
-		// Confirm order details are not visible
-		await checkoutPageObject.verifyOrderConfirmationDetails( false );
-
-		// Access page without order ID or key (test visibility of default message)
-		await page.goto( '/checkout/order-received' );
-		// Confirm default message is visible
-		await expect(
-			page.getByText(
-				"If you've just placed an order, give your email a quick check for the confirmation. Have an account with us?"
-			)
-		).toBeVisible();
-		// Confirm order details are not visible
-		await checkoutPageObject.verifyOrderConfirmationDetails( false );
-
-		await test.step( 'Logout the user and revisit the order received page to verify that details are displayed when woocommerce_order_received_verify_known_shoppers is disabled', async () => {
-			await requestUtils.activatePlugin(
-				'woocommerce-blocks-test-order-confirmation-filters'
-			);
-			await page.goto( '/my-account' );
-			await page
-				.locator(
-					'li.woocommerce-MyAccount-navigation-link--customer-logout a'
-				)
-				.click();
-			await expect(
-				page.getByRole( 'button', { name: 'Log in' } )
-			).toBeVisible();
-			await page.goto( orderReceivedURL );
-			await checkoutPageObject.verifyOrderConfirmationDetails();
-		} );
-	} );
-} );
-
-test.describe( 'Shopper (guest) → Order Confirmation', () => {
-	test.use( { storageState: guestFile } );
-
-	test( 'Place order', async ( {
-		frontendUtils,
-		checkoutPageObject,
-		page,
-	} ) => {
-		await page.goto( '/my-account' );
-
-		await expect(
-			page.getByRole( 'heading', { name: 'Login' } ),
-			'User is not logged out'
-		).toBeVisible();
-
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( SIMPLE_PHYSICAL_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
-
-		expect(
-			await checkoutPageObject.selectAndVerifyShippingOption(
-				FREE_SHIPPING_NAME,
-				FREE_SHIPPING_PRICE
-			)
-		).toBe( true );
-
-		await checkoutPageObject.fillInCheckoutWithTestData( TEST_ADDRESS );
-		await checkoutPageObject.placeOrder();
-
-		await expect(
-			page.getByText( 'Thank you. Your order has been received.' )
-		).toBeVisible();
-	} );
 } );
 
 test.describe( 'Shopper (guest) → Order Confirmation → Create Account', () => {
@@ -280,67 +143,6 @@ test.describe( 'Shopper → Order Confirmation → Local Pickup', () => {
 		await expect(
 			checkoutPageObject.page.getByRole( 'heading', {
 				name: 'Billing address',
-			} )
-		).toBeVisible();
-	} );
-} );
-
-test.describe( 'Shopper → Order Confirmation → Downloadable Products', () => {
-	let confirmationPageUrl: string;
-
-	test.beforeEach( async ( { frontendUtils, checkoutPageObject } ) => {
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( SIMPLE_VIRTUAL_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
-		await checkoutPageObject.fillInCheckoutWithTestData();
-		await checkoutPageObject.placeOrder();
-		confirmationPageUrl = checkoutPageObject.page.url();
-	} );
-
-	test( 'Confirm shipping address section is hidden, but billing is visible', async ( {
-		checkoutPageObject,
-	} ) => {
-		await expect(
-			checkoutPageObject.page.getByRole( 'heading', {
-				name: 'Shipping address',
-			} )
-		).toBeHidden();
-		await expect(
-			checkoutPageObject.page.getByRole( 'heading', {
-				name: 'Billing address',
-			} )
-		).toBeVisible();
-	} );
-
-	test( 'Confirm order downloads are visible', async ( {
-		checkoutPageObject,
-		admin,
-	} ) => {
-		// While order is pending the downloads are hidden.
-		await expect(
-			checkoutPageObject.page.getByRole( 'heading', {
-				name: 'Downloads',
-			} )
-		).toBeHidden();
-
-		// Update last order status to completed.
-		await admin.visitAdminPage( 'edit.php', 'post_type=shop_order' );
-		await admin.page.locator( '.wp-list-table' ).waitFor();
-		await admin.page.click(
-			'.wp-list-table tbody tr:first-child a.order-view'
-		);
-		await admin.page.getByRole( 'textbox', { name: 'On hold' } ).click();
-		await admin.page.getByRole( 'option', { name: 'Completed' } ).click();
-		await admin.page
-			.getByRole( 'button', { name: 'Update' } )
-			.first()
-			.click();
-
-		// Go back to page.
-		await checkoutPageObject.page.goto( confirmationPageUrl );
-		await expect(
-			checkoutPageObject.page.getByRole( 'heading', {
-				name: 'Downloads',
 			} )
 		).toBeVisible();
 	} );
