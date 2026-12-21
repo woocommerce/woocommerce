@@ -1251,6 +1251,9 @@ importers:
       '@wordpress/i18n':
         specifier: catalog:wp-min
         version: 6.6.1
+      '@wordpress/url':
+        specifier: catalog:wp-min
+        version: 4.33.1
       date-fns-tz:
         specifier: ^3.2.0
         version: 3.2.0(date-fns@4.4.0)
@@ -1260,9 +1263,6 @@ importers:
       moment:
         specifier: ^2.29.4
         version: 2.31.0
-      qs:
-        specifier: ^6.11.2
-        version: 6.16.2
     devDependencies:
       '@babel/core':
         specifier: catalog:tooling
@@ -1276,9 +1276,6 @@ importers:
       '@types/node':
         specifier: catalog:types
         version: 24.12.2
-      '@types/qs':
-        specifier: catalog:types
-        version: 6.15.0
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
@@ -1731,12 +1728,12 @@ importers:
       '@wordpress/hooks':
         specifier: catalog:wp-min
         version: 4.33.1
+      '@wordpress/url':
+        specifier: catalog:wp-min
+        version: 4.33.1
       cookie:
         specifier: ^0.7.2
         version: 0.7.2
-      qs:
-        specifier: ^6.11.2
-        version: 6.16.2
     devDependencies:
       '@babel/core':
         specifier: catalog:tooling
@@ -1750,9 +1747,6 @@ importers:
       '@types/node':
         specifier: catalog:types
         version: 24.12.2
-      '@types/qs':
-        specifier: catalog:types
-        version: 6.15.0
       '@types/react':
         specifier: 18.3.x
         version: 18.3.28

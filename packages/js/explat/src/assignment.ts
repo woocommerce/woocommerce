@@ -1,9 +1,9 @@
 /**
  * External dependencies
  */
-import { stringify } from 'qs';
 import { applyFilters } from '@wordpress/hooks';
 import apiFetch from '@wordpress/api-fetch';
+import { buildQueryString } from '@wordpress/url';
 
 export const canTrack =
 	window.wcTracks?.isEnabled || window?._wca?.push !== undefined;
@@ -100,7 +100,7 @@ export const fetchExperimentAssignment = async ( {
 	}
 
 	const response = await window.fetch(
-		`https://public-api.wordpress.com/wpcom/v2/experiments/${ EXPLAT_VERSION }/assignments/woocommerce?${ stringify(
+		`https://public-api.wordpress.com/wpcom/v2/experiments/${ EXPLAT_VERSION }/assignments/woocommerce?${ buildQueryString(
 			queryParams
 		) }`
 	);
@@ -149,7 +149,7 @@ export const fetchExperimentAssignmentWithAuth = async ( {
 	}
 	// Use apiFetch to send request with credentials and nonce to our backend api to get the assignment with a user token via Jetpack.
 	return await apiFetch( {
-		path: `/wc-admin/experiments/assignment?${ stringify(
+		path: `/wc-admin/experiments/assignment?${ buildQueryString(
 			getRequestQueryParams( {
 				experimentName,
 				anonId,

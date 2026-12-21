@@ -1583,6 +1583,18 @@ describe( 'getCurrentDates', () => {
 		expect( moment.isMoment( currentDates.secondary.before ) ).toBe( true );
 	} );
 
+	it( 'should apply a custom default date range saved in the settings', () => {
+		const { primary, secondary } = getCurrentDates(
+			{},
+			'period=custom&amp;compare=previous_year&amp;after=2024-03-01&amp;before=2024-03-31'
+		);
+
+		expect( primary.after.format( isoDateFormat ) ).toBe( '2024-03-01' );
+		expect( primary.before.format( isoDateFormat ) ).toBe( '2024-03-31' );
+		expect( secondary.after.format( isoDateFormat ) ).toBe( '2023-03-01' );
+		expect( secondary.before.format( isoDateFormat ) ).toBe( '2023-03-31' );
+	} );
+
 	it( 'should correctly apply default values', () => {
 		const query = {};
 		const today = moment().format( isoDateFormat );
