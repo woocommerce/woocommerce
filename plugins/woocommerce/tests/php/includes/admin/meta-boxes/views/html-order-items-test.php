@@ -131,8 +131,11 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 		$order->add_item( $shipping );
 		$order->calculate_totals();
 		$order->save();
-		$fee_id      = $fee->get_id();
-		$shipping_id = $shipping->get_id();
+		$fee_id       = $fee->get_id();
+		$shipping_id  = $shipping->get_id();
+		$product_item = $order->get_item( $product_item_id );
+		$stored_total = $product_item->get_total( 'edit' );
+		$stored_taxes = $product_item->get_taxes( 'edit' );
 		if ( $filter_numeric_values ) {
 			add_filter( 'woocommerce_order_item_get_total', 'floatval' );
 			add_filter( 'woocommerce_order_item_get_subtotal', 'floatval' );
@@ -159,9 +162,8 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 			$this->assertSame( $expected, $inputs->item( 0 )->getAttribute( 'value' ), "$name should retain currency decimals." );
 		}
 
-		$item = $order->get_item( $product_item_id );
-		$this->assertSame( '17.6', $item->get_total( 'edit' ), 'Formatting must not change the stored item total.' );
-		$this->assertSame( '3.7', $item->get_taxes()['total'][ $rate_id ], 'Formatting must not change stored taxes.' );
+		$this->assertSame( $stored_total, $product_item->get_total( 'edit' ), 'Formatting must not change the stored item total.' );
+		$this->assertSame( $stored_taxes, $product_item->get_taxes( 'edit' ), 'Formatting must not change stored taxes.' );
 	}
 
 	/**

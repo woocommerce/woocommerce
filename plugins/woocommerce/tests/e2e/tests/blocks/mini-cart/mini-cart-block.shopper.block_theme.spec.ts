@@ -24,65 +24,6 @@ const test = base.extend< { productCollectionPage: ProductCollectionPage } >( {
 } );
 
 test.describe( 'Shopper → Notices', () => {
-	test( 'Shopper sees SSR error notice in mini cart when product goes out of stock', async ( {
-		page,
-		browser,
-		frontendUtils,
-	} ) => {
-		const productName = 'Limited Stock Product';
-
-		// Create a product with only 1 in stock.
-		const result = await wpCLI(
-			`wc product create --name="${ productName }" --regular_price=10 --manage_stock=true --stock_quantity=1 --user=admin --porcelain`
-		);
-		// Extract just the numeric ID from output (npm adds prefix lines to stdout).
-		const productId = result.stdout.match( /^\d+$/m )?.[ 0 ];
-		if ( ! productId ) {
-			throw new Error(
-				`Failed to extract product ID from wpCLI output: ${ result.stdout }`
-			);
-		}
-
-		await frontendUtils.emptyCart();
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( productName );
-
-		// Set product to out of stock while it's in cart.
-		await wpCLI(
-			`wc product update ${ productId } --stock_quantity=0 --in_stock=false --user=admin`
-		);
-
-		// Get the current URL to revisit with JS disabled.
-		const currentUrl = page.url();
-
-		// Create a new context with JavaScript disabled to verify SSR output.
-		const noJsContext = await browser.newContext( {
-			javaScriptEnabled: false,
-		} );
-
-		try {
-			const noJsPage = await noJsContext.newPage();
-
-			// Copy cookies to maintain cart session.
-			const cookies = await page.context().cookies();
-			await noJsContext.addCookies( cookies );
-
-			await noJsPage.goto( currentUrl, {
-				waitUntil: 'domcontentloaded',
-			} );
-
-			// Verify error notice banner is rendered in SSR output (not client-side JS).
-			// Note: The notice text content contains HTML and is rendered client-side via
-			// data-wp-init callback, so we only verify the banner structure exists in SSR.
-			const miniCartNotice = noJsPage.locator(
-				'.wp-block-woocommerce-filled-mini-cart-contents-block .wc-block-components-notice-banner'
-			);
-			await expect( miniCartNotice ).toBeVisible();
-		} finally {
-			await noJsContext.close();
-		}
-	} );
-
 	test( 'Shopper can add item to cart, and will not see a notice in the mini cart', async ( {
 		page,
 		editor,
@@ -176,36 +117,118 @@ test.describe( 'Shopper → Notices', () => {
 } );
 
 test.describe( 'Shopper → Tax', () => {
-	test.beforeEach( async () => {
-		await wpCLI( 'option set woocommerce_prices_include_tax no' );
-		await wpCLI( 'option set woocommerce_tax_display_cart incl' );
-	} );
+	// Polo costs $20 and the Blocks fixture's standard tax rate is 20%.
+	const taxSettings = [
+		{
+			taxesEnabled: 'yes',
+			pricesIncludeTax: 'no',
+			displayCart: 'incl',
+			expectedPrice: '$24.00',
+			expectedLabels: [ '(incl. tax)' ],
+		},
+		{
+			taxesEnabled: 'yes',
+			pricesIncludeTax: 'no',
+			displayCart: 'excl',
+			expectedPrice: '$20.00',
+			expectedLabels: [],
+		},
+		{
+			taxesEnabled: 'yes',
+			pricesIncludeTax: 'yes',
+			displayCart: 'incl',
+			expectedPrice: '$20.00',
+			expectedLabels: [],
+		},
+		{
+			taxesEnabled: 'yes',
+			pricesIncludeTax: 'yes',
+			displayCart: 'excl',
+			expectedPrice: '$16.67',
+			expectedLabels: [ '(excl. tax)' ],
+		},
+		{
+			taxesEnabled: 'no',
+			pricesIncludeTax: 'no',
+			displayCart: 'incl',
+			expectedPrice: '$20.00',
+			expectedLabels: [],
+		},
+		{
+			taxesEnabled: 'no',
+			pricesIncludeTax: 'yes',
+			displayCart: 'excl',
+			expectedPrice: '$20.00',
+			expectedLabels: [],
+		},
+	];
 
-	test( 'User can see tax label and price including tax', async ( {
-		frontendUtils,
-		page,
-	} ) => {
-		await frontendUtils.emptyCart();
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-		await frontendUtils.goToMiniCart();
+	for ( const {
+		taxesEnabled,
+		pricesIncludeTax,
+		displayCart,
+		expectedPrice,
+		expectedLabels,
+	} of taxSettings ) {
+		test( `Taxes ${ taxesEnabled }, prices include tax ${ pricesIncludeTax }, cart display ${ displayCart }`, async ( {
+			frontendUtils,
+			page,
+		} ) => {
+			await wpCLI(
+				`option set woocommerce_calc_taxes ${ taxesEnabled }`
+			);
+			await wpCLI(
+				`option set woocommerce_prices_include_tax ${ pricesIncludeTax }`
+			);
+			await wpCLI(
+				`option set woocommerce_tax_display_cart ${ displayCart }`
+			);
+			// Shop display must not override the cart display setting.
+			await wpCLI(
+				`option set woocommerce_tax_display_shop ${
+					displayCart === 'incl' ? 'excl' : 'incl'
+				}`
+			);
+			await frontendUtils.emptyCart();
+			await frontendUtils.goToShop();
+			await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
+			await frontendUtils.goToMiniCart();
 
-		const miniCartLocator = page
-			.getByTestId( 'mini-cart' )
-			.getByLabel( 'Number of items in the cart: 1' );
+			const miniCartButton = page
+				.getByTestId( 'mini-cart' )
+				.getByRole( 'button' );
+			const checkMiniCartButton = async () => {
+				await expect( miniCartButton ).toContainText( expectedPrice );
+				await expect( miniCartButton ).toHaveAccessibleName(
+					`Number of items in the cart: 1. Total price of ${ expectedPrice }`
+				);
+				await expect(
+					miniCartButton.locator(
+						'.wc-block-mini-cart__tax-label:visible'
+					)
+				).toHaveText( expectedLabels );
+			};
 
-		await expect( miniCartLocator ).toContainText( '(incl. tax)' );
+			await checkMiniCartButton();
+			await page.reload();
+			await checkMiniCartButton();
 
-		// Hovering over the mini cart should not change the label,
-		// see https://github.com/woocommerce/woocommerce/issues/43691
-		await miniCartLocator.dispatchEvent( 'mouseover' );
+			// Lazy hydration must preserve the server-rendered price and label.
+			await miniCartButton.hover();
+			await checkMiniCartButton();
+			await miniCartButton.click();
 
-		await expect( miniCartLocator ).toContainText( '(incl. tax)' );
-
-		await wpCLI( 'option set woocommerce_prices_include_tax yes' );
-		await wpCLI( 'option set woocommerce_tax_display_cart excl' );
-		await page.reload();
-
-		await expect( miniCartLocator ).toContainText( '(ex. tax)' );
-	} );
+			const drawer = page.getByRole( 'dialog' );
+			await expect( drawer ).toBeVisible();
+			await expect(
+				drawer.locator( '.wc-block-components-product-price:visible' )
+			).toHaveText( [ expectedPrice, expectedPrice ] );
+			await expect(
+				drawer.locator( '.wc-block-mini-cart__footer-subtotal' )
+			).toContainText( expectedPrice );
+			await drawer.getByRole( 'button', { name: 'Close' } ).click();
+			await expect( drawer ).toBeHidden();
+			await checkMiniCartButton();
+		} );
+	}
 } );

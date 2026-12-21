@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Clarify the help text of the `wp wc product import` and `wp wc product export` commands.

@@ -130,17 +130,12 @@ class WC_Admin_Marketplace_Promotions {
 
 	/**
 	 * Get active Marketplace promotions from the transient.
-	 * Use `woocommerce_marketplace_suppress_promotions` filter to suppress promotions.
+	 * Returns none when promotions are suppressed (see `are_promotions_suppressed()`).
 	 *
 	 * @since 9.0
 	 */
 	public static function get_active_promotions() {
-		/**
-		 * Filter to suppress the requests for and showing of marketplace promotions.
-		 *
-		 * @since 8.8
-		 */
-		if ( apply_filters( 'woocommerce_marketplace_suppress_promotions', false ) ) {
+		if ( self::are_promotions_suppressed() ) {
 			return array();
 		}
 
@@ -153,6 +148,20 @@ class WC_Admin_Marketplace_Promotions {
 		$promotions = self::resolve_rule_based_promotions( $promotions );
 
 		return self::filter_out_inactive_promotions( $promotions );
+	}
+
+	/**
+	 * Whether promotions should be neither fetched nor shown: the suppression filter says so, or marketplace suggestions are off.
+	 *
+	 * @return bool
+	 */
+	private static function are_promotions_suppressed(): bool {
+		/**
+		 * Filter to suppress the requests for and showing of marketplace promotions.
+		 *
+		 * @since 8.8
+		 */
+		return apply_filters( 'woocommerce_marketplace_suppress_promotions', false ) || 'no' === get_option( 'woocommerce_show_marketplace_suggestions', 'yes' );
 	}
 
 	/**
@@ -479,12 +488,7 @@ class WC_Admin_Marketplace_Promotions {
 	 * @return array
 	 */
 	private static function fetch_marketplace_promotions() {
-		/**
-		 * Filter to suppress the requests for and showing of marketplace promotions.
-		 *
-		 * @since 8.8
-		 */
-		if ( apply_filters( 'woocommerce_marketplace_suppress_promotions', false ) ) {
+		if ( self::are_promotions_suppressed() ) {
 			return array();
 		}
 
@@ -537,18 +541,13 @@ class WC_Admin_Marketplace_Promotions {
 	 * add a filter to show a bubble on the Extensions item in the
 	 * WooCommerce menu.
 	 *
-	 * Use `woocommerce_marketplace_suppress_promotions` filter to suppress the bubble.
+	 * Skipped when promotions are suppressed (see `are_promotions_suppressed()`).
 	 *
 	 * @return void
 	 * @throws Exception  If we are unable to create a DateTime from the date_to_gmt.
 	 */
 	private static function maybe_show_bubble_promotions() {
-		/**
-		 * Filter to suppress the requests for and showing of marketplace promotions.
-		 *
-		 * @since 8.8
-		 */
-		if ( apply_filters( 'woocommerce_marketplace_suppress_promotions', false ) ) {
+		if ( self::are_promotions_suppressed() ) {
 			return;
 		}
 

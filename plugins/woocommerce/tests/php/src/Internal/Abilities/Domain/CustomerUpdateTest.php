@@ -317,7 +317,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 	 * Run a test with the core resources and the given extension callbacks registered, and restore
 	 * the registry after it.
 	 *
-	 * @param callable $register Registers fields or syncs inside woocommerce_extensible_abilities_init.
+	 * @param callable $register Registers fields or after-save callbacks inside woocommerce_extensible_abilities_init.
 	 * @param callable $test     Receives a CustomerUpdate built while they are registered.
 	 */
 	private function with_extensions( callable $register, callable $test ): void {
@@ -333,13 +333,13 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'customer',
-						'namespace'     => 'test-ext',
-						'field'         => 'tier',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'get_callback'  => static fn( \WC_Customer $customer ) => (string) $customer->get_meta( '_test_tier' ),
-						'set_callback'  => static function ( \WC_Customer $customer, $value ) {
+						'resource'       => 'customer',
+						'namespace'      => 'test-ext',
+						'field'          => 'tier',
+						'output_schema'  => array( 'type' => 'string' ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'get_callback'   => static fn( \WC_Customer $customer ) => (string) $customer->get_meta( '_test_tier' ),
+						'stage_callback' => static function ( \WC_Customer $customer, $value ) {
 							$customer->update_meta_data( '_test_tier', $value );
 							return null;
 						},
@@ -388,12 +388,12 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not leave the cached user meta of a save that a sync refused.
+	 * @testdox Should not leave the cached user meta of a save that an after-save callback refused.
 	 */
-	public function test_refused_sync_leaves_no_cached_address(): void {
+	public function test_refused_after_save_callback_leaves_no_cached_address(): void {
 		$this->with_extensions(
 			static function () {
-				ExtensibleAbilities::register_sync(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'customer',
 						'namespace' => 'test-ext',

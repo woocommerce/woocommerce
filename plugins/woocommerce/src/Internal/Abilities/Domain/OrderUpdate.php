@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -228,14 +228,14 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability output for the saved order. It includes the lines, so the
-	 * client gets the IDs of the lines it added.
+	 * The ability output for the stored order, so it shows what the after-save callbacks wrote.
+	 * It includes the lines, so the client gets the IDs of the lines it added.
 	 *
 	 * @param \WC_Order $subject Saved order.
 	 * @return array|\WP_Error
 	 */
 	public function prepare_response( $subject ) {
-		$order = self::format_order_for_response( $subject, array( 'line_items', 'lines' ) );
+		$order = self::format_saved_order_for_response( $subject, array( 'line_items', 'lines' ) );
 		if ( is_wp_error( $order ) ) {
 			return $order;
 		}
@@ -343,8 +343,19 @@ class OrderUpdate extends ActionableAbility {
 		$old_quantity = (float) $item->get_quantity();
 		$ratio        = $old_quantity > 0 ? $line['quantity'] / $old_quantity : 1;
 
-		$item->set_subtotal( (string) ( (float) $item->get_subtotal() * $ratio ) );
+		$subtotal = (float) $item->get_subtotal() * $ratio;
+		// Total first: set_total() raises a lower subtotal, which a line split from its entered price can have.
 		$item->set_total( (string) ( (float) $item->get_total() * $ratio ) );
+		$item->set_subtotal( (string) $subtotal );
+		// Scale the taxes too, as the order screen does, so a line split from its entered price is split again at the new quantity.
+		$taxes = $item->get_taxes();
+		$scale = fn( $tax ) => '' === $tax ? $tax : (string) ( (float) $tax * $ratio );
+		$item->set_taxes(
+			array(
+				'subtotal' => array_map( $scale, (array) ( $taxes['subtotal'] ?? array() ) ),
+				'total'    => array_map( $scale, (array) ( $taxes['total'] ?? array() ) ),
+			)
+		);
 		$item->set_quantity( $line['quantity'] );
 
 		$this->changed_product_lines[] = $item;

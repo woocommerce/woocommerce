@@ -13,6 +13,11 @@
 
 declare(strict_types=1);
 
+// Only requests from specs that enable this plugin send the cookie.
+if ( ! isset( $_COOKIE['woocommerce-blocks-test-custom-product-type'] ) ) {
+	return;
+}
+
 add_action(
 	'init',
 	function () {

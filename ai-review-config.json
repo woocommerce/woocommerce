@@ -1,6 +1,7 @@
 {
 	"auto_review": {
-		"on": "never"
+		"on": "never",
+		"status_comment": false
 	},
 	"personas": {
 		"general": {

@@ -1,9 +1,9 @@
 /**
  * External dependencies
  */
-import { store, getContext, getConfig } from '@wordpress/interactivity';
+import { store, getContext } from '@wordpress/interactivity';
 import type {
-	ClientCartItem,
+	AddCartItemPayload,
 	Store as WooCommerce,
 } from '@woocommerce/stores/woocommerce';
 import '@woocommerce/stores/woocommerce/products';
@@ -45,7 +45,6 @@ const { actions } = store< GroupedProductAddToCartWithOptionsStore >(
 			validateGroupedProductQuantity() {
 				actions.clearErrors( 'invalid-quantities' );
 
-				const { errorMessages } = getConfig();
 				const context =
 					getContext< AddToCartWithOptionsStoreContext >();
 
@@ -57,9 +56,6 @@ const { actions } = store< GroupedProductAddToCartWithOptionsStore >(
 				if ( ! hasNonZeroQuantity ) {
 					actions.addError( {
 						code: 'groupedProductAddToCartMissingItems',
-						message:
-							errorMessages?.groupedProductAddToCartMissingItems ||
-							'',
 						group: 'invalid-quantities',
 					} );
 
@@ -84,7 +80,6 @@ const { actions } = store< GroupedProductAddToCartWithOptionsStore >(
 				if ( hasInvalidQuantity ) {
 					actions.addError( {
 						code: 'invalidQuantities',
-						message: errorMessages?.invalidQuantities || '',
 						group: 'invalid-quantities',
 					} );
 				}
@@ -97,7 +92,7 @@ const { actions } = store< GroupedProductAddToCartWithOptionsStore >(
 				const { quantity, selectedAttributes, groupedProductIds } =
 					getContext< AddToCartWithOptionsStoreContext >();
 
-				const addedItems: ClientCartItem[] = [];
+				const addedItems: AddCartItemPayload[] = [];
 
 				for ( const childProductId of groupedProductIds ) {
 					if ( quantity[ childProductId ] === 0 ) {
@@ -115,9 +110,8 @@ const { actions } = store< GroupedProductAddToCartWithOptionsStore >(
 
 					addedItems.push( {
 						id: Number( childProductId ),
-						quantityToAdd: quantity[ childProductId ],
+						quantity: quantity[ childProductId ],
 						variation: selectedAttributes,
-						type: product.type,
 					} );
 				}
 

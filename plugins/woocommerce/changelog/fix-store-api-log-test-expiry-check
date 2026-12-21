@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Fix the card expiry check in a Store API error logging test; no production change.
+

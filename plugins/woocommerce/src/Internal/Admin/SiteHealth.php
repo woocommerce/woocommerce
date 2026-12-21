@@ -16,6 +16,10 @@ use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Exception;
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use UnexpectedValueException;
 use WC_Admin_Notices;
 use WC_Admin_Status;
 use WC_Helper_Updater;
@@ -191,7 +195,12 @@ class SiteHealth {
 		$actions_html = '';
 		if ( ! $is_good && ! empty( $data['actions'] ) ) {
 			foreach ( $data['actions'] as $action ) {
-				$url           = is_callable( $action['url'] ) ? ( $action['url'] )( $context ) : $action['url'];
+				$url = is_callable( $action['url'] ) ? ( $action['url'] )( $context ) : $action['url'];
+
+				if ( empty( $url ) ) {
+					continue;
+				}
+
 				$actions_html .= $this->get_site_health_action( $url, $action['label'], ! empty( $action['new_tab'] ) );
 			}
 		}
@@ -220,7 +229,8 @@ class SiteHealth {
 	 *   - skip_cron: whether to exclude a direct test from scheduled checks (defaults to true).
 	 *   - good: result data when the check passes (label, description).
 	 *   - fail: result data when the check fails (status defaults to 'recommended', label, description, optional actions).
-	 *     Label, status, and description may be callables that receive the check context.
+	 *     Label, status, and description may be callables that receive the check context. An action URL may be a callable
+	 *     too; the action is left out when it returns an empty value.
 	 *
 	 * @return array<string, array>
 	 */
@@ -257,37 +267,65 @@ class SiteHealth {
 					'description' => function () {
 						return $this->uses_redirect_download_method()
 							? __( 'The directory used for downloadable product files is not browsable from the web.', 'woocommerce' )
-							: __( 'Downloadable product files cannot be accessed directly from the web.', 'woocommerce' );
+							: __( 'Files in the WooCommerce uploads directory cannot be accessed directly from the web.', 'woocommerce' );
 					},
 				),
 				'fail'  => array(
 					'status'      => function ( ?array $context ) {
-						return ! empty( $context['unverified'] ) ? 'recommended' : 'critical';
+						return empty( $context ) ? 'critical' : 'recommended';
 					},
 					'label'       => function ( ?array $context ) {
 						if ( ! empty( $context['unverified'] ) ) {
 							return __( 'WooCommerce could not verify uploads directory protection', 'woocommerce' );
 						}
 
+						if ( ! empty( $context['nothing_stored'] ) ) {
+							return __( 'WooCommerce uploads directory is not protected', 'woocommerce' );
+						}
+
 						return $this->uses_redirect_download_method()
 							? __( 'WooCommerce uploads directory is browsable from the web', 'woocommerce' )
-							: __( 'Downloadable product files can be accessed directly from the web', 'woocommerce' );
+							: __( 'Files in the WooCommerce uploads directory can be accessed directly from the web', 'woocommerce' );
 					},
 					'description' => function ( ?array $context ) {
 						if ( $this->uses_redirect_download_method() ) {
 							return ! empty( $context['unverified'] )
 								? __( 'A loopback request to the WooCommerce uploads directory failed, so WooCommerce could not confirm whether directory browsing is disabled. Check your server configuration or try again later.', 'woocommerce' )
-								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' );
+								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 						}
 
-						return ! empty( $context['unverified'] )
-							? __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login.', 'woocommerce' )
-							: __( 'Anyone with the URL of a downloadable product file can download it without buying the product. Configure your web server to block direct access to the WooCommerce uploads directory.', 'woocommerce' );
+						if ( ! empty( $context['unverified'] ) ) {
+							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login.', 'woocommerce' );
+						}
+
+						if ( ! empty( $context['products_unknown'] ) ) {
+							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Nothing is stored there right now, but WooCommerce could not check whether your store has downloadable products because product data is being updated. Check again once the update finishes, and block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
+						}
+
+						if ( ! empty( $context['nothing_stored'] ) ) {
+							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Your store has no downloadable products and nothing stored there is at risk right now, but files added later would be. Block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
+						}
+
+						return __( 'Anyone with the URL of a file in the WooCommerce uploads directory, such as a downloadable product file, can download it. Configure your web server to block direct access to this directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 					},
 					'actions'     => array(
 						array(
 							'url'     => 'https://woocommerce.com/document/digital-downloadable-product-handling/#protecting-your-uploads-directory',
 							'label'   => __( 'Learn how to protect downloads', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) && ! empty( $GLOBALS['is_apache'] )
+								? 'https://developer.woocommerce.com/docs/code-snippets/using_apache_server_to_protect_your_uploads_directory/'
+								: '',
+							'label'   => __( 'Apache configuration guide', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) && ! empty( $GLOBALS['is_nginx'] )
+								? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/'
+								: '',
+							'label'   => __( 'NGINX configuration guide', 'woocommerce' ),
 							'new_tab' => true,
 						),
 					),
@@ -737,16 +775,116 @@ class SiteHealth {
 	 * With the "Redirect only" download method files are served directly by design, so only directory browsing is checked.
 	 * Other methods need the files themselves to be blocked.
 	 *
-	 * @return bool|array{unverified: true}
+	 * An unprotected directory is only critical when something there is at risk: a downloadable product, or a file
+	 * other than the ones WooCommerce adds itself.
+	 *
+	 * @return bool|array{unverified: true}|array{nothing_stored: true, products_unknown?: true}
 	 */
 	private function is_uploads_directory_protected() {
-		$status = $this->uses_redirect_download_method() ? $this->get_uploads_directory_browsing_status() : $this->get_uploads_file_access_status();
+		$uses_redirect = $this->uses_redirect_download_method();
+		$status        = $uses_redirect ? $this->get_uploads_directory_browsing_status() : $this->get_uploads_file_access_status();
 
 		if ( 'unverified' === $status ) {
 			return array( 'unverified' => true );
 		}
 
-		return 'protected' === $status;
+		if ( 'protected' === $status ) {
+			return true;
+		}
+
+		if ( $uses_redirect ) {
+			return false;
+		}
+
+		$has_downloadable_products = $this->store_has_downloadable_products();
+
+		if ( true === $has_downloadable_products || $this->has_files_in_uploads_directory() ) {
+			return false;
+		}
+
+		return null === $has_downloadable_products
+			? array(
+				'nothing_stored'   => true,
+				'products_unknown' => true,
+			)
+			: array( 'nothing_stored' => true );
+	}
+
+	/**
+	 * Check whether any product or variation is downloadable.
+	 *
+	 * @return bool|null True when one is or the query fails, null while the product lookup table is being regenerated.
+	 */
+	private function store_has_downloadable_products(): ?bool {
+		global $wpdb;
+
+		if ( get_option( 'woocommerce_product_lookup_table_is_generating' ) ) {
+			return null;
+		}
+
+		$product_id = $wpdb->get_var( "SELECT product_id FROM {$wpdb->wc_product_meta_lookup} WHERE downloadable = 1 LIMIT 1" );
+
+		return null !== $product_id || '' !== $wpdb->last_error;
+	}
+
+	/**
+	 * Check whether the WooCommerce uploads directory holds any file besides the ones WooCommerce adds itself.
+	 *
+	 * Those are the index.html and .htaccess guard files, Site Health test files and the MaxMind GeoLite2 database,
+	 * which has a random file name and holds public data. The scan stops after a fixed number of entries.
+	 *
+	 * @return bool True when it does, when the directory can't be read, or when it has too many entries to scan.
+	 */
+	private function has_files_in_uploads_directory(): bool {
+		$directory = wp_get_upload_dir()['basedir'] . '/woocommerce_uploads';
+
+		if ( ! is_dir( $directory ) ) {
+			return false;
+		}
+
+		try {
+			$entries = new RecursiveIteratorIterator(
+				new RecursiveDirectoryIterator( $directory, FilesystemIterator::SKIP_DOTS ),
+				RecursiveIteratorIterator::SELF_FIRST
+			);
+			$scanned = 0;
+
+			foreach ( $entries as $entry ) {
+				if ( ++$scanned > 500 ) {
+					return true;
+				}
+
+				$name = $entry->getFilename();
+
+				if (
+					( $entry->isDir() && ! $entry->isLink() )
+					|| in_array( $name, array( 'index.html', '.htaccess' ), true )
+					|| preg_match( '/^wc-site-health-[0-9a-f]{12}\.txt$/', $name )
+					|| ( 0 === $entries->getDepth() && preg_match( '/^([a-zA-Z0-9]+-)?GeoLite2-Country\.mmdb$/', $name ) )
+				) {
+					continue;
+				}
+
+				return true;
+			}
+		} catch ( UnexpectedValueException $e ) {
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Point Apache sites that serve the WooCommerce uploads directory at the most likely cause: an ignored .htaccess file.
+	 *
+	 * @return string The explanation with a leading space, or '' on other web servers.
+	 */
+	private function get_ignored_htaccess_hint(): string {
+		if ( empty( $GLOBALS['is_apache'] ) ) {
+			return '';
+		}
+
+		return ' ' . __( 'If your site runs on Apache, check that it reads the .htaccess file WooCommerce adds to this directory. Apache ignores it when AllowOverride is set to None.', 'woocommerce' );
 	}
 
 	/**
