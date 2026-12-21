@@ -134,7 +134,9 @@ class OrderUpdateStatus extends ActionableAbility {
 
 	/**
 	 * Change the status with WC_Order::update_status(), as a manual change. The
-	 * order's own rules run, and the order is saved.
+	 * order's own rules run, and the order is saved. WC_Order::update_status() turns
+	 * an exception, such as a hook refusing the change, into false, so a refusal and
+	 * a failed save share one error; only a subclass can let an exception through.
 	 *
 	 * @param \WC_Order $order  Order.
 	 * @param string    $status New status, without the wc- prefix.
@@ -146,9 +148,9 @@ class OrderUpdateStatus extends ActionableAbility {
 			$updated = $order->update_status( $status, $note, true );
 		} catch ( \Exception $e ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_status_refused',
+				'woocommerce_ability_order_status_update_failed',
 				$e->getMessage(),
-				array( 'status' => 400 )
+				array( 'status' => 500 )
 			);
 		}
 
