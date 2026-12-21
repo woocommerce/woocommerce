@@ -138,7 +138,7 @@ class SignupService {
 		}
 
 		// Sign-up emails show the product's name, price and image, so they need the same access as its page.
-		if ( post_password_required( $product->get_id() ) || ( $product->get_parent_id() && post_password_required( $product->get_parent_id() ) ) ) {
+		if ( post_password_required( $product->get_id() ) || ( $product instanceof \WC_Product_Variation && post_password_required( $product->get_parent_id() ) ) ) {
 			return new \WP_Error( self::ERROR_INVALID_PRODUCT );
 		}
 

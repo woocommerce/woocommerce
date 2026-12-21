@@ -562,6 +562,23 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The pending "already joined" notice should not offer a resend link when a different customer is signed in.
+	 */
+	public function test_already_joined_resend_link_hidden_from_other_customer(): void {
+		$notification = new Notification();
+		$notification->set_product_id( $this->create_out_of_stock_product()->get_id() );
+		$notification->set_status( NotificationStatus::PENDING );
+		$notification->set_user_email( 'customer@example.com' );
+		$notification->set_user_id( $this->factory()->user->create( array( 'role' => 'customer' ) ) );
+		$notification->save();
+
+		\wp_set_current_user( $this->factory()->user->create( array( 'role' => 'customer' ) ) );
+		$message = $this->sut->get_signup_user_message( SignupService::SIGNUP_ALREADY_JOINED_DOUBLE_OPT_IN, $notification );
+
+		$this->assertStringNotContainsString( NotificationManagementService::RESEND_QUERY_ARG, $message );
+	}
+
+	/**
 	 * @testdox Deprecated account-creation codes should still map to a message.
 	 */
 	public function test_deprecated_account_created_codes_still_resolve(): void {
@@ -659,6 +676,25 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 			$this->assertInstanceOf( \WP_Error::class, $result );
 			$this->assertSame( SignupService::ERROR_INVALID_PRODUCT, $result->get_error_code() );
 		}
+	}
+
+	/**
+	 * @testdox Should not check the parent password for a product that is not a variation.
+	 */
+	public function test_signup_ignores_parent_password_for_non_variation(): void {
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+
+		$protected_parent = $this->create_out_of_stock_product();
+		$protected_parent->set_post_password( 'secret' );
+		$protected_parent->save();
+
+		$product = $this->create_out_of_stock_product();
+		$product->set_parent_id( $protected_parent->get_id() );
+		$product->save();
+
+		$result = $this->sut->signup( $product->get_id(), 0, 'guest@example.com' );
+
+		$this->assertSame( SignupService::SIGNUP_SUCCESS, $result->get_code() );
 	}
 
 	/**
