@@ -1,6 +1,7 @@
 <?php
 declare( strict_types = 1 );
 
+use Automattic\WooCommerce\Internal\EmailEditor\WCTransactionalEmails\WCTransactionalEmailPostsGenerator;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 
@@ -234,5 +235,42 @@ class WC_Email_Customer_Partially_Refunded_Order_Test extends \WC_Unit_Test_Case
 
 		// And regular email has partial_refund as null by default.
 		$this->assertNull( $regular_email->partial_refund );
+	}
+
+	/**
+	 * @testdox Refunded order email renders the partial refund block template for partial refunds only.
+	 */
+	public function test_refunded_order_email_block_template_follows_the_refund_type() {
+		// Given an order and the email that sends both full and partial refunds.
+		$order = OrderHelper::create_order();
+		$email = new WC_Email_Customer_Refunded_Order();
+
+		// When it sends a partial refund, then the partial refund copy is used.
+		$email->trigger( $order->get_id(), true );
+		$html = WCTransactionalEmailPostsGenerator::render_block_template_html( $email );
+		$this->assertStringContainsString( 'Partial refund: Order', $html );
+		$this->assertStringContainsString( 'has been partially refunded.', $html );
+
+		// When the same email then sends a full refund, then the full refund copy is used again.
+		$email->trigger( $order->get_id(), false );
+		$html = WCTransactionalEmailPostsGenerator::render_block_template_html( $email );
+		$this->assertStringContainsString( 'Order refunded:', $html );
+		$this->assertStringNotContainsString( 'partially refunded', $html );
+	}
+
+	/**
+	 * @testdox Refunded order email keeps a block template set by an extension.
+	 */
+	public function test_refunded_order_email_keeps_a_custom_block_template() {
+		// Given the email with a block template set by an extension.
+		$order                 = OrderHelper::create_order();
+		$email                 = new WC_Email_Customer_Refunded_Order();
+		$email->template_block = 'emails/block/custom-refund.php';
+
+		// When it sends a partial and then a full refund, then the custom template is kept.
+		$email->trigger( $order->get_id(), true );
+		$this->assertSame( 'emails/block/custom-refund.php', $email->template_block );
+		$email->trigger( $order->get_id(), false );
+		$this->assertSame( 'emails/block/custom-refund.php', $email->template_block );
 	}
 }

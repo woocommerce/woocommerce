@@ -3,8 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 
 /**
  * Turns the extensible abilities feature on for one test, and puts the registries back after it.
@@ -26,16 +26,14 @@ trait ExtensibleAbilitiesTestTrait {
 	private function isolate_extensible_abilities(): void {
 		$registries = array();
 		foreach ( array( 'resources', 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'filters' ) as $name ) {
-			$property = new \ReflectionProperty( ExtensibleAbilities::class, $name );
+			$property = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, $name );
 			$property->setAccessible( true );
 			$registries[ $name ] = $property->getValue();
 			$property->setValue( null, array() );
 		}
 		$this->extensible_abilities_before ??= $registries;
 
-		add_action( 'woocommerce_extensible_abilities_resources_init', array( AbilitiesLoader::class, 'register_core_resources' ), 0 );
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in AbilitiesLoader::init_extensions().
-		do_action( 'woocommerce_extensible_abilities_resources_init' );
+		ExtensibleAbilitiesLoader::register_core_resources();
 	}
 
 	/**
@@ -45,12 +43,12 @@ trait ExtensibleAbilitiesTestTrait {
 	 */
 	private function enable_extensible_abilities( ?callable $register = null ): void {
 		$this->isolate_extensible_abilities();
-		update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', 'yes' );
+		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'yes' );
 
 		if ( $register ) {
 			add_action( 'woocommerce_extensible_abilities_init', $register );
 		}
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in AbilitiesLoader::init_extensions().
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in ExtensibleAbilitiesLoader::init_extensions().
 		do_action( 'woocommerce_extensible_abilities_init' );
 	}
 
@@ -61,7 +59,7 @@ trait ExtensibleAbilitiesTestTrait {
 	 */
 	public function restore_extensible_abilities(): void {
 		foreach ( $this->extensible_abilities_before ?? array() as $name => $value ) {
-			$property = new \ReflectionProperty( ExtensibleAbilities::class, $name );
+			$property = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, $name );
 			$property->setAccessible( true );
 			$property->setValue( null, $value );
 		}

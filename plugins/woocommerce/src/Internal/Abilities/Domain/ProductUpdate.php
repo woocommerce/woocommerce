@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
@@ -124,7 +124,7 @@ class ProductUpdate extends ActionableAbility {
 			);
 		}
 
-		$error = self::check_publish_permission( $product, $input );
+		$error = self::check_publish_permission( $product, $input ) ?? self::check_term_assign_permission( $input, $product );
 		if ( is_wp_error( $error ) ) {
 			return $error;
 		}
@@ -416,10 +416,10 @@ class ProductUpdate extends ActionableAbility {
 	 * Whether a type change deletes the variations of a product. A product of
 	 * a variable class that becomes a product of a class that is not variable
 	 * always loses its variations. Here the ability differs from WooCommerce on
-	 * purpose: WooCommerce keeps them when the old type is not exactly
-	 * `variable` or when the filter returns false, and they stay without a
-	 * variable parent. Between two variable classes the filter decides. It gets
-	 * the product with its new class, as WooCommerce passes it in the save.
+	 * purpose: WooCommerce keeps them when the filter returns false, and they
+	 * stay without a variable parent. Between two variable classes the filter
+	 * decides. It gets the product with its new class, as WooCommerce passes
+	 * it in the save.
 	 *
 	 * @param \WC_Product $product Product before the change.
 	 * @param string      $type    New product type.
@@ -463,7 +463,7 @@ class ProductUpdate extends ActionableAbility {
 		 * @param string      $from    Old product type.
 		 * @param string      $to      New product type.
 		 */
-		return (bool) apply_filters( 'woocommerce_delete_variations_on_product_type_change', ProductType::VARIABLE === $from && ProductType::VARIABLE !== $type, $target, $from, $type );
+		return (bool) apply_filters( 'woocommerce_delete_variations_on_product_type_change', false, $target, $from, $type );
 	}
 
 	/**

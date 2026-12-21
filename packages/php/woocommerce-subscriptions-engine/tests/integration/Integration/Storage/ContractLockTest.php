@@ -19,6 +19,8 @@ use Automattic\WooCommerce\SubscriptionsEngine\Api\Contracts;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Cycle;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Snapshot;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractLockState;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractRepository;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SchemaInstaller;
@@ -609,7 +611,7 @@ class ContractLockTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox Every child write fences its lock: a lock lost past the trust window is refused by meta, cycle, item and address writes, which then change nothing.
+	 * @testdox Every child write fences its lock: a lock lost past the trust window is refused by meta, cycle, snapshot, item and address writes, which then change nothing.
 	 */
 	public function test_child_writes_refuse_a_lost_lock(): void {
 		$id = $this->insert_contract();
@@ -645,6 +647,19 @@ class ContractLockTest extends EngineIntegrationTestCase {
 					$lock
 				);
 			},
+			'add_snapshot'      => function () use ( $id, $lock ): void {
+				$this->sut->add_snapshot(
+					Snapshot::create(
+						array(
+							'contract_id'    => $id,
+							'type'           => SnapshotType::PLAN,
+							'schema_version' => 1,
+							'payload'        => array(),
+						)
+					),
+					$lock
+				);
+			},
 		);
 		foreach ( $writes as $name => $write ) {
 			try {
@@ -660,6 +675,7 @@ class ContractLockTest extends EngineIntegrationTestCase {
 		$this->assertSame( array(), $stored->get_items(), 'No item row is written.' );
 		$this->assertSame( array(), $stored->get_addresses(), 'No address row is written.' );
 		$this->assertSame( array(), $this->sut->find_cycles( $id ), 'No cycle row is written.' );
+		$this->assertSame( array(), $this->sut->find_snapshots( $id, null, 20 ), 'No snapshot row is written.' );
 	}
 
 	/**

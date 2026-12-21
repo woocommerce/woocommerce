@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -211,7 +211,7 @@ class OrderDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$callbacks_run = ExtensibleAbilities::is_enabled() && $this->is_extensible();
+		$callbacks_run = ExtensibleAbilitiesRuntime::is_enabled() && $this->is_extensible();
 
 		if ( ! $this->force ) {
 			$this->trashed = array( clone $subject );
@@ -277,9 +277,9 @@ class OrderDelete extends ActionableAbility {
 			foreach ( array_merge( array( $order ), $children ) as $other ) {
 				$id = $other->get_id();
 				if ( ! array_key_exists( $id, $before ) ) {
-					$copy = self::copy_with_items( $other );
-					// An item filter can delete the order again, so keep the copy a nested call took first.
-					$before[ $id ] = $before[ $id ] ?? $copy;
+					// Loading the items can delete the order again, so mark it first to stop the nested call.
+					$before[ $id ] = null;
+					$before[ $id ] = self::copy_with_items( $other );
 				}
 			}
 		};
@@ -315,9 +315,13 @@ class OrderDelete extends ActionableAbility {
 	 * @return \WC_Abstract_Order
 	 */
 	private static function copy_with_items( \WC_Abstract_Order $order ): \WC_Abstract_Order {
-		$order->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) );
+		$id   = $order->get_id();
+		$copy = clone $order;
+		// Load on the copy: an items filter that deletes the order it gets resets that order's ID, and the order store may still be deleting the original.
+		$copy->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) );
+		$copy->set_id( $id );
 
-		return clone $order;
+		return $copy;
 	}
 
 	/**

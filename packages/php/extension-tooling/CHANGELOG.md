@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 - 2026-12-16
+
+### Development related task
+
+- Verify that the Composer distribution installs and autoloads in a clean project. [#72204]
+
 ## 1.1.0 - 2026-11-19
 
 ### Added functionality

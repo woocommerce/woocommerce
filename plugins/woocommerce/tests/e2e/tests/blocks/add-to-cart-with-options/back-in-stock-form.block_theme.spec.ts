@@ -63,6 +63,8 @@ test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 	test.beforeEach( async () => {
 		await wpCLI( `option update ${ BIS_FEATURE_OPTION } yes` );
 		await wpCLI( `option update ${ BIS_OPTIONS.allowSignups } yes` );
+		await wpCLI( `option update ${ BIS_OPTIONS.requireAccount } no` );
+		await wpCLI( `option update ${ BIS_OPTIONS.doubleOptIn } no` );
 	} );
 
 	test( 'renders after the block for an out-of-stock simple product', async ( {

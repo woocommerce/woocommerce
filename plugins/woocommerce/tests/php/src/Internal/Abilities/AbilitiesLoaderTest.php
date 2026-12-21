@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesCategories;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
@@ -37,6 +37,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/coupons-query',
 		'woocommerce/coupon-create',
 		'woocommerce/coupon-update',
+		'woocommerce/coupon-delete',
 		'woocommerce/store-settings-get',
 		'woocommerce/settings-groups-query',
 		'woocommerce/settings-query',
@@ -44,6 +45,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-terms-query',
 		'woocommerce/product-term-create',
 		'woocommerce/product-term-update',
+		'woocommerce/product-term-delete',
 		'woocommerce/product-attributes-query',
 		'woocommerce/product-attribute-create',
 		'woocommerce/products-query',
@@ -70,6 +72,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/shipping-zone-create',
 		'woocommerce/shipping-zone-method-create',
 		'woocommerce/shipping-zone-method-update',
+		'woocommerce/shipping-zone-method-delete',
 		'woocommerce/system-status-get',
 		'woocommerce/tax-rates-query',
 		'woocommerce/tax-rate-create',
@@ -327,6 +330,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => false,
 				'destructive' => true,
 			),
+			'woocommerce/product-term-delete'         => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
 			'woocommerce/product-create'              => array(
 				'readonly'    => false,
 				'idempotent'  => false,
@@ -448,6 +456,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'destructive' => false,
 			),
 			'woocommerce/shipping-zone-method-update' => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
+			'woocommerce/shipping-zone-method-delete' => array(
 				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => true,
@@ -1101,6 +1114,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'amount' => '10',
 				),
 			),
+			'coupon-delete'               => array( 'woocommerce/coupon-delete', array( 'id' => 1 ) ),
 			'store-settings-get'          => array( 'woocommerce/store-settings-get', array() ),
 			'settings-groups-query'       => array( 'woocommerce/settings-groups-query', array() ),
 			'settings-query'              => array( 'woocommerce/settings-query', array( 'group' => 'general' ) ),
@@ -1135,6 +1149,13 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'taxonomy' => 'product_cat',
 					'id'       => 1,
 					'name'     => 'Forbidden',
+				),
+			),
+			'product-term-delete'         => array(
+				'woocommerce/product-term-delete',
+				array(
+					'taxonomy' => 'product_cat',
+					'id'       => 1,
 				),
 			),
 			'product-attributes-query'    => array(
@@ -1295,6 +1316,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'enabled'     => false,
 				),
 			),
+			'shipping-zone-method-delete' => array(
+				'woocommerce/shipping-zone-method-delete',
+				array( 'instance_id' => 1 ),
+			),
 			'tax-rates-query'             => array(
 				'woocommerce/tax-rates-query',
 				array(),
@@ -1377,6 +1402,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'orders-query by type'           => array( 'woocommerce/orders-query', array() ),
 			'orders-query by missing order'  => array( 'woocommerce/orders-query', $missing_id ),
 			'order-delete by missing order'  => array( 'woocommerce/order-delete', $missing_id ),
+			'coupon-delete missing coupon'   => array( 'woocommerce/coupon-delete', $missing_id ),
 			'payment-gateways-query'         => array( 'woocommerce/payment-gateways-query', array() ),
 			'payment-gateway-update'         => array(
 				'woocommerce/payment-gateway-update',
@@ -1395,6 +1421,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'enabled'     => false,
 				),
 			),
+			'shipping-zone-method-delete'    => array( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => 1 ) ),
 			'tax-rates-query'                => array( 'woocommerce/tax-rates-query', array() ),
 			'settings-update'                => array(
 				'woocommerce/settings-update',
@@ -1424,6 +1451,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'product-term-update'            => array(
 				'woocommerce/product-term-update',
+				$missing_id + array( 'taxonomy' => 'product_cat' ),
+			),
+			'product-term-delete'            => array(
+				'woocommerce/product-term-delete',
 				$missing_id + array( 'taxonomy' => 'product_cat' ),
 			),
 			'product-reviews-query'          => array( 'woocommerce/product-reviews-query', array() ),
@@ -4347,9 +4378,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should retain the saved product response when reloading fails.
+	 * @testdox Should return an error, not the product in memory, when the saved product cannot be read back.
 	 */
-	public function test_saved_product_response_falls_back_when_reload_fails(): void {
+	public function test_saved_product_response_errors_when_reload_fails(): void {
 		$product = \WC_Helper_Product::create_simple_product();
 		$id      = $product->get_id();
 		wp_delete_post( $id, true );
@@ -4363,15 +4394,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		};
 		$result    = $formatter::format( $product );
 
-		$this->assertSame( $id, $result['id'] );
-		$this->assertSame( $product->get_name(), $result['name'] );
-		$this->assertTrue( rest_validate_value_from_schema( $result, wp_get_ability( 'woocommerce/product-create' )->get_output_schema()['properties']['product'] ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_not_read_back', $result->get_error_code() );
 	}
 
 	/**
-	 * @testdox Should retain the saved order response when reloading fails.
+	 * @testdox Should return an error, not the order in memory, when the saved order cannot be read back.
 	 */
-	public function test_saved_order_response_falls_back_when_reload_fails(): void {
+	public function test_saved_order_response_errors_when_reload_fails(): void {
 		$order = \WC_Helper_Order::create_order();
 		$id    = $order->get_id();
 		wc_get_order( $id )->delete( true );
@@ -4385,9 +4415,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		};
 		$result    = $formatter::format( $order );
 
-		$this->assertSame( $id, $result['id'] );
-		$this->assertSame( $order->get_status(), $result['status'] );
-		$this->assertTrue( rest_validate_value_from_schema( $result, wp_get_ability( 'woocommerce/order-add-note' )->get_output_schema()['properties']['order'] ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_order_not_read_back', $result->get_error_code() );
 	}
 
 	/**

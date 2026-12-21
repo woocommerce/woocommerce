@@ -311,6 +311,9 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 */
 	protected function process_item( $data ) {
 		try {
+			$sale_dates_to_clear = $data['_wc_csv_sale_dates_to_clear'] ?? array();
+			unset( $data['_wc_csv_sale_dates_to_clear'] );
+
 			do_action( 'woocommerce_product_import_before_process_item', $data );
 			$data = apply_filters( 'woocommerce_product_import_process_item_data', $data );
 
@@ -401,6 +404,14 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 
 			if ( is_wp_error( $result ) ) {
 				throw new Exception( $result->get_error_message() );
+			}
+
+			// Clear before the pre-insert filter, so dates the filter sets are kept.
+			foreach ( array( 'date_on_sale_from', 'date_on_sale_to' ) as $key ) {
+				$value = $data[ $key ] ?? null;
+				if ( is_array( $sale_dates_to_clear ) && in_array( $key, $sale_dates_to_clear, true ) && array_key_exists( $key, $data ) && ( null === $value || ( is_string( $value ) && 1 === preg_match( '/^[\s\p{Z}]*$/u', $value ) ) ) ) {
+					$object->{"set_$key"}( '' );
+				}
 			}
 
 			if ( ProductType::VARIATION === $object->get_type() ) {
