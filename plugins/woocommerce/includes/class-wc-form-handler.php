@@ -896,9 +896,11 @@ class WC_Form_Handler {
 					}
 				} else {
 					// No payment was required for order.
-					$order->payment_complete();
-					wp_safe_redirect( $order->get_checkout_order_received_url() );
-					exit;
+					if ( $order->payment_complete() || $order->was_payment_complete_stored() ) {
+						wp_safe_redirect( $order->get_checkout_order_received_url() );
+						exit;
+					}
+					wc_add_notice( __( 'Unable to process this order. Please try again.', 'woocommerce' ), 'error' );
 				}
 
 				do_action( 'woocommerce_after_pay_action', $order );

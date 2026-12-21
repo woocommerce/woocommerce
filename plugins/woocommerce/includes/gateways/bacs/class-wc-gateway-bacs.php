@@ -414,9 +414,14 @@ class WC_Gateway_BACS extends WC_Payment_Gateway {
 			 */
 			$process_payment_status = apply_filters( 'woocommerce_bacs_process_payment_order_status', OrderStatus::ON_HOLD, $order );
 			// Mark as on-hold (we're awaiting the payment).
-			$order->update_status( $process_payment_status, __( 'Awaiting BACS payment.', 'woocommerce' ) );
+			$stored = $order->update_status( $process_payment_status, __( 'Awaiting BACS payment.', 'woocommerce' ) );
 		} else {
-			$order->payment_complete();
+			$stored = $order->payment_complete() || ( $order instanceof WC_Order && $order->was_payment_complete_stored() );
+		}
+
+		if ( ! $stored ) {
+			wc_add_notice( __( 'Unable to process this order. Please try again.', 'woocommerce' ), 'error' );
+			return array( 'result' => 'failure' );
 		}
 
 		// Remove cart if it still matches the order being processed.

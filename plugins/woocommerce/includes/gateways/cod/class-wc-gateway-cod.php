@@ -136,9 +136,14 @@ class WC_Gateway_COD extends WC_Payment_Gateway {
 			 */
 			$process_payment_status = apply_filters( 'woocommerce_cod_process_payment_order_status', $order->has_downloadable_item() ? OrderStatus::ON_HOLD : OrderStatus::PROCESSING, $order );
 			// Mark as processing or on-hold (payment won't be taken until delivery).
-			$order->update_status( $process_payment_status, __( 'Payment to be made upon delivery.', 'woocommerce' ) );
+			$stored = $order->update_status( $process_payment_status, __( 'Payment to be made upon delivery.', 'woocommerce' ) );
 		} else {
-			$order->payment_complete();
+			$stored = $order->payment_complete() || ( $order instanceof WC_Order && $order->was_payment_complete_stored() );
+		}
+
+		if ( ! $stored ) {
+			wc_add_notice( __( 'Unable to process this order. Please try again.', 'woocommerce' ), 'error' );
+			return array( 'result' => 'failure' );
 		}
 
 		// Remove cart if it still matches the order being processed.
