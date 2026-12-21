@@ -218,9 +218,15 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			}
 		}
 
-		if ( ! empty( $input['include'] ) ) {
-			$include                    = isset( $extension_args['post__in'] ) ? array_intersect( $input['include'], $extension_args['post__in'] ) : $input['include'];
-			$extension_args['post__in'] = empty( $include ) ? array( 0 ) : array_values( $include );
+		$include = empty( $input['include'] ) ? $extension_args['post__in'] ?? null : $input['include'];
+		if ( ! empty( $input['include'] ) && isset( $extension_args['post__in'] ) ) {
+			$include = array_intersect( $include, $extension_args['post__in'] );
+		}
+		if ( null !== $include ) {
+			// WP_Query ignores post__not_in next to post__in, and an empty post__in does not filter.
+			$include                    = array_values( array_diff( $include, $extension_args['post__not_in'] ?? array() ) );
+			$extension_args['post__in'] = empty( $include ) ? array( 0 ) : $include;
+			unset( $extension_args['post__not_in'] );
 		}
 
 		foreach ( self::TERM_FILTERS as $field => $taxonomy ) {

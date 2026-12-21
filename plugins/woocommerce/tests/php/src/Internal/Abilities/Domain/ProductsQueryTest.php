@@ -337,6 +337,43 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should leave out an included product that an extension filter excludes.
+	 */
+	public function test_include_keeps_extension_exclusions(): void {
+		$kept     = WC_Helper_Product::create_simple_product()->get_id();
+		$excluded = WC_Helper_Product::create_simple_product()->get_id();
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'filter'    => 'not',
+						'schema'    => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'integer' ),
+						),
+						'callback'  => static fn( array $ids ) => array( 'exclude_ids' => $ids ),
+					)
+				);
+			}
+		);
+
+		$query = static fn( array $ids ): array => array_column(
+			ProductsQuery::execute(
+				array(
+					'include' => $ids,
+					'filters' => array( 'extensions' => array( 'test-ext' => array( 'not' => array( $excluded ) ) ) ),
+				)
+			)['products'],
+			'id'
+		);
+
+		$this->assertSame( array( $kept ), $query( array( $kept, $excluded ) ) );
+		$this->assertSame( array(), $query( array( $excluded ) ) );
+	}
+
+	/**
 	 * @testdox Should return the exact total of matching products on partial, empty and out-of-range pages.
 	 */
 	public function test_returns_total_across_pages(): void {
