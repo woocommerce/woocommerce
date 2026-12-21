@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return an error instead of a fatal error when a refund is created for a refund ID, or for a line that cannot be refunded.
