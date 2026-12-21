@@ -17,6 +17,12 @@ use WPAjaxDieContinueException;
 class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 	/**
+	 * One byte over the limit WordPress applies to `comment_content`, and nine
+	 * under the column's own, so only the length check can refuse this text.
+	 */
+	private const OVER_LENGTH_LIMIT = 65526;
+
+	/**
 	 * The store's comment_registration setting as the test found it.
 	 *
 	 * @var mixed
@@ -596,6 +602,289 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A comment a callback saves for the same product does not take the order binding.
+	 * @testWith ["pre_comment_on_post", false]
+	 *           ["pre_comment_on_post", true]
+	 *           ["comment_post", false]
+	 *           ["comment_post", true]
+	 *
+	 * @param string $hook      Hook the other callback saves its comment from, before or after the review.
+	 * @param bool   $same_text Whether it saves the same text as the review, so the text cannot tell them apart.
+	 */
+	public function test_nested_comment_does_not_take_the_order_binding( string $hook, bool $same_text ): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+		$review     = 'My own review.';
+
+		$nested_id = null;
+		$callback  = function () use ( &$nested_id, &$callback, $hook, $product_id, $review, $same_text ) {
+			// Saving a comment fires this hook again; fire once.
+			remove_action( $hook, $callback );
+			$nested_id = wp_new_comment(
+				array(
+					'comment_post_ID'      => $product_id,
+					'comment_author'       => 'Another plugin',
+					'comment_author_email' => 'plugin@example.test',
+					'comment_author_url'   => '',
+					'comment_content'      => $same_text ? $review : 'Saved while the review was being submitted.',
+				),
+				true
+			);
+		};
+		add_action( $hook, $callback );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, $review );
+
+		remove_action( $hook, $callback );
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertIsInt( $nested_id, 'The callback should have saved a comment of its own.' );
+		$this->assertSame(
+			(string) $built['order']->get_id(),
+			get_comment_meta( (int) $row['comment_id'], ItemEligibility::ORDER_META_KEY, true ),
+			"The customer's own review must carry the order it belongs to."
+		);
+		$this->assertSame(
+			'',
+			get_comment_meta( $nested_id, ItemEligibility::ORDER_META_KEY, true ),
+			'A comment saved alongside must not be bound to the order.'
+		);
+
+		// The page resolves each row from that binding, so it has to find the customer's review.
+		ItemEligibility::reset_cache();
+		$items    = array_values( $built['order']->get_items() );
+		$decision = ItemEligibility::decide( $items[0], $built['order'] );
+		$this->assertInstanceOf( \WP_Comment::class, $decision['comment'] );
+		$this->assertSame( (int) $row['comment_id'], (int) $decision['comment']->comment_ID );
+	}
+
+	/**
+	 * @testdox A comment saved from a callback that runs before ours does not take the order binding.
+	 */
+	public function test_comment_saved_from_an_earlier_callback_does_not_take_the_order_binding(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+
+		// Priority -1 runs ahead of every ordinary callback, so this is the earliest a plugin can
+		// save a comment of its own while the review is being saved.
+		$nested_id = null;
+		$callback  = function ( $comment_data ) use ( &$nested_id, &$callback, $product_id ) {
+			remove_filter( 'preprocess_comment', $callback, -1 );
+			$nested_id = wp_new_comment(
+				array(
+					'comment_post_ID'      => $product_id,
+					'comment_author'       => 'Another plugin',
+					'comment_author_email' => 'plugin@example.test',
+					'comment_author_url'   => '',
+					'comment_content'      => 'Saved from a preprocess_comment callback.',
+				),
+				true
+			);
+
+			return $comment_data;
+		};
+		add_filter( 'preprocess_comment', $callback, -1 );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, 'My own review.' );
+
+		remove_filter( 'preprocess_comment', $callback, -1 );
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertIsInt( $nested_id, 'The callback should have saved a comment of its own.' );
+		$this->assertSame(
+			(string) $built['order']->get_id(),
+			get_comment_meta( (int) $row['comment_id'], ItemEligibility::ORDER_META_KEY, true ),
+			"The customer's own review must still carry the order."
+		);
+		$this->assertSame(
+			'',
+			get_comment_meta( $nested_id, ItemEligibility::ORDER_META_KEY, true ),
+			'A comment saved before the review must not be bound to the order.'
+		);
+	}
+
+	/**
+	 * @testdox A second submission saved while the review is being saved does not take the order binding.
+	 */
+	public function test_nested_submission_does_not_take_the_order_binding(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+
+		$nested   = null;
+		$callback = function () use ( &$nested, &$callback, $product_id ) {
+			remove_action( 'comment_post', $callback );
+			$nested = wp_handle_comment_submission(
+				array(
+					'comment_post_ID' => $product_id,
+					'author'          => 'Another plugin',
+					'email'           => 'plugin@example.test',
+					'comment'         => 'Saved by a second submission.',
+				)
+			);
+		};
+		add_action( 'comment_post', $callback );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, 'My own review.' );
+
+		remove_action( 'comment_post', $callback );
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertInstanceOf( \WP_Comment::class, $nested, 'The callback should have saved its own submission.' );
+		$this->assertSame(
+			'',
+			get_comment_meta( (int) $nested->comment_ID, ItemEligibility::ORDER_META_KEY, true ),
+			'A submission saved alongside must not be bound to the order.'
+		);
+	}
+
+	/**
+	 * @testdox A rating-only edit of a review that is already over the length limit still saves.
+	 */
+	public function test_rating_only_edit_of_an_over_long_review_is_saved(): void {
+		$built = $this->make_order( 1 );
+
+		$first = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Short enough.' );
+		$this->assertSame( 'ok', $first['status'] );
+
+		// Longer than a new review may be, which is the length a merchant's own edit can leave behind.
+		$long = str_repeat( 'a', self::OVER_LENGTH_LIMIT );
+		wp_update_comment(
+			array(
+				'comment_ID'      => (int) $first['comment_id'],
+				'comment_content' => $long,
+			)
+		);
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 2, $long );
+
+		$this->assertSame( 'ok', $row['status'], 'Only changed text is measured, so this edit should save.' );
+		$this->assertSame( '2', get_comment_meta( (int) $first['comment_id'], 'rating', true ) );
+	}
+
+	/**
+	 * @testdox A callback that rewrites the text first does not cost the review its order binding.
+	 */
+	public function test_review_keeps_its_binding_when_a_callback_rewrites_the_text(): void {
+		$built = $this->make_order( 1 );
+
+		// Priority 0 is registered before the handler's own callback, so it runs first.
+		add_filter(
+			'preprocess_comment',
+			function ( $comment_data ) {
+				$comment_data['comment_content'] = 'Rewritten by another plugin.';
+
+				return $comment_data;
+			},
+			0
+		);
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'My own review.' );
+
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertSame(
+			'Rewritten by another plugin.',
+			get_comment( (int) $row['comment_id'] )->comment_content,
+			'The callback under test should have rewritten the text.'
+		);
+		$this->assertSame(
+			(string) $built['order']->get_id(),
+			get_comment_meta( (int) $row['comment_id'], ItemEligibility::ORDER_META_KEY, true ),
+			'A review whose text a callback changed still belongs to the order.'
+		);
+	}
+
+	/**
+	 * @testdox A submission saved from the hook that arms the order binding does not take it.
+	 */
+	public function test_submission_from_the_arming_hook_does_not_take_the_order_binding(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+
+		// Priority 11 runs before the handler's own callback, which sits last in the chain.
+		$nested   = null;
+		$callback = function ( $allow ) use ( &$nested, &$callback, $product_id ) {
+			remove_filter( 'allow_empty_comment', $callback, 11 );
+			$nested = wp_handle_comment_submission(
+				array(
+					'comment_post_ID' => $product_id,
+					'author'          => 'Another plugin',
+					'email'           => 'plugin@example.test',
+					'comment'         => 'Saved from the allow_empty_comment hook.',
+				)
+			);
+
+			return $allow;
+		};
+		add_filter( 'allow_empty_comment', $callback, 11 );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, 'My own review.' );
+
+		remove_filter( 'allow_empty_comment', $callback, 11 );
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertInstanceOf( \WP_Comment::class, $nested, 'The callback should have saved its own submission.' );
+		$this->assertSame(
+			(string) $built['order']->get_id(),
+			get_comment_meta( (int) $row['comment_id'], ItemEligibility::ORDER_META_KEY, true ),
+			"The customer's own review must still carry the order."
+		);
+		$this->assertSame(
+			'',
+			get_comment_meta( (int) $nested->comment_ID, ItemEligibility::ORDER_META_KEY, true ),
+			'A submission saved from that hook must not be bound to the order.'
+		);
+	}
+
+	/**
+	 * @testdox A nested submission repeating the review's product and text does not cost it the order.
+	 */
+	public function test_nested_identical_submission_does_not_cost_the_review_its_order(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+		$text       = 'My own review.';
+
+		// Repeating both the product and the text is the one case the arming cannot tell apart, so
+		// the order meta is written on the comment core returns rather than through the hook.
+		$nested   = null;
+		$callback = function () use ( &$nested, &$callback, $product_id, $text ) {
+			remove_action( 'pre_comment_on_post', $callback );
+			$nested = wp_handle_comment_submission(
+				array(
+					'comment_post_ID' => $product_id,
+					'author'          => 'Another plugin',
+					'email'           => 'plugin@example.test',
+					'comment'         => $text,
+				)
+			);
+		};
+		add_action( 'pre_comment_on_post', $callback );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, $text );
+
+		remove_action( 'pre_comment_on_post', $callback );
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertInstanceOf( \WP_Comment::class, $nested, 'The callback should have saved its own submission.' );
+		$this->assertSame(
+			(string) $built['order']->get_id(),
+			get_comment_meta( (int) $row['comment_id'], ItemEligibility::ORDER_META_KEY, true ),
+			"The customer's own review must keep its order whatever else was saved on the way."
+		);
+		$this->assertSame(
+			'',
+			get_comment_meta( (int) $nested->comment_ID, ItemEligibility::ORDER_META_KEY, true ),
+			'The comment saved alongside must not be bound to the order.'
+		);
+	}
+
+	/**
+	 * @testdox A rating alone is still accepted when an extension refuses empty comments.
+	 */
+	public function test_rating_only_review_is_accepted_when_an_extension_refuses_empty_comments(): void {
+		$built = $this->make_order( 1 );
+		add_filter( 'allow_empty_comment', '__return_false', 11 );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, '' );
+
+		$this->assertSame( 'ok', $row['status'], 'A rating with no text is what this page exists to accept.' );
+	}
+
+	/**
 	 * @testdox A signed in visitor holding a guest order link does not become the author.
 	 * @testWith ["customer"]
 	 *           ["administrator"]
@@ -676,9 +965,28 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	public function test_over_long_text_is_refused(): void {
 		$built = $this->make_order( 1 );
 
-		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, str_repeat( 'a', 70000 ) );
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, str_repeat( 'a', self::OVER_LENGTH_LIMIT ) );
 
 		$this->assertSame( 'insert_failed', $row['error'] );
+	}
+
+	/**
+	 * @testdox Over long text is refused when editing an existing review, as on a new one.
+	 */
+	public function test_over_long_edit_is_refused(): void {
+		$built = $this->make_order( 1 );
+
+		$first = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Short enough.' );
+		$this->assertSame( 'ok', $first['status'] );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, str_repeat( 'a', self::OVER_LENGTH_LIMIT ) );
+
+		$this->assertSame( 'update_failed', $row['error'] );
+		$this->assertSame(
+			'Short enough.',
+			get_comment( (int) $first['comment_id'] )->comment_content,
+			'A refused edit must leave the stored review alone.'
+		);
 	}
 
 	/**
@@ -807,6 +1115,29 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 		$fresh = wc_get_order( $order->get_id() );
 		$this->assertNotEmpty( $fresh->get_meta( SubmissionHandler::COMPLETED_META_KEY ) );
+	}
+
+	/**
+	 * @testdox Completion is stamped when the only item left is one the page does not offer.
+	 * @testWith [{"post_status": "draft"}]
+	 *           [{"post_status": "private"}]
+	 *           [{"post_password": "secret"}]
+	 *           [{"comment_status": "closed"}]
+	 *
+	 * @param array $change Product post fields that take the second item off the page.
+	 */
+	public function test_marks_order_complete_when_an_item_cannot_be_reviewed( array $change ): void {
+		$built = $this->make_order( 2 );
+		wp_update_post( array_merge( array( 'ID' => $built['product_ids'][1] ), $change ) );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Nice.' );
+		$this->assertSame( 'ok', $row['status'] );
+
+		$fresh = wc_get_order( $built['order']->get_id() );
+		$this->assertNotEmpty(
+			$fresh->get_meta( SubmissionHandler::COMPLETED_META_KEY ),
+			'An item that can never be reviewed must not hold completion open.'
+		);
 	}
 
 	/**

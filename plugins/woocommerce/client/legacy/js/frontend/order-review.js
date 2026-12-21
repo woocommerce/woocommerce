@@ -479,6 +479,24 @@
 	 */
 	function initAjaxSubmit( form, validate ) {
 		var ajaxUrl = form.getAttribute( 'data-ajax-url' );
+		var wcAjaxUrl =
+			( window.wcOrderReview && window.wcOrderReview.ajaxUrl ) || '';
+
+		// A template override from before 11.5 carries the bare admin-ajax URL,
+		// where this action is no longer registered. Rescue that exact value and
+		// nothing else: a theme routing the form through its own endpoint, here
+		// or anywhere, is making a choice we should not undo. The stock value
+		// carries no query, so one that does is the theme's own. A fragment never
+		// reaches the server, so it does not change which endpoint this is.
+		var ajaxTarget = ( ajaxUrl || '' ).split( '#' )[ 0 ];
+		var isLegacyEndpoint =
+			-1 === ajaxTarget.indexOf( '?' ) &&
+			/\/admin-ajax\.php$/.test( ajaxTarget );
+
+		if ( wcAjaxUrl && isLegacyEndpoint ) {
+			ajaxUrl = wcAjaxUrl;
+		}
+
 		if ( ! ajaxUrl ) {
 			return;
 		}

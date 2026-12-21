@@ -435,7 +435,15 @@ class SubmissionHandler {
 		// as a content change. Only re-moderate when the text actually changed; a
 		// rating-only edit keeps the row's current moderation state.
 		$stored_content = trim( wp_kses( (string) $existing->comment_content, 'pre_comment_content' ) );
-		$approved       = $content === $stored_content
+		$unchanged      = $content === $stored_content;
+
+		// `wp_update_comment()` skips the length limits `wp_handle_comment_submission()` applies to a new
+		// review. Only new text is measured, so a rating-only edit of an over-long review still goes through.
+		if ( ! $unchanged && is_wp_error( wp_check_comment_data_max_lengths( array( 'comment_content' => $content ) ) ) ) {
+			return array( 'error' => 'update_failed' );
+		}
+
+		$approved = $unchanged
 			? $existing->comment_approved
 			: self::moderate_edited_review( $existing, $content, $ip, $agent );
 
@@ -558,6 +566,12 @@ class SubmissionHandler {
 	 * @return \WP_Comment|\WP_Error
 	 */
 	private static function insert_review( array $submission, array $order_data, int $user_id ) {
+		// The order meta is written on the comment core returns, not through `preprocess_comment`:
+		// nothing on the insert path reads it, and off that path it cannot be lost to a callback that
+		// saves a comment of its own while the review is being saved.
+		$comment_meta = $order_data['comment_meta'] ?? array();
+		unset( $order_data['comment_meta'] );
+
 		// Core takes the author from whoever is signed in, who may only be holding the order link.
 		if ( ! $user_id ) {
 			$order_data += array(
@@ -574,12 +588,16 @@ class SubmissionHandler {
 			return $raw_email;
 		};
 
+		// Callbacks may save other comments during the same call, this product's included, so the order
+		// data has to reach this submission's own comment and no other. This filter is registered only
+		// for the moment core is saving that comment (see `$allow_empty_review`), runs ahead of every
+		// other callback so nothing can save a comment before it sees ours, and drops itself once it
+		// has. It matches on the product alone: by this point a callback may have rewritten the text.
 		$add_order_data = function ( $comment_data ) use ( &$add_order_data, $submission, $order_data ) {
-			// Callbacks may insert other comments during the same call.
 			if ( (int) ( $comment_data['comment_post_ID'] ?? 0 ) !== $submission['comment_post_ID'] ) {
 				return $comment_data;
 			}
-			remove_filter( 'preprocess_comment', $add_order_data, 0 );
+			remove_filter( 'preprocess_comment', $add_order_data, PHP_INT_MIN );
 
 			return array_merge( $comment_data, wp_slash( $order_data ) );
 		};
@@ -588,10 +606,28 @@ class SubmissionHandler {
 		$verified_owner_check = array( \WC_Comments::class, 'validate_product_review_verified_owners' );
 		$skip_owner_check     = remove_action( 'pre_comment_on_post', $verified_owner_check );
 
-		add_filter( 'preprocess_comment', $add_order_data, 0 );
+		// A rating alone is a valid review here, and core runs this immediately before it saves the
+		// comment, the one point where the next `preprocess_comment` is this submission's own. Core
+		// assembles the data it passes here from what we gave it and filters none of it on the way, so
+		// the product and the text identify our own submission. A nested `wp_new_comment()` can never
+		// arm this, since only `wp_handle_comment_submission()` reaches the filter. A nested submission
+		// repeating the same product and text can, and is accepted: it costs the review the author and
+		// IP fields below, not its order meta, which is written after the insert.
+		$allow_empty_review = function ( $allow, $comment_data ) use ( $add_order_data, &$allow_empty_review, $submission ) {
+			$is_this_review = (int) ( $comment_data['comment_post_ID'] ?? 0 ) === $submission['comment_post_ID']
+				&& ( $comment_data['comment_content'] ?? null ) === trim( $submission['comment'] );
+			if ( ! $is_this_review ) {
+				return $allow;
+			}
+
+			remove_filter( 'allow_empty_comment', $allow_empty_review, PHP_INT_MAX );
+			add_filter( 'preprocess_comment', $add_order_data, PHP_INT_MIN );
+
+			return true;
+		};
+
 		add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
-		// A rating alone is a valid review here.
-		add_filter( 'allow_empty_comment', '__return_true' );
+		add_filter( 'allow_empty_comment', $allow_empty_review, PHP_INT_MAX, 2 );
 		// One request writes several rows, and variations of a product may share their text.
 		add_filter( 'duplicate_comment_id', '__return_zero' );
 		add_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
@@ -601,18 +637,28 @@ class SubmissionHandler {
 		$_POST         = wp_slash( $submission );
 
 		try {
-			return wp_handle_comment_submission( $submission );
+			$comment = wp_handle_comment_submission( $submission );
 		} finally {
 			$_POST = $original_post;
-			remove_filter( 'preprocess_comment', $add_order_data, 0 );
+			remove_filter( 'preprocess_comment', $add_order_data, PHP_INT_MIN );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
-			remove_filter( 'allow_empty_comment', '__return_true' );
+			remove_filter( 'allow_empty_comment', $allow_empty_review, PHP_INT_MAX );
 			remove_filter( 'duplicate_comment_id', '__return_zero' );
 			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
 			if ( $skip_owner_check ) {
 				add_action( 'pre_comment_on_post', $verified_owner_check );
 			}
 		}
+
+		if ( $comment instanceof \WP_Comment ) {
+			foreach ( $comment_meta as $key => $value ) {
+				// Slashed as the insert path slashed it: `update_comment_meta()` unslashes, and a
+				// variation attribute may carry a backslash.
+				update_comment_meta( (int) $comment->comment_ID, $key, wp_slash( $value ) );
+			}
+		}
+
+		return $comment;
 	}
 
 	/**
@@ -697,7 +743,8 @@ class SubmissionHandler {
 			}
 			$product_id   = (int) $item->get_product_id();
 			$variation_id = (int) $item->get_variation_id();
-			if ( $product_id > 0 ) {
+			// A product the page skips can never be reviewed, so it must not hold completion open.
+			if ( $product_id > 0 && ItemEligibility::accepts_reviews( $product_id ) ) {
 				$required_slots[ $product_id . '|' . $variation_id ] = true;
 				$product_ids[ $product_id ]                          = $product_id;
 			}

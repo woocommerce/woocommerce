@@ -267,10 +267,12 @@ class ItemEligibility {
 	/**
 	 * Whether `wp_handle_comment_submission()` would accept a new review for the product.
 	 *
+	 * @since 11.5.0
+	 *
 	 * @param int $product_id Parent product id.
 	 * @return bool
 	 */
-	private static function accepts_reviews( int $product_id ): bool {
+	public static function accepts_reviews( int $product_id ): bool {
 		return comments_open( $product_id )
 			&& 'publish' === get_post_status( $product_id )
 			&& ! post_password_required( $product_id );

@@ -9,6 +9,7 @@ namespace Automattic\WooCommerce\Internal\OrderReviews;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use WC_AJAX;
 use WC_Order;
 use WP_Post;
 
@@ -1021,7 +1022,9 @@ class Endpoint {
 			'wc-order-review',
 			'wcOrderReview',
 			array(
-				'i18n' => array(
+				// A template override from before 11.5 still posts to admin-ajax, which no longer handles this action.
+				'ajaxUrl' => WC_AJAX::get_endpoint( SubmissionHandler::ACTION ),
+				'i18n'    => array(
 					'ok'                 => __( 'Thanks, your review is live.', 'woocommerce' ),
 					'pending_moderation' => __( 'Thanks, your review is pending approval.', 'woocommerce' ),
 					'error'              => __( 'Something went wrong, please try again.', 'woocommerce' ),

@@ -881,9 +881,9 @@ class EndpointTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The wc-order-review script is localized with the five strings the frontend renders.
+	 * @testdox The wc-order-review script is localized with the submission endpoint and the five strings the frontend renders.
 	 */
-	public function test_enqueued_script_localizes_the_submission_outcome_strings(): void {
+	public function test_enqueued_script_localizes_the_endpoint_and_outcome_strings(): void {
 		$page_id = (int) wc_get_page_id( Endpoint::PAGE_KEY );
 
 		$order = OrderHelper::create_order( 0 );
@@ -920,6 +920,14 @@ class EndpointTest extends WC_Unit_Test_Case {
 			),
 			$payload['i18n'] ?? null,
 			'The frontend renders these strings verbatim, so the page must ship them unchanged.'
+		);
+
+		// A template override from before 11.5 still posts to admin-ajax, so the script needs the
+		// endpoint from here to submit at all.
+		$this->assertSame(
+			\WC_AJAX::get_endpoint( SubmissionHandler::ACTION ),
+			$payload['ajaxUrl'] ?? null,
+			'The page must hand the script the endpoint the submission handler listens on.'
 		);
 	}
 

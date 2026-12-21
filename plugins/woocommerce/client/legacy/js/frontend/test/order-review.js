@@ -635,4 +635,146 @@ describe( 'Review Order frontend behavior', () => {
 			).toBe( expected );
 		}
 	);
+
+	describe( 'submission endpoint', () => {
+		const wcAjaxUrl =
+			'https://example.test/?wc-ajax=woocommerce_submit_order_reviews';
+
+		function submitRatedRow( { formUrl, localizedUrl } ) {
+			window.fetch = jest.fn( () =>
+				Promise.resolve( {
+					json: () =>
+						Promise.resolve( {
+							success: true,
+							data: { results: {} },
+						} ),
+				} )
+			);
+			global.fetch = window.fetch;
+			window.FormData = TestFormData;
+			window.wcOrderReview = localizedUrl
+				? { ajaxUrl: localizedUrl }
+				: {};
+			document.body.innerHTML = `
+				<form class="woocommerce-review-order__form"${
+					formUrl ? ` data-ajax-url="${ formUrl }"` : ''
+				}>
+					<div class="woocommerce-review-order__item" data-initial-rating="0" data-initial-text="">
+						<div class="woocommerce-star-rating">
+							<input class="woocommerce-star-rating__input" name="rating" type="radio" value="5" data-label="Perfect" />
+						</div>
+						<textarea class="woocommerce-review-order__item-review-textarea" name="review"></textarea>
+					</div>
+					<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+				</form>
+			`;
+
+			initializeReviewOrder();
+
+			const form = document.querySelector(
+				'.woocommerce-review-order__form'
+			);
+			const rating = form.querySelector(
+				'.woocommerce-star-rating__input'
+			);
+			rating.checked = true;
+			rating.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+			form.querySelector( '.woocommerce-review-order__submit' ).click();
+
+			return window.fetch;
+		}
+
+		// A theme that copied the template before 11.5 still points at
+		// admin-ajax, where the action is no longer registered.
+		test.each( [
+			[
+				'a stale admin-ajax override',
+				'https://example.test/wp-admin/admin-ajax.php',
+				wcAjaxUrl,
+			],
+			[
+				'a stale override carrying a fragment',
+				'https://example.test/wp-admin/admin-ajax.php#reviews',
+				wcAjaxUrl,
+			],
+			[ 'the current template', wcAjaxUrl, wcAjaxUrl ],
+			[
+				'a theme posting somewhere of its own',
+				'https://example.test/proxy',
+				'https://example.test/proxy',
+			],
+			[
+				'a theme proxy that names the legacy endpoint in its query',
+				'https://example.test/proxy?upstream=admin-ajax.php',
+				'https://example.test/proxy?upstream=admin-ajax.php',
+			],
+			[
+				'a theme proxy whose query ends with the legacy path',
+				'https://example.test/proxy?upstream=/wp-admin/admin-ajax.php',
+				'https://example.test/proxy?upstream=/wp-admin/admin-ajax.php',
+			],
+			[
+				'a theme routing the form through its own admin-ajax action',
+				'https://example.test/wp-admin/admin-ajax.php?action=mytheme_review_proxy',
+				'https://example.test/wp-admin/admin-ajax.php?action=mytheme_review_proxy',
+			],
+		] )( 'posts %s to the right endpoint', ( _case, formUrl, expected ) => {
+			const fetch = submitRatedRow( { formUrl, localizedUrl: wcAjaxUrl } );
+
+			expect( fetch ).toHaveBeenCalledTimes( 1 );
+			expect( fetch ).toHaveBeenCalledWith(
+				expected,
+				expect.objectContaining( { method: 'POST' } )
+			);
+		} );
+
+		// The documented contract: without `data-ajax-url` this handler does not
+		// take over, so a theme can still post the form wherever it likes.
+		test( 'does not take over a form that carries no endpoint of its own', () => {
+			window.fetch = jest.fn();
+			global.fetch = window.fetch;
+			window.FormData = TestFormData;
+			window.wcOrderReview = { ajaxUrl: wcAjaxUrl };
+			document.body.innerHTML = `
+				<form class="woocommerce-review-order__form">
+					<div class="woocommerce-review-order__item" data-initial-rating="0" data-initial-text="">
+						<div class="woocommerce-star-rating">
+							<input class="woocommerce-star-rating__input" name="rating" type="radio" value="5" data-label="Perfect" />
+						</div>
+						<textarea class="woocommerce-review-order__item-review-textarea"></textarea>
+					</div>
+					<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+				</form>
+			`;
+
+			initializeReviewOrder();
+
+			const form = document.querySelector(
+				'.woocommerce-review-order__form'
+			);
+			const rating = form.querySelector(
+				'.woocommerce-star-rating__input'
+			);
+			rating.checked = true;
+			rating.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+			form.dispatchEvent(
+				new Event( 'submit', { bubbles: true, cancelable: true } )
+			);
+
+			expect( window.fetch ).not.toHaveBeenCalled();
+		} );
+
+		// A full-page cache can serve markup from before 11.5 with nothing localized.
+		test( 'posts to a stale attribute as-is when nothing is localized', () => {
+			const fetch = submitRatedRow( {
+				formUrl: 'https://example.test/wp-admin/admin-ajax.php',
+				localizedUrl: '',
+			} );
+
+			expect( fetch ).toHaveBeenCalledWith(
+				'https://example.test/wp-admin/admin-ajax.php',
+				expect.objectContaining( { method: 'POST' } )
+			);
+		} );
+	} );
 } );
