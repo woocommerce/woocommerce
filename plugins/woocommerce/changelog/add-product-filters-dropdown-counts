@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Show product counts in single-select Product Filters dropdowns, such as Price ranges, when "Show counts" is on.

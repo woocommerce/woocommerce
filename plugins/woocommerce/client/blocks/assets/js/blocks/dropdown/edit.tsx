@@ -255,7 +255,9 @@ const Edit = ( props: EditProps ) => {
 										value={ item.value }
 										disabled={ !! item.disabled }
 									>
-										{ optionLabel }
+										{ item.count === undefined
+											? optionLabel
+											: `${ optionLabel } (${ item.count })` }
 									</option>
 								);
 							} ) }

@@ -88,6 +88,16 @@ store(
 					getContext< DropdownContext >().item.visual
 				);
 			},
+			get optionText(): string {
+				// The option loop runs in the parent store, so its item lives in that context.
+				const { storeNamespace } = getContext< DropdownContext >();
+				const { item } = getContext< {
+					item: { label: string; count?: number };
+				} >( storeNamespace );
+				return item.count === undefined
+					? item.label
+					: `${ item.label } (${ item.count })`;
+			},
 			get selectValue(): string {
 				const { storeNamespace } = getContext< DropdownContext >();
 				const parent = store< SelectableParent >( storeNamespace );
