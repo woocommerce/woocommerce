@@ -878,7 +878,10 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 
 		try {
 			$order->calculate_taxes();
-			$order->calculate_totals();
+			// Totals without a second tax pass: calculate_totals() with taxes
+			// would run calculate_taxes() again and repair any tax line the
+			// outer recalculation left unrefreshed, masking a lost refresh state.
+			$order->calculate_totals( false );
 			$order->save();
 		} finally {
 			remove_filter( 'woocommerce_order_get_items', $thrower, 999 );
@@ -887,24 +890,36 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 		$this->assertTrue( $fired, 'The nested invocation must have been reached.' );
 		$this->assertTrue( $nested_caught, 'The nested exception must have been thrown and caught inside the hook.' );
 
-		// The tax line whose save triggered the nested call was already staged
-		// by the outer recalculation; the decisive line is the OTHER one, saved
-		// after the nested exception unwound. It can only carry the current
-		// values if the nested finally restored the outer refresh state
-		// instead of clearing it.
+		// Both tax lines must remain present, each carrying the current rate
+		// details. The line whose save triggered the nested call was already
+		// staged by the outer recalculation; the decisive line is the OTHER
+		// one, saved after the nested exception unwound. It can only carry
+		// the current values if the nested finally restored the outer refresh
+		// state instead of clearing it.
 		$expected = array(
 			$rate_a => array( 20.0, self::CURRENT_LABEL ),
 			$rate_b => array( 7.0, 'Second-Updated' ),
 		);
 		wp_cache_flush();
 		$reloaded = wc_get_order( $order->get_id() );
-		foreach ( $reloaded->get_taxes() as $tax ) {
-			if ( (int) $tax->get_rate_id() === $thrown_rate ) {
-				continue;
-			}
-			list( $percent, $label ) = $expected[ $tax->get_rate_id() ];
-			$this->assertSame( $percent, (float) $tax->get_rate_percent(), 'A tax line saved after a caught nested exception must still be refreshed by the outer recalculation.' );
-			$this->assertSame( $label, $tax->get_label( 'edit' ), 'A tax line saved after a caught nested exception must still be refreshed by the outer recalculation.' );
+		$taxes    = $reloaded->get_taxes();
+		$this->assertCount( 2, $taxes, 'Both expected tax rows must remain present.' );
+		$by_rate = array();
+		foreach ( $taxes as $tax ) {
+			$by_rate[ (int) $tax->get_rate_id() ] = $tax;
+		}
+		$actual_rate_ids = array_keys( $by_rate );
+		sort( $actual_rate_ids );
+		$expected_rate_ids = array_keys( $expected );
+		sort( $expected_rate_ids );
+		$this->assertSame( $expected_rate_ids, $actual_rate_ids, 'Both expected tax rows must remain present, identified by their stored rate IDs.' );
+		foreach ( $expected as $rate_id => list( $percent, $label ) ) {
+			$tax     = $by_rate[ $rate_id ];
+			$message = ( (int) $rate_id === $thrown_rate )
+				? 'The tax line whose save triggered the nested call was staged by the outer recalculation and must keep the current rate details.'
+				: 'A tax line saved after a caught nested exception must still be refreshed by the outer recalculation.';
+			$this->assertSame( $percent, (float) $tax->get_rate_percent(), $message );
+			$this->assertSame( $label, $tax->get_label( 'edit' ), $message );
 		}
 	}
 }
