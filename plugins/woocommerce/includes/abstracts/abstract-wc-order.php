@@ -3172,7 +3172,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	public function update_taxes() {
-		$this->set_tax_items();
+		$this->set_tax_items( true );
 		$this->save();
 	}
 
@@ -3185,15 +3185,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	protected function stage_tax_items() {
 		$this->refuse_unstaged( 'update_taxes' );
-		$this->set_tax_items();
+		$this->set_tax_items( false );
 	}
 
 	/**
-	 * Update the tax items of the order from the item taxes. The order save writes them with its other items.
+	 * Update the tax items of the order from the item taxes. The order save writes the new ones with its other items.
 	 *
+	 * @param bool $save_existing Whether to save each existing tax item now. A staged order leaves them for its save.
 	 * @return void
 	 */
-	private function set_tax_items() {
+	private function set_tax_items( bool $save_existing ) {
 		$cart_taxes     = array();
 		$shipping_taxes = array();
 		$existing_taxes = $this->get_taxes();
@@ -3242,7 +3243,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$tax->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
 			$saved_rate_ids[] = $tax_rate_id;
-			$tax->save();
+			if ( $save_existing ) {
+				$tax->save();
+			}
 		}
 
 		$new_rate_ids = wp_parse_id_list( array_diff( array_keys( $cart_taxes + $shipping_taxes ), $saved_rate_ids ) );

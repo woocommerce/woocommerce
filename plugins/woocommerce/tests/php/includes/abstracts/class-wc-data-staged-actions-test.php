@@ -583,6 +583,28 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Staged totals change an existing tax line only in memory, and the save of the order stores it.
+	 */
+	public function test_staged_totals_store_an_existing_tax_line_only_with_the_save(): void {
+		$order = $this->create_order( 'existing' );
+		$order->calculate_totals();
+		$stored_tax = static fn() => array_sum( array_map( static fn( $tax ) => (float) $tax->get_tax_total(), wc_get_order( $order->get_id() )->get_taxes() ) );
+		$before     = $stored_tax();
+		$this->assertGreaterThan( 0, $before );
+		foreach ( $order->get_items() as $item ) {
+			$item->set_total( 2 * (float) $item->get_total() );
+		}
+
+		$order->set_staged( true );
+		$order->stage_totals();
+		$order->set_staged( false );
+		$this->assertSame( $before, $stored_tax(), 'A staged change should not write the tax line.' );
+
+		$order->save();
+		$this->assertGreaterThan( $before, $stored_tax(), 'The save should write the tax line.' );
+	}
+
+	/**
 	 * @testdox A refund cannot be marked as staged, because its items could not fire the staged hooks.
 	 */
 	public function test_refund_cannot_be_marked_staged(): void {
