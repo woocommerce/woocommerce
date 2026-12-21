@@ -35,7 +35,7 @@ class ProductTermCreate extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Create product term', 'woocommerce' ),
-			'description'         => __( 'Create a term of a product taxonomy, such as a category, tag, brand, shipping class or a term of a global attribute like pa_color. Product writes then assign it by ID.', 'woocommerce' ),
+			'description'         => __( 'Create a term of a product taxonomy, such as a category, tag, brand, shipping class or a term of a global attribute like pa_color. Product writes assign categories, tags and brands by ID, and a shipping class by its slug.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_entity_output_schema( 'term', self::get_written_term_output_schema() ),

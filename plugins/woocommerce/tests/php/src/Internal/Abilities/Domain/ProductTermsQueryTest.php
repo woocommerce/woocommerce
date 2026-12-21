@@ -722,15 +722,23 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse a taxonomy that is neither a product taxonomy nor a global attribute.
+	 * @testdox Should refuse a taxonomy that is neither a product taxonomy nor a global attribute, even with a pa_ prefix.
 	 */
 	public function test_refuses_other_taxonomy(): void {
 		$ability = new Ability( ProductTermsQuery::get_name(), ProductTermsQuery::get_registration_args() );
+		register_taxonomy( 'pa_other_plugin', 'product' );
+		self::factory()->term->create( array( 'taxonomy' => 'pa_other_plugin' ) );
 
-		$result = $ability->execute( array( 'taxonomy' => 'category' ) );
+		$results = array(
+			$ability->execute( array( 'taxonomy' => 'category' ) ),
+			$ability->execute( array( 'taxonomy' => 'pa_other_plugin' ) ),
+		);
+		unregister_taxonomy( 'pa_other_plugin' );
 
-		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
+		foreach ( $results as $result ) {
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
+		}
 	}
 
 	/**
