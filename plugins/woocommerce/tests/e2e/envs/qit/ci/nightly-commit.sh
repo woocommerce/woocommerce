@@ -13,9 +13,11 @@ run_id=${1:-}
 run_attempt=${2:-}
 if [[ $# -eq 0 ]]; then
 	# By record, not by run status: a failed re-run turns a nightly that succeeded, and was published, into a failed run.
-	# GitHub allows re-runs for 30 days, so the newest record is in the last 30 daily runs.
-	run_ids="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
-		-f branch=trunk -F per_page=30 --jq '.workflow_runs[].id')"
+	# A re-run builds trunk again, so an old run can hold the newest record. GitHub allows re-runs for 30 days; the
+	# extra day covers a re-run started at the end of them.
+	since="$(jq -nr 'now - 31 * 86400 | strftime( "%Y-%m-%d" )')"
+	run_ids="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
+		-f branch=trunk -f "created=>=$since" -F per_page=100 --jq '.workflow_runs[].id')"
 	records=""
 	for id in $run_ids; do
 		records+="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \

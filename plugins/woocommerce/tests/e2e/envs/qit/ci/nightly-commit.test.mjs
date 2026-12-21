@@ -22,12 +22,18 @@ const TUESDAY = 'b'.repeat( 40 );
 let workPath;
 
 // Lists the runs and each run's artifacts through the script's own jq filters, and downloads from artifacts/<run>/<name>.
+// As on GitHub, the runs past the first page are listed only with --paginate.
 const GH_STUB = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_DIR/calls"
 if [[ $1 == api ]]; then
 	response="$STUB_DIR/runs.json"
 	[[ "$*" =~ runs/([0-9]+)/artifacts ]] && response="$STUB_DIR/artifacts/\${BASH_REMATCH[1]}/list.json"
 	[[ -f "$response" ]] || { echo "HTTP 502" >&2; exit 1; }
+	if [[ $response == */runs.json && "$*" != *--paginate* ]]; then
+		[[ "$*" =~ per_page=([0-9]+) ]] && per_page=\${BASH_REMATCH[1]}
+		jq ".workflow_runs |= .[0:\${per_page:-30}]" "$response" > "$STUB_DIR/page.json"
+		response="$STUB_DIR/page.json"
+	fi
 	exec jq -r "\${@: -1}" "$response"
 fi
 artifact="$STUB_DIR/artifacts/$3/$7"
@@ -173,6 +179,32 @@ test( 'counts a re-run of an older nightly as the latest, since it builds trunk 
 	recordCommit( 2, 1, TUESDAY, '2026-12-22T00:07:00Z' );
 
 	assert.equal( nightlyCommit().stdout, `${ MONDAY }\n` );
+} );
+
+test( 'finds the newest record when its run is past the first page', () => {
+	const newerRuns = Array.from( { length: 100 }, ( _, index ) => [
+		200 - index,
+		'success',
+		1,
+		'2026-12-21T00:03:00Z',
+	] );
+	listRuns( ...newerRuns, [ 1, 'success', 2, '2026-12-22T09:00:00Z' ] );
+	recordCommit( 200, 1, MONDAY, '2026-12-21T00:07:00Z' );
+	recordCommit( 1, 2, TUESDAY, '2026-12-22T09:04:00Z' );
+
+	assert.equal( nightlyCommit().stdout, `${ TUESDAY }\n` );
+} );
+
+test( 'looks at every run GitHub still allows to re-run', () => {
+	listRuns( MONDAY_RUN );
+	recordCommit( 1, 1, MONDAY, '2026-12-21T00:07:00Z' );
+
+	nightlyCommit();
+
+	const calls = readFileSync( path.join( workPath, 'calls' ), 'utf-8' );
+	const [ , since ] = calls.match( /created=>=(\d{4}-\d{2}-\d{2}) / );
+	const days = ( Date.now() - Date.parse( since ) ) / 86400000;
+	assert.ok( days >= 31 && days < 33, `${ since } is ${ days } days ago` );
 } );
 
 test( 'ignores expired records and other artifacts', () => {
