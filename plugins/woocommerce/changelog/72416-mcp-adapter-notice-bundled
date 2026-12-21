@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the outdated MCP Adapter notice for adapter 0.5.0 or later only once an MCP client uses it, and name the plugin that bundles the adapter.

@@ -1,4 +1,5 @@
-const { execFileSync, spawnSync } = require( 'node:child_process' );
+const { execFileSync, spawn, spawnSync } = require( 'node:child_process' );
+const { once } = require( 'node:events' );
 const fs = require( 'node:fs' );
 const path = require( 'node:path' );
 const { parseArgs } = require( 'node:util' );
@@ -18,10 +19,23 @@ function output( program, args ) {
 }
 
 function usesPublicStubs() {
-	// The public manifest uses Packagist. A custom Composer repository may need credentials.
+	const manifest = `${ stubs }/composer.json`;
+	if ( ! fs.existsSync( manifest ) ) {
+		return true;
+	}
+
+	const { repositories = [] } = readJSON( manifest );
 	return (
-		! fs.existsSync( `${ stubs }/composer.json` ) ||
-		! readJSON( `${ stubs }/composer.json` ).repositories
+		repositories !== null &&
+		typeof repositories === 'object' &&
+		Object.values( repositories ).every(
+			( repository ) =>
+				repository?.type === 'composer' &&
+				[
+					'https://repo.packagist.org',
+					'https://repo.packagist.org/',
+				].includes( repository.url )
+		)
 	);
 }
 
@@ -36,31 +50,14 @@ function verifyBase( ref ) {
 	}
 }
 
-function changedCategories( baseRef ) {
+async function changedCategories( baseRef ) {
 	const filters = yaml.load(
 		fs.readFileSync( '.github/paths-filter.yml', 'utf8' )
 	);
-	const paths = baseRef
-		? execFileSync(
-				'git',
-				[
-					'diff',
-					'--name-only',
-					'--no-renames',
-					'-z',
-					baseRef,
-					'HEAD',
-					'--',
-				],
-				{ encoding: 'utf8' }
-			)
-				.split( '\0' )
-				.filter( Boolean )
-		: [];
-	const matches = ( category, optional = false ) => {
+	const matcher = ( category, optional = false ) => {
 		const globs = filters[ category ];
 		if ( optional && globs === undefined ) {
-			return false;
+			return null;
 		}
 		if (
 			! Array.isArray( globs ) ||
@@ -70,18 +67,56 @@ function changedCategories( baseRef ) {
 				`Expected a flat list of path globs for ${ category }.`
 			);
 		}
-		const matchPath = picomatch( globs, { dot: true } );
-		return ! baseRef || paths.some( ( filename ) => matchPath( filename ) );
+		return picomatch( globs, { dot: true } );
 	};
-	return {
-		php: matches( 'php' ),
-		frontend: matches( 'frontend', true ),
-		docs: matches( 'docs', true ),
-		workflows: matches( 'workflows' ) && Boolean( baseRef ),
+	const matchers = Object.entries( {
+		php: matcher( 'php' ),
+		frontend: matcher( 'frontend', true ),
+		docs: matcher( 'docs', true ),
+		workflows: matcher( 'workflows' ),
+	} );
+	const changed = Object.fromEntries(
+		matchers.map( ( [ category, matchPath ] ) => [
+			category,
+			! baseRef && category !== 'workflows' && matchPath !== null,
+		] )
+	);
+	if ( ! baseRef ) {
+		return changed;
+	}
+
+	const diff = spawn(
+		'git',
+		[ 'diff', '--name-only', '--no-renames', '-z', baseRef, 'HEAD', '--' ],
+		{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
+	);
+	const readPaths = async () => {
+		let remainder = '';
+		for await ( const chunk of diff.stdout.setEncoding( 'utf8' ) ) {
+			const paths = ( remainder + chunk ).split( '\0' );
+			remainder = paths.pop();
+			for ( const [ category, matchPath ] of matchers ) {
+				if ( matchPath && ! changed[ category ] ) {
+					changed[ category ] = paths.some( ( filename ) =>
+						matchPath( filename )
+					);
+				}
+			}
+		}
 	};
+	const [ [ status, signal ] ] = await Promise.all( [
+		once( diff, 'close' ),
+		readPaths(),
+	] );
+	if ( status !== 0 ) {
+		throw new Error(
+			`git diff exited with ${ signal ?? `status ${ status }` }.`
+		);
+	}
+	return changed;
 }
 
-function plan( args ) {
+async function plan( args ) {
 	const { values } = parseArgs( {
 		args,
 		options: {
@@ -94,7 +129,8 @@ function plan( args ) {
 	verifyBase( baseRef );
 	verifyBase( baseSHA );
 
-	const { php, frontend, docs, workflows } = changedCategories( baseRef );
+	const { php, frontend, docs, workflows } =
+		await changedCategories( baseRef );
 	if ( workflows ) {
 		return [];
 	}
@@ -173,9 +209,12 @@ function prepare( args ) {
 	const [ type, phpVersion ] = args;
 	const needsPHP = [ 'php-lint', 'php-isolated', 'phpstan' ].includes( type );
 	const checkOnly = type === 'js' && args[ 1 ] === '--check-only';
-	if ( args.length !== ( needsPHP || checkOnly ? 2 : 1 ) ) {
+	if (
+		args.length !== ( needsPHP || checkOnly ? 2 : 1 ) ||
+		( needsPHP && ! /^\d+\.\d+$/.test( phpVersion ) )
+	) {
 		throw new Error(
-			'Usage: woo-extension-tooling local-ci-prepare <job type> [PHP version | --check-only]'
+			'Usage: woo-extension-tooling local-ci-prepare <job type> [PHP major.minor | --check-only (js only)]'
 		);
 	}
 	if (
@@ -238,9 +277,17 @@ function prepare( args ) {
 					'Pin a full Node.js version in .nvmrc for local CI.'
 				);
 			}
-			const pnpm = readJSON( 'package.json' ).packageManager?.match(
-				/^pnpm@([^+]+)(?:\+.*)?$/
-			)?.[ 1 ];
+			const { packageManager } = readJSON( 'package.json' );
+			const pnpm =
+				typeof packageManager === 'string' &&
+				packageManager.match(
+					/^pnpm@(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\+[\w.-]+)?$/
+				)?.[ 1 ];
+			if ( ! pnpm ) {
+				throw new Error(
+					'Pin a pnpm version in package.json for local CI.'
+				);
+			}
 			checkVersion( 'Node.js', process.versions.node, node );
 			checkVersion( 'pnpm', output( 'pnpm', [ '--version' ] ), pnpm );
 			if ( ! checkOnly ) {

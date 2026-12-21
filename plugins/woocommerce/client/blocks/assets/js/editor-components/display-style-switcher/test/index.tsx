@@ -139,6 +139,54 @@ describe( 'DisplayStyleSwitcher', () => {
 		mockReplaceBlock.mockClear();
 	} );
 
+	it( 'lists the styles for each context key, in the order of the keys', () => {
+		const parent = 'woocommerce/product-filter-price';
+		mockParentBlock = {
+			clientId: 'parent-client-id',
+			name: parent,
+			innerBlocks: [],
+		};
+		mockBlockTypes = [
+			makeBlockType( {
+				name: 'test/list',
+				title: 'List',
+				ancestor: [ parent ],
+				usesContext: [ 'woocommerce/selectableItems' ],
+			} ),
+			makeBlockType( {
+				name: 'test/slider',
+				title: 'Slider',
+				ancestor: [ parent ],
+				usesContext: [ 'woocommerce/rangeInput' ],
+			} ),
+			makeBlockType( {
+				name: 'test/chips',
+				title: 'Chips',
+				ancestor: [ parent ],
+				usesContext: [ 'woocommerce/removableItems' ],
+			} ),
+		];
+
+		render(
+			<DisplayStyleSwitcher
+				clientId="parent-client-id"
+				currentStyle="test/slider"
+				contextKey={ [
+					'woocommerce/rangeInput',
+					'woocommerce/selectableItems',
+				] }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		// Slider comes first because its key comes first. Chips uses neither key.
+		expect(
+			screen
+				.getAllByRole( 'button' )
+				.map( ( button ) => button.textContent )
+		).toEqual( [ 'Slider', 'List' ] );
+	} );
+
 	it( 'includes only blocks with display style support, matching ancestor, and matching context', () => {
 		mockBlockTypes = [
 			makeBlockType( {
