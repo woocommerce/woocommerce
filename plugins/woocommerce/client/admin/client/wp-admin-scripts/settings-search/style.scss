@@ -1,0 +1,380 @@
+$mark-background: #ffd84d;
+$muted-text: #646970;
+$border: #c3c4c7;
+
+@mixin search-mark {
+	background: $mark-background;
+	color: inherit;
+	border-radius: 2px;
+}
+
+// Search box in the header.
+.wc-settings-search-box {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-inline: 12px;
+
+	label {
+		font-weight: 500;
+		white-space: nowrap;
+	}
+
+	// Same height as the text field: WordPress makes its selects taller.
+	select {
+		height: 32px;
+		min-height: 32px;
+		margin: 0;
+		padding-block: 0;
+		line-height: 30px;
+	}
+
+	input[type="search"] {
+		width: 240px;
+		max-width: 40vw;
+		min-height: 32px;
+		margin: 0;
+		padding-block: 0;
+		padding-inline: 8px;
+	}
+}
+
+.wc-settings-search-badge {
+	display: inline-block;
+	margin-inline-start: 8px;
+	padding: 0 6px;
+	border: 1px solid $border;
+	border-radius: 2px;
+	background: #f6f7f7;
+	color: $muted-text;
+	font-size: 11px;
+	font-weight: 400;
+	line-height: 18px;
+	vertical-align: middle;
+
+	// The plugin name reads as a label of where the result comes from, not as part of what it is.
+	&--source {
+		border-style: dashed;
+		background: transparent;
+	}
+}
+
+// Dropdown with the first results, rendered in the body.
+.wc-settings-search-dropdown {
+	position: absolute;
+	// Just below the WordPress admin bar, so that the dropdown goes behind it when the page scrolls.
+	z-index: 99998;
+	width: 420px;
+	max-width: calc(100vw - 16px);
+	max-height: 70vh;
+	overflow-y: auto;
+	border: 1px solid $border;
+	border-radius: 4px;
+	background: #fff;
+	box-shadow: 0 3px 10px rgba(0, 0, 0, 0.15);
+
+	ul {
+		margin: 0;
+	}
+
+	li {
+		margin: 0;
+		border-bottom: 1px solid #f0f0f1;
+
+		&:last-child {
+			border-bottom: 0;
+		}
+
+		&:hover {
+			background: #f0f6fc;
+		}
+
+		// The option chosen with the arrow keys: the focus stays in the search box, so this is its focus ring.
+		&.is-active {
+			background: #f0f6fc;
+			outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+			outline-offset: -2px;
+		}
+	}
+
+	a {
+		display: block;
+		padding: 8px 12px;
+		color: inherit;
+		text-decoration: none;
+
+		&:focus {
+			box-shadow: none;
+		}
+	}
+
+	mark {
+		@include search-mark;
+	}
+
+	&__location,
+	&__description {
+		display: block;
+		overflow: hidden;
+		color: $muted-text;
+		font-size: 12px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__title {
+		display: block;
+		font-weight: 600;
+	}
+
+	&__all a {
+		color: var(--wp-admin-theme-color, #2271b1);
+		text-align: center;
+	}
+
+	&__empty {
+		margin: 0;
+		padding: 12px;
+		color: $muted-text;
+	}
+}
+
+// Results screen.
+// The settings form, which this screen doesn't have, is what paints the grey behind the tabs and the settings.
+.wc-settings-search-screen {
+	padding-block-end: 40px;
+	background: #f0f0f1;
+}
+
+.wc-settings-search-results {
+	max-width: 900px;
+	padding-inline: 24px;
+
+	&__heading {
+		margin: 20px 0 8px;
+		font-size: 1.3em;
+	}
+
+	&__note {
+		color: $muted-text;
+		font-style: italic;
+	}
+
+	&__empty {
+		margin-top: 12px;
+		padding: 16px 20px;
+		border: 1px solid $border;
+		background: #fff;
+	}
+
+	&__suggestions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin: 0;
+	}
+
+	&__recent-footer {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 16px;
+		align-items: baseline;
+		margin-block-start: 12px;
+		color: $muted-text;
+
+		form {
+			display: inline;
+		}
+	}
+
+	.tablenav {
+		margin-top: 12px;
+	}
+}
+
+.wc-settings-search-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-block: 12px;
+
+	.subsubsub {
+		float: none;
+		margin: 0;
+	}
+}
+
+// Name of a settings tab above its results, when the results are grouped by tab.
+.wc-settings-search-group-heading {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	margin: 18px 0 6px;
+	font-size: 14px;
+
+	a {
+		text-decoration: none;
+	}
+
+	.count {
+		color: $muted-text;
+		font-size: 12px;
+		font-weight: 400;
+	}
+}
+
+.wc-settings-search-list {
+	margin: 0;
+	border: 1px solid $border;
+	background: #fff;
+}
+
+.wc-settings-search-result {
+	margin: 0;
+	padding: 12px 16px;
+	border-bottom: 1px solid #f0f0f1;
+
+	&:last-child {
+		border-bottom: 0;
+	}
+
+	mark {
+		@include search-mark;
+	}
+
+	&__location {
+		color: $muted-text;
+		font-size: 12px;
+
+		a {
+			color: inherit;
+			text-decoration: none;
+
+			&:hover {
+				text-decoration: underline;
+			}
+		}
+	}
+
+	&__title {
+		margin: 2px 0;
+		font-size: 14px;
+		font-weight: 600;
+
+		a {
+			text-decoration: none;
+		}
+	}
+
+	&__description,
+	&__tip,
+	&__keywords {
+		margin: 2px 0 0;
+	}
+
+	&__tip,
+	&__keywords {
+		color: $muted-text;
+		font-size: 12px;
+	}
+}
+
+// Arriving at a setting from a search result.
+.wc-settings-search-return.notice {
+	margin: 16px 0 8px;
+	border: 1px solid #c3c4c7;
+	border-inline-start: 4px solid var(--wp-admin-theme-color, #2271b1);
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+// The Payments screens have wider side margins than the other settings screens.
+#mainform:has(> [id^="experimental_wc_settings_payments"]) > .wc-settings-search-return.notice {
+	margin-inline: 24px;
+}
+
+// Floating copy of the notice, shown while the notice is scrolled out of view. It looks like a snackbar.
+.wc-settings-search-return-toast {
+	position: fixed;
+	z-index: 9990;
+	inset-block-end: 24px;
+	inset-inline: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: fit-content;
+	max-width: calc(100vw - 32px);
+	margin-inline: auto;
+	padding-block: 10px;
+	padding-inline: 16px 8px;
+	border-radius: 4px;
+	background: #1e1e1e;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+	color: #fff;
+	font-size: 13px;
+
+	&[hidden] {
+		display: none;
+	}
+
+	a {
+		color: #fff;
+
+		&:focus {
+			box-shadow: 0 0 0 2px #fff;
+			// Shown in place of the shadow when the colors are forced.
+			outline: 2px solid transparent;
+		}
+	}
+
+	&__dismiss {
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		border: 0;
+		border-radius: 2px;
+		background: none;
+		color: #fff;
+		font-size: 20px;
+		line-height: 1;
+		cursor: pointer;
+
+		&:hover {
+			background: rgba(255, 255, 255, 0.15);
+		}
+
+		&:focus-visible {
+			outline: 2px solid #fff;
+		}
+	}
+}
+
+.wc-settings-search-target {
+	outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+	outline-offset: 2px;
+	border-radius: 2px;
+	scroll-margin-top: 120px;
+}
+
+.wc-settings-search-target-part {
+	scroll-margin-top: 130px;
+}
+
+.wc-settings-search-target-frame-container {
+	position: relative;
+}
+
+// One outline around the heading, the description and the settings of a group.
+.wc-settings-search-target-frame {
+	position: absolute;
+	box-sizing: border-box;
+	border: 2px solid var(--wp-admin-theme-color, #2271b1);
+	border-radius: 4px;
+	pointer-events: none;
+}
+
+::highlight(wc-settings-search-term) {
+	background-color: $mark-background;
+	color: inherit;
+}
