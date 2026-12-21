@@ -114,7 +114,7 @@
 		"@wordpress/url": "catalog:wp-min",
 		"clsx": "2.1.x",
 		"deepmerge": "^4.3.1",
-		"lodash": "^4.18.1"
+		"fast-deep-equal": "^3.1.3"
 	},
 	"peerDependencies": {
 		"react": "18.3.x",
@@ -128,7 +128,6 @@
 		"@types/history": "^4.7.11",
 		"@types/jest": "catalog:types",
 		"@types/js-cookie": "^3.0.2",
-		"@types/lodash": "catalog:types",
 		"@types/node": "catalog:types",
 		"@types/react": "catalog:types",
 		"@types/react-dom": "catalog:types",
