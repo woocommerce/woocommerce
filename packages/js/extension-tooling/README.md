@@ -111,7 +111,7 @@ For PHPUnit, configure a named image per PHP version in `docker.images` and use 
 }
 ```
 
-The planner uses the shared PHPUnit matrix and preserves each leg's versions, environment, Composer script and post-test hook. Actions handles the `previous` WordPress release, custom provisioning, private plugin versions, coverage reports and PR version overrides. Only enable new rules after pinning a shared PR workflow that accepts them. Keep coding standards out of the shallow Docker checkout.
+The planner uses the shared PHPUnit matrix and preserves each leg's versions, environment, Composer script and post-test hook. If a leg requests the previous WordPress release, the planner consults the WordPress stable version API. An unavailable version leaves that leg in Actions. Custom provisioning, private plugin versions, coverage reports and PR version overrides stay in Actions. Only enable new rules after pinning a shared PR workflow that accepts them. Keep coding standards out of the shallow Docker checkout.
 
 ## Playwright configuration defaults
 

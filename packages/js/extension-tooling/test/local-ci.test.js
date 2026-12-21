@@ -691,3 +691,61 @@ test( 'refuses a PHPUnit run outside the isolated local CI container', ( context
 	assert.notEqual( result.status, 0 );
 	assert.match( result.stderr, /dedicated Docker image/ );
 } );
+
+test( 'resolves previous WordPress like Actions and drops only that leg when offline', ( context ) => {
+	const { directory } = plugin( context );
+	write(
+		directory,
+		'package.json',
+		JSON.stringify( {
+			name: 'example-plugin',
+			config: {
+				woo: {
+					phpunit: {
+						legs: [
+							{ php: '8.4', wp: 'previous' },
+							{ php: '8.4' },
+						],
+					},
+				},
+			},
+		} )
+	);
+	write( directory, 'example-plugin.php', '' );
+	write( directory, 'bin/install.sh', '' );
+	write(
+		directory,
+		'versions.cjs',
+		`
+		global.fetch = async () => {
+			if ( ! process.env.RELEASES ) throw new Error( 'offline' );
+			return { ok: true, json: async () => JSON.parse( process.env.RELEASES ) };
+		};
+	`
+	);
+	const versions = ( releases ) => {
+		const result = command(
+			directory,
+			process.execPath,
+			[ '--require', './versions.cjs', cli, 'local-ci-plan' ],
+			{ RELEASES: releases ? JSON.stringify( releases ) : '' }
+		);
+		assert.equal( result.status, 0, result.stderr );
+		return JSON.parse( result.stdout )
+			.filter( ( job ) => job.type === 'phpunit' )
+			.map( ( job ) => JSON.parse( job.command ).leg.wp );
+	};
+	assert.deepEqual(
+		versions( {
+			'7.0': 'latest',
+			'6.9.9': 'outdated',
+			'6.9.11': 'outdated',
+		} ),
+		[ '6.9.11', 'latest' ]
+	);
+	assert.deepEqual(
+		versions( { '7.2.1': 'latest', 7.1: 'outdated', '7.10': 'outdated' } ),
+		[ '7.1', 'latest' ]
+	);
+	assert.deepEqual( versions(), [ 'latest' ] );
+} );

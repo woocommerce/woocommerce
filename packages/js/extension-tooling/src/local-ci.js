@@ -130,9 +130,47 @@ async function changedCategories( baseRef ) {
 	return changed;
 }
 
-function unitLegs() {
-	// Use the PR defaults regardless of the developer's shell. The workflow
-	// resolves "previous" via the WordPress API and owns version overrides.
+async function previousWordPress() {
+	// Match plugin-phpunit.yml. Actions still requires the exact resolved label.
+	try {
+		const response = await fetch(
+			'https://api.wordpress.org/core/stable-check/1.0/',
+			{
+				signal: AbortSignal.timeout( 5000 ),
+			}
+		);
+		if ( ! response.ok ) {
+			return '';
+		}
+		const releases = await response.json();
+		const versions = Object.keys( releases ).filter( ( v ) =>
+			/^\d+\.\d+(?:\.\d+)?$/.test( v )
+		);
+		const latest = versions.filter( ( v ) => releases[ v ] === 'latest' );
+		if ( latest.length !== 1 ) {
+			return '';
+		}
+		const [ major, minor ] = latest[ 0 ].split( '.' ).map( Number );
+		const series = minor ? `${ major }.${ minor - 1 }` : `${ major - 1 }.9`;
+		return (
+			versions
+				.filter( ( v ) => v === series || v.startsWith( series + '.' ) )
+				.sort( ( a, b ) =>
+					a.localeCompare( b, 'en', { numeric: true } )
+				)
+				.at( -1 ) ?? ''
+		);
+	} catch {
+		// If the API is unreachable, leave just these legs to Actions.
+		return '';
+	}
+}
+
+async function unitLegs( legs ) {
+	const previous = legs.some( ( leg ) => leg.wp === 'previous' )
+		? await previousWordPress()
+		: '';
+	// Use the PR defaults regardless of the developer's shell.
 	const matrix = execFileSync( 'bash', [ reader, '--phpunit-matrix' ], {
 		encoding: 'utf8',
 		env: {
@@ -142,7 +180,7 @@ function unitLegs() {
 			REQUESTED_WP: '',
 			REQUESTED_WC: '',
 			REQUESTED_PHP: '',
-			PREVIOUS_WP: '',
+			PREVIOUS_WP: previous,
 		},
 	} );
 	return JSON.parse( matrix ).filter(
@@ -174,7 +212,7 @@ async function plan( args ) {
 		return [];
 	}
 
-	const { slug, capabilities, phpLint, mainFile } = JSON.parse(
+	const { slug, capabilities, phpLint, mainFile, phpunit } = JSON.parse(
 		output( 'bash', [ reader ] )
 	);
 	const jobs = [];
@@ -215,7 +253,7 @@ async function plan( args ) {
 			fs.existsSync( mainFile ) &&
 			fs.existsSync( 'bin/install.sh' )
 		) {
-			for ( const leg of unitLegs() ) {
+			for ( const leg of await unitLegs( phpunit.legs ) ) {
 				add( `PHP / ${ leg.label }`, 'phpunit', {
 					phpVersion: leg.php,
 					leg,
