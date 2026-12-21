@@ -6080,6 +6080,18 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertNotWPError( $range );
 		$this->assertSame( array( $early->get_id() ), array_column( $range['orders'], 'id' ), 'date_after 08:00 together with date_before 10:00 store time should return only the order created at 09:00.' );
+
+		$range_on_bounds = wp_get_ability( 'woocommerce/orders-query' )->execute(
+			array(
+				'billing_email' => $email,
+				'date_after'    => '2025-07-15T09:00:00',
+				'date_before'   => '2025-07-15T11:00:00',
+				'per_page'      => 2,
+			)
+		);
+
+		$this->assertNotWPError( $range_on_bounds );
+		$this->assertSame( array(), array_column( $range_on_bounds['orders'], 'id' ), 'date_after 09:00 together with date_before 11:00 should exclude the orders created at exactly those times, like a single bound does.' );
 	}
 
 	/**

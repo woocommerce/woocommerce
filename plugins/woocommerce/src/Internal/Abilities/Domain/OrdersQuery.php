@@ -478,7 +478,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		list( $after_timestamp, $before_timestamp ) = $timestamps;
 
 		if ( null !== $after_timestamp && null !== $before_timestamp ) {
-			return $after_timestamp . '...' . $before_timestamp;
+			return ( $after_timestamp + 1 ) . '...' . ( $before_timestamp - 1 );
 		}
 
 		return null !== $after_timestamp ? '>' . $after_timestamp : '<' . $before_timestamp;
