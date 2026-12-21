@@ -7,7 +7,6 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\FeaturePluginCompatibility;
 use Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
@@ -118,7 +117,7 @@ class StagedOrdersCompatibility implements RegisterHooksInterface {
 		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only reads which settings tab is shown.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
-		if ( ! $screen || 'woocommerce_page_wc-settings' !== $screen->id || AgenticCommerceSettings::TAB !== $tab || ! current_user_can( 'manage_woocommerce' ) || ! ExtensibleAbilities::is_enabled() ) {
+		if ( ! $screen || 'woocommerce_page_wc-settings' !== $screen->id || AgenticCommerceSettings::TAB !== $tab || ! current_user_can( 'manage_woocommerce' ) || ! ExtensibleAbilitiesRuntime::is_enabled() ) {
 			return;
 		}
 
