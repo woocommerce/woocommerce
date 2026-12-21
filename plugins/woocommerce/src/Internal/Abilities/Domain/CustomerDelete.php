@@ -99,10 +99,9 @@ class CustomerDelete extends ActionableAbility {
 					'public' => true,
 					'type'   => 'tool',
 				),
-				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => false,
+					'idempotent'  => true,
 					'destructive' => true,
 				),
 			),
@@ -313,7 +312,7 @@ class CustomerDelete extends ActionableAbility {
 		return new \WP_Error(
 			'woocommerce_ability_customer_not_found',
 			/* translators: %d: customer ID. */
-			sprintf( __( 'Customer %d does not exist. Use the woocommerce/customers-query ability to find the customer ID.', 'woocommerce' ), $customer_id ),
+			sprintf( __( 'Customer %d does not exist.', 'woocommerce' ), $customer_id ),
 			array( 'status' => 404 )
 		);
 	}
