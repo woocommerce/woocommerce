@@ -38,6 +38,8 @@ Possible uses of the Store API include:
 
 Resources in the Store API are all found within the `wc/store/v1` namespace, and since this API extends the WordPress API, accessing it requires the `/wp-json/` base. Currently, the only version is `v1`. If the version is omitted, `v1` will be served.
 
+The [UCP API](./ucp.md) uses Store API components but has its own `wc/ucp/v1` namespace and request format.
+
 Examples:
 
 ```http

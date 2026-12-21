@@ -49,6 +49,7 @@
 		"stylelint": "catalog:tooling"
 	},
 	"dependencies": {
+		"dompurify": "3.5.1",
 		"sourcebuster": "github:woocommerce/sourcebuster-js#b28980f98d8ed3f35ac84974e603a6c3bd103752"
 	},
 	"config": {

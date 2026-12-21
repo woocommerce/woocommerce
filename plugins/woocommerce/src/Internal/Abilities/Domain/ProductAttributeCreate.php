@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeAbilityTrait;
 
@@ -154,10 +155,17 @@ class ProductAttributeCreate extends AbstractDomainAbility implements AbilityDef
 			$code = self::CREATE_ERRORS[ $id->get_error_code() ] ?? 'woocommerce_ability_product_attribute_create_failed';
 			return new \WP_Error( $code, $id->get_error_message(), $id->get_error_data() );
 		}
+		if ( 0 === $id ) {
+			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', __( 'The attribute could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
 		$attributes = wc_get_attribute_taxonomies();
 		if ( ! isset( $attributes[ 'id:' . $id ] ) ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', __( 'The attribute was created but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return ExtensibleAbilitiesRuntime::saved_write_error(
+				new \WP_Error( 'woocommerce_ability_product_attribute_not_read_back', __( 'The attribute was created but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) ),
+				'product_attribute',
+				$id
+			);
 		}
 
 		$attribute = self::format_product_attribute( $attributes[ 'id:' . $id ], 0 );

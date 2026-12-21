@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -131,7 +131,7 @@ trait ShippingZoneAbilityTrait {
 			$data['settings'] = (object) $settings;
 		}
 
-		return ExtensibleAbilities::add_fields_to_object( $data, 'shipping_method', $method );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'shipping_method', $method );
 	}
 
 	/**
@@ -384,6 +384,6 @@ trait ShippingZoneAbilityTrait {
 			'additionalProperties' => false,
 		);
 
-		return ExtensibleAbilities::add_fields_schema( $schema, 'shipping_method' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'shipping_method' );
 	}
 }

@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
@@ -211,8 +212,8 @@ trait ProductAbilityTrait {
 		}
 		$properties = array_merge( $properties, self::get_product_mutation_field_schemas_for_fields( self::get_variation_config()['fields'], true ) );
 
-		if ( ExtensibleAbilities::is_enabled() ) {
-			$properties['extensions'] = ExtensibleAbilities::get_input_schema( 'product', array( self::class, 'field_applies_to_variations' ) );
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$properties['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( 'product', array( self::class, 'field_applies_to_variations' ) );
 		}
 
 		return array(
@@ -1979,15 +1980,18 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Format a product after a save, retaining the saved object if reloading fails.
+	 * Format a product as it is stored after a save, so the response shows what hooks and after-save callbacks wrote.
 	 *
 	 * @param \WC_Product $product Saved product object.
-	 * @return array|\WP_Error
+	 * @return array|\WP_Error A WP_Error when the product cannot be read back.
 	 */
 	protected static function format_saved_product_for_response( \WC_Product $product ) {
 		$stored = wc_get_product( $product->get_id() );
+		if ( ! $stored instanceof \WC_Product ) {
+			return new \WP_Error( 'woocommerce_ability_product_not_read_back', __( 'The product was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
-		return self::format_product_for_response( $stored instanceof \WC_Product ? $stored : $product );
+		return self::format_product_for_response( $stored );
 	}
 
 	/**
@@ -1997,7 +2001,7 @@ trait ProductAbilityTrait {
 	 * @return array|\WP_Error
 	 */
 	protected static function format_products_for_response( array $products ) {
-		ExtensibleAbilities::prime( 'product', $products );
+		ExtensibleAbilitiesRuntime::prime( 'product', $products );
 		$formatted = array();
 		foreach ( $products as $product ) {
 			$data = self::format_product_for_response( $product );
@@ -2108,7 +2112,7 @@ trait ProductAbilityTrait {
 			)
 		);
 
-		return ExtensibleAbilities::add_fields_to_object( $data, 'product', $product );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'product', $product );
 	}
 
 	/**
@@ -2157,7 +2161,7 @@ trait ProductAbilityTrait {
 		$schema['properties']['variations'] = array(
 			'type'        => 'array',
 			'description' => __( 'The variations the call created or changed, in input order. Deleted variations are not listed.', 'woocommerce' ),
-			'items'       => ExtensibleAbilities::add_fields_schema( self::get_single_product_output_schema(), 'product', array( self::class, 'field_applies_to_variations' ) ),
+			'items'       => ExtensibleAbilitiesRuntime::add_fields_schema( self::get_single_product_output_schema(), 'product', array( self::class, 'field_applies_to_variations' ) ),
 		);
 
 		return $schema;
@@ -2295,7 +2299,7 @@ trait ProductAbilityTrait {
 	 * @return array
 	 */
 	protected static function get_product_output_schema(): array {
-		return ExtensibleAbilities::add_fields_schema( self::get_single_product_output_schema(), 'product' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( self::get_single_product_output_schema(), 'product' );
 	}
 
 	/**

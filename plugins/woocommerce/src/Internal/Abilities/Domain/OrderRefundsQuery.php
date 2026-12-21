@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderRefundAbilityTrait;
 
@@ -82,7 +82,7 @@ class OrderRefundsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			return $order;
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'order_refund', $input );
+		$extension_args = ExtensibleAbilitiesRuntime::get_query_args( 'order_refund', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}
@@ -117,7 +117,7 @@ class OrderRefundsQuery extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		$refunds = array_values( $refunds );
-		ExtensibleAbilities::prime( 'order_refund', $refunds );
+		ExtensibleAbilitiesRuntime::prime( 'order_refund', $refunds );
 
 		$items = array();
 		foreach ( $refunds as $refund ) {
@@ -163,7 +163,7 @@ class OrderRefundsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			'additionalProperties' => false,
 		);
 
-		return ExtensibleAbilities::add_query_filters_schema( $schema, 'order_refund' );
+		return ExtensibleAbilitiesRuntime::add_query_filters_schema( $schema, 'order_refund' );
 	}
 
 	/**

@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -94,7 +94,7 @@ trait ProductAttributeAbilityTrait {
 	 * @return array[]|\WP_Error The error of an extension field that failed.
 	 */
 	private static function format_product_attribute_terms( array $attributes ) {
-		ExtensibleAbilities::prime( 'product_term', array_merge( ...array_column( $attributes, 'terms' ) ) );
+		ExtensibleAbilitiesRuntime::prime( 'product_term', array_merge( ...array_column( $attributes, 'terms' ) ) );
 		foreach ( $attributes as $index => $attribute ) {
 			foreach ( $attribute['terms'] as $key => $term ) {
 				$data = self::format_term( $term );
@@ -138,7 +138,7 @@ trait ProductAttributeAbilityTrait {
 				),
 				'terms'        => array(
 					'type'  => 'array',
-					'items' => ExtensibleAbilities::add_fields_schema(
+					'items' => ExtensibleAbilitiesRuntime::add_fields_schema(
 						array(
 							'type'                 => 'object',
 							'properties'           => array(

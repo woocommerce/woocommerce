@@ -4,7 +4,10 @@ const fs = require( 'node:fs' );
 const os = require( 'node:os' );
 const path = require( 'node:path' );
 const { test } = require( 'node:test' );
+const yaml = require( 'js-yaml' );
+const picomatch = require( 'picomatch' );
 const jsReceiptCases = require( './fixtures/local-ci-js-receipts.json' );
+const routingCases = require( './fixtures/local-ci-routing.json' );
 
 const cli = path.join( __dirname, '../bin/woo-extension-tooling.js' );
 const spelling = 'CI / Spelling / Check for typos';
@@ -162,6 +165,103 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 	);
 } );
 
+const swwRepos = process.env.SWW_CI_REPOS_DIR;
+
+for ( const { plugin: slug, file, php, frontend } of routingCases ) {
+	test( `plans the owning checks for ${ slug } changes to ${ file }`, ( context ) => {
+		const { directory } = plugin( context, {
+			capabilities: { jsTests: true, isolated: true },
+			jsCoverage: false,
+		} );
+		let filters = {
+			php: [ php || '**/*.php' ],
+			...( frontend && { frontend: [ frontend ] } ),
+			docs: [ '**/*.md' ],
+			workflows: [ '.github/**' ],
+		};
+		if ( swwRepos ) {
+			const readFilter = ( name ) =>
+				yaml.load(
+					fs.readFileSync(
+						path.join(
+							swwRepos,
+							`woocommerce-${ slug }`,
+							'.github',
+							name
+						),
+						'utf8'
+					)
+				);
+			filters = readFilter( 'paths-filter.yml' );
+			const { product } = readFilter( 'product-filter.yml' );
+			assert.equal(
+				product.every( ( glob ) =>
+					picomatch( glob, { dot: true } )( 'README.md' )
+				),
+				false,
+				'A docs-only change skips the product build'
+			);
+		}
+		write(
+			directory,
+			'.github/paths-filter.yml',
+			JSON.stringify( filters )
+		);
+		let base = commit( directory );
+		const expected = [ spelling ];
+		if ( php ) {
+			expected.push( lint( '8.4' ), isolated( '8.4' ), phpstan );
+		}
+		if ( frontend ) {
+			expected.push( js );
+		}
+		const assertPlan = ( change, paths = [ file ] ) => {
+			// GitHub's paths-filter matches any flat category glob and receives
+			// a rename as one removed path and one added path.
+			for ( const [ category, glob ] of Object.entries( {
+				php,
+				frontend,
+			} ) ) {
+				assert.equal(
+					( filters[ category ] ?? [] ).some( ( pattern ) => {
+						const matchPath = picomatch( pattern, { dot: true } );
+						return paths.some( ( filename ) =>
+							matchPath( filename )
+						);
+					} ),
+					Boolean( glob ),
+					`${ change } selects ${ category } in GitHub Actions`
+				);
+			}
+			const head = commit( directory );
+			const jobs = plan( directory, base );
+			assert.deepEqual(
+				jobs.map( ( job ) => job.name ),
+				expected,
+				change
+			);
+			if ( frontend ) {
+				assert.equal(
+					JSON.parse( jobs.at( -1 ).command ).jsTests,
+					true
+				);
+			}
+			base = head;
+		};
+
+		write( directory, file, 'original content' );
+		assertPlan( 'add' );
+		write( directory, file, 'edited content' );
+		assertPlan( 'edit' );
+		git( directory, 'mv', file, 'renamed.txt' );
+		assertPlan( 'rename away', [ file, 'renamed.txt' ] );
+		git( directory, 'mv', 'renamed.txt', file );
+		assertPlan( 'rename into place', [ 'renamed.txt', file ] );
+		fs.unlinkSync( path.join( directory, file ) );
+		assertPlan( 'delete' );
+	} );
+}
+
 test( 'gates private stubs and disabled suites while keeping ordinary PHP matches', ( context ) => {
 	const { directory, base } = plugin( context, {
 		capabilities: { js: false },
@@ -204,6 +304,50 @@ test( 'plans PHP jobs without frontend or docs filters', ( context ) => {
 	write( directory, '.github/workflows/test.yml', 'name: Test\n' );
 	commit( directory );
 	assert.deepEqual( plan( directory, code ), [] );
+} );
+
+test( 'skips JavaScript jobs without a base when frontend and docs filters are missing', ( context ) => {
+	const { directory } = plugin( context, { jsCoverage: false } );
+	write(
+		directory,
+		'.github/paths-filter.yml',
+		'php: ["**/*.php"]\nworkflows: [".github/**"]\n'
+	);
+	commit( directory );
+
+	assert.deepEqual(
+		plan( directory ).map( ( job ) => job.name ),
+		[ spelling, lint( '8.4' ), phpstan ]
+	);
+} );
+
+test( 'plans jobs when changed paths exceed the Git output buffer', ( context ) => {
+	const { directory, base } = plugin( context );
+	for ( let index = 0; index < 5_000; index++ ) {
+		write( directory, index + 'x'.repeat( 210 ) + '.txt', '' );
+	}
+	write( directory, 'z-plugin.php', '<?php\n' );
+	commit( directory );
+
+	assert.deepEqual(
+		plan( directory, base ).map( ( job ) => job.name ),
+		[ spelling, lint( '8.4' ), phpstan ]
+	);
+} );
+
+test( 'plans PHPStan with an explicit public Packagist repository', ( context ) => {
+	const { directory } = plugin( context );
+	write(
+		directory,
+		'tools/php-stubs/composer.json',
+		JSON.stringify( {
+			repositories: [
+				{ type: 'composer', url: 'https://repo.packagist.org' },
+			],
+		} )
+	);
+
+	assert.ok( plan( directory ).some( ( job ) => job.name === phpstan ) );
 } );
 
 for ( const [ form, phpFilter ] of [
@@ -346,7 +490,41 @@ test( 'requires a full Node version pin before preparing JavaScript', ( context 
 	}
 } );
 
-test( 'checks Git history and the PHP toolchain before running the PHP gate', ( context ) => {
+test( 'requires a pnpm pin before checking installed tools', ( context ) => {
+	const { directory } = plugin( context );
+	for ( const packageManager of [ undefined, 'npm@11.0.0', 'pnpm@latest' ] ) {
+		write(
+			directory,
+			'package.json',
+			JSON.stringify( { packageManager } )
+		);
+		const result = command(
+			directory,
+			process.execPath,
+			[ cli, 'local-ci-prepare', 'js', '--check-only' ],
+			{ PATH: directory }
+		);
+		assert.equal( result.status, 1 );
+		assert.match( result.stderr, /Pin a pnpm version in package\.json/ );
+	}
+} );
+
+test( 'rejects --check-only as a PHP version', ( context ) => {
+	const { directory } = plugin( context );
+	const result = command( directory, process.execPath, [
+		cli,
+		'local-ci-prepare',
+		'php-lint',
+		'--check-only',
+	] );
+	assert.equal( result.status, 1 );
+	assert.match(
+		result.stderr,
+		/^Usage: woo-extension-tooling local-ci-prepare/
+	);
+} );
+
+test( 'checks Git history, the PHP toolchain and installs before running the PHP gate', ( context ) => {
 	const { directory, base } = plugin( context );
 	write( directory, 'plugin.php', '<?php\n' );
 	write( directory, 'bin/hooks/php-lint.sh', 'echo hook >> calls.log\n' );
