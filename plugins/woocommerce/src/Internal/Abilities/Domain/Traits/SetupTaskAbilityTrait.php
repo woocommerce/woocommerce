@@ -19,21 +19,6 @@ defined( 'ABSPATH' ) || exit;
 trait SetupTaskAbilityTrait {
 
 	/**
-	 * The Core ability that does the work of each Core task, by list and task ID, since task IDs repeat across lists.
-	 * Extensions use the woocommerce_ability_setup_task_completed_by filter instead.
-	 *
-	 * @var array<string, array<string, string>>
-	 */
-	private static $completed_by = array(
-		'setup' => array(
-			'products' => 'woocommerce/product-create',
-			'payments' => 'woocommerce/payment-gateway-update',
-			'tax'      => 'woocommerce/tax-rate-create',
-			'shipping' => 'woocommerce/shipping-zone-create',
-		),
-	);
-
-	/**
 	 * Get the task lists the Home screen shows. Hidden lists, and lists without a task the user can view, are left out.
 	 *
 	 * @return array<string, TaskList>|\WP_Error
@@ -106,41 +91,12 @@ trait SetupTaskAbilityTrait {
 			'dismissable' => (bool) $task->is_dismissable(),
 		);
 
-		/**
-		 * Filters the ability that does the work of a WooCommerce Home setup task, so an extension can name its own ability for its own task.
-		 * The ability is returned only when it is registered.
-		 *
-		 * @since 11.5.0
-		 *
-		 * @param string $ability Ability name, or an empty string when no ability does the work.
-		 * @param Task   $task    The setup task.
-		 */
-		$ability = apply_filters( 'woocommerce_ability_setup_task_completed_by', self::get_core_completed_by( $task ), $task );
-		if ( is_string( $ability ) && '' !== $ability && wp_has_ability( $ability ) ) {
-			$item['completed_by'] = $ability;
-		}
-
 		$item['admin_url'] = (string) $task->get_action_url();
 		if ( '' === $item['admin_url'] ) {
 			$item['admin_url'] = admin_url( 'admin.php?page=wc-admin&task=' . rawurlencode( $task->get_id() ) );
 		}
 
 		return $item;
-	}
-
-	/**
-	 * Get the Core ability that does the work of a task, or an empty string.
-	 *
-	 * @param Task $task Task.
-	 * @return string
-	 */
-	private static function get_core_completed_by( Task $task ): string {
-		// With WooPayments active, the payments task completes only once WooPayments is onboarded, which no ability does.
-		if ( 'setup' === $task->get_parent_id() && 'payments' === $task->get_id() && class_exists( '\WC_Payments' ) ) {
-			return '';
-		}
-
-		return self::$completed_by[ $task->get_parent_id() ][ $task->get_id() ] ?? '';
 	}
 
 	/**
@@ -166,26 +122,22 @@ trait SetupTaskAbilityTrait {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'id'           => array( 'type' => 'string' ),
-				'list'         => array(
+				'id'          => array( 'type' => 'string' ),
+				'list'        => array(
 					'type'        => 'string',
 					'description' => __( 'The task list: setup for the first steps, extended for the things to do next.', 'woocommerce' ),
 				),
-				'title'        => array( 'type' => 'string' ),
-				'description'  => array( 'type' => 'string' ),
-				'status'       => array(
+				'title'       => array( 'type' => 'string' ),
+				'description' => array( 'type' => 'string' ),
+				'status'      => array(
 					'type' => 'string',
 					'enum' => array( 'incomplete', 'complete', 'dismissed' ),
 				),
-				'dismissable'  => array(
+				'dismissable' => array(
 					'type'        => 'boolean',
 					'description' => __( 'Whether woocommerce/setup-task-dismiss can dismiss the task. Other tasks complete when their setting is done.', 'woocommerce' ),
 				),
-				'completed_by' => array(
-					'type'        => 'string',
-					'description' => __( 'The ability that does the work of the task. Omitted when the merchant has to finish the task in the store admin.', 'woocommerce' ),
-				),
-				'admin_url'    => array(
+				'admin_url'   => array(
 					'type'        => 'string',
 					'format'      => 'uri',
 					'description' => __( 'Where the merchant finishes the task in the store admin.', 'woocommerce' ),

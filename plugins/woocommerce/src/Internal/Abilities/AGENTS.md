@@ -71,10 +71,6 @@ Write the guidance for the caller, which is usually an agent acting on the merch
 
 Clients identify the failure by its error code.
 
-## Link abilities that complete a setup task
-
-When a new ability does the work of a WooCommerce Home setup task, add it to the map in `Domain/Traits/SetupTaskAbilityTrait.php`. `woocommerce/setup-tasks-query` returns it as the task's `completed_by`. Extensions name the ability for their own tasks with the `woocommerce_ability_setup_task_completed_by` filter.
-
 ## Use `ExtensibleAbilitiesTestTrait` in tests
 
 A test that needs the `extensible_abilities` feature on uses `Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait`. Do not turn the feature on with `update_option()` alone, fire the init actions by hand, or reach into the registries of `ExtensibleAbilitiesRuntime` with reflection.

@@ -41,7 +41,7 @@ class SetupTasksQuery extends AbstractDomainAbility implements AbilityDefinition
 		return array(
 			'label'               => __( 'Query setup tasks', 'woocommerce' ),
 			'description'         => __(
-				'List the store setup tasks on WooCommerce > Home, such as adding products or setting up payments, tax and shipping. Returns the tasks still to do unless status says otherwise. A task completes when its setting is done: use the ability in completed_by, or send the merchant to admin_url. Dismiss an optional task with woocommerce/setup-task-dismiss.',
+				'List the store setup tasks on WooCommerce > Home, such as adding products or setting up payments, tax and shipping. Returns the tasks still to do unless status says otherwise. A task completes when its setting is done, and admin_url is where the merchant does that. Dismiss an optional task with woocommerce/setup-task-dismiss.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',

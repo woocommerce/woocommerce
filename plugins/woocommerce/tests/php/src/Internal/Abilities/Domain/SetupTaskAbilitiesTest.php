@@ -137,49 +137,18 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should name the ability that completes a task only when that ability is registered.
+	 * @testdox Should say which tasks can be dismissed and where the merchant finishes each one.
 	 */
-	public function test_query_returns_completed_by_only_for_registered_abilities(): void {
+	public function test_query_returns_dismissable_and_admin_url(): void {
 		$tasks = array_column( $this->query->execute( array( 'status' => 'all' ) )['tasks'], null, 'id' );
 
-		$this->assertSame( wp_has_ability( 'woocommerce/tax-rate-create' ), isset( $tasks['tax']['completed_by'] ) );
-		$this->assertArrayNotHasKey( 'completed_by', $tasks['marketing'], 'No ability does the work of the marketing task.' );
 		$this->assertNotSame( '', $tasks['marketing']['admin_url'] );
 		$this->assertTrue( $tasks['marketing']['dismissable'] );
 		$this->assertFalse( $tasks['tax']['dismissable'] );
 	}
 
 	/**
-	 * @testdox Should let an extension name the ability for a task, and drop a name that is not a registered ability.
-	 */
-	public function test_query_completed_by_is_filterable(): void {
-		$this->assertTrue( wp_has_ability( 'woocommerce/tax-rate-create' ), 'The test needs a registered ability to point to.' );
-		add_filter(
-			'woocommerce_ability_setup_task_completed_by',
-			static function ( $ability, $task ) {
-				switch ( $task->get_id() ) {
-					case 'marketing':
-						return 'woocommerce/tax-rate-create';
-					case 'tax':
-						return 'woocommerce/not-registered';
-					case 'shipping':
-						return array( 'woocommerce/shipping-zone-create' );
-				}
-				return $ability;
-			},
-			10,
-			2
-		);
-
-		$tasks = array_column( $this->query->execute( array( 'status' => 'all' ) )['tasks'], null, 'id' );
-
-		$this->assertSame( 'woocommerce/tax-rate-create', $tasks['marketing']['completed_by'] ?? null );
-		$this->assertArrayNotHasKey( 'completed_by', $tasks['tax'], 'An ability that is not registered is dropped.' );
-		$this->assertArrayNotHasKey( 'completed_by', $tasks['shipping'], 'A value that is not a string is dropped.' );
-	}
-
-	/**
-	 * @testdox Should dismiss the additional payments task, which shares its ID with the payments task, and name no ability for it.
+	 * @testdox Should dismiss the additional payments task, which shares its ID with the payments task.
 	 */
 	public function test_dismiss_payments_dismisses_additional_payments(): void {
 		$gateway          = WC()->payment_gateways()->payment_gateways()['bacs'];
@@ -195,7 +164,6 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$this->assertSame( 'extended', $result['task']['list'] );
 		$this->assertSame( 'dismissed', $result['task']['status'] );
-		$this->assertArrayNotHasKey( 'completed_by', $result['task'] );
 	}
 
 	/**
