@@ -1,8 +1,7 @@
 describe( 'Order refund amounts for a refund quantity', () => {
 	let $;
 
-	// One line: its price before tax, its tax, its quantity, and the quantity and amounts already refunded. linesLeft and
-	// remaining are set for an order whose total may be rounded at the store's precision.
+	// One line: its price before tax, its tax, its quantity, and the quantity and amounts already refunded.
 	const renderOrderItems = ( {
 		total,
 		tax,
@@ -10,13 +9,7 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		refundedQty = 0,
 		refundedTotal = 0,
 		refundedTax = 0,
-		linesLeft,
-		remaining,
 	} ) => {
-		const roundingGap =
-			undefined === linesLeft
-				? ''
-				: `data-lines_left="${ linesLeft }" data-remaining="${ remaining }"`;
 		document.getElementById( 'woocommerce-order-items' ).innerHTML = `
 			<table class="woocommerce_order_items">
 				<tbody>
@@ -46,7 +39,7 @@ describe( 'Order refund amounts for a refund quantity', () => {
 			<div class="wc-order-refund-items">
 				<input type="checkbox" id="restock_refunded_items">
 				<p id="restock_refunded_items_description"></p>
-				<input type="text" id="refund_amount" ${ roundingGap }>
+				<input type="text" id="refund_amount">
 			</div>
 		`;
 	};
@@ -391,37 +384,5 @@ describe( 'Order refund amounts for a refund quantity', () => {
 			tax: '0.999',
 			amount: '5.99',
 		} );
-	} );
-
-	test( 'refunds what is left of a total rounded at the store precision when the refund takes the rest of the lines', () => {
-		// A USD order on a JPY store: $9.00 + $0.90 tax, its total calculated as $10.
-		storeSettings( { order_prices_include_tax: 'no' } );
-		renderOrderItems( {
-			total: '9',
-			tax: '0.9',
-			qty: 1,
-			linesLeft: '9.90',
-			remaining: '10.00',
-		} );
-
-		expect( refund( 1 ) ).toEqual( {
-			total: '9',
-			tax: '0.9',
-			amount: '10.00',
-		} );
-	} );
-
-	test( 'refunds the line amounts of a total rounded at the store precision while some of the lines are left', () => {
-		// Two units sharing $9.00 + $0.90 tax, the order total calculated as $10.
-		storeSettings( { order_prices_include_tax: 'no' } );
-		renderOrderItems( {
-			total: '9',
-			tax: '0.9',
-			qty: 2,
-			linesLeft: '9.90',
-			remaining: '10.00',
-		} );
-
-		expect( refund( 1 ).amount ).toBe( '4.95' );
 	} );
 } );

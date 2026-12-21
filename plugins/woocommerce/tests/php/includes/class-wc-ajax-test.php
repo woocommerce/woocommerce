@@ -84,16 +84,18 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Refunds use the order currency precision for amounts sent to the gateway.
+	 * @testdox Refunds use the precision the order is refunded at for amounts sent to the gateway.
 	 * @param string $store Store currency.
 	 * @param int    $decimals Store decimals.
 	 * @param string $currency Order currency.
+	 * @param float  $line_total Line total of an order whose total is 18: 17.6 for a total rounded at the store's precision.
 	 * @param float  $expected Expected refund amount.
-	 * @testWith ["JPY", 0, "USD", 5.25]
-	 *           ["JPY", 0, "JPY", 5.0]
-	 *           ["USD", 2, "USD", 5.25]
+	 * @testWith ["JPY", 0, "USD", 18, 5.25]
+	 *           ["JPY", 0, "USD", 17.6, 5.0]
+	 *           ["JPY", 0, "JPY", 18, 5.0]
+	 *           ["USD", 2, "USD", 18, 5.25]
 	 */
-	public function test_refund_currency_precision( string $store, int $decimals, string $currency, float $expected ): void {
+	public function test_refund_currency_precision( string $store, int $decimals, string $currency, float $line_total, float $expected ): void {
 		$this->_setRole( 'administrator' );
 		update_option( 'woocommerce_currency', $store );
 		update_option( 'woocommerce_price_num_decimals', $decimals );
@@ -112,8 +114,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->set_total( 18 );
 		$order->set_status( OrderStatus::PROCESSING );
 		$item = new WC_Order_Item_Product();
-		$item->set_total( 18 );
-		$item->set_subtotal( 18 );
+		$item->set_total( (string) $line_total );
+		$item->set_subtotal( (string) $line_total );
 		$order->add_item( $item );
 		$order->save();
 		try {

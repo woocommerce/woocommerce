@@ -1210,12 +1210,8 @@ jQuery( function ( $ ) {
 
 			input_changed: function() {
 				var refund_amount     = 0;
-				var lines_amount      = 0;
 				var $items            = $( '.woocommerce_order_items' ).find( 'tr.item, tr.fee, tr.shipping' );
 				var round_at_subtotal = 'yes' === woocommerce_admin_meta_boxes.round_at_subtotal;
-				var $refund_amount    = $( '#refund_amount' );
-				var lines_left        = parseFloat( $refund_amount.data( 'lines_left' ) );
-				var money_power       = Math.pow( 10, woocommerce_admin_meta_boxes.currency_format_num_decimals );
 
 				$items.each(function() {
 					var $row               = $( this );
@@ -1223,21 +1219,13 @@ jQuery( function ( $ ) {
 
 					refund_cost_fields.each(function( index, el ) {
 						var field_amount = accounting.unformat( $( el ).val() || 0, woocommerce_admin.mon_decimal_point );
-						lines_amount  += field_amount;
 						refund_amount += parseFloat( round_at_subtotal ?
 							field_amount :
 							accounting.formatNumber( field_amount, woocommerce_admin_meta_boxes.currency_format_num_decimals, '' ) );
 					});
 				});
 
-				// lines_left is only set for an order in a currency with more decimals than the store, whose total can be
-				// rounded at the store's precision. A refund of everything left on the lines refunds what is left of the total.
-				if ( 0 < lines_amount && ! isNaN( lines_left ) &&
-					Math.round( lines_amount * money_power ) === Math.round( lines_left * money_power ) ) {
-					refund_amount = parseFloat( $refund_amount.data( 'remaining' ) );
-				}
-
-				$refund_amount
+				$( '#refund_amount' )
 					.val( accounting.formatNumber(
 						refund_amount,
 						woocommerce_admin_meta_boxes.currency_format_num_decimals,

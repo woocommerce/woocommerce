@@ -142,10 +142,10 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A by-quantity REST refund of a USD order on a JPY store refunds the charge, or what is left of a total rounded at the store's precision.
+	 * @testdox A by-quantity REST refund of a USD order on a JPY store keeps cents, unless the order's total was rounded at the store's precision.
 	 * @testWith [1, 9.75, 0, 9.75, 1, "9.75"]
-	 *           [1, 9, 0.9, 10, 1, "10.00"]
-	 *           [2, 9, 0.9, 10, 1, "4.95"]
+	 *           [2, 9, 0.9, 9.9, 1, "4.95"]
+	 *           [1, 9, 0.9, 10, 1, "10"]
 	 *
 	 * @param int    $qty        Line quantity.
 	 * @param float  $net        Line total before tax.

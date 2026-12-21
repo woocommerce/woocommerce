@@ -24,9 +24,9 @@ $is_visible   = $product && $product->is_visible();
 // Mirrors the checks in wc_restock_refunded_items(), so the refund panel only offers restocking that will happen.
 $can_restock = $product && $product->managing_stock() && $item->get_meta( '_reduced_stock', true );
 
-// The refund form works at the order currency's precision, which can have more decimals than the store's. The refunded
-// amount getters round at the store's, so the form gets what was refunded on this line at the order's precision.
-$order_decimals    = CurrencyUtil::get_price_decimals( $wc_price_arg['currency'] );
+// The refund form works at the precision the order is refunded at, which can have more decimals than the store's. The
+// refunded amount getters round at the store's, so the form gets what was refunded on this line at the order's precision.
+$order_decimals    = CurrencyUtil::get_refund_price_decimals( $order ); // @phpstan-ignore variable.undefined ($order is set by the code that includes this view.)
 $refunded_for_form = null;
 if ( $order_decimals > wc_get_price_decimals() ) {
 	$refunded_for_form = array(

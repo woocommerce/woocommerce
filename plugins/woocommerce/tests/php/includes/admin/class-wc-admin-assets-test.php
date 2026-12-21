@@ -60,22 +60,25 @@ class WC_Admin_Assets_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The order refund form receives the order currency's decimals.
+	 * @testdox The order refund form receives the decimals the order is refunded at.
 	 * @param string $store Store currency.
 	 * @param int    $decimals Store decimals.
 	 * @param string $currency Order currency.
+	 * @param float  $total Order total, of an order without lines.
 	 * @param int    $expected Expected refund form precision.
-	 * @testWith ["JPY", 0, "USD", 2]
-	 *           ["JPY", 0, "JPY", 0]
-	 *           ["USD", 2, "USD", 2]
+	 * @testWith ["JPY", 0, "USD", 9.75, 2]
+	 *           ["JPY", 0, "USD", 10, 0]
+	 *           ["JPY", 0, "JPY", 10, 0]
+	 *           ["USD", 2, "USD", 9.75, 2]
 	 */
-	public function test_refund_currency_precision_localization( string $store, int $decimals, string $currency, int $expected ): void {
+	public function test_refund_currency_precision_localization( string $store, int $decimals, string $currency, float $total, int $expected ): void {
 		global $theorder;
 		$previous_order = $theorder;
 		update_option( 'woocommerce_currency', $store );
 		update_option( 'woocommerce_price_num_decimals', $decimals );
 		$theorder = wc_create_order();
 		$theorder->set_currency( $currency );
+		$theorder->set_total( $total );
 		set_current_screen( wc_get_page_screen_id( 'shop_order' ) );
 		wp_scripts()->add_data( 'wc-admin-meta-boxes', 'data', '' );
 		try {

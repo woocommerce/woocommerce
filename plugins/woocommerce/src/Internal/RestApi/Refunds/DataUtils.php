@@ -10,7 +10,6 @@ namespace Automattic\WooCommerce\Internal\RestApi\Refunds;
 defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Orders\RefundRoundingGap;
 use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use WC_Order;
@@ -59,9 +58,9 @@ class DataUtils {
 	/**
 	 * Price decimals of the order an entry-point pipeline runs for.
 	 *
-	 * Set by compute_refund_preview_or_error() and prepare_refund_creation_or_error() to the order currency's
-	 * precision, which can have more decimals than the store's, and cleared afterwards. Null means the store's
-	 * precision. State rather than a parameter for the same reason as $log_source.
+	 * Set by compute_refund_preview_or_error() and prepare_refund_creation_or_error() to the precision the order
+	 * is refunded at, which can have more decimals than the store's, and cleared afterwards. Null means the
+	 * store's precision. State rather than a parameter for the same reason as $log_source.
 	 *
 	 * @var int|null
 	 */
@@ -849,7 +848,7 @@ class DataUtils {
 	 * and already rounded by {@see compute_line_item_refund_total()}.
 	 *
 	 * @param array $line_items Line items in schema format.
-	 * @return array Line items with numeric refund_total values rounded to the order currency's precision.
+	 * @return array Line items with numeric refund_total values rounded to the precision the order is refunded at.
 	 *
 	 * @since 10.9.0
 	 */
@@ -1333,7 +1332,7 @@ class DataUtils {
 	 */
 	public function compute_refund_preview_or_error( WC_Order $order, array $line_items, string $log_source ) {
 		$this->log_source     = $log_source;
-		$this->price_decimals = CurrencyUtil::get_price_decimals( $order->get_currency() );
+		$this->price_decimals = CurrencyUtil::get_refund_price_decimals( $order );
 		try {
 			// Round caller-supplied refund_total values once, up front, so validation and
 			// the computed preview use the same precision the create flow stores. Reused
@@ -1373,10 +1372,6 @@ class DataUtils {
 					array( 'status' => WP_Http::INTERNAL_SERVER_ERROR )
 				);
 			}
-
-			// Report what create refunds when the request takes everything left on the lines of a total
-			// rounded at the store's precision.
-			$preview['total'] = $this->get_rounding_gap_amount( $order, (float) $preview['total'] ) ?? $preview['total'];
 
 			// Reject a non-positive aggregate total up front. A refund of only a negative
 			// discount line, or a product plus discount that nets to zero, would otherwise
@@ -1446,7 +1441,7 @@ class DataUtils {
 	 */
 	public function prepare_refund_creation_or_error( WC_Order $order, array $line_items, bool $has_amount_override, $amount_override, string $log_source ) {
 		$this->log_source     = $log_source;
-		$this->price_decimals = CurrencyUtil::get_price_decimals( $order->get_currency() );
+		$this->price_decimals = CurrencyUtil::get_refund_price_decimals( $order );
 		try {
 			// Fill in refund_total for any line items that omit it. The simplified
 			// request form sends only {line_item_id, quantity}; the backend derives
@@ -1487,11 +1482,7 @@ class DataUtils {
 			$internal_line_items = $this->convert_line_items_to_internal_format( $line_items, $order );
 			$calculated_total    = ! empty( $line_items ) ? $this->calculate_refund_amount( $line_items ) : 0;
 
-			// Without an amount, a refund that takes everything left on the lines of a total rounded at the store's
-			// precision refunds what is left of the total, as the order screen does.
-			$amount = $has_amount_override
-				? $amount_override
-				: (float) ( $this->get_rounding_gap_amount( $order, (float) $calculated_total ) ?? $calculated_total );
+			$amount = $has_amount_override ? $amount_override : $calculated_total;
 
 			if ( (float) $amount <= 0 ) {
 				return new WP_Error(
@@ -1546,7 +1537,7 @@ class DataUtils {
 	}
 
 	/**
-	 * Get the price decimals amounts are rounded at: the order currency's inside an entry-point pipeline, else the store's.
+	 * Get the price decimals amounts are rounded at: the order's refund precision inside an entry-point pipeline, else the store's.
 	 *
 	 * @return int
 	 */
@@ -1557,7 +1548,7 @@ class DataUtils {
 	/**
 	 * Get a line's tax at the price decimals amounts are rounded at.
 	 *
-	 * An item rounds its total tax at the store's precision when it loads, so for an order whose currency has more
+	 * An item rounds its total tax at the store's precision when it loads, so for an order refunded at more
 	 * decimals the tax is summed from the item's taxes instead, rounded the way the item rounds them.
 	 *
 	 * @param WC_Order_Item_Product|WC_Order_Item_Shipping|WC_Order_Item_Fee $item The order or refund item.
@@ -1580,23 +1571,6 @@ class DataUtils {
 		}
 
 		return (float) array_sum( $taxes );
-	}
-
-	/**
-	 * Get what is left of an order's total when a refund takes everything left on its lines, and the two differ by the
-	 * rounding of a total calculated at the store's precision.
-	 *
-	 * @param WC_Order $order        The order being refunded.
-	 * @param float    $lines_amount The tax-inclusive amount the request refunds on the lines.
-	 * @return string|null What is left of the total, or null when lines are left or there is no rounding gap.
-	 */
-	private function get_rounding_gap_amount( WC_Order $order, float $lines_amount ): ?string {
-		$gap = RefundRoundingGap::get( $order );
-		if ( null === $gap || wc_format_decimal( $lines_amount, $this->get_price_decimals() ) !== $gap['lines_left'] ) {
-			return null;
-		}
-
-		return $gap['remaining'];
 	}
 
 	/**

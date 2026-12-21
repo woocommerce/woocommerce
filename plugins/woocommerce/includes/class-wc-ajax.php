@@ -3007,7 +3007,7 @@ class WC_AJAX {
 				throw new Exception( __( 'Invalid order ID.', 'woocommerce' ) );
 			}
 
-			$price_decimals  = CurrencyUtil::get_price_decimals( $order->get_currency() );
+			$price_decimals  = CurrencyUtil::get_refund_price_decimals( $order );
 			$refund_amount   = isset( $_POST['refund_amount'] ) ? wc_format_decimal( sanitize_text_field( wp_unslash( $_POST['refund_amount'] ) ), $price_decimals ) : 0;
 			$refunded_amount = isset( $_POST['refunded_amount'] ) ? wc_format_decimal( sanitize_text_field( wp_unslash( $_POST['refunded_amount'] ) ), $price_decimals ) : 0;
 

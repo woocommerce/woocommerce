@@ -33,6 +33,38 @@ class CurrencyUtilTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An order is refunded at its currency's precision only when its total was calculated at it.
+	 * @param string $currency Order currency, on a JPY store with 0 decimals.
+	 * @param float  $net      Line total before tax.
+	 * @param float  $tax      Line tax.
+	 * @param float  $total    Order total.
+	 * @param int    $expected Expected precision.
+	 * @testWith ["USD", 20, 0, 9.75, 2]
+	 *           ["USD", 9.09, 0.91, 10, 2]
+	 *           ["USD", 9.0909, 0.9091, 10, 0]
+	 *           ["USD", 9, 0.9, 10, 0]
+	 *           ["JPY", 9, 0.9, 10, 0]
+	 */
+	public function test_refund_price_decimals( string $currency, float $net, float $tax, float $total, int $expected ): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		$order = new \WC_Order();
+		$order->set_currency( $currency );
+		$item = new \WC_Order_Item_Product();
+		$item->set_total( (string) $net );
+		$item->set_taxes(
+			array(
+				'total'    => array( 1 => $tax ),
+				'subtotal' => array( 1 => $tax ),
+			)
+		);
+		$order->add_item( $item );
+		$order->set_total( $total );
+
+		$this->assertSame( $expected, CurrencyUtil::get_refund_price_decimals( $order ) );
+	}
+
+	/**
 	 * @testdox A filtered store currency neither changes the result nor runs its callbacks.
 	 */
 	public function test_price_decimals_ignore_filtered_store_currency(): void {
