@@ -172,6 +172,7 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
 		$xpath = $this->get_xpath_for_html( ob_get_clean() );
 
+		$fields = array();
 		foreach (
 			array(
 				"line_subtotal[$product_item_id]"        => '17.60',
@@ -186,11 +187,26 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 		) {
 			$inputs = $xpath->query( "//input[@name='$name']" );
 			$this->assertSame( 1, $inputs->length, "Expected the $name input." );
-			$this->assertSame( $expected, $inputs->item( 0 )->getAttribute( 'value' ), "$name should retain currency decimals." );
+			$fields[ $name ] = $inputs->item( 0 )->getAttribute( 'value' );
+			$this->assertSame( $expected, $fields[ $name ], "$name should retain currency decimals." );
 		}
 
 		$this->assertSame( $stored_total, $product_item->get_total( 'edit' ), 'Formatting must not change the stored item total.' );
 		$this->assertSame( $stored_taxes, $product_item->get_taxes( 'edit' ), 'Formatting must not change stored taxes.' );
+
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+		parse_str( http_build_query( $fields ), $posted );
+		$posted['order_item_id']      = array( $product_item_id, $fee_id );
+		$posted['shipping_method_id'] = array( $shipping_id );
+		$posted['shipping_method']    = array( $shipping_id => 'flat_rate' );
+		wc_save_order_items( $order->get_id(), $posted );
+
+		$saved = new WC_Order_Item_Product( $product_item_id );
+		$this->assertSame( $stored_total, $saved->get_total( 'edit' ) );
+		$this->assertSame( $stored_total, $saved->get_subtotal( 'edit' ) );
+		$this->assertSame( $stored_taxes, $saved->get_taxes( 'edit' ) );
+		$this->assertSame( '10', ( new WC_Order_Item_Fee( $fee_id ) )->get_total( 'edit' ) );
+		$this->assertSame( '10', ( new WC_Order_Item_Shipping( $shipping_id ) )->get_total( 'edit' ) );
 	}
 
 	/**
