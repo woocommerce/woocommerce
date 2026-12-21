@@ -142,19 +142,43 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A by-quantity line refund the engine rounds above a foreign-currency remaining amount is rejected (known limit).
+	 * @testdox A by-quantity REST refund of a USD order on a JPY store refunds the charge, or what is left of a total rounded at the store's precision.
+	 * @testWith [1, 9.75, 0, 9.75, 1, "9.75"]
+	 *           [1, 9, 0.9, 10, 1, "10.00"]
+	 *           [2, 9, 0.9, 10, 1, "4.95"]
+	 *
+	 * @param int    $qty        Line quantity.
+	 * @param float  $net        Line total before tax.
+	 * @param float  $tax        Line tax.
+	 * @param float  $total      Order total.
+	 * @param int    $refund_qty Quantity refunded.
+	 * @param string $expected   Expected preview total and refund amount.
 	 */
-	public function test_rest_line_refund_rounded_above_remaining_is_rejected(): void {
-		$order = $this->order_fixture( 'JPY', 0, 'USD', 9.75 );
+	public function test_rest_line_refund_in_order_currency( int $qty, float $net, float $tax, float $total, int $refund_qty, string $expected ): void {
+		$order = $this->order_fixture( 'JPY', 0, 'USD', $total );
+		$item  = current( $order->get_items() );
+		$item->set_quantity( $qty );
+		$item->set_subtotal( $net );
+		$item->set_total( $net );
+		if ( $tax > 0 ) {
+			$rate_id = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10' ) );
+			$item->set_taxes(
+				array(
+					'total'    => array( $rate_id => $tax ),
+					'subtotal' => array( $rate_id => $tax ),
+				)
+			);
+		}
+		$item->save();
+		$order = wc_get_order( $order->get_id() );
 
-		list( $preview, $response ) = $this->line_refund_by_quantity( $order );
+		list( $preview, $response ) = $this->line_refund_by_quantity( $order, $refund_qty );
 
-		$this->assertSame( 422, $preview->get_status() );
-		$this->assertSame( 'woocommerce_rest_preview_exceeds_max_refundable', $preview->get_data()['code'] );
-		$this->assertSame( 422, $response->get_status() );
-		$this->assertSame( 'woocommerce_rest_refund_exceeds_remaining', $response->get_data()['code'] );
-		$this->assertSame( array(), $this->gateway_amounts );
-		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
+		$this->assertSame( 200, $preview->get_status(), wp_json_encode( $preview->get_data() ) );
+		$this->assertSame( $expected, $preview->get_data()['total'], 'The preview should show what create refunds.' );
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( array( (float) $expected ), $this->gateway_amounts );
+		$this->assertEqualsWithDelta( $total - (float) $expected, (float) wc_get_order( $order->get_id() )->get_remaining_refund_amount(), 0.001 );
 	}
 
 	/**
@@ -174,13 +198,14 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 
 	/**
 	 * Preview and create a refund of the order's only line, by quantity.
-	 * @param WC_Order $order Order.
+	 * @param WC_Order $order    Order.
+	 * @param int      $quantity Quantity to refund.
 	 * @return WP_REST_Response[] Preview and create responses.
 	 */
-	private function line_refund_by_quantity( WC_Order $order ): array {
+	private function line_refund_by_quantity( WC_Order $order, int $quantity = 1 ): array {
 		$item_id = current( $order->get_items() )->get_id();
 		$preview = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds/preview' );
-		$line    = array( 'quantity' => 1 );
+		$line    = array( 'quantity' => $quantity );
 		$preview->set_body_params( array( 'line_items' => array( $line + array( 'line_item_id' => $item_id ) ) ) );
 		$create = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds' );
 		$create->set_body_params(
