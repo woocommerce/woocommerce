@@ -900,9 +900,10 @@ class WC_Brands {
 		$post_id = is_callable( array( $post, 'get_id' ) ) ? $post->get_id() : ( ! empty( $post->ID ) ? $post->ID : null );
 
 		if ( empty( $response->data['brands'] ) ) {
-			$terms = array();
+			$terms  = array();
+			$brands = $post_id ? wc_get_object_terms( $post_id, 'product_brand' ) : array();
 
-			foreach ( wp_get_post_terms( $post_id, 'product_brand' ) as $term ) {
+			foreach ( $brands as $term ) {
 				$terms[] = array(
 					'id'   => $term->term_id,
 					'name' => $term->name,

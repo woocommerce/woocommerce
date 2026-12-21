@@ -8907,7 +8907,7 @@ parameters:
 		-
 			message: '#^Argument of an invalid type array\<int, WP_Term\>\|WP_Error supplied for foreach, only iterables are supported\.$#'
 			identifier: foreach.nonIterable
-			count: 2
+			count: 1
 			path: includes/class-wc-brands.php
 
 		-
