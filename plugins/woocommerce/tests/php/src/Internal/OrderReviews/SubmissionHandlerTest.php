@@ -603,6 +603,11 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox A comment a callback saves for the same product does not take the order binding.
+	 *
+	 * The order binding only. `pre_comment_author_email` is not scoped to this submission, so a comment
+	 * saved here does take the customer's address, and `$_POST` still carries the review's type and
+	 * rating for it, exactly as on the product review form.
+	 *
 	 * @testWith ["pre_comment_on_post", false]
 	 *           ["pre_comment_on_post", true]
 	 *           ["comment_post", false]
