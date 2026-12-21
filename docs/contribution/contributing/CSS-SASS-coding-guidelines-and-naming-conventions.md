@@ -5,7 +5,7 @@ post_title: CSS SASS coding guidelines and naming conventions
 
 # CSS SASS coding guidelines and naming conventions
 
-Our guidelines are based on those used in [Calypso](https://github.com/Automattic/wp-calypso) which itself follows the BEM methodology. Refer to [this doc](https://github.com/Automattic/wp-calypso/blob/trunk/docs/coding-guidelines/css.md) for full details. There are a few differences in WooCommerce however which are outlined below;
+Our guidelines are based on those used in [Calypso](https://github.com/Automattic/wp-calypso) which itself follows the BEM methodology. Refer to the [CSS/Sass Coding Guidelines](https://github.com/Automattic/wp-calypso/blob/trunk/docs/coding-guidelines/css.md) for full details. There are a few differences in WooCommerce however which are outlined below;
 
 ## Prefixing
 
