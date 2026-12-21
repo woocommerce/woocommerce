@@ -116,17 +116,18 @@ final class AbilityDirectWriteRule implements Rule {
 	}
 
 	/**
-	 * Whether the expression is the database object. PHPStan types a `global $wpdb` as mixed, so the name counts too.
+	 * Whether the expression is the database object. PHPStan types a `global $wpdb` as mixed, so the name counts unless the type is a known object.
 	 *
 	 * @param Expr  $expr  Object the method is called on.
 	 * @param Scope $scope Scope of the call.
 	 * @return bool
 	 */
 	private static function is_wpdb( Expr $expr, Scope $scope ): bool {
-		if ( $expr instanceof Variable && 'wpdb' === $expr->name ) {
+		$type = $scope->getType( $expr );
+		if ( ( new ObjectType( 'wpdb' ) )->isSuperTypeOf( $type )->yes() ) {
 			return true;
 		}
 
-		return ( new ObjectType( 'wpdb' ) )->isSuperTypeOf( $scope->getType( $expr ) )->yes();
+		return ! $type->isObject()->yes() && $expr instanceof Variable && 'wpdb' === $expr->name;
 	}
 }

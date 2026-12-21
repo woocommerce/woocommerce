@@ -19,3 +19,7 @@ function direct_writes( \WC_Product $product, int $id ): void {
 	wp_trash_post( $id );
 	update_metadata( 'post', $id, 'key', 'value' );
 }
+
+function wpdb_named_object( \WC_Product $wpdb ): void {
+	$wpdb->delete( true );
+}
