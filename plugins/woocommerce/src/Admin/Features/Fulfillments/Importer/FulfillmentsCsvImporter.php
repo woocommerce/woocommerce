@@ -663,8 +663,9 @@ class FulfillmentsCsvImporter {
 			try {
 				$fulfillments = $this->read_order_fulfillments( $order_id );
 			} catch ( \RuntimeException $e ) {
+				$cause = $e->getPrevious();
 				wc_get_logger()->error(
-					sprintf( 'Fulfillments import could not read the fulfillments of order %1$d: %2$s', $order_id, $e->getMessage() ),
+					sprintf( 'Fulfillments import could not read the fulfillments of order %1$d: %2$s', $order_id, $cause ? $cause->getMessage() : $e->getMessage() ),
 					array( 'source' => 'fulfillments-importer' )
 				);
 				return self::fail( self::CODE_STORE_READ_FAILED, __( 'Could not read the fulfillments of this order. Please try again.', 'woocommerce' ), $order_id );

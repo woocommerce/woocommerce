@@ -4,7 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 
 /**
  * Turns the extensible abilities feature on for one test, and puts the registries back after it.
@@ -33,8 +33,8 @@ trait ExtensibleAbilitiesTestTrait {
 		}
 		$this->extensible_abilities_before ??= $registries;
 
-		add_action( 'woocommerce_extensible_abilities_resources_init', array( AbilitiesLoader::class, 'register_core_resources' ), 0 );
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in AbilitiesLoader::init_extensions().
+		add_action( 'woocommerce_extensible_abilities_resources_init', array( ExtensibleAbilitiesLoader::class, 'register_core_resources' ), 0 );
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in ExtensibleAbilitiesLoader::init_extensions().
 		do_action( 'woocommerce_extensible_abilities_resources_init' );
 	}
 
@@ -50,7 +50,7 @@ trait ExtensibleAbilitiesTestTrait {
 		if ( $register ) {
 			add_action( 'woocommerce_extensible_abilities_init', $register );
 		}
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in AbilitiesLoader::init_extensions().
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in ExtensibleAbilitiesLoader::init_extensions().
 		do_action( 'woocommerce_extensible_abilities_init' );
 	}
 
