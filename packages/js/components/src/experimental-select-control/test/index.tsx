@@ -232,6 +232,35 @@ describe( 'SelectControl', () => {
 		expect( speak ).toHaveBeenCalledWith( 'Orange has been removed.' );
 	} );
 
+	it( 'should select once when a click directly follows a mouse move', () => {
+		const onSelect = jest.fn();
+		render(
+			<Controlled
+				initial={ [] }
+				onSelect={ onSelect }
+				stateReducer={ ( state, { changes } ) => ( {
+					...changes,
+					isOpen: true,
+				} ) }
+			/>
+		);
+
+		userEvent.type( screen.getByRole( 'combobox' ), '{arrowdown}' );
+		const option = screen.getByRole( 'option', { name: 'Pear' } );
+		// One `act` keeps the mouse move pending when the click arrives.
+		act( () => {
+			[ 'mousemove', 'click' ].forEach( ( type ) =>
+				option.dispatchEvent(
+					new MouseEvent( type, { bubbles: true } )
+				)
+			);
+		} );
+		expect( onSelect ).toHaveBeenCalledTimes( 1 );
+
+		fireEvent.click( screen.getByRole( 'option', { name: 'Pear' } ) );
+		expect( onSelect ).toHaveBeenCalledTimes( 2 );
+	} );
+
 	it( 'should announce the number of results', () => {
 		jest.useFakeTimers();
 		render( <Controlled /> );

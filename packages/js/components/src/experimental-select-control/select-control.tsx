@@ -172,6 +172,9 @@ function SelectControl< ItemType = DefaultItemType >( {
 	}, [ getItemLabel, multiple, singleSelectedItem ] );
 
 	const disabledItems = useRef( new Set< ItemType | null >() );
+	// React can replay a selection when another update was pending, and Downshift
+	// then reports it again. Every user action resets this to report only once.
+	const isSelectionReported = useRef( false );
 
 	const {
 		isOpen,
@@ -194,6 +197,10 @@ function SelectControl< ItemType = DefaultItemType >( {
 		itemToString: getItemLabel,
 		onSelectedItemChange: ( { selectedItem } ) => {
 			if ( selectedItem ) {
+				if ( isSelectionReported.current ) {
+					return;
+				}
+				isSelectionReported.current = true;
 				if ( ! multiple ) {
 					speak(
 						sprintf(
@@ -270,7 +277,16 @@ function SelectControl< ItemType = DefaultItemType >( {
 		} else {
 			disabledItems.current.delete( item );
 		}
-		return { ...getDownshiftItemProps( options ), disabled: isDisabled };
+		return {
+			...getDownshiftItemProps( {
+				...options,
+				onClick: ( event ) => {
+					isSelectionReported.current = false;
+					options.onClick?.( event );
+				},
+			} ),
+			disabled: isDisabled,
+		};
 	};
 
 	// Downshift does not report input text that comes from the `selected` prop.
@@ -410,6 +426,7 @@ function SelectControl< ItemType = DefaultItemType >( {
 						}
 					},
 					onBlur: ( event: React.FocusEvent ) => {
+						isSelectionReported.current = false;
 						if ( isEventOutside( event ) ) {
 							setIsFocused( false );
 							onBlur( { inputValue } );
@@ -419,6 +436,7 @@ function SelectControl< ItemType = DefaultItemType >( {
 					disabled,
 					...inputProps,
 					onKeyDown: ( event: React.KeyboardEvent ) => {
+						isSelectionReported.current = false;
 						if ( event.key === 'Enter' && highlightedIndex < 0 ) {
 							// Without a highlighted item, Enter must not close the menu or block form submission.
 							Object.assign( event.nativeEvent, {
@@ -443,7 +461,10 @@ function SelectControl< ItemType = DefaultItemType >( {
 						isOpen,
 						getItemLabel,
 						getItemValue,
-						selectItem,
+						selectItem: ( item ) => {
+							isSelectionReported.current = false;
+							selectItem( item );
+						},
 						setInputValue,
 						openMenu,
 						closeMenu,
