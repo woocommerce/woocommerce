@@ -55,7 +55,7 @@
 		"automattic/tracks-shared-utils": "^1.1",
 		"composer/installers": "^1.9",
 		"maxmind-db/reader": "^1.11",
-		"opis/json-schema": "*",
+		"opis/json-schema": "^2.3",
 		"woocommerce/action-scheduler": "4.2.0",
 		"woocommerce/blueprint": "*",
 		"woocommerce/email-editor": "*"
