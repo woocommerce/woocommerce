@@ -841,19 +841,19 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 *         values by attribute key for each variation id, '' for "Any".
 	 */
 	private function variation_data( \WC_Product $product, array $item ): array {
+		// Attributes are paired with the item's by position, as it lists them in the same order: two may share a label.
 		$names = $this->term_names( $item );
 		$axes  = array();
 		$keys  = array();
 
 		foreach ( $product->get_attributes() as $attribute ) {
 			if ( $attribute instanceof \WC_Product_Attribute && $attribute->get_variation() ) {
-				$name          = wc_attribute_label( $attribute->get_name(), $product );
-				$key           = wc_variation_attribute_name( $attribute->get_name() );
-				$keys[ $name ] = $key;
-				$axes[ $key ]  = array(
-					'name'  => $name,
-					'terms' => $names[ $name ] ?? array(),
+				$key          = wc_variation_attribute_name( $attribute->get_name() );
+				$axes[ $key ] = array(
+					'name'  => wc_attribute_label( $attribute->get_name(), $product ),
+					'terms' => $names[ count( $keys ) ] ?? array(),
 				);
+				$keys[]       = $key;
 			}
 		}
 
@@ -862,9 +862,9 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		foreach ( (array) $item['variations'] as $variation ) {
 			$attributes[ (int) $variation['id'] ] = array();
 
-			foreach ( (array) $variation['attributes'] as $attribute ) {
-				if ( isset( $keys[ $attribute['name'] ] ) ) {
-					$attributes[ (int) $variation['id'] ][ $keys[ $attribute['name'] ] ] = (string) $attribute['value'];
+			foreach ( array_values( (array) $variation['attributes'] ) as $index => $attribute ) {
+				if ( isset( $keys[ $index ] ) ) {
+					$attributes[ (int) $variation['id'] ][ $keys[ $index ] ] = (string) $attribute['value'];
 				}
 			}
 		}
@@ -1214,7 +1214,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 * Index term names by slug for each variation attribute of a product.
 	 *
 	 * @param array $item Store API item response of the variable product.
-	 * @return array Attribute label => [ slug => term name ].
+	 * @return array List of [ slug => term name ], one per variation attribute in the product's order.
 	 */
 	private function term_names( array $item ): array {
 		$names = array();
@@ -1224,9 +1224,12 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 				continue;
 			}
 
+			$terms = array();
 			foreach ( (array) $attribute['terms'] as $term ) {
-				$names[ (string) $attribute['name'] ][ (string) $term['slug'] ] = (string) $term['name'];
+				$terms[ (string) $term['slug'] ] = (string) $term['name'];
 			}
+
+			$names[] = $terms;
 		}
 
 		return $names;
@@ -1247,38 +1250,39 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			return array();
 		}
 
+		// Kept by position, not label, as in variation_data().
 		$used = array();
 		$any  = array();
 		foreach ( $variations as $variation ) {
-			foreach ( (array) $variation['attributes'] as $attribute ) {
-				$name = (string) $attribute['name'];
+			foreach ( array_values( (array) $variation['attributes'] ) as $index => $attribute ) {
 				if ( null === $attribute['value'] || '' === (string) $attribute['value'] ) {
-					$any[ $name ] = true;
+					$any[ $index ] = true;
 					continue;
 				}
-				$used[ $name ][ (string) $attribute['value'] ] = true;
+				$used[ $index ][ (string) $attribute['value'] ] = true;
 			}
 		}
 
 		$options = array();
+		$index   = -1;
 
 		foreach ( (array) $item['attributes'] as $attribute ) {
 			if ( empty( $attribute['has_variations'] ) ) {
 				continue;
 			}
 
-			$name   = (string) $attribute['name'];
+			++$index;
 			$values = array();
 
 			foreach ( (array) $attribute['terms'] as $term ) {
-				if ( isset( $any[ $name ] ) || isset( $used[ $name ][ (string) $term['slug'] ] ) ) {
+				if ( isset( $any[ $index ] ) || isset( $used[ $index ][ (string) $term['slug'] ] ) ) {
 					$values[] = array( 'label' => (string) $term['name'] );
 				}
 			}
 
 			if ( ! empty( $values ) ) {
 				$options[] = array(
-					'name'   => $name,
+					'name'   => (string) $attribute['name'],
 					'values' => $values,
 				);
 			}

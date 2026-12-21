@@ -699,6 +699,23 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Attributes sharing one label should each keep their own key and values in variant ids.
+	 */
+	public function test_attributes_sharing_a_label_keep_their_own_values(): void {
+		$product = \WC_Helper_Product::create_variation_product();
+		$any     = \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-everything', 10, array() );
+
+		add_filter( 'woocommerce_attribute_label', fn() => 'Option' );
+		$lookup = $this->post( '/catalog/lookup', array( 'ids' => array( (string) $any->get_id() ) ) )->get_data();
+		remove_all_filters( 'woocommerce_attribute_label' );
+
+		$this->assertSame(
+			array( $any->get_id() . ':pa_size=huge&pa_colour=red&pa_number=1' ),
+			wp_list_pluck( $lookup['products'][0]['variants'], 'id' )
+		);
+	}
+
+	/**
 	 * @testdox The featured variant should take the default from the next match when an earlier variation has taken it from the first.
 	 */
 	public function test_featured_variant_keeps_the_default_an_earlier_variation_takes_from_the_first_match(): void {
