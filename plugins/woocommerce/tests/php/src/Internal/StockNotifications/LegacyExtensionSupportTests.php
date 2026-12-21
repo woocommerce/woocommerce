@@ -95,6 +95,27 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The 11.2.0 migration keeps an alpha opt-in while an older extension is active, and the feature stays paused.
+	 */
+	public function test_alpha_migration_keeps_opt_in_with_older_extension(): void {
+		Constants::set_constant( 'WC_BIS_VERSION', '3.3.6' );
+		Constants::set_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED', true );
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		update_option( 'woocommerce_db_version', '11.1.0' );
+
+		include_once WC_ABSPATH . 'includes/wc-update-functions.php';
+
+		try {
+			wc_update_1120_migrate_stock_notifications_alpha_constant();
+			$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+			$this->assertFalse( StockNotifications::is_enabled_before_init() );
+		} finally {
+			Constants::clear_single_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' );
+			Constants::clear_single_constant( 'WC_BIS_VERSION' );
+		}
+	}
+
+	/**
 	 * @testdox The extension's unsubscribe link cancels the sign-up it moved to WooCommerce, and is ignored for one it didn't move.
 	 */
 	public function test_legacy_unsubscribe_link(): void {

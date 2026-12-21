@@ -60,6 +60,7 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 	 *
 	 * Older versions can't move their sign-ups, so turning the feature on would run two sign-up forms
 	 * and two senders side by side. Newer versions handle the switch themselves.
+	 * The 11.2.0 alpha opt-in migration still saves 'yes', so the opt-in stays paused instead of lost.
 	 *
 	 * @internal
 	 *
@@ -68,6 +69,10 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 	 */
 	public function handle_sanitize_option_feature( $value ) {
 		if ( 'yes' !== $value || 'yes' === get_option( StockNotifications::ENABLE_OPTION_NAME, 'no' ) || ! self::is_older_extension_active() ) {
+			return $value;
+		}
+
+		if ( Constants::is_true( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' ) && version_compare( (string) get_option( 'woocommerce_db_version', '0' ), '11.2.0', '<' ) ) {
 			return $value;
 		}
 
