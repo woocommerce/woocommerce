@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Save the selected shipping class in Quick Edit and Bulk Edit when its slug contains non-ASCII characters.
