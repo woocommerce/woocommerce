@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
@@ -53,7 +54,7 @@ trait ProductAttributeAbilityTrait {
 	private static function check_product_attribute_slug( string $slug, int $exclude_id ): ?\WP_Error {
 		// wc_create_attribute() stores an empty slug as a row that no attribute read returns.
 		if ( '' === $slug ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_slug_empty', __( 'The attribute needs a slug with letters or numbers. Send one, or a name that has some.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_ability_product_attribute_slug_empty', __( 'The attribute has no slug with letters or numbers, and its name has none to make one from.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		$max_length = wc_get_attribute_slug_max_byte_length();
@@ -61,7 +62,7 @@ trait ProductAttributeAbilityTrait {
 			return new \WP_Error(
 				'woocommerce_ability_product_attribute_slug_too_long',
 				/* translators: 1: attribute slug, 2: most bytes a slug may have. */
-				sprintf( __( 'Slug "%1$s" is too long. Use a slug of at most %2$d bytes.', 'woocommerce' ), $slug, $max_length ),
+				sprintf( __( 'Slug "%1$s" is longer than the %2$d bytes a slug can have.', 'woocommerce' ), $slug, $max_length ),
 				array( 'status' => 400 )
 			);
 		}
@@ -70,7 +71,7 @@ trait ProductAttributeAbilityTrait {
 			return new \WP_Error(
 				'woocommerce_ability_product_attribute_slug_reserved',
 				/* translators: %s: attribute slug. */
-				sprintf( __( 'Slug "%s" is reserved by WordPress. Choose another one.', 'woocommerce' ), $slug ),
+				sprintf( __( 'Slug "%s" is reserved by WordPress.', 'woocommerce' ), $slug ),
 				array( 'status' => 400 )
 			);
 		}
@@ -81,7 +82,7 @@ trait ProductAttributeAbilityTrait {
 			return new \WP_Error(
 				'woocommerce_ability_product_attribute_slug_exists',
 				/* translators: %s: attribute slug. */
-				sprintf( __( 'Slug "%s" is already in use. Change it, please.', 'woocommerce' ), $slug ),
+				sprintf( __( 'Slug "%s" is already in use.', 'woocommerce' ), $slug ),
 				array_filter(
 					array(
 						'status' => 400,
@@ -200,7 +201,7 @@ trait ProductAttributeAbilityTrait {
 				'term_count'   => 0,
 				'terms'        => array(),
 			),
-			'product_attribute',
+			ExtensibleAbilitiesResource::PRODUCT_ATTRIBUTE,
 			$attribute
 		);
 		if ( is_wp_error( $output ) ) {
@@ -251,7 +252,7 @@ trait ProductAttributeAbilityTrait {
 	 * @return array[]|\WP_Error The error of an extension field that failed.
 	 */
 	private static function format_product_attribute_terms( array $attributes ) {
-		ExtensibleAbilitiesRuntime::prime( 'product_term', array_merge( ...array_column( $attributes, 'terms' ) ) );
+		ExtensibleAbilitiesRuntime::prime( ExtensibleAbilitiesResource::PRODUCT_TERM, array_merge( ...array_column( $attributes, 'terms' ) ) );
 		foreach ( $attributes as $index => $attribute ) {
 			foreach ( $attribute['terms'] as $key => $term ) {
 				$data = self::format_term( $term );
@@ -309,13 +310,13 @@ trait ProductAttributeAbilityTrait {
 								),
 								'additionalProperties' => false,
 							),
-							'product_term'
+							ExtensibleAbilitiesResource::PRODUCT_TERM
 						),
 					),
 				),
 				'additionalProperties' => false,
 			),
-			'product_attribute'
+			ExtensibleAbilitiesResource::PRODUCT_ATTRIBUTE
 		);
 	}
 }

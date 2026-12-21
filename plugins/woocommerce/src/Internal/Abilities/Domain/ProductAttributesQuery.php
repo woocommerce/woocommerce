@@ -8,6 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeAbilityTrait;
 
@@ -113,7 +114,7 @@ class ProductAttributesQuery extends AbstractDomainAbility implements AbilityDef
 
 		$total   = count( $attributes );
 		$objects = array_values( array_filter( array_map( static fn( $attribute ) => wc_get_attribute( (int) $attribute->attribute_id ), array_slice( $attributes, $offset, $per_page ) ) ) );
-		ExtensibleAbilitiesRuntime::prime( 'product_attribute', $objects );
+		ExtensibleAbilitiesRuntime::prime( ExtensibleAbilitiesResource::PRODUCT_ATTRIBUTE, $objects );
 		$formatted = array();
 		foreach ( $objects as $attribute ) {
 			$data = self::format_product_attribute( $attribute, $input['terms_per_attribute'] ?? 25 );

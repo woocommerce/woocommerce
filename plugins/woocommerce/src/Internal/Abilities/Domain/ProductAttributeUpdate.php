@@ -61,8 +61,8 @@ class ProductAttributeUpdate extends ActionableAbility {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
-					'destructive' => false,
+					'idempotent'  => false,
+					'destructive' => true,
 				),
 			),
 		);
@@ -89,7 +89,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 		$this->stored           = null;
 
 		if ( ! array_intersect( array_merge( self::FIELDS, array( 'extensions' ) ), array_keys( $input ) ) ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_no_fields', __( 'No change was sent. Send at least one attribute field to change, in addition to the id.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_ability_product_attribute_no_fields', __( 'No change was sent. The call has only the id.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		$attribute = self::get_product_attribute_or_error( $input['id'] );
@@ -149,7 +149,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 					__( 'Changing the slug renames the taxonomy %1$s to %2$s. Products and variations keep their values, but saved filter links, term archive URLs and code that use %1$s stop working.', 'woocommerce' ),
 					$subject->slug,
 					$changes['slug']
-				) . ' ' . __( 'Ask the merchant, then send the call again with confirm_slug_change set to true.', 'woocommerce' ),
+				),
 				array(
 					'status' => 409,
 					'usage'  => self::count_product_attribute_usage( $subject->slug ),

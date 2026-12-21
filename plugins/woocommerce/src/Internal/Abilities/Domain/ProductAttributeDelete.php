@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeAbilityTrait;
@@ -131,7 +132,7 @@ class ProductAttributeDelete extends ActionableAbility {
 	 * @return string
 	 */
 	public function get_resource(): string {
-		return 'product_attribute';
+		return ExtensibleAbilitiesResource::PRODUCT_ATTRIBUTE;
 	}
 
 	/**
@@ -252,7 +253,7 @@ class ProductAttributeDelete extends ActionableAbility {
 	 * @return array<int, object|array{0: object, 1: string}>
 	 */
 	private function with_terms( \stdClass $attribute ): array {
-		return array_merge( array( $attribute ), array_map( static fn( \WP_Term $term ): array => array( $term, 'product_term' ), $this->terms ) );
+		return array_merge( array( $attribute ), array_map( static fn( \WP_Term $term ): array => array( $term, ExtensibleAbilitiesResource::PRODUCT_TERM ), $this->terms ) );
 	}
 
 	/**

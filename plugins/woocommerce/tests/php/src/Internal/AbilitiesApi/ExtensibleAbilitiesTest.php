@@ -6837,7 +6837,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilitiesRuntime::register_resource( 'ticket', self::get_ticket_resource_args() );
 				ExtensibleAbilitiesRuntime::register_resource( 'gadget', self::get_ticket_resource_args() );
-			}
+			},
+			0
 		);
 	}
 

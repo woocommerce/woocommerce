@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
@@ -30,7 +31,7 @@ trait ProductAttributeWriteTrait {
 	 * @return string
 	 */
 	public function get_resource(): string {
-		return 'product_attribute';
+		return ExtensibleAbilitiesResource::PRODUCT_ATTRIBUTE;
 	}
 
 	/**
@@ -55,7 +56,7 @@ trait ProductAttributeWriteTrait {
 	private function read_back_attribute( \stdClass $subject ) {
 		return wc_get_attribute( $subject->id ) ?? ExtensibleAbilitiesRuntime::saved_write_error(
 			new \WP_Error( 'woocommerce_ability_product_attribute_not_read_back', __( 'The attribute was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) ),
-			'product_attribute',
+			ExtensibleAbilitiesResource::PRODUCT_ATTRIBUTE,
 			$subject->id
 		);
 	}
@@ -79,7 +80,7 @@ trait ProductAttributeWriteTrait {
 			return new \WP_Error(
 				'woocommerce_ability_product_attribute_type_unavailable',
 				/* translators: %s: attribute type, such as color. */
-				sprintf( __( 'The attribute has the type "%s", which no active plugin provides. Saving it would change the type to select, and products would lose the way that type shows the terms. Send a type to choose one, or activate the plugin that provides it first.', 'woocommerce' ), $subject->type ),
+				sprintf( __( 'The attribute has the type "%s", which no active plugin provides. Saving it would change the type to select, and products would lose the way that type shows the terms.', 'woocommerce' ), $subject->type ),
 				array( 'status' => 409 )
 			);
 		}
