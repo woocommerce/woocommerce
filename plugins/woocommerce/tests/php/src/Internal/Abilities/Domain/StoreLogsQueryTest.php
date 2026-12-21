@@ -378,9 +378,9 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_permission_follows_rest_permissions_filter(): void {
 		$ability = wp_get_ability( 'woocommerce/store-logs-query' );
-		$deny    = static function ( $permission, $context, $object_id, $object ) {
+		$deny    = static function ( $permission, $context, $object_id, $object_type ) {
 			unset( $context, $object_id );
-			return 'system_status' === $object ? false : $permission;
+			return 'system_status' === $object_type ? false : $permission;
 		};
 
 		add_filter( 'woocommerce_rest_check_permissions', $deny, 10, 4 );
