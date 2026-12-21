@@ -37,12 +37,13 @@ jest.mock( '@wordpress/block-editor', () => ( {
 
 jest.mock( '@wordpress/data', () => ( {
 	...jest.requireActual( '@wordpress/data' ),
-	// Runs the selector against a stub store that only answers `getBlocks`. Any
+	// Runs the selector against a stub store that only answers `getBlocks` and
+	// `getBlock` (no block, so the Style switcher selects nothing). Any
 	// other `useSelect` consumer pulled into this tree then fails loudly instead
 	// of silently receiving this component's return value.
 	useSelect: jest.fn(
 		( mapSelect: ( select: ( store: unknown ) => unknown ) => unknown ) =>
-			mapSelect( () => ( { getBlocks: () => [] } ) )
+			mapSelect( () => ( { getBlocks: () => [], getBlock: () => null } ) )
 	),
 } ) );
 

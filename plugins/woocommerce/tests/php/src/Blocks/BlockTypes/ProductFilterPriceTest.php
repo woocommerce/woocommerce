@@ -70,31 +70,75 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should build ranges for a block that reads them, whatever the saved style says, and none for the Slider.
+	 */
+	public function test_builds_ranges_from_the_block_inside(): void {
+		$_SERVER['REQUEST_URI'] = '/shop/';
+
+		// A Dropdown added from the inserter, inside a Group, while the saved style still says Slider.
+		$dropdown = $this->get_price_context(
+			$this->render_price_filter(
+				array( 25 ),
+				array(
+					'blockName'    => 'core/group',
+					'attrs'        => array(),
+					'innerBlocks'  => array( $this->make_block( 'woocommerce/dropdown' ) ),
+					'innerHTML'    => '<div class="wp-block-group"></div>',
+					'innerContent' => array( '<div class="wp-block-group">', null, '</div>' ),
+				),
+				array( 'displayStyle' => 'woocommerce/product-filter-price-slider' )
+			)
+		);
+		$this->assertSame( array( 'Up to $25', '$25 & up' ), array_column( $dropdown['items'], 'label' ) );
+
+		// The Slider reads only the lowest and highest price, even when the saved style says List.
+		$slider = $this->get_price_context(
+			$this->render_price_filter(
+				array( 25 ),
+				$this->make_block( 'woocommerce/product-filter-price-slider' ),
+				array( 'displayStyle' => 'woocommerce/product-filter-checkbox-list' )
+			)
+		);
+		$this->assertArrayNotHasKey( 'items', $slider );
+		$this->assertEquals( 5, $slider['minRange'] );
+		$this->assertEquals( 30, $slider['maxRange'] );
+	}
+
+	/**
+	 * Make a block with no inner blocks.
+	 *
+	 * @param string $name Block name.
+	 * @return array
+	 */
+	private function make_block( string $name ): array {
+		return array(
+			'blockName'    => $name,
+			'attrs'        => array(),
+			'innerBlocks'  => array(),
+			'innerHTML'    => '',
+			'innerContent' => array(),
+		);
+	}
+
+	/**
 	 * Render a Product Filters block holding a Price filter.
 	 *
-	 * @param array $price_ranges Prices where each range ends.
+	 * @param array      $price_ranges Prices where each range ends.
+	 * @param array|null $style_block  Block inside the Price filter. Defaults to a List.
+	 * @param array      $attributes   Other Price filter attributes.
 	 * @return string
 	 */
-	private function render_price_filter( array $price_ranges ): string {
+	private function render_price_filter( array $price_ranges, ?array $style_block = null, array $attributes = array() ): string {
 		// The filters read the shop's main query, as on the Shop page.
 		$GLOBALS['wp_query'] = new \WP_Query( array( 'post_type' => 'product' ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		$price_block = array(
 			'blockName'    => 'woocommerce/product-filter-price',
 			'attrs'        => array(
-				'displayStyle' => 'woocommerce/product-filter-checkbox-list',
-				'priceRanges'  => $price_ranges,
-				'showCounts'   => true,
-			),
-			'innerBlocks'  => array(
-				array(
-					'blockName'    => 'woocommerce/product-filter-checkbox-list',
-					'attrs'        => array(),
-					'innerBlocks'  => array(),
-					'innerHTML'    => '',
-					'innerContent' => array(),
-				),
-			),
+				'priceRanges' => $price_ranges,
+				'showCounts'  => true,
+			) + $attributes,
+			'innerBlocks'  => array( $style_block ?? $this->make_block( 'woocommerce/product-filter-checkbox-list' ) ),
 			'innerHTML'    => '',
 			'innerContent' => array( null ),
 		);

@@ -45,6 +45,11 @@ jest.mock( '@wordpress/data', () => ( {
 	select: () => ( {
 		getBlock: () => mockParentBlock,
 	} ),
+	useSelect: (
+		mapSelect: (
+			select: () => { getBlock: () => MockBlock | null }
+		) => unknown
+	) => mapSelect( () => ( { getBlock: () => mockParentBlock } ) ),
 	useDispatch: () => ( {
 		insertBlock: mockInsertBlock,
 		replaceBlock: mockReplaceBlock,
@@ -84,30 +89,41 @@ jest.mock( '@wordpress/components', () => {
 	return {
 		__experimentalToggleGroupControl: ( {
 			children,
+			value: currentValue,
 			onChange,
 		}: {
 			children: JSX.Element[];
+			value?: string;
 			onChange: ( value: string ) => void;
 		} ) =>
 			element.createElement(
 				'div',
 				{},
 				element.Children.map( children, ( child: JSX.Element ) =>
-					element.cloneElement( child, { onSelect: onChange } )
+					element.cloneElement( child, {
+						onSelect: onChange,
+						isPressed: child.props.value === currentValue,
+					} )
 				)
 			),
 		__experimentalToggleGroupControlOption: ( {
 			label,
 			value,
 			onSelect,
+			isPressed,
 		}: {
 			label: string;
 			value: string;
 			onSelect: ( value: string ) => void;
+			isPressed: boolean;
 		} ) =>
 			element.createElement(
 				'button',
-				{ type: 'button', onClick: () => onSelect( value ) },
+				{
+					type: 'button',
+					'aria-pressed': isPressed,
+					onClick: () => onSelect( value ),
+				},
 				label
 			),
 	};
@@ -170,7 +186,6 @@ describe( 'DisplayStyleSwitcher', () => {
 		render(
 			<DisplayStyleSwitcher
 				clientId="parent-client-id"
-				currentStyle="test/slider"
 				contextKey={ [
 					'woocommerce/rangeInput',
 					'woocommerce/selectableItems',
@@ -185,6 +200,49 @@ describe( 'DisplayStyleSwitcher', () => {
 				.getAllByRole( 'button' )
 				.map( ( button ) => button.textContent )
 		).toEqual( [ 'Slider', 'List' ] );
+	} );
+
+	it( 'selects the style block the parent holds, even inside a Group', () => {
+		mockBlockTypes = [
+			makeBlockType( {
+				name: 'woocommerce/product-filter-checkbox-list',
+				title: 'List',
+			} ),
+			makeBlockType( {
+				name: 'woocommerce/dropdown',
+				title: 'Dropdown',
+			} ),
+		];
+		mockParentBlock = {
+			clientId: 'parent-client-id',
+			name: 'woocommerce/product-filter-attribute',
+			// The saved attribute says List, but the block holds a Dropdown.
+			attributes: {
+				displayStyle: 'woocommerce/product-filter-checkbox-list',
+			},
+			innerBlocks: [
+				{
+					clientId: 'group-client-id',
+					name: 'core/group',
+					innerBlocks: [
+						{
+							clientId: 'dropdown-client-id',
+							name: 'woocommerce/dropdown',
+							innerBlocks: [],
+						},
+					],
+				},
+			],
+		};
+
+		render( <DisplayStyleSwitcher clientId="parent-client-id" /> );
+
+		expect(
+			screen.getByRole( 'button', { name: 'Dropdown' } )
+		).toHaveAttribute( 'aria-pressed', 'true' );
+		expect(
+			screen.getByRole( 'button', { name: 'List' } )
+		).toHaveAttribute( 'aria-pressed', 'false' );
 	} );
 
 	it( 'includes only blocks with display style support, matching ancestor, and matching context', () => {
@@ -213,7 +271,6 @@ describe( 'DisplayStyleSwitcher', () => {
 		render(
 			<DisplayStyleSwitcher
 				clientId="parent-client-id"
-				currentStyle="woocommerce/product-filter-chips"
 				onChange={ jest.fn() }
 			/>
 		);
@@ -257,7 +314,6 @@ describe( 'DisplayStyleSwitcher', () => {
 		render(
 			<DisplayStyleSwitcher
 				clientId="parent-client-id"
-				currentStyle="woocommerce/missing-style"
 				onChange={ jest.fn() }
 			/>
 		);
@@ -298,7 +354,6 @@ describe( 'DisplayStyleSwitcher', () => {
 		const { rerender } = render(
 			<DisplayStyleSwitcher
 				clientId="parent-client-id"
-				currentStyle="woocommerce/missing-style"
 				onChange={ jest.fn() }
 			/>
 		);
@@ -323,7 +378,6 @@ describe( 'DisplayStyleSwitcher', () => {
 		rerender(
 			<DisplayStyleSwitcher
 				clientId="parent-client-id"
-				currentStyle="woocommerce/product-filter-checkbox-list"
 				onChange={ jest.fn() }
 			/>
 		);
@@ -361,7 +415,6 @@ describe( 'DisplayStyleSwitcher', () => {
 		render(
 			<DisplayStyleSwitcher
 				clientId="parent-client-id"
-				currentStyle="woocommerce/product-filter-chips"
 				getFallbackDisplayStyleInsertionPoint={ () => ( {
 					rootClientId: 'group-client-id',
 					index: 0,

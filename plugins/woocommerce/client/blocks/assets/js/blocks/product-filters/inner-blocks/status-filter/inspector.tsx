@@ -6,6 +6,7 @@ import { __ } from '@wordpress/i18n';
 import {
 	DisplayStyleSwitcher,
 	resetDisplayStyleBlock,
+	useCurrentDisplayStyle,
 } from '@woocommerce/editor-components/display-style-switcher';
 import {
 	ToggleControl,
@@ -26,7 +27,8 @@ export const Inspector = ( {
 	setAttributes,
 	clientId,
 }: EditProps ) => {
-	const { displayStyle, showCounts, hideEmpty } = attributes;
+	const { showCounts, hideEmpty } = attributes;
+	const currentStyle = useCurrentDisplayStyle( clientId );
 
 	return (
 		<InspectorControls>
@@ -34,7 +36,6 @@ export const Inspector = ( {
 				label={ __( 'Display Settings', 'woocommerce' ) }
 				resetAll={ () => {
 					setAttributes( {
-						displayStyle: metadata.attributes.displayStyle.default,
 						showCounts: metadata.attributes.showCounts.default,
 						hideEmpty: metadata.attributes.hideEmpty.default,
 					} );
@@ -47,28 +48,18 @@ export const Inspector = ( {
 				<ToolsPanelItem
 					label={ __( 'Display Style', 'woocommerce' ) }
 					hasValue={ () =>
-						displayStyle !==
+						currentStyle !==
 						'woocommerce/product-filter-checkbox-list'
 					}
 					isShownByDefault={ true }
 					onDeselect={ () => {
-						setAttributes( {
-							displayStyle:
-								metadata.attributes.displayStyle.default,
-						} );
 						resetDisplayStyleBlock(
 							clientId,
 							metadata.attributes.displayStyle.default
 						);
 					} }
 				>
-					<DisplayStyleSwitcher
-						clientId={ clientId }
-						currentStyle={ displayStyle }
-						onChange={ ( value ) =>
-							setAttributes( { displayStyle: value } )
-						}
-					/>
+					<DisplayStyleSwitcher clientId={ clientId } />
 				</ToolsPanelItem>
 				<ToolsPanelItem
 					label={ __( 'Show product counts', 'woocommerce' ) }

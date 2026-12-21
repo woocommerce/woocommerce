@@ -7,7 +7,7 @@ import {
 	type BlockInstance,
 } from '@wordpress/blocks';
 import { useState } from '@wordpress/element';
-import { dispatch, select, useDispatch } from '@wordpress/data';
+import { dispatch, select, useDispatch, useSelect } from '@wordpress/data';
 import { getInnerBlockByName } from '@woocommerce/utils';
 import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -46,8 +46,7 @@ type DisplayStyleBlockType = ReturnType< typeof getBlockTypes >[ number ] & {
 
 type DisplayStyleSwitcherProps = {
 	clientId: string;
-	currentStyle: string;
-	onChange: ( value: string ) => void;
+	onChange?: ( value: string ) => void;
 	contextKey?: string | readonly string[];
 	getFallbackDisplayStyleInsertionPoint?: GetFallbackDisplayStyleInsertionPoint;
 };
@@ -136,9 +135,33 @@ function getDisplayStyleInsertionPoint(
 	);
 }
 
+/**
+ * Get the name of the style block inside the given block, from the blocks that
+ * read the given context. It follows the inner blocks, so it stays right when
+ * a style block is added from the inserter instead of the switcher.
+ */
+export function useCurrentDisplayStyle(
+	clientId: string,
+	contextKey: string | readonly string[] = SELECTABLE_ITEMS_CONTEXT
+): string | undefined {
+	return useSelect(
+		( selectStore ) => {
+			const parentBlock =
+				selectStore( 'core/block-editor' ).getBlock( clientId );
+			if ( ! parentBlock ) {
+				return undefined;
+			}
+			return getCurrentDisplayStyleBlock(
+				parentBlock,
+				getDisplayStyleOptions( parentBlock.name, contextKey )
+			)?.name;
+		},
+		[ clientId, contextKey ]
+	);
+}
+
 export const DisplayStyleSwitcher = ( {
 	clientId,
-	currentStyle,
 	onChange,
 	contextKey = SELECTABLE_ITEMS_CONTEXT,
 	getFallbackDisplayStyleInsertionPoint,
@@ -149,6 +172,7 @@ export const DisplayStyleSwitcher = ( {
 		parentBlockName,
 		contextKey
 	);
+	const currentStyle = useCurrentDisplayStyle( clientId, contextKey );
 
 	const { insertBlock, replaceBlock } = useDispatch( 'core/block-editor' );
 
@@ -161,7 +185,7 @@ export const DisplayStyleSwitcher = ( {
 
 	return (
 		<ToggleGroupControl
-			value={ currentStyle }
+			value={ currentStyle ?? '' }
 			isBlock
 			__nextHasNoMarginBottom
 			__next40pxDefaultSize
@@ -216,7 +240,7 @@ export const DisplayStyleSwitcher = ( {
 						false
 					);
 				}
-				onChange( value );
+				onChange?.( value );
 			} }
 			style={ { width: '100%' } }
 		>

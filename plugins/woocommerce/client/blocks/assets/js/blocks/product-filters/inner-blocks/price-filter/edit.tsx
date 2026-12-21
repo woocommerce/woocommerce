@@ -9,6 +9,7 @@ import {
 import { useCollectionData } from '@woocommerce/base-context/hooks';
 import { __ } from '@wordpress/i18n';
 import { useEffect, useMemo, useState } from '@wordpress/element';
+import { useCurrentDisplayStyle } from '@woocommerce/editor-components/display-style-switcher';
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
 import { getCurrency } from '@woocommerce/price-format';
@@ -31,8 +32,11 @@ import type { FilterItemFields } from '../../types';
 
 const Edit = ( props: EditProps ) => {
 	const blockProps = useBlockProps();
-	const { displayStyle, priceRanges, showCounts } = props.attributes;
+	const { priceRanges, showCounts } = props.attributes;
 	const [ counts, setCounts ] = useState< Record< string, number > >( {} );
+
+	// Ranges are only for blocks that read them, such as a List or Dropdown, as on the shop.
+	const hasRangeItemsBlock = !! useCurrentDisplayStyle( props.clientId );
 
 	const { data, isLoading } = useCollectionData( {
 		queryPrices: true,
@@ -43,11 +47,7 @@ const Edit = ( props: EditProps ) => {
 
 	// Count the products in each range, to show in the editor preview.
 	useEffect( () => {
-		// Only the List shows counts, so the other styles need no requests.
-		if (
-			! showCounts ||
-			displayStyle !== 'woocommerce/product-filter-checkbox-list'
-		) {
+		if ( ! showCounts || ! hasRangeItemsBlock ) {
 			return;
 		}
 		let current = true;
@@ -78,7 +78,7 @@ const Edit = ( props: EditProps ) => {
 		return () => {
 			current = false;
 		};
-	}, [ displayStyle, priceRanges, showCounts ] );
+	}, [ hasRangeItemsBlock, priceRanges, showCounts ] );
 
 	const items = useMemo(
 		() =>
@@ -104,6 +104,7 @@ const Edit = ( props: EditProps ) => {
 		<div { ...blockProps }>
 			<Inspector
 				{ ...props }
+				isRangeStyle={ hasRangeItemsBlock }
 				catalogMin={ priceData.min }
 				catalogMax={ priceData.max }
 			/>

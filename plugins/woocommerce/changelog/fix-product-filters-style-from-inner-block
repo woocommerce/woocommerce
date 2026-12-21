@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show price ranges in the Price filter when a List or Dropdown is added from the block inserter, not only from Display Style.

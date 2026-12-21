@@ -42,14 +42,8 @@ const ATTRIBUTES = getSetting< AttributeSetting[] >( 'attributes', [] );
 const Edit = ( props: EditProps ) => {
 	const { attributes: blockAttributes } = props;
 
-	const {
-		attributeId,
-		queryType,
-		displayStyle,
-		showCounts,
-		sortOrder,
-		hideEmpty,
-	} = blockAttributes;
+	const { attributeId, queryType, showCounts, sortOrder, hideEmpty } =
+		blockAttributes;
 
 	const isPreviewMode = usePreviewMode();
 
@@ -155,7 +149,7 @@ const Edit = ( props: EditProps ) => {
 						},
 					},
 				],
-				[ displayStyle ],
+				[ 'woocommerce/product-filter-checkbox-list' ],
 			],
 		}
 	);
