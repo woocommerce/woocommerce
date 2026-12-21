@@ -7,6 +7,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Locations;
 
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -161,12 +163,12 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	/**
 	 * Delete a location row. Locations have no trash, so this always deletes permanently and
 	 * force_delete has no effect. Consumers that store data per location (such as the stock
-	 * ledger) remove it on the woocommerce_delete_location action.
+	 * ledger) remove it on the woocommerce_delete_location action, in the same transaction.
 	 *
 	 * @param Location $location Location object.
 	 * @param array    $args     Unused; present for interface compatibility.
 	 * @return bool True when a row was deleted, false when no row has this id.
-	 * @throws \Exception When the delete query fails. WC_Data::delete() ignores the return value, so
+	 * @throws \Exception When a delete fails, and nothing is deleted. WC_Data::delete() ignores the return value, so
 	 *                    only an exception stops it from clearing the id of a location that still exists.
 	 */
 	public function delete( &$location, $args = array() ): bool {
@@ -177,24 +179,34 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 			return false;
 		}
 
-		$deleted = $wpdb->delete( $this->get_table_name(), array( 'id' => $id ), array( '%d' ) );
-		if ( false === $deleted ) {
-			throw new \Exception( esc_html__( 'Failed to delete location.', 'woocommerce' ) );
-		}
-		if ( 0 === $deleted ) {
-			return false;
+		$result = DatabaseTransaction::run(
+			function () use ( $wpdb, $id ): bool {
+				$deleted = $wpdb->delete( $this->get_table_name(), array( 'id' => $id ), array( '%d' ) );
+				if ( false === $deleted ) {
+					throw new \Exception( esc_html__( 'Failed to delete location.', 'woocommerce' ) );
+				}
+				if ( 0 === $deleted ) {
+					return false;
+				}
+
+				/**
+				 * Fires after a location is deleted, before the database transaction is committed. An
+				 * exception thrown here cancels the delete.
+				 *
+				 * @param int $id Id of the deleted location.
+				 *
+				 * @since 11.5.0
+				 */
+				do_action( self::DELETED_ACTION, $id );
+
+				return true;
+			}
+		);
+		if ( is_wp_error( $result ) ) {
+			throw new \Exception( esc_html( $result->get_error_message() ) );
 		}
 
-		/**
-		 * Fires after a location is deleted.
-		 *
-		 * @param int $id Id of the deleted location.
-		 *
-		 * @since 11.5.0
-		 */
-		do_action( self::DELETED_ACTION, $id );
-
-		return true;
+		return $result;
 	}
 
 	/**

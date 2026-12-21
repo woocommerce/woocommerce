@@ -79,6 +79,7 @@ class ProductInventoryController extends \Automattic\WooCommerce\Internal\Abstra
 	 * so a dormant ledger does not keep rows for a location that no longer exists.
 	 *
 	 * @param mixed $location_id Id of the deleted location.
+	 * @throws \Exception When the delete query fails, so that the location is not deleted either.
 	 */
 	public function delete_stock_for_location( $location_id ): void {
 		global $wpdb;
@@ -88,7 +89,9 @@ class ProductInventoryController extends \Automattic\WooCommerce\Internal\Abstra
 			return;
 		}
 
-		$wpdb->delete( $this->get_table_name(), array( 'location_id' => $location_id ), array( '%d' ) );
+		if ( false === $wpdb->delete( $this->get_table_name(), array( 'location_id' => $location_id ), array( '%d' ) ) ) {
+			throw new \Exception( esc_html__( 'Failed to delete the stock for this location.', 'woocommerce' ) );
+		}
 	}
 
 	/**

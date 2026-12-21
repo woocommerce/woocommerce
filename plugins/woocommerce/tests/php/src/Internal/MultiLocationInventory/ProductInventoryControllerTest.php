@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\MultiLocationInventory;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\Locations\Location;
+use Automattic\WooCommerce\Internal\Locations\LocationDataStore;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryService;
@@ -52,6 +53,47 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 
 		$this->assertEquals( 0.0, $service->get_stock( 42, $deleted_id ), 'Stock for the deleted location must be removed.' );
 		$this->assertEquals( 7.0, $service->get_stock( 42, $kept->get_id() ), 'Stock for other locations must stay.' );
+	}
+
+	/**
+	 * @testdox A failed stock delete keeps the location and its stock, so the delete can be retried.
+	 */
+	public function test_failed_stock_delete_keeps_the_location(): void {
+		global $wpdb;
+		$service  = wc_get_container()->get( ProductInventoryService::class );
+		$location = new Location();
+		$location->set_name( 'Closing shop' );
+		$location->set_type( 'pos' );
+		$location->save();
+		$id = $location->get_id();
+		$service->set_stock( 42, $id, 5.0 );
+
+		$table    = $wpdb->prefix . 'wc_product_inventory';
+		$break    = function ( $query ) use ( $table ) {
+			$is_stock_delete = 0 === stripos( ltrim( $query ), 'DELETE' ) && false !== strpos( $query, $table );
+			return $is_stock_delete ? 'DELETE FROM missing_table_for_test' : $query;
+		};
+		$caught   = null;
+		$suppress = $wpdb->suppress_errors();
+		add_filter( 'query', $break );
+		try {
+			$location->delete();
+		} catch ( \Exception $e ) {
+			$caught = $e;
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$this->assertNotNull( $caught, 'delete() must throw when the stock rows cannot be deleted.' );
+		$this->assertSame( $id, $location->get_id() );
+		$this->assertTrue( ( new LocationDataStore() )->location_exists( $id ), 'The location must be restored.' );
+		$this->assertEquals( 5.0, $service->get_stock( 42, $id ) );
+
+		$location->delete();
+
+		$this->assertFalse( ( new LocationDataStore() )->location_exists( $id ), 'A second delete must work.' );
+		$this->assertEquals( 0.0, $service->get_stock( 42, $id ) );
 	}
 
 	/**
