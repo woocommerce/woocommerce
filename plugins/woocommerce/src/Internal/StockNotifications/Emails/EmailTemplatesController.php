@@ -134,15 +134,18 @@ class EmailTemplatesController {
 				return;
 			}
 			// Sale prices and ranges repeat each amount as aria-hidden markup next to a screen-reader sentence; drop the hidden copies.
-			$price_html = (string) preg_replace(
+			$cleaned_html = (string) preg_replace(
 				array(
 					'#<(del|ins)\b[^>]*\baria-hidden="true"[^>]*>.*?</\1>#s',
 					'#<span\b[^>]*\baria-hidden="true"[^>]*>(?:<bdi>.*?</bdi>|[^<]*)</span>#s',
 				),
-				'',
+				' ',
 				$price_html
 			);
-			$price      = wp_strip_all_tags( $price_html, true );
+			$price        = wp_strip_all_tags( $cleaned_html, true );
+			if ( '' === $price ) {
+				$price = wp_strip_all_tags( $price_html, true );
+			}
 			if ( '' !== $price ) {
 				echo esc_html( $price ) . "\n";
 			}

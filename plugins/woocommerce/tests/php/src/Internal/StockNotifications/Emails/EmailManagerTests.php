@@ -500,6 +500,10 @@ class EmailManagerTests extends \WC_Unit_Test_Case {
 		$this->assertSame( 1, substr_count( $content, $this->get_plain_price( $product->get_regular_price() ) ), 'The regular price must appear once.' );
 		if ( $on_sale_variation ) {
 			$this->assertSame( 1, substr_count( $content, $this->get_plain_price( $product->get_sale_price() ) ), 'The sale price must appear once.' );
+			$this->assertStringContainsString(
+				sprintf( 'Original price was: %s. Current price is: %s.', $this->get_plain_price( $product->get_regular_price() ), $this->get_plain_price( $product->get_sale_price() ) ),
+				$content
+			);
 			$this->assertStringContainsString( $notification->get_product_formatted_variation_list( true ), $content );
 		}
 		$product_links = $this->get_links( $content, '#^' . preg_quote( $product->get_permalink(), '#' ) . '#' );
@@ -540,6 +544,46 @@ class EmailManagerTests extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( ' / month', $content );
 		$this->assertSame( 1, substr_count( $content, $this->get_plain_price( $product->get_sale_price() ) ), 'The sale price must appear once.' );
+	}
+
+	/**
+	 * @testdox Should show each end of the price range once in the plain-text back in stock email for a variable product.
+	 */
+	public function test_plain_stock_notification_email_shows_price_range_once(): void {
+		( new EmailTemplatesController() )->register_template_hooks();
+		$product = WC_Helper_Product::create_variation_product();
+		$sut     = WC()->mailer()->get_emails()['WC_Email_Customer_Stock_Notification'];
+		$sut->prepare_email( $this->build_notification( $product ) );
+		$sut->email_type = 'plain';
+
+		$content = $sut->get_content();
+
+		$this->assertSame( 1, substr_count( $content, $this->get_plain_price( (string) $product->get_variation_price( 'min' ) ) ), 'The lowest price must appear once.' );
+		$this->assertSame( 1, substr_count( $content, $this->get_plain_price( (string) $product->get_variation_price( 'max' ) ) ), 'The highest price must appear once.' );
+	}
+
+	/**
+	 * @testdox Should fall back to the full price text in the plain-text back in stock email when a filter removes the screen-reader text.
+	 */
+	public function test_plain_stock_notification_email_falls_back_when_screen_reader_text_is_removed(): void {
+		( new EmailTemplatesController() )->register_template_hooks();
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_sale_price( '5' );
+		$product->save();
+		add_filter(
+			'woocommerce_get_price_html',
+			function ( $price_html ) {
+				return preg_replace( '#<span class="screen-reader-text">.*?</span>#s', '', $price_html );
+			}
+		);
+		$sut = WC()->mailer()->get_emails()['WC_Email_Customer_Stock_Notification'];
+		$sut->prepare_email( $this->build_notification( $product ) );
+		$sut->email_type = 'plain';
+
+		$content = $sut->get_content();
+
+		$this->assertStringContainsString( $this->get_plain_price( $product->get_regular_price() ), $content );
+		$this->assertStringContainsString( $this->get_plain_price( $product->get_sale_price() ), $content );
 	}
 
 	/**
