@@ -50,8 +50,7 @@ class SetupTasksQuery extends AbstractDomainAbility implements AbilityDefinition
 				'properties'           => array(
 					'include' => array(
 						'type'        => 'array',
-						'description' => __( 'Return only these task IDs.', 'woocommerce' ),
-						'minItems'    => 1,
+						'description' => __( 'Return only these task IDs, up to 50. An empty list applies no filter.', 'woocommerce' ),
 						'maxItems'    => 50,
 						'items'       => array(
 							'type'      => 'string',
@@ -118,7 +117,7 @@ class SetupTasksQuery extends AbstractDomainAbility implements AbilityDefinition
 			return $lists;
 		}
 
-		$include = $input['include'] ?? null;
+		$include = $input['include'] ?? array();
 		$status  = $input['status'] ?? 'incomplete';
 		$tasks   = array();
 
@@ -128,7 +127,7 @@ class SetupTasksQuery extends AbstractDomainAbility implements AbilityDefinition
 			}
 
 			foreach ( $task_list->sort_tasks()->get_viewable_tasks() as $task ) {
-				if ( null !== $include && ! in_array( $task->get_id(), $include, true ) ) {
+				if ( array() !== $include && ! in_array( $task->get_id(), $include, true ) ) {
 					continue;
 				}
 

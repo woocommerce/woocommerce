@@ -90,17 +90,11 @@ class SetupTaskDismiss extends AbstractDomainAbility implements AbilityDefinitio
 		}
 
 		if ( ! $task->is_dismissable() ) {
-			$item    = self::prepare_task( $task );
-			$message = __( 'This setup task cannot be dismissed. It completes when its setting is done.', 'woocommerce' );
-			if ( isset( $item['completed_by'] ) ) {
-				/* translators: %s: ability name. Guidance for the AI agent that called the ability. */
-				$message .= ' ' . sprintf( __( 'Use %s to do the work.', 'woocommerce' ), $item['completed_by'] );
-			} else {
-				/* translators: %s: URL in the store admin. Guidance for the AI agent that called the ability. */
-				$message .= ' ' . sprintf( __( 'The merchant can finish it at %s.', 'woocommerce' ), $item['admin_url'] );
-			}
-
-			return new \WP_Error( 'woocommerce_ability_setup_task_not_dismissable', $message, array( 'status' => 400 ) );
+			return new \WP_Error(
+				'woocommerce_ability_setup_task_not_dismissable',
+				__( 'This setup task cannot be dismissed. It completes when its setting is done.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
 		}
 
 		$task->dismiss();
