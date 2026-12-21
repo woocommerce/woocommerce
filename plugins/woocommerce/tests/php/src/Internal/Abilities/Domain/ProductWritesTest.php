@@ -2038,10 +2038,25 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Product update refuses to drop a local attribute named after a taxonomy, which clears its terms, without the assign terms permission.
+	 * Product taxonomies a local attribute can be named after.
+	 *
+	 * @return array<string, array{0: string}>
 	 */
-	public function test_update_requires_the_assign_terms_permission_to_drop_a_local_attribute_named_after_a_taxonomy(): void {
-		list( $product, $tag_ids ) = $this->create_variable_product_with_local_tag_attribute();
+	public function provide_taxonomies_named_by_local_attributes(): array {
+		return array(
+			'tags'       => array( 'product_tag' ),
+			'visibility' => array( 'product_visibility' ),
+		);
+	}
+
+	/**
+	 * @testdox Product update refuses to drop a local attribute named after a product taxonomy, which clears its terms, without the assign terms permission.
+	 * @dataProvider provide_taxonomies_named_by_local_attributes
+	 *
+	 * @param string $taxonomy Taxonomy the attribute is named after.
+	 */
+	public function test_update_requires_the_assign_terms_permission_to_drop_a_local_attribute_named_after_a_taxonomy( string $taxonomy ): void {
+		list( $product, $term_ids ) = $this->create_variable_product_with_local_attribute( $taxonomy );
 		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
 
 		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
@@ -2049,14 +2064,17 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
 		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
-		$this->assertSame( $tag_ids, wp_get_object_terms( $product->get_id(), 'product_tag', array( 'fields' => 'ids' ) ) );
+		$this->assertEqualsCanonicalizing( $term_ids, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
 	}
 
 	/**
-	 * @testdox Product update keeps a local attribute named after a taxonomy without the assign terms permission.
+	 * @testdox Product update keeps a local attribute named after a product taxonomy without the assign terms permission.
+	 * @dataProvider provide_taxonomies_named_by_local_attributes
+	 *
+	 * @param string $taxonomy Taxonomy the attribute is named after.
 	 */
-	public function test_update_keeps_a_local_attribute_named_after_a_taxonomy_without_the_assign_terms_permission(): void {
-		list( $product, $tag_ids ) = $this->create_variable_product_with_local_tag_attribute();
+	public function test_update_keeps_a_local_attribute_named_after_a_taxonomy_without_the_assign_terms_permission( string $taxonomy ): void {
+		list( $product, $term_ids ) = $this->create_variable_product_with_local_attribute( $taxonomy );
 		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
 
 		$this->execute(
@@ -2065,14 +2083,32 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 				'id'         => $product->get_id(),
 				'attributes' => array(
 					array(
-						'name'    => 'product_tag',
+						'name'    => $taxonomy,
 						'options' => array( 'Big' ),
 					),
 				),
 			)
 		);
 
-		$this->assertSame( $tag_ids, wp_get_object_terms( $product->get_id(), 'product_tag', array( 'fields' => 'ids' ) ) );
+		$this->assertEqualsCanonicalizing( $term_ids, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update drops a local attribute named after a taxonomy products don't use without that taxonomy's assign terms permission.
+	 */
+	public function test_update_drops_a_local_attribute_named_after_a_non_product_taxonomy(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Category' );
+		$attribute->set_options( array( 'Small' ) );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'assign_product_terms' ) ) );
+
+		$this->execute( 'woocommerce/product-update', $this->get_drop_color_input( $product ) );
+
+		$this->assertSame( array( 'material' ), array_keys( wc_get_product( $product->get_id() )->get_attributes() ) );
 	}
 
 	/**
@@ -2134,22 +2170,28 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * A variable product with a tag and a local attribute whose key, `product_tag`, is also a taxonomy.
+	 * A variable product with a local attribute named after a product taxonomy, and terms in that taxonomy.
 	 *
-	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and its tag IDs.
+	 * @param string $taxonomy `product_tag` or `product_visibility`.
+	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and its term IDs in the taxonomy.
 	 */
-	private function create_variable_product_with_local_tag_attribute(): array {
+	private function create_variable_product_with_local_attribute( string $taxonomy ): array {
 		$attribute = new \WC_Product_Attribute();
-		$attribute->set_name( 'product_tag' );
+		$attribute->set_name( $taxonomy );
 		$attribute->set_options( array( 'Small' ) );
 		$product = new \WC_Product_Variable();
 		$product->set_name( 'Shirt' );
 		$product->set_attributes( array( $attribute ) );
+		if ( 'product_visibility' === $taxonomy ) {
+			$product->set_featured( true );
+			$product->set_catalog_visibility( 'hidden' );
+		}
 		$product->save();
-		$tag_ids = array( self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) ) );
-		wp_set_object_terms( $product->get_id(), $tag_ids, 'product_tag' );
+		if ( 'product_tag' === $taxonomy ) {
+			wp_set_object_terms( $product->get_id(), array( self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) ) ), 'product_tag' );
+		}
 
-		return array( $product, $tag_ids );
+		return array( $product, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
 	}
 
 	/**

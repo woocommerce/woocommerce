@@ -895,8 +895,8 @@ trait ProductAbilityTrait {
 	 * existing term needs `assign_term`, as the WordPress REST API checks it,
 	 * so per-term restrictions apply. Clearing a field, or an attribute option
 	 * that the save creates as a term, needs the taxonomy's `assign_terms`,
-	 * and so does dropping an attribute whose key is a taxonomy, global or
-	 * local, as the save clears that taxonomy's terms.
+	 * and so does dropping an attribute whose key is a product taxonomy, global
+	 * or local, as the save clears that taxonomy's terms.
 	 * On create an empty field changes nothing, and terms that do not exist
 	 * are left to the not-found error.
 	 *
@@ -947,7 +947,7 @@ trait ProductAbilityTrait {
 				}
 				foreach ( array_diff( array_keys( $product->get_attributes( 'edit' ) ), $kept_keys ) as $key ) {
 					$taxonomy = taxonomy_exists( $key ) ? $key : urldecode( $key );
-					if ( taxonomy_exists( $taxonomy ) ) {
+					if ( is_object_in_taxonomy( 'product', $taxonomy ) ) {
 						$attribute_terms[ $taxonomy ][] = null;
 					}
 				}
