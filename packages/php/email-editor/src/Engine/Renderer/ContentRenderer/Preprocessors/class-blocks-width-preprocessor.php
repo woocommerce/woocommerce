@@ -111,7 +111,13 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			// The content area available to inner blocks is the block width minus its
 			// own horizontal border (padding is subtracted from this in the next level
 			// via $modified_styles).
-			$inner_content_width                            = max( 0, $width - $block_border_horizontal );
+			$inner_content_width = max( 0, $width - $block_border_horizontal );
+			if ( 'core/column' === $block['blockName'] ) {
+				// Spacing_Preprocessor adds the gap between columns as padding inside the column, on the right in RTL.
+				$column_gap          = $this->padding_to_pixels( Preset_Variable_Resolver::resolve( $block['email_attrs']['padding-left'] ?? '0px', $variables_map ), $layout_width )
+					+ $this->padding_to_pixels( Preset_Variable_Resolver::resolve( $block['email_attrs']['padding-right'] ?? '0px', $variables_map ), $layout_width );
+				$inner_content_width = Styles_Helper::get_width_inside_box( $inner_content_width, $column_gap );
+			}
 			$modified_layout                                = $layout;
 			$modified_layout['contentSize']                 = "{$inner_content_width}px";
 			$modified_styles                                = $styles;

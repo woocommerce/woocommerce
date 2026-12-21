@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep images inside their column in emails when a Columns block has a gap between its columns.
