@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Internal\Admin\Logging\FileV2\File;
 use Automattic\WooCommerce\Internal\Admin\Logging\FileV2\FileController;
 use Automattic\WooCommerce\Internal\Admin\Logging\LogHandlerFileV2;
 use Automattic\WooCommerce\Internal\Admin\Logging\Settings;
+use WC_Admin_Log_Table_List;
 use WC_Log_Handler_DB;
 use WC_Log_Handler_File;
 use WC_Log_Levels;
@@ -65,9 +66,15 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	private const MAX_BYTES_PER_SOURCE = 10 * MB_IN_BYTES;
 
 	/**
-	 * Bounds the work of one call on the database handler.
+	 * The log table indexes only log_id and level, so the database log is read newest first in log_id
+	 * windows, which bounds the rows examined whatever the table size.
 	 */
-	private const MAX_DB_ROWS = 10000;
+	private const DB_WINDOW_SIZE = 2000;
+
+	/**
+	 * Bounds the work of one call on the database handler, counting rows of every source.
+	 */
+	private const MAX_DB_ROWS_EXAMINED = 50000;
 
 	/**
 	 * Text kept from one entry before masking; a longer entry is cut before the regular expressions run.
@@ -151,40 +158,39 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			);
 		}
 
-		$requested = empty( $input['include'] ) ? self::READABLE_SOURCES : array_values( array_intersect( self::READABLE_SOURCES, $input['include'] ) );
-		$sources   = $use_files ? self::get_file_sources_metadata( $requested ) : self::get_db_sources_metadata( $requested );
-		if ( is_wp_error( $sources ) ) {
-			return $sources;
-		}
+		$requested     = empty( $input['include'] ) ? self::READABLE_SOURCES : array_values( array_intersect( self::READABLE_SOURCES, $input['include'] ) );
 		$other_sources = $use_files ? self::count_other_file_sources() : self::count_other_db_sources();
 		if ( is_wp_error( $other_sources ) ) {
 			return $other_sources;
 		}
 
-		$readable = array_column( $sources, 'source' );
-		$filters  = array(
+		$db_sources = array();
+		$search     = $input['search'] ?? '';
+		$per_page   = $input['per_page'] ?? 20;
+		$filters    = array(
 			'severity' => isset( $input['level'] ) ? WC_Log_Levels::get_level_severity( $input['level'] ) : 0,
 			'after'    => isset( $input['after'] ) ? (int) strtotime( $input['after'] ) : 0,
 			'before'   => isset( $input['before'] ) ? (int) strtotime( $input['before'] ) : 0,
 		);
-		$search   = $input['search'] ?? '';
-		$per_page = $input['per_page'] ?? 20;
 
-		$entries = array();
-		$total   = 0;
-		if ( ! empty( $readable ) ) {
-			$raw_entries = $use_files ? self::read_file_entries( $readable, $filters ) : self::read_db_entries( $readable, $filters );
-			foreach ( $raw_entries as $entry ) {
-				$entry['message'] = self::mask_message( $entry['message'], $entry['source'] );
-				if ( '' !== $search && false === stripos( $entry['message'], $search ) ) {
-					continue;
-				}
-				++$total;
-				$entries[] = $entry;
-				if ( count( $entries ) > 2 * $per_page ) {
-					$entries = self::newest( $entries, $per_page );
-				}
+		$entries     = array();
+		$total       = 0;
+		$raw_entries = $use_files ? self::read_file_entries( $requested, $filters ) : self::read_db_entries( $requested, $filters, $db_sources );
+		foreach ( $raw_entries as $entry ) {
+			$entry['message'] = self::mask_message( $entry['message'], $entry['source'] );
+			if ( '' !== $search && false === stripos( $entry['message'], $search ) ) {
+				continue;
 			}
+			++$total;
+			$entries[] = $entry;
+			if ( count( $entries ) > 2 * $per_page ) {
+				$entries = self::newest( $entries, $per_page );
+			}
+		}
+
+		$sources = $use_files ? self::get_file_sources_metadata( $requested ) : self::format_db_sources_metadata( $db_sources );
+		if ( is_wp_error( $sources ) ) {
+			return $sources;
 		}
 
 		return array(
@@ -272,47 +278,17 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	}
 
 	/**
-	 * Count database log entries of the given sources by level, without reading them. Sources without entries are left out.
+	 * Sort the metadata collected while reading the database log and format its times.
 	 *
-	 * @param string[] $source_names Readable source names.
+	 * @param array<string, array<string, mixed>> $sources Metadata by source, with Unix timestamps.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function get_db_sources_metadata( array $source_names ): array {
-		global $wpdb;
-
-		if ( empty( $source_names ) ) {
-			return array();
-		}
-
-		$placeholders = implode( ',', array_fill( 0, count( $source_names ), '%s' ) );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per source; the log has no read API.
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT source, level, COUNT(*) AS entries, MIN(timestamp) AS first, MAX(timestamp) AS last FROM {$wpdb->prefix}woocommerce_log WHERE source IN ({$placeholders}) GROUP BY source, level", $source_names ), ARRAY_A );
-
-		$sources = array();
-		foreach ( (array) $rows as $row ) {
-			$source = (string) $row['source'];
-			$level  = WC_Log_Levels::get_severity_level( (int) $row['level'] );
-
-			$sources[ $source ] = $sources[ $source ] ?? array(
-				'source' => $source,
-				'first'  => (string) $row['first'],
-				'last'   => (string) $row['last'],
-				'counts' => array(),
-			);
-
-			$sources[ $source ]['first'] = min( $sources[ $source ]['first'], (string) $row['first'] );
-			$sources[ $source ]['last']  = max( $sources[ $source ]['last'], (string) $row['last'] );
-			if ( is_string( $level ) ) {
-				$sources[ $source ]['counts'][ $level ] = ( $sources[ $source ]['counts'][ $level ] ?? 0 ) + (int) $row['entries'];
-			}
-		}
-
+	private static function format_db_sources_metadata( array $sources ): array {
 		ksort( $sources );
 		return array_map(
 			static function ( array $source ): array {
-				// The handler writes with date(), and WordPress runs PHP in UTC.
-				$source['first']  = gmdate( DATE_ATOM, (int) strtotime( $source['first'] . ' UTC' ) );
-				$source['last']   = gmdate( DATE_ATOM, (int) strtotime( $source['last'] . ' UTC' ) );
+				$source['first']  = gmdate( DATE_ATOM, $source['first'] );
+				$source['last']   = gmdate( DATE_ATOM, $source['last'] );
 				$source['counts'] = (object) $source['counts'];
 				return $source;
 			},
@@ -321,16 +297,21 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	}
 
 	/**
-	 * Count the database log sources that this ability does not read.
+	 * Count the database log sources that this ability does not read, from the source list the Logs screen caches.
 	 *
 	 * @return int
 	 */
 	private static function count_other_db_sources(): int {
 		global $wpdb;
 
-		$placeholders = implode( ',', array_fill( 0, count( self::READABLE_SOURCES ), '%s' ) );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per source; the log has no read API.
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT source) FROM {$wpdb->prefix}woocommerce_log WHERE source NOT IN ({$placeholders})", self::READABLE_SOURCES ) );
+		$all_sources = get_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY, null );
+		if ( ! is_array( $all_sources ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same query and cache as the Logs screen.
+			$all_sources = $wpdb->get_col( "SELECT DISTINCT source FROM {$wpdb->prefix}woocommerce_log WHERE source != '' ORDER BY source ASC" );
+			update_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY, $all_sources );
+		}
+
+		return count( array_diff( $all_sources, self::READABLE_SOURCES ) );
 	}
 
 	/**
@@ -422,51 +403,63 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	}
 
 	/**
-	 * Read entries from the database log, newest first. The context column is never selected.
+	 * Read the most recent database log entries of the given sources, walking back in log_id windows. The context
+	 * column is never selected. Collects the metadata of every row read, whether it matches the filters or not.
 	 *
-	 * @param string[] $sources Readable source names.
-	 * @param array    $filters Minimum severity and Unix timestamp bounds; 0 means no bound.
+	 * @param string[]                            $sources  Readable source names.
+	 * @param array                               $filters  Minimum severity and Unix timestamp bounds; 0 means no bound.
+	 * @param array<string, array<string, mixed>> $metadata Receives counts by level and the first and last time, by source.
 	 * @return \Generator<array{source: string, timestamp: int, level: string, message: string}>
 	 */
-	private static function read_db_entries( array $sources, array $filters ): \Generator {
+	private static function read_db_entries( array $sources, array $filters, array &$metadata ): \Generator {
 		global $wpdb;
 
-		$where  = 'source IN (' . implode( ',', array_fill( 0, count( $sources ), '%s' ) ) . ')';
-		$values = $sources;
-		if ( $filters['severity'] ) {
-			$where   .= ' AND level >= %d';
-			$values[] = $filters['severity'];
-		}
-		if ( $filters['after'] ) {
-			$where   .= ' AND timestamp >= %s';
-			$values[] = gmdate( 'Y-m-d H:i:s', $filters['after'] );
-		}
-		if ( $filters['before'] ) {
-			$where   .= ' AND timestamp <= %s';
-			$values[] = gmdate( 'Y-m-d H:i:s', $filters['before'] );
+		if ( empty( $sources ) ) {
+			return;
 		}
 
-		$batch = 500;
-		for ( $offset = 0; $offset < self::MAX_DB_ROWS; $offset += $batch ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders are built above; the log has no read API.
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT timestamp, level, source, LEFT(message, %d) AS message FROM {$wpdb->prefix}woocommerce_log WHERE {$where} ORDER BY timestamp DESC, log_id DESC LIMIT %d OFFSET %d", array_merge( array( self::MAX_ENTRY_BYTES ), $values, array( $batch, $offset ) ) ), ARRAY_A );
-			if ( empty( $rows ) ) {
-				return;
-			}
-			foreach ( $rows as $row ) {
+		$table        = "{$wpdb->prefix}woocommerce_log";
+		$placeholders = implode( ',', array_fill( 0, count( $sources ), '%s' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The log has no read API.
+		$upper = (int) $wpdb->get_var( "SELECT MAX(log_id) FROM {$table}" );
+		$lower = max( 0, $upper - self::MAX_DB_ROWS_EXAMINED );
+
+		while ( $upper > $lower ) {
+			$window_start = max( $lower, $upper - self::DB_WINDOW_SIZE );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per source; the log has no read API.
+			$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT timestamp, level, source, LEFT(message, %d) AS message FROM {$table} WHERE log_id > %d AND log_id <= %d AND source IN ({$placeholders}) ORDER BY log_id DESC", array_merge( array( self::MAX_ENTRY_BYTES, $window_start, $upper ), $sources ) ), ARRAY_A );
+			$upper = $window_start;
+
+			foreach ( (array) $rows as $row ) {
 				$level = WC_Log_Levels::get_severity_level( (int) $row['level'] );
 				if ( ! is_string( $level ) ) {
 					continue;
 				}
-				yield array(
+				// The handler writes with date(), and WordPress runs PHP in UTC.
+				$entry = array(
 					'source'    => (string) $row['source'],
 					'timestamp' => (int) strtotime( $row['timestamp'] . ' UTC' ),
 					'level'     => $level,
 					'message'   => (string) $row['message'],
 				);
-			}
-			if ( count( $rows ) < $batch ) {
-				return;
+
+				$source = $entry['source'];
+				if ( ! isset( $metadata[ $source ] ) ) {
+					$metadata[ $source ] = array(
+						'source' => $source,
+						'first'  => $entry['timestamp'],
+						'last'   => $entry['timestamp'],
+						'counts' => array(),
+					);
+				}
+				$metadata[ $source ]['first'] = min( $metadata[ $source ]['first'], $entry['timestamp'] );
+				$metadata[ $source ]['last']  = max( $metadata[ $source ]['last'], $entry['timestamp'] );
+
+				$metadata[ $source ]['counts'][ $level ] = ( $metadata[ $source ]['counts'][ $level ] ?? 0 ) + 1;
+
+				if ( self::matches( $entry, $filters ) ) {
+					yield $entry;
+				}
 			}
 		}
 	}
@@ -663,7 +656,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 							'first'      => array(
 								'type'        => 'string',
 								'format'      => 'date-time',
-								'description' => __( 'Time of the first entry; for log files, the day the oldest file was created.', 'woocommerce' ),
+								'description' => __( 'Time of the first entry; for log files, the day the oldest file was created. For the database log, of the most recent entries read.', 'woocommerce' ),
 							),
 							'last'       => array(
 								'type'        => 'string',
@@ -677,7 +670,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 							),
 							'counts'     => array(
 								'type'                 => 'object',
-								'description'          => __( 'Number of entries by level. Only for the database log.', 'woocommerce' ),
+								'description'          => __( 'Number of the most recent entries read, by level. Only for the database log.', 'woocommerce' ),
 								'properties'           => $levels,
 								'additionalProperties' => false,
 							),

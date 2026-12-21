@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\Admin\Logging\FileV2\FileController;
 use Automattic\WooCommerce\Internal\Admin\Logging\LogHandlerFileV2;
 use Automattic\WooCommerce\Internal\Admin\Logging\Settings;
+use WC_Admin_Log_Table_List;
 use WC_Log_Handler_DB;
 use WC_Log_Handler_Email;
 
@@ -379,6 +380,16 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 2, $result['total'] );
 		$this->assertStringNotContainsString( 'context-value', $json, 'The context column should never be read.' );
 		$this->assertStringNotContainsString( 'Declined', $json, 'Lines from extension sources should be left out.' );
+	}
+
+	/**
+	 * @testdox Should count the other database sources from the source list the Logs screen caches.
+	 */
+	public function test_counts_other_database_sources_from_the_cache(): void {
+		update_option( 'woocommerce_logs_default_handler', WC_Log_Handler_DB::class );
+		update_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY, array( 'fatal-errors', 'gateway-a', 'gateway-b' ) );
+
+		$this->assertSame( 2, $this->query()['other_sources'] );
 	}
 
 	/**
