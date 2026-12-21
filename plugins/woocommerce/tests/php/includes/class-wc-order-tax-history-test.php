@@ -551,13 +551,17 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 		$tax = $this->get_tax_item( $order->get_id() );
 		$this->assertSame( 20.0, (float) $tax->get_rate_percent(), 'The explicit recalculation, including its nested completion, adopts the current percent.' );
 
-		// The completed recalculation must not leak refresh state into later aggregation.
+		// The completed recalculation must not leak refresh state into later
+		// aggregation. The aggregation runs on the SAME instance that
+		// recalculated: a reloaded order starts with the refresh state
+		// disabled, so it could not exhibit a leaked state. Only the tax
+		// item is reloaded, to assert what was persisted.
 		WC_Tax::_update_tax_rate( $rate_id, array( 'tax_rate' => '30.0000', 'tax_rate_name' => 'Thirty-VAT' ) );
 		$this->simulate_new_request();
-		$order = wc_get_order( $order->get_id() );
 		$order->update_taxes();
 		$tax = $this->get_tax_item( $order->get_id() );
-		$this->assertSame( 20.0, (float) $tax->get_rate_percent(), 'Later ordinary aggregation must preserve the values the completed recalculation set.' );
+		$this->assertSame( 20.0, (float) $tax->get_rate_percent(), 'Later ordinary aggregation on the recalculating instance must preserve the values the completed recalculation set.' );
+		$this->assertSame( self::CURRENT_LABEL, $tax->get_label( 'edit' ), 'Later ordinary aggregation on the recalculating instance must preserve the label the completed recalculation set.' );
 	}
 
 	/**
