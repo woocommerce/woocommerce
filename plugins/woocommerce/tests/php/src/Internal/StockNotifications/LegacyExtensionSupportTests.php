@@ -95,6 +95,22 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox While an older Back In Stock Notifications extension is active, the admin app sees the feature as off.
+	 */
+	public function test_older_extension_reports_feature_off_to_admin_app(): void {
+		$settings = array( 'features' => array( 'customer_stock_notifications' => array( 'is_enabled' => true ) ) );
+
+		$this->assertTrue( $this->sut->handle_admin_shared_settings( $settings )['features']['customer_stock_notifications']['is_enabled'] );
+
+		Constants::set_constant( 'WC_BIS_VERSION', '3.3.6' );
+		try {
+			$this->assertFalse( $this->sut->handle_admin_shared_settings( $settings )['features']['customer_stock_notifications']['is_enabled'] );
+		} finally {
+			Constants::clear_single_constant( 'WC_BIS_VERSION' );
+		}
+	}
+
+	/**
 	 * @testdox The 11.2.0 migration keeps an alpha opt-in while an older extension is active, and the feature stays paused.
 	 */
 	public function test_alpha_migration_keeps_opt_in_with_older_extension(): void {
@@ -135,5 +151,30 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 
 		$this->assertTrue( $this->run_legacy_request( $query + array( 'bis_unsub_id' => '41' ) ) );
 		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $id )->get_status() );
+	}
+
+	/**
+	 * @testdox The extension's verification link verifies the sign-up it moved to WooCommerce.
+	 */
+	public function test_legacy_verify_link(): void {
+		add_filter( 'wp_redirect', array( $this, 'intercept_redirect' ) );
+
+		$notification = new Notification();
+		$notification->set_product_id( WC_Helper_Product::create_simple_product()->get_id() );
+		$notification->set_status( NotificationStatus::PENDING );
+		$notification->set_user_email( 'test@example.com' );
+		$notification->update_meta_data( 'verification_action_key', time() . ':' . wp_fast_hash( 'legacy-hash' ) );
+		$notification->update_meta_data( '_wc_bis_core_migration_legacy_id_42', '42' );
+		$id = $notification->save();
+
+		$this->assertTrue(
+			$this->run_legacy_request(
+				array(
+					'bis_ver'    => base64_encode( 'legacy-hash' ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+					'bis_ver_id' => '42',
+				)
+			)
+		);
+		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $id )->get_status() );
 	}
 }

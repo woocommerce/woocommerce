@@ -40,6 +40,7 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 		add_filter( 'sanitize_option_' . StockNotifications::ENABLE_OPTION_NAME, array( $this, 'handle_sanitize_option_feature' ) );
 		add_action( 'admin_notices', array( $this, 'handle_admin_notices' ) );
 		add_action( 'template_redirect', array( $this, 'handle_template_redirect' ), 9 );
+		add_filter( 'woocommerce_admin_shared_settings', array( $this, 'handle_admin_shared_settings' ), 20 );
 	}
 
 	/**
@@ -82,11 +83,25 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 			self::MIN_EXTENSION_VERSION
 		);
 
-		if ( class_exists( 'WC_Admin_Settings' ) ) {
-			\WC_Admin_Settings::add_error( $message );
-		}
+		\WC_Admin_Settings::add_error( $message );
 
 		return 'no';
+	}
+
+	/**
+	 * Report the feature as off to the admin app while it's paused.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $settings The admin app settings.
+	 * @return mixed
+	 */
+	public function handle_admin_shared_settings( $settings ) {
+		if ( isset( $settings['features']['customer_stock_notifications'] ) && self::is_older_extension_active() ) {
+			$settings['features']['customer_stock_notifications']['is_enabled'] = false;
+		}
+
+		return $settings;
 	}
 
 	/**
@@ -104,7 +119,7 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 			esc_html(
 				sprintf(
 					/* translators: %s: Back In Stock Notifications extension version, e.g. 3.4.0 */
-					__( 'WooCommerce\'s stock notifications are paused so shoppers don\'t get emailed twice. Update Back In Stock Notifications to version %s or later to move your sign-ups to WooCommerce, or deactivate it.', 'woocommerce' ),
+					__( 'WooCommerce\'s stock notifications are paused so shoppers don\'t get emailed twice. Update Back In Stock Notifications to version %s or later to move your sign-ups to WooCommerce, or deactivate it. Restocks during the pause don\'t send notifications, and sign-ups stay active until the product\'s next restock.', 'woocommerce' ),
 					self::MIN_EXTENSION_VERSION
 				)
 			)
@@ -146,7 +161,7 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 			$action_key = base64_decode( $encoded_key, true );
 
 			// An undecodable key fails the key check, so it gets the invalid-link notice.
-			if ( ! is_string( $action_key ) || '' === $action_key ) {
+			if ( false === $action_key ) {
 				$action_key = $encoded_key;
 			}
 
