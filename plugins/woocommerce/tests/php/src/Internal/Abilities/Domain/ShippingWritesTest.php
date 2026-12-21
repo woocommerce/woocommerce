@@ -1642,6 +1642,29 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should restore the zone and leave its method settings readable when a delete hook throws.
+	 */
+	public function test_zone_delete_rolls_back_when_the_delete_hook_throws(): void {
+		$zone_id      = $this->create_germany_zone();
+		$flat_rate_id = $this->add_method( $zone_id, 'flat_rate', array( 'settings' => array( 'cost' => '5' ) ) );
+		add_action(
+			'woocommerce_delete_shipping_zone',
+			static function (): void {
+				throw new \RuntimeException( 'Sync failed.' );
+			}
+		);
+
+		try {
+			$this->run_ability( 'woocommerce/shipping-zone-delete', array( 'id' => $zone_id ) );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'Sync failed.', $e->getMessage() );
+		}
+
+		$this->assertSame( self::GERMANY, $this->run_ability( 'woocommerce/shipping-zones-query', array( 'include' => array( $zone_id ) ) )['zones'][0]['locations'] ?? null, 'The zone should be back.' );
+		$this->assertSame( '5', get_option( 'woocommerce_flat_rate_' . $flat_rate_id . '_settings' )['cost'] ?? null, 'The method settings should be readable again.' );
+	}
+
+	/**
 	 * @testdox Should let a shipping zone validator refuse a zone create or update, and then save nothing.
 	 */
 	public function test_a_zone_validator_can_refuse_a_zone_write(): void {

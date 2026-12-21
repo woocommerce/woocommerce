@@ -152,22 +152,22 @@ class ShippingZoneDelete extends ActionableAbility {
 	}
 
 	/**
-	 * Delete the zone with its methods, and fail when it is still there afterwards.
+	 * Delete the zone with its methods, and fail when it is still there afterwards. The deleted objects are
+	 * recorded first, so a rollback cleans their caches also when the delete hook throws.
 	 *
 	 * @param \WC_Shipping_Zone $subject Zone to delete.
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$removed = clone $subject;
-		$zone_id = $removed->get_id();
+		$removed          = clone $subject;
+		$this->deleted    = $this->deleting;
+		$this->deleted[0] = array( $removed, ExtensibleAbilitiesResource::SHIPPING_ZONE );
 		$subject->delete();
 
-		if ( ! is_wp_error( self::get_zone_or_error( $zone_id ) ) ) {
+		if ( ! is_wp_error( self::get_zone_or_error( $removed->get_id() ) ) ) {
 			return new \WP_Error( 'woocommerce_ability_shipping_zone_delete_failed', __( 'The shipping zone could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
-		$this->deleted    = $this->deleting;
-		$this->deleted[0] = array( $removed, ExtensibleAbilitiesResource::SHIPPING_ZONE );
 		return null;
 	}
 
