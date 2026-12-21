@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Load products faster in the REST API and Point of Sale catalog when they have no brands.
