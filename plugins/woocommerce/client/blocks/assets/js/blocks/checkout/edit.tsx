@@ -26,17 +26,10 @@ import { defaultFields as defaultFieldsSetting } from '@woocommerce/settings';
  */
 import './inner-blocks';
 import './styles/editor.scss';
-import {
-	addClassToBody,
-	BlockSettings,
-	useBlockPropsWithLocking,
-} from '../cart-checkout-shared';
+import { BlockSettings } from '../cart-checkout-shared';
 import '../cart-checkout-shared/sidebar-notices';
 import { CheckoutBlockContext } from './context';
 import type { Attributes } from './types';
-
-// This is adds a class to body to signal if the selected block is locked
-addClassToBody();
 
 // Array of allowed block names.
 const ALLOWED_BLOCKS: string[] = [
@@ -121,7 +114,7 @@ export const Edit = ( {
 		[ 'woocommerce/checkout-fields-block', {}, [] ],
 	] as TemplateArray;
 
-	const blockProps = useBlockPropsWithLocking();
+	const blockProps = useBlockProps();
 	return (
 		<div { ...blockProps }>
 			<InspectorControls>

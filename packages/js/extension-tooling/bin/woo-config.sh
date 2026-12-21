@@ -198,6 +198,11 @@ fi
 # below-minimum). Identical legs are merged. SUITE=integration reads config.woo.integration.legs.
 phpunit_matrix() {
 	local main_file wp_minimum wc_minimum minimums='{}' slug pattern prefix suffix line version
+	local default_script='test:php:unit'
+	# Only use test:php when the extension explicitly aliases the unit suite to it.
+	if [[ -f composer.json ]] && jq -e '.scripts["test:php:unit"] | . == "@test:php" or . == ["@test:php"]' composer.json >/dev/null; then
+		default_script='test:php'
+	fi
 	main_file=$(jq -r .mainFile <<< "$config")
 	wp_minimum=$(awk -F ': ' '/^[[:space:]]*\* Requires at least:/{print $2; exit}' "$main_file" | tr -d '\r')
 	wc_minimum=$(awk -F ': ' '/^[[:space:]]*\* WC requires at least:/{print $2; exit}' "$main_file" | tr -d '\r')
@@ -218,7 +223,7 @@ phpunit_matrix() {
 	jq -c \
 		--arg wp "${REQUESTED_WP:-}" --arg wc "${REQUESTED_WC:-}" --arg php "${REQUESTED_PHP:-}" \
 		--arg previous "${PREVIOUS_WP:-}" --arg wpmin "$wp_minimum" --arg wcmin "$wc_minimum" \
-		--arg suite "${SUITE:-unit}" --arg scheduled "${SCHEDULED:-false}" --argjson minimums "$minimums" '
+		--arg defaultScript "$default_script" --arg suite "${SUITE:-unit}" --arg scheduled "${SCHEDULED:-false}" --argjson minimums "$minimums" '
 		.phpunit.phpInput as $phpInput
 		| (if $suite == "integration" then .integration else .phpunit end) as $u
 		| ($wp != "" or $php != "") as $requested
@@ -234,6 +239,7 @@ phpunit_matrix() {
 					($minimums[$slug] // error("config.woo.privatePlugins \($slug) needs a minimumPattern"))
 					| if $spec == "below-minimum" then "<" + . else . end
 				else $spec end) }) | from_entries) as $pluginVersions
+			| .script as $script
 			| (.wp // "latest") as $legwp
 			| (.wc // "latest") as $legwc
 			| ($legwp == "latest" or $legwp == "previous") as $floating
@@ -246,14 +252,14 @@ phpunit_matrix() {
 				wc: (if $legwc == "minimum" then $wcmin
 					elif $legwc == "latest" and $wc != "" then $wc
 					else $legwc end),
-				script: (.script // "test:php:unit"),
+				script: ($script // $defaultScript),
 				provision: (.provision // "install"),
 				coverage: (.coverage // false),
 				env: (.env // {}),
 				pluginVersions: $pluginVersions,
 				floor: ($legwp == "minimum")
 			}
-			| . + { label: "PHP \(.php) / WP \(.wp) / WC \(.wc)\(if (.env | length) > 0 then " / " + (.env | to_entries | map("\(.key)=\(.value)") | join(", ")) else "" end)\($pinned | map(" / \(.key) \(.value)") | join(""))\(if .script != "test:php:unit" then " / " + .script else "" end)" }
+			| . + { label: "PHP \(.php) / WP \(.wp) / WC \(.wc)\(if (.env | length) > 0 then " / " + (.env | to_entries | map("\(.key)=\(.value)") | join(", ")) else "" end)\($pinned | map(" / \(.key) \(.value)") | join(""))\(if $script and $script != "test:php:unit" then " / " + $script else "" end)" }
 		]
 		| reduce .[] as $leg ([]; if any(.[]; .label == $leg.label) then . else . + [ $leg ] end)
 	' <<< "$config"

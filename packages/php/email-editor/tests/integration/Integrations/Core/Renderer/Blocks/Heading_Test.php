@@ -356,4 +356,34 @@ class Heading_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertStringNotContainsString( 'text-align:center;', $rendered );
 		$this->assertStringNotContainsString( 'align="center"', $rendered );
 	}
+
+	/**
+	 * Test it keeps quotes in the heading's inline style readable.
+	 */
+	public function testItKeepsQuotesInInlineStyle(): void {
+		$rendered = $this->heading_renderer->render( '<h1 style="font-family:\'Georgia\', serif">This is Heading 1</h1>', $this->parsed_heading, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'h1' ) ) );
+		$this->assertSame( "font-family:'Georgia', serif", (string) $html->get_attribute( 'style' ) );
+	}
+
+	/**
+	 * Test it renders the background image once, on the table cell.
+	 */
+	public function testItRendersBackgroundImageOnTableCell(): void {
+		$parsed_heading                   = $this->parsed_heading;
+		$parsed_heading['attrs']['style'] = array( 'background' => array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) ) );
+		// The markup WordPress 7.2 renders for the block.
+		$content = '<h1 class="has-background" style="background-image:url(&apos;https://example.com/image.jpg&apos;);background-size:cover;">This is Heading 1</h1>';
+
+		$rendered = $this->heading_renderer->render( $content, $parsed_heading, $this->rendering_context );
+
+		$this->assertSame( 1, substr_count( $rendered, 'background-image' ) );
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'td' ) ) );
+		$cell_style = (string) $html->get_attribute( 'style' );
+		$this->assertStringContainsString( "background-image:url('https://example.com/image.jpg');", $cell_style );
+		$this->assertStringContainsString( 'background-size:cover;', $cell_style );
+	}
 }
