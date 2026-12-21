@@ -311,9 +311,11 @@ function SelectControl< ItemType = DefaultItemType >( {
 	const resultCount = filteredItems.length;
 	const previousResultCount = useRef( resultCount );
 	useEffect( () => {
-		if ( isOpen && ! resultCount ) {
+		if ( ! isOpen ) {
+			debouncedSpeak.cancel();
+		} else if ( ! resultCount ) {
 			debouncedSpeak( __( 'No results.', 'woocommerce' ) );
-		} else if ( isOpen && resultCount !== previousResultCount.current ) {
+		} else if ( resultCount !== previousResultCount.current ) {
 			debouncedSpeak(
 				sprintf(
 					// translators: %d: number of results.

@@ -274,6 +274,12 @@ describe( 'SelectControl', () => {
 		userEvent.type( input, 'x' );
 		act( () => void jest.advanceTimersByTime( 200 ) );
 		expect( speak ).toHaveBeenLastCalledWith( 'No results.' );
+
+		// Selecting before the delay ends drops the pending result count.
+		userEvent.clear( input );
+		userEvent.type( input, 'pea{arrowdown}{enter}' );
+		act( () => void jest.advanceTimersByTime( 200 ) );
+		expect( speak ).toHaveBeenLastCalledWith( 'Pear has been selected.' );
 		jest.useRealTimers();
 	} );
 } );
