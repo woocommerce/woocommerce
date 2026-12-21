@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Admin\API;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use WC_REST_Unit_Test_Case;
 use WP_REST_Request;
@@ -58,6 +59,24 @@ class LaunchYourStoreTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Add lightweight test-mode orders, without line items, for volume tests.
+	 *
+	 * @param int $count How many orders to create.
+	 * @return int[] Created order IDs.
+	 */
+	protected function add_empty_test_orders( int $count ): array {
+		$order_ids = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$order = wc_create_order();
+			$order->update_meta_data( '_wcpay_mode', 'test' );
+			$order->save();
+			$order_ids[] = $order->get_id();
+		}
+
+		return $order_ids;
+	}
+
+	/**
 	 * Test order count.
 	 *
 	 * @return void
@@ -93,6 +112,83 @@ class LaunchYourStoreTest extends WC_REST_Unit_Test_Case {
 		$request = new WP_REST_Request( 'DELETE', self::ENDPOINT . '/woopayments/test-orders' );
 		$this->server->dispatch( $request );
 		$this->assertEquals( 0, $this->get_order_count() );
+	}
+
+	/**
+	 * @testdox Should count all WooPayments test orders regardless of posts_per_page.
+	 */
+	public function test_count_is_not_capped_by_posts_per_page(): void {
+		update_option( 'posts_per_page', 5 );
+
+		$this->add_empty_test_orders( 8 );
+		wc_create_order();
+
+		$this->assertSame( 8, $this->get_order_count(), 'Every test order should be counted, and orders without test-mode meta should not be.' );
+	}
+
+	/**
+	 * @testdox Should trash every WooPayments test order across batches without deleting live orders.
+	 */
+	public function test_delete_endpoint_trashes_all_test_orders_across_batches(): void {
+		$test_order_ids = $this->add_empty_test_orders( 105 );
+		$live_order     = wc_create_order();
+
+		$request = new WP_REST_Request( 'DELETE', self::ENDPOINT . '/woopayments/test-orders' );
+		$status  = $this->server->dispatch( $request )->get_status();
+
+		$this->assertSame( 204, $status, 'The delete endpoint should return 204.' );
+		$this->assertSame( 0, $this->get_order_count(), 'Every test order should be gone from active statuses after the delete request.' );
+
+		$first_test_order = wc_get_order( $test_order_ids[0] );
+		$last_test_order  = wc_get_order( $test_order_ids[104] );
+		$this->assertInstanceOf( \WC_Order::class, $first_test_order, 'Test orders should be trashed rather than permanently deleted.' );
+		$this->assertSame( OrderStatus::TRASH, $first_test_order->get_status(), 'The first test order should be in trash.' );
+		$this->assertInstanceOf( \WC_Order::class, $last_test_order, 'Test orders from later batches should be trashed rather than permanently deleted.' );
+		$this->assertSame( OrderStatus::TRASH, $last_test_order->get_status(), 'The last test order should be in trash.' );
+
+		$live_order = wc_get_order( $live_order->get_id() );
+		$this->assertInstanceOf( \WC_Order::class, $live_order, 'Orders without test-mode meta should survive the delete request.' );
+		$this->assertNotSame( OrderStatus::TRASH, $live_order->get_status(), 'Orders without test-mode meta should not be trashed.' );
+	}
+
+	/**
+	 * @testdox Should stop batch cleanup when a full batch makes no progress.
+	 *
+	 * @testWith [false, 1]
+	 *           [true, 2]
+	 *
+	 * @param bool $delete_return_value Return value from the woocommerce_pre_delete_order filter.
+	 * @param int  $expected_queries    Expected number of test-order batch queries before stopping.
+	 */
+	public function test_delete_endpoint_stops_when_batch_cannot_be_deleted( bool $delete_return_value, int $expected_queries ): void {
+		$this->add_empty_test_orders( 100 );
+
+		$query_count    = 0;
+		$count_query    = function ( $results, $args ) use ( &$query_count ) {
+			if ( '_wcpay_mode' === ( $args['meta_key'] ?? '' ) ) {
+				++$query_count;
+			}
+			return $results;
+		};
+		$prevent_delete = function () use ( $delete_return_value ) {
+			return $delete_return_value;
+		};
+
+		add_filter( 'woocommerce_pre_delete_order', $prevent_delete );
+		add_filter( 'woocommerce_order_query', $count_query, 10, 2 );
+
+		try {
+			$request = new WP_REST_Request( 'DELETE', self::ENDPOINT . '/woopayments/test-orders' );
+			$status  = $this->server->dispatch( $request )->get_status();
+
+			$this->assertSame( 204, $status, 'The delete endpoint should still return 204.' );
+			$this->assertSame( $expected_queries, $query_count, 'Cleanup should stop once a batch makes no progress.' );
+		} finally {
+			remove_filter( 'woocommerce_pre_delete_order', $prevent_delete );
+			remove_filter( 'woocommerce_order_query', $count_query, 10 );
+		}
+
+		$this->assertSame( 100, $this->get_order_count(), 'Undeletable test orders should remain in place.' );
 	}
 
 	/**
