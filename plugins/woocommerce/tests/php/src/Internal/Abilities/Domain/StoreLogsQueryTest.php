@@ -191,7 +191,7 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should mask emails, quoted values, IP addresses and long numbers, and shorten server paths.
+	 * @testdox Should mask the entries it returns; LogMessageMaskerTest covers the patterns.
 	 */
 	public function test_masks_personal_data_and_paths(): void {
 		self::log_to_file(
@@ -211,24 +211,6 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertStringNotContainsString( ABSPATH, $message );
 		$this->assertStringContainsString( 'in wp-content/plugins/acme/acme.php:15', $message, 'The relative path and line number should stay.' );
 		$this->assertStringStartsWith( 'Uncaught Exception: Sync failed for [redacted] from [redacted]', $message );
-	}
-
-	/**
-	 * @testdox Should mask key and value pairs, tokens, query strings, IPv6 addresses and paths outside WordPress.
-	 */
-	public function test_masks_secrets_and_other_formats(): void {
-		self::log_to_file(
-			'woocommerce-scheduled-actions',
-			'error',
-			'GET https://api.example.com/v1/customers?email=john%40example.com&token=abc failed from 2001:0db8:85a3::7334 reading /home/jsmith/site/config.php with Authorization: Bearer eyJhbGciOiJIUzI1NiJ9',
-			time()
-		);
-		self::log_to_file( 'woocommerce-scheduled-actions', 'error', 'Retry with password=hunter2 for card 4242.4242.4242.4242', time() - 1 );
-
-		$messages = array_column( $this->query()['entries'], 'message' );
-
-		$this->assertSame( 'GET https://…/customers?[redacted] failed from [redacted] reading /…/config.php with Authorization: [redacted]', $messages[0] );
-		$this->assertSame( 'Retry with password=[redacted]', $messages[1] );
 	}
 
 	/**
@@ -253,23 +235,6 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 0, $this->query( array( 'search' => 'jane.doe' ) )['total'] );
 		$this->assertSame( 1, $this->query( array( 'search' => 'LOOKUP failed' ) )['total'], 'Search should ignore case.' );
-	}
-
-	/**
-	 * @testdox Should keep apostrophes and dates readable while masking the quoted values and phone numbers around them.
-	 */
-	public function test_keeps_apostrophes_and_dates(): void {
-		self::log_to_file(
-			'woocommerce-scheduled-actions',
-			'error',
-			"Can't run the action scheduled for 2026-12-17 13:16:28 for 'jane' at 555-123-4567",
-			time()
-		);
-
-		$this->assertSame(
-			"Can't run the action scheduled for 2026-12-17 13:16:28 for '[redacted]' at [redacted]",
-			$this->query()['entries'][0]['message']
-		);
 	}
 
 	/**
