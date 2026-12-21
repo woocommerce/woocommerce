@@ -313,14 +313,42 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Run a callback while every wc_locations query of one kind fails.
+	 * @testdox delete() keeps the location and its capabilities when the capabilities cannot be deleted.
+	 */
+	public function test_delete_rolls_back_when_capabilities_delete_fails(): void {
+		$location = new Location();
+		$location->set_name( 'Sticky' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
+		$location->save();
+		$id = $location->get_id();
+
+		$caught = null;
+		try {
+			$this->with_failing_queries(
+				'DELETE',
+				function () use ( $location ) {
+					$location->delete();
+				},
+				'wc_location_capabilities'
+			);
+		} catch ( \Exception $e ) {
+			$caught = $e;
+		}
+
+		$this->assertNotNull( $caught, 'delete() must throw when the capabilities cannot be deleted.' );
+		$this->assertSame( array( LocationCapability::POS ), ( new Location( $id ) )->get_capabilities() );
+	}
+
+	/**
+	 * Run a callback while every query of one kind on one table fails.
 	 *
 	 * @param string   $verb     SQL verb to break, such as UPDATE or DELETE.
 	 * @param callable $callback Code to run.
+	 * @param string   $table    Table to break, without the prefix.
 	 */
-	private function with_failing_queries( string $verb, callable $callback ): void {
+	private function with_failing_queries( string $verb, callable $callback, string $table = 'wc_locations' ): void {
 		global $wpdb;
-		$table    = $wpdb->prefix . 'wc_locations';
+		$table    = $wpdb->prefix . $table;
 		$break    = function ( $query ) use ( $verb, $table ) {
 			if ( 0 === stripos( ltrim( $query ), $verb ) && false !== strpos( $query, $table ) ) {
 				return 'SELECT * FROM wc_table_that_does_not_exist';

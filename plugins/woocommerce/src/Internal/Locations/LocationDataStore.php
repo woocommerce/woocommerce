@@ -200,6 +200,9 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 				if ( 0 === $deleted ) {
 					return false;
 				}
+				if ( false === $wpdb->delete( $this->get_capabilities_table_name(), array( 'location_id' => $id ), array( '%d' ) ) ) {
+					throw new \Exception( esc_html__( 'Failed to delete location.', 'woocommerce' ) );
+				}
 
 				/**
 				 * Fires after a location is deleted, before the database transaction is committed. An
@@ -217,7 +220,6 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		if ( is_wp_error( $result ) ) {
 			throw new \Exception( esc_html( $result->get_error_message() ) );
 		}
-		$wpdb->delete( $this->get_capabilities_table_name(), array( 'location_id' => $id ), array( '%d' ) );
 
 		return $result;
 	}
