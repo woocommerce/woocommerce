@@ -68,6 +68,7 @@ class CartShippingRateSchemaTest extends WC_Unit_Test_Case {
 			add_filter(
 				'wc_round_tax_total',
 				static function ( $rounded, $value, $precision ) {
+					unset( $rounded );
 					return round( $value, $precision, PHP_ROUND_HALF_UP );
 				},
 				10,
