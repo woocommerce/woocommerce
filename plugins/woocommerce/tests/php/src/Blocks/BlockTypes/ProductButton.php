@@ -241,7 +241,16 @@ class ProductButton extends \WC_Unit_Test_Case {
 
 		$markup    = $this->render_product_button( $product );
 		$processor = new \WP_HTML_Tag_Processor( $markup );
-		$this->assertTrue( $processor->next_tag( $expected_tag ), "The Product Button should render as a {$expected_tag} on the {$page} page." );
+
+		$this->assertTrue(
+			$processor->next_tag( array( 'class_name' => 'wc-block-components-product-button__button' ) ),
+			'The Product Button should render.'
+		);
+		$this->assertSame(
+			$expected_tag,
+			strtolower( (string) $processor->get_tag() ),
+			"The Product Button should render as a {$expected_tag} on the {$page} page."
+		);
 	}
 
 	/**
