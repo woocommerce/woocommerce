@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the shipping method Save button disabled until every cost field has a valid number, so changes aren't silently lost.
