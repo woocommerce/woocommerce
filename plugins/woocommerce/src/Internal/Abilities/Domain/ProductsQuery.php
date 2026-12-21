@@ -550,8 +550,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				),
 				'per_page'         => array(
 					'type'        => 'integer',
-					'description' => __( 'Maximum number of products to return in this batch. You can change the batch size when continuing with a cursor.', 'woocommerce' ),
-					'default'     => 10,
+					'description' => __( 'Maximum number of products to return in this batch, 10 by default. You can change the batch size when continuing with a cursor.', 'woocommerce' ),
 					'minimum'     => 1,
 					'maximum'     => 100,
 				),
