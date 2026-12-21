@@ -477,11 +477,14 @@ class BlockTemplatesController {
 	/**
 	 * Checks whether a block template with that name exists in Woo Blocks.
 	 *
+	 * @deprecated 11.4.2 Use get_block_template() to check for a template.
 	 * @param string $template_name Template to check.
 	 * @param string $template_type wp_template or wp_template_part.
 	 * @return bool
 	 */
 	public function block_template_is_available( $template_name, $template_type = 'wp_template' ) {
+		wc_deprecated_function( __METHOD__, '11.4.2', 'get_block_template' );
+
 		if ( ! $template_name ) {
 			return false;
 		}
