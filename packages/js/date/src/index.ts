@@ -153,6 +153,7 @@ const compareOptions: Record<
 		},
 		{
 			value: 'previous_year_match_day_of_week',
+			/* translators: Compares one day with the same weekday 52 weeks earlier. Singular, for a single-day range. */
 			label: __( 'Same weekday last year', 'woocommerce' ),
 		},
 	],
@@ -169,6 +170,7 @@ const compareOptions: Record<
 		},
 		{
 			value: 'previous_year_match_day_of_week',
+			/* translators: Compares a week with the seven days 52 weeks earlier, which start on the same weekday. Plural, for a multi-day range. */
 			label: __( 'Same weekdays last year', 'woocommerce' ),
 		},
 	],
