@@ -129,7 +129,7 @@ export async function watchPackage( options: BuildOptions ): Promise< void > {
 	// chokidar uses OS-level events and drives rebuilds directly: changes
 	// call ctx.rebuild() (preserves the AST cache), add/unlink trigger a
 	// debounced context restart (entry list changed).
-	let pending: NodeJS.Timeout | undefined;
+	let pending: ReturnType< typeof setTimeout > | undefined;
 	const pendingChanges = new Set< string >();
 
 	const restart = ( path: string, kind: string ): void => {
