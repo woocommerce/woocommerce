@@ -114,10 +114,16 @@ final class AbilityErrorCodeRule implements Rule {
 		$args = $node->getArgs();
 
 		if ( $node instanceof New_ ) {
-			$first       = $args[0] ?? null;
-			$is_wp_error = $node->class instanceof Name && 'WP_Error' === $scope->resolveName( $node->class );
+			if ( ! $node->class instanceof Name || 'WP_Error' !== $scope->resolveName( $node->class ) ) {
+				return array();
+			}
+			foreach ( $args as $position => $arg ) {
+				if ( null !== $arg->name ? 'code' === $arg->name->toString() : 0 === $position ) {
+					return array( $arg );
+				}
+			}
 
-			return $is_wp_error && $first instanceof Arg ? array( $first ) : array();
+			return array();
 		}
 
 		$acceptor = $this->parameters_acceptor( $node, $scope );

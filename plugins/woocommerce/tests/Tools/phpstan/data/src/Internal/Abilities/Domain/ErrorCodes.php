@@ -51,3 +51,8 @@ class ErrorCodeConstants {
 		new WP_Error( 'woocommerce_' . $suffix );
 	}
 }
+
+function named_error_codes(): void {
+	new WP_Error( message: 'woocommerce_ability_message', code: 'woocommerce_product_not_found' );
+	new WP_Error( message: 'Message', code: 'woocommerce_ability_product_not_found' );
+}
