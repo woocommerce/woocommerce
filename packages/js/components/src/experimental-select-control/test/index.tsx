@@ -158,37 +158,65 @@ describe( 'SelectControl', () => {
 		] );
 	} );
 
-	it( 'should skip items that a custom menu marks as disabled', () => {
-		const onSelect = jest.fn();
-		render(
-			<Controlled onSelect={ onSelect }>
-				{ ( { items: menuItems, getItemProps, getMenuProps, isOpen } ) => (
-					<ul { ...getMenuProps() }>
-						{ isOpen &&
-							menuItems.map( ( item, index ) => (
-								<li
-									key={ item.value }
-									{ ...getItemProps( {
-										item,
-										index,
-										disabled: item.value === 'pear',
-									} ) }
-								>
-									{ item.label }
-								</li>
-							) ) }
-					</ul>
-				) }
-			</Controlled>
-		);
+	it( 'should clear the text when Alt+Up selects one of multiple items', () => {
+		render( <Controlled initial={ [] } /> );
 
 		const input = screen.getByRole( 'combobox' );
-		userEvent.type( input, '{arrowdown}' );
-		fireEvent.click( screen.getByRole( 'option', { name: 'Pear' } ) );
-		expect( onSelect ).not.toHaveBeenCalled();
-		userEvent.type( input, '{arrowdown}{enter}' );
-		expect( onSelect ).toHaveBeenCalledWith( items[ 2 ] );
+		userEvent.type( input, 'app{arrowdown}' );
+		fireEvent.keyDown( input, { key: 'ArrowUp', altKey: true } );
+		expect(
+			screen.getByRole( 'button', { name: /Apple/ } )
+		).toBeInTheDocument();
+		expect( input ).toHaveValue( '' );
 	} );
+
+	it.each( [
+		[
+			'item and index',
+			( item: DefaultItemType, index: number ) => ( { item, index } ),
+		],
+		[
+			'index only',
+			( _: DefaultItemType, index: number ) => ( { index } ),
+		],
+	] )(
+		'should skip items that a custom menu disables by %s',
+		( _, getOptions ) => {
+			const onSelect = jest.fn();
+			render(
+				<Controlled onSelect={ onSelect }>
+					{ ( {
+						items: menuItems,
+						getItemProps,
+						getMenuProps,
+						isOpen,
+					} ) => (
+						<ul { ...getMenuProps() }>
+							{ isOpen &&
+								menuItems.map( ( item, index ) => (
+									<li
+										key={ item.value }
+										{ ...getItemProps( {
+											...getOptions( item, index ),
+											disabled: item.value === 'pear',
+										} ) }
+									>
+										{ item.label }
+									</li>
+								) ) }
+						</ul>
+					) }
+				</Controlled>
+			);
+
+			const input = screen.getByRole( 'combobox' );
+			userEvent.type( input, '{arrowdown}' );
+			fireEvent.click( screen.getByRole( 'option', { name: 'Pear' } ) );
+			expect( onSelect ).not.toHaveBeenCalled();
+			userEvent.type( input, '{arrowdown}{enter}' );
+			expect( onSelect ).toHaveBeenCalledWith( items[ 2 ] );
+		}
+	);
 
 	it( 'should focus the previous tag and announce when the last tag is removed', () => {
 		render( <Controlled initial={ items } readOnlyWhenClosed={ false } /> );
@@ -197,7 +225,9 @@ describe( 'SelectControl', () => {
 		expect(
 			screen
 				.getByRole( 'button', { name: /Pear/ } )
-				.closest( '.woocommerce-experimental-select-control__selected-item' )
+				.closest(
+					'.woocommerce-experimental-select-control__selected-item'
+				)
 		).toHaveFocus();
 		expect( speak ).toHaveBeenCalledWith( 'Orange has been removed.' );
 	} );

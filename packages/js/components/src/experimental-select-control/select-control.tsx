@@ -237,6 +237,7 @@ function SelectControl< ItemType = DefaultItemType >( {
 								: '',
 					};
 					break;
+				case selectControlStateChangeTypes.InputKeyDownArrowUp: // Alt+Up selects.
 				case selectControlStateChangeTypes.InputKeyDownEnter:
 				case selectControlStateChangeTypes.FunctionSelectItem:
 				case selectControlStateChangeTypes.ItemClick:
@@ -263,10 +264,11 @@ function SelectControl< ItemType = DefaultItemType >( {
 		disabled: isDisabled,
 		...options
 	} ) => {
+		const item = options.item ?? filteredItems[ options.index as number ];
 		if ( isDisabled ) {
-			disabledItems.current.add( options.item );
+			disabledItems.current.add( item );
 		} else {
-			disabledItems.current.delete( options.item );
+			disabledItems.current.delete( item );
 		}
 		return { ...getDownshiftItemProps( options ), disabled: isDisabled };
 	};
