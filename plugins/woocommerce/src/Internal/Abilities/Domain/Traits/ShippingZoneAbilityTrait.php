@@ -100,7 +100,7 @@ trait ShippingZoneAbilityTrait {
 			return new \WP_Error(
 				'woocommerce_ability_shipping_zone_location_invalid',
 				/* translators: %s: location codes with their types, such as "UK (country), US:ZZ (state)". */
-				sprintf( __( 'WooCommerce does not know these location codes, or they do not fit their type: %s. Use ISO country codes such as GB, COUNTRY:STATE codes WooCommerce lists for the country, and continent codes such as EU.', 'woocommerce' ), implode( ', ', $invalid ) ),
+				sprintf( __( 'WooCommerce does not know these location codes, they do not fit their type, or a postcode is empty or longer than 200 characters: %s. Use ISO country codes such as GB, COUNTRY:STATE codes WooCommerce lists for the country, and continent codes such as EU.', 'woocommerce' ), implode( ', ', $invalid ) ),
 				array( 'status' => 400 )
 			);
 		}
@@ -110,7 +110,8 @@ trait ShippingZoneAbilityTrait {
 
 	/**
 	 * Get the code as WooCommerce lists it, matched without case, so a saved zone matches addresses.
-	 * Postcode patterns pass as given. A state must be one WooCommerce lists for its country.
+	 * A postcode pattern passes as given when it is not empty and, with each … stored as three dots, fits the
+	 * 200 characters WooCommerce stores. A state must be one WooCommerce lists for its country.
 	 *
 	 * @param string $code Location code.
 	 * @param string $type Location type.
@@ -130,7 +131,8 @@ trait ShippingZoneAbilityTrait {
 			$states  = isset( $parts[1] ) ? $countries->get_states( $country ) : array();
 			$known   = array_map( static fn( $state ): string => $country . ':' . $state, array_keys( is_array( $states ) ? $states : array() ) );
 		} else {
-			return $code;
+			$stored = str_replace( "\u{2026}", '...', $code );
+			return '' === $code || mb_strlen( $stored ) > 200 ? null : $code;
 		}
 
 		foreach ( $known as $candidate ) {

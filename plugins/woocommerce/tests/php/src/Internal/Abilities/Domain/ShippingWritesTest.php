@@ -1188,6 +1188,45 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse a postcode that is empty once cleaned, or longer than 200 characters as stored, and save nothing.
+	 * @dataProvider provide_postcodes_that_cannot_be_stored
+	 *
+	 * @param string $code Postcode pattern.
+	 */
+	public function test_refuses_postcodes_that_cannot_be_stored( string $code ): void {
+		$zone_count = count( \WC_Shipping_Zones::get_zones() );
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-create',
+			array(
+				'name'      => 'Nowhere',
+				'locations' => array(
+					array(
+						'code' => $code,
+						'type' => 'postcode',
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_shipping_zone_location_invalid', $result->get_error_code() );
+		$this->assertCount( $zone_count, \WC_Shipping_Zones::get_zones(), 'No zone should be created.' );
+	}
+
+	/**
+	 * Postcodes that fit the input schema but not the stored form.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function provide_postcodes_that_cannot_be_stored(): array {
+		return array(
+			'only spaces'                   => array( '   ' ),
+			'ellipses that expand past 200' => array( str_repeat( "\u{2026}", 67 ) ),
+		);
+	}
+
+	/**
 	 * @testdox Should name every bad location code in one error.
 	 */
 	public function test_names_every_bad_location_code_in_one_error(): void {
