@@ -2877,10 +2877,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$item = new WC_Order_Item_Tax();
 			$item->set_rate_id( $tax_rate_id );
 
-			if ( null === $parent_tax_items ) {
-				$parent_tax_items = $this->get_parent_tax_items_by_rate();
+			// Inheritance applies to tax lines created by ordinary refund creation. A line
+			// created while taxes are being recalculated takes the current rate details,
+			// like an existing line refreshed above.
+			$parent_tax_item = null;
+			if ( ! $this->refresh_tax_metadata ) {
+				if ( null === $parent_tax_items ) {
+					$parent_tax_items = $this->get_parent_tax_items_by_rate();
+				}
+				$parent_tax_item = $parent_tax_items[ $tax_rate_id ] ?? null;
 			}
-			$parent_tax_item = $parent_tax_items[ $tax_rate_id ] ?? null;
 			if ( $parent_tax_item ) {
 				// A refund's tax lines are created new, but the amounts they carry were taxed under the
 				// parent order's rate details, so inherit those details instead of stamping the rate

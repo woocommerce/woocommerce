@@ -177,6 +177,36 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Refund one unit (50.00, no tax amounts) through wc_create_refund, so
+	 * the refund is created without any tax line.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return WC_Order_Refund
+	 */
+	private function refund_one_unit_without_tax( $order ) {
+		$item_id = 0;
+		foreach ( $order->get_items() as $id => $item ) {
+			$item_id = $id;
+			break;
+		}
+		$refund = wc_create_refund(
+			array(
+				'amount'         => 50.00,
+				'order_id'       => $order->get_id(),
+				'line_items'     => array(
+					$item_id => array(
+						'qty'          => 1,
+						'refund_total' => 50.00,
+					),
+				),
+				'refund_payment' => false,
+			)
+		);
+		$this->assertNotWPError( $refund );
+		return $refund;
+	}
+
+	/**
 	 * @testdox An ordinary admin save after a same-ID rate change preserves the order's historical tax percent and label while keeping the monetary tax total.
 	 */
 	public function test_admin_save_preserves_historical_tax_metadata_after_rate_change(): void {
@@ -577,6 +607,51 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 		$tax = $this->get_tax_item( $refund->get_id() );
 		$this->assertSame( 10.0, (float) $tax->get_rate_percent(), 'Duplicates that agree on the historical values identify the historical record unambiguously.' );
 		$this->assertSame( self::ORIGINAL_LABEL, $tax->get_label( 'edit' ) );
+	}
+
+	/**
+	 * @testdox A tax line created on a refund by explicit recalculation takes the current rate details, not the parent order's historical details.
+	 */
+	public function test_recalculation_creating_refund_tax_row_uses_current_tax_metadata(): void {
+		$rate_id = $this->insert_original_rate();
+		$order   = $this->create_order();
+
+		$this->change_rate_to_20( $rate_id );
+		$refund = $this->refund_one_unit_without_tax( $order );
+
+		wp_cache_flush();
+		$refund = wc_get_order( $refund->get_id() );
+		$this->assertCount( 0, $refund->get_taxes(), 'Fixture: a refund created without tax amounts has no tax line.' );
+
+		$this->simulate_new_request();
+		$refund = wc_get_order( $refund->get_id() );
+		$refund->calculate_taxes();
+
+		$tax = $this->get_tax_item( $refund->get_id() );
+		$this->assertSame( -10.0, (float) $tax->get_tax_total(), 'Recalculation prices the new tax line at the current rate.' );
+		$this->assertSame( 20.0, (float) $tax->get_rate_percent(), 'A tax line created by explicit recalculation takes the current percent, like an existing line refreshed by the same recalculation.' );
+		$this->assertSame( self::CURRENT_LABEL, $tax->get_label( 'edit' ), 'A tax line created by explicit recalculation takes the current label.' );
+	}
+
+	/**
+	 * @testdox Explicit recalculation of a refund refreshes an existing refund tax line to the current rate details (control: existing lines already refresh; only newly created lines were inconsistent).
+	 */
+	public function test_recalculation_refreshes_existing_refund_tax_row(): void {
+		$rate_id = $this->insert_original_rate();
+		$order   = $this->create_order();
+
+		$refund = $this->refund_one_unit( $order, $rate_id );
+		$tax    = $this->get_tax_item( $refund->get_id() );
+		$this->assertSame( 10.0, (float) $tax->get_rate_percent(), 'Fixture: the refund tax line starts with the historical percent.' );
+
+		$this->change_rate_to_20( $rate_id );
+		$refund = wc_get_order( $refund->get_id() );
+		$refund->calculate_taxes();
+
+		$tax = $this->get_tax_item( $refund->get_id() );
+		$this->assertSame( -10.0, (float) $tax->get_tax_total(), 'Recalculation reprices the existing tax line at the current rate.' );
+		$this->assertSame( 20.0, (float) $tax->get_rate_percent(), 'An existing tax line refreshed by explicit recalculation takes the current percent.' );
+		$this->assertSame( self::CURRENT_LABEL, $tax->get_label( 'edit' ), 'An existing tax line refreshed by explicit recalculation takes the current label.' );
 	}
 
 	/**
