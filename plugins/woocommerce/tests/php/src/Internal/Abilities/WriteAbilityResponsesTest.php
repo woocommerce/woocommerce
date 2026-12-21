@@ -11,6 +11,8 @@ use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDataStore;
+use Automattic\WooCommerce\Admin\Features\OnboardingTasks\Task;
+use Automattic\WooCommerce\Admin\Features\OnboardingTasks\TaskLists;
 use Automattic\WooCommerce\Enums\OrderStatus;
 
 /**
@@ -591,6 +593,30 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 			},
 			'path'     => array( 'settings', 0, 'value' ),
 			'expected' => 'Stored',
+		);
+	}
+
+	/**
+	 * Arrange setup-task-dismiss. Marketing counts as complete once actioned, and complete wins over dismissed.
+	 *
+	 * @return array
+	 */
+	private function arrange_setup_task_dismiss(): array {
+		TaskLists::clear_lists();
+		TaskLists::init_default_lists();
+		// The payments task looks up WooPayments incentives on WordPress.com.
+		add_filter( 'pre_http_request', static fn() => new \WP_Error( 'http_request_blocked', 'Blocked in tests.' ) );
+		update_option( Task::DISMISSED_OPTION, array() );
+		update_option( Task::ACTIONED_OPTION, array() );
+
+		return array(
+			'input'    => array( 'id' => 'marketing' ),
+			'hook'     => 'update_option_' . Task::DISMISSED_OPTION,
+			'write'    => static function (): void {
+				update_option( Task::ACTIONED_OPTION, array( 'marketing' ) );
+			},
+			'path'     => array( 'task', 'status' ),
+			'expected' => 'complete',
 		);
 	}
 
