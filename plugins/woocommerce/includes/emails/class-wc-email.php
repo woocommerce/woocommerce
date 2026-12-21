@@ -958,7 +958,8 @@ class WC_Email extends WC_Settings_API {
 		 * Filters the line width that plain-text email content is wrapped at.
 		 *
 		 * Applies to plain-text emails and the text part of multipart emails built from the classic templates, not to block emails.
-		 * Return 0 to turn wrapping off. A value that is not numeric falls back to the default width.
+		 * Return 0 or less to turn wrapping off. A fractional width is rounded up, and a value that is not numeric
+		 * falls back to the default width.
 		 *
 		 * @since 11.5.0
 		 *
@@ -966,7 +967,7 @@ class WC_Email extends WC_Settings_API {
 		 * @param WC_Email $email Email being sent.
 		 */
 		$width = apply_filters( 'woocommerce_email_plain_text_wrap_width', $default_width, $this );
-		$width = is_numeric( $width ) ? (int) $width : $default_width;
+		$width = is_numeric( $width ) ? (int) ceil( (float) $width ) : $default_width;
 
 		return $width > 0 ? wordwrap( $text, $width ) : $text;
 	}

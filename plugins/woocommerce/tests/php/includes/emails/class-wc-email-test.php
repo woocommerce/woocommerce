@@ -444,27 +444,32 @@ class WC_Email_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A plain-text wrap width of 0 or less turns wrapping off, and one that is not numeric falls back to 70.
+	 * @testdox A plain-text wrap width of 0 or less turns wrapping off, a fractional one is rounded up, and one that is not numeric falls back to 70.
 	 *
 	 * @testWith [0, false]
 	 *           [-1, false]
 	 *           ["0", false]
+	 *           [-0.5, false]
+	 *           [0.5, true]
+	 *           ["0.5", true]
 	 *           [null, true]
 	 *           ["abc", true]
 	 *
 	 * @param mixed $width   Filtered width.
-	 * @param bool  $wrapped Whether the text is still wrapped at 70.
+	 * @param bool  $wrapped Whether the text is wrapped.
 	 */
 	public function test_plain_text_wrap_width_filter_off_or_default( $width, bool $wrapped ): void {
-		$text   = '通知 - 山田 太郎 様の注文番号123はキャンセルされました。';
-		$email  = $this->create_plain_email_with_content( $text );
+		// Two 35-byte words: they stay on one line at 75 bytes, and break at the space at 70 bytes or less.
+		$first  = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+		$second = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+		$email  = $this->create_plain_email_with_content( $first . ' ' . $second );
 		$filter = function () use ( $width ) {
 			return $width;
 		};
 		add_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
 
 		try {
-			$this->assertSame( $wrapped ? wordwrap( $text, 70 ) : $text, $email->get_content() );
+			$this->assertSame( $first . ( $wrapped ? "\n" : ' ' ) . $second, $email->get_content() );
 		} finally {
 			remove_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
 		}
