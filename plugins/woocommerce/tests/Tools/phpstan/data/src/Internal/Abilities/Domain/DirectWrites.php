@@ -23,3 +23,11 @@ function direct_writes( \WC_Product $product, int $id ): void {
 function wpdb_named_object( \WC_Product $wpdb ): void {
 	$wpdb->delete( true );
 }
+
+interface DatabaseAdapter {
+	public function delete( string $table ): void;
+}
+
+function wpdb_union( \wpdb|DatabaseAdapter $db ): void {
+	$db->delete( 'table' );
+}

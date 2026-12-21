@@ -124,7 +124,7 @@ final class AbilityDirectWriteRule implements Rule {
 	 */
 	private static function is_wpdb( Expr $expr, Scope $scope ): bool {
 		$type = $scope->getType( $expr );
-		if ( ( new ObjectType( 'wpdb' ) )->isSuperTypeOf( $type )->yes() ) {
+		if ( ( new ObjectType( 'wpdb' ) )->isSuperTypeOf( $type )->yes() || in_array( 'wpdb', array_map( 'strtolower', $type->getObjectClassNames() ), true ) ) {
 			return true;
 		}
 

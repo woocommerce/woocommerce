@@ -45,6 +45,7 @@ final class AbilityDirectWriteRuleTest extends RuleTestCase {
 				array( sprintf( $message, 'wp_delete_post()' ), 18 ),
 				array( sprintf( $message, 'wp_trash_post()' ), 19 ),
 				array( sprintf( $message, 'update_metadata()' ), 20 ),
+				array( sprintf( $message, '$wpdb->delete()' ), 32 ),
 			)
 		);
 	}
