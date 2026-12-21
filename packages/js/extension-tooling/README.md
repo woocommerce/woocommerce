@@ -93,6 +93,26 @@ Enable a rule only when its job environment has the required tools, using a pinn
 
 Frontend jobs that run JavaScript unit tests stay in GitHub Actions by default so they can publish coverage. For a test suite that produces no coverage report, set `config.wooLocalCi.jsCoverage` to `false` in `package.json` to allow local receipts. Docs-only jobs and frontend lint without unit tests can run locally without this setting.
 
+### QIT packages and PHPUnit
+
+The optional `qit-package` rule uses `local-ci-prepare qit-package` and the usual `local-ci-run` command. It runs the pinned shared package checker in a temporary clone so its dependency install cannot race other jobs. It requires Bash, Git, curl, shasum, jq, zip, unzip, Node.js, npm and pnpm. It checks Playwright discovery and the generated reports without starting a store or signing in to QIT.
+
+For PHPUnit, configure a named image per PHP version in `docker.images` and use `gh local-ci run --docker`. The image must run as a non-root user and provide the matching PHP CLI and extensions, Composer, WP-CLI, MySQL 8 server and clients, SVN, Git, Bash, jq, curl, tar and the Node.js and pnpm versions used by the launcher. Each job installs the committed plugin in a temporary clone and starts a fresh socket-only MySQL server. The installer only recreates its own database. For example, with a `php84` image and the plugin's tooling launcher, add this rule to `eligible`:
+
+```json
+{
+	"id": "phpunit-84",
+	"type": "phpunit",
+	"image": "php84",
+	"match": { "phpVersion": "8.4" },
+	"sampleRate": 10,
+	"prepare": { "steps": [ [ "bash", "bin/extension-tooling.sh", "local-ci-prepare", "phpunit", "8.4" ] ] },
+	"run": [ "bash", "bin/extension-tooling.sh", "local-ci-run", "{command}" ]
+}
+```
+
+The planner uses the shared PHPUnit matrix and preserves each leg's versions, environment, Composer script and post-test hook. Actions handles the `previous` WordPress release, custom provisioning, private plugin versions, coverage reports and PR version overrides. Only enable new rules after pinning a shared PR workflow that accepts them. Keep coding standards out of the shallow Docker checkout.
+
 ## Playwright configuration defaults
 
 Use the shared defaults in `tests/e2e/playwright.config.js` with the extension's installed Playwright. The helper supplies the browser site URL, CI retries, focused-test checks, failure artifacts, timeouts, and reporters. Pass paths relative to your Playwright config or absolute paths. Omit `jsonReport` for suites that produce only HTML reports.

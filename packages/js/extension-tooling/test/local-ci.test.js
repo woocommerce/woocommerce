@@ -619,3 +619,75 @@ test( 'checks Git history, the PHP toolchain and installs before running the PHP
 		]
 	);
 } );
+
+test( 'plans only reproducible PHP legs and keeps the matrix identity', ( context ) => {
+	const { directory, base } = plugin( context );
+	const pkg = JSON.parse(
+		fs.readFileSync( path.join( directory, 'package.json' ) )
+	);
+	pkg.config.woo.phpunit = {
+		legs: [
+			{ php: '8.4', env: { STORAGE: 'legacy' } },
+			{ php: '8.4', env: { STORAGE: 'hpos' }, coverage: true },
+			{ php: '7.4', wp: 'minimum', wc: 'minimum' },
+			{ php: '8.0', provision: 'hook' },
+			{ php: '8.5', scheduledOnly: true },
+		],
+	};
+	write( directory, 'package.json', JSON.stringify( pkg ) );
+	write(
+		directory,
+		'example-plugin.php',
+		'* Requires at least: 7.1\n* WC requires at least: 11.3\n'
+	);
+	write( directory, 'bin/install.sh', 'exit 1' );
+	commit( directory );
+	const jobs = plan( directory, base ).filter(
+		( j ) => j.type === 'phpunit'
+	);
+	assert.deepEqual(
+		jobs.map( ( j ) => j.name ),
+		[
+			'CI / PHP / PHP 8.4 / WP latest / WC latest / STORAGE=legacy',
+			'CI / PHP / PHP 7.4 / WP 7.1 / WC 11.3.0',
+		]
+	);
+	assert.equal( jobs[ 0 ].phpVersion, '8.4' );
+	assert.equal( JSON.parse( jobs[ 0 ].command ).leg.env.STORAGE, 'legacy' );
+	assert.equal( JSON.parse( jobs[ 1 ].command ).leg.floor, true );
+} );
+
+test( 'only plans QIT package validation when its inputs change', ( context ) => {
+	const { directory, base } = plugin( context );
+	write( directory, 'tests/qit/build.cjs', '' );
+	const qitBase = commit( directory );
+	const hasQit = ( ref ) =>
+		plan( directory, ref ).some(
+			( j ) =>
+				j.type === 'qit-package' &&
+				j.name === 'CI / QIT package / check'
+		);
+	assert.ok( hasQit( base ) );
+	write( directory, 'plugin.php', '' );
+	const php = commit( directory );
+	assert.ok( ! hasQit( qitBase ) );
+	write( directory, 'tests/e2e/example.js', 'test' );
+	commit( directory );
+	assert.ok( hasQit( php ) );
+} );
+
+test( 'refuses a PHPUnit run outside the isolated local CI container', ( context ) => {
+	const { directory } = plugin( context );
+	const result = command(
+		directory,
+		process.execPath,
+		[
+			cli,
+			'local-ci-run',
+			JSON.stringify( { type: 'phpunit', leg: { php: '8.4' } } ),
+		],
+		{ LOCAL_CI: '0' }
+	);
+	assert.notEqual( result.status, 0 );
+	assert.match( result.stderr, /dedicated Docker image/ );
+} );
