@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Internal\Admin\Logging\FileV2\File;
 use Automattic\WooCommerce\Internal\Admin\Logging\FileV2\FileController;
 use Automattic\WooCommerce\Internal\Admin\Logging\LogHandlerFileV2;
 use Automattic\WooCommerce\Internal\Admin\Logging\Settings;
+use Automattic\WooCommerce\Internal\Logging\LogMessageMasker;
 use WC_Admin_Log_Table_List;
 use WC_Log_Handler_DB;
 use WC_Log_Handler_File;
@@ -38,24 +39,6 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	);
 
 	/**
-	 * PHP raises these itself, with messages that name code rather than data. Messages of other
-	 * uncaught exceptions are written by the code that throws them, so only their class and location are kept.
-	 *
-	 * @var string[]
-	 */
-	private const ENGINE_ERROR_CLASSES = array(
-		'Error',
-		'TypeError',
-		'ArgumentCountError',
-		'ValueError',
-		'ArithmeticError',
-		'DivisionByZeroError',
-		'ParseError',
-		'CompileError',
-		'UnhandledMatchError',
-	);
-
-	/**
 	 * Bounds the work of one call: log files rotate at 5 MB and are kept for 30 days by default.
 	 */
 	private const MAX_FILES_PER_SOURCE = 30;
@@ -75,16 +58,6 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	 * Bounds the work of one call on the database handler, counting rows of every source.
 	 */
 	private const MAX_DB_ROWS_EXAMINED = 50000;
-
-	/**
-	 * Text kept from one entry before masking; a longer entry is cut before the regular expressions run.
-	 */
-	private const MAX_ENTRY_BYTES = 8 * KB_IN_BYTES;
-
-	/**
-	 * Long messages, such as fatal errors from deep call chains, are cut to this many characters.
-	 */
-	private const MAX_MESSAGE_LENGTH = 1000;
 
 	/**
 	 * Ability ID, stable once released.
@@ -173,11 +146,12 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			'before'   => isset( $input['before'] ) ? (int) strtotime( $input['before'] ) : 0,
 		);
 
+		$masker      = wc_get_container()->get( LogMessageMasker::class );
 		$entries     = array();
 		$total       = 0;
 		$raw_entries = $use_files ? self::read_file_entries( $requested, $filters ) : self::read_db_entries( $requested, $filters, $db_sources );
 		foreach ( $raw_entries as $entry ) {
-			$entry['message'] = self::mask_message( $entry['message'], $entry['source'] );
+			$entry['message'] = 'fatal-errors' === $entry['source'] ? $masker->mask_fatal_error( $entry['message'] ) : $masker->mask( $entry['message'] );
 			if ( '' !== $search && false === stripos( $entry['message'], $search ) ) {
 				continue;
 			}
@@ -389,9 +363,9 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 					'source'    => $source,
 					'timestamp' => (int) strtotime( $matches[1] ),
 					'level'     => strtolower( $matches[2] ),
-					'message'   => substr( $matches[3], 0, self::MAX_ENTRY_BYTES ),
+					'message'   => substr( $matches[3], 0, LogMessageMasker::MAX_INPUT_BYTES ),
 				);
-			} elseif ( null !== $entry && strlen( $entry['message'] ) < self::MAX_ENTRY_BYTES ) {
+			} elseif ( null !== $entry && strlen( $entry['message'] ) < LogMessageMasker::MAX_INPUT_BYTES ) {
 				$entry['message'] .= "\n" . $line;
 			}
 		}
@@ -427,7 +401,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		while ( $upper > $lower ) {
 			$window_start = max( $lower, $upper - self::DB_WINDOW_SIZE );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per source; the log has no read API.
-			$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT timestamp, level, source, LEFT(message, %d) AS message FROM {$table} WHERE log_id > %d AND log_id <= %d AND source IN ({$placeholders}) ORDER BY log_id DESC", array_merge( array( self::MAX_ENTRY_BYTES, $window_start, $upper ), $sources ) ), ARRAY_A );
+			$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT timestamp, level, source, LEFT(message, %d) AS message FROM {$table} WHERE log_id > %d AND log_id <= %d AND source IN ({$placeholders}) ORDER BY log_id DESC", array_merge( array( LogMessageMasker::MAX_INPUT_BYTES, $window_start, $upper ), $sources ) ), ARRAY_A );
 			$upper = $window_start;
 
 			foreach ( (array) $rows as $row ) {
@@ -475,81 +449,6 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		return WC_Log_Levels::get_level_severity( $entry['level'] ) >= $filters['severity']
 			&& ( ! $filters['after'] || $entry['timestamp'] >= $filters['after'] )
 			&& ( ! $filters['before'] || $entry['timestamp'] <= $filters['before'] );
-	}
-
-	/**
-	 * Drop the context and mask what can identify a person or the server. A quote right after a letter
-	 * is read as an apostrophe, and a quote that is never closed masks the rest of the message.
-	 *
-	 * @param string $message Raw entry text.
-	 * @param string $source  Source of the entry.
-	 * @return string
-	 */
-	private static function mask_message( string $message, string $source ): string {
-		$context_at = strpos( $message, ' CONTEXT: ' );
-		if ( false !== $context_at ) {
-			$message = substr( $message, 0, $context_at );
-		}
-		$message = wp_check_invalid_utf8( substr( $message, 0, self::MAX_ENTRY_BYTES ), true );
-
-		$message = str_replace(
-			array( untrailingslashit( WP_CONTENT_DIR ), untrailingslashit( ABSPATH ) . '/' ),
-			array( 'wp-content', '' ),
-			$message
-		);
-		if ( 'fatal-errors' === $source ) {
-			$message = self::summarize_fatal_error( $message );
-		}
-
-		$rules = array(
-			// Absolute paths and URL paths keep only their last segment.
-			array( '#(?<![\w.~/-])(/{1,3})(?:[^\s/:\'"()?&=,;]+/)+([^\s/:\'"()?&=,;]+)#', '$1…/$2' ),
-			array( '#\?[^\s\'"<>]*=[^\s\'"<>]*#', '?[redacted]' ),
-			array( '/\bBearer\s+[\w\-.~+\/]+=*/i', 'Bearer [redacted]' ),
-			// Values after keys such as password=, [billing_email] => or token:.
-			array( '/(\[?["\']?\b[\w-]*(?:pass(?:word|wd)?|pwd|token|secret|(?:api|private|access|consumer)[_-]?key|auth\w*|cookie|session\w*|e-?mail|phone|tel|name|address\w*|street|postcode|zip|city)["\']?\]?\s*(?:=>|=|:(?!:))\s*)[^\n\r,;&]+/i', '$1[redacted]' ),
-			array( '/[\p{L}\p{N}._%+-]+@(?:localhost\b|[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,})/u', '[redacted]' ),
-			array( '/(?<![\p{L}\p{N})])(?:\'(?:[^\'\\\\]++|\\\\.|\'(?=[\p{L}\p{N}]))*+(?:\'|$)|"(?:[^"\\\\]++|\\\\.)*+(?:"|$)|`[^`]*+(?:`|$)|[“‘][^”’]*+(?:[”’]|$))/u', '\'[redacted]\'' ),
-			// IPv6 needs a digit and either "::" or six groups, so times and Class::method() stay.
-			array( '/(?<![\w:])(?=[0-9a-f:]*\d)(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){5})[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:])/i', '[redacted]' ),
-			array( '/\b\d{1,3}(?:\.\d{1,3}){3}\b/', '[redacted]' ),
-			// Seven or more digits with single separators, except YYYY-MM-DD dates and byte counts.
-			array( '/(?<![\w+-])\+?(?!\d{4}-\d{2}-\d{2}(?!\d))\d(?:[ \-._]?(?!\d{4}-\d{2}-\d{2}(?!\d))\d){6,}(?!\d)(?!\s*bytes\b)/', '[redacted]' ),
-			// Keys, hashes and base64 data: long runs that mix letters and digits.
-			array( '#(?=[A-Za-z0-9+/=-]*\d)(?=[A-Za-z0-9+/=-]*[A-Za-z])(?<![A-Za-z0-9+/=-])[A-Za-z0-9+/=-]{24,}#', '[redacted]' ),
-		);
-
-		$masked = preg_replace( array_column( $rules, 0 ), array_column( $rules, 1 ), $message );
-		if ( null === $masked ) {
-			return __( '[The message is not returned because it could not be masked.]', 'woocommerce' );
-		}
-
-		return mb_strlen( $masked ) > self::MAX_MESSAGE_LENGTH ? mb_substr( $masked, 0, self::MAX_MESSAGE_LENGTH ) . '…' : $masked;
-	}
-
-	/**
-	 * Keep only the class and location of an uncaught exception that PHP did not raise itself.
-	 *
-	 * @param string $message Fatal error message, with server paths already shortened.
-	 * @return string
-	 */
-	private static function summarize_fatal_error( string $message ): string {
-		if ( ! preg_match( '/^Uncaught ([\w\\\\]+): /', $message, $uncaught ) ) {
-			return $message;
-		}
-
-		$class = ltrim( $uncaught[1], '\\' );
-		if ( in_array( $class, self::ENGINE_ERROR_CLASSES, true ) ) {
-			return $message;
-		}
-
-		$location = preg_match( '/ in (\S+:\d+)\s*$/', $message, $in ) ? ' in ' . $in[1] : '';
-		return sprintf(
-			/* translators: 1: Exception class name, 2: " in <file>:<line>" or an empty string. */
-			__( 'Uncaught %1$s%2$s (message not returned: it was written by the code that threw it)', 'woocommerce' ),
-			$class,
-			$location
-		);
 	}
 
 	/**
