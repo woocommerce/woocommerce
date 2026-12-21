@@ -68,10 +68,8 @@ final class ExtensibleAbilitiesResource {
 	public const PRODUCT = 'product';
 
 	/**
-	 * Global product attributes. The ID is the attribute ID, and the type is the attribute type, such as `select` or
-	 * a type a plugin adds. Deleting an attribute deletes its terms too, which count as `product_term`. No list
-	 * ability runs query filters on it. A `stage_callback` that changes the slug skips the confirmation that the
-	 * update ability asks the caller for.
+	 * Global product attributes. The ID is the attribute ID, and the type is the attribute type, such as `select`.
+	 * No list ability runs query filters on it. A slug set in `stage_callback` skips the update's slug confirmation.
 	 *
 	 * @var string
 	 */
