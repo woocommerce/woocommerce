@@ -18,6 +18,28 @@ defined( 'ABSPATH' ) || exit;
 class WC_Marketplace_Suggestions {
 
 	/**
+	 * ExPlat experiment for the product data tab label and layout.
+	 */
+	private const PRODUCT_TAB_EXPERIMENT = 'woocommerce_marketplace_product_edit_tab_202701';
+
+	/**
+	 * No ExPlat request is made from this time (UTC) on, and everyone sees the control UI.
+	 */
+	private const PRODUCT_TAB_EXPERIMENT_END = '2027-06-30T00:00:00Z';
+
+	/**
+	 * Transient set after a failed assignment request, so ExPlat isn't called again for an hour.
+	 */
+	private const PRODUCT_TAB_EXPERIMENT_BACKOFF = 'wc_marketplace_product_tab_experiment_backoff';
+
+	/**
+	 * Product tab variation for this request, see get_product_tab_variation().
+	 *
+	 * @var string|null
+	 */
+	private static $product_tab_variation = null;
+
+	/**
 	 * Initialise.
 	 */
 	public static function init() {
@@ -52,10 +74,16 @@ class WC_Marketplace_Suggestions {
 	 * @return array
 	 */
 	public static function product_data_tabs( $tabs ) {
+		$variation = self::get_product_tab_variation();
+		$labels    = array(
+			'add_features' => _x( 'Add features', 'Marketplace suggestions', 'woocommerce' ),
+			'extensions'   => _x( 'Extensions', 'Marketplace suggestions', 'woocommerce' ),
+		);
+
 		$tabs['marketplace-suggestions'] = array(
-			'label'    => _x( 'Get more options', 'Marketplace suggestions', 'woocommerce' ),
+			'label'    => $labels[ $variation ] ?? _x( 'Get more options', 'Marketplace suggestions', 'woocommerce' ),
 			'target'   => 'marketplace_suggestions',
-			'class'    => array(),
+			'class'    => isset( $labels[ $variation ] ) ? array( 'marketplace-suggestions-tab-test' ) : array(),
 			'priority' => 1000,
 		);
 
@@ -66,7 +94,69 @@ class WC_Marketplace_Suggestions {
 	 * Render additional panels in the product data metabox.
 	 */
 	public static function product_data_panels() {
-		include dirname( __FILE__ ) . '/templates/html-product-data-extensions.php';
+		$variation = self::get_product_tab_variation();
+		include __DIR__ . '/templates/html-product-data-extensions.php';
+	}
+
+	/**
+	 * Product tab test variation for the current user: control, add_features or extensions, or none when the user isn't in the test.
+	 * Resolved once per request; ExPlat is only called on the product edit screen for English admins who allow tracking.
+	 *
+	 * @internal
+	 *
+	 * @return string
+	 */
+	public static function get_product_tab_variation() {
+		if ( null === self::$product_tab_variation ) {
+			self::$product_tab_variation = self::resolve_product_tab_variation( time() );
+		}
+
+		return self::$product_tab_variation;
+	}
+
+	/**
+	 * Request the product tab test variation from ExPlat when the user is eligible at the given time.
+	 *
+	 * @param int $now Current Unix timestamp.
+	 * @return string
+	 */
+	private static function resolve_product_tab_variation( int $now ): string {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+
+		if (
+			$now >= strtotime( self::PRODUCT_TAB_EXPERIMENT_END )
+			|| ! $screen
+			|| 'product' !== $screen->id
+			|| 'yes' !== get_option( 'woocommerce_allow_tracking' )
+			|| 0 !== strpos( get_user_locale(), 'en_' )
+			|| ! self::allow_feed_suggestions()
+			|| ! class_exists( \WooCommerce\Admin\Experimental_Abtest::class )
+		) {
+			return 'none';
+		}
+
+		$anon_id = isset( $_COOKIE['tk_ai'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['tk_ai'] ) ) : '';
+		if ( '' === $anon_id || get_transient( self::PRODUCT_TAB_EXPERIMENT_BACKOFF ) ) {
+			return 'none';
+		}
+
+		try {
+			$variation = ( new \WooCommerce\Admin\Experimental_Abtest( $anon_id, 'woocommerce', true ) )->get_variation( self::PRODUCT_TAB_EXPERIMENT );
+		} catch ( \Throwable $e ) {
+			$variation = 'control';
+		}
+
+		if ( in_array( $variation, array( 'add_features', 'extensions' ), true ) ) {
+			return $variation;
+		}
+
+		// A failed request returns control without caching it, so this user isn't in the test.
+		if ( empty( get_transient( 'abtest_variation_' . self::PRODUCT_TAB_EXPERIMENT ) ) ) {
+			set_transient( self::PRODUCT_TAB_EXPERIMENT_BACKOFF, 1, HOUR_IN_SECONDS );
+			return 'none';
+		}
+
+		return 'control';
 	}
 
 	/**
@@ -87,30 +177,27 @@ class WC_Marketplace_Suggestions {
 	}
 
 	/**
-	 * POST handler for adding a dismissed suggestion.
+	 * POST handler for adding dismissed suggestions. `slug` is one slug or an array of slugs.
 	 */
 	public static function post_add_dismissed_suggestion_handler() {
 		if ( ! check_ajax_referer( 'add_dismissed_marketplace_suggestion' ) ) {
 			wp_die();
 		}
 
-		$post_data       = wp_unslash( $_POST );
-		$suggestion_slug = sanitize_text_field( $post_data['slug'] );
-		if ( ! $suggestion_slug ) {
-			wp_die();
-		}
-
+		$post_data             = wp_unslash( $_POST );
 		$dismissed_suggestions = self::get_dismissed_suggestions();
-
-		if ( in_array( $suggestion_slug, $dismissed_suggestions, true ) ) {
+		$new_slugs             = array_diff(
+			array_filter( array_map( 'sanitize_text_field', (array) ( $post_data['slug'] ?? array() ) ) ),
+			$dismissed_suggestions
+		);
+		if ( ! $new_slugs ) {
 			wp_die();
 		}
 
-		$dismissed_suggestions[] = $suggestion_slug;
 		update_user_meta(
 			get_current_user_id(),
 			'wc_marketplace_suggestions_dismissed_suggestions',
-			$dismissed_suggestions
+			array_values( array_unique( array_merge( $dismissed_suggestions, $new_slugs ) ) )
 		);
 
 		wp_die();

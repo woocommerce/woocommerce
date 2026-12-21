@@ -15,6 +15,22 @@
 		// - marketplace_suggestion_dismissed
 		// All are prefixed by {WC_Tracks::PREFIX}.
 		// All have one property for `suggestionSlug`, to identify the specific suggestion message.
+		// All carry `product_tab_variation`: the product tab test variation, or `none` outside the test.
+
+		var productTabVariation = marketplace_suggestions.product_tab_variation || 'none';
+		var isProductTabTest = 'add_features' === productTabVariation || 'extensions' === productTabVariation;
+		var productEditContexts = [
+			'product-edit-meta-tab-header',
+			'product-edit-meta-tab-body',
+			'product-edit-meta-tab-footer'
+		];
+
+		function recordEvent( eventName, properties ) {
+			window.wcTracks.recordEvent(
+				eventName,
+				_.extend( {}, properties, { product_tab_variation: productTabVariation } )
+			);
+		}
 
 		// Helper function to construct admin URLs similar to getAdminLink from @woocommerce/settings
 		function getAdminLink( path ) {
@@ -25,8 +41,23 @@
 			return marketplace_suggestions.admin_base_url + cleanPath;
 		}
 
+		var pendingDismissals = [];
+
+		// One request per tick: the handler rewrites the whole list, so parallel requests overwrite each other.
+		function saveDismissals() {
+			jQuery.post(
+				ajaxurl,
+				{
+					'action': 'woocommerce_add_dismissed_marketplace_suggestion',
+					'_wpnonce': marketplace_suggestions.dismiss_suggestion_nonce,
+					'slug': pendingDismissals
+				}
+			);
+			pendingDismissals = [];
+		}
+
 		// Dismiss the specified suggestion from the UI, and save the dismissal in settings.
-		function dismissSuggestion( context, product, promoted, url, suggestionSlug ) {
+		function dismissSuggestion( context, product, promoted, url, suggestionSlug, dismissAll ) {
 			// hide the suggestion in the UI
 			var selector = '[data-suggestion-slug=' + suggestionSlug + ']';
 			$( selector ).fadeOut( function() {
@@ -34,15 +65,10 @@
 				tidyProductEditMetabox();
 			} );
 
-			// save dismissal in user settings
-			jQuery.post(
-				ajaxurl,
-				{
-					'action': 'woocommerce_add_dismissed_marketplace_suggestion',
-					'_wpnonce': marketplace_suggestions.dismiss_suggestion_nonce,
-					'slug': suggestionSlug
-				}
-			);
+			if ( 0 === pendingDismissals.length ) {
+				setTimeout( saveDismissals, 0 );
+			}
+			pendingDismissals.push( suggestionSlug );
 
 			// if this is a high-use area, delay new suggestion that area for a short while
 			var highUseSuggestionContexts = [ 'products-list-inline' ];
@@ -57,13 +83,17 @@
 				Cookies.set( contextDismissalCountCookie, previousDismissalsInThisContext + 1, { expires: 31 } );
 			}
 
-			window.wcTracks.recordEvent( 'marketplace_suggestion_dismissed', {
+			var properties = {
 				suggestion_slug: suggestionSlug,
 				context: context,
 				product: product || '',
 				promoted: promoted || '',
 				target: url || ''
-			} );
+			};
+			if ( dismissAll ) {
+				properties.dismiss_all = true;
+			}
+			recordEvent( 'marketplace_suggestion_dismissed', properties );
 		}
 
 		// Render DOM element for suggestion dismiss button.
@@ -82,7 +112,7 @@
 		}
 
 		function addURLParameters( context, url ) {
-			var urlParams = marketplace_suggestions.in_app_purchase_params;
+			var urlParams = _.extend( {}, marketplace_suggestions.in_app_purchase_params );
 			urlParams.utm_source = 'unknown';
 			urlParams.utm_campaign = 'marketplacesuggestions';
 			urlParams.utm_medium = 'product';
@@ -113,6 +143,10 @@
 			if ( utmSource ) {
 				urlParams.utm_source = utmSource;
 			}
+			// Lets WooCommerce.com split product tab test visits by variation.
+			if ( 'none' !== productTabVariation && _.contains( productEditContexts, context ) ) {
+				urlParams.utm_term = productTabVariation;
+			}
 
 			return url + '?' + jQuery.param( urlParams );
 		}
@@ -142,7 +176,7 @@
 			linkoutButton.textContent = text;
 
 			linkoutButton.onclick = function() {
-				window.wcTracks.recordEvent( 'marketplace_suggestion_clicked', {
+				recordEvent( 'marketplace_suggestion_clicked', {
 					suggestion_slug: slug,
 					context: context,
 					product: product || '',
@@ -341,6 +375,8 @@
 					', .marketplace-suggestions-container[data-marketplace-suggestions-context="product-edit-meta-tab-header"]';
 				metaboxSuggestionsUISelector +=
 					', .marketplace-suggestions-container[data-marketplace-suggestions-context="product-edit-meta-tab-footer"]';
+				// Hidden right away, as fadeOut leaves elements in the hidden tab panel visible.
+				$( '.marketplace-suggestions-tab-test__header, .marketplace-suggestions-tab-test__footer' ).hide();
 				$( metaboxSuggestionsUISelector ).fadeOut( {
 					complete: function() {
 						$( '.marketplace-suggestions-metabox-nosuggestions-placeholder' ).fadeIn();
@@ -352,7 +388,88 @@
 
 		function addManageSuggestionsTracksHandler() {
 			$( 'a.marketplace-suggestion-manage-link' ).on( 'click', function() {
-				window.wcTracks.recordEvent( 'marketplace_suggestions_manage_clicked' );
+				var source = this.getAttribute( 'data-source' );
+				recordEvent( 'marketplace_suggestions_manage_clicked', source ? { source: source } : {} );
+			} );
+		}
+
+		// Product tab test: header menu, "Dismiss all" and the "Browse the Marketplace" links.
+		function initProductTabTest() {
+			var toggle = document.querySelector( '.marketplace-suggestions-tab-test__menu-toggle' );
+			var menu = document.getElementById( 'marketplace-suggestions-tab-menu' );
+
+			$( '.marketplace-suggestions-tab-test a.marketplace-suggestions-browse-link' ).on( 'click', function() {
+				recordEvent( 'marketplace_suggestion_clicked', {
+					suggestion_slug: this.getAttribute( 'data-slug' ),
+					context: this.getAttribute( 'data-context' ),
+					product: '',
+					promoted: '',
+					target: this.href
+				} );
+			} );
+
+			if ( ! toggle || ! menu ) {
+				return;
+			}
+
+			var items = menu.querySelectorAll( '[role="menuitem"]' );
+
+			function setMenuOpen( open, returnFocus ) {
+				menu.hidden = ! open;
+				toggle.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+				if ( open ) {
+					items[ 0 ].focus();
+				} else if ( returnFocus ) {
+					toggle.focus();
+				}
+			}
+
+			toggle.addEventListener( 'click', function() {
+				setMenuOpen( menu.hidden, true );
+			} );
+
+			menu.addEventListener( 'keydown', function( event ) {
+				var index = Array.prototype.indexOf.call( items, document.activeElement );
+				if ( 'Escape' === event.key ) {
+					event.preventDefault();
+					setMenuOpen( false, true );
+				} else if ( 'ArrowDown' === event.key || 'ArrowUp' === event.key ) {
+					event.preventDefault();
+					var step = 'ArrowDown' === event.key ? 1 : -1;
+					items[ ( index + step + items.length ) % items.length ].focus();
+				} else if ( 'Home' === event.key || 'End' === event.key ) {
+					event.preventDefault();
+					items[ 'Home' === event.key ? 0 : items.length - 1 ].focus();
+				} else if ( 'Tab' === event.key ) {
+					setMenuOpen( false, false );
+				}
+			} );
+
+			document.addEventListener( 'click', function( event ) {
+				if ( ! menu.hidden && ! menu.contains( event.target ) && ! toggle.contains( event.target ) ) {
+					setMenuOpen( false, false );
+				}
+			} );
+
+			menu.querySelector( '.marketplace-suggestions-dismiss-all' ).addEventListener( 'click', function() {
+				setMenuOpen( false, false );
+				$(
+					'.marketplace-suggestions-container[data-marketplace-suggestions-context="product-edit-meta-tab-body"]' +
+					' .marketplace-suggestion-container'
+				).has( '.suggestion-dismiss' ).each( function() {
+					var slug = this.dataset.suggestionSlug;
+					var suggestion = _.findWhere( marketplace_suggestions.suggestions_data, { slug: slug } ) || {};
+					dismissSuggestion(
+						'product-edit-meta-tab-body',
+						suggestion.product,
+						suggestion.promoted,
+						suggestion.url,
+						slug,
+						true
+					);
+				} );
+				// The header holding the menu is hidden with the last row, so move focus into the panel.
+				$( '#marketplace_suggestions' ).attr( 'tabindex', '-1' ).trigger( 'focus' );
 			} );
 		}
 
@@ -409,6 +526,12 @@
 						linkoutIsButton = false;
 					}
 
+					var isTestRow = isProductTabTest && _.contains( productEditContexts, context );
+					if ( isTestRow ) {
+						linkText = marketplace_suggestions.i18n_marketplace_suggestions_view_extension;
+						linkoutIsButton = true;
+					}
+
 					// dismiss is allowed by default
 					var allowDismiss = true;
 					if ( suggestionsToDisplay[ i ]['allow-dismiss'] === false ) {
@@ -429,13 +552,17 @@
 						linkoutIsButton,
 						allowDismiss
 					);
+					if ( isTestRow ) {
+						// The description is cut to one line, keep the full text available.
+						$( content ).find( '.marketplace-suggestion-container-content p' ).attr( 'title', suggestionsToDisplay[ i ].copy );
+					}
 					$( this ).append( content );
 					$( this ).addClass( 'showing-suggestion' );
 					usedSuggestionsContexts.push( context );
 
 					if ( ! isContextHiddenOnPageLoad( context ) ) {
 						// Fire 'displayed' tracks events for immediately visible suggestions.
-						window.wcTracks.recordEvent( 'marketplace_suggestion_displayed', {
+						recordEvent( 'marketplace_suggestion_displayed', {
 							suggestion_slug: suggestionsToDisplay[ i ].slug,
 							context: context,
 							product: suggestionsToDisplay[ i ].product || '',
@@ -459,7 +586,7 @@
 					}
 
 					for ( var i in suggestionsToDisplay ) {
-						window.wcTracks.recordEvent( 'marketplace_suggestion_displayed', {
+						recordEvent( 'marketplace_suggestion_displayed', {
 							suggestion_slug: suggestionsToDisplay[ i ].slug,
 							context: context,
 							product: suggestionsToDisplay[ i ].product || '',
@@ -485,6 +612,10 @@
 		}
 
 		addManageSuggestionsTracksHandler();
+
+		if ( isProductTabTest ) {
+			initProductTabTest();
+		}
 	});
 
 })( jQuery, marketplace_suggestions, ajaxurl );

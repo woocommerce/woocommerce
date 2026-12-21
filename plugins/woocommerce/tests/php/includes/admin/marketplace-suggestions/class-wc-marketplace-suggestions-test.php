@@ -2,7 +2,7 @@
 declare( strict_types = 1 );
 
 /**
- * Tests for WC_Marketplace_Suggestions feed filtering, the products list empty state setting and the feed's site language.
+ * Tests for WC_Marketplace_Suggestions feed filtering, the products list empty state setting, the feed's site language and the product tab test.
  */
 class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 
@@ -12,6 +12,13 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	 * @var array
 	 */
 	private $original_get;
+
+	/**
+	 * Number of ExPlat assignment requests made in the test.
+	 *
+	 * @var int
+	 */
+	private $explat_requests = 0;
 
 	/**
 	 * Set up an admin user, one active extension and a fresh feed.
@@ -38,11 +45,196 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Restore the request query vars.
+	 * Restore the request query vars, and reset the product tab test cookie, screen and cached variation.
 	 */
 	public function tearDown(): void {
-		$_GET = $this->original_get;
-		parent::tearDown();
+		try {
+			$_GET = $this->original_get;
+			unset( $_COOKIE['tk_ai'] );
+			$GLOBALS['current_screen'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Reset the admin screen set in setUp().
+			$this->set_product_tab_variation( null );
+		} finally {
+			parent::tearDown();
+		}
+	}
+
+	/**
+	 * @testdox Should leave users out of the product tab test without calling ExPlat when they aren't eligible.
+	 *
+	 * @testWith ["screen"]
+	 *           ["tracking"]
+	 *           ["locale"]
+	 *           ["suggestions"]
+	 *
+	 * @param string $condition The eligibility condition that fails.
+	 */
+	public function test_product_tab_test_skips_ineligible_users( string $condition ): void {
+		$this->set_up_product_tab_test( array( 'add_features' ) );
+		switch ( $condition ) {
+			case 'screen':
+				set_current_screen( 'dashboard' );
+				break;
+			case 'tracking':
+				update_option( 'woocommerce_allow_tracking', 'no' );
+				break;
+			case 'locale':
+				update_user_meta( get_current_user_id(), 'locale', 'de_DE' );
+				break;
+			case 'suggestions':
+				update_option( 'woocommerce_show_marketplace_suggestions', 'no' );
+				break;
+		}
+
+		$this->assertSame( 'none', $this->resolve_product_tab_variation() );
+		$this->assertSame( 0, $this->explat_requests, 'ExPlat should not be called.' );
+	}
+
+	/**
+	 * @testdox Should stop calling ExPlat at the product tab test end date.
+	 *
+	 * @testWith [-1, "add_features", 1]
+	 *           [0, "none", 0]
+	 *
+	 * @param int    $offset    Seconds from the end date.
+	 * @param string $expected  Expected variation.
+	 * @param int    $requests  Expected ExPlat requests.
+	 */
+	public function test_product_tab_test_ends_at_end_date( int $offset, string $expected, int $requests ): void {
+		$this->set_up_product_tab_test( array( 'add_features' ) );
+
+		$this->assertSame( $expected, $this->resolve_product_tab_variation( strtotime( '2027-06-30T00:00:00Z' ) + $offset ) );
+		$this->assertSame( $requests, $this->explat_requests );
+	}
+
+	/**
+	 * @testdox Should return the assigned product tab variation, and control for unknown ones, without a backoff.
+	 *
+	 * @testWith ["add_features", "add_features"]
+	 *           ["extensions", "extensions"]
+	 *           [null, "control"]
+	 *           ["treatment", "control"]
+	 *
+	 * @param string|null $assigned Variation ExPlat returns, null for control.
+	 * @param string      $expected Expected variation.
+	 */
+	public function test_product_tab_test_returns_assigned_variation( ?string $assigned, string $expected ): void {
+		$this->set_up_product_tab_test( array( $assigned ) );
+
+		$this->assertSame( $expected, $this->resolve_product_tab_variation() );
+		$this->assertFalse( get_transient( 'wc_marketplace_product_tab_experiment_backoff' ) );
+	}
+
+	/**
+	 * @testdox Should leave the user out of the test after a failed or throwing ExPlat request, and not call ExPlat again for an hour.
+	 *
+	 * @testWith ["error"]
+	 *           ["exception"]
+	 *
+	 * @param string $failure How the request fails.
+	 */
+	public function test_product_tab_test_backs_off_after_failure( string $failure ): void {
+		$this->set_up_product_tab_test( $failure );
+
+		$this->assertSame( 'none', $this->resolve_product_tab_variation() );
+		$this->assertSame( 'none', $this->resolve_product_tab_variation() );
+		$this->assertSame( 1, $this->explat_requests, 'The second resolve should not call ExPlat.' );
+		$timeout = (int) get_option( '_transient_timeout_wc_marketplace_product_tab_experiment_backoff' );
+		$this->assertEqualsWithDelta( time() + HOUR_IN_SECONDS, $timeout, 5 );
+	}
+
+	/**
+	 * @testdox Should leave the user out of the test, without a request or backoff, when there is no Tracks anonymous id.
+	 */
+	public function test_product_tab_test_without_anon_id(): void {
+		$this->set_up_product_tab_test( array( 'add_features' ) );
+		$_COOKIE['tk_ai'] = '';
+
+		$this->assertSame( 'none', $this->resolve_product_tab_variation() );
+		$this->assertSame( 0, $this->explat_requests );
+		$this->assertFalse( get_transient( 'wc_marketplace_product_tab_experiment_backoff' ) );
+	}
+
+	/**
+	 * @testdox Should label the product data tab per product tab variation.
+	 *
+	 * @testWith ["none", "Get more options", []]
+	 *           ["control", "Get more options", []]
+	 *           ["add_features", "Add features", ["marketplace-suggestions-tab-test"]]
+	 *           ["extensions", "Extensions", ["marketplace-suggestions-tab-test"]]
+	 *
+	 * @param string $variation Product tab variation.
+	 * @param string $label     Expected tab label.
+	 * @param array  $classes   Expected tab classes.
+	 */
+	public function test_product_data_tab_label_per_variation( string $variation, string $label, array $classes ): void {
+		$this->set_product_tab_variation( $variation );
+
+		$tab = WC_Marketplace_Suggestions::product_data_tabs( array() )['marketplace-suggestions'];
+
+		$this->assertSame( $label, $tab['label'] );
+		$this->assertSame( $classes, $tab['class'] );
+	}
+
+	/**
+	 * Resolve the product tab variation without the per-request cache.
+	 *
+	 * @param int|null $now Unix timestamp, defaults to a time while the test runs.
+	 * @return string
+	 */
+	private function resolve_product_tab_variation( ?int $now = null ): string {
+		$method = new ReflectionMethod( WC_Marketplace_Suggestions::class, 'resolve_product_tab_variation' );
+		$method->setAccessible( true );
+
+		return $method->invoke( null, $now ?? strtotime( '2027-01-15T00:00:00Z' ) );
+	}
+
+	/**
+	 * Set the per-request product tab variation cache.
+	 *
+	 * @param string|null $variation Variation, or null to resolve it again.
+	 */
+	private function set_product_tab_variation( ?string $variation ): void {
+		$property = new ReflectionProperty( WC_Marketplace_Suggestions::class, 'product_tab_variation' );
+		$property->setAccessible( true );
+		$property->setValue( null, $variation );
+	}
+
+	/**
+	 * Make the user eligible for the product tab test, and mock the ExPlat assignment request and count calls.
+	 *
+	 * @param array|string $result Array with the assigned variation (null for control), or 'error' / 'exception'.
+	 */
+	private function set_up_product_tab_test( $result ): void {
+		set_current_screen( 'product' );
+		update_option( 'woocommerce_allow_tracking', 'yes' );
+		$_COOKIE['tk_ai'] = 'anon-id';
+
+		add_filter(
+			'pre_http_request',
+			function ( $response, $args, $url ) use ( $result ) {
+				if ( false === strpos( $url, '/experiments/0.1.0/assignments/' ) ) {
+					return $response;
+				}
+				++$this->explat_requests;
+				if ( 'exception' === $result ) {
+					throw new Exception( 'ExPlat failed.' );
+				}
+				if ( 'error' === $result ) {
+					return new WP_Error( 'http_request_failed' );
+				}
+				return array(
+					'body'     => wp_json_encode(
+						array(
+							'variations' => array( 'woocommerce_marketplace_product_edit_tab_202701' => $result[0] ),
+							'ttl'        => 7200,
+						)
+					),
+					'response' => array( 'code' => 200 ),
+				);
+			},
+			10,
+			3
+		);
 	}
 
 	/**
@@ -248,5 +440,38 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 			'icon'    => 'https://woocommerce.com/icon.png',
 			'url'     => 'https://woocommerce.com/products/' . $product . '/',
 		);
+	}
+
+	/**
+	 * @testdox Should save one or several dismissed slugs in one request, keeping earlier ones and skipping duplicates.
+	 *
+	 * @testWith ["b", ["a", "b"]]
+	 *           [["a", "b", "c"], ["a", "b", "c"]]
+	 *
+	 * @param string|array $slug     Posted slug value.
+	 * @param array        $expected Dismissed slugs after the request.
+	 */
+	public function test_dismiss_handler_saves_posted_slugs( $slug, array $expected ): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+		update_user_meta( $user_id, 'wc_marketplace_suggestions_dismissed_suggestions', array( 'a' ) );
+		$_REQUEST['_wpnonce'] = wp_create_nonce( 'add_dismissed_marketplace_suggestion' );
+		$_POST['slug']        = $slug;
+		add_filter(
+			'wp_die_handler',
+			function () {
+				return function () {
+					throw new WPDieException();
+				};
+			}
+		);
+
+		try {
+			WC_Marketplace_Suggestions::post_add_dismissed_suggestion_handler();
+		} catch ( WPDieException $e ) {
+			unset( $_REQUEST['_wpnonce'], $_POST['slug'] );
+		}
+
+		$this->assertSame( $expected, get_user_meta( $user_id, 'wc_marketplace_suggestions_dismissed_suggestions', true ) );
 	}
 }
