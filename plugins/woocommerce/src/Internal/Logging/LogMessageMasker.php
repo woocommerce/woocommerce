@@ -14,8 +14,8 @@ defined( 'ABSPATH' ) || exit;
 class LogMessageMasker {
 
 	/**
-	 * PHP raises these itself, with messages that name code rather than data. Messages of other
-	 * uncaught exceptions are written by the code that throws them, so only their class and location are kept.
+	 * PHP raises these itself, with messages that name code rather than data. Extension code can throw them
+	 * with its own text too, so their message is kept only when they come from WooCommerce or WordPress files.
 	 *
 	 * @var string[]
 	 */
@@ -29,6 +29,23 @@ class LogMessageMasker {
 		'ParseError',
 		'CompileError',
 		'UnhandledMatchError',
+	);
+
+	/**
+	 * Starts of fatal error messages that PHP writes itself and that carry no location. Any other fatal error
+	 * without a location, such as trigger_error() text or an entry an extension logged, keeps no message.
+	 *
+	 * @var string[]
+	 */
+	private const ENGINE_FATAL_PREFIXES = array(
+		'Allowed memory size of ',
+		'Out of memory',
+		'Maximum execution time of ',
+		'Maximum function nesting level ',
+		'syntax error, ',
+		'Cannot redeclare ',
+		'Cannot declare class ',
+		'Declaration of ',
 	);
 
 	/**
@@ -79,17 +96,16 @@ class LogMessageMasker {
 			$message = substr( $message, 0, $context_at );
 		}
 		$message = wp_check_invalid_utf8( substr( $message, 0, self::MAX_INPUT_BYTES ), true );
+		if ( $is_fatal_error ) {
+			$message = $this->summarize_fatal_error( $message );
+		}
 
 		$message = str_replace(
 			array( untrailingslashit( WP_CONTENT_DIR ), untrailingslashit( ABSPATH ) . '/' ),
 			array( 'wp-content', '' ),
 			$message
 		);
-		if ( $is_fatal_error ) {
-			$message = $this->summarize_uncaught_exception( $message );
-		}
-
-		$rules = array(
+		$rules   = array(
 			// Absolute paths and URL paths keep only their last segment.
 			array( '#(?<![\w.~/-])(/{1,3})(?:[^\s/:\'"()?&=,;]+/)+([^\s/:\'"()?&=,;]+)#', '$1…/$2' ),
 			array( '#\?[^\s\'"<>]*=[^\s\'"<>]*#', '?[redacted]' ),
@@ -116,27 +132,55 @@ class LogMessageMasker {
 	}
 
 	/**
-	 * Keep only the class and location of an uncaught exception that PHP did not raise itself.
+	 * Keep the message of a fatal error only when PHP wrote it about WooCommerce or WordPress code; otherwise keep
+	 * only its type and location. Extensions can forge any of these shapes, so this guards against careless logging only.
 	 *
-	 * @param string $message Fatal error message, with server paths already shortened.
+	 * @param string $message Fatal error message, with server paths not yet shortened.
 	 * @return string
 	 */
-	private function summarize_uncaught_exception( string $message ): string {
+	private function summarize_fatal_error( string $message ): string {
+		$has_location = (bool) preg_match( '/ in ((\S+):\d+)\s*$/', $message, $in );
+		$location     = $has_location ? ' in ' . $in[1] : '';
+		$file         = $has_location ? $in[2] : '';
+
 		if ( ! preg_match( '/^Uncaught ([\w\\\\]+): /', $message, $uncaught ) ) {
-			return $message;
+			foreach ( self::ENGINE_FATAL_PREFIXES as $prefix ) {
+				if ( 0 === strpos( $message, $prefix ) ) {
+					return $message;
+				}
+			}
+			/* translators: %s: " in <file>:<line>" or an empty string. */
+			return sprintf( __( 'Fatal error%s (message not returned: it may contain text written by an extension)', 'woocommerce' ), $location );
 		}
 
 		$class = ltrim( $uncaught[1], '\\' );
-		if ( in_array( $class, self::ENGINE_ERROR_CLASSES, true ) ) {
+		if ( in_array( $class, self::ENGINE_ERROR_CLASSES, true ) && $this->is_core_file( $file ) ) {
 			return $message;
 		}
 
-		$location = preg_match( '/ in (\S+:\d+)\s*$/', $message, $in ) ? ' in ' . $in[1] : '';
 		return sprintf(
 			/* translators: 1: Exception class name, 2: " in <file>:<line>" or an empty string. */
-			__( 'Uncaught %1$s%2$s (message not returned: it was written by the code that threw it)', 'woocommerce' ),
+			__( 'Uncaught %1$s%2$s (message not returned: it may contain text written by an extension)', 'woocommerce' ),
 			$class,
 			$location
 		);
+	}
+
+	/**
+	 * Whether a file belongs to WooCommerce or to WordPress outside wp-content.
+	 *
+	 * @param string $file Absolute file path.
+	 * @return bool
+	 */
+	private function is_core_file( string $file ): bool {
+		if ( '' === $file ) {
+			return false;
+		}
+		foreach ( array( WC_ABSPATH, ABSPATH . 'wp-includes/', ABSPATH . 'wp-admin/' ) as $directory ) {
+			if ( 0 === strpos( $file, $directory ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 }
