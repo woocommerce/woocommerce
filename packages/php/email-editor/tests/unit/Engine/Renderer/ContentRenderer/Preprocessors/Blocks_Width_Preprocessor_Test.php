@@ -865,6 +865,25 @@ class Blocks_Width_Preprocessor_Test extends \Email_Editor_Unit_Test {
 	}
 
 	/**
+	 * Test the column gap doesn't make inner blocks wider when the gap and the column's padding use up its width
+	 */
+	public function testItDoesNotWidenInnerBlocksWhenGapAndPaddingFillTheColumn(): void {
+		$blocks = $this->get_columns_blocks( array( '100px', '100px' ) );
+		foreach ( array( 0, 1 ) as $index ) {
+			$blocks[0]['innerBlocks'][ $index ]['attrs']['style']['spacing']['padding'] = array(
+				'left'  => '40px',
+				'right' => '40px',
+			);
+		}
+		$blocks[0]['innerBlocks'][1]['email_attrs'] = array( 'padding-left' => '30px' );
+
+		$columns = $this->preprocessor->preprocess( $blocks, array( 'contentSize' => '600px' ), $this->styles )[0]['innerBlocks'];
+
+		$this->assertSame( '20px', $columns[0]['innerBlocks'][0]['email_attrs']['width'] );
+		$this->assertSame( '20px', $columns[1]['innerBlocks'][0]['email_attrs']['width'] );
+	}
+
+	/**
 	 * Build a columns block with one paragraph per column.
 	 *
 	 * @param array<string|null> $widths Saved width per column; null leaves the width unset.
