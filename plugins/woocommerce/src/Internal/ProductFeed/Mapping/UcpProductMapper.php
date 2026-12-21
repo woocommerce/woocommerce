@@ -429,8 +429,18 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		$in_range = $this->filter_by_price( $product, array_keys( $attributes ) );
 		$matching = array_values( array_intersect( $this->match_selection( $attributes, $defaults ), $in_range ) );
 
-		// An attribute the first default match leaves as "Any" takes the default.
-		$required = empty( $matching ) ? array() : array( Utils::variant_id( $matching[0], $defaults ) );
+		// An attribute a default match leaves as "Any" takes the default, which an earlier variation may have taken: the next match is tried then.
+		list( $earlier, $available ) = $this->claim_rules( $product, $attributes );
+		$required                    = array();
+
+		foreach ( $matching as $id ) {
+			$spec = $this->variant_specs( $id, $attributes[ $id ], $axes, $defaults, $earlier, $available )->current();
+
+			if ( null !== $spec ) {
+				$required = array( $spec['id'] );
+				break;
+			}
+		}
 
 		// Default matches go first; the returned prices may still drop some, so the first variant built is featured.
 		$mapped = $this->map_item( $product, $item, $required, false, array_merge( $matching, array_diff( $in_range, $matching ) ) );

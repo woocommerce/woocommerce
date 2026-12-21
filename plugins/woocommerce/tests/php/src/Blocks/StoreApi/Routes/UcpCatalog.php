@@ -699,6 +699,49 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox The featured variant should take the default from the next match when an earlier variation has taken it from the first.
+	 */
+	public function test_featured_variant_keeps_the_default_an_earlier_variation_takes_from_the_first_match(): void {
+		$fixtures = new \Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData();
+		$parent   = $fixtures->get_variable_product(
+			array( 'name' => 'UCP Default Tee' ),
+			array(
+				$fixtures->get_product_attribute( 'size', array( 'small', 'large' ) ),
+				$fixtures->get_product_attribute( 'colour', array( 'blue', 'red' ) ),
+			)
+		);
+
+		$small = get_term_by( 'name', 'small', 'pa_size' )->slug;
+		$red   = get_term_by( 'name', 'red', 'pa_colour' )->slug;
+		$parent->set_default_attributes( array( 'pa_colour' => $red ) );
+		$parent->save();
+
+		// Small red is out of the price range, yet still takes red from the small variation after it.
+		$variation = function ( string $size, string $colour, string $price ) use ( $fixtures, $parent ): int {
+			$attributes = array(
+				'pa_size'   => $size,
+				'pa_colour' => $colour,
+			);
+
+			return $fixtures->get_variation_product( $parent->get_id(), $attributes, array( 'regular_price' => $price ) )->get_id();
+		};
+		$variation( $small, $red, '100' );
+		$variation( $small, '', '10' );
+		$large = $variation( get_term_by( 'name', 'large', 'pa_size' )->slug, '', '10' );
+
+		$data = $this->post(
+			'/catalog/product',
+			array(
+				'id'      => (string) $parent->get_id(),
+				'filters' => array( 'price' => array( 'max' => 5000 ) ),
+			)
+		)->get_data();
+
+		$this->assertSame( $large . ':pa_colour=' . $red, $data['product']['variants'][0]['id'] );
+		$this->assertSame( array( 'large', 'red' ), wp_list_pluck( $data['product']['selected'], 'label' ) );
+	}
+
+	/**
 	 * @testdox An "Any" variation with every value taken by earlier variations should be a miss, not its siblings.
 	 */
 	public function test_any_variation_with_no_value_left_is_not_found(): void {
