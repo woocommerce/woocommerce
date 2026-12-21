@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Fix Local pickup cost being saved as a much smaller amount in shipping zones for stores using a period as the thousands separator.
+Fix shipping method costs in shipping zones being saved as much smaller amounts in stores using a period as the thousands separator.
