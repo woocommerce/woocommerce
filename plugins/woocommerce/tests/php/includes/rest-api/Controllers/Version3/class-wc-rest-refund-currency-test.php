@@ -142,6 +142,37 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An order refunded at the store's precision rounds what is left to refund the same way, so the rest can be refunded.
+	 */
+	public function test_rest_amount_refund_of_the_rest_at_store_precision(): void {
+		$order = $this->order_fixture( 'JPY', 0, 'USD' );
+		$item  = current( $order->get_items() );
+		$item->set_total( '17.6' );
+		$item->save();
+		wc_create_refund(
+			array(
+				'order_id' => $order->get_id(),
+				'amount'   => 5.25,
+			)
+		);
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertSame( '13', $order->get_remaining_refund_amount(), 'What is left should be rounded at the store\'s precision, as the refund amounts are.' );
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds' );
+		$request->set_body_params(
+			array(
+				'amount'         => '12.75',
+				'compute_totals' => true,
+				'api_refund'     => false,
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+	}
+
+	/**
 	 * @testdox A by-quantity REST refund of a USD order on a JPY store keeps cents, unless the order's total was rounded at the store's precision.
 	 * @testWith [1, 9.75, 0, 9.75, 1, "9.75"]
 	 *           [2, 9, 0.9, 9.9, 1, "4.95"]

@@ -249,17 +249,18 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox The refund panel shows what was refunded, and what is left, at the precision the order is refunded at.
-	 * @testWith ["USD", 9.9, "4.5", "0.45", "$4.95"]
-	 *           ["USD", 10, "5", "0", "$5"]
-	 *           ["JPY", 10, "5", "0", "¥5"]
+	 * @testWith ["USD", 9.9, "4.5", "0.45", "$4.95", "2"]
+	 *           ["USD", 10, "5", "0", "$5", "0"]
+	 *           ["JPY", 10, "5", "0", "¥5", "0"]
 	 *
 	 * @param string $currency       Order currency, on a JPY store with 0 decimals.
 	 * @param float  $total          Order total for $9.00 plus $0.90 tax: with cents, or rounded at the store's precision.
 	 * @param string $expected_total Expected data-refunded_total after refunding 4.50 + 0.45 tax.
 	 * @param string $expected_tax   Expected data-refunded_tax.
 	 * @param string $expected_left  Expected amount available to refund.
+	 * @param string $decimals       Expected decimals passed to the refund form.
 	 */
-	public function test_refund_inputs_carry_refunded_amounts_at_order_precision( string $currency, float $total, string $expected_total, string $expected_tax, string $expected_left ): void {
+	public function test_refund_inputs_carry_refunded_amounts_at_order_precision( string $currency, float $total, string $expected_total, string $expected_tax, string $expected_left, string $decimals ): void {
 		update_option( 'woocommerce_currency', 'JPY' );
 		update_option( 'woocommerce_price_num_decimals', 0 );
 		update_option( 'woocommerce_calc_taxes', 'yes' );
@@ -312,6 +313,7 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 		$this->assertSame( $expected_total, $total_input->getAttribute( 'data-refunded_total' ), 'The refunded total should use the order\'s refund precision.' );
 		$this->assertSame( $expected_tax, $tax_input->getAttribute( 'data-refunded_tax' ), 'The refunded tax should use the order\'s refund precision.' );
 		$this->assertSame( $expected_left, trim( $xpath->query( "//tr[td[contains(., 'Total available to refund')]]/td[@class='total']" )->item( 0 )->textContent ), 'The amount left to refund should use the order\'s refund precision.' );
+		$this->assertSame( $decimals, $xpath->query( "//div[contains(@class, 'woocommerce_order_items_wrapper')]" )->item( 0 )->getAttribute( 'data-price_decimals' ), 'The reloaded items should tell the refund form its decimals.' );
 	}
 
 	/**

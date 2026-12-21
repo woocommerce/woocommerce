@@ -449,6 +449,12 @@ jQuery( function ( $ ) {
 		},
 
 		reloaded_items: function() {
+			// The refund precision follows the order's totals, which the reloaded items may have changed.
+			var wrapper = document.querySelector( '#woocommerce-order-items .woocommerce_order_items_wrapper' );
+			if ( wrapper && wrapper.dataset.price_decimals ) {
+				woocommerce_admin_meta_boxes.currency_format_num_decimals = parseInt( wrapper.dataset.price_decimals, 10 );
+			}
+
 			wc_meta_boxes_order.init_tiptip();
 			wc_meta_boxes_order_items.stupidtable.init();
 		},

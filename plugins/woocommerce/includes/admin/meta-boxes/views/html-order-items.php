@@ -61,7 +61,7 @@ if ( wc_tax_enabled() ) {
 	$show_tax_columns = count( $order_taxes ) === 1;
 }
 ?>
-<div class="woocommerce_order_items_wrapper wc-order-items-editable">
+<div class="woocommerce_order_items_wrapper wc-order-items-editable" data-price_decimals="<?php echo absint( $total_price_args['decimals'] ); ?>">
 	<table cellpadding="0" cellspacing="0" class="woocommerce_order_items">
 		<thead>
 			<tr>
