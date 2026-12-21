@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Put the minus sign before the currency symbol in `formatAmount()` (`-$10.00`, not `$-10.00`), matching `wc_price()`.
