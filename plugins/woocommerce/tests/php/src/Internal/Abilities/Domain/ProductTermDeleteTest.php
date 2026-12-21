@@ -157,7 +157,7 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 	 * @testdox Should delete a global attribute term and remove it from the products that use it.
 	 */
 	public function test_deletes_attribute_term(): void {
-		$attribute = ( new Ability( ProductAttributeCreate::get_name(), ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
+		$attribute = ( new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
 		$this->assertIsArray( $attribute );
 		$teal    = self::factory()->term->create(
 			array(

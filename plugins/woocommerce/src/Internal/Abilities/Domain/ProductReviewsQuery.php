@@ -12,8 +12,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductReviewAbilityTrait;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -45,7 +45,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 	 */
 	public static function get_registration_args(): array {
 		$output_schema                                   = self::get_output_schema();
-		$output_schema['properties']['reviews']['items'] = ExtensibleAbilities::add_fields_schema( $output_schema['properties']['reviews']['items'], 'product_review' );
+		$output_schema['properties']['reviews']['items'] = ExtensibleAbilitiesRuntime::add_fields_schema( $output_schema['properties']['reviews']['items'], 'product_review' );
 
 		return array(
 			'label'               => __( 'Query product reviews', 'woocommerce' ),
@@ -209,7 +209,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			'additionalProperties' => false,
 		);
 
-		return ExtensibleAbilities::add_query_filters_schema( $schema, 'product_review' );
+		return ExtensibleAbilitiesRuntime::add_query_filters_schema( $schema, 'product_review' );
 	}
 
 	/**
@@ -240,7 +240,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			$filters['max_rating'] = $input['max_rating'] ?? 5;
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'product_review', $input );
+		$extension_args = ExtensibleAbilitiesRuntime::get_query_args( 'product_review', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}
@@ -270,7 +270,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			// Skip reviews the caller cannot read, as the REST API does.
 			fn( $comment ) => $comment instanceof \WP_Comment && self::check_review_permission( 'read', (int) $comment->comment_ID )
 		);
-		ExtensibleAbilities::prime( 'product_review', $comments );
+		ExtensibleAbilitiesRuntime::prime( 'product_review', $comments );
 		foreach ( $comments as $comment ) {
 			$review = self::format_review( $comment, $with_product, $with_status, $store_reply_counts[ (int) $comment->comment_ID ] ?? 0 );
 			if ( is_wp_error( $review ) ) {

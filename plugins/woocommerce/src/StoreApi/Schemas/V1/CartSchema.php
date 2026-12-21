@@ -334,13 +334,12 @@ class CartSchema extends AbstractSchema {
 	 * @return array
 	 */
 	public function get_item_response( $cart ) {
-		$controller = new CartController();
-
 		// Get cart errors first so if recalculations are performed, it's reflected in the response.
 		$cart_errors = $this->get_cart_errors( $cart );
 
 		// Get shipping packages to return in the response from the cart.
-		$shipping_packages = $cart->has_calculated_shipping() ? $controller->get_shipping_packages() : [];
+		$has_calculated_shipping = $cart->has_calculated_shipping();
+		$shipping_packages       = $has_calculated_shipping ? ( new CartController() )->get_shipping_packages() : [];
 
 		// Get visible cross sells products.
 		$cross_sells    = array();
@@ -368,7 +367,7 @@ class CartSchema extends AbstractSchema {
 			'needs_payment'           => $cart->needs_payment(),
 			'needs_shipping'          => $cart->needs_shipping(),
 			'payment_requirements'    => $this->extend->get_payment_requirements(),
-			'has_calculated_shipping' => $cart->has_calculated_shipping(),
+			'has_calculated_shipping' => $has_calculated_shipping,
 			'shipping_rates'          => $this->get_item_responses_from_schema( $this->shipping_rate_schema, $shipping_packages ),
 			'items_count'             => $cart->get_cart_contents_count(),
 			'items_weight'            => wc_get_weight( $cart->get_cart_contents_weight(), WeightUnit::GRAM ),
@@ -386,7 +385,8 @@ class CartSchema extends AbstractSchema {
 	 * @return array
 	 */
 	protected function get_totals( $cart ) {
-		$decimals = wc_get_price_decimals();
+		$decimals                = wc_get_price_decimals();
+		$has_calculated_shipping = $cart->has_calculated_shipping();
 
 		return [
 			'total_items'        => $this->prepare_money_response( $cart->get_subtotal(), $decimals ),
@@ -395,8 +395,8 @@ class CartSchema extends AbstractSchema {
 			'total_fees_tax'     => $this->prepare_money_response( $cart->get_fee_tax(), $decimals ),
 			'total_discount'     => $this->prepare_money_response( $cart->get_discount_total(), $decimals ),
 			'total_discount_tax' => $this->prepare_money_response( $cart->get_discount_tax(), $decimals ),
-			'total_shipping'     => $cart->has_calculated_shipping() ? $this->prepare_money_response( $cart->get_shipping_total(), $decimals ) : null,
-			'total_shipping_tax' => $cart->has_calculated_shipping() ? $this->prepare_money_response( $cart->get_shipping_tax(), $decimals ) : null,
+			'total_shipping'     => $has_calculated_shipping ? $this->prepare_money_response( $cart->get_shipping_total(), $decimals ) : null,
+			'total_shipping_tax' => $has_calculated_shipping ? $this->prepare_money_response( $cart->get_shipping_tax(), $decimals ) : null,
 			// Explicitly request context='edit'; default ('view') will render total as markup.
 			'total_price'        => $this->prepare_money_response( $cart->get_total( 'edit' ), $decimals ),
 			'total_tax'          => $this->prepare_money_response( $cart->get_total_tax(), $decimals ),
