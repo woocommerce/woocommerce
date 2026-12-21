@@ -476,6 +476,104 @@ class WC_Email_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A fractional plain-text wrap width is rounded up.
+	 *
+	 * @testWith [0.5, "a\nb\nc"]
+	 *           [2.2, "a b\nc"]
+	 *           [2.5, "a b\nc"]
+	 *
+	 * @param float  $width    Filtered width.
+	 * @param string $expected Expected content.
+	 */
+	public function test_plain_text_wrap_width_filter_rounds_fraction_up( float $width, string $expected ): void {
+		$email  = $this->create_plain_email_with_content( 'a b c' );
+		$filter = function () use ( $width ) {
+			return $width;
+		};
+		add_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+
+		try {
+			$this->assertSame( $expected, $email->get_content() );
+		} finally {
+			remove_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+		}
+	}
+
+	/**
+	 * @testdox A plain-text wrap width that is not a finite number falls back to 70.
+	 *
+	 * @dataProvider provider_non_finite_wrap_widths
+	 *
+	 * @param float $width Filtered width.
+	 */
+	public function test_plain_text_wrap_width_filter_non_finite_falls_back_to_default( float $width ): void {
+		// 75 bytes: one line at 75 bytes or without wrapping, one break before the last word at 70 bytes, and a break at every space at 1 byte.
+		$first  = 'a b aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+		$second = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+		$email  = $this->create_plain_email_with_content( $first . ' ' . $second );
+		$filter = function () use ( $width ) {
+			return $width;
+		};
+		add_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+
+		try {
+			$this->assertSame( $first . "\n" . $second, $email->get_content() );
+		} finally {
+			remove_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+		}
+	}
+
+	/**
+	 * Wrap widths that are not finite numbers.
+	 *
+	 * @return array<string, array{float}>
+	 */
+	public static function provider_non_finite_wrap_widths(): array {
+		return array(
+			'NAN'  => array( NAN ),
+			'INF'  => array( INF ),
+			'-INF' => array( -INF ),
+		);
+	}
+
+	/**
+	 * @testdox A plain-text wrap width that is too large for an integer leaves the text unwrapped.
+	 *
+	 * @dataProvider provider_oversized_wrap_widths
+	 *
+	 * @param int|float $width Filtered width.
+	 */
+	public function test_plain_text_wrap_width_filter_oversized_width_does_not_wrap( $width ): void {
+		// 100 words of 50 bytes: longer than 4096 bytes, which is what 2 ** 64 + 4096 becomes when cast to an integer.
+		$text   = implode( ' ', array_fill( 0, 100, str_repeat( 'a', 50 ) ) );
+		$email  = $this->create_plain_email_with_content( $text );
+		$filter = function () use ( $width ) {
+			return $width;
+		};
+		add_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+
+		try {
+			$this->assertSame( $text, $email->get_content() );
+		} finally {
+			remove_filter( 'woocommerce_email_plain_text_wrap_width', $filter );
+		}
+	}
+
+	/**
+	 * Wrap widths at or beyond the largest integer.
+	 *
+	 * @return array<string, array{int|float}>
+	 */
+	public static function provider_oversized_wrap_widths(): array {
+		return array(
+			'PHP_INT_MAX'    => array( PHP_INT_MAX ),
+			'1e19'           => array( 1e19 ),
+			'2 ** 64 + 4096' => array( 2 ** 64 + 4096 ),
+			'PHP_FLOAT_MAX'  => array( PHP_FLOAT_MAX ),
+		);
+	}
+
+	/**
 	 * @testdox The text part of a multipart email gets the filter with a default width of 75.
 	 */
 	public function test_multipart_text_part_follows_wrap_width_filter(): void {
