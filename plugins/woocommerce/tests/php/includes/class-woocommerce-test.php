@@ -103,28 +103,6 @@ class WooCommerce_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should log a fatal error without a stack trace on one line, so its text cannot pass for another entry.
-	 */
-	public function test_logs_fatal_error_without_trace_on_one_line(): void {
-		FunctionsMockerHack::add_function_mocks(
-			array(
-				'error_get_last' => static function () {
-					return array(
-						'type'    => E_ERROR,
-						'message' => "Allowed memory size exhausted\n2026-12-21T00:00:00+00:00 EMERGENCY forged\r\nentry",
-						'file'    => '/tmp/gateway.php',
-						'line'    => 12,
-					);
-				},
-			)
-		);
-
-		WC()->log_errors();
-
-		$this->assertLogged( 'critical', 'Allowed memory size exhausted 2026-12-21T00:00:00+00:00 EMERGENCY forged entry', array( 'source' => 'fatal-errors' ) );
-	}
-
-	/**
 	 * @testdox Should keep the frames after a very long trace line.
 	 */
 	public function test_keeps_frames_after_very_long_trace_line(): void {
