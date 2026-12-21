@@ -796,8 +796,8 @@ importers:
         specifier: ^2.3.0
         version: 2.3.0
       downshift:
-        specifier: ^6.1.12
-        version: 6.1.12(react@18.3.1)
+        specifier: ^9.0.8
+        version: 9.3.2(react@18.3.1)
       emoji-flags:
         specifier: ^1.3.0
         version: 1.3.0

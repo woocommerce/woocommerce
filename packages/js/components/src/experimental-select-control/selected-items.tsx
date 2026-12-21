@@ -27,9 +27,7 @@ type SelectedItemsProps< ItemType > = {
 	getItemValue: getItemValueType< ItemType >;
 	// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 	// @ts-ignore These are the types provided by Downshift.
-	getSelectedItemProps: ( { selectedItem: any, index: any } ) => {
-		[ key: string ]: string;
-	};
+	getSelectedItemProps: ( { selectedItem: any, index: any } ) => object;
 	onRemove: ( item: ItemType ) => void;
 	onBlur?: ( event: React.FocusEvent ) => void;
 	onSelectedItemsEnd?: () => void;

@@ -1,13 +1,53 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
-import { createElement } from '@wordpress/element';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { speak } from '@wordpress/a11y';
+import { createElement, useState } from '@wordpress/element';
 
 /**
  * Internal dependencies
  */
 import { SelectControl } from '../';
+import type { SelectControlProps } from '../select-control';
+import type { DefaultItemType } from '../types';
+
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
+
+const items = [ 'Apple', 'Pear', 'Orange' ].map( ( label ) => ( {
+	label,
+	value: label.toLowerCase(),
+} ) );
+
+type ControlledProps = Partial< SelectControlProps< DefaultItemType > > & {
+	initial?: DefaultItemType | DefaultItemType[] | null;
+};
+
+const Controlled = ( { initial = null, ...props }: ControlledProps ) => {
+	const [ selected, setSelected ] = useState( initial );
+	return (
+		<SelectControl< DefaultItemType >
+			label="Fruit"
+			items={ items }
+			multiple={ Array.isArray( selected ) }
+			selected={ selected }
+			onSelect={ ( item ) =>
+				setSelected(
+					Array.isArray( selected ) ? [ ...selected, item ] : item
+				)
+			}
+			onRemove={ ( item ) =>
+				setSelected(
+					Array.isArray( selected )
+						? selected.filter( ( i ) => i !== item )
+						: null
+				)
+			}
+			{ ...props }
+		/>
+	);
+};
 
 describe( 'SelectControl', () => {
 	it( 'should render the default suffix if none is specified', () => {
@@ -53,5 +93,128 @@ describe( 'SelectControl', () => {
 				'.woocommerce-experimental-select-control__suffix'
 			)
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'should put the combobox role and name on the input', () => {
+		render( <Controlled /> );
+
+		const input = screen.getByRole( 'combobox', { name: 'Fruit' } );
+		expect( input.tagName ).toBe( 'INPUT' );
+		expect( input ).toHaveAttribute( 'aria-expanded', 'false' );
+	} );
+
+	it( 'should not toggle the menu when the input is clicked', () => {
+		const stateReducer = jest.fn( ( state, { changes } ) => changes );
+		render( <Controlled stateReducer={ stateReducer } /> );
+
+		userEvent.click( screen.getByRole( 'combobox' ) );
+		expect( screen.queryAllByRole( 'option' ) ).toHaveLength( 0 );
+		expect( stateReducer ).not.toHaveBeenCalled();
+	} );
+
+	it( 'should keep the menu open when an opening focus is followed by a click', () => {
+		render( <Controlled __experimentalOpenMenuOnFocus /> );
+
+		userEvent.click( screen.getByRole( 'combobox' ) );
+		expect( screen.getAllByRole( 'option' ) ).toHaveLength( 3 );
+	} );
+
+	it( 'should leave Enter alone without a highlighted item and reset the text on blur', () => {
+		render( <Controlled initial={ items[ 1 ] } /> );
+
+		const input = screen.getByRole( 'combobox' );
+		userEvent.type( input, 'x' );
+		expect( input ).toHaveValue( 'Pearx' );
+		// `fireEvent` returns false when the default action is prevented.
+		expect( fireEvent.keyDown( input, { key: 'Enter' } ) ).toBe( true );
+		expect( input ).toHaveAttribute( 'aria-expanded', 'true' );
+		userEvent.tab();
+		expect( input ).toHaveValue( 'Pear' );
+	} );
+
+	it( 'should select the highlighted item with Enter', () => {
+		render( <Controlled /> );
+
+		const input = screen.getByRole( 'combobox' );
+		userEvent.type( input, '{arrowdown}{arrowdown}{enter}' );
+		expect( input ).toHaveValue( 'Pear' );
+		expect( speak ).toHaveBeenCalledWith( 'Pear has been selected.' );
+	} );
+
+	it( 'should report input text that comes from the selected prop once', () => {
+		const onInputChange = jest.fn();
+		const props = { label: 'Fruit', items, onInputChange };
+		const { rerender } = render(
+			<SelectControl { ...props } selected={ items[ 1 ] } />
+		);
+		expect( onInputChange.mock.calls.map( ( [ v ] ) => v ) ).toEqual( [
+			'Pear',
+		] );
+
+		rerender( <SelectControl { ...props } selected={ items[ 2 ] } /> );
+		expect( onInputChange.mock.calls.map( ( [ v ] ) => v ) ).toEqual( [
+			'Pear',
+			'Orange',
+		] );
+	} );
+
+	it( 'should skip items that a custom menu marks as disabled', () => {
+		const onSelect = jest.fn();
+		render(
+			<Controlled onSelect={ onSelect }>
+				{ ( { items: menuItems, getItemProps, getMenuProps, isOpen } ) => (
+					<ul { ...getMenuProps() }>
+						{ isOpen &&
+							menuItems.map( ( item, index ) => (
+								<li
+									key={ item.value }
+									{ ...getItemProps( {
+										item,
+										index,
+										disabled: item.value === 'pear',
+									} ) }
+								>
+									{ item.label }
+								</li>
+							) ) }
+					</ul>
+				) }
+			</Controlled>
+		);
+
+		const input = screen.getByRole( 'combobox' );
+		userEvent.type( input, '{arrowdown}' );
+		fireEvent.click( screen.getByRole( 'option', { name: 'Pear' } ) );
+		expect( onSelect ).not.toHaveBeenCalled();
+		userEvent.type( input, '{arrowdown}{enter}' );
+		expect( onSelect ).toHaveBeenCalledWith( items[ 2 ] );
+	} );
+
+	it( 'should focus the previous tag and announce when the last tag is removed', () => {
+		render( <Controlled initial={ items } readOnlyWhenClosed={ false } /> );
+
+		userEvent.click( screen.getByRole( 'button', { name: /Orange/ } ) );
+		expect(
+			screen
+				.getByRole( 'button', { name: /Pear/ } )
+				.closest( '.woocommerce-experimental-select-control__selected-item' )
+		).toHaveFocus();
+		expect( speak ).toHaveBeenCalledWith( 'Orange has been removed.' );
+	} );
+
+	it( 'should announce the number of results', () => {
+		jest.useFakeTimers();
+		render( <Controlled /> );
+
+		const input = screen.getByRole( 'combobox' );
+		userEvent.type( input, 'pea' );
+		act( () => void jest.advanceTimersByTime( 200 ) );
+		expect( speak ).toHaveBeenLastCalledWith(
+			'1 result found, use up and down arrow keys to navigate.'
+		);
+		userEvent.type( input, 'x' );
+		act( () => void jest.advanceTimersByTime( 200 ) );
+		expect( speak ).toHaveBeenLastCalledWith( 'No results.' );
+		jest.useRealTimers();
 	} );
 } );

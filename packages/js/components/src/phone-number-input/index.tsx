@@ -149,9 +149,14 @@ const PhoneNumberInput = ( {
 				handleSelect( selectedItem );
 			}
 		},
-		stateReducer: ( state, { changes } ) => {
+		stateReducer: ( state, { type, changes } ) => {
 			if ( state.isOpen === true && changes.isOpen === false ) {
 				inputRef.current?.focus();
+			}
+
+			// Leaving the menu must not select the highlighted country.
+			if ( type === useSelect.stateChangeTypes.ToggleButtonBlur ) {
+				return { ...changes, selectedItem: state.selectedItem };
 			}
 
 			return changes;
@@ -168,7 +173,9 @@ const PhoneNumberInput = ( {
 			<button
 				{ ...getToggleButtonProps( {
 					ref: menuRef,
-					type: 'button',
+					type: 'button' as const,
+					// The combobox role takes no name from the button content.
+					'aria-label': `${ countries[ countryKey ].name } +${ countries[ countryKey ].code }`,
 					className: clsx(
 						'wcpay-component-phone-number-input__button'
 					),

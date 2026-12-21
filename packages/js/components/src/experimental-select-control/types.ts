@@ -20,7 +20,7 @@ export type Props = {
 };
 
 export type getItemPropsType< ItemType > = (
-	options: UseComboboxGetItemPropsOptions< ItemType >
+	options: UseComboboxGetItemPropsOptions< ItemType > & { disabled?: boolean }
 	// These are the types provided by Downshift.
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 ) => any;

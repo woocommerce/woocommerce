@@ -9,7 +9,8 @@ import {
 	useMultipleSelection,
 	GetInputPropsOptions,
 } from 'downshift';
-import { useInstanceId } from '@wordpress/compose';
+import { speak } from '@wordpress/a11y';
+import { useDebounce, useInstanceId } from '@wordpress/compose';
 import {
 	useState,
 	useEffect,
@@ -17,6 +18,7 @@ import {
 	Fragment,
 	useRef,
 } from '@wordpress/element';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { chevronDown } from '@wordpress/icons';
 
 /**
@@ -26,6 +28,7 @@ import {
 	ChildrenType,
 	DefaultItemType,
 	getItemLabelType,
+	getItemPropsType,
 	getItemValueType,
 } from './types';
 import { SelectedItems } from './selected-items';
@@ -76,11 +79,8 @@ export type SelectControlProps< ItemType > = {
 	readOnlyWhenClosed?: boolean;
 
 	/**
-	 * This is a feature already implemented in downshift@7.0.0 through the
-	 * reducer. In order for us to use it this prop is added temporarily until
-	 * current downshift version get updated.
+	 * Opens the menu when the input receives focus, which Downshift does not do.
 	 *
-	 * @see https://www.downshift-js.com/use-multiple-selection#usage-with-combobox
 	 * @default false
 	 */
 	__experimentalOpenMenuOnFocus?: boolean;
@@ -160,13 +160,8 @@ function SelectControl< ItemType = DefaultItemType >( {
 		selectedItems,
 		getItemLabel
 	);
-	const {
-		getSelectedItemProps,
-		getDropdownProps,
-		removeSelectedItem,
-		// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-		// @ts-ignore
-	} = useMultipleSelection( { itemToString: getItemLabel, selectedItems } );
+	const { getSelectedItemProps, getDropdownProps, setActiveIndex } =
+		useMultipleSelection( { selectedItems } );
 
 	useEffect( () => {
 		if ( multiple ) {
@@ -176,18 +171,17 @@ function SelectControl< ItemType = DefaultItemType >( {
 		setInputValue( getItemLabel( singleSelectedItem ) );
 	}, [ getItemLabel, multiple, singleSelectedItem ] );
 
+	const disabledItems = useRef( new Set< ItemType | null >() );
+
 	const {
 		isOpen,
 		getLabelProps,
 		getMenuProps,
 		getToggleButtonProps,
 		getInputProps,
-		getComboboxProps,
 		highlightedIndex,
-		getItemProps,
+		getItemProps: getDownshiftItemProps,
 		selectItem,
-		// @ts-expect-error We're allowed to use the property.
-		selectedItem: comboboxSingleSelectedItem,
 		openMenu,
 		closeMenu,
 	} = useCombobox< ItemType | null >( {
@@ -195,10 +189,20 @@ function SelectControl< ItemType = DefaultItemType >( {
 		initialSelectedItem: singleSelectedItem,
 		inputValue,
 		items: filteredItems,
+		isItemDisabled: ( item ) => disabledItems.current.has( item ),
 		selectedItem: multiple ? null : singleSelectedItem,
 		itemToString: getItemLabel,
 		onSelectedItemChange: ( { selectedItem } ) => {
 			if ( selectedItem ) {
+				if ( ! multiple ) {
+					speak(
+						sprintf(
+							// translators: %s: name of the selected item.
+							__( '%s has been selected.', 'woocommerce' ),
+							getItemLabel( selectedItem )
+						)
+					);
+				}
 				onSelect( selectedItem );
 			} else if ( singleSelectedItem ) {
 				onRemove( singleSelectedItem );
@@ -210,11 +214,13 @@ function SelectControl< ItemType = DefaultItemType >( {
 				onInputChange( value, changes );
 			}
 		},
-		// @ts-expect-error We're allowed to use the property.
 		stateReducer: ( state, actionAndChanges ) => {
 			const { changes, type } = actionAndChanges;
 			let newChanges;
 			switch ( type ) {
+				case selectControlStateChangeTypes.InputClick:
+					// Clicking the input must not toggle the menu.
+					return state;
 				case selectControlStateChangeTypes.InputBlur:
 					// Set input back to selected item if there is a selected item, blank otherwise.
 					newChanges = {
@@ -227,7 +233,7 @@ function SelectControl< ItemType = DefaultItemType >( {
 							changes.selectedItem === state.selectedItem &&
 							changes.inputValue?.length &&
 							! multiple
-								? getItemLabel( comboboxSingleSelectedItem )
+								? getItemLabel( singleSelectedItem )
 								: '',
 					};
 					break;
@@ -251,6 +257,77 @@ function SelectControl< ItemType = DefaultItemType >( {
 		},
 	} );
 
+	// Downshift only takes disabled items through `isItemDisabled`, but custom
+	// menus mark them with the `disabled` option of `getItemProps`.
+	const getItemProps: getItemPropsType< ItemType > = ( {
+		disabled: isDisabled,
+		...options
+	} ) => {
+		if ( isDisabled ) {
+			disabledItems.current.add( options.item );
+		} else {
+			disabledItems.current.delete( options.item );
+		}
+		return { ...getDownshiftItemProps( options ), disabled: isDisabled };
+	};
+
+	// Downshift does not report input text that comes from the `selected` prop.
+	useEffect( () => {
+		const itemLabel = getItemLabel( singleSelectedItem );
+		if ( ! multiple && itemLabel !== inputValue ) {
+			onInputChange( itemLabel, {
+				isOpen,
+				highlightedIndex,
+				selectedItem: singleSelectedItem,
+			} );
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [ singleSelectedItem ] );
+
+	// Downshift leaves announcing the results and removed items to its users.
+	const debouncedSpeak = useDebounce( speak, 200 );
+	const resultCount = filteredItems.length;
+	const previousResultCount = useRef( resultCount );
+	useEffect( () => {
+		if ( isOpen && ! resultCount ) {
+			debouncedSpeak( __( 'No results.', 'woocommerce' ) );
+		} else if ( isOpen && resultCount !== previousResultCount.current ) {
+			debouncedSpeak(
+				sprintf(
+					// translators: %d: number of results.
+					_n(
+						'%d result found, use up and down arrow keys to navigate.',
+						'%d results found, use up and down arrow keys to navigate.',
+						resultCount,
+						'woocommerce'
+					),
+					resultCount
+				)
+			);
+		}
+		previousResultCount.current = resultCount;
+	}, [ debouncedSpeak, isOpen, resultCount ] );
+
+	const previousSelectedItems = useRef( selectedItems );
+	useEffect( () => {
+		const removedItem = previousSelectedItems.current.find(
+			( item ) => ! selectedItems.includes( item )
+		);
+		if (
+			removedItem &&
+			selectedItems.length < previousSelectedItems.current.length
+		) {
+			speak(
+				sprintf(
+					// translators: %s: name of the removed item.
+					__( '%s has been removed.', 'woocommerce' ),
+					getItemLabel( removedItem )
+				)
+			);
+		}
+		previousSelectedItems.current = selectedItems;
+	} );
+
 	const isEventOutside = ( event: React.FocusEvent ) => {
 		const selectControlWrapperElement = selectControlWrapperRef.current;
 		const menuElement = document.getElementById( `${ instanceId }-menu` );
@@ -266,7 +343,9 @@ function SelectControl< ItemType = DefaultItemType >( {
 
 	const onRemoveItem = ( item: ItemType ) => {
 		selectItem( null );
-		removeSelectedItem( item );
+		if ( selectedItems.indexOf( item ) === selectedItems.length - 1 ) {
+			setActiveIndex( selectedItems.length - 2 );
+		}
 		onRemove( item );
 	};
 
@@ -310,7 +389,7 @@ function SelectControl< ItemType = DefaultItemType >( {
 			) }
 			{ /* eslint-enable jsx-a11y/label-has-associated-control */ }
 			<ComboBox
-				comboBoxProps={ getComboboxProps() }
+				comboBoxProps={ {} }
 				getToggleButtonProps={ getToggleButtonProps }
 				inputProps={ getInputProps( {
 					...getDropdownProps( {
@@ -330,10 +409,21 @@ function SelectControl< ItemType = DefaultItemType >( {
 							onBlur( { inputValue } );
 						}
 					},
-					onKeyDown,
 					placeholder,
 					disabled,
 					...inputProps,
+					onKeyDown: ( event: React.KeyboardEvent ) => {
+						if ( event.key === 'Enter' && highlightedIndex < 0 ) {
+							// Without a highlighted item, Enter must not close the menu or block form submission.
+							Object.assign( event.nativeEvent, {
+								preventDownshiftDefault: true,
+							} );
+						}
+						( inputProps.onKeyDown ?? onKeyDown )(
+							event as React.KeyboardEvent< HTMLInputElement > &
+								KeyboardEvent
+						);
+					},
 				} ) }
 				suffix={ suffix }
 				showToggleButton={ showToggleButton }
