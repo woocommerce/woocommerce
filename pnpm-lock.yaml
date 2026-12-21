@@ -1224,9 +1224,6 @@ importers:
       date-fns-tz:
         specifier: ^3.2.0
         version: 3.2.0(date-fns@4.4.0)
-      lodash:
-        specifier: ^4.17.0
-        version: 4.18.1
       moment:
         specifier: ^2.29.4
         version: 2.31.0
@@ -1237,9 +1234,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@types/node':
         specifier: catalog:types
         version: 24.12.2
@@ -1428,9 +1422,9 @@ importers:
       deepmerge:
         specifier: ^4.3.1
         version: 4.3.1
-      lodash:
-        specifier: ^4.18.1
-        version: 4.18.1
+      fast-deep-equal:
+        specifier: ^3.1.3
+        version: 3.1.3
     devDependencies:
       '@testing-library/dom':
         specifier: ^10.4.x
@@ -1450,9 +1444,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@types/node':
         specifier: catalog:types
         version: 24.12.2
@@ -2012,13 +2003,7 @@ importers:
       '@wordpress/notices':
         specifier: catalog:wp-min
         version: 5.33.1(@types/react@18.3.28)(react@18.3.1)
-      lodash:
-        specifier: ^4.17.0
-        version: 4.18.1
     devDependencies:
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
@@ -2056,9 +2041,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
