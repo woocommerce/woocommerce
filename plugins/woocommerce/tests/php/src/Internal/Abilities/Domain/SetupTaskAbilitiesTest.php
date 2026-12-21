@@ -126,7 +126,13 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing( array( 'tax', 'marketing' ), array_column( $included['tasks'], 'id' ) );
 		$this->assertSame( 2, $included['total'] );
-		$this->assertSame( $this->query->execute( array( 'status' => 'all' ) ), $this->query->execute( array( 'include' => array(), 'status' => 'all' ) ), 'An empty include applies no filter.' );
+		$unfiltered = $this->query->execute(
+			array(
+				'include' => array(),
+				'status'  => 'all',
+			)
+		);
+		$this->assertSame( $this->query->execute( array( 'status' => 'all' ) ), $unfiltered, 'An empty include applies no filter.' );
 		$this->assertSame( array( 'setup' ), array_values( array_unique( array_column( $setup['tasks'], 'list' ) ) ) );
 	}
 
