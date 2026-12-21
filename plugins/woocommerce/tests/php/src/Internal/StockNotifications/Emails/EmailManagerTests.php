@@ -547,6 +547,30 @@ class EmailManagerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should show each amount once in the plain-text back in stock email when the hidden price copies use single quotes.
+	 */
+	public function test_plain_stock_notification_email_strips_single_quoted_hidden_price_copies(): void {
+		( new EmailTemplatesController() )->register_template_hooks();
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_sale_price( '5' );
+		$product->save();
+		add_filter(
+			'woocommerce_get_price_html',
+			function ( $price_html ) {
+				return str_replace( 'aria-hidden="true"', "aria-hidden='true'", $price_html );
+			}
+		);
+		$sut = WC()->mailer()->get_emails()['WC_Email_Customer_Stock_Notification'];
+		$sut->prepare_email( $this->build_notification( $product ) );
+		$sut->email_type = 'plain';
+
+		$content = $sut->get_content();
+
+		$this->assertSame( 1, substr_count( $content, $this->get_plain_price( $product->get_sale_price() ) ), 'The sale price must appear once.' );
+		$this->assertSame( 1, substr_count( $content, $this->get_plain_price( $product->get_regular_price() ) ), 'The regular price must appear once.' );
+	}
+
+	/**
 	 * @testdox Should show each end of the price range once in the plain-text back in stock email for a variable product.
 	 */
 	public function test_plain_stock_notification_email_shows_price_range_once(): void {

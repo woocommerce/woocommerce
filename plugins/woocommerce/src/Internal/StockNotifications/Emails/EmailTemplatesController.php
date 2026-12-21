@@ -136,8 +136,8 @@ class EmailTemplatesController {
 			// Sale prices and ranges repeat each amount as aria-hidden markup next to a screen-reader sentence; drop the hidden copies.
 			$cleaned_html = (string) preg_replace(
 				array(
-					'#<(del|ins)\b[^>]*\baria-hidden="true"[^>]*>.*?</\1>#s',
-					'#<span\b[^>]*\baria-hidden="true"[^>]*>(?:<bdi>.*?</bdi>|[^<]*)</span>#s',
+					'#<(del|ins)\b[^>]*\baria-hidden=["\']true["\'][^>]*>.*?</\1>#s',
+					'#<span\b[^>]*\baria-hidden=["\']true["\'][^>]*>(?:<bdi>.*?</bdi>|[^<]*)</span>#s',
 				),
 				' ',
 				$price_html
