@@ -55,9 +55,9 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	private const DB_WINDOW_SIZE = 2000;
 
 	/**
-	 * Bounds the work of one call on the database handler, counting rows of every source.
+	 * Bounds the work of one call on the database handler: the span of log IDs read, across every source.
 	 */
-	private const MAX_DB_ROWS_EXAMINED = 50000;
+	private const MAX_DB_LOG_ID_SPAN = 50000;
 
 	/**
 	 * Ability ID, stable once released.
@@ -348,7 +348,8 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		if ( false === $stream ) {
 			return;
 		}
-		if ( $skip > 0 && 0 === fseek( $stream, $skip ) ) {
+		// Start one byte early, so a cut that lands on a line start keeps that line.
+		if ( $skip > 0 && 0 === fseek( $stream, $skip - 1 ) ) {
 			fgets( $stream );
 		}
 
@@ -366,7 +367,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 					'message'   => substr( $matches[3], 0, LogMessageMasker::MAX_INPUT_BYTES ),
 				);
 			} elseif ( null !== $entry && strlen( $entry['message'] ) < LogMessageMasker::MAX_INPUT_BYTES ) {
-				$entry['message'] .= "\n" . $line;
+				$entry['message'] .= "\n" . substr( $line, 0, LogMessageMasker::MAX_INPUT_BYTES );
 			}
 		}
 		$file->close_stream();
@@ -396,7 +397,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		$placeholders = implode( ',', array_fill( 0, count( $sources ), '%s' ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The log has no read API.
 		$upper = (int) $wpdb->get_var( "SELECT MAX(log_id) FROM {$table}" );
-		$lower = max( 0, $upper - self::MAX_DB_ROWS_EXAMINED );
+		$lower = max( 0, $upper - self::MAX_DB_LOG_ID_SPAN );
 
 		while ( $upper > $lower ) {
 			$window_start = max( $lower, $upper - self::DB_WINDOW_SIZE );
