@@ -128,7 +128,7 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	public function test_list_queries_have_include_and_total( string $ability_name ): void {
 		$ability    = self::get_ability( $ability_name );
 		$violations = array();
-		if ( str_ends_with( $ability_name, '-query' ) && null !== self::get_list_property( (array) $ability->get_output_schema() ) ) {
+		if ( str_ends_with( $ability_name, '-query' ) && null !== self::get_list_key( (array) $ability->get_output_schema() ) ) {
 			if ( ! isset( $ability->get_input_schema()['properties']['include'] ) ) {
 				$violations['input.include'] = 'is missing';
 			}
@@ -189,11 +189,20 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	 * @param string $query_name Query of the same resource.
 	 */
 	public function test_write_accepts_what_its_query_returns( string $write_name, string $query_name ): void {
-		$list = self::get_list_property( (array) self::get_ability( $query_name )->get_output_schema() );
-		$this->assertNotNull( $list, "{$query_name} returns no list to compare {$write_name} with." );
+		$output = (array) self::get_ability( $query_name )->get_output_schema();
+		$key    = self::get_list_key( $output );
+		$this->assertNotNull( $key, "{$query_name} returns no list to compare {$write_name} with." );
+
+		$input      = (array) self::get_ability( $write_name )->get_input_schema();
+		$path       = 'input';
+		$input_list = $input['properties'][ $key ] ?? null;
+		if ( is_array( $input_list ) && in_array( 'array', self::get_types( $input_list ), true ) && is_array( $input_list['items'] ?? null ) ) {
+			$input = $input_list['items'];
+			$path  = "input.{$key}[]";
+		}
 
 		$violations = array();
-		self::compare_round_trip( (array) ( $list['items'] ?? array() ), (array) self::get_ability( $write_name )->get_input_schema(), 'input', $violations );
+		self::compare_round_trip( (array) ( $output['properties'][ $key ]['items'] ?? array() ), $input, $path, $violations );
 
 		$this->assert_rule( $write_name, $violations, "Accept in a write every value {$query_name} returns, in the same format." );
 	}
@@ -264,15 +273,15 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * The first top-level list property of an output schema that holds objects.
+	 * Key of the first top-level list property of an output schema that holds objects.
 	 *
 	 * @param array $schema Output schema.
-	 * @return array|null
+	 * @return string|null
 	 */
-	private static function get_list_property( array $schema ): ?array {
-		foreach ( (array) ( $schema['properties'] ?? array() ) as $property ) {
+	private static function get_list_key( array $schema ): ?string {
+		foreach ( (array) ( $schema['properties'] ?? array() ) as $key => $property ) {
 			if ( is_array( $property ) && in_array( 'array', self::get_types( $property ), true ) && in_array( 'object', self::get_types( (array) ( $property['items'] ?? array() ) ), true ) ) {
-				return $property;
+				return (string) $key;
 			}
 		}
 		return null;
