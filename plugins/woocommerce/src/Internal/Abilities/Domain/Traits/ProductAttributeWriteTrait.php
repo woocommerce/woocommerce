@@ -92,6 +92,8 @@ trait ProductAttributeWriteTrait {
 			'order_by'     => $subject->order_by,
 			'has_archives' => $subject->has_archives,
 		);
+		// Core unslashes its arguments, which would drop backslashes from the name.
+		$args = wp_slash( $args );
 		$id   = $creating ? wc_create_attribute( $args ) : wc_update_attribute( $subject->id, $args );
 		if ( is_wp_error( $id ) ) {
 			return $creating

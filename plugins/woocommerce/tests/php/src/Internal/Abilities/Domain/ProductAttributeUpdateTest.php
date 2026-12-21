@@ -94,6 +94,23 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep backslashes in a new name.
+	 */
+	public function test_keeps_backslashes_in_name(): void {
+		$id = $this->create_attribute( 'Size', 'size' );
+
+		$result = $this->sut->execute(
+			array(
+				'id'   => $id,
+				'name' => 'Size \\ Fit',
+			)
+		);
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'Size \\ Fit', wc_get_attribute( $id )->name );
+	}
+
+	/**
 	 * @testdox Should rename an attribute whose slug another attribute's label already matches.
 	 */
 	public function test_renames_despite_an_existing_clash(): void {
