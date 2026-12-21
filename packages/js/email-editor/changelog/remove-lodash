@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Remove the lodash dependency. Scripts that use `window.lodash` in the email editor must declare `lodash` as a dependency.
