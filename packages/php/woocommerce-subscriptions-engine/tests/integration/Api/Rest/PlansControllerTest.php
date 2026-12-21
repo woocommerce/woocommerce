@@ -1809,7 +1809,7 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 			return $message;
 		};
 		add_filter( 'woocommerce_logger_log_message', $capture, 10, 3 );
-		$this->fail_next_query( '/^\s*DELETE FROM \S*selling_plans\b/' );
+		$this->fail_next_query( '/^\s*DELETE p, m FROM \S*selling_plans\b/' );
 
 		try {
 			$response = $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query() );

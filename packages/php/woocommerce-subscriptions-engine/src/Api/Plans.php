@@ -2,10 +2,12 @@
 /**
  * Plans - the engine's public plan facade (reads and writes).
  *
- * Extensions create, update, read and delete plans through explicit argument arrays: the engine records
+ * Extensions create, update and read plans through explicit argument arrays: the engine records
  * the payloads it is given and interprets none of them. It checks integrity only (a
  * non-empty name, a registered status, object-shaped policies), then lets the plan's
  * owning extension validate the write through `woocommerce_subscriptions_engine_validate_plan`.
+ * Delete removes a plan and its meta by id and owner: it checks only the owner and fires no
+ * validation hook.
  * Any caller may read any plan. Every write names the expected owner (`extension_slug`), the
  * plan's owning extension, also when acting for that extension, and never reaches a plan of
  * another one: such a plan reads as missing. This guards against mistakes; it is not

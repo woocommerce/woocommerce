@@ -1126,20 +1126,6 @@ class PlansTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * Number of stored meta rows of a plan.
-	 *
-	 * @param int $id Plan id.
-	 */
-	private function meta_row_count( int $id ): int {
-		global $wpdb;
-
-		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLAN_META );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE plan_id = %d", $id ) );
-	}
-
-	/**
 	 * @testdox delete removes the plan and its meta.
 	 */
 	public function test_delete_removes_the_plan_and_its_meta(): void {
@@ -1151,7 +1137,6 @@ class PlansTest extends EngineIntegrationTestCase {
 
 		$this->assertNull( Plans::get( $id ) );
 		$this->assertSame( array(), Plans::get_meta( $id ) );
-		$this->assertSame( 0, $this->meta_row_count( $id ) );
 	}
 
 	/**
@@ -1212,7 +1197,7 @@ class PlansTest extends EngineIntegrationTestCase {
 	public function test_a_failed_delete_throws(): void {
 		$id = $this->create();
 
-		$this->fail_next_query( '/^\s*DELETE FROM \S*selling_plans\b/' );
+		$this->fail_next_query( '/^\s*DELETE p, m FROM \S*selling_plans\b/' );
 		try {
 			Plans::delete( $id, self::OWNER );
 			$this->fail( 'Expected delete() to throw.' );

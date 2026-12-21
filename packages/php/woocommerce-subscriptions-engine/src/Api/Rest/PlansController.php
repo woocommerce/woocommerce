@@ -296,13 +296,9 @@ final class PlansController extends WP_REST_Controller {
 			return $extension_slug;
 		}
 
-		try {
-			$plan = Plans::get( Coercion::coerce_int( $request->get_param( 'id' ) ) );
-		} catch ( RuntimeException $e ) {
-			return $this->read_failed_error( $e );
-		}
-		if ( null === $plan || $extension_slug !== $plan->get_extension_slug() ) {
-			return $this->not_found_error();
+		$plan = $this->get_owned_plan( Coercion::coerce_int( $request->get_param( 'id' ) ), $extension_slug );
+		if ( $plan instanceof WP_Error ) {
+			return $plan;
 		}
 
 		return rest_ensure_response( $this->prepare_item_for_response( $plan, $request ) );
@@ -328,7 +324,7 @@ final class PlansController extends WP_REST_Controller {
 		} catch ( ValidationException $e ) {
 			return $this->get_validation_error( $e );
 		} catch ( RuntimeException $e ) {
-			return $this->write_failed_error( $e, 'woocommerce_subscriptions_engine_plan_create_failed' );
+			return $this->write_failed_error( $e, 'woocommerce_subscriptions_engine_plan_create_failed', __( 'The plan could not be saved.', 'woocommerce' ) );
 		}
 
 		$response = rest_ensure_response( $this->prepare_item_for_response( $plan, $request ) );
@@ -359,7 +355,7 @@ final class PlansController extends WP_REST_Controller {
 		} catch ( ValidationException $e ) {
 			return $this->get_validation_error( $e );
 		} catch ( RuntimeException $e ) {
-			return $this->write_failed_error( $e, 'woocommerce_subscriptions_engine_plan_update_failed' );
+			return $this->write_failed_error( $e, 'woocommerce_subscriptions_engine_plan_update_failed', __( 'The plan could not be saved.', 'woocommerce' ) );
 		}
 
 		if ( null === $plan ) {
@@ -383,19 +379,15 @@ final class PlansController extends WP_REST_Controller {
 		}
 
 		$plan_id = Coercion::coerce_int( $request->get_param( 'id' ) );
-		try {
-			$plan = Plans::get( $plan_id );
-		} catch ( RuntimeException $e ) {
-			return $this->read_failed_error( $e );
-		}
-		if ( null === $plan || $extension_slug !== $plan->get_extension_slug() ) {
-			return $this->not_found_error();
+		$plan    = $this->get_owned_plan( $plan_id, $extension_slug );
+		if ( $plan instanceof WP_Error ) {
+			return $plan;
 		}
 
 		if ( ! (bool) $request->get_param( 'force' ) ) {
 			return new WP_Error(
 				'rest_trash_not_supported',
-				__( 'Plans do not support trashing. Set "force=true" to delete.', 'woocommerce' ),
+				__( 'Plans do not support trashing. Retry the request with the force argument.', 'woocommerce' ),
 				array( 'status' => 501 )
 			);
 		}
@@ -625,6 +617,26 @@ final class PlansController extends WP_REST_Controller {
 	}
 
 	/**
+	 * Read a plan of `$extension_slug`. A missing plan and a plan of another extension both give a 404.
+	 *
+	 * @param int    $plan_id        Plan id.
+	 * @param string $extension_slug The request's extension slug.
+	 * @return PlanView|WP_Error The plan, or the read-failed or not-found error.
+	 */
+	private function get_owned_plan( int $plan_id, string $extension_slug ) {
+		try {
+			$plan = Plans::get( $plan_id );
+		} catch ( RuntimeException $e ) {
+			return $this->read_failed_error( $e );
+		}
+		if ( null === $plan || $extension_slug !== $plan->get_extension_slug() ) {
+			return $this->not_found_error();
+		}
+
+		return $plan;
+	}
+
+	/**
 	 * Error for a failed plan read: logged, then a generic 500 so database details stay out of the response.
 	 *
 	 * @param RuntimeException $e Failure.
@@ -650,9 +662,9 @@ final class PlansController extends WP_REST_Controller {
 	 *
 	 * @param RuntimeException $e       Failure.
 	 * @param string           $code    Error code for a failed insert, update or delete.
-	 * @param string           $message Translated message for that error; empty keeps the save message.
+	 * @param string           $message Translated message for that error.
 	 */
-	private function write_failed_error( RuntimeException $e, string $code, string $message = '' ): WP_Error {
+	private function write_failed_error( RuntimeException $e, string $code, string $message ): WP_Error {
 		if ( $e->getPrevious() instanceof \Throwable ) {
 			return new WP_Error(
 				'woocommerce_subscriptions_engine_plan_validation_failed',
@@ -668,7 +680,7 @@ final class PlansController extends WP_REST_Controller {
 
 		return new WP_Error(
 			$code,
-			'' === $message ? __( 'The plan could not be saved.', 'woocommerce' ) : $message,
+			$message,
 			array( 'status' => 500 )
 		);
 	}
