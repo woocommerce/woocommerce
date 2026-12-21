@@ -155,7 +155,8 @@ class WC_Order extends WC_Abstract_Order {
 	 * Finally, record the date of payment.
 	 *
 	 * @param string $transaction_id Optional transaction id to store in post meta.
-	 * @return bool success
+	 * @return bool False when the order has no ID, when the save did not store the payment, or when a
+	 *              woocommerce_payment_complete listener threw. was_payment_complete_stored() tells the last two apart.
 	 */
 	public function payment_complete( $transaction_id = '' ) {
 		$this->payment_stored = false;
@@ -271,14 +272,15 @@ class WC_Order extends WC_Abstract_Order {
 	}
 
 	/**
-	 * Whether the last payment_complete() call left the payment stored. payment_complete() also returns false for a stored
-	 * payment when a woocommerce_payment_complete listener throws, and the paid status can be one is_paid() does not count,
-	 * such as on-hold. An order whose status payment cannot complete has nothing to store, so it counts as stored.
+	 * Whether the last payment_complete() call on this object stored the payment. It is false until this object calls
+	 * payment_complete(), even for an order paid in an earlier request, so use is_paid() for the order's own state.
+	 * After payment_complete() returns false, it is true only when a woocommerce_payment_complete listener threw.
+	 * An order whose status payment cannot complete has nothing to store, so it counts as stored.
 	 *
 	 * @since 11.5.0
 	 * @return bool
 	 */
-	public function is_payment_stored(): bool {
+	public function was_payment_complete_stored(): bool {
 		return $this->payment_stored;
 	}
 
@@ -363,13 +365,13 @@ class WC_Order extends WC_Abstract_Order {
 	}
 
 	/**
-	 * Fire the status hooks once the status is stored. A save that failed can still have stored it, for example before
+	 * Fire the status hooks once the status is stored. Runs after every save, including one whose write failed. A save that failed can still have stored it, for example before
 	 * saving the items failed. A status that was not stored keeps its transition, so the save that stores it fires the hooks.
 	 *
 	 * @param bool $saved Whether the save finished without an error.
 	 * @return void
 	 */
-	protected function finish_save( bool $saved ): void {
+	protected function after_save_attempt( bool $saved ): void {
 		$unwritten = $this->changes;
 		if ( $saved || ( is_array( $this->status_transition ) && $this->get_stored_status() === $this->status_transition['to'] ) ) {
 			$this->status_transition();

@@ -365,7 +365,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			);
 		}
 
-		$this->finish_save( null === $error );
+		$this->after_save_attempt( null === $error );
 
 		// The result is set last, so a save of this order from one of the hooks above cannot replace it.
 		$this->last_save_error = $error;
@@ -374,12 +374,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Run what a save does once the order is written, before save() sets its result.
+	 * Runs after save() tries to write the order, whether the write worked or failed, and before save() sets its result.
 	 *
+	 * @since 11.5.0
 	 * @param bool $saved Whether the save finished without an error.
 	 * @return void
 	 */
-	protected function finish_save( bool $saved ): void {}
+	protected function after_save_attempt( bool $saved ): void {}
 
 	/**
 	 * Get the exception that stopped the last save(). save() logs that exception and does not throw it.

@@ -205,14 +205,39 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should fire no status hooks when a status change that failed to save is set back to the stored status.
+	 * @testdox Should fire the status hooks once, from the first status to the last, for two status changes stored by one save.
 	 */
-	public function test_status_set_back_after_a_failed_save_fires_no_hooks(): void {
+	public function test_two_status_changes_stored_by_one_save_fire_one_transition(): void {
+		$order       = wc_create_order();
+		$transitions = array();
+		$record      = static function ( $id, $from, $to ) use ( &$transitions ) {
+			$transitions[] = array( $from, $to );
+		};
+		add_action( 'woocommerce_order_status_changed', $record, 10, 3 );
+
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		remove_action( 'woocommerce_order_status_changed', $record );
+
+		$this->assertSame( array( array( OrderStatus::PENDING, OrderStatus::COMPLETED ) ), $transitions );
+	}
+
+	/**
+	 * @testdox Should fire no status hooks when a status change is set back to the stored status, with $failed_save_first a failed save in between.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $failed_save_first Whether a save fails before the status is set back.
+	 */
+	public function test_status_set_back_to_the_stored_one_fires_no_hooks( bool $failed_save_first ): void {
 		$order = wc_create_order();
 		$fired = did_action( 'woocommerce_order_status_changed' );
 
 		$order->set_status( OrderStatus::PROCESSING );
-		$this->with_failed_writes( array( $order, 'save' ) );
+		if ( $failed_save_first ) {
+			$this->with_failed_writes( array( $order, 'save' ) );
+		}
 		$order->set_status( OrderStatus::PENDING );
 		$order->save();
 
