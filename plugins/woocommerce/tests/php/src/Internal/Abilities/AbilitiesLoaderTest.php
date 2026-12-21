@@ -1485,6 +1485,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				),
 			),
 			'system-status-get'              => array( 'woocommerce/system-status-get', array() ),
+			'store-logs-query'               => array( 'woocommerce/store-logs-query', array() ),
 			'customers-query'                => array( 'woocommerce/customers-query', array() ),
 			'shipping-zones-query'           => array( 'woocommerce/shipping-zones-query', array() ),
 			'shipping-zone-method-update'    => array(
