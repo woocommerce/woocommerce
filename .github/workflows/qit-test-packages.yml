@@ -1,9 +1,9 @@
 name: 'QIT test packages'
 
 on:
-    # Trunk publishes `nightly` once a weekday.
+    # Trunk publishes `nightly` daily, after `Nightly builds` (00:00 UTC) moves the `nightly` tag, so QIT has it within the hour.
     schedule:
-        - cron: '23 5 * * 1-5'
+        - cron: '37 0 * * *'
     push:
         branches:
             - 'release/[0-9]+.[0-9]+'

@@ -187,7 +187,7 @@ The build fails before copying anything if a list has a blank, repeated or missi
 
 The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages, checks their manifests with the QIT CLI's parser and zips them on every pull request that touches the files they are built from. In `woocommerce/woocommerce` it also publishes them: both zips under each label in turn, then `package:show` must return each zip's checksum, and the run stops at the first failure.
 
-- Once a weekday, `trunk` publishes `nightly`.
+- Every day at 00:37 UTC, after the `Nightly builds` workflow moves the `nightly` tag, `trunk` publishes `nightly`.
 - A push to `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, and `x.y` too until the line has its first final tag `x.y.0`: QIT resolves a beta or RC store to `x.y`, and falls back to `nightly` while no `x.y` exists. Publishes for one branch run one at a time and only the newest queued one is kept, so pushes that land while one publishes can skip their label.
 - Publishing a GitHub release for the tag `x.y.z` moves `x.y`, and `latest` too when x.y is the line of the stable version on WordPress.org. Beta and RC releases publish nothing themselves.
 
