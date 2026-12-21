@@ -437,18 +437,21 @@
 						return;
 					}
 
-					method.settings_html = shippingMethodView.reformatSettingsHTML( method.settings_html );
+					// Reformat a copy, so reopening the modal does not reformat (and relocalise) the stored HTML again.
+					var modalMethod = Object.assign( {}, method, {
+						settings_html: shippingMethodView.reformatSettingsHTML( method.settings_html )
+					} );
 
 					$( this ).WCBackboneModal({
 						template : 'wc-modal-shipping-method-settings',
 						variable : {
 							instance_id : instance_id,
-							method      : method,
+							method      : modalMethod,
 							status	    : 'existing'
 						},
 						data : {
 							instance_id : instance_id,
-							method      : method,
+							method      : modalMethod,
 							status	    : 'existing'
 						}
 					});
@@ -492,10 +495,20 @@
 
 					return data;
 				},
-				onModalBeforeResponse: function( event, target ) {
+				onModalBeforeResponse: function( event, target, $modal ) {
+					if ( 'wc-modal-shipping-method-settings' !== target ) {
+						return;
+					}
+
 					// The modal closes itself once the response fires, so refuse the submit here to
 					// keep the entered settings while another operation is running.
-					if ( 'wc-modal-shipping-method-settings' === target && shippingMethod.isRunning ) {
+					if ( shippingMethod.isRunning ) {
+						event.preventDefault();
+						return;
+					}
+
+					// A disabled Save button can still be tapped on touch devices, so check prices here too.
+					if ( $modal && $modal.find( '.wc-shipping-modal-price.wc-shipping-invalid-price' ).length ) {
 						event.preventDefault();
 					}
 				},
@@ -779,19 +792,22 @@
 							shippingMethodView.unblock();
 
 							if ( method.settings_html ) {
-								method.settings_html = shippingMethodView.reformatSettingsHTML( method.settings_html );
+								// Reformat a copy, so the method kept in the model holds the original HTML.
+								var modalMethod = Object.assign( {}, method, {
+									settings_html: shippingMethodView.reformatSettingsHTML( method.settings_html )
+								} );
 
 								// Pop up next modal
 								$( this ).WCBackboneModal({
 									template : 'wc-modal-shipping-method-settings',
 									variable : {
 										instance_id : instance_id,
-										method      : method,
+										method      : modalMethod,
 										status	    : 'new'
 									},
 									data : {
 										instance_id : instance_id,
-										method      : method,
+										method      : modalMethod,
 										status	    : 'new'
 									}
 								});
