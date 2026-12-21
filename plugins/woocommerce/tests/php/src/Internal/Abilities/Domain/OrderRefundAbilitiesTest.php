@@ -75,9 +75,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->gateway = new class() extends \WC_Payment_Gateway {
 			/**
-			 * Result that process_refund() returns.
+			 * Result that process_refund() returns, or throws.
 			 *
-			 * @var bool|\WP_Error
+			 * @var bool|\WP_Error|\Throwable
 			 */
 			public $refund_result = true;
 
@@ -115,6 +115,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 			public function process_refund( $order_id, $amount = null, $reason = '' ) {
 				$this->refunded[]        = (string) $amount;
 				$this->refunded_orders[] = (int) $order_id;
+				if ( $this->refund_result instanceof \Throwable ) {
+					throw $this->refund_result;
+				}
 				return $this->refund_result;
 			}
 		};
@@ -989,6 +992,27 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'Card issuer declined the refund.', $result->get_error_message() );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 		$this->assertNotContains( 'woocommerce_order_refunded', $this->fired );
+	}
+
+	/**
+	 * @testdox Should warn against a retry when the gateway crashes during the refund.
+	 */
+	public function test_gateway_crash_reports_refund_as_lost(): void {
+		$order                        = $this->create_order_without_lines();
+		$this->gateway->refund_result = new \Error( 'Gateway SDK crashed after the request.' );
+
+		$result = $this->refund(
+			array(
+				'id'             => $order->get_id(),
+				'amount'         => '10',
+				'refund_payment' => true,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_order_refund_lost', $result->get_error_code() );
+		$this->assertSame( array( '10' ), $this->gateway->refunded );
+		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
 	/**

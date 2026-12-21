@@ -395,10 +395,11 @@ class OrderRefundCreate extends ActionableAbility {
 		} catch ( \Exception $e ) {
 			$result = $creator->fail( $e );
 		} catch ( \Throwable $e ) {
-			$result = new \WP_Error( 'error', $e->getMessage() );
 			if ( ! $creator->is_payment_refunded() ) {
 				self::discard_refund( $subject );
+				return self::lost_error( $e->getMessage(), $order_id );
 			}
+			$result = new \WP_Error( 'error', $e->getMessage() );
 		}
 		$paid = $creator->is_payment_refunded();
 
