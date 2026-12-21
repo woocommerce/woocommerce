@@ -417,13 +417,16 @@ jQuery( function ( $ ) {
 
 			overlay.className = 'wc-order-item-lightbox';
 			image.alt         = thumbnail.getAttribute( 'alt' ) || '';
-			// The thumbnail is a small crop, so ask for the original upload (no size suffix),
-			// falling back to the displayed image if that URL does not load.
-			image.onerror = function() {
-				image.onerror = null;
-				image.src     = src;
-			};
-			image.src = src.replace( /-\d+x\d+(\.\w+)(\?.*)?$/, '$1$2' );
+			// Unfiltered thumbnails carry the full-size URL; filtered ones keep their own src.
+			// Fall back to the displayed image if the full-size URL does not load.
+			var fullSrc = thumbnail.parentNode.getAttribute( 'data-full-src' );
+			if ( fullSrc ) {
+				image.onerror = function() {
+					image.onerror = null;
+					image.src     = src;
+				};
+			}
+			image.src = fullSrc || src;
 			overlay.appendChild( image );
 
 			var close = function( e ) {

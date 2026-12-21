@@ -13,9 +13,22 @@ use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
-$product      = $item->get_product();
-$product_link = $product ? admin_url( 'post.php?post=' . $item->get_product_id() . '&action=edit' ) : '';
-$thumbnail    = $product ? apply_filters( 'woocommerce_admin_order_item_thumbnail', $product->get_image( 'thumbnail', array( 'title' => '' ), false ), $item_id, $item ) : '';
+$product           = $item->get_product();
+$product_link      = $product ? admin_url( 'post.php?post=' . $item->get_product_id() . '&action=edit' ) : '';
+$thumbnail_default = $product ? $product->get_image( 'thumbnail', array( 'title' => '' ), false ) : '';
+// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Existing hook, unchanged.
+$thumbnail = $product ? apply_filters( 'woocommerce_admin_order_item_thumbnail', $thumbnail_default, $item_id, $item ) : '';
+$full_src  = '';
+// Only unfiltered thumbnails are enlarged to the full-size product image; filtered ones keep their own src.
+if ( $product && $thumbnail === $thumbnail_default ) {
+	$image_id = $product->get_image_id();
+	if ( ! $image_id && $product->get_parent_id() ) {
+		$parent   = wc_get_product( $product->get_parent_id() );
+		$image_id = $parent ? $parent->get_image_id() : 0;
+	}
+	$full_src = $image_id ? wp_get_attachment_image_url( $image_id, 'full' ) : '';
+}
+// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Existing hook, unchanged.
 $row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empty( $class ) ? $class : '', $item, $order );
 $wc_price_arg = array( 'currency' => $order->get_currency() );
 $is_visible   = $product && $product->is_visible();
@@ -36,7 +49,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 ?>
 <tr class="item <?php echo esc_attr( $row_class ); ?>" data-order_item_id="<?php echo esc_attr( $item_id ); ?>">
 	<td class="thumb">
-		<?php echo '<div class="wc-order-item-thumbnail">' . wp_kses_post( $thumbnail ) . '</div>'; ?>
+		<?php echo '<div class="wc-order-item-thumbnail"' . ( $full_src ? ' data-full-src="' . esc_url( $full_src ) . '"' : '' ) . '>' . wp_kses_post( $thumbnail ) . '</div>'; ?>
 	</td>
 	<td class="name" data-sort-value="<?php echo esc_attr( $item_name ); ?>">
 		<?php

@@ -3,13 +3,21 @@ describe( 'Order item thumbnail lightbox', () => {
 
 	const thumbnailSrc = 'http://example.com/uploads/shirt-150x150.jpg';
 
-	const renderThumbnail = ( src = thumbnailSrc, alt = 'Shirt' ) => {
+	const fullSrc = 'http://example.com/uploads/shirt.jpg';
+
+	const renderThumbnail = (
+		src = thumbnailSrc,
+		alt = 'Shirt',
+		full = fullSrc
+	) => {
 		document.getElementById( 'woocommerce-order-items' ).innerHTML = `
 			<table class="woocommerce_order_items">
 				<tbody>
 					<tr class="item">
 						<td class="thumb">
-							<div class="wc-order-item-thumbnail">
+							<div class="wc-order-item-thumbnail"${
+								full ? ` data-full-src="${ full }"` : ''
+							}>
 								<img src="${ src }" alt="${ alt }">
 							</div>
 						</td>
@@ -81,9 +89,9 @@ describe( 'Order item thumbnail lightbox', () => {
 		expect( image.getAttribute( 'src' ) ).toBe( thumbnailSrc );
 	} );
 
-	test( 'uses the displayed src as is when it has no size suffix', () => {
-		const src = 'http://cdn.example.com/shirt.jpg?resize=150,150';
-		renderThumbnail( src );
+	test( 'uses the displayed src for a filtered thumbnail without a full-size URL', () => {
+		const src = 'http://cdn.example.com/shirt-150x150.jpg?resize=150,150';
+		renderThumbnail( src, 'Shirt', '' );
 		clickThumbnail();
 
 		expect( lightbox().querySelector( 'img' ).getAttribute( 'src' ) ).toBe( src );
