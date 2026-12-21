@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ValidationContext;
@@ -80,6 +81,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 * @testWith ["product_cat"]
 	 *           ["product_tag"]
 	 *           ["product_brand"]
+	 *           ["product_shipping_class"]
 	 * @param string $taxonomy Taxonomy.
 	 */
 	public function test_creates_term( string $taxonomy ): void {
@@ -144,7 +146,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should create a term of a global attribute created earlier in the same request.
 	 */
 	public function test_creates_attribute_term(): void {
-		$attribute = ( new Ability( ProductAttributeCreate::get_name(), ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
+		$attribute = ( new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
 		$this->assertIsArray( $attribute );
 
 		$result = $this->create(
@@ -315,6 +317,61 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 			$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
 			$this->assertSame( 404, $result->get_error_data()['status'] );
 		}
+	}
+
+	/**
+	 * @testdox Should write a product taxonomy only once an extension adds it, and name the accepted taxonomies when it refuses one.
+	 */
+	public function test_writes_taxonomy_an_extension_adds(): void {
+		register_taxonomy( 'test_vendor', 'product' );
+		$input = array(
+			'taxonomy' => 'test_vendor',
+			'name'     => 'Acme',
+		);
+
+		$before = $this->create( $input );
+		add_filter( 'woocommerce_ability_product_term_taxonomies', static fn( $taxonomies ) => array_merge( $taxonomies, array( 'test_vendor', 'category' ) ) );
+		$after     = $this->create( $input );
+		$not_found = $this->create(
+			array(
+				'taxonomy' => 'category',
+				'name'     => 'Acme',
+			)
+		);
+
+		$this->assertWPError( $before );
+		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $before->get_error_code() );
+		$this->assertStringContainsString( 'product_cat, product_tag, product_brand, product_shipping_class,', $before->get_error_message() );
+		$this->assertIsArray( $after );
+		$this->assertSame( 'Acme', get_term( $after['term']['id'], 'test_vendor' )->name );
+		$this->assertWPError( $not_found, 'A taxonomy that is not registered for products stays refused.' );
+		$this->assertStringContainsString( 'product_shipping_class, test_vendor,', $not_found->get_error_message() );
+		$this->assertFalse( get_term_by( 'name', 'Acme', 'category' ) );
+	}
+
+	/**
+	 * @testdox Should check the capabilities of a taxonomy an extension adds, not the store manager ones.
+	 */
+	public function test_checks_capabilities_of_taxonomy_an_extension_adds(): void {
+		register_taxonomy(
+			'test_vendor',
+			'product',
+			array( 'capabilities' => array( 'edit_terms' => 'edit_test_vendors' ) )
+		);
+		add_filter( 'woocommerce_ability_product_term_taxonomies', static fn( $taxonomies ) => array_merge( $taxonomies, array( 'test_vendor' ) ) );
+		$input = array(
+			'taxonomy' => 'test_vendor',
+			'name'     => 'Acme',
+		);
+
+		$without_cap = $this->create( $input );
+		wp_get_current_user()->add_cap( 'edit_test_vendors' );
+		$with_cap = $this->create( $input );
+
+		$this->assertWPError( $without_cap );
+		$this->assertSame( 'ability_invalid_permissions', $without_cap->get_error_code() );
+		$this->assertIsArray( $with_cap );
+		$this->assertSame( 'Acme', get_term( $with_cap['term']['id'], 'test_vendor' )->name );
 	}
 
 	/**

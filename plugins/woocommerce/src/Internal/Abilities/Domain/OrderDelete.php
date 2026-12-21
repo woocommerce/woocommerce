@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -110,7 +110,7 @@ class OrderDelete extends ActionableAbility {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => false,
+					'idempotent'  => true,
 					'destructive' => true,
 				),
 			),
@@ -211,7 +211,7 @@ class OrderDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$callbacks_run = ExtensibleAbilities::is_enabled() && $this->is_extensible();
+		$callbacks_run = ExtensibleAbilitiesRuntime::is_enabled() && $this->is_extensible();
 
 		if ( ! $this->force ) {
 			$this->trashed = array( clone $subject );

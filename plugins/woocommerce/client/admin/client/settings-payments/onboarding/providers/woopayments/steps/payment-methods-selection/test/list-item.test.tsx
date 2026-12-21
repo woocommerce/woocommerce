@@ -20,20 +20,33 @@ jest.mock( '@wordpress/components', () => ( {
 	ToggleControl: ( {
 		checked,
 		disabled,
+		label,
 	}: {
 		checked?: boolean;
 		disabled?: boolean;
-	} ) => (
-		<input
-			type="checkbox"
-			checked={ checked }
-			disabled={ disabled }
-			readOnly
-		/>
-	),
+		label?: ReactNode;
+	} ) => {
+		// Unique per render, so a test with several items gets no duplicate ids.
+		const id = jest.requireActual( 'react' ).useId();
+		return (
+			<>
+				<input
+					id={ id }
+					type="checkbox"
+					checked={ checked }
+					disabled={ disabled }
+					readOnly
+				/>
+				<label htmlFor={ id }>{ label }</label>
+			</>
+		);
+	},
 } ) );
 
 jest.mock( '@wordpress/ui', () => ( {
+	VisuallyHidden: ( { children }: MockComponentProps ) => (
+		<span data-testid="visually-hidden">{ children }</span>
+	),
 	Notice: {
 		Root: ( {
 			children,
@@ -391,6 +404,61 @@ describe( 'PaymentMethodListItem', () => {
 			expect(
 				screen.queryByRole( 'link', { name: /click here/i } )
 			).not.toBeInTheDocument();
+		} );
+	} );
+
+	describe( 'Toggle accessible name', () => {
+		it.each( [
+			[ 'a single method', {}, 'Test Method' ],
+			[
+				'the combined Apple Pay and Google Pay row',
+				{
+					id: 'apple_google',
+					title: 'Apple Pay',
+					extraTitle: 'Google Pay',
+				},
+				'Apple Pay and Google Pay',
+			],
+			[
+				'the combined row with no Google Pay title',
+				{ id: 'apple_google', title: 'Apple Pay', extraTitle: '' },
+				'Apple Pay',
+			],
+			[
+				'another method that has an extra title',
+				{ extraTitle: 'Other Method' },
+				'Test Method',
+			],
+			[
+				'a title with an HTML entity',
+				{ title: 'Pay &amp; Go' },
+				'Pay & Go',
+			],
+			[
+				'the combined row with HTML entities',
+				{
+					id: 'apple_google',
+					title: 'Apple&#8217;s Pay',
+					extraTitle: 'Google &amp; Co Pay',
+				},
+				'Apple’s Pay and Google & Co Pay',
+			],
+		] )( 'names the switch for %s', ( _case, overrides, expectedName ) => {
+			render(
+				<PaymentMethodListItem
+					{ ...defaultProps }
+					method={ createMethod( overrides ) }
+				/>
+			);
+
+			expect(
+				screen.getByRole( 'checkbox', { name: expectedName } )
+			).toBeInTheDocument();
+			// The role query also passes with a visible label, so this is the
+			// check that the name stays inside VisuallyHidden.
+			expect( screen.getByTestId( 'visually-hidden' ) ).toHaveTextContent(
+				expectedName
+			);
 		} );
 	} );
 } );

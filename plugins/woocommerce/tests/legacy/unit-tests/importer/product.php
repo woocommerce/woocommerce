@@ -41,12 +41,9 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		require_once $bootstrap->plugin_dir . '/includes/import/class-wc-product-csv-importer.php';
 		require_once $bootstrap->plugin_dir . '/includes/admin/importers/class-wc-product-csv-importer-controller.php';
 
-		// Initialize brands classes to register import/export hooks.
+		// Register the brand taxonomy. WC_Brands_Import_Export registers the brand import hooks at bootstrap.
 		require_once $bootstrap->plugin_dir . '/includes/class-wc-brands.php';
-		require_once $bootstrap->plugin_dir . '/includes/admin/class-wc-admin-brands.php';
-
 		WC_Brands::init_taxonomy();
-		new WC_Brands_Admin();
 
 		// Callback used by WP_HTTP_TestCase to decide whether to perform HTTP requests or to provide a mocked response.
 		$this->http_responder = array( $this, 'mock_http_responses' );
@@ -959,6 +956,35 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		$this->assertEquals( $topbrand->term_id, $kidcakes->parent, 'KidCakes should be a child of TopBrand' );
 		$this->assertEquals( $topbrand->term_id, $slice->parent, 'Slice should be a child of TopBrand' );
 		$this->assertEquals( 0, $another_brand->parent, 'Another Brand should be a top-level term' );
+	}
+
+	/**
+	 * Test that an escaped comma stays in the brand name while a plain comma still separates brands.
+	 *
+	 * @since 11.5.0
+	 */
+	public function test_get_parsed_data_brands_with_escaped_comma() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$csv_file = get_temp_dir() . 'wc-brands-escaped-comma.csv';
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writes a test fixture.
+		file_put_contents( $csv_file, "Brands\n\"Acme\\, Inc, Other\"\n" );
+
+		$importer    = new WC_Product_CSV_Importer(
+			$csv_file,
+			array(
+				'mapping' => array( 'Brands' => 'brand_ids' ),
+				'parse'   => true,
+			)
+		);
+		$parsed_data = $importer->get_parsed_data();
+		wp_delete_file( $csv_file );
+
+		$brand_names = array_map(
+			fn( $brand_id ) => get_term( $brand_id, 'product_brand' )->name,
+			$parsed_data[0]['brand_ids']
+		);
+		$this->assertSame( array( 'Acme, Inc', 'Other' ), $brand_names );
 	}
 
 	/**
