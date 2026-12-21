@@ -191,7 +191,7 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A number of decimals other than the currency's minor unit is required, and the fix names the number to set.
+	 * @testdox A number of decimals other than the currency's minor unit fails as a step shown as Required, and the fix names the number to set.
 	 * @testWith ["USD", 2, true, 2]
 	 *           ["USD", 0, false, 2]
 	 *           ["JPY", 2, false, 0]
@@ -209,7 +209,9 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 
 		$check = array_column( $this->sut->all(), null, 'id' )['price_decimals'];
 
-		$this->assertSame( $ok ? array() : array( 'price_decimals' ), $this->sut->failing_required() );
+		$this->assertSame( $ok, $check['ok'] );
+		$this->assertSame( array(), $this->sut->failing_required(), 'A mismatch never makes AI shopping Needs attention' );
+		$this->assertTrue( StoreConditions::shows_required( $check ) );
 		$this->assertSame( null === $fix ? '' : "Set \"Number of decimals\" to {$fix} for {$currency} under WooCommerce > Settings > General.", $check['fix'] );
 		$this->assertSame( admin_url( 'admin.php?page=wc-settings&tab=general' ), $check['fix_url'] );
 	}

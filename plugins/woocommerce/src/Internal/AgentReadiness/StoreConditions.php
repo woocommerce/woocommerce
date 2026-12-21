@@ -33,10 +33,11 @@ class StoreConditions {
 	 * Recommended conditions shown as Required, without a warning next to the AI shopping switch:
 	 * AI assistants read the catalog through the API whatever search engines are told, with no
 	 * payment method no sale goes through, customers learn their order went through from its email,
-	 * and AI assistants share the policy pages with shoppers before they buy. The rules file's
-	 * `store_checks` can change any of them (RemoteRules).
+	 * AI assistants share the policy pages with shoppers before they buy, and a number of decimals
+	 * other than the currency's makes them misread prices. The rules file's `store_checks` can
+	 * change any of them (RemoteRules).
 	 */
-	public const SHOWN_REQUIRED = array( 'search_visible', 'payment_method', 'order_emails', 'privacy_page', 'terms_page', 'refund_returns_page' );
+	public const SHOWN_REQUIRED = array( 'search_visible', 'price_decimals', 'payment_method', 'order_emails', 'privacy_page', 'terms_page', 'refund_returns_page' );
 
 	public const LEVEL_RECOMMENDED = 'recommended';
 
@@ -135,7 +136,7 @@ class StoreConditions {
 				'ok'      => null === Utils::mismatched_minor_unit( get_woocommerce_currency(), wc_get_price_decimals() ),
 				'blocks'  => 'ucp',
 				'group'   => 'buy',
-				'level'   => self::LEVEL_REQUIRED,
+				'level'   => self::LEVEL_RECOMMENDED,
 				'name'    => __( 'Prices use your currency’s number of decimals', 'woocommerce' ),
 				'label'   => __( 'Number of decimals doesn’t match your currency', 'woocommerce' ),
 				'why'     => __( 'AI assistants read prices in your currency’s standard number of decimals, so a different setting can make them show shoppers the wrong price.', 'woocommerce' ),
