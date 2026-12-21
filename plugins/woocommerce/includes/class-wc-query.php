@@ -441,8 +441,12 @@ class WC_Query {
 				$exclude_term_id          = isset( $product_visibility_terms[ $exclude_term_key ] ) ? (int) $product_visibility_terms[ $exclude_term_key ] : 0;
 
 				if ( $exclude_term_id > 0 ) {
-					$existing_tax_query   = $q->get( 'tax_query' );
-					$existing_tax_query   = is_array( $existing_tax_query ) ? $existing_tax_query : array();
+					$existing_tax_query = $q->get( 'tax_query' );
+					$existing_tax_query = is_array( $existing_tax_query ) ? $existing_tax_query : array();
+					// Keep an OR group from an earlier callback as its own group so the exclusion is ANDed with it.
+					if ( ! $q->is_search() && isset( $existing_tax_query['relation'] ) && is_string( $existing_tax_query['relation'] ) && 'OR' === strtoupper( $existing_tax_query['relation'] ) ) {
+						$existing_tax_query = array( $existing_tax_query );
+					}
 					$existing_tax_query[] = array(
 						'taxonomy' => 'product_visibility',
 						'field'    => 'term_taxonomy_id',
