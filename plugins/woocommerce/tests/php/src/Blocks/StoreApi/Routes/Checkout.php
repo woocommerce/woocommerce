@@ -466,6 +466,39 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox An order without a billing email is placed when the internal hook lifts the requirement.
+	 */
+	public function test_checkout_without_billing_email_is_placed_when_not_required(): void {
+		$fired           = $this->record_checkout_step_hooks();
+		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
+		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', '__return_false' );
+
+		$response = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
+
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy(), 'The checkout hooks should fire as for any other order' );
+		$this->assertSame( '', wc_get_order( $response->get_data()['order_id'] )->get_billing_email() );
+	}
+
+	/**
+	 * @testdox A billing email is still required when a callback on the internal hook returns anything but false.
+	 * @testWith [null]
+	 *           [0]
+	 *           [""]
+	 *
+	 * @param mixed $value Value the callback returns.
+	 */
+	public function test_checkout_billing_email_requirement_is_only_lifted_by_false( $value ): void {
+		$fired           = $this->record_checkout_step_hooks();
+		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
+		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', fn() => $value );
+
+		$response = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_missing_email_address', $fired );
+	}
+
+	/**
 	 * @testdox Should preserve cart tax totals through checkout and order reload.
 	 *
 	 * @dataProvider checkout_tax_totals_provider

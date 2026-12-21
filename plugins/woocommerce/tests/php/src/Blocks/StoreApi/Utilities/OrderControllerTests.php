@@ -371,6 +371,33 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox validate_order_before_payment() refuses a given email that is not valid, even when an email is not required.
+	 */
+	public function test_validate_order_before_payment_validates_a_given_email_when_not_required(): void {
+		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', '__return_false' );
+		add_filter( 'woocommerce_order_get_billing_email', fn() => 'not-an-email' );
+
+		$this->expectException( RouteException::class );
+		$this->expectExceptionMessage( 'The provided email address (not-an-email) is not valid' );
+
+		$this->sut->validate_order_before_payment( $this->create_order_with_full_shipping_address() );
+	}
+
+	/**
+	 * @testdox validate_existing_order_before_payment() requires an email whatever the internal checkout hook returns.
+	 */
+	public function test_validate_existing_order_before_payment_requires_an_email(): void {
+		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', '__return_false' );
+		$order = $this->create_order_with_full_shipping_address();
+		$order->set_billing_email( '' );
+
+		$this->expectException( RouteException::class );
+		$this->expectExceptionMessage( 'A valid email address is required' );
+
+		$this->sut->validate_existing_order_before_payment( $order );
+	}
+
+	/**
 	 * test_validate_order_before_payment_invalid_addresses.
 	 */
 	public function test_validate_order_before_payment_invalid_addresses() {
