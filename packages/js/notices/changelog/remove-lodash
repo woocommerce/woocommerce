@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Replace lodash with native JavaScript; no change in how notices behave.
