@@ -1347,6 +1347,12 @@ return array(
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
 		),
 		array(
+			'hook'     => 'sanitize_option_woocommerce_feature_customer_stock_notifications_enabled',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Internal\\StockNotifications\\LegacyExtensionSupport',
+			'method'   => 'handle_sanitize_option_feature',
+		),
+		array(
 			'hook'      => 'sanitize_title',
 			'priority'  => 10,
 			'function'  => 'sanitize_title_with_dashes',
