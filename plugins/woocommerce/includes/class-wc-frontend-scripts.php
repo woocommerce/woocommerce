@@ -447,6 +447,12 @@ class WC_Frontend_Scripts {
 				'version' => $version,
 				'has_rtl' => false,
 			),
+			'wc-jquery-ui-style'          => array(
+				'src'     => self::get_asset_url( 'assets/css/jquery-ui/jquery-ui.min.css' ),
+				'deps'    => array(),
+				'version' => $version,
+				'has_rtl' => false,
+			),
 			'woocommerce_prettyPhoto_css' => array( // deprecated.
 				'src'     => self::get_asset_url( 'assets/css/prettyPhoto.css' ),
 				'deps'    => array(),
