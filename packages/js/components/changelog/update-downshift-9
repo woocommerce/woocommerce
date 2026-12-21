@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Upgrade downshift to 9: SelectControl and PhoneNumberInput move the combobox role to the focused element and follow its new keyboard behavior.
