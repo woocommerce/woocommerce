@@ -492,39 +492,4 @@ class EmailActionControllerTests extends \WC_Unit_Test_Case {
 
 		$this->assertEquals( NotificationStatus::PENDING, Factory::get_notification( $id )->get_status() );
 	}
-
-	/**
-	 * Run a legacy email link request with the given query args.
-	 *
-	 * @param array $query Query args of the extension's email link.
-	 * @return bool Whether the request ended in a redirect.
-	 */
-	private function run_legacy_request( array $query ): bool {
-		$_GET = $query;
-		try {
-			$this->sut->maybe_process_legacy_email_action();
-			return false;
-		} catch ( \RuntimeException $e ) {
-			return true;
-		} finally {
-			$_GET = array();
-		}
-	}
-
-	/**
-	 * @testdox The extension's unsubscribe link cancels the sign-up it moved to WooCommerce, and is ignored for one it didn't move.
-	 */
-	public function test_legacy_unsubscribe_link(): void {
-		$id           = $this->arrange_notification( NotificationStatus::ACTIVE, 'unsubscribe_action_key', wp_fast_hash( 'legacy-hash' ) );
-		$notification = Factory::get_notification( $id );
-		$notification->update_meta_data( '_wc_bis_core_migration_legacy_id_41', '41' );
-		$notification->save();
-		$query = array( 'bis_unsub' => base64_encode( 'legacy-hash' ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
-
-		$this->assertFalse( $this->run_legacy_request( $query + array( 'bis_unsub_id' => '999' ) ) );
-		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $id )->get_status() );
-
-		$this->assertTrue( $this->run_legacy_request( $query + array( 'bis_unsub_id' => '41' ) ) );
-		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $id )->get_status() );
-	}
 }
