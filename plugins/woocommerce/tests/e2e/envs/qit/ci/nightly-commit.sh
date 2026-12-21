@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the commit a `Nightly builds` run built, as that run recorded it: the
-# given run's, or the latest successful trunk run's. The `nightly` tag can't
+# given run's, or the latest one recorded on trunk. The `nightly` tag can't
 # answer this, because a later run moves it before it is known to succeed.
 set -euo pipefail
 
@@ -12,15 +12,21 @@ fi
 run_id=${1:-}
 run_attempt=${2:-}
 if [[ $# -eq 0 ]]; then
-	# By start time: re-running an older run tags and builds trunk again, and keeps its place in the list.
-	latest="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
-		-f branch=trunk -f status=success -F per_page=100 \
-		--jq '.workflow_runs | max_by( .run_started_at ) // empty | "\( .id ) \( .run_attempt )"')"
+	# By record, not by run status: a failed re-run turns a nightly that succeeded, and was published, into a failed run.
+	# GitHub allows re-runs for 30 days, so the newest record is in the last 30 daily runs.
+	run_ids="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
+		-f branch=trunk -F per_page=30 --jq '.workflow_runs[].id')"
+	records=""
+	for id in $run_ids; do
+		records+="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \
+			--jq '.artifacts[] | select( .expired | not ) | select( .name | startswith( "nightly-commit-" ) ) | "\( .created_at ) \( .workflow_run.id ) \( .name | ltrimstr( "nightly-commit-" ) )"')"$'\n'
+	done
+	latest="$(sort <<< "$records" | tail -n 1)"
 	if [[ -z "$latest" ]]; then
-		echo "::error::Found no successful Nightly builds run on trunk." >&2
+		echo "::error::Found no Nightly builds run on trunk that recorded its commit." >&2
 		exit 1
 	fi
-	read -r run_id run_attempt <<< "$latest"
+	read -r _ run_id run_attempt <<< "$latest"
 fi
 
 download_dir="$(mktemp -d)"

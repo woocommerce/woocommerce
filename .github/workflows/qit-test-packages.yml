@@ -1,7 +1,7 @@
 name: 'QIT test packages'
 
 on:
-    # Trunk publishes `nightly` each time `Nightly builds` has moved the `nightly` tag.
+    # Trunk publishes `nightly` each time `Nightly builds` succeeds, from the commit it recorded.
     workflow_run:
         workflows: ['Nightly builds']
         types: [completed]
@@ -64,7 +64,7 @@ jobs:
                   persist-credentials: false
                   sparse-checkout: plugins/woocommerce/tests/e2e/envs/qit/ci
 
-            # The commit the triggering nightly recorded, or the latest successful one's in a manual run. The `nightly`
+            # The commit the triggering nightly recorded, or the latest one recorded in a manual run. The `nightly`
             # tag may already point to a newer commit whose nightly failed.
             - name: 'Read the commit of the nightly to build'
               id: nightly
