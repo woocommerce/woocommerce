@@ -843,6 +843,57 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should set, read back and clear the MPN of a product and of its variations, without uniqueness or inheritance.
+	 */
+	public function test_mpn_round_trips(): void {
+		$variation = static fn( string $option, array $fields ): array => array_merge(
+			array(
+				'attributes' => array(
+					array(
+						'name'   => 'Size',
+						'option' => $option,
+					),
+				),
+			),
+			$fields
+		);
+		$product   = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'       => 'Cap',
+				'type'       => 'variable',
+				'mpn'        => 'Cap/X-1',
+				'attributes' => array(
+					array(
+						'name'    => 'Size',
+						'options' => array( 'S', 'M' ),
+					),
+				),
+				'variations' => array(
+					$variation( 'S', array( 'mpn' => 'Cap/X-1' ) ),
+					$variation( 'M', array() ),
+				),
+			)
+		)['product'];
+
+		$ids = array( $product['id'], ...$product['variation_ids'] );
+		$this->assertSame( array( 'Cap/X-1', 'Cap/X-1', '' ), array_map( fn( int $id ): string => $this->query_product( $id )['mpn'], $ids ) );
+
+		foreach ( array_slice( $ids, 0, 2 ) as $id ) {
+			foreach ( array( 'Cap/X-2', '' ) as $mpn ) {
+				$this->execute(
+					'woocommerce/product-update',
+					array(
+						'id'  => $id,
+						'mpn' => $mpn,
+					)
+				);
+				$this->assertSame( $mpn, $this->query_product( $id )['mpn'] );
+			}
+		}
+	}
+
+	/**
 	 * @testdox Should refuse a GTIN that another product has, that a variation repeats, or that has letters.
 	 */
 	public function test_rejects_duplicate_or_invalid_global_unique_id(): void {

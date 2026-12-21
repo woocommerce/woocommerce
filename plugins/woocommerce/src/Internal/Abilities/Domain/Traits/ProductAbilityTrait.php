@@ -295,6 +295,10 @@ trait ProductAbilityTrait {
 				'description' => __( 'GTIN, UPC, EAN or ISBN, unique in the store. Empty removes it.', 'woocommerce' ),
 				'pattern'     => self::get_global_unique_id_input_pattern(),
 			),
+			'mpn'                => array(
+				'type'        => 'string',
+				'description' => __( 'Manufacturer part number. Empty removes it.', 'woocommerce' ),
+			),
 			'regular_price'      => array(
 				'type'        => 'string',
 				'description' => __( 'Decimal price as a string, without a currency symbol or thousand separators.', 'woocommerce' ),
@@ -484,7 +488,7 @@ trait ProductAbilityTrait {
 	 */
 	protected static function get_variation_config(): array {
 		return array(
-			'fields'        => array( 'sku', 'global_unique_id', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
+			'fields'        => array( 'sku', 'global_unique_id', 'mpn', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
 			'product_props' => array(),
 		);
 	}
@@ -643,7 +647,7 @@ trait ProductAbilityTrait {
 	 * @return array<int, string>
 	 */
 	private static function get_common_product_mutation_fields(): array {
-		return array( 'name', 'sku', 'global_unique_id', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
+		return array( 'name', 'sku', 'global_unique_id', 'mpn', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
 	}
 
 	/**
@@ -738,6 +742,7 @@ trait ProductAbilityTrait {
 			'name'               => 'set_name',
 			'sku'                => 'set_sku',
 			'global_unique_id'   => 'set_global_unique_id',
+			'mpn'                => 'set_mpn',
 			'regular_price'      => 'set_regular_price',
 			'sale_price'         => 'set_sale_price',
 			'description'        => 'set_description',
@@ -2040,6 +2045,7 @@ trait ProductAbilityTrait {
 			'status'             => $product->get_status(),
 			'sku'                => $product->get_sku(),
 			'global_unique_id'   => $product->get_global_unique_id(),
+			'mpn'                => $product->get_mpn(),
 			'currency'           => get_woocommerce_currency(),
 			'currency_symbol'    => html_entity_decode(
 				get_woocommerce_currency_symbol(),
@@ -2343,6 +2349,7 @@ trait ProductAbilityTrait {
 				),
 				'sku'                => array( 'type' => 'string' ),
 				'global_unique_id'   => array( 'type' => 'string' ),
+				'mpn'                => array( 'type' => 'string' ),
 				'currency'           => array(
 					'type' => 'string',
 					'enum' => array_keys( get_woocommerce_currencies() ),
