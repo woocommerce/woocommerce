@@ -3,22 +3,11 @@
  */
 import clsx from 'clsx';
 import { __ } from '@wordpress/i18n';
-import { Icon, Disabled } from '@wordpress/components';
-import { checkMark } from '@woocommerce/icons';
+import { Disabled } from '@wordpress/components';
 import { useMemo } from '@wordpress/element';
 import { useInstanceId } from '@wordpress/compose';
 import { decodeHtmlEntities } from '@woocommerce/utils';
-import {
-	useBlockProps,
-	withColors,
-	InspectorControls,
-	// @ts-expect-error - no types.
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalColorGradientSettingsDropdown as ColorGradientSettingsDropdown,
-	// @ts-expect-error - no types.
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalUseMultipleOriginColorsAndGradients as useMultipleOriginColorsAndGradients,
-} from '@wordpress/block-editor';
+import { useBlockProps } from '@wordpress/block-editor';
 
 /**
  * Internal dependencies
@@ -26,34 +15,13 @@ import {
 import './style.scss';
 import './editor.scss';
 import { EditProps } from './types';
-import { getColorClasses, getColorVars } from './utils';
 import {
 	getVisualAttributeTermStyle,
 	isVisualAttributeTermEmpty,
 } from '../../../../base/utils/visual-attribute-terms';
 
 const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
-	const {
-		clientId,
-		context,
-		attributes,
-		setAttributes,
-		optionElementBorder,
-		setOptionElementBorder,
-		optionElementSelected,
-		setOptionElementSelected,
-		optionElement,
-		setOptionElement,
-		labelElement,
-		setLabelElement,
-	} = props;
-
-	const {
-		customOptionElementBorder,
-		customOptionElementSelected,
-		customOptionElement,
-		customLabelElement,
-	} = attributes;
+	const { context } = props;
 	const selectableItems = context?.[ 'woocommerce/selectableItems' ] ?? {};
 	const isLoading = selectableItems.isLoading ?? false;
 	const isSingle = selectableItems.selectionMode === 'single';
@@ -67,13 +35,10 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 		? selectableItems.items
 		: [];
 
-	const colorGradientSettings = useMultipleOriginColorsAndGradients();
 	const blockProps = useBlockProps( {
 		className: clsx( 'wc-block-product-filter-checkbox-list', {
 			'is-loading': isLoading,
-			...getColorClasses( attributes ),
 		} ),
-		style: getColorVars( attributes ),
 	} );
 
 	const loadingState = useMemo( () => {
@@ -165,12 +130,6 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 													!! item.selected
 												}
 											/>
-											{ ! isSingle && (
-												<Icon
-													className="wc-block-product-filter-checkbox-list__mark"
-													icon={ checkMark }
-												/>
-											) }
 										</span>
 										<span className="wc-block-product-filter-checkbox-list__text-wrapper">
 											{ item.visual !== undefined && (
@@ -214,108 +173,8 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 					) }
 				</Disabled>
 			</div>
-			<InspectorControls group="color">
-				{ colorGradientSettings.hasColorsOrGradients && (
-					<ColorGradientSettingsDropdown
-						__experimentalIsRenderedInSidebar
-						settings={ [
-							{
-								label: __( 'Label', 'woocommerce' ),
-								colorValue:
-									labelElement.color || customLabelElement,
-								isShownByDefault: true,
-								enableAlpha: true,
-								onColorChange: ( colorValue: string ) => {
-									setLabelElement( colorValue );
-									setAttributes( {
-										customLabelElement: colorValue,
-									} );
-								},
-								resetAllFilter: () => {
-									setLabelElement( '' );
-									setAttributes( {
-										customLabelElement: '',
-									} );
-								},
-							},
-							{
-								label: __(
-									'Option Element Border',
-									'woocommerce'
-								),
-								colorValue:
-									optionElementBorder.color ||
-									customOptionElementBorder,
-								isShownByDefault: true,
-								enableAlpha: true,
-								onColorChange: ( colorValue: string ) => {
-									setOptionElementBorder( colorValue );
-									setAttributes( {
-										customOptionElementBorder: colorValue,
-									} );
-								},
-								resetAllFilter: () => {
-									setOptionElementBorder( '' );
-									setAttributes( {
-										customOptionElementBorder: '',
-									} );
-								},
-							},
-							{
-								label: __(
-									'Option Element (Selected)',
-									'woocommerce'
-								),
-								colorValue:
-									optionElementSelected.color ||
-									customOptionElementSelected,
-								isShownByDefault: true,
-								enableAlpha: true,
-								onColorChange: ( colorValue: string ) => {
-									setOptionElementSelected( colorValue );
-									setAttributes( {
-										customOptionElementSelected: colorValue,
-									} );
-								},
-								resetAllFilter: () => {
-									setOptionElementSelected( '' );
-									setAttributes( {
-										customOptionElementSelected: '',
-									} );
-								},
-							},
-							{
-								label: __( 'Option Element', 'woocommerce' ),
-								colorValue:
-									optionElement.color || customOptionElement,
-								isShownByDefault: true,
-								enableAlpha: true,
-								onColorChange: ( colorValue: string ) => {
-									setOptionElement( colorValue );
-									setAttributes( {
-										customOptionElement: colorValue,
-									} );
-								},
-								resetAllFilter: () => {
-									setOptionElement( '' );
-									setAttributes( {
-										customOptionElement: '',
-									} );
-								},
-							},
-						] }
-						panelId={ clientId }
-						{ ...colorGradientSettings }
-					/>
-				) }
-			</InspectorControls>
 		</>
 	);
 };
 
-export default withColors( {
-	optionElementBorder: 'option-element-border',
-	optionElementSelected: 'option-element-border',
-	optionElement: 'option-element',
-	labelElement: 'label-element',
-} )( CheckboxListEdit );
+export default CheckboxListEdit;

@@ -18,43 +18,13 @@
 		"interactivity": true,
 		"woocommerce": {
 			"innerBlockDisplayStyle": true
+		},
+		"color": {
+			"text": true,
+			"background": false
 		}
 	},
 	"usesContext": [ "woocommerce/selectableItems" ],
-	"attributes": {
-		"optionElementBorder": {
-			"type": "string",
-			"default": ""
-		},
-		"customOptionElementBorder": {
-			"type": "string",
-			"default": ""
-		},
-		"optionElementSelected": {
-			"type": "string",
-			"default": ""
-		},
-		"customOptionElementSelected": {
-			"type": "string",
-			"default": ""
-		},
-		"optionElement": {
-			"type": "string",
-			"default": ""
-		},
-		"customOptionElement": {
-			"type": "string",
-			"default": ""
-		},
-		"labelElement": {
-			"type": "string",
-			"default": ""
-		},
-		"customLabelElement": {
-			"type": "string",
-			"default": ""
-		}
-	},
 	"viewScriptModule": "woocommerce/product-filter-checkbox-list",
 	"style": "file:../woocommerce/product-filter-checkbox-list-style.css",
 	"editorStyle": "file:../woocommerce/product-filter-checkbox-list-editor.css"
