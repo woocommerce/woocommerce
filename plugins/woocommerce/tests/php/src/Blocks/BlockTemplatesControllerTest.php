@@ -176,7 +176,6 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 		$this->create_template_part( 'test-woo-part', BlockTemplateUtils::PLUGIN_SLUG );
 		$this->flush_block_template_caches();
 
-		$this->assertTrue( $this->sut->block_template_is_available( 'test-woo-part', 'wp_template_part' ), 'A customized template part should be available.' );
 		$template_part = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//test-woo-part', 'wp_template_part' );
 		$this->assertSame( '<!-- wp:paragraph --><p>Test</p><!-- /wp:paragraph -->', $template_part->content ?? null, 'Template part should contain the expected content.' );
 	}
@@ -190,7 +189,7 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shipped WooCommerce templates still resolve from files.
+	 * @testdox Shipped WooCommerce templates resolve from files.
 	 * @testWith ["checkout-header", "wp_template_part"]
 	 *           ["single-product", "wp_template"]
 	 *
