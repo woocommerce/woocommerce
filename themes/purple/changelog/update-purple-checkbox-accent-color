@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Checkboxes and radio buttons, such as the Product Filters options, use the theme's text color instead of the browser's blue.
