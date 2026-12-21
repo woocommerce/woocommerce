@@ -1009,6 +1009,33 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The reported choice follows a filter that blanks a cost falling back to a legacy slug cost.
+	 */
+	public function test_class_behavior_follows_filtered_legacy_cost(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+		update_option( 'woocommerce_flat_rate_settings', array( 'class_cost_' . $classes[1]->slug => '7' ) );
+		$cost_key = 'class_cost_' . $classes[1]->term_id;
+		add_filter(
+			'woocommerce_shipping_flat_rate_instance_option',
+			static function ( $value, $key ) use ( $cost_key ) {
+				return $key === $cost_key ? '' : $value;
+			},
+			10,
+			2
+		);
+		$this->sut           = new WC_Shipping_Flat_Rate( 1 );
+		$package['contents'] = array( $package['contents'][1] );
+
+		$settings = ( new WC_REST_Shipping_Zone_Methods_Controller() )->get_settings( $this->sut );
+		$this->sut->calculate_shipping( $package );
+
+		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ]['value'] );
+		$this->assertSame( '', $settings[ $cost_key ]['value'] );
+		$this->assertCount( 0, $this->sut->rates, 'Calculation must agree with the reported choice.' );
+	}
+
+	/**
 	 * @testdox Legacy slug costs remain active when the newer term-id cost is blank.
 	 */
 	public function test_class_behavior_preserves_legacy_slug_cost(): void {

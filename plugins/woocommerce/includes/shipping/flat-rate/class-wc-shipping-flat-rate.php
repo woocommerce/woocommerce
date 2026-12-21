@@ -86,9 +86,19 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 
 		$cost_key = 'no_class_cost_behavior' === $key ? 'no_class_cost' : str_replace( 'class_cost_behavior_', 'class_cost_', $key );
 		$fields   = $this->get_instance_form_fields();
-		// Read without an empty value, which would overwrite the stored blank cost on this instance.
-		$cost = $this->get_option( $cost_key );
-		$cost = '' === $cost ? ( $fields[ $cost_key ]['default'] ?? '' ) : $cost;
+		// Resolve the legacy fallback before the option filter, as calculation does, then restore the stored
+		// value so that responses built from the instance settings keep reporting the stored blank cost.
+		if ( empty( $this->instance_settings ) ) {
+			$this->init_instance_settings();
+		}
+		$has_stored = array_key_exists( $cost_key, $this->instance_settings );
+		$stored     = $this->instance_settings[ $cost_key ] ?? null;
+		$cost       = $this->get_option( $cost_key, $fields[ $cost_key ]['default'] ?? '' );
+		if ( $has_stored ) {
+			$this->instance_settings[ $cost_key ] = $stored;
+		} else {
+			unset( $this->instance_settings[ $cost_key ] );
+		}
 
 		return '' === $cost ? ShippingClassCostBehavior::NONE : ShippingClassCostBehavior::ADD;
 	}
