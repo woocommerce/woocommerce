@@ -142,6 +142,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 		}
 
 		if ( isset( $changes['slug'] ) && true !== ( $input['confirm_slug_change'] ?? false ) ) {
+			$usage = self::count_product_attribute_usage( $subject->slug );
 			return new \WP_Error(
 				'woocommerce_ability_product_attribute_slug_change_unconfirmed',
 				sprintf(
@@ -150,9 +151,9 @@ class ProductAttributeUpdate extends ActionableAbility {
 					$subject->slug,
 					$changes['slug']
 				),
-				array(
+				is_wp_error( $usage ) ? array( 'status' => 409 ) : array(
 					'status' => 409,
-					'usage'  => self::count_product_attribute_usage( $subject->slug ),
+					'usage'  => $usage,
 				)
 			);
 		}

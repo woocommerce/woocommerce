@@ -162,7 +162,11 @@ class ProductAttributeDelete extends ActionableAbility {
 			return $attribute;
 		}
 
-		$this->usage = self::count_product_attribute_usage( $attribute->slug );
+		$usage = self::count_product_attribute_usage( $attribute->slug );
+		if ( is_wp_error( $usage ) ) {
+			return $usage;
+		}
+		$this->usage = $usage;
 
 		$formatted = self::format_product_attribute( $attribute, 0 );
 		if ( is_wp_error( $formatted ) ) {

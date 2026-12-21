@@ -96,6 +96,26 @@ class ProductAttributeDeleteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse to delete an attribute when the products that use it cannot be counted.
+	 */
+	public function test_refuses_when_usage_count_fails(): void {
+		global $wpdb;
+		$id = $this->create_attribute( 'Fabric', 'fabric' );
+		$this->create_variable_product( 'pa_fabric', array( 'wool' ) );
+		$break_count = static fn( $query ) => false !== strpos( $query, 'COUNT( DISTINCT post_id )' ) ? 'SELECT * FROM no_such_table' : $query;
+		add_filter( 'query', $break_count );
+		$suppress    = $wpdb->suppress_errors( true );
+
+		$result = $this->sut->execute( array( 'id' => $id ) );
+
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break_count );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_attribute_usage_failed', $result->get_error_code() );
+		$this->assertNotNull( wc_get_attribute( $id ) );
+	}
+
+	/**
 	 * @testdox Should refuse to delete an attribute that products use, report how many, and delete nothing.
 	 */
 	public function test_refuses_attribute_in_use(): void {

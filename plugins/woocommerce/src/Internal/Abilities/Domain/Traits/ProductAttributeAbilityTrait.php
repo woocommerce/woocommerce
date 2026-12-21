@@ -146,9 +146,9 @@ trait ProductAttributeAbilityTrait {
 	 * Trashed and draft products count, since they lose the attribute too.
 	 *
 	 * @param string $taxonomy Attribute taxonomy, such as pa_color.
-	 * @return array{products: int, variations: int}
+	 * @return array{products: int, variations: int}|\WP_Error The error when a count query failed.
 	 */
-	private static function count_product_attribute_usage( string $taxonomy ): array {
+	private static function count_product_attribute_usage( string $taxonomy ) {
 		global $wpdb;
 
 		$products   = $wpdb->get_var(
@@ -172,6 +172,10 @@ trait ProductAttributeAbilityTrait {
 				'attribute_' . sanitize_title( $taxonomy )
 			)
 		);
+
+		if ( null === $products || null === $variations ) {
+			return new \WP_Error( 'woocommerce_ability_product_attribute_usage_failed', __( 'The products that use the attribute could not be counted.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
 		return array(
 			'products'   => (int) $products,
