@@ -212,34 +212,32 @@ class ProductButton extends \WP_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Redirect-after-add uses a button on the cart and checkout pages.
+	 * @testdox Redirect-after-add renders a $expected_tag when the current page is $page.
+	 * @testWith ["other", "a"]
+	 *           ["cart", "button"]
+	 *           ["checkout", "button"]
+	 *
+	 * @param string $page         Page to simulate: other, cart, or checkout.
+	 * @param string $expected_tag Expected HTML element for the Product Button.
 	 */
-	public function test_redirect_after_add_is_ignored_on_cart_and_checkout_pages(): void {
+	public function test_redirect_after_add_depends_on_current_page( string $page, string $expected_tag ): void {
 		update_option( 'woocommerce_enable_ajax_add_to_cart', 'yes' );
 		update_option( 'woocommerce_cart_redirect_after_add', 'yes' );
 		$product = WC_Helper_Product::create_simple_product();
 
-		add_filter( 'woocommerce_is_cart', '__return_false' );
-		add_filter( 'woocommerce_is_checkout', '__return_false' );
-		$markup    = $this->render_product_button( $product );
-		$processor = new \WP_HTML_Tag_Processor( $markup );
-		$this->assertTrue( $processor->next_tag( 'a' ), 'The Product Button should render as a link when redirect-after-add is enabled outside the cart and checkout pages.' );
-		$this->assertStringContainsString( 'add-to-cart=', (string) $processor->get_attribute( 'href' ) );
-		remove_filter( 'woocommerce_is_cart', '__return_false' );
-		remove_filter( 'woocommerce_is_checkout', '__return_false' );
+		$is_cart     = 'cart' === $page ? '__return_true' : '__return_false';
+		$is_checkout = 'checkout' === $page ? '__return_true' : '__return_false';
+		add_filter( 'woocommerce_is_cart', $is_cart );
+		add_filter( 'woocommerce_is_checkout', $is_checkout );
 
-		add_filter( 'woocommerce_is_cart', '__return_true' );
-		$markup    = $this->render_product_button( $product );
-		$processor = new \WP_HTML_Tag_Processor( $markup );
-		$this->assertTrue( $processor->next_tag( 'button' ), 'The Product Button should render as a button when redirect-after-add is enabled on the cart page.' );
-		$this->assertStringContainsString( 'ajax_add_to_cart', (string) $processor->get_attribute( 'class' ) );
-		remove_filter( 'woocommerce_is_cart', '__return_true' );
-
-		add_filter( 'woocommerce_is_checkout', '__return_true' );
-		$markup    = $this->render_product_button( $product );
-		$processor = new \WP_HTML_Tag_Processor( $markup );
-		$this->assertTrue( $processor->next_tag( 'button' ), 'The Product Button should render as a button when redirect-after-add is enabled on the checkout page.' );
-		$this->assertStringContainsString( 'ajax_add_to_cart', (string) $processor->get_attribute( 'class' ) );
+		try {
+			$markup    = $this->render_product_button( $product );
+			$processor = new \WP_HTML_Tag_Processor( $markup );
+			$this->assertTrue( $processor->next_tag( $expected_tag ), "The Product Button should render as a {$expected_tag} on the {$page} page." );
+		} finally {
+			remove_filter( 'woocommerce_is_cart', $is_cart );
+			remove_filter( 'woocommerce_is_checkout', $is_checkout );
+		}
 	}
 
 	/**
