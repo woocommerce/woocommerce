@@ -248,6 +248,113 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The refund amount passes what is left on the lines only for an order whose total may be rounded at the store's precision.
+	 * @testWith ["USD", 10, "9.90", "10.00"]
+	 *           ["USD", 9.9, "9.90", "9.90"]
+	 *           ["USD", 15, null, null]
+	 *           ["JPY", 10, null, null]
+	 *
+	 * @param string      $currency           Order currency, on a JPY store with 0 decimals.
+	 * @param float       $total              Stored order total for $9.00 plus $0.90 tax.
+	 * @param string|null $expected_lines     Expected data-lines_left, or null when it should be left out.
+	 * @param string|null $expected_remaining Expected data-remaining, or null when it should be left out.
+	 */
+	public function test_refund_amount_passes_lines_left_for_store_precision_totals( string $currency, float $total, ?string $expected_lines, ?string $expected_remaining ): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+
+		$order = wc_create_order();
+		$order->set_currency( $currency );
+		$item = new WC_Order_Item_Product();
+		$item->set_product( WC_Helper_Product::create_simple_product() );
+		$item->set_quantity( 1 );
+		$item->set_total( 9 );
+		$item->set_subtotal( 9 );
+		$item->set_taxes(
+			array(
+				'total'    => array( 1 => 0.9 ),
+				'subtotal' => array( 1 => 0.9 ),
+			)
+		);
+		$order->add_item( $item );
+		$order->set_total( $total );
+		$order->save();
+
+		ob_start();
+		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
+		$order_items_html = ob_get_clean();
+
+		$amount = $this->get_xpath_for_html( $order_items_html )->query( "//input[@id='refund_amount']" )->item( 0 );
+
+		$this->assertNotNull( $amount, 'The refund panel should render the refund amount input.' );
+		$this->assertSame( $expected_lines, $amount->hasAttribute( 'data-lines_left' ) ? $amount->getAttribute( 'data-lines_left' ) : null, 'data-lines_left should hold what is left on the lines.' );
+		$this->assertSame( $expected_remaining, $amount->hasAttribute( 'data-remaining' ) ? $amount->getAttribute( 'data-remaining' ) : null, 'data-remaining should hold what is left of the total.' );
+	}
+
+	/**
+	 * @testdox A line's refund inputs carry what was refunded at the order currency's precision.
+	 * @testWith ["USD", "4.5", "0.45"]
+	 *           ["JPY", "5", "0"]
+	 *
+	 * @param string $currency       Order currency, on a JPY store with 0 decimals.
+	 * @param string $expected_total Expected data-refunded_total after refunding 4.50 + 0.45 tax.
+	 * @param string $expected_tax   Expected data-refunded_tax.
+	 */
+	public function test_refund_inputs_carry_refunded_amounts_at_order_precision( string $currency, string $expected_total, string $expected_tax ): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$rate_id = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10' ) );
+
+		$order = wc_create_order();
+		$order->set_currency( $currency );
+		$item = new WC_Order_Item_Product();
+		$item->set_product( WC_Helper_Product::create_simple_product() );
+		$item->set_quantity( 2 );
+		$item->set_total( 9 );
+		$item->set_subtotal( 9 );
+		$item->set_taxes(
+			array(
+				'total'    => array( $rate_id => 0.9 ),
+				'subtotal' => array( $rate_id => 0.9 ),
+			)
+		);
+		$order->add_item( $item );
+		$tax_item = new WC_Order_Item_Tax();
+		$tax_item->set_rate( $rate_id );
+		$order->add_item( $tax_item );
+		$order->set_total( 9.9 );
+		$order->save();
+
+		wc_create_refund(
+			array(
+				'amount'     => 4.95,
+				'order_id'   => $order->get_id(),
+				'line_items' => array(
+					$item->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => 4.5,
+						'refund_tax'   => array( $rate_id => 0.45 ),
+					),
+				),
+			)
+		);
+		$order = wc_get_order( $order->get_id() );
+
+		ob_start();
+		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
+		$xpath = $this->get_xpath_for_html( (string) ob_get_clean() );
+
+		$total_input = $xpath->query( "//input[@name='refund_line_total[{$item->get_id()}]']" )->item( 0 );
+		$tax_input   = $xpath->query( "//input[@name='refund_line_tax[{$item->get_id()}][{$rate_id}]']" )->item( 0 );
+
+		$this->assertNotNull( $total_input, 'The line should render a refund total input.' );
+		$this->assertNotNull( $tax_input, 'The line should render a refund tax input.' );
+		$this->assertSame( $expected_total, $total_input->getAttribute( 'data-refunded_total' ), 'The refunded total should keep the order currency\'s decimals.' );
+		$this->assertSame( $expected_tax, $tax_input->getAttribute( 'data-refunded_tax' ), 'The refunded tax should keep the order currency\'s decimals.' );
+	}
+
+	/**
 	 * Parses an HTML fragment and returns an XPath object for it.
 	 *
 	 * @param string $html The HTML fragment.

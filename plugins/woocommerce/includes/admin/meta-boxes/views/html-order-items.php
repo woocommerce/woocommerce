@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\Orders\RefundRoundingGap;
 use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -400,6 +401,11 @@ if ( wc_tax_enabled() ) {
 			<td class="label"><?php esc_html_e( 'Total available to refund', 'woocommerce' ); ?>:</td>
 			<td class="total"><?php echo wc_price( $order->get_remaining_refund_amount(), $total_price_args ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
 		</tr>
+		<?php
+		// Within the rounding gap of a total calculated at the store's precision, a refund that takes everything left on the
+		// lines refunds what is left of the total.
+		$refund_rounding_gap = RefundRoundingGap::get( $order ); // @phpstan-ignore variable.undefined ($order is set by the code that includes this view.)
+		?>
 		<tr>
 			<td class="label">
 				<label for="refund_amount">
@@ -410,6 +416,9 @@ if ( wc_tax_enabled() ) {
 			<td class="total">
 				<input type="text" id="refund_amount" name="refund_amount" class="wc_input_price"
 				<?php
+				if ( null !== $refund_rounding_gap ) {
+					printf( ' data-lines_left="%1$s" data-remaining="%2$s" ', esc_attr( $refund_rounding_gap['lines_left'] ), esc_attr( $refund_rounding_gap['remaining'] ) );
+				}
 				if ( wc_tax_enabled() ) {
 					// If taxes are enabled, using this refund amount can cause issues due to taxes not being refunded also.
 					// The refunds should be added to the line items, not the order as a whole.

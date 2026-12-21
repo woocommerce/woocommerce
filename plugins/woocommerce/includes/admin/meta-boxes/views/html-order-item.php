@@ -11,6 +11,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
 $product      = $item->get_product();
@@ -22,6 +23,28 @@ $is_visible   = $product && $product->is_visible();
 
 // Mirrors the checks in wc_restock_refunded_items(), so the refund panel only offers restocking that will happen.
 $can_restock = $product && $product->managing_stock() && $item->get_meta( '_reduced_stock', true );
+
+// The refund form works at the order currency's precision, which can have more decimals than the store's. The refunded
+// amount getters round at the store's, so the form gets what was refunded on this line at the order's precision.
+$order_decimals    = CurrencyUtil::get_price_decimals( $wc_price_arg['currency'] );
+$refunded_for_form = null;
+if ( $order_decimals > wc_get_price_decimals() ) {
+	$refunded_for_form = array(
+		'total' => 0.0,
+		'taxes' => array(),
+	);
+	foreach ( $order->get_refunds() as $refund ) { // @phpstan-ignore variable.undefined ($order is set by the code that includes this view.)
+		foreach ( $refund->get_items() as $refund_item ) {
+			if ( absint( $refund_item->get_meta( '_refunded_item_id' ) ) !== (int) $item_id ) {
+				continue;
+			}
+			$refunded_for_form['total'] -= (float) $refund_item->get_total();
+			foreach ( $refund_item->get_taxes()['total'] as $tax_rate_id => $refunded_tax ) {
+				$refunded_for_form['taxes'][ $tax_rate_id ] = ( $refunded_for_form['taxes'][ $tax_rate_id ] ?? 0.0 ) - (float) $refunded_tax;
+			}
+		}
+	}
+}
 
 /**
  * Filter the order item name.
@@ -176,7 +199,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 			</div>
 		</div>
 		<div class="refund" style="display: none;">
-			<input type="text" name="refund_line_total[<?php echo absint( $item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_total wc_input_price" data-refunded_total="<?php echo esc_attr( wc_format_localized_price( wc_format_decimal( abs( $refunded ) ) ) ); ?>" />
+			<input type="text" name="refund_line_total[<?php echo absint( $item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_total wc_input_price" data-refunded_total="<?php echo esc_attr( wc_format_localized_price( wc_format_decimal( abs( null === $refunded_for_form ? $refunded : NumberUtil::round( $refunded_for_form['total'], $order_decimals ) ) ) ) ); ?>" />
 		</div>
 	</td>
 
@@ -219,7 +242,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 					</div>
 				</div>
 				<div class="refund" style="display: none;">
-					<input type="text" name="refund_line_tax[<?php echo absint( $item_id ); ?>][<?php echo esc_attr( $tax_item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_tax wc_input_price" data-tax_id="<?php echo esc_attr( $tax_item_id ); ?>" data-refunded_tax="<?php echo esc_attr( wc_format_localized_price( wc_format_decimal( abs( $refunded ) ) ) ); ?>" />
+					<input type="text" name="refund_line_tax[<?php echo absint( $item_id ); ?>][<?php echo esc_attr( $tax_item_id ); ?>]" placeholder="<?php echo esc_attr( wc_format_localized_price( 0 ) ); ?>" class="refund_line_tax wc_input_price" data-tax_id="<?php echo esc_attr( $tax_item_id ); ?>" data-refunded_tax="<?php echo esc_attr( wc_format_localized_price( wc_format_decimal( abs( null === $refunded_for_form ? $refunded : wc_round_tax_total( $refunded_for_form['taxes'][ $tax_item_id ] ?? 0.0, $order_decimals ) ) ) ) ); ?>" />
 				</div>
 			</td>
 			<?php
