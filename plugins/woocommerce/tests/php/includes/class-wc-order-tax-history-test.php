@@ -821,4 +821,90 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 		$this->assertSame( 20.0, (float) $tax->get_rate_percent(), 'Duplicates that disagree on the stored percent fall back to the current configuration.' );
 		$this->assertSame( self::CURRENT_LABEL, $tax->get_label( 'edit' ) );
 	}
+
+	/**
+	 * @testdox A nested recalculation whose exception is caught inside the outer recalculation leaves the outer refresh state in place for the tax lines that follow.
+	 */
+	public function test_nested_exception_caught_inside_outer_recalculation_keeps_refresh_state(): void {
+		$rate_a = $this->insert_original_rate();
+		$rate_b = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '5.0000',
+				'tax_rate_name'     => 'Second-Original',
+				'tax_rate_priority' => '2',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '0',
+				'tax_rate_class'    => '',
+			)
+		);
+		$order = $this->create_order();
+		$this->assertCount( 2, $order->get_taxes(), 'Fixture must produce two tax items.' );
+		$this->change_rate_to_20( $rate_a );
+		WC_Tax::_update_tax_rate( $rate_b, array( 'tax_rate' => '7.0000', 'tax_rate_name' => 'Second-Updated' ) );
+		$this->simulate_new_request();
+		$order = wc_get_order( $order->get_id() );
+
+		$nested_armed  = false;
+		$nested_caught = false;
+		$thrown_rate   = null;
+		$thrower       = function ( $items, $order_obj, $types ) use ( &$nested_armed ) {
+			if ( $nested_armed && array( 'tax' ) === $types ) {
+				$nested_armed = false;
+				throw new Exception( 'Injected nested failure inside update_taxes' );
+			}
+			return $items;
+		};
+		add_filter( 'woocommerce_order_get_items', $thrower, 999, 3 );
+
+		$fired = false;
+		$hook  = function ( $item ) use ( $order, &$fired, &$nested_armed, &$nested_caught, &$thrown_rate ) {
+			if ( $fired || ! $item instanceof WC_Order_Item_Tax || (int) $item->get_order_id() !== $order->get_id() ) {
+				return;
+			}
+			$fired        = true;
+			$thrown_rate  = (int) $item->get_rate_id();
+			$nested_armed = true;
+			try {
+				$order->calculate_taxes();
+			} catch ( Exception $e ) {
+				// Caught inside the hook: the outer recalculation continues.
+				$nested_caught = true;
+			}
+		};
+		add_action( 'woocommerce_before_order_item_object_save', $hook, 999, 1 );
+
+		try {
+			$order->calculate_taxes();
+			$order->calculate_totals();
+			$order->save();
+		} finally {
+			remove_filter( 'woocommerce_order_get_items', $thrower, 999 );
+			remove_action( 'woocommerce_before_order_item_object_save', $hook, 999 );
+		}
+		$this->assertTrue( $fired, 'The nested invocation must have been reached.' );
+		$this->assertTrue( $nested_caught, 'The nested exception must have been thrown and caught inside the hook.' );
+
+		// The tax line whose save triggered the nested call was already staged
+		// by the outer recalculation; the decisive line is the OTHER one, saved
+		// after the nested exception unwound. It can only carry the current
+		// values if the nested finally restored the outer refresh state
+		// instead of clearing it.
+		$expected = array(
+			$rate_a => array( 20.0, self::CURRENT_LABEL ),
+			$rate_b => array( 7.0, 'Second-Updated' ),
+		);
+		wp_cache_flush();
+		$reloaded = wc_get_order( $order->get_id() );
+		foreach ( $reloaded->get_taxes() as $tax ) {
+			if ( (int) $tax->get_rate_id() === $thrown_rate ) {
+				continue;
+			}
+			list( $percent, $label ) = $expected[ $tax->get_rate_id() ];
+			$this->assertSame( $percent, (float) $tax->get_rate_percent(), 'A tax line saved after a caught nested exception must still be refreshed by the outer recalculation.' );
+			$this->assertSame( $label, $tax->get_label( 'edit' ), 'A tax line saved after a caught nested exception must still be refreshed by the outer recalculation.' );
+		}
+	}
 }
