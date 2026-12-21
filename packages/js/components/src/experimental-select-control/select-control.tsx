@@ -273,8 +273,12 @@ function SelectControl< ItemType = DefaultItemType >( {
 
 	// Downshift does not report input text that comes from the `selected` prop.
 	useEffect( () => {
+		if ( multiple ) {
+			return;
+		}
+
 		const itemLabel = getItemLabel( singleSelectedItem );
-		if ( ! multiple && itemLabel !== inputValue ) {
+		if ( itemLabel !== inputValue ) {
 			onInputChange( itemLabel, {
 				isOpen,
 				highlightedIndex,
