@@ -56,7 +56,7 @@ export function getEmptyMessage( query, limitBy ) {
 }
 
 /**
- * Label for the compared range in summary number tooltips, e.g. "Same day last year:".
+ * Label for the compared range in summary number tooltips, e.g. "Same date last year:".
  *
  * @param {Object} query            Current query object.
  * @param {string} defaultDateRange The store's default date range.
@@ -64,7 +64,7 @@ export function getEmptyMessage( query, limitBy ) {
  */
 export function getComparisonLabel( query, defaultDateRange ) {
 	return sprintf(
-		/* translators: %s: name of the compared date range, e.g. "Same day last year" */
+		/* translators: %s: name of the compared date range, e.g. "Same date last year" */
 		__( '%s:', 'woocommerce' ),
 		getCurrentDates( query, defaultDateRange ).secondary.label
 	);

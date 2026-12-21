@@ -1662,7 +1662,7 @@ describe( 'getCurrentDates', () => {
 			before: '2026-03-31',
 		} );
 
-		expect( currentDates.secondary.label ).toBe( 'Same day last month' );
+		expect( currentDates.secondary.label ).toBe( 'Same date last month' );
 		expect( currentDates.secondary.after.format( isoDateFormat ) ).toBe(
 			'2026-02-28'
 		);
@@ -1684,8 +1684,8 @@ describe( 'getComparePeriods', () => {
 		const dayOptions = [
 			'previous_period: Previous day',
 			'previous_week: Same day last week',
-			'previous_month: Same day last month',
-			'previous_year: Same day last year',
+			'previous_month: Same date last month',
+			'previous_year: Same date last year',
 			'previous_year_match_day_of_week: Same weekday last year',
 		];
 		expect( values( 'today' ) ).toEqual( dayOptions );
@@ -1698,7 +1698,7 @@ describe( 'getComparePeriods', () => {
 	it( 'should not offer options that repeat the previous period', () => {
 		expect( values( 'last_week' ) ).toEqual( [
 			'previous_period: Previous week',
-			'previous_year: Same week last year',
+			'previous_year: Same dates last year',
 			'previous_year_match_day_of_week: Same weekdays last year',
 		] );
 		expect( values( 'month' ) ).toEqual( [

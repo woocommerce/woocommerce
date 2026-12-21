@@ -143,12 +143,13 @@ const compareOptions: Record<
 			label: __( 'Same day last week', 'woocommerce' ),
 		},
 		{
+			// "Date", not "day": this keeps the calendar date, so the weekday changes.
 			value: 'previous_month',
-			label: __( 'Same day last month', 'woocommerce' ),
+			label: __( 'Same date last month', 'woocommerce' ),
 		},
 		{
 			value: 'previous_year',
-			label: __( 'Same day last year', 'woocommerce' ),
+			label: __( 'Same date last year', 'woocommerce' ),
 		},
 		{
 			value: 'previous_year_match_day_of_week',
@@ -161,8 +162,10 @@ const compareOptions: Record<
 			label: __( 'Previous week', 'woocommerce' ),
 		},
 		{
+			// Not "Same week last year": these are the same calendar dates, which
+			// start on a different weekday, so they are not a week of the store's.
 			value: 'previous_year',
-			label: __( 'Same week last year', 'woocommerce' ),
+			label: __( 'Same dates last year', 'woocommerce' ),
 		},
 		{
 			value: 'previous_year_match_day_of_week',
