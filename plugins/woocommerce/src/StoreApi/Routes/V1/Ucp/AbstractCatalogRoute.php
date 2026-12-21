@@ -340,8 +340,11 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 				'type'         => 'info',
 				'code'         => 'variants_truncated',
 				'content'      => sprintf(
-					/* translators: 1: number of variants returned, 2: total published variants, 3: product title. */
-					__( 'Showing %1$d of %2$d variants for "%3$s". Request this product directly, or name a variant by id, to reach the others.', 'woocommerce' ),
+					$truncation['estimated']
+						/* translators: 1: number of variants returned, 2: the most variants there can be, 3: product title. */
+						? __( 'Showing %1$d of up to %2$d variants for "%3$s". Request this product directly, or name a variant by id, to reach the others.', 'woocommerce' )
+						/* translators: 1: number of variants returned, 2: total published variants, 3: product title. */
+						: __( 'Showing %1$d of %2$d variants for "%3$s". Request this product directly, or name a variant by id, to reach the others.', 'woocommerce' ),
 					$truncation['returned'],
 					$truncation['total'],
 					$truncation['title']

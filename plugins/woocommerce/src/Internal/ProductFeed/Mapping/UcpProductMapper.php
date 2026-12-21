@@ -762,7 +762,8 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 
 		$this->variant_budget -= count( $variants );
 
-		$this->record_truncation( $item, count( $variants ), 0 === $total ? 0 : max( $total, count( $variants ) + 1 ) );
+		// Only an "Any" variation can lose combinations to an earlier one, so only then is the count an estimate.
+		$this->record_truncation( $item, count( $variants ), 0 === $total ? 0 : max( $total, count( $variants ) + 1 ), ! empty( $earlier ) );
 
 		return $variants;
 	}
@@ -1058,16 +1059,18 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 * @param array $item Store API item response of the variable product.
 	 * @param int   $returned Number of variants actually built.
 	 * @param int   $total Number of variants there were to build.
+	 * @param bool  $estimated Whether the total is an upper bound rather than a count.
 	 */
-	private function record_truncation( array $item, int $returned, int $total ): void {
+	private function record_truncation( array $item, int $returned, int $total, bool $estimated ): void {
 		if ( $returned >= $total ) {
 			return;
 		}
 
 		$this->truncations[ (int) $item['id'] ] = array(
-			'title'    => (string) $item['name'],
-			'returned' => $returned,
-			'total'    => $total,
+			'title'     => (string) $item['name'],
+			'returned'  => $returned,
+			'total'     => $total,
+			'estimated' => $estimated,
 		);
 	}
 

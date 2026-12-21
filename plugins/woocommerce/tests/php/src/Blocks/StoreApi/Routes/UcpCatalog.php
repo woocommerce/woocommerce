@@ -757,6 +757,26 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A cut variant list should give its total as an upper bound when an "Any" variation is counted.
+	 */
+	public function test_truncated_any_variation_reports_its_total_as_an_upper_bound(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Batch' );
+		$attribute->set_options( array_map( 'strval', range( 1, 101 ) ) );
+		$attribute->set_variation( true );
+
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'UCP Batches' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		\WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-batch', 10, array() );
+
+		$detail = $this->post( '/catalog/product', array( 'id' => (string) $product->get_id() ) )->get_data();
+
+		$this->assertStringStartsWith( 'Showing 100 of up to 101 variants', $detail['messages'][0]['content'] );
+	}
+
+	/**
 	 * The opaque cursor walks forward through the result set.
 	 */
 	public function test_search_cursor_advances_to_the_next_page(): void {
