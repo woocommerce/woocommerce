@@ -212,6 +212,37 @@ class ProductButton extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Redirect-after-add uses a button on the cart and checkout pages.
+	 */
+	public function test_redirect_after_add_uses_ajax_button_only_on_cart_page(): void {
+		update_option( 'woocommerce_enable_ajax_add_to_cart', 'yes' );
+		update_option( 'woocommerce_cart_redirect_after_add', 'yes' );
+		$product = WC_Helper_Product::create_simple_product();
+
+		add_filter( 'woocommerce_is_cart', '__return_false' );
+		add_filter( 'woocommerce_is_checkout', '__return_false' );
+		$markup    = $this->render_product_button( $product );
+		$processor = new \WP_HTML_Tag_Processor( $markup );
+		$this->assertTrue( $processor->next_tag( 'a' ), 'The Product Button should render as a link when redirect-after-add is enabled outside the cart and checkout pages.' );
+		$this->assertStringContainsString( 'add-to-cart=', (string) $processor->get_attribute( 'href' ) );
+		remove_filter( 'woocommerce_is_cart', '__return_false' );
+		remove_filter( 'woocommerce_is_checkout', '__return_false' );
+
+		add_filter( 'woocommerce_is_cart', '__return_true' );
+		$markup    = $this->render_product_button( $product );
+		$processor = new \WP_HTML_Tag_Processor( $markup );
+		$this->assertTrue( $processor->next_tag( 'button' ), 'The Product Button should render as a button when redirect-after-add is enabled on the cart page.' );
+		$this->assertStringContainsString( 'ajax_add_to_cart', (string) $processor->get_attribute( 'class' ) );
+		remove_filter( 'woocommerce_is_cart', '__return_true' );
+
+		add_filter( 'woocommerce_is_checkout', '__return_true' );
+		$markup    = $this->render_product_button( $product );
+		$processor = new \WP_HTML_Tag_Processor( $markup );
+		$this->assertTrue( $processor->next_tag( 'button' ), 'The Product Button should render as a button when redirect-after-add is enabled on the checkout page.' );
+		$this->assertStringContainsString( 'ajax_add_to_cart', (string) $processor->get_attribute( 'class' ) );
+	}
+
+	/**
 	 * @testdox Product Button starts with a quantity of 1.
 	 */
 	public function test_product_button_defaults_quantity_to_one(): void {
