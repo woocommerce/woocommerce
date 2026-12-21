@@ -126,6 +126,12 @@
 		]
 	},
 	"scripts": {
+		"pre-install-cmd": [
+			"sh ./bin/pre-install.sh"
+		],
+		"pre-update-cmd": [
+			"sh ./bin/pre-install.sh"
+		],
 		"post-install-cmd": [
 			"sh ./bin/post-install.sh"
 		],
