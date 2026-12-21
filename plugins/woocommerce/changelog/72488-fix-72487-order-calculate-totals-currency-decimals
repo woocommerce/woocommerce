@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Use the order currency's decimals when rounding order totals instead of truncating to the store's price decimals setting.
