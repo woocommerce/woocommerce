@@ -2935,7 +2935,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		$matches_by_rate = array();
 		foreach ( $parent_order->get_taxes() as $parent_tax_item ) {
-			$matches_by_rate[ $parent_tax_item->get_rate_id() ][] = $parent_tax_item;
+			$matches_by_rate[ $parent_tax_item->get_rate_id( 'edit' ) ][] = $parent_tax_item;
 		}
 
 		foreach ( $matches_by_rate as $rate_id => $matches ) {

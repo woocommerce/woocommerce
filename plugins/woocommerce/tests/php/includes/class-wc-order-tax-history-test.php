@@ -578,4 +578,32 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 		$this->assertSame( 10.0, (float) $tax->get_rate_percent(), 'Duplicates that agree on the historical values identify the historical record unambiguously.' );
 		$this->assertSame( self::ORIGINAL_LABEL, $tax->get_label( 'edit' ) );
 	}
+
+	/**
+	 * @testdox A view-context filter on the rate ID getter does not break refund tax inheritance.
+	 */
+	public function test_rate_id_view_filter_does_not_break_refund_tax_inheritance(): void {
+		$rate_id = $this->insert_original_rate();
+		$order   = $this->create_order();
+		$this->change_rate_to_20( $rate_id );
+		$order = wc_get_order( $order->get_id() );
+
+		$filter = function ( $value ) {
+			return is_numeric( $value ) ? (int) $value + 100000 : $value;
+		};
+		add_filter( 'woocommerce_order_item_get_rate_id', $filter, 999, 1 );
+		try {
+			$parent_tax = $this->get_tax_item( $order->get_id() );
+			$this->assertSame( $rate_id + 100000, (int) $parent_tax->get_rate_id(), 'Fixture: the view filter shifts the presented rate ID.' );
+			$this->assertSame( $rate_id, (int) $parent_tax->get_rate_id( 'edit' ), 'Fixture: edit context bypasses the view filter.' );
+			$refund = $this->refund_one_unit( $order, $rate_id );
+		} finally {
+			remove_filter( 'woocommerce_order_item_get_rate_id', $filter, 999 );
+		}
+
+		$tax = $this->get_tax_item( $refund->get_id() );
+		$this->assertSame( -5.0, (float) $tax->get_tax_total() );
+		$this->assertSame( 10.0, (float) $tax->get_rate_percent(), 'Inheritance reads the stored rate ID, so a presentation filter cannot divert the refund to the current configuration.' );
+		$this->assertSame( self::ORIGINAL_LABEL, $tax->get_label( 'edit' ) );
+	}
 }
