@@ -238,8 +238,10 @@ class WC_Cart_Shipping_Rounding_Test extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Cart shipping tax should match the recalculated order under each tax rounding setting.
-	 * @testWith ["yes", 0, "no", "70", 10.0]
-	 *           ["yes", 2, "no", "0.70", 0.10]
+	 * @testWith ["yes", 0, "no", "70", 11.0]
+	 *           ["yes", 0, "no", "70", 10.0, true]
+	 *           ["yes", 2, "no", "0.70", 0.11]
+	 *           ["yes", 2, "no", "0.70", 0.10, true]
 	 *           ["no", 2, "no", "0.70", 0.11]
 	 *           ["yes", 0, "yes", "70", 10.5]
 	 *           ["no", 2, "no", "0.70", 0.10, true]
@@ -303,6 +305,7 @@ class WC_Cart_Shipping_Rounding_Test extends WC_Unit_Test_Case {
 		WC()->cart->apply_coupon( $coupon->get_code() );
 		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:' . $this->flat_rate_id ) );
 		$round_tax = static function ( $rounded_tax, $value, $precision ) {
+			unset( $rounded_tax );
 			return round( (float) $value, $precision, PHP_ROUND_HALF_DOWN );
 		};
 		if ( $filter_rounding ) {

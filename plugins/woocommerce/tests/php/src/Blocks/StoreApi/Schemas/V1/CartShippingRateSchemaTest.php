@@ -44,32 +44,34 @@ class CartShippingRateSchemaTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Shipping rate responses use the cart's per-rate tax rounding.
-	 * @testWith ["yes", "no", 0, [10.5], "10", false]
+	 * @testWith ["yes", "no", 0, [10.5], "11", false]
 	 *           ["yes", "yes", 0, [10.5], "11", false]
-	 *           ["yes", "no", 0, [5.5, 5.5], "10", false]
+	 *           ["yes", "no", 0, [5.5, 5.5], "12", false]
 	 *           ["yes", "yes", 0, [5.5, 5.5], "11", false]
-	 *           ["yes", "no", 2, [0.105], "10", false]
+	 *           ["yes", "no", 2, [0.105], "11", false]
 	 *           ["no", "no", 2, [0.105], "11", false]
 	 *           ["yes", "no", 0, [], "0", false]
-	 *           ["yes", "no", 0, [10.5], "11", true]
+	 *           ["yes", "no", 0, [10.5], "10", true]
+	 *           ["yes", "no", 0, [5.5, 5.5], "10", true]
+	 *           ["yes", "no", 2, [0.105], "10", true]
 	 *
 	 * @param string $prices_include_tax Whether product prices include tax.
 	 * @param string $round_at_subtotal  Whether tax rounds at subtotal.
 	 * @param int    $decimals           Currency decimals.
 	 * @param array  $taxes              Raw rate taxes.
 	 * @param string $expected           Expected tax in minor units.
-	 * @param bool   $round_up           Whether a tax filter selects half up.
+	 * @param bool   $round_down         Whether a tax filter selects half down.
 	 */
-	public function test_rate_response_rounds_each_tax( string $prices_include_tax, string $round_at_subtotal, int $decimals, array $taxes, string $expected, bool $round_up ): void {
+	public function test_rate_response_rounds_each_tax( string $prices_include_tax, string $round_at_subtotal, int $decimals, array $taxes, string $expected, bool $round_down ): void {
 		update_option( 'woocommerce_prices_include_tax', $prices_include_tax );
 		update_option( 'woocommerce_tax_round_at_subtotal', $round_at_subtotal );
 		update_option( 'woocommerce_price_num_decimals', $decimals );
-		if ( $round_up ) {
+		if ( $round_down ) {
 			add_filter(
 				'wc_round_tax_total',
 				static function ( $rounded, $value, $precision ) {
 					unset( $rounded );
-					return round( $value, $precision, PHP_ROUND_HALF_UP );
+					return round( $value, $precision, PHP_ROUND_HALF_DOWN );
 				},
 				10,
 				3
@@ -105,7 +107,7 @@ class CartShippingRateSchemaTest extends WC_Unit_Test_Case {
 		$shipping_tax_filter_calls = did_filter( 'woocommerce_get_shipping_tax' );
 		$response                  = $this->invoke_get_rate_response( $rate );
 
-		$this->assertSame( '10', $response['taxes'] );
+		$this->assertSame( '12', $response['taxes'] );
 		$this->assertSame( $shipping_tax_filter_calls, did_filter( 'woocommerce_get_shipping_tax' ), 'Store API rate responses must not acquire a classic-only tax filter.' );
 	}
 
