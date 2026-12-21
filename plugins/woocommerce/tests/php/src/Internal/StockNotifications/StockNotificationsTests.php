@@ -343,7 +343,11 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	public function test_is_enabled_before_init_is_deprecated_and_forwards_to_is_enabled(): void {
 		$this->setExpectedDeprecated( StockNotifications::class . '::is_enabled_before_init' );
 
-		$this->assertSame( StockNotifications::is_enabled(), StockNotifications::is_enabled_before_init() );
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+		$this->assertTrue( StockNotifications::is_enabled_before_init() );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$this->assertFalse( StockNotifications::is_enabled_before_init() );
 	}
 
 	/**
