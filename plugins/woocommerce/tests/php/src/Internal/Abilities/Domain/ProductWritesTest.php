@@ -2191,7 +2191,10 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			wp_set_object_terms( $product->get_id(), array( self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) ) ), 'product_tag' );
 		}
 
-		return array( $product, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
+		$term_ids = wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) );
+		$this->assertNotEmpty( $term_ids );
+
+		return array( $product, $term_ids );
 	}
 
 	/**
