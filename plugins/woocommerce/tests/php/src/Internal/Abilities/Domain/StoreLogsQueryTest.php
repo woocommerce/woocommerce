@@ -298,6 +298,9 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( array( 'wc_db_updates' ), array_column( $result['sources'], 'source' ) );
 		$this->assertSame( array( 'update' ), array_column( $result['entries'], 'message' ) );
+
+		$all = $this->query( array( 'include' => array() ) );
+		$this->assertSame( array( 'fatal-errors', 'wc_db_updates' ), array_column( $all['sources'], 'source' ), 'An empty list should apply no filter.' );
 	}
 
 	/**
@@ -368,5 +371,23 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 		$this->assertFalse( $ability->check_permissions( array() ) );
+	}
+
+	/**
+	 * @testdox Should let the REST permissions filter change access, as it does for system status.
+	 */
+	public function test_permission_follows_rest_permissions_filter(): void {
+		$ability = wp_get_ability( 'woocommerce/store-logs-query' );
+		$deny    = static function ( $permission, $context, $object_id, $object ) {
+			unset( $context, $object_id );
+			return 'system_status' === $object ? false : $permission;
+		};
+
+		add_filter( 'woocommerce_rest_check_permissions', $deny, 10, 4 );
+		try {
+			$this->assertFalse( $ability->check_permissions( array() ) );
+		} finally {
+			remove_filter( 'woocommerce_rest_check_permissions', $deny, 10 );
+		}
 	}
 }

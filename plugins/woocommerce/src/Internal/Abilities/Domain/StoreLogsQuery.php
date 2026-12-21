@@ -128,7 +128,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			);
 		}
 
-		$include = $input['include'] ?? null;
+		$include = empty( $input['include'] ) ? null : $input['include'];
 		$sources = $use_files ? self::get_file_sources_metadata( $include ) : self::get_db_sources_metadata( $include );
 		if ( is_wp_error( $sources ) ) {
 			return $sources;
@@ -174,14 +174,14 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	}
 
 	/**
-	 * Same check as the Logs screen.
+	 * Logs have no REST route; the system status check matches the Logs screen and lets extensions change access.
 	 *
 	 * @return bool
 	 *
 	 * @since 11.5.0
 	 */
 	public static function can_read_logs(): bool {
-		return current_user_can( 'manage_woocommerce' );
+		return (bool) wc_rest_check_manager_permissions( 'system_status', 'read' );
 	}
 
 	/**
@@ -490,8 +490,8 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			'properties'           => array(
 				'include'  => array(
 					'type'        => 'array',
-					'description' => __( 'Log source names to return. Omit to return every source.', 'woocommerce' ),
-					'minItems'    => 1,
+					'description' => __( 'Log source names to return, up to 100. Omit or send an empty list to return every source.', 'woocommerce' ),
+					'maxItems'    => 100,
 					'items'       => array(
 						'type'      => 'string',
 						'minLength' => 1,
@@ -515,7 +515,8 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				),
 				'search'   => array(
 					'type'        => 'string',
-					'description' => __( 'Return entries whose text contains this string, ignoring case.', 'woocommerce' ),
+					'description' => __( 'Return entries whose text contains this string, ignoring case. Up to 200 characters.', 'woocommerce' ),
+					'maxLength'   => 200,
 				),
 				'per_page' => array(
 					'type'    => 'integer',
