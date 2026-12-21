@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Utilities\InCartQuantity;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
+use Automattic\WooCommerce\Proxies\LegacyProxy;
 
 /**
  * ProductButton class.
@@ -96,7 +97,8 @@ class ProductButton extends AbstractBlock {
 
 		$number_of_items_in_cart  = InCartQuantity::for_product( $product->get_id() );
 		$is_product_purchasable   = $this->is_product_purchasable( $product );
-		$cart_redirect_after_add  = get_option( 'woocommerce_cart_redirect_after_add' ) === 'yes' && ! is_cart() && ! is_checkout();
+		$is_cart_or_checkout_page = $this->is_cart_or_checkout_page();
+		$cart_redirect_after_add  = get_option( 'woocommerce_cart_redirect_after_add' ) === 'yes' && ! $is_cart_or_checkout_page;
 		$ajax_add_to_cart_enabled = get_option( 'woocommerce_enable_ajax_add_to_cart' ) === 'yes';
 		$is_ajax_button           = ( ( $ajax_add_to_cart_enabled && $product->supports( 'ajax_add_to_cart' ) ) || $is_descendant_of_add_to_cart_form ) && $is_product_purchasable && ! $cart_redirect_after_add;
 		$html_element             = $is_ajax_button || ( $is_descendant_of_add_to_cart_form && ! $product->is_type( ProductType::EXTERNAL ) ) ? 'button' : 'a';
@@ -334,7 +336,7 @@ class ProductButton extends AbstractBlock {
 				'{div_directives}'         => $is_ajax_button ? $div_directives : '',
 				'{button_directives}'      => $is_ajax_button ? $button_directives : $anchor_directive,
 				'{span_button_directives}' => $is_ajax_button ? $span_button_directives : '',
-				'{view_cart_html}'         => $is_ajax_button && CartCheckoutUtils::has_cart_page() && ! $is_descendant_of_add_to_cart_form && ! is_cart() && ! is_checkout() ? $this->get_view_cart_html() : '',
+				'{view_cart_html}'         => $is_ajax_button && CartCheckoutUtils::has_cart_page() && ! $is_descendant_of_add_to_cart_form && ! $is_cart_or_checkout_page ? $this->get_view_cart_html() : '',
 			)
 		);
 
@@ -357,6 +359,20 @@ class ProductButton extends AbstractBlock {
 		$product = $previous_product;
 
 		return $html;
+	}
+
+	/**
+	 * Check whether the current page is the cart or checkout page.
+	 *
+	 * Goes through LegacyProxy so tests can mock the result: once WOOCOMMERCE_CART or WOOCOMMERCE_CHECKOUT
+	 * is defined, is_cart() or is_checkout() returns true for the rest of the request.
+	 *
+	 * @return bool
+	 */
+	private function is_cart_or_checkout_page(): bool {
+		$legacy_proxy = wc_get_container()->get( LegacyProxy::class );
+
+		return (bool) $legacy_proxy->call_function( 'is_cart' ) || (bool) $legacy_proxy->call_function( 'is_checkout' );
 	}
 
 	/**

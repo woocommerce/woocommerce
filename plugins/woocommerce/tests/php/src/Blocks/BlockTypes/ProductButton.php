@@ -9,7 +9,7 @@ use WC_Helper_Product;
 /**
  * Tests for the Product Button block type.
  */
-class ProductButton extends \WP_UnitTestCase {
+class ProductButton extends \WC_Unit_Test_Case {
 
 	/**
 	 * Previous WooCommerce options to restore after each test.
@@ -21,19 +21,28 @@ class ProductButton extends \WP_UnitTestCase {
 	/**
 	 * Set up test options.
 	 */
-	protected function setUp(): void {
+	public function setUp(): void {
 		parent::setUp();
 
 		foreach ( array( 'woocommerce_cart_redirect_after_add', 'woocommerce_enable_ajax_add_to_cart' ) as $option_name ) {
 			$this->previous_options[ $option_name ] = get_option( $option_name, null );
 			update_option( $option_name, 'no' );
 		}
+
+		// Earlier tests leave WOOCOMMERCE_CART and WOOCOMMERCE_CHECKOUT defined for the rest of the process, so the real
+		// is_cart() and is_checkout() can never return false again here. Start each test on neither page.
+		$this->register_legacy_proxy_function_mocks(
+			array(
+				'is_cart'     => '__return_false',
+				'is_checkout' => '__return_false',
+			)
+		);
 	}
 
 	/**
 	 * Restore test options and remove the published `woocommerce` state, which the base class does not reset.
 	 */
-	protected function tearDown(): void {
+	public function tearDown(): void {
 		try {
 			foreach ( $this->previous_options as $option_name => $value ) {
 				if ( null === $value ) {
@@ -225,19 +234,14 @@ class ProductButton extends \WP_UnitTestCase {
 		update_option( 'woocommerce_cart_redirect_after_add', 'yes' );
 		$product = WC_Helper_Product::create_simple_product();
 
-		$is_cart     = 'cart' === $page ? '__return_true' : '__return_false';
-		$is_checkout = 'checkout' === $page ? '__return_true' : '__return_false';
-		add_filter( 'woocommerce_is_cart', $is_cart );
-		add_filter( 'woocommerce_is_checkout', $is_checkout );
-
-		try {
-			$markup    = $this->render_product_button( $product );
-			$processor = new \WP_HTML_Tag_Processor( $markup );
-			$this->assertTrue( $processor->next_tag( $expected_tag ), "The Product Button should render as a {$expected_tag} on the {$page} page." );
-		} finally {
-			remove_filter( 'woocommerce_is_cart', $is_cart );
-			remove_filter( 'woocommerce_is_checkout', $is_checkout );
+		if ( 'cart' === $page || 'checkout' === $page ) {
+			$page_check = 'cart' === $page ? 'is_cart' : 'is_checkout';
+			$this->register_legacy_proxy_function_mocks( array( $page_check => '__return_true' ) );
 		}
+
+		$markup    = $this->render_product_button( $product );
+		$processor = new \WP_HTML_Tag_Processor( $markup );
+		$this->assertTrue( $processor->next_tag( $expected_tag ), "The Product Button should render as a {$expected_tag} on the {$page} page." );
 	}
 
 	/**
