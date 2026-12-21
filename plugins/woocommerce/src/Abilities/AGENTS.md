@@ -13,7 +13,7 @@ The docblocks here are the reference for extension developers and their agents.
 - Give each `register_*` method an `Example:` block, in the format of the WordPress abilities API.
 - Check every example against the code: each context method it calls exists, and its arguments and return values are what the runtime passes and expects.
 - Label each field key "For a readable field." or "For a writable field.". Write "Optional." only for a key that neither shape needs.
-- Describe refusals with a returned WP_Error. Do not document thrown exceptions.
+- Describe refusals with a returned WP_Error. Do not document a thrown exception as a way to refuse. A callback that cannot refuse, such as an after-complete callback, says that throwing is how it reports a failure.
 - Put what differs by resource, such as its ID, its type and its query clauses, on the `ExtensibleAbilitiesResource` constant.
 
 ## Keep shared code independent of resource types

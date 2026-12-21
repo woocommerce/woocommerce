@@ -24,7 +24,10 @@ final class ExtensibleAbilitiesResource {
 
 	/**
 	 * Registered customers. The ID is the user ID, and the type is the role. The list ability runs `include_ids`
-	 * and `exclude_ids`.
+	 * and `exclude_ids`. It lists the customers in the Analytics customer table, which adds a registered user only
+	 * when its role is in the `woocommerce_analytics_customer_roles` filter, `customer` by default. The customer
+	 * data store does not save the role on an update, so a field that writes the role sets it in
+	 * `after_save_callback`.
 	 *
 	 * @var string
 	 */

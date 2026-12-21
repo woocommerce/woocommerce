@@ -25,6 +25,9 @@ defined( 'ABSPATH' ) || exit;
  * constants also say, for each resource, what the ID and the type of an object are, and which query clauses
  * its list ability runs.
  *
+ * The registrations apply to the abilities that WooCommerce registers. An ability that another extension registers,
+ * such as one for subscriptions, does not return or write the fields.
+ *
  * The API is experimental while the `extensible_abilities` feature exists.
  *
  * @since 11.3.0
@@ -144,6 +147,14 @@ class ExtensibleAbilities {
 	 *     @type array    $input_schema        For a writable field. JSON schema of the value a client sends. One
 	 *                                         `type`, or an `anyOf` where each branch has one `type`. A value can be
 	 *                                         null only where the schema allows null, and null means "clear the value".
+	 *                                         WordPress checks the value with draft-04 rules. `exclusiveMinimum` is
+	 *                                         a boolean that applies to `minimum`, so `exclusiveMinimum: 0` alone
+	 *                                         accepts -1, and clients that read a newer draft reject the boolean.
+	 *                                         Check an exclusive bound in `validate_callback` instead. Of the
+	 *                                         `format` values, `email`, `date-time`, `uuid`, `ip` and `hex-color`
+	 *                                         are checked, and others, such as `date`, are not. An array field
+	 *                                         accepts a single value as a list of that value, and splits a string
+	 *                                         at its commas.
 	 *     @type callable $validate_callback   `function( object $object, mixed $value ): ?WP_Error`. For a writable
 	 *                                         field. Checks the sent value against the object, and returns a WP_Error
 	 *                                         to refuse the value, or null to accept it. It runs after Core applies the
@@ -331,9 +342,11 @@ class ExtensibleAbilities {
 	 *
 	 * It runs once for each call that saves, deletes or trashes an object of the resource, after the save is
 	 * committed, and cannot refuse the change. Cause side effects from here, not from a WooCommerce hook that fires
-	 * during the save, because a rollback does not undo them.
+	 * during the save, because a rollback does not undo them. This includes the stock hooks, such as
+	 * `woocommerce_low_stock`, which Core's own stock changes fire during the save, such as when an order's status
+	 * reduces stock.
 	 *
-	 * When the callback fails, the change stays saved and the other callbacks still run. The client is told the
+	 * When the callback throws, the change stays saved and the other callbacks still run. The client is told the
 	 * change is saved, so it does not send it again, and nothing retries the side effect. Retry it from the
 	 * extension, such as with a scheduled action.
 	 *
@@ -361,7 +374,8 @@ class ExtensibleAbilities {
 	 *     @type string   $namespace Slug of the extension that owns the callback, such as `my_extension`.
 	 *     @type callable $callback  `function( AfterCompleteContext $context ): void`. Receives the objects the call
 	 *                               saved, deleted and trashed, its primary object, and the field values it sent. It
-	 *                               may save and cause side effects.
+	 *                               may save and cause side effects. To report a failure, it throws: a returned
+	 *                               WP_Error is ignored.
 	 * }
 	 */
 	public static function register_after_complete( array $args ): void {
