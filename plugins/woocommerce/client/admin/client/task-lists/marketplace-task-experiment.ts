@@ -1,7 +1,6 @@
 /**
  * External dependencies
  */
-import { __ } from '@wordpress/i18n';
 import { useEffect, useState } from '@wordpress/element';
 import {
 	dangerouslyGetExperimentAssignment,
@@ -10,38 +9,24 @@ import {
 import type { TaskListType } from '@woocommerce/data';
 
 export const MARKETPLACE_TASK_EXPERIMENT_NAME =
-	'woocommerce_marketplace_task_202611';
+	'woocommerce_marketplace_task_202701';
 
 const CONTROL = 'control';
-const COPY_PAYMENTS_SHIPPING_MARKETING = 'copy_payments_shipping_marketing';
-const COPY_FREE_AND_PAID = 'copy_free_and_paid';
 const FIRST_POSITION = 'first_position';
 
-type Variation =
-	| typeof CONTROL
-	| typeof COPY_PAYMENTS_SHIPPING_MARKETING
-	| typeof COPY_FREE_AND_PAID
-	| typeof FIRST_POSITION;
+type Variation = typeof CONTROL | typeof FIRST_POSITION;
 
 export const MARKETPLACE_TASK_LIST_ID = 'extended';
 const TASK_ID = 'extend-store';
 
-// 2027-03-01 00:00 UTC. No assignment is requested after this.
-const END_TIMESTAMP = Date.UTC( 2027, 2, 1 );
+// 2027-07-01 00:00 UTC. No assignment is requested after this.
+const END_TIMESTAMP = Date.UTC( 2027, 6, 1 );
 
 // The ExPlat client waits 5 or 10 seconds before it falls back, too long to hold the home screen list.
 export const ASSIGNMENT_TIMEOUT_MS = 3000;
 
-const toVariation = ( variationName: string | null ): Variation => {
-	switch ( variationName ) {
-		case COPY_PAYMENTS_SHIPPING_MARKETING:
-		case COPY_FREE_AND_PAID:
-		case FIRST_POSITION:
-			return variationName;
-		default:
-			return CONTROL;
-	}
-};
+const toVariation = ( variationName: string | null ): Variation =>
+	variationName === FIRST_POSITION ? FIRST_POSITION : CONTROL;
 
 // The Marketplace task when `taskList` is the extended list.
 const findMarketplaceTask = ( taskList: TaskListType | undefined ) =>
@@ -50,7 +35,8 @@ const findMarketplaceTask = ( taskList: TaskListType | undefined ) =>
 		: undefined;
 
 /**
- * Whether the test is running and the visible extended list renders the Marketplace task, so an assignment logs a real exposure.
+ * Whether the test is running and the visible extended list renders the Marketplace task below another task, so the
+ * variations look different and an assignment logs a real exposure.
  */
 const isMarketplaceTaskInTest = ( taskLists: TaskListType[] ): boolean => {
 	if ( ! window.wcTracks?.isEnabled || Date.now() >= END_TIMESTAMP ) {
@@ -60,16 +46,18 @@ const isMarketplaceTaskInTest = ( taskLists: TaskListType[] ): boolean => {
 	const taskList = taskLists.find(
 		( { id } ) => id === MARKETPLACE_TASK_LIST_ID
 	);
-	const task = taskList?.isVisible
-		? findMarketplaceTask( taskList )
-		: undefined;
-
 	// Same rule TaskList uses to render tasks in an extended list (getVisibleTasks drops dismissed ones).
-	return !! task && ! task.isComplete && ! task.isDismissed;
+	const renderedTasks = taskList?.isVisible
+		? taskList.tasks.filter(
+				( { isComplete, isDismissed } ) => ! isComplete && ! isDismissed
+			)
+		: [];
+
+	return renderedTasks.findIndex( ( { id } ) => id === TASK_ID ) > 0;
 };
 
 /**
- * Apply the variation's title or position to the Marketplace task. Other lists are returned as they are.
+ * Move the Marketplace task to the top of its list for the first_position variation. Other lists are returned as they are.
  */
 export const applyMarketplaceTaskVariation = (
 	taskList: TaskListType,
@@ -77,30 +65,13 @@ export const applyMarketplaceTaskVariation = (
 ): TaskListType => {
 	const task = findMarketplaceTask( taskList );
 
-	if ( ! task || variation === CONTROL ) {
+	if ( ! task || variation !== FIRST_POSITION ) {
 		return taskList;
 	}
 
-	if ( variation === FIRST_POSITION ) {
-		return {
-			...taskList,
-			tasks: [ task, ...taskList.tasks.filter( ( t ) => t !== task ) ],
-		};
-	}
-
-	const title =
-		variation === COPY_PAYMENTS_SHIPPING_MARKETING
-			? __(
-					'Add payments, shipping and marketing extensions',
-					'woocommerce'
-				)
-			: __( 'Browse free and paid extensions', 'woocommerce' );
-
 	return {
 		...taskList,
-		tasks: taskList.tasks.map( ( t ) =>
-			t === task ? { ...t, title } : t
-		),
+		tasks: [ task, ...taskList.tasks.filter( ( t ) => t !== task ) ],
 	};
 };
 
@@ -126,9 +97,9 @@ const readCachedAssignment = (): CachedAssignment | null => {
 };
 
 /**
- * Variation for the Marketplace task, decided once per mount when the task is first shown: a live stored assignment
- * right away, otherwise an ExPlat request. The variation then sticks for the mount, so dismissing the task doesn't
- * reorder the list.
+ * Variation for the Marketplace task, decided once per mount the first time the task is shown below another task:
+ * a live stored assignment right away, otherwise an ExPlat request. The variation then sticks for the mount, so
+ * dismissing the task doesn't reorder the list.
  */
 export const useMarketplaceTaskVariation = ( {
 	taskLists,
