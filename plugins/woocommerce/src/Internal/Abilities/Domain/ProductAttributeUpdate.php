@@ -48,7 +48,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Update product attribute', 'woocommerce' ),
-			'description'         => __( 'Change the name, slug, type, term sort order or archives of a global product attribute. A new slug renames its pa_ taxonomy: products and variations keep their values, but saved filter links and term archive URLs with the old slug stop working, so a slug change also needs confirm_slug_change. Returns previous with the stored values of the changed fields; send them back to undo the change.', 'woocommerce' ),
+			'description'         => __( 'Change the name, slug, type, term sort order or archives of a global product attribute. A new slug renames its pa_ taxonomy and breaks links that use the old one. Returns previous, the old values of the changed fields, to undo the change.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::build_output_schema(),
