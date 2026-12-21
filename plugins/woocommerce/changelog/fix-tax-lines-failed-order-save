@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep an order's tax lines unchanged when saving the order fails after its taxes are recalculated.
