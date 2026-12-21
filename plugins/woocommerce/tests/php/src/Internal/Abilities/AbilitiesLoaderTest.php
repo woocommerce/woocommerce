@@ -423,7 +423,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/customer-delete'             => array(
 				'readonly'    => false,
-				'idempotent'  => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/product-review-update'       => array(
