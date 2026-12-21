@@ -349,7 +349,9 @@ class OrderController {
 		$this->validate_coupons( $order );
 		$this->validate_email( $order );
 		$this->validate_selected_shipping_methods( $needs_shipping, $chosen_shipping_methods );
-		$this->validate_addresses( $order, $needs_shipping );
+		if ( $this->should_validate_addresses( $order ) ) {
+			$this->validate_addresses( $order, $needs_shipping );
+		}
 		$this->validate_shipping_was_not_skipped_for_missing_address( $needs_shipping );
 
 		// Perform custom validations.
@@ -774,6 +776,33 @@ class OrderController {
 				400
 			);
 		}
+	}
+
+	/**
+	 * Tells whether checkout validates the billing and shipping address of an order.
+	 *
+	 * @param \WC_Order $order Order object.
+	 * @return bool
+	 */
+	private function should_validate_addresses( \WC_Order $order ): bool {
+		/**
+		 * Filters whether checkout validates the order's billing and shipping address: that the store sells and ships
+		 * to the country, and that the required fields are filled in.
+		 *
+		 * Only false skips the validation. The filter does not run when paying for an existing order. It also runs when
+		 * a UCP checkout session is completed, so a callback should check which request it is in.
+		 *
+		 * The checks on the request itself still apply: the format of the address, and required additional checkout
+		 * fields in the address.
+		 *
+		 * @internal For use by WooCommerce core only. It can change or be removed without notice.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param bool      $validate Whether to validate the addresses. Default true.
+		 * @param \WC_Order $order    Order being placed.
+		 */
+		return false !== apply_filters( 'internal_woocommerce_store_api_checkout_validate_addresses', true, $order );
 	}
 
 	/**
