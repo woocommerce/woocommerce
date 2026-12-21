@@ -17,17 +17,70 @@ defined( 'ABSPATH' ) || exit;
 trait ProductTermAbilityTrait {
 
 	/**
-	 * Get the taxonomy input schema, limited to product taxonomies.
+	 * Get the taxonomy input schema. The abilities check the taxonomy when they run, because an attribute or an
+	 * extension can add one after they register.
 	 *
-	 * @param string $description Field description.
 	 * @return array
 	 */
-	private static function get_taxonomy_input_schema( string $description ): array {
+	private static function get_taxonomy_input_schema(): array {
 		return array(
-			'description' => $description,
+			'description' => sprintf(
+				/* translators: %s: list of taxonomy names. */
+				__( 'Product taxonomy: %s, or the slug of a global attribute from product-attributes-query, such as pa_color.', 'woocommerce' ),
+				implode( ', ', self::get_product_taxonomies() )
+			),
 			'type'        => 'string',
-			'pattern'     => '^(product_cat|product_tag|product_brand|pa_[^\\s]+)$',
+			'minLength'   => 1,
 		);
+	}
+
+	/**
+	 * Get the product taxonomies that the term abilities accept, other than global attributes.
+	 *
+	 * @return string[]
+	 */
+	private static function get_product_taxonomies(): array {
+		$core_taxonomies = array( 'product_cat', 'product_tag', 'product_brand', 'product_shipping_class' );
+
+		/**
+		 * Filter the product taxonomies that the product term abilities read and write.
+		 *
+		 * Global attributes (`pa_*`) are always accepted and cannot be added here. An extension adds a taxonomy
+		 * that it registers for the `product` post type, such as one for vendors. The abilities check access with
+		 * the capabilities of the taxonomy, as the REST term endpoints do. A taxonomy that does not exist, or
+		 * that is not registered for products, is skipped.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string[] $taxonomies Taxonomy names.
+		 */
+		$taxonomies = apply_filters( 'woocommerce_ability_product_term_taxonomies', $core_taxonomies );
+
+		if ( ! is_array( $taxonomies ) ) {
+			wc_doing_it_wrong( 'woocommerce_ability_product_term_taxonomies', 'The filter must return a list of taxonomy names.', '11.5.0' );
+			$taxonomies = $core_taxonomies;
+		}
+
+		return array_values(
+			array_unique(
+				array_filter(
+					$taxonomies,
+					static fn( $taxonomy ) => is_string( $taxonomy ) && 0 !== strpos( $taxonomy, 'pa_' ) && is_object_in_taxonomy( 'product', $taxonomy )
+				)
+			)
+		);
+	}
+
+	/**
+	 * Check whether the term abilities accept a taxonomy: a filtered product taxonomy or a global attribute.
+	 *
+	 * Another plugin can register its own `pa_` taxonomy, so a `pa_` one must be a registered global attribute.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return bool
+	 */
+	private static function is_available_product_taxonomy( string $taxonomy ): bool {
+		return 0 === strpos( $taxonomy, 'pa_' ) ? taxonomy_is_product_attribute( $taxonomy ) : in_array( $taxonomy, self::get_product_taxonomies(), true );
 	}
 
 	/**
@@ -39,38 +92,30 @@ trait ProductTermAbilityTrait {
 	 * @return bool
 	 */
 	private static function can_manage_product_terms( string $taxonomy, string $context, int $object_id = 0 ): bool {
-		if ( ! taxonomy_exists( $taxonomy ) ) {
-			// Let execute() tell a store manager that the attribute does not exist, rather than refuse access.
+		if ( ! self::is_available_product_taxonomy( $taxonomy ) ) {
+			// Let the ability tell a store manager which taxonomies it accepts, rather than refuse access.
 			return (bool) wc_rest_check_manager_permissions( 'attributes', 'read' );
 		}
 		return (bool) wc_rest_check_product_term_permissions( $taxonomy, $context, $object_id );
 	}
 
 	/**
-	 * Get the error for a taxonomy that is not registered, such as a deleted attribute.
+	 * Get the error for a taxonomy that the term abilities do not accept, such as a deleted attribute.
 	 *
 	 * @param string $taxonomy Taxonomy name.
 	 * @return \WP_Error
 	 */
-	private static function get_unknown_taxonomy_error( string $taxonomy ): \WP_Error {
+	private static function get_unavailable_taxonomy_error( string $taxonomy ): \WP_Error {
 		return new \WP_Error(
 			'woocommerce_ability_product_term_taxonomy_unknown',
-			/* translators: %s: taxonomy name. */
-			sprintf( __( 'The taxonomy "%s" does not exist. Use product-attributes-query to list the global attributes.', 'woocommerce' ), $taxonomy ),
+			sprintf(
+				/* translators: 1: taxonomy name, 2: list of taxonomy names. */
+				__( 'The taxonomy "%1$s" is not available. Use %2$s, or the slug of a global attribute from product-attributes-query.', 'woocommerce' ),
+				$taxonomy,
+				implode( ', ', self::get_product_taxonomies() )
+			),
 			array( 'status' => 404 )
 		);
-	}
-
-	/**
-	 * Check that a write targets a product taxonomy, where a `pa_` one must be a registered global attribute.
-	 *
-	 * Another plugin can register its own `pa_` taxonomy, which the input pattern alone would let through.
-	 *
-	 * @param string $taxonomy Taxonomy name.
-	 * @return bool
-	 */
-	private static function is_writable_product_taxonomy( string $taxonomy ): bool {
-		return 0 === strpos( $taxonomy, 'pa_' ) ? taxonomy_is_product_attribute( $taxonomy ) : taxonomy_exists( $taxonomy );
 	}
 
 	/**
@@ -89,7 +134,7 @@ trait ProductTermAbilityTrait {
 				'minLength' => 1,
 			),
 			'parent'      => array(
-				'description' => __( 'Parent term ID, for categories and brands only. Zero makes a top-level term.', 'woocommerce' ),
+				'description' => __( 'Parent term ID, for taxonomies with a hierarchy, such as categories and brands. Zero makes a top-level term.', 'woocommerce' ),
 				'type'        => 'integer',
 				'minimum'     => 0,
 			),
@@ -228,7 +273,7 @@ trait ProductTermAbilityTrait {
 		);
 		if ( taxonomy_is_product_attribute( $term->taxonomy ) ) {
 			$output['menu_order'] = (int) get_term_meta( $term->term_id, 'order', true );
-		} elseif ( 'product_tag' !== $term->taxonomy ) {
+		} elseif ( in_array( $term->taxonomy, array( 'product_cat', 'product_brand' ), true ) ) {
 			$output['parent']     = $term->parent;
 			$display              = get_term_meta( $term->term_id, 'display_type', true );
 			$output['display']    = $display ? $display : 'default';
@@ -261,6 +306,8 @@ trait ProductTermAbilityTrait {
 					}
 				}
 			}
+		} elseif ( is_taxonomy_hierarchical( $term->taxonomy ) ) {
+			$output['parent'] = $term->parent;
 		}
 		return ExtensibleAbilitiesRuntime::add_fields_to_object( $output, 'product_term', $term );
 	}

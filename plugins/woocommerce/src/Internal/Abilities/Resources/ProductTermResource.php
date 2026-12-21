@@ -12,7 +12,7 @@ use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The `product_term` resource: product categories, tags, brands and attribute terms, as WP_Term objects. A
+ * The `product_term` resource: the terms of the product taxonomies that the term abilities accept, as WP_Term objects. A
  * `meta_query` reads term meta.
  *
  * @internal

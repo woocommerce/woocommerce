@@ -56,7 +56,7 @@ class ProductTermDelete extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Delete product term', 'woocommerce' ),
-			'description'         => __( 'Permanently delete a product category, tag, brand or global attribute term. Products left without a category get the default one. Returns the deleted term; product-term-create can add it back, but not its product assignments.', 'woocommerce' ),
+			'description'         => __( 'Permanently delete a term of a product taxonomy, such as a category, tag, brand, shipping class or global attribute term. Products left without a category get the default one. Returns the deleted term; product-term-create can add it back, but not its product assignments.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_entity_output_schema( 'term', self::get_written_term_output_schema() ),
@@ -116,8 +116,8 @@ class ProductTermDelete extends ActionableAbility {
 		$this->deleting = array();
 		$this->deleted  = array();
 		$taxonomy       = $input['taxonomy'];
-		if ( ! self::is_writable_product_taxonomy( $taxonomy ) ) {
-			return self::get_unknown_taxonomy_error( $taxonomy );
+		if ( ! self::is_available_product_taxonomy( $taxonomy ) ) {
+			return self::get_unavailable_taxonomy_error( $taxonomy );
 		}
 
 		$term = get_term( $input['id'], $taxonomy );
@@ -222,7 +222,7 @@ class ProductTermDelete extends ActionableAbility {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'taxonomy' => self::get_taxonomy_input_schema( __( 'Product taxonomy of the term: product_cat, product_tag, product_brand, or the slug of a global attribute.', 'woocommerce' ) ),
+				'taxonomy' => self::get_taxonomy_input_schema(),
 				'id'       => array(
 					'type'    => 'integer',
 					'minimum' => 1,
