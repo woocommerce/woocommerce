@@ -51,6 +51,8 @@ const DISPLAY_STYLE_CONTEXT_KEYS = [
 	'woocommerce/selectableItems',
 ];
 
+const MAX_PRICE_RANGES = 10;
+
 type InspectorProps = EditProps & {
 	catalogMin: number;
 	catalogMax: number;
@@ -80,6 +82,8 @@ export const PriceRangesControl = ( {
 	);
 	const points = cleanSplitPoints( priceRanges );
 	const lastPoint = points.at( -1 ) ?? 0;
+	// N range ends make N + 1 ranges.
+	const isFull = points.length + 1 >= MAX_PRICE_RANGES;
 	const { prefix, suffix } = getCurrency();
 	// How many times each price box was reset, so a box left with a price below 1 shows the saved price again.
 	const [ resetCounts, setResetCounts ] = useState< number[] >( [] );
@@ -106,7 +110,20 @@ export const PriceRangesControl = ( {
 					<Button
 						icon={ plus }
 						size="small"
-						label={ __( 'Add range', 'woocommerce' ) }
+						label={
+							isFull
+								? sprintf(
+										/* translators: %d is the most price ranges a filter can have. */
+										__(
+											'You can add up to %d ranges',
+											'woocommerce'
+										),
+										MAX_PRICE_RANGES
+									)
+								: __( 'Add range', 'woocommerce' )
+						}
+						disabled={ isFull }
+						accessibleWhenDisabled
 						onClick={ addRange }
 					/>
 					<DropdownMenu
