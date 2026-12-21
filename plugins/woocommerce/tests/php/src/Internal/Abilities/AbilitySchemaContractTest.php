@@ -63,7 +63,9 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	 * @testdox Should pair every create and update ability with a query, unless it is listed as a write without one.
 	 */
 	public function test_writes_have_a_query(): void {
-		$names      = self::get_ability_names();
+		$names = self::get_ability_names();
+		$this->assertContains( 'woocommerce/products-query', $names, 'The Core abilities should be registered, or every case passes without checking anything.' );
+
 		$violations = array();
 		foreach ( $names as $name ) {
 			if ( preg_match( '/-(create|update)$/', $name ) && null === self::find_query( $name, $names ) && ! isset( self::WRITES_WITHOUT_QUERY[ $name ] ) ) {
