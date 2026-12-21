@@ -375,7 +375,11 @@ jobs:
             echo "::warning::$TAG publishes no QIT test packages, so QIT's \`latest\` stays where it is: $labels"
             exit 0
           fi
-          gh workflow run qit-test-packages.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          if ! dispatched=$(gh workflow run qit-test-packages.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" 2>&1); then
+            echo "::warning::Could not start QIT test packages from $TAG, so QIT's \`latest\` stays where it is. Start it with \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref $TAG\`: $dispatched"
+            exit 0
+          fi
+          echo "$dispatched"
           echo "✅ Started [QIT test packages](https://github.com/$GITHUB_REPOSITORY/actions/workflows/qit-test-packages.yml) from $TAG, the newest release of the stable line $VERSION is on." >> "$GITHUB_STEP_SUMMARY"
 
   notify-release:
