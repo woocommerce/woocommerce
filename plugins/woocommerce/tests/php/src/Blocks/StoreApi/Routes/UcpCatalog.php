@@ -699,6 +699,21 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox An "Any" variation with every value taken by earlier variations should be a miss, not its siblings.
+	 */
+	public function test_any_variation_with_no_value_left_is_not_found(): void {
+		$product = \WC_Helper_Product::create_variation_product();
+		\WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-everything', 10, array() );
+		$taken = (string) \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-taken', 10, array() )->get_id();
+
+		$detail = $this->post( '/catalog/product', array( 'id' => $taken ) )->get_data();
+
+		$this->assertSame( 'error', $detail['ucp']['status'] );
+		$this->assertArrayNotHasKey( 'product', $detail );
+		$this->assertSame( array( 'not_found', '$.id' ), array( $detail['messages'][0]['code'], $detail['messages'][0]['path'] ) );
+	}
+
+	/**
 	 * The opaque cursor walks forward through the result set.
 	 */
 	public function test_search_cursor_advances_to_the_next_page(): void {

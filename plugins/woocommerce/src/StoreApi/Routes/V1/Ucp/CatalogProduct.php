@@ -118,8 +118,16 @@ class CatalogProduct extends AbstractCatalogRoute {
 		}
 
 		$resolved = $this->resolve_product( $id );
+		$bounds   = $this->price_bounds( $filters );
+		$product  = array();
 
-		if ( null === $resolved ) {
+		if ( null !== $resolved ) {
+			$this->mapper()->begin_response( $bounds );
+			$product = $this->mapper()->map_detail_product( $resolved['product'], $this->normalize_selected( $selected ), $resolved['variant_id'] );
+		}
+
+		// Without a price filter, only a variation whose every value earlier ones take maps to no variant.
+		if ( null === $resolved || ( empty( $product['variants'] ) && empty( $bounds ) ) ) {
 			// A missing product is reported in the envelope, not as a 404: UCP
 			// clients read `ucp.status` and `messages`, not the HTTP status.
 			return new \WP_REST_Response(
@@ -139,9 +147,6 @@ class CatalogProduct extends AbstractCatalogRoute {
 				200
 			);
 		}
-
-		$this->mapper()->begin_response( $this->price_bounds( $filters ) );
-		$product = $this->mapper()->map_detail_product( $resolved['product'], $this->normalize_selected( $selected ), $resolved['variant_id'] );
 
 		// `variants` cannot be empty, so a product the filters leave nothing of is an error.
 		if ( empty( $product['variants'] ) ) {

@@ -325,6 +325,11 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 				return $this->map_item( $product, $item, array(), false, array() );
 			}
 
+			// As is one with every value taken by earlier variations: it has no variant to lead with.
+			if ( ! $this->variant_specs( $variation_id, $attributes[ $variation_id ] ?? null, $axes, $values, $earlier, $available )->valid() ) {
+				return $this->map_item( $product, $item, array(), false, array() );
+			}
+
 			$own  = array_merge( $attributes[ $variation_id ] ?? array(), $values );
 			$open = array();
 			foreach ( $selected as $option ) {
