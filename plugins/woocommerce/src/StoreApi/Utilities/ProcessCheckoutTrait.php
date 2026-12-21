@@ -240,7 +240,7 @@ trait ProcessCheckoutTrait {
 		 * Hold coupons for the order as soon as the draft order is created.
 		 */
 		try {
-			// $this->order->get_billing_email() is already validated by validate_order_before_payment()
+			// validate_order_before_payment() already validated the billing email. It can be empty only when an email is not required.
 			$this->order->hold_applied_coupons( $this->order->get_billing_email() );
 		} catch ( \Exception $e ) {
 			// Turn the Exception into a RouteException for the API.
