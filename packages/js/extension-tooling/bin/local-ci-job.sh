@@ -30,11 +30,15 @@ git -C "$work/plugin" checkout -q --detach "$(git rev-parse HEAD)"
 cd "$work/plugin"
 
 if [[ $job == qit-package ]]; then
-	# Run the shared checker, including package discovery and both reporters.
-	url=https://raw.githubusercontent.com/woocommerce/.github/60b8aca00c1c94c5fbd495503bcdec3c11cf1859/actions/plugin-release-tools/qit-prepare.sh
+	# Run the checker from the woocommerce/.github commit that the plugin's PR
+	# workflow pins, including package discovery and both reporters.
+	sha=$(grep -rhoE 'woocommerce/\.github/\.github/workflows/plugin-pr-ci(-private-deps)?\.yml@[0-9a-f]{40}' .github/workflows | sed 's/.*@//' | sort -u || true)
+	if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
+		echo 'Expected one pinned woocommerce/.github PR workflow commit in .github/workflows.' >&2
+		exit 1
+	fi
+	url=https://raw.githubusercontent.com/woocommerce/.github/$sha/actions/plugin-release-tools/qit-prepare.sh
 	curl --fail --silent --show-error --proto '=https' --max-time 60 --retry 2 -o "$work/check.sh" "$url"
-	digest=b4796d982ec348a8017342832a26b4be94a2e045e0558eb02309c8d4626ff79b
-	printf '%s  %s\n' "$digest" "$work/check.sh" | shasum -a 256 -c -s
 	RUNNER_TEMP="$work" PLUGIN_SLUG="$2" bash "$work/check.sh" check
 	exit 0
 fi

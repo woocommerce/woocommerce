@@ -95,7 +95,7 @@ Frontend jobs that run JavaScript unit tests stay in GitHub Actions by default s
 
 ### QIT packages and PHPUnit
 
-The optional `qit-package` rule uses `local-ci-prepare qit-package` and the usual `local-ci-run` command. It runs the pinned shared package checker in a temporary clone so its dependency install cannot race other jobs. It requires Bash, Git, curl, shasum, jq, zip, unzip, Node.js, npm and pnpm. It checks Playwright discovery and the generated reports without starting a store or signing in to QIT.
+The optional `qit-package` rule uses `local-ci-prepare qit-package` and the usual `local-ci-run` command. It runs the shared package checker from the `woocommerce/.github` commit that the plugin's PR workflow pins, so local and Actions results use the same checks. It runs in a temporary clone so its dependency install cannot race other jobs. It requires Bash, Git, curl, jq, zip, unzip, Node.js, npm and pnpm. It checks Playwright discovery and the generated reports without starting a store or signing in to QIT.
 
 For PHPUnit, configure a named image per PHP version in `docker.images` and use `gh local-ci run --docker`. The image must run as a non-root user and provide the matching PHP CLI and extensions, Composer, WP-CLI, MySQL 8 server and clients, SVN, Git, Bash, jq, curl, tar and the Node.js and pnpm versions used by the launcher. Each job installs the committed plugin in a temporary clone and starts a fresh socket-only MySQL server. The installer only recreates its own database. For example, with a `php84` image and the plugin's tooling launcher, add this rule to `eligible`:
 

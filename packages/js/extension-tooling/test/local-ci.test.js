@@ -692,6 +692,83 @@ test( 'refuses a PHPUnit run outside the isolated local CI container', ( context
 	assert.match( result.stderr, /dedicated Docker image/ );
 } );
 
+test( 'runs the QIT package checker from the pinned shared PR workflow', ( context ) => {
+	const { directory } = plugin( context );
+	const bin = fs.mkdtempSync( path.join( os.tmpdir(), 'woo-local-ci-bin-' ) );
+	context.after( () => fs.rmSync( bin, { recursive: true, force: true } ) );
+	write(
+		bin,
+		'curl',
+		[
+			'#!/usr/bin/env bash',
+			'while [[ $# -gt 0 ]]; do',
+			'	case $1 in -o) out=$2; shift 2 ;; https://*) url=$1; shift ;; *) shift ;; esac',
+			'done',
+			'printf "%s\\n" "$url" >> "$CURL_LOG"',
+			'printf \'echo "checker $1 $PLUGIN_SLUG"\\n\' > "$out"',
+			'',
+		].join( '\n' )
+	);
+	fs.chmodSync( path.join( bin, 'curl' ), 0o755 );
+	const curlLog = path.join( bin, 'curl.log' );
+	const run = () =>
+		command(
+			directory,
+			process.execPath,
+			[
+				cli,
+				'local-ci-run',
+				JSON.stringify( {
+					type: 'qit-package',
+					slug: 'example-plugin',
+				} ),
+			],
+			{
+				PATH: `${ bin }${ path.delimiter }${ process.env.PATH }`,
+				CURL_LOG: curlLog,
+			}
+		);
+	const caller = ( workflow, sha ) =>
+		`jobs:\n  ci:\n    uses: woocommerce/.github/.github/workflows/${ workflow }@${ sha }\n`;
+	const pinned = 'a'.repeat( 40 );
+
+	let result = run();
+	assert.notEqual( result.status, 0 );
+	assert.match( result.stderr, /Expected one pinned woocommerce\/\.github/ );
+	assert.ok( ! fs.existsSync( curlLog ) );
+
+	write(
+		directory,
+		'.github/workflows/ci.yml',
+		caller( 'plugin-pr-ci-private-deps.yml', pinned )
+	);
+	write(
+		directory,
+		'.github/workflows/cron.yml',
+		caller( 'plugin-cron-ci.yml', 'b'.repeat( 40 ) )
+	);
+	commit( directory );
+	result = run();
+	assert.equal( result.status, 0, result.stderr );
+	assert.match( result.stdout, /checker check example-plugin/ );
+	assert.equal(
+		fs.readFileSync( curlLog, 'utf8' ),
+		`https://raw.githubusercontent.com/woocommerce/.github/${ pinned }/actions/plugin-release-tools/qit-prepare.sh\n`
+	);
+
+	write(
+		directory,
+		'.github/workflows/manual.yml',
+		caller( 'plugin-pr-ci.yml', 'c'.repeat( 40 ) )
+	);
+	commit( directory );
+	fs.unlinkSync( curlLog );
+	result = run();
+	assert.notEqual( result.status, 0 );
+	assert.match( result.stderr, /Expected one pinned woocommerce\/\.github/ );
+	assert.ok( ! fs.existsSync( curlLog ) );
+} );
+
 test( 'resolves previous WordPress like Actions and drops only that leg when offline', ( context ) => {
 	const { directory } = plugin( context );
 	write(
