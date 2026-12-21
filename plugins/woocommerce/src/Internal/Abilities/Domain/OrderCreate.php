@@ -237,27 +237,22 @@ class OrderCreate extends ActionableAbility {
 
 		$this->lines_sent = ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] );
 
+		// On a staged order, the status is staged, so save() finds it set. Not a manual change, as in REST and wc_create_order().
+		if ( $this->was_staged && $subject->get_status() !== $this->status ) {
+			$subject->stage_status( $this->status );
+		}
+
 		return $this->line_objects;
 	}
 
 	/**
-	 * Stage the totals once the field writes are applied, then the status.
+	 * Stage the totals once the field writes are applied.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}>
 	 */
 	protected function after_field_writes( $subject ) {
-		$added = $this->finish_line_changes( $subject );
-		if ( is_wp_error( $added ) ) {
-			return $added;
-		}
-
-		// On a staged order, the status is staged, so save() finds it set, unless a stage_callback already moved the order off pending. Not a manual change, as in REST and wc_create_order().
-		if ( $this->was_staged && $subject->has_status( OrderStatus::PENDING ) && $subject->get_status() !== $this->status ) {
-			$subject->stage_status( $this->status );
-		}
-
-		return $added;
+		return $this->finish_line_changes( $subject );
 	}
 
 	/**

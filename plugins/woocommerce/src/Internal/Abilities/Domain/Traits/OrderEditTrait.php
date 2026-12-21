@@ -110,8 +110,8 @@ trait OrderEditTrait {
 	/**
 	 * Once the field writes are applied, compare the lines with the lines at the start, whichever of the input,
 	 * an order field or a line field changed them. A line that is new, removed or has new line data, such as a
-	 * price, a quantity or a product, changes the order. Meta data does not. On an order that is not editable,
-	 * such a change is refused. Otherwise the totals are staged, so they include a line or a price that a
+	 * price, a quantity or a product, changes the order. Meta data does not. On a saved order that is not
+	 * editable, such a change is refused. Otherwise the totals are staged, so they include a line or a price that a
 	 * `stage_callback` added.
 	 *
 	 * @param \WC_Order $order Order.
@@ -146,7 +146,7 @@ trait OrderEditTrait {
 		$this->removed_lines = array_diff_key( $this->lines_at_start, $lines );
 		$changed             = $changed || ! empty( $this->removed_lines );
 
-		if ( ! $order->is_editable() ) {
+		if ( $order->get_id() && ! $order->is_editable() ) {
 			return $changed ? self::order_not_editable( $order ) : array();
 		}
 		if ( $changed || $this->lines_sent ) {

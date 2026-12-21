@@ -70,9 +70,12 @@ trait ExtensibleAbilitiesTestTrait {
 			wp_unregister_ability( $name );
 		}
 		$callback = array( AbilitiesLoader::class, 'register_abilities' );
+		$hooked   = false !== has_action( 'wp_abilities_api_init', $callback );
 		add_action( 'wp_abilities_api_init', $callback );
 		do_action( 'wp_abilities_api_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WordPress core action.
-		remove_action( 'wp_abilities_api_init', $callback );
+		if ( ! $hooked ) {
+			remove_action( 'wp_abilities_api_init', $callback );
+		}
 		$this->abilities_registered_again = array_unique( array_merge( $this->abilities_registered_again, $names ) );
 	}
 
