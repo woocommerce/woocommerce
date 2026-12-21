@@ -26,8 +26,6 @@ class LogMessageMasker {
 		'ValueError',
 		'ArithmeticError',
 		'DivisionByZeroError',
-		'ParseError',
-		'CompileError',
 		'UnhandledMatchError',
 	);
 
@@ -41,7 +39,6 @@ class LogMessageMasker {
 		'Allowed memory size of ',
 		'Out of memory',
 		'Maximum execution time of ',
-		'Maximum function nesting level ',
 		'syntax error, ',
 		'Cannot redeclare ',
 		'Cannot declare class ',
