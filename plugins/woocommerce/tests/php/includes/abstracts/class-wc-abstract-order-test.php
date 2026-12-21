@@ -3424,4 +3424,33 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		$this->assertTrue( wc_get_order( $id )->delete( true ), 'Permanently deleting the reloaded order should succeed.' );
 		$this->assertFalse( wc_get_order( $id ), 'The order should no longer exist.' );
 	}
+
+	/**
+	 * @testdox calculate_totals() preserves order currency decimals when store currency has fewer decimals.
+	 */
+	public function test_calculate_totals_uses_order_currency_decimals(): void {
+		$prev_currency = get_option( 'woocommerce_currency' );
+		$prev_decimals = get_option( 'woocommerce_price_num_decimals' );
+
+		update_option( 'woocommerce_currency', 'JPY' );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+
+		$order = new WC_Order();
+		$order->set_currency( 'USD' );
+		$item = new WC_Order_Item_Product();
+		$item->set_name( 'Test Product' );
+		$item->set_quantity( 1 );
+		$item->set_subtotal( '9.75' );
+		$item->set_total( '9.75' );
+		$order->add_item( $item );
+
+		try {
+			$order->calculate_totals( false );
+			$this->assertSame( '9.75', $order->get_total(), 'Order total should keep USD 2-decimal precision even on a 0-decimal JPY store.' );
+		} finally {
+			$order->delete( true );
+			update_option( 'woocommerce_currency', $prev_currency );
+			update_option( 'woocommerce_price_num_decimals', $prev_decimals );
+		}
+	}
 }

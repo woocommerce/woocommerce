@@ -1149,9 +1149,41 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 * @throws WC_Data_Exception Exception may be thrown if value is invalid.
 	 */
+	protected function get_price_decimals(): int {
+		$store_decimals = wc_get_price_decimals();
+		$currency       = $this->get_currency();
+
+		if ( ! $currency || $currency === get_woocommerce_currency() ) {
+			return $store_decimals;
+		}
+
+		$currency_decimals = null;
+		if ( function_exists( 'WC' ) && WC()->countries ) {
+			foreach ( WC()->countries->get_locale_info() as $locale ) {
+				if ( isset( $locale['currency_code'], $locale['num_decimals'] ) && $currency === $locale['currency_code'] ) {
+					$currency_decimals = (int) $locale['num_decimals'];
+					break;
+				}
+			}
+		}
+
+		if ( null === $currency_decimals ) {
+			return $store_decimals;
+		}
+
+		return max( $store_decimals, $currency_decimals );
+	}
+
+	/**
+	 * Set total_tax.
+	 *
+	 * @param string $value Value to set.
+	 * @return void
+	 * @throws WC_Data_Exception Exception may be thrown if value is invalid.
+	 */
 	protected function set_total_tax( $value ) {
 		// We round here because this is a total entry, as opposed to line items in other setters.
-		$this->set_prop( 'total_tax', wc_format_decimal( NumberUtil::round( $value, wc_get_price_decimals() ) ) );
+		$this->set_prop( 'total_tax', wc_format_decimal( NumberUtil::round( $value, $this->get_price_decimals() ) ) );
 	}
 
 	/**
@@ -1173,7 +1205,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$value = (float) $value;
 		}
 
-		$this->set_prop( 'total', wc_format_decimal( $value, wc_get_price_decimals() ) );
+		$this->set_prop( 'total', wc_format_decimal( $value, $this->get_price_decimals() ) );
 	}
 
 	/**
@@ -2913,7 +2945,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$shipping_total    = 0;
 		$cart_subtotal_tax = 0;
 		$cart_total_tax    = 0;
-		$price_decimals    = wc_get_price_decimals();
+		$price_decimals    = $this->get_price_decimals();
 
 		$cart_subtotal = $this->get_cart_subtotal_for_order();
 		$cart_total    = (float) $this->get_cart_total_for_order();
@@ -2995,7 +3027,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return array The fees total, and whether a fee total changed.
 	 */
 	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array() ): array {
-		$price_decimals = wc_get_price_decimals();
+		$price_decimals = $this->get_price_decimals();
 		$fees_total     = 0;
 		$changed        = false;
 
