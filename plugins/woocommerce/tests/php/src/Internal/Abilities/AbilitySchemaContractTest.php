@@ -348,7 +348,8 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * Records why the input schema would reject a scalar value the output schema allows.
-	 * Unions are compared by their scalar alternatives only, since a list or an object can go to a separate field, such as values.
+	 * Scalar unions are compared by their types only, since a list or an object can go to a separate field, such as values.
+	 * An object is compared with the input object alternative that shares the most properties with it.
 	 * An object the input takes as an ID, such as a term or an image, is left out by design.
 	 * Enum values are not compared, because outputs report internal states, such as trash or auto-draft, and extension types that writes don't take.
 	 *
@@ -359,7 +360,11 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	 */
 	private static function compare_value( array $output, array $input, string $path, array &$violations ): void {
 		if ( isset( $input['anyOf'] ) || isset( $input['oneOf'] ) || isset( $output['anyOf'] ) || isset( $output['oneOf'] ) ) {
-			self::compare_scalar_alternatives( $output, $input, $path, $violations );
+			if ( ! isset( $output['anyOf'] ) && ! isset( $output['oneOf'] ) && in_array( 'object', self::get_types( $output ), true ) ) {
+				self::compare_object_alternatives( $output, $input, $path, $violations );
+			} else {
+				self::compare_scalar_alternatives( $output, $input, $path, $violations );
+			}
 			return;
 		}
 		$input_types  = self::get_types( $input );
@@ -400,6 +405,35 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 			if ( null === $sample || ! preg_match( '#' . str_replace( '#', '\#', $input['pattern'] ) . '#u', $sample ) ) {
 				$violations[ $path ] = "returns format {$format} but accepts only the pattern {$input['pattern']}";
 			}
+		}
+	}
+
+	/**
+	 * Compares an object with the input object alternative that shares the most properties with it.
+	 * Picking by shared properties keeps an alternative that lacks a changed property from hiding the change.
+	 *
+	 * @param array                 $output     Schema of the returned object.
+	 * @param array                 $input      Schema of the accepted value.
+	 * @param string                $path       Path of the input value.
+	 * @param array<string, string> $violations Collected violations, by path.
+	 */
+	private static function compare_object_alternatives( array $output, array $input, string $path, array &$violations ): void {
+		$output_keys = array_keys( (array) ( $output['properties'] ?? array() ) );
+		$closest     = null;
+		$most_shared = -1;
+		foreach ( self::get_alternatives( $input ) as $alternative ) {
+			$types = self::get_types( $alternative );
+			if ( array() !== $types && ! in_array( 'object', $types, true ) ) {
+				continue;
+			}
+			$shared = count( array_intersect( $output_keys, array_keys( (array) ( $alternative['properties'] ?? array() ) ) ) );
+			if ( $shared > $most_shared ) {
+				$closest     = $alternative;
+				$most_shared = $shared;
+			}
+		}
+		if ( null !== $closest ) {
+			self::compare_round_trip( $output, $closest, $path, $violations );
 		}
 	}
 
