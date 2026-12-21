@@ -164,10 +164,12 @@ abstract class ActionableAbility extends Ability {
 	/**
 	 * The objects that save() deleted for good, so the after-save and after-complete callbacks can clean up after
 	 * them. An ability that deletes collects them in save().
+	 * An entry is an object of the ability's resource, or `array( $object, $resource_name )` for an object of another
+	 * registered resource, such as the terms deleted with their attribute.
 	 *
 	 * @since 11.4.0
 	 *
-	 * @return object[]
+	 * @return array<int, object|array{0: object, 1: string}>
 	 */
 	protected function get_deleted_objects(): array {
 		return array();
@@ -176,10 +178,12 @@ abstract class ActionableAbility extends Ability {
 	/**
 	 * The objects that save() moved to the trash, so the after-save and after-complete callbacks can act on them.
 	 * A trashed object can be restored, so a callback keeps what a restore needs.
+	 * An entry is an object of the ability's resource, or `array( $object, $resource_name )` for an object of another
+	 * registered resource.
 	 *
 	 * @since 11.4.0
 	 *
-	 * @return object[]
+	 * @return array<int, object|array{0: object, 1: string}>
 	 */
 	protected function get_trashed_objects(): array {
 		return array();
@@ -188,10 +192,12 @@ abstract class ActionableAbility extends Ability {
 	/**
 	 * The objects that save() will delete or trash, so the validators can check them before anything is saved.
 	 * It is read after change().
+	 * An entry is an object of the ability's resource, or `array( $object, $resource_name )` for an object of another
+	 * registered resource, which then goes through the validators of that resource.
 	 *
 	 * @since 11.4.0
 	 *
-	 * @return object[]
+	 * @return array<int, object|array{0: object, 1: string}>
 	 */
 	protected function get_objects_to_delete(): array {
 		return array();
@@ -262,17 +268,23 @@ abstract class ActionableAbility extends Ability {
 			$this->apply_fields( $object, $fields, $sent, $refused );
 		}
 
-		$deleting = $core_refused ? array() : $this->get_objects_to_delete();
+		$deleting = $core_refused ? array() : $this->with_resources( $this->get_objects_to_delete() );
+		foreach ( $deleting as list( , $resource_name ) ) {
+			if ( ! ExtensibleAbilitiesRuntime::is_resource_registered( $resource_name ) ) {
+				return $this->unknown_resource_error( $resource_name, 'get_objects_to_delete' );
+			}
+		}
+		$removing = array_column( $deleting, 0 );
 		$staged   = array_column( $objects, 0 );
-		$saving   = array_values( array_filter( $staged, static fn( $item ) => ! in_array( $item, $deleting, true ) ) );
+		$saving   = array_values( array_filter( $staged, static fn( $item ) => ! in_array( $item, $removing, true ) ) );
 		$to_check = $objects;
-		foreach ( $deleting as $object ) {
+		foreach ( $deleting as list( $object, $resource_name ) ) {
 			if ( ! in_array( $object, $staged, true ) ) {
-				$to_check[] = array( $object, array(), $this->get_resource() );
+				$to_check[] = array( $object, array(), $resource_name );
 			}
 		}
 		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name ) ) {
-			$this->validate( $object, $resource_name, $subject, $saving, $deleting, $sent, $refused );
+			$this->validate( $object, $resource_name, $subject, $saving, $removing, $sent, $refused );
 		}
 		if ( $core_refused || $refused->has_errors() ) {
 			return self::join_refusals( $refused );
@@ -290,11 +302,11 @@ abstract class ActionableAbility extends Ability {
 				}
 			);
 		} catch ( \Throwable $e ) {
-			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->clean_rolled_back_objects( $objects, $this->with_resources( array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) ) );
 			throw $e;
 		}
 		if ( is_wp_error( $saved ) ) {
-			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->clean_rolled_back_objects( $objects, $this->with_resources( array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) ) );
 			return $saved;
 		}
 		$id = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
@@ -370,7 +382,7 @@ abstract class ActionableAbility extends Ability {
 	 * @return int[]
 	 */
 	private function get_saved_keys( array $objects ): array {
-		$gone  = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilitiesRuntime::get_object_id( $item, $this->get_resource() ), array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+		$gone  = array_map( static fn( $item ) => $item[1] . ':' . get_class( $item[0] ) . ':' . ExtensibleAbilitiesRuntime::get_object_id( $item[0], $item[1] ), $this->with_resources( array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) ) );
 		$saved = array();
 		foreach ( $objects as $key => list( $object, , $resource_name ) ) {
 			$id = ExtensibleAbilitiesRuntime::get_object_id( $object, $resource_name );
@@ -419,7 +431,7 @@ abstract class ActionableAbility extends Ability {
 		list( $own, $call ) = $this->get_save_context( $objects );
 		foreach ( $own as $resource_name => $resource_saved ) {
 			foreach ( ExtensibleAbilitiesRuntime::get_after_save( $resource_name ) as $args ) {
-				$context  = new AfterSaveContext( $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) );
+				$context  = new AfterSaveContext( $call['primary'], $resource_saved, $call['deleted'][ $resource_name ] ?? array(), $call['trashed'][ $resource_name ] ?? array(), self::get_sent_fields( $sent, $args['namespace'] ) );
 				$rejected = self::run_callback( $args['callback'], array( $context ), array( 'namespace' => $args['namespace'] ) );
 				if ( null !== $rejected ) {
 					return $rejected;
@@ -445,7 +457,7 @@ abstract class ActionableAbility extends Ability {
 		foreach ( $own as $resource_name => $resource_saved ) {
 			foreach ( ExtensibleAbilitiesRuntime::get_after_complete( $resource_name ) as $args ) {
 				try {
-					call_user_func( $args['callback'], new AfterCompleteContext( $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) ) );
+					call_user_func( $args['callback'], new AfterCompleteContext( $call['primary'], $resource_saved, $call['deleted'][ $resource_name ] ?? array(), $call['trashed'][ $resource_name ] ?? array(), self::get_sent_fields( $sent, $args['namespace'] ) ) );
 				} catch ( \Throwable $e ) {
 					ExtensibleAbilitiesRuntime::log_error( sprintf( 'After-complete callback of "%s" for "%s" failed: %s', $args['namespace'], $resource_name, $e->getMessage() ) );
 					$failed[] = sprintf(
@@ -465,6 +477,8 @@ abstract class ActionableAbility extends Ability {
 	 * the primary object and the deleted and trashed objects for the save
 	 * contexts. A deleted or trashed object is not in the
 	 * saved list, even when it was the primary object.
+	 * The deleted and trashed objects are keyed by resource. A resource whose objects the call only deleted or trashed
+	 * gets an empty saved list, so its callbacks still run.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their resources.
 	 * @return array{0: array<string, object[]>, 1: array<string, mixed>}
@@ -480,10 +494,30 @@ abstract class ActionableAbility extends Ability {
 		}
 		$call = array(
 			'primary' => $objects[0][0],
-			'deleted' => array_values( $this->get_deleted_objects() ),
-			'trashed' => array_values( $this->get_trashed_objects() ),
+			'deleted' => array(),
+			'trashed' => array(),
 		);
+		$gone = array(
+			'deleted' => $this->get_deleted_objects(),
+			'trashed' => $this->get_trashed_objects(),
+		);
+		foreach ( $gone as $key => $items ) {
+			foreach ( $this->with_resources( $items ) as list( $object, $resource_name ) ) {
+				$own[ $resource_name ]          ??= array();
+				$call[ $key ][ $resource_name ][] = $object;
+			}
+		}
 		return array( $own, $call );
+	}
+
+	/**
+	 * Pair each entry of get_objects_to_delete(), get_deleted_objects() or get_trashed_objects() with its resource.
+	 *
+	 * @param array<int, object|array{0: object, 1: string}> $items Objects of the ability's resource, or object and resource pairs.
+	 * @return array<int, array{0: object, 1: string}>
+	 */
+	private function with_resources( array $items ): array {
+		return array_map( fn( $item ) => is_array( $item ) ? array( $item[0], $item[1] ) : array( $item, $this->get_resource() ), array_values( $items ) );
 	}
 
 	/**
@@ -493,10 +527,10 @@ abstract class ActionableAbility extends Ability {
 	 * other objects are still cleaned and the caller gets the error of the call.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects.
-	 * @param object[]                                          $deleted The objects the call deleted.
+	 * @param array<int, array{0: object, 1: string}>           $deleted The objects the call deleted or trashed, with their resources.
 	 */
 	private function clean_rolled_back_objects( array $objects, array $deleted = array() ): void {
-		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
+		foreach ( array_merge( $objects, array_map( static fn( $item ) => array( $item[0], array(), $item[1] ), $deleted ) ) as list( $object, , $resource_name ) ) {
 			try {
 				$id = ExtensibleAbilitiesRuntime::get_object_id( $object, $resource_name );
 				if ( $id > 0 ) {

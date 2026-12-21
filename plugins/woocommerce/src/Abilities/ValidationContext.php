@@ -108,7 +108,7 @@ final class ValidationContext {
 	}
 
 	/**
-	 * Every object the call will delete or trash.
+	 * Every object the call will delete or trash, of every resource.
 	 *
 	 * @return object[]
 	 */

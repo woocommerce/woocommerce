@@ -167,7 +167,9 @@ class ExtensibleAbilities {
 	 *                                         or an order. Core saves the object, so the callback does not call save().
 	 *                                         It must not cause side effects, such as sending email or making HTTP
 	 *                                         requests, because validators run after it and the call can still be
-	 *                                         refused. To refuse a value, use `validate_callback`.
+	 *                                         refused. To refuse a value, use `validate_callback`. The ability checks
+	 *                                         its own input before this callback runs, so a core value the callback
+	 *                                         sets is checked only by the save.
 	 *     @type callable $after_save_callback `function( object $object, mixed $value ): ?WP_Error`. For a writable
 	 *                                         field. Writes the value after the object is saved, for data that cannot
 	 *                                         be set on the object in memory, such as the meta of a WP_Term or a

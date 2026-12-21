@@ -68,6 +68,14 @@ final class ExtensibleAbilitiesResource {
 	public const PRODUCT = 'product';
 
 	/**
+	 * Global product attributes. The ID is the attribute ID, and the type is the attribute type, such as `select`.
+	 * No list ability runs query filters on it. A slug set in `stage_callback` skips the update's slug confirmation.
+	 *
+	 * @var string
+	 */
+	public const PRODUCT_ATTRIBUTE = 'product_attribute';
+
+	/**
 	 * Product reviews and their replies. The ID is the comment ID, and the type is the comment type: `review` for
 	 * a review and `comment` for a reply. The list ability runs `meta_query`, `include_ids` and `exclude_ids`.
 	 *
