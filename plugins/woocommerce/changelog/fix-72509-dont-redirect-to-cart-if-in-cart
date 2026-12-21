@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Add to Cart Button: ignore redirect-to-cart setting when already in the Cart or Checkout pages
