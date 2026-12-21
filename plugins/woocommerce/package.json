@@ -125,15 +125,6 @@
 		"wp-env:e2e": "wp-env --config .wp-env.e2e.json",
 		"wp-env:test": "wp-env --config \"${WC_TEST_ENV_CONFIG:-.wp-env.test.json}\""
 	},
-	"lint-staged": {
-		"*.php": [
-			"php -d display_errors=1 -l",
-			"composer run-script lint-staged"
-		],
-		"!(*min).js": [
-			"eslint --fix"
-		]
-	},
 	"config": {
 		"wp_org_slug": "woocommerce",
 		"build_step": "pnpm build:zip",

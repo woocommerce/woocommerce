@@ -71,12 +71,6 @@
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test-staged"
-		]
-	},
 	"publishConfig": {
 		"access": "public",
 		"exports": {

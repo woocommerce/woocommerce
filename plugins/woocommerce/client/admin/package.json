@@ -35,15 +35,6 @@
 		"watch:build:project:bundle": "webpack --watch",
 		"watch:build:project:feature-config": "WC_ADMIN_PHASE=development php ../../bin/generate-feature-config.php"
 	},
-	"lint-staged": {
-		"*.scss": [
-			"pnpm lint:css-fix"
-		],
-		"client/**/*.(t|j)s?(x)": [
-			"pnpm lint:js-pre-commit",
-			"pnpm test-staged"
-		]
-	},
 	"dependencies": {
 		"@automattic/components": "~2.2.1",
 		"@automattic/interpolate-components": "^1.2.1",

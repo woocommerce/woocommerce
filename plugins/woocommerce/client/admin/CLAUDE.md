@@ -265,19 +265,6 @@ Watch mode automatically rebuilds when source files change.
 
 6. **Commit** only after tests pass and linting is clean
 
-### Pre-commit Checks
-
-The repository uses lint-staged for pre-commit checks:
-
-**SCSS files:**
-
-- Runs `pnpm lint:css-fix` on staged `.scss` files
-
-**JS/TS files:**
-
-- Runs `pnpm lint:js-pre-commit` on staged `.(t|j)s?(x)` files
-- Runs `pnpm test-staged` to test affected files
-
 ## Architectural Patterns
 
 ### Data Layer / UI Separation (Monorepo Pattern)
