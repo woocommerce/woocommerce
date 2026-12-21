@@ -30,7 +30,7 @@
 		"mockery/mockery": "^1.6",
 		"automattic/jetpack-changelogger": "3.3.0",
 		"woocommerce/woocommerce-sniffs": "^1.0.0",
-		"yoast/phpunit-polyfills": "^2.0"
+		"yoast/phpunit-polyfills": "^4.0"
 	},
 	"extra": {
 		"changelogger": {

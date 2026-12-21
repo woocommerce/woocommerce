@@ -74,7 +74,7 @@
 		"szepeviktor/phpstan-wordpress": "^2.0",
 		"woocommerce/monorepo-plugin": "*",
 		"wordpress/abilities-api": "^0.4.0",
-		"yoast/phpunit-polyfills": "^2.0"
+		"yoast/phpunit-polyfills": "^4.0"
 	},
 	"config": {
 		"preferred-install": {
