@@ -1,3 +1,4 @@
 Significance: patch
-Type: dev
-Comment: Replace lodash with native JavaScript; no change in how notices behave.
+Type: update
+
+Remove lodash; scripts that use `window.lodash` must declare `lodash` as a dependency because `wc-notices` no longer loads it.
