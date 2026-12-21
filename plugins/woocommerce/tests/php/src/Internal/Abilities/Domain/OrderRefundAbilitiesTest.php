@@ -740,9 +740,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should say not to refund again when a hook fails after the gateway refunded and wc_create_refund() deletes the refund.
+	 * @testdox Should keep the paid refund and say not to refund again when a hook fails after gateway success.
 	 */
-	public function test_reports_lost_refund_when_a_hook_fails_after_the_gateway(): void {
+	public function test_keeps_refund_when_a_hook_fails_after_the_gateway(): void {
 		$order = $this->create_order_without_lines();
 		add_action(
 			'woocommerce_order_partially_refunded',
@@ -760,12 +760,43 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_lost', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
 		$this->assertStringContainsString( 'The payment gateway refunded the payment', $result->get_error_message() );
 		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
 		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
 		$this->assertSame( array( '10' ), $this->gateway->refunded );
-		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['refund_id'] );
+		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
+	}
+
+	/**
+	 * @testdox Should report the payment as refunded when a callback throws an Error after the gateway, even if a filter shows the refund as unpaid.
+	 */
+	public function test_reports_paid_refund_when_a_filter_shows_the_refund_as_unpaid(): void {
+		$order = $this->create_order_without_lines();
+		add_filter( 'woocommerce_order_refund_get_refunded_payment', '__return_false' );
+		add_action(
+			'woocommerce_order_partially_refunded',
+			static function () {
+				throw new \Error( 'Loyalty points service is down.' );
+			}
+		);
+
+		$result = $this->refund(
+			array(
+				'id'             => $order->get_id(),
+				'amount'         => '10',
+				'refund_payment' => true,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
+		$this->assertStringContainsString( 'the payment gateway refunded the payment', $result->get_error_message() );
+		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
+		$this->assertSame( array( '10' ), $this->gateway->refunded );
 	}
 
 	/**
@@ -806,9 +837,15 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse a retry of a refund whose paid flag was not saved, even after the duplicate window, and also with allow_duplicate_of.
+	 * @testdox Should refuse a retry of a refund whose paid flag was not saved, even after the duplicate window, also with allow_duplicate_of and a filter that changes the refund's paid flags.
+	 * @testWith [null, null]
+	 *           ["woocommerce_order_refund_get_refunded_payment", true]
+	 *           ["woocommerce_order_refund_get__woocommerce_ability_refund_payment_requested", ""]
+	 *
+	 * @param string|null      $hook  Getter filter, or null for none.
+	 * @param bool|string|null $value Value the filter returns.
 	 */
-	public function test_refuses_retry_of_unpaid_refund_after_window(): void {
+	public function test_refuses_retry_of_unpaid_refund_after_window( ?string $hook, $value ): void {
 		$order = $this->create_order_without_lines();
 		$input = array(
 			'id'             => $order->get_id(),
@@ -821,6 +858,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$refund->set_refunded_payment( false );
 		$refund->set_date_created( time() - 11 * MINUTE_IN_SECONDS );
 		$refund->save();
+		if ( null !== $hook ) {
+			add_filter( $hook, static fn() => $value );
+		}
 
 		$retry    = $this->refund( $input );
 		$override = $this->refund( array_merge( $input, array( 'allow_duplicate_of' => $first['refund']['id'] ) ) );
@@ -1276,7 +1316,10 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
 		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['refund_id'] );
-		$this->assertStringContainsString( 'Refund ' . $refunds[0]->get_id() . ' is still on the order', $result->get_error_message() );
+		$this->assertStringContainsString(
+			$refund_payment ? 'processing refund ' . $refunds[0]->get_id() : 'Refund ' . $refunds[0]->get_id() . ' is still on the order',
+			$result->get_error_message()
+		);
 		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
 		$this->assertStringNotContainsString( 'manually', $result->get_error_message() );
 	}
@@ -1648,9 +1691,10 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	 *
 	 * @testWith ["woocommerce_order_refund_get_reason", "Redacted"]
 	 *           ["woocommerce_order_refund_get_refunded_by", 0]
+	 *           ["woocommerce_order_refund_get_date_created", null]
 	 *
-	 * @param string     $hook  Getter filter.
-	 * @param int|string $value Value the filter returns.
+	 * @param string          $hook  Getter filter.
+	 * @param int|string|null $value Value the filter returns.
 	 */
 	public function test_refuses_retry_when_a_filter_changes_the_refund_getters( string $hook, $value ): void {
 		$order = $this->create_order_without_lines();
@@ -1659,6 +1703,28 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 			'id'             => $order->get_id(),
 			'amount'         => '5',
 			'reason'         => 'Damaged parcel',
+			'refund_payment' => true,
+		);
+
+		$first  = $this->refund( $input );
+		$second = $this->refund( $input );
+
+		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
+		$this->assertWPError( $second );
+		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( array( '5' ), $this->gateway->refunded );
+	}
+
+	/**
+	 * @testdox Should refuse the retry of a gateway refund when a filter hides the refund's fingerprints.
+	 */
+	public function test_refuses_retry_when_a_filter_hides_the_fingerprints(): void {
+		$order = $this->create_order_without_lines();
+		add_filter( 'woocommerce_order_refund_get__woocommerce_ability_refund_fingerprint', '__return_empty_string' );
+		add_filter( 'woocommerce_order_refund_get__woocommerce_ability_refund_resolved_fingerprint', '__return_empty_string' );
+		$input = array(
+			'id'             => $order->get_id(),
+			'amount'         => '5',
 			'refund_payment' => true,
 		);
 

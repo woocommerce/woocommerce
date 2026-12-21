@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Replace the unsubscribe link in back in stock emails with a "Manage notifications" link, keeping unsubscribe for guests in the sign-up confirmation email.

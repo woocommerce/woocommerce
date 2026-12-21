@@ -47,6 +47,28 @@
 			} )
 			.trigger( 'change' );
 
+		// Back in stock notifications: sub-options show only while the feature is on.
+		const $bisEnabled = $(
+			'input#woocommerce_feature_customer_stock_notifications_enabled'
+		);
+		const $bisDoubleOptIn = $(
+			'input#woocommerce_customer_stock_notifications_require_double_opt_in'
+		);
+
+		$bisEnabled.add( $bisDoubleOptIn ).on( 'change', function () {
+			const enabled = $bisEnabled.is( ':checked' );
+
+			$( '.stock_notifications_field' ).closest( 'tr' ).toggle( enabled );
+
+			// The unverified sign-up cleanup only applies with double opt-in.
+			$(
+				'input#woocommerce_customer_stock_notifications_unverified_deletions_days_threshold'
+			)
+				.closest( 'tr' )
+				.toggle( enabled && $bisDoubleOptIn.is( ':checked' ) );
+		} );
+		$bisEnabled.trigger( 'change' );
+
 		// Color picker
 		$( '.colorpick' )
 			.iris( {
@@ -144,15 +166,7 @@
 			);
 		}
 
-		// The Settings UI page owns its dirty state and unsaved-changes prompt,
-		// so the classic tracking must leave its Save button alone.
-		const isSettingsUIPage = document.body.classList.contains(
-			'woocommerce-settings-ui-page'
-		);
-
-		if ( ! isSettingsUIPage ) {
-			$( editPrompt );
-		}
+		$( editPrompt );
 
 		const nodeListContainsFormElements = ( nodes ) => {
 			if ( ! nodes.length	) {
@@ -177,9 +191,7 @@
 			}
 		} );
 
-		if ( ! isSettingsUIPage ) {
-			observer.observe( form, { childList: true, subtree: true } );
-		}
+		observer.observe( form, { childList: true, subtree: true } );
 
 		// Sorting
 		$( 'table.wc_gateways tbody, table.wc_shipping tbody' ).sortable( {

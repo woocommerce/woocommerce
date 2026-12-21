@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Fix add-product-task e2e locators and task list cleanup that broke onboarding e2e tests; no production change.

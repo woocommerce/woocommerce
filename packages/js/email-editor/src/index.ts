@@ -194,6 +194,7 @@ export type {
  * The registerEntityAction and unregisterEntityAction are used to register and unregister entity actions.
  * These use Gutenberg's private APIs and are highly unstable.
  * DO NOT USE OUTSIDE WooCommerce.
+ * They are undefined on WordPress 7.2 and later, so check that they are functions before calling them.
  *
  * If necessary, import the unlock module and access the private APIs for your use case.
  */

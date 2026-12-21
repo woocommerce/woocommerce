@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fit images to Groups with percentage padding, and keep Gallery images within their column in Outlook.

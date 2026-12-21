@@ -2059,8 +2059,8 @@ class StoreOutputChecks {
 
 	/**
 	 * Whether the page gives the product a valid GTIN, from WooCommerce or any other source. When it doesn't, a
-	 * failure only when WooCommerce would have printed one, the product's own valid GTIN; otherwise null, since
-	 * missing_gtin and invalid_gtin report the stored value.
+	 * failure only when WooCommerce would have printed one, the product's own valid GTIN field. A barcode kept
+	 * only in a plugin field is not printed, so this stays null; missing_gtin passes that product, as it reads the plugin field.
 	 *
 	 * @param array<int, array<string, mixed>> $products Product items.
 	 * @param \WC_Product|null                 $product  The product of the page.
@@ -2074,7 +2074,7 @@ class StoreOutputChecks {
 				return true;
 			}
 		}
-		// WooCommerce prints the product's own GTIN on its page, never a variation's.
+		// WooCommerce prints the product's own GTIN field on its page, never a variation's or a barcode plugin's.
 		$own = (string) preg_replace( '/\D/', '', (string) $product->get_global_unique_id() );
 		return ProductFields::is_valid_gtin( $own ) ? false : null;
 	}
@@ -2247,7 +2247,14 @@ class StoreOutputChecks {
 			return $unparsed ? null : true;
 		}
 		$excl     = (float) wc_get_price_excluding_tax( $product );
-		$expected = array( (float) $product->get_price(), (float) wc_get_price_including_tax( $product ), $excl );
+		$expected = array(
+			(float) $product->get_price(),
+			(float) wc_get_price_including_tax( $product ),
+			$excl,
+			// Display paths split a price that includes tax as the cart does (round_tax).
+			(float) wc_get_price_including_tax( $product, array( 'round_tax' => true ) ),
+			(float) wc_get_price_excluding_tax( $product, array( 'round_tax' => true ) ),
+		);
 		// The page was served to one location; its tax may differ from the store's base rate.
 		$rates = $product->is_taxable() ? \WC_Tax::get_rates_for_tax_class( $product->get_tax_class() ) : array();
 		$rates = is_array( $rates ) ? $rates : array();

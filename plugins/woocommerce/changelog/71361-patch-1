@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Avoid SQL syntax deprecated in MySQL 8 when counting products in the Low in stock report.

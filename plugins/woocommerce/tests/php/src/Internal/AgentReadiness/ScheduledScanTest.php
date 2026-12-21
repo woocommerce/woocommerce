@@ -33,6 +33,89 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * Waiting first-scan actions.
+	 *
+	 * @return array<int, int>
+	 */
+	private function waiting_scans(): array {
+		return as_get_scheduled_actions(
+			array(
+				'hook'   => ScheduledScan::RUN_NOW_HOOK,
+				'status' => \ActionScheduler_Store::STATUS_PENDING,
+			),
+			'ids'
+		);
+	}
+
+	/**
+	 * @testdox A first scan Action Scheduler refused is not reported as queued or marked as done, so the next visit queues it.
+	 */
+	public function test_queue_first_retries_when_the_scan_was_not_queued(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		$not_queued = static function ( $pre, $timestamp, $hook ) {
+			unset( $timestamp ); // Avoid parameter not used PHPCS errors.
+			return ScheduledScan::RUN_NOW_HOOK === $hook ? 0 : $pre;
+		};
+		add_filter( 'pre_as_schedule_single_action', $not_queued, 10, 3 );
+		try {
+			$this->assertFalse( $this->sut->queue_first() );
+		} finally {
+			remove_filter( 'pre_as_schedule_single_action', $not_queued, 10 );
+		}
+		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->assertTrue( $this->sut->queue_first() );
+		$this->assertCount( 1, $this->waiting_scans() );
+	}
+
+	/**
+	 * @testdox A first scan the queue runner finishes before queue_first() returns still counts as queued, so one that gave up is not queued again on the next visit.
+	 */
+	public function test_queue_first_counts_a_scan_that_finished_at_once(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		$finish = static function ( $action_id ) {
+			\ActionScheduler::store()->mark_complete( $action_id );
+		};
+		add_action( 'action_scheduler_stored_action', $finish );
+		try {
+			$this->assertTrue( $this->sut->queue_first() );
+		} finally {
+			remove_action( 'action_scheduler_stored_action', $finish );
+		}
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertSame( array(), $this->waiting_scans() );
+	}
+
+	/**
+	 * @testdox The first scan is queued once on a store never checked, not again after one gave up, and not on a store already checked or with a scan waiting.
+	 */
+	public function test_queue_first_only_before_the_first_report(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+
+		$this->assertTrue( $this->sut->queue_first() );
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertCount( 1, $this->waiting_scans(), 'One first scan, however often the page is opened' );
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertSame( array(), $this->waiting_scans(), 'A first scan that gave up without a report is not queued again on every visit' );
+
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		$this->sut->queue();
+		$this->assertFalse( $this->sut->queue_first(), 'A scan already waiting is not queued twice' );
+		$this->assertCount( 1, $this->waiting_scans() );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array() ), false );
+		$this->assertFalse( $this->sut->queue_first(), 'A checked store waits for the daily run or a manual check' );
+		$this->assertSame( array(), $this->waiting_scans() );
+	}
+
+	/**
 	 * @testdox Queueing twice before the scan runs leaves one pending scan.
 	 */
 	public function test_queue_once(): void {
@@ -43,6 +126,166 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 
 		$this->assertTrue( $this->sut->is_pending() );
 		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A scan requested by a merchant logged in by cookie starts Action Scheduler's async queue runner at once, and a second click sends no loopback.
+	 */
+	public function test_queue_starts_the_queue_runner(): void {
+		global $wp_filter;
+		$this->log_in_by_cookie();
+		$handlers = count( $wp_filter['wp_ajax_as_async_request_queue_runner']->callbacks[10] ?? array() );
+
+		$dispatched = $this->dispatches_while(
+			function () {
+				$this->sut->queue();
+				$this->sut->queue();
+			}
+		);
+
+		$this->assertSame( array( false ), $dispatched, 'One loopback request, which the click does not wait for, and none for a second click' );
+		$this->assertCount( $handlers, $wp_filter['wp_ajax_as_async_request_queue_runner']->callbacks[10] ?? array(), 'Adds no second handler for the loopback request' );
+		$this->assertTrue( \ActionScheduler::lock()->is_locked( 'async-request-runner' ), 'Sets the lock Action Scheduler checks before it starts another runner' );
+	}
+
+	/**
+	 * @testdox A scan requested just after an idle admin page still starts the queue runner.
+	 *
+	 * Action Scheduler sets the async runner lock on admin shutdown before it looks for due actions,
+	 * so a page with nothing to run leaves the lock held and sends no loopback.
+	 */
+	public function test_queue_starts_after_an_idle_admin_page(): void {
+		$this->log_in_by_cookie();
+		$screen = get_current_screen();
+		set_current_screen( 'dashboard' );
+		// The same early return as an idle queue: the lock is taken, then allow() declines.
+		add_filter( 'action_scheduler_allow_async_request_runner', '__return_false' );
+		try {
+			$during_page_load = $this->dispatches_while(
+				static function () {
+					\ActionScheduler_QueueRunner::instance()->maybe_dispatch_async_request();
+				},
+				false
+			);
+		} finally {
+			remove_filter( 'action_scheduler_allow_async_request_runner', '__return_false' );
+			set_current_screen( $screen ? $screen->id : 'front' );
+		}
+
+		$this->assertSame( array(), $during_page_load, 'An idle admin page does not start a runner' );
+		$this->assertTrue( \ActionScheduler::lock()->is_locked( 'async-request-runner' ), 'It still leaves the throttle lock set' );
+
+		$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+
+		$this->assertSame( array( false ), $dispatched, 'The scan starts even though that lock is held' );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A requested scan sends no loopback while the queue is already at its batch limit, and stays queued.
+	 */
+	public function test_queue_sends_no_loopback_at_the_batch_limit(): void {
+		$this->log_in_by_cookie();
+		add_filter( 'action_scheduler_queue_runner_concurrent_batches', '__return_zero' );
+		try {
+			$this->assertTrue( \ActionScheduler::runner()->has_maximum_concurrent_batches() );
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ), false );
+		} finally {
+			remove_filter( 'action_scheduler_queue_runner_concurrent_batches', '__return_zero' );
+		}
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A requested scan sends no loopback when Action Scheduler's runner filter disallows it.
+	 */
+	public function test_queue_sends_no_loopback_when_the_runner_is_disallowed(): void {
+		$this->log_in_by_cookie();
+		add_filter( 'action_scheduler_allow_async_request_runner', '__return_false', 11 );
+		try {
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+		} finally {
+			remove_filter( 'action_scheduler_allow_async_request_runner', '__return_false', 11 );
+		}
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A scan requested without a login cookie, as over an application password, sends no loopback its nonce check would reject.
+	 */
+	public function test_queue_without_login_cookie_sends_no_loopback(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A request whose scan Action Scheduler did not queue, as when another request queued the same unique scan first, sends no loopback.
+	 */
+	public function test_queue_sends_no_loopback_when_nothing_was_queued(): void {
+		$this->log_in_by_cookie();
+		$not_queued = static function ( $pre, $timestamp, $hook ) {
+			unset( $timestamp ); // Avoid parameter not used PHPCS errors.
+			return ScheduledScan::RUN_NOW_HOOK === $hook ? 0 : $pre;
+		};
+		add_filter( 'pre_as_schedule_single_action', $not_queued, 10, 3 );
+		try {
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+		} finally {
+			remove_filter( 'pre_as_schedule_single_action', $not_queued, 10 );
+		}
+
+		$this->assertSame( array(), $dispatched );
+	}
+
+	/**
+	 * Log in an administrator with a logged-in cookie, as in wp-admin.
+	 */
+	private function log_in_by_cookie(): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $user_id, time() + HOUR_IN_SECONDS, 'logged_in' );
+	}
+
+	/**
+	 * Run a callback and record the loopback requests it sends.
+	 *
+	 * @param callable $callback     What to run.
+	 * @param bool     $allow_runner Whether to let the runner filter allow a loopback. Tests of that filter pass false.
+	 * @return array The blocking argument of each loopback request.
+	 */
+	private function dispatches_while( callable $callback, bool $allow_runner = true ): array {
+		$dispatched = array();
+		$record     = static function ( $preempt, $args, $url ) use ( &$dispatched ) {
+			if ( is_string( $url ) && str_contains( $url, 'as_async_request_queue_runner' ) ) {
+				$dispatched[] = $args['blocking'] ?? null;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $record, 10, 3 );
+		if ( $allow_runner ) {
+			add_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
+		}
+		try {
+			$callback();
+		} finally {
+			remove_filter( 'pre_http_request', $record, 10 );
+			if ( $allow_runner ) {
+				remove_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
+			}
+		}
+		return $dispatched;
 	}
 
 	/**

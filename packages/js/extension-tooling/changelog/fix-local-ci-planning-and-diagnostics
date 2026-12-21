@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve local CI diagnostics, support large pull request diffs, and run PHPStan with explicit public Packagist configuration.

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Refuse coupon and tax rate updates through abilities that send no field to change, instead of reporting success.

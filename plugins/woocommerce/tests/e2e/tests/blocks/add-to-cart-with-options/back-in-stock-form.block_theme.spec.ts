@@ -63,6 +63,8 @@ test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 	test.beforeEach( async () => {
 		await wpCLI( `option update ${ BIS_FEATURE_OPTION } yes` );
 		await wpCLI( `option update ${ BIS_OPTIONS.allowSignups } yes` );
+		await wpCLI( `option update ${ BIS_OPTIONS.requireAccount } no` );
+		await wpCLI( `option update ${ BIS_OPTIONS.doubleOptIn } no` );
 	} );
 
 	test( 'renders after the block for an out-of-stock simple product', async ( {
@@ -135,6 +137,8 @@ test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 			outOfStockVariationId = create[ 0 ].id;
 		} );
 
+		// Blue is out of stock for every size, so its chips, and the size
+		// chips once Blue is selected, add the stock status to their name.
 		const chip = ( page: Page, attribute: string, option: string ) =>
 			page
 				.locator( '.wp-block-add-to-cart-with-options' )
@@ -150,8 +154,8 @@ test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 			await page.goto( product.permalink );
 			await expect( form ).toBeHidden();
 
-			await chip( page, 'Color', 'Blue' ).click();
-			await chip( page, 'Size', 'Large' ).click();
+			await chip( page, 'Color', 'Blue, out of stock' ).click();
+			await chip( page, 'Size', 'Large, out of stock' ).click();
 
 			await expect( form ).toBeVisible();
 			await expect( bisTargetProductInput( page ) ).toHaveValue(
@@ -189,18 +193,18 @@ test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 			const form = bisFormLocator( page );
 
 			await page.goto( product.permalink );
-			await chip( page, 'Color', 'Blue' ).click();
-			await chip( page, 'Size', 'Large' ).click();
+			await chip( page, 'Color', 'Blue, out of stock' ).click();
+			await chip( page, 'Size', 'Large, out of stock' ).click();
 			await expect( form ).toBeVisible();
 
 			await chip( page, 'Color', 'Red' ).click();
 			await expect( form ).toBeHidden();
 
-			await chip( page, 'Color', 'Blue' ).click();
+			await chip( page, 'Color', 'Blue, out of stock' ).click();
 			await expect( form ).toBeVisible();
 
 			// Clicking the selected chip clears it.
-			await chip( page, 'Size', 'Large' ).click();
+			await chip( page, 'Size', 'Large, out of stock' ).click();
 			await expect( form ).toBeHidden();
 			await expect( bisTargetProductInput( page ) ).toHaveValue(
 				String( product.id )

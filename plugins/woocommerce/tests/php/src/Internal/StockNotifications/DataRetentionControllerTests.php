@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\DataRetentionController;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\NotificationManagementService;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\StockNotifications\NotificationQuery;
 
 /**
@@ -62,6 +63,18 @@ class DataRetentionControllerTests extends \WC_Unit_Test_Case {
 		);
 		$schedule = wp_get_schedule( DataRetentionController::DAILY_TASK_HOOK );
 		$this->assertFalse( $schedule );
+	}
+
+	/**
+	 * @testdox Saving a positive threshold while the feature is off schedules no daily task.
+	 */
+	public function test_threshold_update_while_disabled_schedules_nothing(): void {
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$this->controller->clear_daily_task();
+
+		update_option( 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', 30 );
+
+		$this->assertFalse( wp_get_schedule( DataRetentionController::DAILY_TASK_HOOK ) );
 	}
 
 	/**
