@@ -71,27 +71,58 @@ class LogMessageMaskerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should keep only the class and location of an uncaught exception thrown by code.
+	 * @testdox Should keep only the class and location of an exception that PHP did not raise itself.
 	 */
 	public function test_summarizes_exceptions_thrown_by_code(): void {
 		$this->assertSame(
-			'Uncaught WC_Data_Exception in wp-content/plugins/acme/acme.php:15 (message not returned: it was written by the code that threw it)',
+			'Uncaught WC_Data_Exception in wp-content/plugins/acme/acme.php:15 (message not returned: it may contain text written by an extension)',
 			$this->sut->mask_fatal_error( 'Uncaught WC_Data_Exception: Could not sync John Smith in ' . ABSPATH . 'wp-content/plugins/acme/acme.php:15' )
 		);
 		$this->assertSame(
-			'Uncaught Acme\\SyncException (message not returned: it was written by the code that threw it)',
+			'Uncaught Acme\\SyncException (message not returned: it may contain text written by an extension)',
 			$this->sut->mask_fatal_error( 'Uncaught \\Acme\\SyncException: token=abc' ),
 			'A namespaced exception without a location should keep its class.'
 		);
 	}
 
 	/**
-	 * @testdox Should keep the message of an error that PHP raised itself.
+	 * @testdox Should keep the message of an error that PHP raised in WooCommerce or WordPress code.
 	 */
-	public function test_keeps_engine_error_messages(): void {
-		$message = 'Uncaught TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given in wp-content/plugins/acme/acme.php:20';
+	public function test_keeps_engine_errors_in_core_files(): void {
+		$in_woocommerce = $this->sut->mask_fatal_error( 'Uncaught TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given in ' . WC_ABSPATH . 'includes/class-wc-cart.php:20' );
+		$in_wordpress   = $this->sut->mask_fatal_error( 'Uncaught Error: Call to undefined function foo() in ' . ABSPATH . 'wp-includes/plugin.php:324' );
 
-		$this->assertSame( $message, $this->sut->mask_fatal_error( $message ) );
+		$this->assertStringStartsWith( 'Uncaught TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given in ', $in_woocommerce );
+		$this->assertStringEndsWith( 'class-wc-cart.php:20', $in_woocommerce );
+		$this->assertSame( 'Uncaught Error: Call to undefined function foo() in wp-includes/plugin.php:324', $in_wordpress );
+	}
+
+	/**
+	 * @testdox Should keep only the class and location of an error that PHP raised in extension code, or of one without a location.
+	 */
+	public function test_summarizes_engine_errors_outside_core_files(): void {
+		$this->assertSame(
+			'Uncaught Error in wp-content/plugins/acme/acme.php:15 (message not returned: it may contain text written by an extension)',
+			$this->sut->mask_fatal_error( 'Uncaught Error: Could not sync John Smith in ' . ABSPATH . 'wp-content/plugins/acme/acme.php:15' )
+		);
+		$this->assertSame(
+			'Uncaught Error (message not returned: it may contain text written by an extension)',
+			$this->sut->mask_fatal_error( 'Uncaught Error: Could not sync John Smith' )
+		);
+	}
+
+	/**
+	 * @testdox Should keep PHP's own fatal messages without a location, and withhold any other fatal error text.
+	 */
+	public function test_keeps_only_engine_fatal_messages_without_a_location(): void {
+		$memory = 'Allowed memory size of 134217728 bytes exhausted (tried to allocate 20480 bytes)';
+
+		$this->assertSame( $memory, $this->sut->mask_fatal_error( $memory ) );
+		$this->assertSame(
+			'Fatal error (message not returned: it may contain text written by an extension)',
+			$this->sut->mask_fatal_error( 'Sync failed for customer John Smith' ),
+			'Text from trigger_error() or a direct log call should not be returned.'
+		);
 	}
 
 	/**
