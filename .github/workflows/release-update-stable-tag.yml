@@ -312,10 +312,13 @@ jobs:
   # QIT's `latest` test packages follow the WordPress.org stable line. A patch on the same line already moved `x.y`
   # from its own tag, and a release published after this workflow moves `latest` from its own run. So only a new
   # stable line whose tag already exists needs a run, started from that line's newest final tag.
+  # The stable tag is already updated when this job runs, and this workflow can't run again for the same version, so
+  # no failure here fails the release run.
   start-qit-test-packages:
     name: 'Start QIT test packages for a new stable line'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    continue-on-error: true
     needs: [validate-release, update-wporg-stable-tag]
     permissions:
       actions: write
@@ -381,6 +384,16 @@ jobs:
           fi
           echo "$dispatched"
           echo "✅ Started [QIT test packages](https://github.com/$GITHUB_REPOSITORY/actions/workflows/qit-test-packages.yml) from $TAG, the newest release of the stable line $VERSION is on." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Warn that QIT's latest test packages may need a manual run
+        if: ${{ ! success() }}
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          TAG: ${{ steps.newest.outputs.tag }}
+        run: |
+          message="The stable tag is updated to $VERSION, but this job failed before it could start QIT test packages, so QIT's \`latest\` may still be on the previous stable line. Check it, and if needed run \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref ${TAG:-$VERSION}\`, with the newest release tag of the $(cut -d. -f1-2 <<< "$VERSION") line."
+          echo "::warning::$message"
+          echo "⚠️ $message" >> "$GITHUB_STEP_SUMMARY"
 
   notify-release:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}

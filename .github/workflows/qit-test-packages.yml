@@ -28,7 +28,7 @@ on:
             - 'packages/js/e2e-utils-playwright/**'
             - '.github/workflows/qit-test-packages.yml'
 
-# Only PR runs share a group, so a new push cancels the PR's older run. The publish job has its own group, per ref.
+# Only PR runs share a group, so a new push cancels the PR's older run. The publish job has its own groups.
 concurrency:
     group: ${{ github.event_name == 'pull_request' && format( '{0}-{1}', github.workflow, github.ref ) || format( '{0}-{1}', github.workflow, github.run_id ) }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -42,8 +42,6 @@ defaults:
 env:
     QIT_CLI_REF: '9b4ff30f52fe911411b3f652c9abb602fc11ce27' # v1.3.4
     PACKAGES_ARTIFACT: 'qit-test-packages'
-    # `nightly` is built from the commit the `nightly` tag points to, not from wherever trunk has moved since.
-    SOURCE_REF: ${{ ( github.event_name == 'workflow_run' || github.ref == 'refs/heads/trunk' ) && 'refs/tags/nightly' || '' }}
 
 jobs:
     build:
@@ -53,17 +51,39 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
+            actions: read
             contents: read
         outputs:
             commit: ${{ steps.commit.outputs.sha }}
         steps:
+            - name: 'Checkout the nightly commit script'
+              if: ${{ github.ref == 'refs/heads/trunk' }}
+              uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  path: nightly-commit
+                  persist-credentials: false
+                  sparse-checkout: plugins/woocommerce/tests/e2e/envs/qit/ci
+
+            # The commit the triggering nightly recorded, or the latest successful one's in a manual run. The `nightly`
+            # tag may already point to a newer commit whose nightly failed.
+            - name: 'Read the commit of the nightly to build'
+              id: nightly
+              if: ${{ github.ref == 'refs/heads/trunk' }}
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RUN_ID: ${{ github.event.workflow_run.id }}
+                  RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+              run: |
+                  commit=$(bash nightly-commit/plugins/woocommerce/tests/e2e/envs/qit/ci/nightly-commit.sh ${RUN_ID:+"$RUN_ID" "$RUN_ATTEMPT"})
+                  echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
             - name: 'Checkout'
               uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
               with:
-                  ref: ${{ env.SOURCE_REF }}
+                  ref: ${{ steps.nightly.outputs.commit }}
                   persist-credentials: false
 
-            # The publish job checks out this commit, so a tag that moves mid-run can't pair other scripts with these zips.
+            # The publish job checks out this commit, so a ref that moves mid-run can't pair other scripts with these zips.
             - name: 'Record the commit being built'
               id: commit
               run: |
@@ -131,12 +151,14 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 20
         environment: qit-publish
-        # One publish per ref runs at a time and only the newest queued one is kept: GitHub cancels a pending one when
-        # another queues, so a release branch's intermediate pushes can skip their `x.y-rc-<sha>`. Builds never wait on it.
+        # Release branches and tags share labels, so they share a group, and the freshness check below runs inside it.
+        # The default queue keeps only the last job to arrive, which can be an older build that then publishes nothing.
         concurrency:
-            group: qit-publish-${{ github.ref }}
+            group: qit-publish-${{ github.ref == 'refs/heads/trunk' && 'nightly' || 'release' }}
             cancel-in-progress: false
+            queue: max
         permissions:
+            actions: read
             contents: read
         env:
             NO_COLOR: 1
@@ -179,15 +201,22 @@ jobs:
                   node-version-file: '.nvmrc'
                   cache: ''
 
-            # Read on every attempt, at publish time: a re-run of an older patch release must not move `x.y` and `latest`
-            # back, and a release branch stops moving `x.y` once its line has a final tag.
-            - name: 'Read the newest release of the line'
+            # Read on every attempt, at publish time: a re-run of an older nightly or patch release must not move `nightly`,
+            # `x.y` or `latest` back, and a release branch stops moving `x.y` once its line has a final tag.
+            - name: 'Check that this build is still the newest'
               id: newest
               env:
+                  GH_TOKEN: ${{ github.token }}
+                  BUILT: ${{ needs.build.outputs.commit }}
                   REF: ${{ github.ref }}
                   SHA: ${{ github.sha }}
               run: |
                   if [[ $REF == refs/heads/trunk ]]; then
+                      nightly=$(bash plugins/woocommerce/tests/e2e/envs/qit/ci/nightly-commit.sh)
+                      if [ "$nightly" != "$BUILT" ]; then
+                          echo "::notice::The latest successful nightly is ${nightly:0:7}, so this run of ${BUILT:0:7} publishes nothing."
+                          exit 0
+                      fi
                       echo "publish=true" >> "$GITHUB_OUTPUT"
                       exit 0
                   fi
