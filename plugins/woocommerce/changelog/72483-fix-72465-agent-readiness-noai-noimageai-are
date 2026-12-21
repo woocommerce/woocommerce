@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop the agent readiness check from failing stores that opt out of AI training with noai or noimageai robots tags.
