@@ -310,44 +310,39 @@ final class PlanRepository {
 	}
 
 	/**
-	 * Delete a plan and its meta rows by id. With `$extension_slug` the delete is scoped to that
-	 * owner: a plan of another extension is not deleted. Callers pass a validated slug.
+	 * Delete a plan and its meta rows by id, in one statement. With `$extension_slug` the delete is
+	 * scoped to that owner: a plan of another extension is not deleted. Callers pass a validated slug.
 	 *
 	 * A failed delete throws, so a caller's transaction can roll back.
 	 *
 	 * @param int         $id             Plan id.
 	 * @param string|null $extension_slug Owner to scope the delete to, or null for any owner.
-	 * @return bool True when a row was removed.
-	 * @throws \RuntimeException If the plan row or its meta rows fail to delete.
+	 * @return bool True when the plan row was removed.
+	 * @throws \RuntimeException If the delete fails.
 	 */
 	public function delete( int $id, ?string $extension_slug = null ): bool {
 		global $wpdb;
 
-		$where = array(
-			'id' => $id,
-		);
+		$plans  = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLANS );
+		$meta   = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLAN_META );
+		$values = array( $id );
+		$where  = 'p.id = %d';
 		if ( null !== $extension_slug ) {
-			$where['extension_slug'] = $extension_slug;
+			$where   .= ' AND ' . self::OWNER_MATCH;
+			$values[] = $extension_slug;
 		}
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted = $wpdb->delete( SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLANS ), $where );
+
+		// LEFT JOIN, so a plan without meta rows is deleted too. Meta rows only match a deleted plan
+		// row, so a count above 0 means the plan row went. The WHERE clause is built from fixed
+		// fragments above; every value is a placeholder.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE p, m FROM {$plans} p LEFT JOIN {$meta} m ON m.plan_id = p.id WHERE {$where}", $values ) );
 
 		if ( false === $deleted ) {
 			throw new \RuntimeException( sprintf( 'Failed to delete plan %d: %s', (int) $id, esc_html( $wpdb->last_error ) ) );
 		}
 
-		if ( 0 === $deleted ) {
-			return false;
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted_meta = $wpdb->delete( SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLAN_META ), array( 'plan_id' => $id ) );
-
-		if ( false === $deleted_meta ) {
-			throw new \RuntimeException( sprintf( 'Failed to delete meta rows for plan %d: %s', (int) $id, esc_html( $wpdb->last_error ) ) );
-		}
-
-		return true;
+		return $deleted > 0;
 	}
 
 	/**

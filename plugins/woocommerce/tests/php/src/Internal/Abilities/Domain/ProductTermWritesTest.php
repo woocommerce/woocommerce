@@ -146,7 +146,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should create a term of a global attribute created earlier in the same request.
 	 */
 	public function test_creates_attribute_term(): void {
-		$attribute = ( new Ability( ProductAttributeCreate::get_name(), ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
+		$attribute = ( new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
 		$this->assertIsArray( $attribute );
 
 		$result = $this->create(

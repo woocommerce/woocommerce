@@ -27,6 +27,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	private const EXCEPTIONS = array(
 		'woocommerce/coupon-delete'               => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/order-delete'                => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/product-attribute-delete'    => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-delete'              => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-term-delete'         => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
@@ -379,6 +380,27 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 			'hook'     => 'woocommerce_attribute_added',
 			'write'    => static function ( int $id ): void {
 				wc_update_attribute( $id, array( 'name' => 'Stored' ) );
+			},
+			'path'     => array( 'attribute', 'name' ),
+			'expected' => 'Stored',
+		);
+	}
+
+	/**
+	 * Arrange product-attribute-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_product_attribute_update(): array {
+		$id = wc_create_attribute( array( 'name' => 'Old' ) );
+
+		return array(
+			'input'    => array(
+				'id'   => $id,
+				'name' => 'Input',
+			),
+			'write'    => static function ( \stdClass $attribute ): void {
+				wc_update_attribute( $attribute->id, array( 'name' => 'Stored' ) );
 			},
 			'path'     => array( 'attribute', 'name' ),
 			'expected' => 'Stored',
