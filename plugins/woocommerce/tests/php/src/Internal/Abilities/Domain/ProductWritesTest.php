@@ -876,19 +876,25 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			)
 		)['product'];
 
-		$ids = array( $product['id'], ...$product['variation_ids'] );
-		$this->assertSame( array( 'Cap/X-1', 'Cap/X-1', '' ), array_map( fn( int $id ): string => $this->query_product( $id )['mpn'], $ids ) );
+		$ids      = array( $product['id'], ...$product['variation_ids'] );
+		$expected = array_combine( $ids, array( 'Cap/X-1', 'Cap/X-1', '' ) );
+		$get_mpns = fn(): array => array_combine( $ids, array_map( fn( int $id ): string => $this->query_product( $id )['mpn'], $ids ) );
+		$this->assertSame( 'Cap/X-1', $product['mpn'] );
+		$this->assertSame( $expected, $get_mpns() );
 
 		foreach ( array_slice( $ids, 0, 2 ) as $id ) {
 			foreach ( array( 'Cap/X-2', '' ) as $mpn ) {
-				$this->execute(
+				$updated = $this->execute(
 					'woocommerce/product-update',
 					array(
 						'id'  => $id,
 						'mpn' => $mpn,
 					)
-				);
-				$this->assertSame( $mpn, $this->query_product( $id )['mpn'] );
+				)['product'];
+
+				$expected[ $id ] = $mpn;
+				$this->assertSame( $mpn, $updated['mpn'] );
+				$this->assertSame( $expected, $get_mpns() );
 			}
 		}
 	}
