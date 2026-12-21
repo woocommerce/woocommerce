@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent a misplaced decimal separator from inflating shipping costs or the minimum order amount for free shipping.

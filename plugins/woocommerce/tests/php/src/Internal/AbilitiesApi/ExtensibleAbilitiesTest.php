@@ -7,8 +7,9 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\AbilitiesApi;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Abilities\AfterCompleteContext;
 use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ValidationContext;
@@ -854,7 +855,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 		$this->get_ability( 'woocommerce/products-query' )['input_schema'];
 
-		$this->assertSame( array(), ExtensibleAbilities::get_query_args( 'product', array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'empty_clause' => true ) ) ) ) ) );
+		$this->assertSame( array(), ExtensibleAbilitiesRuntime::get_query_args( 'product', array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'empty_clause' => true ) ) ) ) ) );
 	}
 
 	/**
@@ -872,21 +873,21 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 
 		ExtensibleAbilities::register_query_filter( $filter );
-		$this->assertSame( array(), ExtensibleAbilities::get_query_args( 'ticket', $input ) );
+		$this->assertSame( array(), ExtensibleAbilitiesRuntime::get_query_args( 'ticket', $input ) );
 
 		$register_resource = static function () {
-			ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+			ExtensibleAbilitiesRuntime::register_resource( 'ticket', self::get_ticket_resource_args() );
 		};
 		$register          = static function () use ( $filter ) {
 			ExtensibleAbilities::register_query_filter( $filter );
 		};
-		add_action( 'woocommerce_extensible_abilities_resources_init', $register_resource );
+		add_action( 'woocommerce_extensible_abilities_init', $register_resource, 0 );
 		add_action( 'woocommerce_extensible_abilities_init', $register );
 		$this->get_ability( 'woocommerce/products-query' )['input_schema'];
-		remove_action( 'woocommerce_extensible_abilities_resources_init', $register_resource );
+		remove_action( 'woocommerce_extensible_abilities_init', $register_resource, 0 );
 		remove_action( 'woocommerce_extensible_abilities_init', $register );
 
-		$this->assertSame( array( 'meta_query' => array( array( array( 'key' => 'gift' ) ) ) ), ExtensibleAbilities::get_query_args( 'ticket', $input ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+		$this->assertSame( array( 'meta_query' => array( array( array( 'key' => 'gift' ) ) ) ), ExtensibleAbilitiesRuntime::get_query_args( 'ticket', $input ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 	}
 
 	/**
@@ -894,8 +895,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_the_resource_names_the_clauses_it_accepts(): void {
 		$register_resources = static function () {
-			ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
-			ExtensibleAbilities::register_resource( 'id_ticket', array( 'query_clauses' => array( 'include_ids', 'exclude_ids' ) ) + self::get_ticket_resource_args() );
+			ExtensibleAbilitiesRuntime::register_resource( 'ticket', self::get_ticket_resource_args() );
+			ExtensibleAbilitiesRuntime::register_resource( 'id_ticket', array( 'query_clauses' => array( 'include_ids', 'exclude_ids' ) ) + self::get_ticket_resource_args() );
 		};
 		$register           = static function () {
 			foreach ( array( 'ticket', 'id_ticket' ) as $resource ) {
@@ -915,10 +916,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				);
 			}
 		};
-		add_action( 'woocommerce_extensible_abilities_resources_init', $register_resources );
+		add_action( 'woocommerce_extensible_abilities_init', $register_resources, 0 );
 		add_action( 'woocommerce_extensible_abilities_init', $register );
 		$this->get_ability( 'woocommerce/products-query' )['input_schema'];
-		remove_action( 'woocommerce_extensible_abilities_resources_init', $register_resources );
+		remove_action( 'woocommerce_extensible_abilities_init', $register_resources, 0 );
 		remove_action( 'woocommerce_extensible_abilities_init', $register );
 
 		$input = static fn( bool $tagged ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'tagged' => $tagged ) ) ) );
@@ -928,10 +929,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'tax_query'   => array( array( array( 'taxonomy' => 'ticket_tag' ) ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 				'include_ids' => array( 3, 5 ),
 			),
-			ExtensibleAbilities::get_query_args( 'ticket', $input( true ) )
+			ExtensibleAbilitiesRuntime::get_query_args( 'ticket', $input( true ) )
 		);
-		$this->assertSame( 'woocommerce_ability_extension_filter_failed', ExtensibleAbilities::get_query_args( 'id_ticket', $input( true ) )->get_error_code(), 'The resource does not name tax_query.' );
-		$this->assertSame( array( 'exclude_ids' => array( 7 ) ), ExtensibleAbilities::get_query_args( 'id_ticket', $input( false ) ) );
+		$this->assertSame( 'woocommerce_ability_extension_filter_failed', ExtensibleAbilitiesRuntime::get_query_args( 'id_ticket', $input( true ) )->get_error_code(), 'The resource does not name tax_query.' );
+		$this->assertSame( array( 'exclude_ids' => array( 7 ) ), ExtensibleAbilitiesRuntime::get_query_args( 'id_ticket', $input( false ) ) );
 	}
 
 	/**
@@ -987,7 +988,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->get_ability( 'woocommerce/orders-query' );
 		remove_action( 'woocommerce_extensible_abilities_init', $register );
 
-		$result = ExtensibleAbilities::get_query_args( 'order', array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'tags' => array( 'gift', 'gift' ) ) ) ) ) );
+		$result = ExtensibleAbilitiesRuntime::get_query_args( 'order', array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'tags' => array( 'gift', 'gift' ) ) ) ) ) );
 
 		$this->assertWPError( $result );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
@@ -1011,7 +1012,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( array(), ExtensibleAbilities::get_query_args( 'product', array( 'filters' => array( 'extensions' => array( 'late-ext' => array( 'gift' => true ) ) ) ) ) );
+		$this->assertSame( array(), ExtensibleAbilitiesRuntime::get_query_args( 'product', array( 'filters' => array( 'extensions' => array( 'late-ext' => array( 'gift' => true ) ) ) ) ) );
 	}
 
 	/**
@@ -1411,7 +1412,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_every_core_resource_has_a_prime_test(): void {
 		ExtensibleAbilitiesLoader::register_core_resources();
-		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
+		$resources = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, 'resources' );
 		$resources->setAccessible( true );
 
 		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'shipping_method' ) );
@@ -1559,14 +1560,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_entry_field();
 		$this->get_output_schema( 'woocommerce/products-query' );
 
-		ExtensibleAbilities::prime( 'product', array( $product ) );
-		$read    = ExtensibleAbilities::add_fields_to_object( array(), 'product', $product );
-		$re_read = ExtensibleAbilities::add_fields_to_object( array(), 'product', $product );
+		ExtensibleAbilitiesRuntime::prime( 'product', array( $product ) );
+		$read    = ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'product', $product );
+		$re_read = ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'product', $product );
 
 		$this->assertSame( 'primed', $read['extensions']['test-ext']['entry'] );
 		$this->assertSame( 'loaded', $re_read['extensions']['test-ext']['entry'], 'A write that formats the same object must not get the old entry.' );
 
-		ExtensibleAbilities::prime( 'product', array( $product ) );
+		ExtensibleAbilitiesRuntime::prime( 'product', array( $product ) );
 		$this->run_ability(
 			'woocommerce/product-update',
 			array(
@@ -1574,7 +1575,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'name' => 'Renamed',
 			)
 		);
-		$after_write = ExtensibleAbilities::add_fields_to_object( array(), 'product', $product );
+		$after_write = ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'product', $product );
 
 		$this->assertSame( 'loaded', $after_write['extensions']['test-ext']['entry'], 'A write drops the entry of an object that no read formatted.' );
 	}
@@ -1584,10 +1585,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_prime_entry_uses_the_id_of_the_resource(): void {
 		$this->add_test_action(
-			'woocommerce_extensible_abilities_resources_init',
+			'woocommerce_extensible_abilities_init',
 			static function () {
-				ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
-			}
+				ExtensibleAbilitiesRuntime::register_resource( 'ticket', self::get_ticket_resource_args() );
+			},
+			0
 		);
 		$this->enable_extensible_abilities(
 			static function () {
@@ -1611,8 +1613,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 		$ticket = (object) array( 'id' => 7 );
 
-		ExtensibleAbilities::prime( 'ticket', array( $ticket ) );
-		$read = ExtensibleAbilities::add_fields_to_object( array(), 'ticket', $ticket );
+		ExtensibleAbilitiesRuntime::prime( 'ticket', array( $ticket ) );
+		$read = ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'ticket', $ticket );
 
 		$this->assertSame( 'primed', $read['extensions']['test-ext']['entry'] );
 	}
@@ -1708,7 +1710,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( self::CODE_SCHEMA, $product['properties']['test-ext']['properties']['code'] );
 		$this->assertSame( array( 'type' => 'string' ), $order['extensions']['properties']['test-ext']['properties']['note'] );
 		$this->assertSame( array( 'type' => 'string' ), $order['line_items']['items']['properties']['extensions']['properties']['test-ext']['properties']['gift'] );
-		$this->assertSame( array( 'type' => 'object' ), ExtensibleAbilities::add_fields_schema( array( 'type' => 'object' ), 'customer' ) );
+		$this->assertSame( array( 'type' => 'object' ), ExtensibleAbilitiesRuntime::add_fields_schema( array( 'type' => 'object' ), 'customer' ) );
 		$this->assertFalse( $products['additionalProperties'] );
 		$this->assertFalse( $products['properties']['test-ext']['additionalProperties'] );
 	}
@@ -1759,61 +1761,18 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$products = array_column( $this->run_ability( 'woocommerce/products-query', array( 'search' => 'Pen late' ) )['products'], null, 'id' );
 
 		$this->assertArrayNotHasKey( 'late-ext', $products[ $product->get_id() ]['extensions'] ?? array() );
-		$this->assertArrayNotHasKey( 'late-ext', ExtensibleAbilities::add_fields_to_object( array(), 'product', $product )['extensions'] ?? array() );
-	}
-
-	/**
-	 * @testdox Should let an extension register fields on a resource that another extension registers, whatever the hook priorities.
-	 */
-	public function test_register_resource_lets_an_extension_register_fields_on_its_own_resource(): void {
-		$register_resource = static function () {
-			ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
-		};
-		$register_field    = static function () {
-			ExtensibleAbilities::register_field(
-				array(
-					'resource'      => 'ticket',
-					'namespace'     => 'test-ext',
-					'field'         => 'code',
-					'output_schema' => array( 'type' => 'string' ),
-					'get_callback'  => static fn() => 'T1',
-				)
-			);
-		};
-		add_action( 'woocommerce_extensible_abilities_resources_init', $register_resource, 99 );
-		add_action( 'woocommerce_extensible_abilities_init', $register_field, 1 );
-		$this->get_output_schema( 'woocommerce/products-query' );
-		remove_action( 'woocommerce_extensible_abilities_resources_init', $register_resource, 99 );
-		remove_action( 'woocommerce_extensible_abilities_init', $register_field, 1 );
-
-		$output = ExtensibleAbilities::add_fields_to_object( array(), 'ticket', new \stdClass() );
-		$schema = ExtensibleAbilities::add_fields_schema( array( 'type' => 'object' ), 'ticket' );
-
-		$this->assertSame( array( 'test-ext' => array( 'code' => 'T1' ) ), $output['extensions'] );
-		$this->assertSame( array( 'type' => 'string' ), $schema['properties']['extensions']['properties']['test-ext']['properties']['code'] );
-	}
-
-	/**
-	 * @testdox Should refuse a resource that is registered after the resources action.
-	 */
-	public function test_a_resource_registered_after_the_resources_action_is_refused(): void {
-		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_resource' );
-		$this->get_output_schema( 'woocommerce/products-query' );
-
-		ExtensibleAbilities::register_resource( 'late_resource', self::get_ticket_resource_args() );
-
-		$this->assertFalse( ExtensibleAbilities::is_resource_registered( 'late_resource' ) );
+		$this->assertArrayNotHasKey( 'late-ext', ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'product', $product )['extensions'] ?? array() );
 	}
 
 	/**
 	 * @testdox Should refuse a resource name made only of digits.
 	 */
 	public function test_a_resource_name_of_only_digits_is_refused(): void {
-		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_resource' );
+		$this->setExpectedIncorrectUsage( ExtensibleAbilitiesRuntime::class . '::register_resource' );
 
-		ExtensibleAbilities::register_resource( '42', self::get_ticket_resource_args() );
+		ExtensibleAbilitiesRuntime::register_resource( '42', self::get_ticket_resource_args() );
 
-		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
+		$resources = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, 'resources' );
 		$resources->setAccessible( true );
 		$this->assertSame( array(), $resources->getValue() );
 	}
@@ -1862,7 +1821,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		)['orders'];
 
-		$this->assertTrue( ExtensibleAbilities::is_resource_registered( 'product' ), 'A write reads the ID of an object from its resource, also with the feature off.' );
+		$this->assertTrue( ExtensibleAbilitiesRuntime::is_resource_registered( 'product' ), 'A write reads the ID of an object from its resource, also with the feature off.' );
 		$this->assertSame( 0, did_action( 'woocommerce_extensible_abilities_init' ) );
 		$this->assertArrayNotHasKey( 'filters', $this->get_ability( 'woocommerce/products-query' )['input_schema']['properties'] );
 		$this->assertSame( 400, $this->run_ability_response( 'woocommerce/products-query', array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'has_code' => true ) ) ) ) )->get_status() );
@@ -1890,7 +1849,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'type'       => 'object',
 						'properties' => array( 'id' => array( 'type' => 'integer' ) ),
 					),
-					'output_schema'       => ExtensibleAbilities::add_fields_schema(
+					'output_schema'       => ExtensibleAbilitiesRuntime::add_fields_schema(
 						array(
 							'type'       => 'object',
 							'properties' => array( 'id' => array( 'type' => 'integer' ) ),
@@ -1899,7 +1858,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					),
 					'execute_callback'    => static function ( array $input ) {
 						$product = wc_get_product( $input['id'] );
-						return ExtensibleAbilities::add_fields_to_object( array( 'id' => $product->get_id() ), 'product', $product );
+						return ExtensibleAbilitiesRuntime::add_fields_to_object( array( 'id' => $product->get_id() ), 'product', $product );
 					},
 					'permission_callback' => '__return_true',
 					'meta'                => array(
@@ -1955,7 +1914,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertSame(
 			array( 'test-ext' => array( 'note' => 'order-' . $order->get_id() ) ),
-			ExtensibleAbilities::add_fields_to_object( array(), 'order', $order )['extensions']
+			ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'order', $order )['extensions']
 		);
 	}
 
@@ -1978,7 +1937,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'order' ) );
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilitiesRuntime::get_fields( 'order' ) );
 	}
 
 	/**
@@ -2026,10 +1985,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'order' ) );
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilitiesRuntime::get_fields( 'order' ) );
 		$this->assertSame(
 			array( 'type' => 'object' ),
-			ExtensibleAbilities::add_query_filters_schema( array( 'type' => 'object' ), 'order' )
+			ExtensibleAbilitiesRuntime::add_query_filters_schema( array( 'type' => 'object' ), 'order' )
 		);
 	}
 
@@ -2122,7 +2081,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'product' ) );
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilitiesRuntime::get_fields( 'product' ) );
 		$this->assertStringContainsString( $message, $messages[0] ?? '' );
 	}
 
@@ -2149,7 +2108,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'order' ) );
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilitiesRuntime::get_fields( 'order' ) );
 	}
 
 	/**
@@ -2171,7 +2130,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'order' ) );
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilitiesRuntime::get_fields( 'order' ) );
 	}
 
 	/**
@@ -2229,7 +2188,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertArrayHasKey( 'value', ExtensibleAbilities::get_fields( 'order' )['nested'] ?? array() );
+		$this->assertArrayHasKey( 'value', ExtensibleAbilitiesRuntime::get_fields( 'order' )['nested'] ?? array() );
 	}
 
 	/**
@@ -2275,7 +2234,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'order' ) );
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilitiesRuntime::get_fields( 'order' ) );
 	}
 
 	/**
@@ -2347,7 +2306,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertArrayHasKey( 'value', ExtensibleAbilities::get_fields( 'order' )['nested'] ?? array() );
+		$this->assertArrayHasKey( 'value', ExtensibleAbilitiesRuntime::get_fields( 'order' )['nested'] ?? array() );
 	}
 
 	/**
@@ -2552,7 +2511,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertSame(
 			array( 'type' => 'object' ),
-			ExtensibleAbilities::add_query_filters_schema( array( 'type' => 'object' ), 'order' )
+			ExtensibleAbilitiesRuntime::add_query_filters_schema( array( 'type' => 'object' ), 'order' )
 		);
 	}
 
@@ -2827,7 +2786,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			ExtensibleAbilities::register_field( $base + $args );
 		}
 
-		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'order' ) );
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilitiesRuntime::get_fields( 'order' ) );
 	}
 
 	/**
@@ -2907,7 +2866,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( $schema, ExtensibleAbilities::add_fields_schema( $schema, 'order' ) );
+		$this->assertSame( $schema, ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order' ) );
 
 		ExtensibleAbilities::register_field(
 			array(
@@ -2919,7 +2878,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( array( 'read-ext' ), array_keys( ExtensibleAbilities::add_fields_schema( $schema, 'order' )['properties']['extensions']['properties'] ) );
+		$this->assertSame( array( 'read-ext' ), array_keys( ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order' )['properties']['extensions']['properties'] ) );
 	}
 
 	/**
@@ -3265,7 +3224,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		}
 		$order = wc_create_order();
 
-		$output = ExtensibleAbilities::add_fields_to_object( array(), 'order', $order );
+		$output = ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'order', $order );
 
 		$this->assertSame( array( 'count' => 12 ), $output['extensions']['values'] );
 	}
@@ -4049,7 +4008,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'test-ext',
 			static function ( AfterSaveContext $context ) use ( &$calls ) {
 				$saved   = $context->saved();
-				$calls[] = array( $context->ability(), array_map( 'get_class', $saved ), array_map( static fn( \WC_Data $saved_object ) => $saved_object->get_id(), $saved ) );
+				$calls[] = array( array_map( 'get_class', $saved ), array_map( static fn( \WC_Data $saved_object ) => $saved_object->get_id(), $saved ) );
 				$prices  = array();
 				foreach ( $saved as $object ) {
 					if ( $object instanceof \WC_Product_Variation ) {
@@ -4067,9 +4026,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$created = $this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
 
 		$this->assertCount( 1, $calls );
-		$this->assertSame( 'woocommerce/product-create', $calls[0][0] );
-		$this->assertSame( array( 'WC_Product_Variable', 'WC_Product_Variation', 'WC_Product_Variation' ), $calls[0][1] );
-		$this->assertSame( array_merge( array( $created['product']['id'] ), $created['product']['variation_ids'] ), $calls[0][2] );
+		$this->assertSame( array( 'WC_Product_Variable', 'WC_Product_Variation', 'WC_Product_Variation' ), $calls[0][0] );
+		$this->assertSame( array_merge( array( $created['product']['id'] ), $created['product']['variation_ids'] ), $calls[0][1] );
 		$this->assertSame( '10', wc_get_product( $created['product']['id'] )->get_meta( '_test_min_price' ) );
 	}
 
@@ -4374,11 +4332,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_a_deleted_object_leaves_out_only_its_own_resource_in_the_after_save_callbacks(): void {
 		$this->add_test_action(
-			'woocommerce_extensible_abilities_resources_init',
+			'woocommerce_extensible_abilities_init',
 			static function () {
-				ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
-				ExtensibleAbilities::register_resource( 'gadget', self::get_ticket_resource_args() );
-			}
+				ExtensibleAbilitiesRuntime::register_resource( 'ticket', self::get_ticket_resource_args() );
+				ExtensibleAbilitiesRuntime::register_resource( 'gadget', self::get_ticket_resource_args() );
+			},
+			0
 		);
 		$seen = array();
 		foreach ( array( 'ticket', 'gadget' ) as $resource_name ) {
@@ -4749,15 +4708,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			throw new \RuntimeException( 'Cache server is down.' );
 		};
 		$this->add_test_action(
-			'woocommerce_extensible_abilities_resources_init',
-			static fn() => ExtensibleAbilities::register_resource(
+			'woocommerce_extensible_abilities_init',
+			static fn() => ExtensibleAbilitiesRuntime::register_resource(
 				'ticket',
 				array(
 					'object_id_callback'   => static fn( \WC_Product $product ): int => $product->get_id(),
 					'object_type_callback' => static fn(): string => 'ticket',
 					'clean_cache_callback' => $clean,
 				)
-			)
+			),
+			0
 		);
 		$this->register_after_save( 'ticket', 'test-ext', static fn() => new \WP_Error( 'test_refused', 'Refused.' ) );
 		$this->get_ability( 'woocommerce/products-query' );
@@ -5752,8 +5712,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertNotEmpty( ExtensibleAbilities::get_after_save( 'product' ) );
-		$this->assertNotEmpty( ExtensibleAbilities::get_after_complete( 'product' ) );
+		$this->assertNotEmpty( ExtensibleAbilitiesRuntime::get_after_save( 'product' ) );
+		$this->assertNotEmpty( ExtensibleAbilitiesRuntime::get_after_complete( 'product' ) );
 		$this->assertSame( 'Pencil', $output['product']['name'] );
 		$this->assertSame( 0, $fired );
 	}
@@ -5824,8 +5784,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->reset_registries();
 		ExtensibleAbilitiesLoader::init_extensions();
 
-		$this->assertEmpty( ExtensibleAbilities::get_after_save( 'refund' ) );
-		$this->assertEmpty( ExtensibleAbilities::get_after_complete( 'refund' ) );
+		$this->assertEmpty( ExtensibleAbilitiesRuntime::get_after_save( 'refund' ) );
+		$this->assertEmpty( ExtensibleAbilitiesRuntime::get_after_complete( 'refund' ) );
 	}
 
 	/**
@@ -6516,7 +6476,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 							'type'   => 'object',
 							$keyword => array( $branch ),
 						),
-						'output_schema'       => ExtensibleAbilities::add_fields_schema( array( 'type' => 'object' ), 'product' ),
+						'output_schema'       => ExtensibleAbilitiesRuntime::add_fields_schema( array( 'type' => 'object' ), 'product' ),
 						'permission_callback' => '__return_true',
 						'ability_class'       => TestProductRenameAbility::class,
 						'meta'                => array( 'show_in_rest' => true ),
@@ -6673,7 +6633,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$read = static function ( string $discount_type ) {
 			$coupon = new \WC_Coupon();
 			$coupon->set_discount_type( $discount_type );
-			return ExtensibleAbilities::add_fields_to_object( array(), 'coupon', $coupon );
+			return ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'coupon', $coupon );
 		};
 
 		$this->assertSame( 'value', $read( 'percent' )['extensions']['test-ext']['typed'] );
@@ -6737,11 +6697,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @param string $missing The argument the resource does not pass.
 	 */
 	public function test_a_resource_without_both_callbacks_is_refused( string $missing ): void {
-		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_resource' );
+		$this->setExpectedIncorrectUsage( ExtensibleAbilitiesRuntime::class . '::register_resource' );
 
-		ExtensibleAbilities::register_resource( 'ticket', array_diff_key( self::get_ticket_resource_args(), array( $missing => true ) ) );
+		ExtensibleAbilitiesRuntime::register_resource( 'ticket', array_diff_key( self::get_ticket_resource_args(), array( $missing => true ) ) );
 
-		$this->assertFalse( ExtensibleAbilities::is_resource_registered( 'ticket' ) );
+		$this->assertFalse( ExtensibleAbilitiesRuntime::is_resource_registered( 'ticket' ) );
 	}
 
 	/**
@@ -6750,7 +6710,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_the_id_of_an_object_of_an_unregistered_resource_throws(): void {
 		$this->expectException( \LogicException::class );
 
-		ExtensibleAbilities::get_object_id( new \stdClass(), 'gadget' );
+		ExtensibleAbilitiesRuntime::get_object_id( new \stdClass(), 'gadget' );
 	}
 
 	/**
@@ -7376,8 +7336,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 400, $refused->get_status() );
 		$this->assertFalse( $cached, 'The rollback should drop the cached lookup row that the refused call wrote.' );
 		$lookup = $wpdb->get_row( $wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product->get_id() ), ARRAY_A );
-		$this->assertSame( '0.0000', $lookup['min_price'] );
-		$this->assertSame( '0.0000', $lookup['max_price'] );
+		$this->assertNull( $lookup['min_price'] );
+		$this->assertNull( $lookup['max_price'] );
 	}
 
 	/**
@@ -8482,7 +8442,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertNotEmpty( ExtensibleAbilities::get_validators( 'product' ) );
+		$this->assertNotEmpty( ExtensibleAbilitiesRuntime::get_validators( 'product' ) );
 		$this->assertSame( 'Pencil', $output['product']['name'] );
 	}
 
@@ -8517,8 +8477,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->reset_registries();
 		ExtensibleAbilitiesLoader::init_extensions();
 
-		$this->assertEmpty( ExtensibleAbilities::get_validators( 'order' ) );
-		$this->assertEmpty( ExtensibleAbilities::get_validators( 'refund' ) );
+		$this->assertEmpty( ExtensibleAbilitiesRuntime::get_validators( 'order' ) );
+		$this->assertEmpty( ExtensibleAbilitiesRuntime::get_validators( 'refund' ) );
 	}
 
 	/**
@@ -8537,7 +8497,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertEmpty( ExtensibleAbilities::get_validators( 'order' ) );
+		$this->assertEmpty( ExtensibleAbilitiesRuntime::get_validators( 'order' ) );
 	}
 
 	/**
@@ -8573,7 +8533,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			);
 		}
 
-		$output = ExtensibleAbilities::add_fields_to_object( array(), 'order', wc_create_order() );
+		$output = ExtensibleAbilitiesRuntime::add_fields_to_object( array(), 'order', wc_create_order() );
 		return $output['extensions']['values'];
 	}
 
@@ -8764,7 +8724,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 							),
 							'additionalProperties' => false,
 						),
-						'output_schema'       => ExtensibleAbilities::add_fields_schema( array( 'type' => 'object' ), 'product' ),
+						'output_schema'       => ExtensibleAbilitiesRuntime::add_fields_schema( array( 'type' => 'object' ), 'product' ),
 						'permission_callback' => '__return_true',
 						'ability_class'       => TestProductRenameAbility::class,
 						'meta'                => array( 'show_in_rest' => true ),
@@ -8840,7 +8800,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @param bool $enabled Whether the feature is on.
 	 */
 	private function set_feature( bool $enabled ): void {
-		update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', $enabled ? 'yes' : 'no' );
+		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', $enabled ? 'yes' : 'no' );
 	}
 
 	/**
@@ -8850,12 +8810,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		global $wp_actions;
 
 		foreach ( array( 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'primed', 'filters' ) as $property ) {
-			$reflection = new \ReflectionProperty( ExtensibleAbilities::class, $property );
+			$reflection = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, $property );
 			$reflection->setAccessible( true );
 			$reflection->setValue( null, array() );
 		}
 
-		$reflection = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
+		$reflection = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, 'resources' );
 		$reflection->setAccessible( true );
 		$reflection->setValue( null, array() );
 
@@ -8866,6 +8826,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				$instance->setValue( null, null );
 			}
 		}
-		unset( $wp_actions['wp_abilities_api_init'], $wp_actions['wp_abilities_api_categories_init'], $wp_actions['woocommerce_extensible_abilities_resources_init'], $wp_actions['woocommerce_extensible_abilities_init'] );
+		unset( $wp_actions['wp_abilities_api_init'], $wp_actions['wp_abilities_api_categories_init'], $wp_actions['woocommerce_extensible_abilities_init'] );
 	}
 }

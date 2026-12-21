@@ -266,6 +266,10 @@
 				}
 
 				.components-toggle-control {
+					// Keeps the visually hidden label inside the scroller, so it
+					// does not stretch the step when the list is expanded.
+					position: relative;
+
 					.components-flex {
 						gap: 0;
 					}

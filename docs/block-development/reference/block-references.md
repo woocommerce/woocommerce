@@ -698,7 +698,7 @@ Display options in a dropdown.
 
 - **Name:** woocommerce/dropdown
 - **Category:** woocommerce
-- **Ancestor:** woocommerce/add-to-cart-with-options-variation-selector-attribute, woocommerce/product-filter-attribute, woocommerce/product-filter-taxonomy, woocommerce/product-filter-status
+- **Ancestor:** woocommerce/add-to-cart-with-options-variation-selector-attribute, woocommerce/product-filter-attribute, woocommerce/product-filter-taxonomy, woocommerce/product-filter-status, woocommerce/product-filter-price
 - **Supports:** color (background, text), interactivity, woocommerce (innerBlockDisplayStyle)
 
 ## Email Content - woocommerce/email-content
@@ -1276,7 +1276,7 @@ Display filter options as a list.
 
 - **Name:** woocommerce/product-filter-checkbox-list
 - **Category:** woocommerce
-- **Ancestor:** woocommerce/product-filter-attribute, woocommerce/product-filter-status, woocommerce/product-filter-taxonomy, woocommerce/product-filter-rating
+- **Ancestor:** woocommerce/product-filter-attribute, woocommerce/product-filter-status, woocommerce/product-filter-taxonomy, woocommerce/product-filter-rating, woocommerce/product-filter-price
 - **Supports:** interactivity, woocommerce (innerBlockDisplayStyle)
 - **Attributes:** customLabelElement, customOptionElement, customOptionElementBorder, customOptionElementSelected, labelElement, optionElement, optionElementBorder, optionElementSelected
 
@@ -1307,15 +1307,16 @@ Let shoppers filter products by price.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** interactivity, ~~html~~
+- **Attributes:** displayStyle, priceRanges, showCounts
 
-## Price Slider - woocommerce/product-filter-price-slider
+## Slider - woocommerce/product-filter-price-slider
 
 Let shoppers choose a price range with a slider.
 
 - **Name:** woocommerce/product-filter-price-slider
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filter-price
-- **Supports:** color (~~background~~, ~~enableContrastChecker~~, ~~text~~), interactivity, ~~html~~
+- **Supports:** color (~~background~~, ~~enableContrastChecker~~, ~~text~~), interactivity, woocommerce (innerBlockDisplayStyle), ~~html~~
 - **Attributes:** customSlider, customSliderHandle, customSliderHandleBorder, inlineInput, showInputFields, slider, sliderHandle, sliderHandleBorder
 
 ## Rating Filter - woocommerce/product-filter-rating

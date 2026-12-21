@@ -22,13 +22,6 @@ defined( 'ABSPATH' ) || exit;
 final class AfterCompleteContext {
 
 	/**
-	 * Name of the ability.
-	 *
-	 * @var string
-	 */
-	private string $ability;
-
-	/**
 	 * Primary object of the call.
 	 *
 	 * @var object
@@ -68,7 +61,6 @@ final class AfterCompleteContext {
 	 *
 	 * @internal
 	 *
-	 * @param string            $ability Name of the ability.
 	 * @param object            $primary Primary object of the call.
 	 * @param object[]          $saved   Saved objects of the callback's own resource.
 	 * @param object[]          $deleted Objects the call deleted for good.
@@ -76,22 +68,12 @@ final class AfterCompleteContext {
 	 * @param \SplObjectStorage $sent    Sent fields of the callback's namespace, keyed by object.
 	 * @phpstan-param \SplObjectStorage<object, array<string, mixed>> $sent
 	 */
-	public function __construct( string $ability, $primary, array $saved, array $deleted, array $trashed, \SplObjectStorage $sent ) {
-		$this->ability = $ability;
+	public function __construct( $primary, array $saved, array $deleted, array $trashed, \SplObjectStorage $sent ) {
 		$this->primary = $primary;
 		$this->saved   = $saved;
 		$this->deleted = $deleted;
 		$this->trashed = $trashed;
 		$this->sent    = $sent;
-	}
-
-	/**
-	 * The name of the ability, such as `woocommerce/product-update`.
-	 *
-	 * @return string
-	 */
-	public function ability(): string {
-		return $this->ability;
 	}
 
 	/**

@@ -15,6 +15,7 @@ use Automattic\WooCommerce\Internal\TransientFiles\TransientFilesEngine;
 use Automattic\WooCommerce\Internal\DataStores\Orders\{ CustomOrdersTableController, DataSynchronizer, OrdersTableDataStore };
 use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\ProductAttributesLookup\DataRegenerator;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Synchronize as Download_Directories_Sync;
@@ -385,6 +386,10 @@ class WC_Install {
 			'wc_update_1140_add_mpn_to_product_lookup_table',
 			// Run again for stores whose database was already at 11.3.0 or later, as they skip the 11.2.2 key.
 			'wc_update_1122_remove_objects_from_default_attributes',
+		),
+		'11.5.0'   => array(
+			'wc_update_1150_remove_ptk_patterns',
+			'wc_update_1150_set_stock_notification_defaults',
 		),
 	);
 
@@ -1367,14 +1372,19 @@ class WC_Install {
 	}
 
 	/**
-	 * Enable customer stock notifications signups by default for new shops.
+	 * Enable back in stock notifications for new shops, with sign-ups and double opt-in.
 	 *
-	 * @since 0.0.0
+	 * Login is not required, since account creation is off by default and guests would have no way to sign up.
+	 * Values a host already set are kept.
+	 *
+	 * @since 10.2.0
 	 *
 	 * @return void
 	 */
 	public static function enable_customer_stock_notifications_signups() {
-		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		add_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		add_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'yes' );
+		add_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
 	}
 
 	/**
