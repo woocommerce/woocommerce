@@ -175,7 +175,7 @@ for ( const { plugin: slug, file, php, frontend } of routingCases ) {
 		} );
 		let filters = {
 			php: [ php || '**/*.php' ],
-			frontend: [ frontend || '**/*.js' ],
+			...( frontend && { frontend: [ frontend ] } ),
 			docs: [ '**/*.md' ],
 			workflows: [ '.github/**' ],
 		};
@@ -223,7 +223,7 @@ for ( const { plugin: slug, file, php, frontend } of routingCases ) {
 				frontend,
 			} ) ) {
 				assert.equal(
-					filters[ category ].some( ( pattern ) => {
+					( filters[ category ] ?? [] ).some( ( pattern ) => {
 						const matchPath = picomatch( pattern, { dot: true } );
 						return paths.some( ( filename ) =>
 							matchPath( filename )
