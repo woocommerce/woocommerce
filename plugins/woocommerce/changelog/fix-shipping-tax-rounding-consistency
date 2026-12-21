@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Keep checkout and order totals in sync when rounding shipping tax per line, which can lower tax-inclusive totals.
+Keep checkout and order totals consistent when custom rounding lowers shipping tax or multiple tax rates apply.
