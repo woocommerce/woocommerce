@@ -214,7 +214,7 @@ class ProductButton extends \WP_UnitTestCase {
 	/**
 	 * @testdox Redirect-after-add uses a button on the cart and checkout pages.
 	 */
-	public function test_redirect_after_add_uses_ajax_button_only_on_cart_page(): void {
+	public function test_redirect_after_add_is_ignored_on_cart_and_checkout_pages(): void {
 		update_option( 'woocommerce_enable_ajax_add_to_cart', 'yes' );
 		update_option( 'woocommerce_cart_redirect_after_add', 'yes' );
 		$product = WC_Helper_Product::create_simple_product();
