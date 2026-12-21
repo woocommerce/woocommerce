@@ -7,6 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Resources;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -22,10 +24,10 @@ final class ProductReviewResource extends AbstractResource {
 	/**
 	 * Slug of the resource.
 	 *
-	 * @return string
+	 * @return ExtensibleAbilitiesResource::*
 	 */
 	protected static function get_name(): string {
-		return 'product_review';
+		return ExtensibleAbilitiesResource::PRODUCT_REVIEW;
 	}
 
 	/**

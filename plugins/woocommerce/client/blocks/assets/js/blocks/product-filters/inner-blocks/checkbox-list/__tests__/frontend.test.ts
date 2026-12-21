@@ -127,6 +127,25 @@ describe( 'product filter checkbox list interactivity store', () => {
 		expect( mockParentToggle ).toHaveBeenCalledWith( item );
 	} );
 
+	it( 'unselects the selected option when the shopper selects All', () => {
+		if ( ! mockRegisteredStore ) {
+			throw new Error( 'Checkbox list store was not registered.' );
+		}
+
+		mockGetContext.mockReturnValue( {
+			storeNamespace: 'woocommerce/product-filters',
+		} );
+
+		expect( mockRegisteredStore.state.hasNoSelection ).toBe( false );
+
+		mockRegisteredStore.actions.clearSelection();
+
+		expect( mockParentToggle ).toHaveBeenCalledTimes( 1 );
+		expect( mockParentToggle ).toHaveBeenCalledWith(
+			expect.objectContaining( { value: 'red' } )
+		);
+	} );
+
 	it( 'returns empty items when parent store data is missing', () => {
 		if ( ! mockRegisteredStore ) {
 			throw new Error( 'Checkbox list store was not registered.' );
