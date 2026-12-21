@@ -207,6 +207,28 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Raw persisted meta rows for one order item, keyed by meta_key.
+	 *
+	 * @param int $item_id Order item ID.
+	 * @return array
+	 */
+	private function raw_item_meta( $item_id ) {
+		global $wpdb;
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meta_key, meta_value FROM {$wpdb->prefix}woocommerce_order_itemmeta WHERE order_item_id = %d",
+				$item_id
+			),
+			OBJECT_K
+		);
+		$out  = array();
+		foreach ( (array) $rows as $key => $row ) {
+			$out[ $key ] = $row->meta_value;
+		}
+		return $out;
+	}
+
+	/**
 	 * @testdox An ordinary admin save after a same-ID rate change preserves the order's historical tax percent and label while keeping the monetary tax total.
 	 */
 	public function test_admin_save_preserves_historical_tax_metadata_after_rate_change(): void {
@@ -634,6 +656,91 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A refund does not record a rate percent when the parent tax item has none stored, while still inheriting the stored label.
+	 */
+	public function test_refund_does_not_persist_percent_when_parent_has_none_stored(): void {
+		$rate_id = $this->insert_original_rate();
+		$order   = $this->create_order();
+
+		// Remove the stored percent from the parent tax item: the historical
+		// record carries no percentage (legacy data can present this way).
+		$parent_tax = $this->get_tax_item( $order->get_id() );
+		delete_metadata( 'order_item', $parent_tax->get_id(), 'rate_percent' );
+		$this->simulate_new_request();
+
+		$parent_tax = $this->get_tax_item( $order->get_id() );
+		$this->assertSame( 0.0, (float) $parent_tax->get_rate_percent( 'edit' ), 'An absent stored percent presents as 0.0 through the item API.' );
+		$this->assertArrayNotHasKey( 'rate_percent', $this->raw_item_meta( $parent_tax->get_id() ), 'Fixture: the parent has no stored percent.' );
+
+		$order  = wc_get_order( $order->get_id() );
+		$refund = $this->refund_one_unit( $order, $rate_id );
+
+		$tax = $this->get_tax_item( $refund->get_id() );
+		$this->assertSame( -5.0, (float) $tax->get_tax_total() );
+		$this->assertSame( self::ORIGINAL_LABEL, $tax->get_label( 'edit' ), 'The stored label is still inherited.' );
+		$stored_percent = $this->raw_item_meta( $tax->get_id() )['rate_percent'] ?? null;
+		$this->assertNull( $stored_percent, 'Inheritance must not record a percentage the parent does not have stored.' );
+	}
+
+	/**
+	 * @testdox A refund does not record a rate percent when the parent tax item's stored percent is empty.
+	 */
+	public function test_refund_does_not_persist_percent_when_parent_percent_is_empty(): void {
+		$rate_id = $this->insert_original_rate();
+		$order   = $this->create_order();
+
+		// An empty stored percent is a different record from a genuine 0%:
+		// the meta row exists but holds no value.
+		$parent_tax = $this->get_tax_item( $order->get_id() );
+		update_metadata( 'order_item', $parent_tax->get_id(), 'rate_percent', '' );
+		$this->simulate_new_request();
+
+		$parent_tax = $this->get_tax_item( $order->get_id() );
+		$raw_parent = $this->raw_item_meta( $parent_tax->get_id() );
+		$this->assertSame( '', $raw_parent['rate_percent'] ?? null, 'Fixture: the parent percent meta row exists but is empty.' );
+		$this->assertSame( 0.0, (float) $parent_tax->get_rate_percent( 'edit' ), 'An empty stored percent also presents as 0.0 through the item API.' );
+
+		$order  = wc_get_order( $order->get_id() );
+		$refund = $this->refund_one_unit( $order, $rate_id );
+
+		$tax            = $this->get_tax_item( $refund->get_id() );
+		$stored_percent = $this->raw_item_meta( $tax->get_id() )['rate_percent'] ?? null;
+		$this->assertNull( $stored_percent, 'Inheritance must not turn an empty stored percent into a recorded 0%.' );
+		$this->assertSame( self::ORIGINAL_LABEL, $tax->get_label( 'edit' ), 'The stored label is still inherited.' );
+	}
+
+	/**
+	 * @testdox A refund inherits a genuine stored 0% rate percent from the parent tax item (control: a stored zero is a real percentage, not a missing one).
+	 */
+	public function test_refund_inherits_genuine_zero_percent(): void {
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '0.0000',
+				'tax_rate_name'     => 'Zero-VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '0',
+				'tax_rate_class'    => '',
+			)
+		);
+		$order = $this->create_order();
+
+		$parent_tax = $this->get_tax_item( $order->get_id() );
+		$this->assertSame( '0', (string) ( $this->raw_item_meta( $parent_tax->get_id() )['rate_percent'] ?? '' ), 'Fixture: the parent has a genuine stored 0%.' );
+
+		$this->simulate_new_request();
+		$order  = wc_get_order( $order->get_id() );
+		$refund = $this->refund_one_unit( $order, $rate_id );
+
+		$tax = $this->get_tax_item( $refund->get_id() );
+		$this->assertSame( '0', (string) ( $this->raw_item_meta( $tax->get_id() )['rate_percent'] ?? '' ), 'A genuine stored 0% must be inherited and recorded as 0.' );
+		$this->assertSame( 'Zero-VAT', $tax->get_label( 'edit' ) );
+	}
+
+	/**
 	 * @testdox Explicit recalculation of a refund refreshes an existing refund tax line to the current rate details (control: existing lines already refresh; only newly created lines were inconsistent).
 	 */
 	public function test_recalculation_refreshes_existing_refund_tax_row(): void {
@@ -680,5 +787,38 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 		$this->assertSame( -5.0, (float) $tax->get_tax_total() );
 		$this->assertSame( 10.0, (float) $tax->get_rate_percent(), 'Inheritance reads the stored rate ID, so a presentation filter cannot divert the refund to the current configuration.' );
 		$this->assertSame( self::ORIGINAL_LABEL, $tax->get_label( 'edit' ) );
+	}
+
+	/**
+	 * @testdox Duplicate parent tax items whose stored percents disagree — one absent, one a genuine 0% — do not identify a historical record, so the refund falls back to the current configuration.
+	 */
+	public function test_refund_falls_back_when_duplicate_parent_percents_disagree_on_stored_value(): void {
+		$rate_id = $this->insert_original_rate();
+		$order   = $this->create_order();
+
+		// One duplicate with a genuine stored 0%; the original loses its
+		// stored percent. Absent and 0% are different stored records.
+		$original_tax = $this->get_tax_item( $order->get_id() );
+		$duplicate    = new WC_Order_Item_Tax();
+		$duplicate->set_rate_id( $rate_id );
+		$duplicate->set_rate_code( $original_tax->get_rate_code( 'edit' ) );
+		$duplicate->set_label( $original_tax->get_label( 'edit' ) );
+		$duplicate->set_compound( $original_tax->get_compound( 'edit' ) );
+		$duplicate->set_rate_percent( 0.0 );
+		$duplicate->set_tax_total( 0 );
+		$duplicate->set_shipping_tax_total( 0 );
+		$order->add_item( $duplicate );
+		$order->save();
+		delete_metadata( 'order_item', $original_tax->get_id(), 'rate_percent' );
+		$this->simulate_new_request();
+		$this->assertCount( 2, wc_get_order( $order->get_id() )->get_taxes(), 'Fixture must hold two parent tax items for the rate.' );
+
+		$this->change_rate_to_20( $rate_id );
+		$order  = wc_get_order( $order->get_id() );
+		$refund = $this->refund_one_unit( $order, $rate_id );
+
+		$tax = $this->get_tax_item( $refund->get_id() );
+		$this->assertSame( 20.0, (float) $tax->get_rate_percent(), 'Duplicates that disagree on the stored percent fall back to the current configuration.' );
+		$this->assertSame( self::CURRENT_LABEL, $tax->get_label( 'edit' ) );
 	}
 }

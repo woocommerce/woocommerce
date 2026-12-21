@@ -2896,8 +2896,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$item->set_rate_code( $parent_tax_item->get_rate_code( 'edit' ) );
 				$item->set_label( $parent_tax_item->get_label( 'edit' ) );
 				$item->set_compound( $parent_tax_item->get_compound( 'edit' ) );
-				$parent_rate_percent = $parent_tax_item->get_rate_percent( 'edit' );
-				if ( null !== $parent_rate_percent && '' !== $parent_rate_percent ) {
+				$parent_rate_percent = $this->get_stored_rate_percent( $parent_tax_item );
+				if ( null !== $parent_rate_percent ) {
 					$item->set_rate_percent( $parent_rate_percent );
 				}
 			} else {
@@ -2966,7 +2966,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$match->get_rate_code( 'edit' ) !== $first->get_rate_code( 'edit' ) ||
 				$match->get_label( 'edit' ) !== $first->get_label( 'edit' ) ||
 				$match->get_compound( 'edit' ) !== $first->get_compound( 'edit' ) ||
-				$this->normalize_rate_percent( $match->get_rate_percent( 'edit' ) ) !== $this->normalize_rate_percent( $first->get_rate_percent( 'edit' ) )
+				$this->get_stored_rate_percent( $match ) !== $this->get_stored_rate_percent( $first )
 			) {
 				return null;
 			}
@@ -2976,13 +2976,25 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Normalize a stored rate percent for comparison: an absent value stays null,
-	 * anything else compares as a float.
+	 * Get a tax item's stored rate percent, or null when none is stored.
 	 *
-	 * @param mixed $value Stored rate percent.
-	 * @return float|null
+	 * The item getter cannot make this distinction: the data store reads an
+	 * absent rate_percent meta as an empty string, which the setter casts to
+	 * 0.0, so a missing percentage presents as a genuine 0% rate. Reading the
+	 * stored meta directly keeps "no percentage recorded" apart from 0%, so
+	 * inheritance never records a percentage the parent order does not have.
+	 *
+	 * @param WC_Order_Item_Tax $tax_item Tax item.
+	 * @return float|null Stored rate percent, or null when absent.
 	 */
-	private function normalize_rate_percent( $value ) {
+	private function get_stored_rate_percent( $tax_item ) {
+		$item_id = $tax_item->get_id();
+		if ( $item_id ) {
+			$stored = get_metadata( 'order_item', $item_id, 'rate_percent', true );
+			return null === $stored || '' === $stored || false === $stored ? null : (float) $stored;
+		}
+
+		$value = $tax_item->get_rate_percent( 'edit' );
 		return null === $value || '' === $value ? null : (float) $value;
 	}
 
