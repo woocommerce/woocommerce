@@ -30,6 +30,11 @@ class WC_Meta_Box_Order_Items {
 	 * @return string
 	 */
 	public static function format_price_for_editing( $value ): string {
+		if ( is_float( $value ) ) {
+			// Before PHP 8.0, casting a float uses the decimal point of the active locale.
+			$value = wc_float_to_string( $value );
+		}
+
 		$amount    = is_scalar( $value ) ? (string) $value : '';
 		$localized = wc_format_localized_price( self::pad_price( $amount ) );
 		return is_scalar( $localized ) ? (string) $localized : '';
