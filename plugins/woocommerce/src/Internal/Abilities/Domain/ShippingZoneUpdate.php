@@ -206,24 +206,32 @@ class ShippingZoneUpdate extends ActionableAbility {
 	 */
 	private static function get_previous_values( \WC_Shipping_Zone $zone, array $fields ): array {
 		$stored = array(
-			'name'      => $zone->get_zone_name(),
-			'order'     => $zone->get_zone_order(),
+			'name'      => $zone->get_zone_name( 'edit' ),
+			'order'     => $zone->get_zone_order( 'edit' ),
 			'locations' => array_map(
 				static fn( $location ): array => array(
 					'code' => (string) $location->code,
 					'type' => (string) $location->type,
 				),
-				array_values( $zone->get_zone_locations() )
+				array_values( $zone->get_zone_locations( 'edit' ) )
 			),
 		);
 
 		$schemas  = self::get_change_properties();
+		$checks   = array(
+			'name'      => static fn( $value ) => self::prepare_zone_name( $value ),
+			'locations' => static fn( $value ) => self::prepare_locations( $value ),
+		);
 		$previous = array();
 		foreach ( $fields as $field ) {
-			// A zone saved elsewhere can hold what the input refuses, such as no locations; sending that back would fail.
-			if ( true === rest_validate_value_from_schema( $stored[ $field ], $schemas[ $field ], $field ) ) {
-				$previous[ $field ] = $stored[ $field ];
+			// A zone saved elsewhere can hold what the input refuses, such as no locations or the code UK; sending that back would fail.
+			if ( true !== rest_validate_value_from_schema( $stored[ $field ], $schemas[ $field ], $field ) ) {
+				continue;
 			}
+			if ( isset( $checks[ $field ] ) && is_wp_error( $checks[ $field ]( $stored[ $field ] ) ) ) {
+				continue;
+			}
+			$previous[ $field ] = $stored[ $field ];
 		}
 
 		return $previous;

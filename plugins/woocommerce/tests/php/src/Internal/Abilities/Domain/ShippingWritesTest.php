@@ -1463,6 +1463,47 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should leave out of previous stored regions the input refuses, such as the code UK saved through REST.
+	 */
+	public function test_previous_leaves_out_regions_the_input_refuses(): void {
+		$zone_id = $this->create_germany_zone();
+		$zone    = new \WC_Shipping_Zone( $zone_id );
+		$zone->add_location( 'UK', 'country' );
+		$zone->save();
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-update',
+			array(
+				'id'        => $zone_id,
+				'name'      => 'Germany only',
+				'locations' => self::GERMANY,
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$this->assertEquals( (object) array( 'name' => 'Germany' ), $result['previous'] );
+	}
+
+	/**
+	 * @testdox Should return the stored values in previous, not what view filters make of them.
+	 */
+	public function test_previous_holds_stored_values_without_view_filters(): void {
+		$zone_id = $this->create_germany_zone();
+		add_filter( 'woocommerce_shipping_zone_get_zone_name', static fn( $name ) => "Decorated {$name}" );
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-update',
+			array(
+				'id'   => $zone_id,
+				'name' => 'Deutschland',
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'Germany', $result['previous']->name ?? null );
+	}
+
+	/**
 	 * @testdox Should refuse an update that sends no change, or a bad name or region, and save nothing.
 	 * @testWith [{}, "woocommerce_ability_shipping_zone_no_fields"]
 	 *           [{"name": " <b></b> "}, "woocommerce_ability_shipping_zone_name_empty"]
