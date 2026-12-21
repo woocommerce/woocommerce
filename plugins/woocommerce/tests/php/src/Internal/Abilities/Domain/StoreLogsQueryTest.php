@@ -146,9 +146,9 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should list every source but return lines only from the allowlisted Core sources.
+	 * @testdox Should describe and read only the allowlisted Core sources, and only count the others.
 	 */
-	public function test_returns_lines_only_from_allowlisted_sources(): void {
+	public function test_returns_only_allowlisted_sources(): void {
 		$time = time() - 60;
 		self::log_to_file( 'fatal-errors', 'critical', 'Uncaught Error: Call to undefined function foo()', $time );
 		self::log_to_file( 'my-gateway', 'error', 'Payment declined for card ending 4242', $time );
@@ -158,13 +158,11 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$sources = self::sources_by_name( $result );
 
 		$this->assertNotWPError( $result );
-		$this->assertArrayHasKey( 'my-gateway', $sources );
-		$this->assertArrayHasKey( 'webhooks-delivery', $sources );
-		$this->assertTrue( $sources['fatal-errors']['lines_available'] );
-		$this->assertFalse( $sources['my-gateway']['lines_available'], 'Extension sources should return no lines.' );
-		$this->assertFalse( $sources['webhooks-delivery']['lines_available'], 'Webhook deliveries can log order payloads.' );
-		$this->assertSame( 1, $sources['my-gateway']['file_count'] );
-		$this->assertGreaterThan( 0, $sources['my-gateway']['size'] );
+		$this->assertSame( array( 'fatal-errors' ), array_keys( $sources ), 'Sources without readable entries should not be described.' );
+		$this->assertSame( 1, $sources['fatal-errors']['file_count'] );
+		$this->assertGreaterThan( 0, $sources['fatal-errors']['size'] );
+		$this->assertSame( 2, $result['other_sources'], 'Extension and webhook sources should only be counted.' );
+		$this->assertStringNotContainsString( 'my-gateway', (string) wp_json_encode( $result ) );
 		$this->assertSame( array( 'fatal-errors' ), array_unique( array_column( $result['entries'], 'source' ) ) );
 		$this->assertSame( 1, $result['total'] );
 		$this->assertSame( 'critical', $result['entries'][0]['level'] );
@@ -196,7 +194,7 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_masks_personal_data_and_paths(): void {
 		self::log_to_file(
-			'fatal-errors',
+			'woocommerce-scheduled-actions',
 			'critical',
 			'Uncaught Exception: Sync failed for jane.doe@example.com from 203.0.113.7, card 4111 1111 1111 1111, query VALUES (\'Jane\', "Doe") in ' . ABSPATH . 'wp-content/plugins/acme/acme.php:15',
 			time()
@@ -212,6 +210,38 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertStringNotContainsString( ABSPATH, $message );
 		$this->assertStringContainsString( 'in wp-content/plugins/acme/acme.php:15', $message, 'The relative path and line number should stay.' );
 		$this->assertStringStartsWith( 'Uncaught Exception: Sync failed for [redacted] from [redacted]', $message );
+	}
+
+	/**
+	 * @testdox Should mask key and value pairs, tokens, query strings, IPv6 addresses and paths outside WordPress.
+	 */
+	public function test_masks_secrets_and_other_formats(): void {
+		self::log_to_file(
+			'woocommerce-scheduled-actions',
+			'error',
+			'GET https://api.example.com/v1/customers?email=john%40example.com&token=abc failed from 2001:0db8:85a3::7334 reading /home/jsmith/site/config.php with Authorization: Bearer eyJhbGciOiJIUzI1NiJ9',
+			time()
+		);
+		self::log_to_file( 'woocommerce-scheduled-actions', 'error', 'Retry with password=hunter2 for card 4242.4242.4242.4242', time() - 1 );
+
+		$messages = array_column( $this->query()['entries'], 'message' );
+
+		$this->assertSame( 'GET https://…/customers?[redacted] failed from [redacted] reading /…/config.php with Authorization: [redacted]', $messages[0] );
+		$this->assertSame( 'Retry with password=[redacted]', $messages[1] );
+	}
+
+	/**
+	 * @testdox Should keep only the class and location of an exception thrown by code, and keep PHP's own errors.
+	 */
+	public function test_summarizes_fatal_errors_thrown_by_code(): void {
+		self::log_to_file( 'fatal-errors', 'critical', 'Uncaught WC_Data_Exception: Could not sync John Smith in ' . ABSPATH . 'wp-content/plugins/acme/acme.php:15', time() );
+		self::log_to_file( 'fatal-errors', 'critical', 'Uncaught TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given in ' . ABSPATH . 'wp-content/plugins/acme/acme.php:20', time() - 1 );
+
+		$messages = array_column( $this->query()['entries'], 'message' );
+
+		$this->assertStringStartsWith( 'Uncaught WC_Data_Exception in wp-content/plugins/acme/acme.php:15 (', $messages[0] );
+		$this->assertStringNotContainsString( 'John', $messages[0] );
+		$this->assertSame( 'Uncaught TypeError: count(): Argument #1 ($value) must be of type Countable|array, null given in wp-content/plugins/acme/acme.php:20', $messages[1] );
 	}
 
 	/**
@@ -294,13 +324,15 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		self::log_to_file( 'fatal-errors', 'critical', 'fatal', time() );
 		self::log_to_file( 'wc_db_updates', 'info', 'update', time() );
 
-		$result = $this->query( array( 'include' => array( 'wc_db_updates', 'missing-source' ) ) );
+		$result = $this->query( array( 'include' => array( 'wc_db_updates' ) ) );
 
 		$this->assertSame( array( 'wc_db_updates' ), array_column( $result['sources'], 'source' ) );
 		$this->assertSame( array( 'update' ), array_column( $result['entries'], 'message' ) );
 
 		$all = $this->query( array( 'include' => array() ) );
 		$this->assertSame( array( 'fatal-errors', 'wc_db_updates' ), array_column( $all['sources'], 'source' ), 'An empty list should apply no filter.' );
+
+		$this->assertWPError( $this->query( array( 'include' => array( 'my-gateway' ) ) ), 'Only the readable sources can be requested.' );
 	}
 
 	/**
@@ -339,9 +371,10 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$json    = (string) wp_json_encode( $result );
 
 		$this->assertNotWPError( $result );
-		$this->assertArrayHasKey( 'my-gateway', $sources );
-		$this->assertEquals( (object) array( 'error' => 1 ), $sources['my-gateway']['counts'] );
-		$this->assertSame( gmdate( DATE_ATOM, $now - 10 ), $sources['my-gateway']['last'] );
+		$this->assertArrayNotHasKey( 'my-gateway', $sources );
+		$this->assertSame( 1, $result['other_sources'] );
+		$this->assertEquals( (object) array( 'critical' => 1 ), $sources['fatal-errors']['counts'] );
+		$this->assertSame( gmdate( DATE_ATOM, $now - 30 ), $sources['wc_db_updates']['last'] );
 		$this->assertSame( array( 'Could not find wc_update_1150 callback', 'Uncaught Error for [redacted]' ), array_column( $result['entries'], 'message' ) );
 		$this->assertSame( 2, $result['total'] );
 		$this->assertStringNotContainsString( 'context-value', $json, 'The context column should never be read.' );

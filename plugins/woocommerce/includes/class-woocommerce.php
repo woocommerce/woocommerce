@@ -575,6 +575,8 @@ final class WooCommerce {
 					}
 				}
 			} else {
+				// One line per entry, so text in the message cannot pass for another log entry.
+				$message              = str_replace( array( "\r\n", "\r", "\n" ), ' ', trim( $message ) );
 				$context['backtrace'] = true;
 			}
 
