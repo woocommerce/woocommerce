@@ -19,6 +19,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\OrderUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderUpdateStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CustomersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CustomerUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ExtensionsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrdersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
@@ -139,6 +140,7 @@ class AbilitiesLoader {
 		SetupTasksQuery::class,
 		SetupTaskDismiss::class,
 		CustomerUpdate::class,
+		ExtensionsQuery::class,
 	);
 
 	/**
