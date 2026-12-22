@@ -1284,9 +1284,16 @@ class OrderController {
 				continue;
 			}
 
+			/**
+			 * This filter is documented in src/Checkout/Helpers/ReserveStock.php.
+			 *
+			 * @since 2.0.4
+			 */
+			$item_quantity = apply_filters( 'woocommerce_order_item_quantity', $item->get_quantity(), $order, $item );
+
 			$products[]                = $product;
 			$managed_id                = $product->get_stock_managed_by_id();
-			$quantities[ $managed_id ] = ( $quantities[ $managed_id ] ?? 0 ) + $item->get_quantity();
+			$quantities[ $managed_id ] = ( $quantities[ $managed_id ] ?? 0 ) + ( is_numeric( $item_quantity ) ? $item_quantity : $item->get_quantity() );
 		}
 
 		$own_holds = empty( $products ) ? array() : ( new ReserveStock() )->get_held_stock_for_order( $order );

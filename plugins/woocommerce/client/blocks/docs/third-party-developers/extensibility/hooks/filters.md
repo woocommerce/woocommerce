@@ -56,6 +56,7 @@
 - [woocommerce_loop_add_to_cart_link](#woocommerce_loop_add_to_cart_link)
 - [woocommerce_order_email_verification_grace_period](#woocommerce_order_email_verification_grace_period)
 - [woocommerce_order_email_verification_required](#woocommerce_order_email_verification_required)
+- [woocommerce_order_item_quantity](#woocommerce_order_item_quantity)
 - [woocommerce_order_received_verify_known_shoppers](#woocommerce_order_received_verify_known_shoppers)
 - [woocommerce_order_shipping_to_display_tax_label](#woocommerce_order_shipping_to_display_tax_label)
 - [woocommerce_pay_order_product_has_enough_stock](#woocommerce_pay_order_product_has_enough_stock)
@@ -1380,6 +1381,21 @@ apply_filters( 'woocommerce_order_email_verification_required', bool $email_veri
 ---
 
 ## woocommerce_order_received_verify_known_shoppers
+## woocommerce_order_item_quantity
+
+
+This filter is documented in src/Checkout/Helpers/ReserveStock.php.
+
+```php
+apply_filters( 'woocommerce_order_item_quantity' )
+```
+
+### Source
+
+- [StoreApi/Utilities/OrderController.php](../../../../../../src/StoreApi/Utilities/OrderController.php)
+
+---
+
 
 
 Indicates if known (non-guest) shoppers need to be logged in before we let them access the order received page.

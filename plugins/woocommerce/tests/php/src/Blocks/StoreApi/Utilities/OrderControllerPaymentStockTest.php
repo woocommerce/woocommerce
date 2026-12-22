@@ -85,6 +85,40 @@ class OrderControllerPaymentStockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should check the quantity the order item quantity filter returns, which is the quantity that gets held.
+	 *
+	 * @testWith [1, 1, true]
+	 *           [2, 3, false]
+	 *
+	 * @param int  $stock             Stock of the product. The order has one line of two.
+	 * @param int  $filtered_quantity Units the filter says the line takes from stock.
+	 * @param bool $expect_can_pay    Whether the order can be paid for.
+	 */
+	public function test_checks_the_filtered_item_quantity( int $stock, int $filtered_quantity, bool $expect_can_pay ): void {
+		$product = $this->create_product( $stock );
+		$order   = $this->create_order( $product, 2 );
+		add_filter(
+			'woocommerce_order_item_quantity',
+			function () use ( $filtered_quantity ) {
+				return $filtered_quantity;
+			}
+		);
+
+		$error = $this->sut->get_failed_order_stock_error( $order->get_id() );
+
+		if ( ! $expect_can_pay ) {
+			$this->assertStringContainsString( '(2 available)', $error['message'] ?? '' );
+			return;
+		}
+
+		$this->assertNull( $error );
+
+		$this->sut->reserve_stock_for_payment( $order );
+
+		$this->assertSame( array( $product->get_id() => $filtered_quantity ), $this->get_holds( $order ), 'The hold should be for the filtered quantity.' );
+	}
+
+	/**
 	 * @testdox Should let an order with its own unexpired hold be paid for after stock was lowered, and keep that hold.
 	 */
 	public function test_order_with_its_own_hold_passes(): void {
