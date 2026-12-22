@@ -98,4 +98,12 @@ final class ExtensibleAbilitiesResource {
 	 * @var string
 	 */
 	public const SHIPPING_METHOD = 'shipping_method';
+
+	/**
+	 * The shipping zones. The ID is the zone ID, and every zone has the type `shipping_zone`. No list ability runs
+	 * query filters on it.
+	 *
+	 * @var string
+	 */
+	public const SHIPPING_ZONE = 'shipping_zone';
 }
