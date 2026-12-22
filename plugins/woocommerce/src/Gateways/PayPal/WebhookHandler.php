@@ -29,6 +29,7 @@ class WebhookHandler {
 	 *
 	 * @param \WP_REST_Request $request The request object.
 	 * @return void
+	 * @throws \Exception When an order cannot store its payment, so PayPal sends the webhook again.
 	 */
 	public function process_webhook( \WP_REST_Request $request ): void {
 		$data = $request->get_json_params();
@@ -146,6 +147,7 @@ class WebhookHandler {
 	 *
 	 * @param array $event The webhook event data.
 	 * @return void
+	 * @throws \Exception When the order cannot store the payment, so PayPal sends the webhook again.
 	 */
 	private function process_payment_capture_completed( array $event ): void {
 		$custom_id = $event['resource']['custom_id'] ?? '';
@@ -169,7 +171,10 @@ class WebhookHandler {
 		if ( 'yes' !== $order->get_meta( PayPalConstants::PAYPAL_ORDER_META_ADDRESS_REVIEW, true ) ) {
 			$requires_address_confirmation = $order->needs_shipping() && 'yes' !== $order->get_meta( PayPalConstants::PAYPAL_ORDER_META_ADDRESSES_UPDATED, true );
 			if ( ! $requires_address_confirmation ) {
-				$order->payment_complete();
+				// Throwing answers the webhook with an error, so PayPal sends it again.
+				if ( ! $order->payment_complete() && ! $order->was_payment_complete_stored() ) {
+					throw new \Exception( esc_html( sprintf( 'Could not store the payment of order %d.', $order->get_id() ) ) );
+				}
 			} elseif ( $order->has_status( array( OrderStatus::PENDING, OrderStatus::CHECKOUT_DRAFT, OrderStatus::FAILED ) ) ) {
 				$order->update_meta_data( PayPalConstants::PAYPAL_ORDER_META_CAPTURE_AWAITING_ADDRESS, 'yes' );
 				$order->update_status( OrderStatus::ON_HOLD, __( 'PayPal captured the payment. Waiting for delivery address confirmation before fulfilling the order.', 'woocommerce' ) );

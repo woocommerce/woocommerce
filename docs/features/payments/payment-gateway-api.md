@@ -183,7 +183,7 @@ Cheque gives the order On-Hold status since the payment cannot be verified autom
 $order->payment_complete();
 ```
 
-This ensures stock reductions are made, and the status is changed to the correct value.
+This ensures stock reductions are made, and the status is changed to the correct value. Check its result: it returns `false` when the order could not be saved as paid. See [Check that the payment was stored](#check-that-the-payment-was-stored).
 
 If payment fails, you should throw an error and return an array with the failure status:
 
@@ -312,7 +312,11 @@ public function process_payment( $order_id ) {
         // An earlier attempt took the payment before its request ended.
         if ( 'paid' === $status ) {
             // Check the amount paid first, as described below this sketch.
-            $order->payment_complete( $transaction_id );
+            if ( ! $order->payment_complete( $transaction_id ) && ! $order->was_payment_complete_stored() ) {
+                wc_add_notice( __( 'We could not save your payment. Try again in a few minutes.', 'your-text-domain' ), 'error' );
+
+                return array( 'result' => 'failure' );
+            }
 
             return array(
                 'result'   => 'success',
@@ -348,6 +352,14 @@ Before you call `$order->payment_complete()`, check that the amount paid matches
 
 The saved ID check reads the order, so it works only when the retry reaches the same order. WooCommerce creates a new order, without the saved ID, when the cart or its total changed, when the order was cancelled, or when the session ended. A shopper who switches to another gateway also skips the check.
 
+### Check that the payment was stored
+
+From WooCommerce 11.5, `$order->payment_complete()` returns `false` when the order could not be saved as paid, for example when a database write fails or an extension refuses the change. The order stays in its unpaid status, no payment emails are sent and `woocommerce_payment_complete` does not fire. The payment note is kept, so the merchant can match the provider's charge to the order.
+
+It also returns `false` when the payment was saved but a `woocommerce_payment_complete` listener threw an error. Call `$order->was_payment_complete_stored()` to tell the two apart: it returns `true` only in that second case.
+
+When the payment was not stored, do not report success to the shopper and do not charge again. Keep the transaction ID on the order and return a failure, as the sketch above does. The shopper's next attempt finds the transaction ID, sees that the provider took the payment, and calls `payment_complete()` again.
+
 ## Working with Payment Gateway Callbacks (such as PayPal IPN)
 
 If you are building a gateway that makes a callback to your store to tell you about the status of an order, you need to add code to handle this inside your gateway.
@@ -365,6 +377,8 @@ add_action( 'woocommerce_api_wc_gateway_paypal', array( $this, 'check_ipn_respon
 ```
 
 WooCommerce will call your gateway and run the action when the URL is called.
+
+If your handler calls `$order->payment_complete()` and the payment was not stored, as described in [Check that the payment was stored](#check-that-the-payment-was-stored), answer the callback with an error status, such as `500`, so the provider sends it again.
 
 For more information, see [WC_API - The WooCommerce API Callback](https://woocommerce.com/document/wc_api-the-woocommerce-api-callback/).
 

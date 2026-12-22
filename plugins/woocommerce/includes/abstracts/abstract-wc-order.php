@@ -316,8 +316,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return $this->get_id();
 		}
 
-		$persisted             = false;
-		$this->last_save_error = null;
+		$persisted = false;
+		$error     = null;
 
 		try {
 			/**
@@ -349,7 +349,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		} catch ( Exception $e ) {
 			// A callback on the after-save action throwing doesn't mean the order wasn't saved.
 			if ( ! $persisted ) {
-				$this->last_save_error = $e;
+				$error = $e;
 			}
 
 			$message_id = $this->get_id() ? $this->get_id() : __( '(no ID)', 'woocommerce' );
@@ -365,8 +365,22 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			);
 		}
 
+		$this->after_save_attempt( null === $error );
+
+		// The result is set last, so a save of this order from one of the hooks above cannot replace it.
+		$this->last_save_error = $error;
+
 		return $this->get_id();
 	}
+
+	/**
+	 * Runs after save() tries to write the order, whether the write worked or failed, and before save() sets its result.
+	 *
+	 * @since 11.5.0
+	 * @param bool $saved Whether the save finished without an error.
+	 * @return void
+	 */
+	protected function after_save_attempt( bool $saved ): void {}
 
 	/**
 	 * Get the exception that stopped the last save(). save() logs that exception and does not throw it.
