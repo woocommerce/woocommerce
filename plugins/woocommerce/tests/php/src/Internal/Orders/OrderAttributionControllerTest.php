@@ -492,4 +492,19 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 
 		return json_decode( $matches[1], true );
 	}
+
+	/**
+	 * Test that is_tracking_allowed() rechecks the allow-tracking filter.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_is_tracking_allowed_rechecks_filter(): void {
+		$this->assertTrue( $this->attribution_class->is_tracking_allowed() );
+
+		add_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+		$this->assertFalse( $this->attribution_class->is_tracking_allowed() );
+
+		remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+		$this->assertTrue( $this->attribution_class->is_tracking_allowed() );
+	}
 }
