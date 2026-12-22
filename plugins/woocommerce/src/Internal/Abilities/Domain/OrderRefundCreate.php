@@ -14,6 +14,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderRefundAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\RestApi\Refunds\DataUtils;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
@@ -326,6 +327,7 @@ class OrderRefundCreate extends ActionableAbility {
 			$tax      = array_map( static fn( $value ) => wc_format_refund_total( (float) $value ), array_filter( (array) ( $line['refund_tax'] ?? array() ), 'is_numeric' ) );
 			$refunded = clone $item;
 			$refunded->set_id( 0 );
+			$refunded->delete_meta_data( EnteredLinePrice::META_KEY );
 			$refunded->add_meta_data( '_refunded_item_id', (string) $item_id, true );
 			$refunded->set_total( $total );
 			$refunded->set_taxes(
@@ -493,9 +495,6 @@ class OrderRefundCreate extends ActionableAbility {
 		}
 
 		$this->paid = $paid;
-		if ( null !== $refused ) {
-			return $refused;
-		}
 		if ( $result instanceof \WC_Order_Refund ) {
 			if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
 				$replace( $result );
@@ -534,6 +533,10 @@ class OrderRefundCreate extends ActionableAbility {
 				return self::unconfirmed_refund_error( $made->get_id(), $result );
 			}
 			return self::kept_refund_error( $made->get_id(), $result, $paid );
+		}
+
+		if ( null !== $refused ) {
+			return $refused;
 		}
 
 		if ( $crashed && null === $tagged ) {
