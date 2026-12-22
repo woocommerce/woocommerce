@@ -300,7 +300,7 @@ An element declares a scope with one `productScope` object in its `woocommerce` 
 -   `scopeName` names the scope's record in `state.productScopes` (see below). A scope without a name is read-only.
 -   `cartItemKey` is a cart line's key. With a `null` `productId`, it makes the element a cart row.
 
-A nested declaration replaces the outer one whole: an inner scope reads none of the outer scope's keys. The element that declares a scope carries a `data-wp-key` that changes with everything it declares, the selection included, so client-side navigation never reuses the element for another declaration. In a list, the list's `data-wp-each-key` plays that role.
+A nested declaration replaces the outer one whole: an inner scope reads none of the outer scope's keys. The element that declares a scope carries a `data-wp-key` that changes with everything it declares, the selection included, so client-side navigation never reuses the element for another declaration. In a list, the list's `data-wp-each-key` plays that role. An element that declares nothing needs no key: in the browser, `state.template` is read-only and always reads the current page's server state, so after client-side navigation it is the new page's template.
 
 Until every supported WordPress version merges nested contexts per key on the server, declaring markup uses the form in [Declaring scopes on WordPress versions that merge nested contexts recursively](#declaring-scopes-on-wordpress-versions-that-merge-nested-contexts-recursively).
 
