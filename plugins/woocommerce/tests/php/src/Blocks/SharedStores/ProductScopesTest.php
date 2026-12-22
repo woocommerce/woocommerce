@@ -38,7 +38,7 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 		parent::setUp();
 		$this->fixture = json_decode(
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local fixture file.
-			(string) file_get_contents( dirname( __DIR__, 5 ) . '/client/blocks/assets/js/base/stores/woocommerce/test/fixtures/product-scopes.json' ),
+			(string) file_get_contents( dirname( __DIR__, 5 ) . '/tests/e2e/test-plugins/blocks/product-scopes.json' ),
 			true
 		);
 		$this->reset_interactivity_state();

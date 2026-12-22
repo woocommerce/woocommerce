@@ -107,12 +107,12 @@ function product_scopes_test_buttons() {
 }
 
 /**
- * Put the client fixture's products and variations in state, as the loaders do.
+ * Put the products and variations in state, as the loaders do.
  */
 function product_scopes_test_load_fixture() {
 	$fixture = json_decode(
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local fixture file.
-		(string) file_get_contents( WC_ABSPATH . 'client/blocks/assets/js/base/stores/woocommerce/test/fixtures/product-scopes.json' ),
+		(string) file_get_contents( __DIR__ . '/product-scopes.json' ),
 		true
 	);
 	wp_interactivity_state(

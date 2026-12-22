@@ -14,7 +14,7 @@ import type {
 import type { ProductDataState } from '../products';
 import type { SelectedAttributes } from '../types';
 import type { getInCartQuantity as GetInCartQuantity } from '../../../../blocks/product-elements-blocks/button/utils';
-import fixture from './fixtures/product-scopes.json';
+import fixture from '../../../../../../../../tests/e2e/test-plugins/blocks/product-scopes.json';
 
 const mockStates: Record< string, Record< string, unknown > > = {};
 // The current page's server state, by namespace, as `getServerState()` reads it.
