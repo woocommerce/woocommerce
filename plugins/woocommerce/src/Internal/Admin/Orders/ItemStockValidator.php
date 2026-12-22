@@ -62,8 +62,9 @@ class ItemStockValidator {
 			_prime_post_caches( $product_ids );
 		}
 
-		$quantities = array();
-		$pending    = array();
+		$quantities      = array();
+		$quantity_counts = array();
+		$pending         = array();
 		foreach ( $items as $item_id => $item ) {
 			// Skip items that are not products or have already had stock reduced.
 			if ( ! $item instanceof WC_Order_Item_Product || $item->get_meta( '_reduced_stock', true ) ) {
@@ -89,8 +90,9 @@ class ItemStockValidator {
 				continue;
 			}
 
-			$stock_id                = $product->get_stock_managed_by_id();
-			$quantities[ $stock_id ] = ( $quantities[ $stock_id ] ?? 0 ) + $quantity;
+			$stock_id                     = $product->get_stock_managed_by_id();
+			$quantities[ $stock_id ]      = ( $quantities[ $stock_id ] ?? 0 ) + $quantity;
+			$quantity_counts[ $stock_id ] = ( $quantity_counts[ $stock_id ] ?? 0 ) + 1;
 			if ( ! $product->backorders_allowed() ) {
 				$pending[ $item_id ] = $product;
 			}
@@ -103,7 +105,7 @@ class ItemStockValidator {
 		foreach ( $pending as $item_id => $product ) {
 			$stock_id = $product->get_stock_managed_by_id();
 			if ( ! array_key_exists( $stock_id, $stock_quantities ) ) {
-				$stock_product                = $stock_id === $product->get_id() ? $product : wc_get_product( $stock_id );
+				$stock_product                 = $stock_id === $product->get_id() ? $product : wc_get_product( $stock_id );
 				$stock_quantities[ $stock_id ] = null;
 				$held_quantities[ $stock_id ]  = 0.0;
 				if ( $stock_product instanceof WC_Product && $product->managing_stock() ) {
@@ -112,10 +114,14 @@ class ItemStockValidator {
 				}
 			}
 
-			$stock  = $stock_quantities[ $stock_id ];
-			$demand = $held_quantities[ $stock_id ] + $quantities[ $stock_id ];
-			// Allow only floating-point noise, not a meaningful fractional stock shortage.
-			if ( $product->is_in_stock() && ( null === $stock || $demand <= $stock || abs( $demand - $stock ) < 1e-10 ) ) {
+			$stock           = $stock_quantities[ $stock_id ];
+			$demand          = $held_quantities[ $stock_id ] + $quantities[ $stock_id ];
+			$operation_count = $quantity_counts[ $stock_id ] + 1;
+			$magnitude       = null === $stock ? 1.0 : max( abs( $demand ), abs( $stock ), 1.0 );
+			$tolerance       = PHP_FLOAT_EPSILON * $magnitude * $operation_count;
+
+			// Allow only floating-point noise from accumulating quantities, not a meaningful fractional stock shortage.
+			if ( $product->is_in_stock() && ( null === $stock || $demand <= $stock || abs( $demand - $stock ) <= $tolerance ) ) {
 				continue;
 			}
 

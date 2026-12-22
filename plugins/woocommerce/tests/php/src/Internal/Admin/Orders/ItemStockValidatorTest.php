@@ -329,6 +329,7 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 		return array(
 			'exact remainder after hold'     => array( 10.1, 10.0, array( 0.1 ), false, true ),
 			'fractional lines share stock'   => array( 0.3, 0.0, array( 0.1, 0.2 ), false, true ),
+			'large fractional quantities'    => array( 10000000001.0, 0.0, array_fill( 0, 10, 1000000000.1 ), false, true ),
 			'fractional demand after hold'   => array( 1.3, 1.0, array( 0.3 ), false, true ),
 			'genuine fractional shortage'    => array( 0.3, 0.0, array( 0.1, 0.200001 ), false, false ),
 			'fractional shortage after hold' => array( 1.3, 1.0, array( 0.300001 ), false, false ),
