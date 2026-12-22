@@ -3524,10 +3524,9 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * An order update that is rejected for an invalid coupon must not persist
-	 * the other changes carried by the same request.
+	 * @testdox Should not persist the other changes of an order update that is rejected for an invalid coupon.
 	 */
-	public function test_update_order_with_invalid_coupon_does_not_persist_added_item() {
+	public function test_update_order_with_invalid_coupon_does_not_persist_added_item(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		$order       = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
@@ -3546,20 +3545,18 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		);
 		$data     = $response->get_data();
 
-		$this->assertEquals( 400, $response->get_status() );
-		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $data['code'] );
+		$this->assertEquals( 400, $response->get_status(), 'Should not persist the other changes of an order update that is rejected for an invalid coupon.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $data['code'], 'Should not persist the other changes of an order update that is rejected for an invalid coupon.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertEquals( '100.00', $reloaded->get_total() );
-		$this->assertCount( 1, $reloaded->get_items() );
+		$this->assertEquals( '100.00', $reloaded->get_total(), 'Should not persist the other changes of an order update that is rejected for an invalid coupon.' );
+		$this->assertCount( 1, $reloaded->get_items(), 'Should not persist the other changes of an order update that is rejected for an invalid coupon.' );
 	}
 
 	/**
-	 * Repeated rejected updates must not accumulate line items, and a later
-	 * valid request must produce the same result as if the rejected ones
-	 * never happened.
+	 * @testdox Should not accumulate line items across repeated rejected updates, and a later valid request should behave as if the rejected ones never happened.
 	 */
-	public function test_update_order_with_invalid_coupon_does_not_accumulate_items() {
+	public function test_update_order_with_invalid_coupon_does_not_accumulate_items(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		$order       = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
@@ -3583,27 +3580,26 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		);
 		for ( $attempt = 0; $attempt < 3; $attempt++ ) {
 			$response = $this->update_order_via_rest( $order->get_id(), $body );
-			$this->assertEquals( 400, $response->get_status() );
+			$this->assertEquals( 400, $response->get_status(), 'Should not accumulate line items across repeated rejected updates, and a later valid request should behave as if the rejected ones never happened.' );
 		}
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertEquals( '100.00', $reloaded->get_total() );
-		$this->assertCount( 1, $reloaded->get_items() );
+		$this->assertEquals( '100.00', $reloaded->get_total(), 'Should not accumulate line items across repeated rejected updates, and a later valid request should behave as if the rejected ones never happened.' );
+		$this->assertCount( 1, $reloaded->get_items(), 'Should not accumulate line items across repeated rejected updates, and a later valid request should behave as if the rejected ones never happened.' );
 
 		$body['coupon_lines'] = array( array( 'code' => 'ten-off' ) );
 		$response             = $this->update_order_via_rest( $order->get_id(), $body );
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should not accumulate line items across repeated rejected updates, and a later valid request should behave as if the rejected ones never happened.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertEquals( '135.00', $reloaded->get_total() );
-		$this->assertCount( 2, $reloaded->get_items() );
+		$this->assertEquals( '135.00', $reloaded->get_total(), 'Should not accumulate line items across repeated rejected updates, and a later valid request should behave as if the rejected ones never happened.' );
+		$this->assertCount( 2, $reloaded->get_items(), 'Should not accumulate line items across repeated rejected updates, and a later valid request should behave as if the rejected ones never happened.' );
 	}
 
 	/**
-	 * A quantity change for an existing item must not be saved when the
-	 * request is rejected for an invalid coupon.
+	 * @testdox Should not save a quantity change when the request is rejected for an invalid coupon.
 	 */
-	public function test_update_order_with_invalid_coupon_does_not_persist_quantity_change() {
+	public function test_update_order_with_invalid_coupon_does_not_persist_quantity_change(): void {
 		$product = $this->create_priced_product( 100 );
 		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
 		$items   = $order->get_items();
@@ -3621,20 +3617,19 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
 			)
 		);
-		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 400, $response->get_status(), 'Should not save a quantity change when the request is rejected for an invalid coupon.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
 		$items    = $reloaded->get_items();
 		$item     = reset( $items );
-		$this->assertEquals( 1, $item->get_quantity() );
-		$this->assertEquals( '100.00', $reloaded->get_total() );
+		$this->assertEquals( 1, $item->get_quantity(), 'Should not save a quantity change when the request is rejected for an invalid coupon.' );
+		$this->assertEquals( '100.00', $reloaded->get_total(), 'Should not save a quantity change when the request is rejected for an invalid coupon.' );
 	}
 
 	/**
-	 * Removing an item must not take effect when the request is rejected for
-	 * an invalid coupon, and the same removal must still work afterwards.
+	 * @testdox Should not remove an item when the request is rejected for an invalid coupon, and the same removal should still work afterwards.
 	 */
-	public function test_update_order_with_invalid_coupon_does_not_persist_item_removal() {
+	public function test_update_order_with_invalid_coupon_does_not_persist_item_removal(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		$order       = $this->create_order_with_products( array( array( $product_100, 1 ), array( $product_50, 1 ) ) );
@@ -3645,7 +3640,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				$item_id = $item->get_id();
 			}
 		}
-		$this->assertNotNull( $item_id );
+		$this->assertNotNull( $item_id, 'Should not remove an item when the request is rejected for an invalid coupon, and the same removal should still work afterwards.' );
 
 		$removal = array(
 			'line_items' => array(
@@ -3657,26 +3652,25 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		);
 
 		$response = $this->update_order_via_rest( $order->get_id(), $removal + array( 'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ) ) );
-		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 400, $response->get_status(), 'Should not remove an item when the request is rejected for an invalid coupon, and the same removal should still work afterwards.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertCount( 2, $reloaded->get_items() );
-		$this->assertEquals( '150.00', $reloaded->get_total() );
+		$this->assertCount( 2, $reloaded->get_items(), 'Should not remove an item when the request is rejected for an invalid coupon, and the same removal should still work afterwards.' );
+		$this->assertEquals( '150.00', $reloaded->get_total(), 'Should not remove an item when the request is rejected for an invalid coupon, and the same removal should still work afterwards.' );
 
 		// The item ID must still be usable: the same removal on its own succeeds.
 		$response = $this->update_order_via_rest( $order->get_id(), $removal );
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should not remove an item when the request is rejected for an invalid coupon, and the same removal should still work afterwards.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertCount( 1, $reloaded->get_items() );
-		$this->assertEquals( '100.00', $reloaded->get_total() );
+		$this->assertCount( 1, $reloaded->get_items(), 'Should not remove an item when the request is rejected for an invalid coupon, and the same removal should still work afterwards.' );
+		$this->assertEquals( '100.00', $reloaded->get_total(), 'Should not remove an item when the request is rejected for an invalid coupon, and the same removal should still work afterwards.' );
 	}
 
 	/**
-	 * Listing the same coupon twice in one request must be rejected before
-	 * anything is applied or saved.
+	 * @testdox Should reject a request that lists the same coupon twice before anything is applied or saved.
 	 */
-	public function test_update_order_with_duplicate_coupon_code_applies_nothing() {
+	public function test_update_order_with_duplicate_coupon_code_applies_nothing(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		$order       = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
@@ -3706,23 +3700,22 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		);
 		$data     = $response->get_data();
 
-		$this->assertEquals( 400, $response->get_status() );
-		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $data['code'] );
+		$this->assertEquals( 400, $response->get_status(), 'Should reject a request that lists the same coupon twice before anything is applied or saved.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $data['code'], 'Should reject a request that lists the same coupon twice before anything is applied or saved.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertEquals( '100.00', $reloaded->get_total() );
-		$this->assertCount( 1, $reloaded->get_items() );
-		$this->assertCount( 0, $reloaded->get_coupons() );
+		$this->assertEquals( '100.00', $reloaded->get_total(), 'Should reject a request that lists the same coupon twice before anything is applied or saved.' );
+		$this->assertCount( 1, $reloaded->get_items(), 'Should reject a request that lists the same coupon twice before anything is applied or saved.' );
+		$this->assertCount( 0, $reloaded->get_coupons(), 'Should reject a request that lists the same coupon twice before anything is applied or saved.' );
 
 		$coupon = new WC_Coupon( 'ten-off' );
-		$this->assertEquals( 0, $coupon->get_usage_count() );
+		$this->assertEquals( 0, $coupon->get_usage_count(), 'Should reject a request that lists the same coupon twice before anything is applied or saved.' );
 	}
 
 	/**
-	 * A rejected attempt to replace the order's coupons must leave the
-	 * coupons that were already applied (and the totals) untouched.
+	 * @testdox Should leave the already applied coupons and totals untouched when a coupon replacement is rejected.
 	 */
-	public function test_update_order_with_invalid_coupon_keeps_existing_coupon() {
+	public function test_update_order_with_invalid_coupon_keeps_existing_coupon(): void {
 		$product = $this->create_priced_product( 100 );
 		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
 		CouponHelper::create_coupon(
@@ -3735,21 +3728,20 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		);
 
 		$response = $this->update_order_via_rest( $order->get_id(), array( 'coupon_lines' => array( array( 'code' => 'ten-off' ) ) ) );
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should leave the already applied coupons and totals untouched when a coupon replacement is rejected.' );
 
 		$response = $this->update_order_via_rest( $order->get_id(), array( 'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ) ) );
-		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 400, $response->get_status(), 'Should leave the already applied coupons and totals untouched when a coupon replacement is rejected.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertEquals( '90.00', $reloaded->get_total() );
-		$this->assertEquals( array( 'ten-off' ), $reloaded->get_coupon_codes() );
+		$this->assertEquals( '90.00', $reloaded->get_total(), 'Should leave the already applied coupons and totals untouched when a coupon replacement is rejected.' );
+		$this->assertEquals( array( 'ten-off' ), $reloaded->get_coupon_codes(), 'Should leave the already applied coupons and totals untouched when a coupon replacement is rejected.' );
 	}
 
 	/**
-	 * Control: a valid coupon still applies to an order update, with totals
-	 * calculated from the updated items.
+	 * @testdox Should apply a valid coupon to an order update, with totals calculated from the updated items.
 	 */
-	public function test_update_order_with_valid_coupon_applies_and_recalculates() {
+	public function test_update_order_with_valid_coupon_applies_and_recalculates(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		$order       = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
@@ -3774,19 +3766,18 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'ten-off' ) ),
 			)
 		);
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should apply a valid coupon to an order update, with totals calculated from the updated items.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertEquals( '135.00', $reloaded->get_total() );
-		$this->assertCount( 2, $reloaded->get_items() );
-		$this->assertEquals( array( 'ten-off' ), $reloaded->get_coupon_codes() );
+		$this->assertEquals( '135.00', $reloaded->get_total(), 'Should apply a valid coupon to an order update, with totals calculated from the updated items.' );
+		$this->assertCount( 2, $reloaded->get_items(), 'Should apply a valid coupon to an order update, with totals calculated from the updated items.' );
+		$this->assertEquals( array( 'ten-off' ), $reloaded->get_coupon_codes(), 'Should apply a valid coupon to an order update, with totals calculated from the updated items.' );
 	}
 
 	/**
-	 * Control: coupon eligibility is evaluated against the order as updated
-	 * by the request, not against the previously stored order.
+	 * @testdox Should evaluate coupon eligibility against the order as updated by the request, not against the previously stored order.
 	 */
-	public function test_update_order_coupon_eligibility_uses_updated_items() {
+	public function test_update_order_coupon_eligibility_uses_updated_items(): void {
 		$product_80 = $this->create_priced_product( 80 );
 		$product_40 = $this->create_priced_product( 40 );
 		$order      = $this->create_order_with_products( array( array( $product_80, 1 ) ) );
@@ -3812,10 +3803,10 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'min-spend-100' ) ),
 			)
 		);
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should evaluate coupon eligibility against the order as updated by the request, not against the previously stored order.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertEquals( '108.00', $reloaded->get_total() );
+		$this->assertEquals( '108.00', $reloaded->get_total(), 'Should evaluate coupon eligibility against the order as updated by the request, not against the previously stored order.' );
 	}
 
 	/**
@@ -3872,17 +3863,14 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Removing an item from a stock-reduced order in a request that is then
-	 * rejected for an invalid coupon must not restore the item's stock: the
-	 * item and the stock ledger must stay exactly as they were, and a later
-	 * valid request must restore the stock exactly once.
+	 * @testdox Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.
 	 */
-	public function test_update_order_with_invalid_coupon_does_not_restore_stock_for_removed_item() {
+	public function test_update_order_with_invalid_coupon_does_not_restore_stock_for_removed_item(): void {
 		$product = $this->create_stock_product( 100, 10 );
 		$order   = $this->create_order_with_products( array( array( $product, 2 ) ) );
 		$order->payment_complete();
 
-		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
 		$item_id      = array_key_first( $order->get_items() );
 		$notes_before = $this->count_internal_notes( $order->get_id() );
 
@@ -3898,17 +3886,17 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
 			)
 		);
-		$this->assertEquals( 400, $response->get_status() );
-		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'] );
+		$this->assertEquals( 400, $response->get_status(), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'], 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
 		$items    = $reloaded->get_items();
-		$this->assertCount( 1, $items );
-		$this->assertEquals( 2, $items[ $item_id ]->get_quantity() );
-		$this->assertEquals( '2', $items[ $item_id ]->get_meta( '_reduced_stock' ) );
-		$this->assertEquals( '200.00', $reloaded->get_total() );
-		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
-		$this->assertEquals( $notes_before, $this->count_internal_notes( $order->get_id() ) );
+		$this->assertCount( 1, $items, 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
+		$this->assertEquals( 2, $items[ $item_id ]->get_quantity(), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
+		$this->assertEquals( '2', $items[ $item_id ]->get_meta( '_reduced_stock' ), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
+		$this->assertEquals( '200.00', $reloaded->get_total(), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
+		$this->assertEquals( $notes_before, $this->count_internal_notes( $order->get_id() ), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
 
 		CouponHelper::create_coupon(
 			'ten-off',
@@ -3930,24 +3918,22 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'ten-off' ) ),
 			)
 		);
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertCount( 0, $reloaded->get_items() );
-		$this->assertEquals( 10, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$this->assertCount( 0, $reloaded->get_items(), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
+		$this->assertEquals( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Should not restore stock for a removed item when the request is rejected for an invalid coupon, and a later valid request should restore the stock exactly once.' );
 	}
 
 	/**
-	 * Changing the quantity of an item on a stock-reduced order in a rejected
-	 * request must not change the item, the product stock, the reduced-stock
-	 * accounting, or the order notes.
+	 * @testdox Should not change the item, the product stock, the reduced-stock accounting, or the order notes when a quantity change is rejected for an invalid coupon.
 	 */
-	public function test_update_order_with_invalid_coupon_does_not_change_stock_for_quantity_change() {
+	public function test_update_order_with_invalid_coupon_does_not_change_stock_for_quantity_change(): void {
 		$product = $this->create_stock_product( 100, 10 );
 		$order   = $this->create_order_with_products( array( array( $product, 2 ) ) );
 		$order->payment_complete();
 
-		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Should not change the item, the product stock, the reduced-stock accounting, or the order notes when a quantity change is rejected for an invalid coupon.' );
 		$item_id      = array_key_first( $order->get_items() );
 		$notes_before = $this->count_internal_notes( $order->get_id() );
 
@@ -3963,23 +3949,21 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
 			)
 		);
-		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 400, $response->get_status(), 'Should not change the item, the product stock, the reduced-stock accounting, or the order notes when a quantity change is rejected for an invalid coupon.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
 		$items    = $reloaded->get_items();
-		$this->assertCount( 1, $items );
-		$this->assertEquals( 2, $items[ $item_id ]->get_quantity() );
-		$this->assertEquals( '2', $items[ $item_id ]->get_meta( '_reduced_stock' ) );
-		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
-		$this->assertEquals( $notes_before, $this->count_internal_notes( $order->get_id() ) );
+		$this->assertCount( 1, $items, 'Should not change the item, the product stock, the reduced-stock accounting, or the order notes when a quantity change is rejected for an invalid coupon.' );
+		$this->assertEquals( 2, $items[ $item_id ]->get_quantity(), 'Should not change the item, the product stock, the reduced-stock accounting, or the order notes when a quantity change is rejected for an invalid coupon.' );
+		$this->assertEquals( '2', $items[ $item_id ]->get_meta( '_reduced_stock' ), 'Should not change the item, the product stock, the reduced-stock accounting, or the order notes when a quantity change is rejected for an invalid coupon.' );
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Should not change the item, the product stock, the reduced-stock accounting, or the order notes when a quantity change is rejected for an invalid coupon.' );
+		$this->assertEquals( $notes_before, $this->count_internal_notes( $order->get_id() ), 'Should not change the item, the product stock, the reduced-stock accounting, or the order notes when a quantity change is rejected for an invalid coupon.' );
 	}
 
 	/**
-	 * An update that removes the only item making an already applied coupon
-	 * eligible, while re-sending that coupon, must be rejected with the
-	 * order, the coupon, and its usage completely unchanged.
+	 * @testdox Should reject an update that removes the only item making an already applied coupon eligible, leaving the order, the coupon, and its usage unchanged.
 	 */
-	public function test_update_order_removing_only_eligible_item_for_applied_coupon_is_rejected_without_changes() {
+	public function test_update_order_removing_only_eligible_item_for_applied_coupon_is_rejected_without_changes(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		$this->create_crud_coupon(
@@ -3996,8 +3980,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			$order->get_id(),
 			array( 'coupon_lines' => array( array( 'code' => 'only-p100' ) ) )
 		);
-		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( '140.00', $this->reload_order( $order->get_id() )->get_total() );
+		$this->assertEquals( 200, $response->get_status(), 'Should reject an update that removes the only item making an already applied coupon eligible, leaving the order, the coupon, and its usage unchanged.' );
+		$this->assertEquals( '140.00', $this->reload_order( $order->get_id() )->get_total(), 'Should reject an update that removes the only item making an already applied coupon eligible, leaving the order, the coupon, and its usage unchanged.' );
 
 		$items   = $order->get_items();
 		$item_id = null;
@@ -4019,20 +4003,19 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'only-p100' ) ),
 			)
 		);
-		$this->assertEquals( 400, $response->get_status() );
-		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'] );
+		$this->assertEquals( 400, $response->get_status(), 'Should reject an update that removes the only item making an already applied coupon eligible, leaving the order, the coupon, and its usage unchanged.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'], 'Should reject an update that removes the only item making an already applied coupon eligible, leaving the order, the coupon, and its usage unchanged.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertCount( 2, $reloaded->get_items() );
-		$this->assertEquals( array( 'only-p100' ), $reloaded->get_coupon_codes() );
-		$this->assertEquals( '140.00', $reloaded->get_total() );
+		$this->assertCount( 2, $reloaded->get_items(), 'Should reject an update that removes the only item making an already applied coupon eligible, leaving the order, the coupon, and its usage unchanged.' );
+		$this->assertEquals( array( 'only-p100' ), $reloaded->get_coupon_codes(), 'Should reject an update that removes the only item making an already applied coupon eligible, leaving the order, the coupon, and its usage unchanged.' );
+		$this->assertEquals( '140.00', $reloaded->get_total(), 'Should reject an update that removes the only item making an already applied coupon eligible, leaving the order, the coupon, and its usage unchanged.' );
 	}
 
 	/**
-	 * Control: re-sending an applied coupon in an update that keeps it
-	 * eligible succeeds and keeps the coupon applied.
+	 * @testdox Should succeed when an applied coupon is re-sent in an update that keeps it eligible.
 	 */
-	public function test_update_order_with_applied_coupon_still_eligible_succeeds() {
+	public function test_update_order_with_applied_coupon_still_eligible_succeeds(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		$this->create_crud_coupon(
@@ -4049,7 +4032,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			$order->get_id(),
 			array( 'coupon_lines' => array( array( 'code' => 'only-p100' ) ) )
 		);
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should succeed when an applied coupon is re-sent in an update that keeps it eligible.' );
 
 		$item_id = null;
 		foreach ( $order->get_items() as $id => $item ) {
@@ -4070,20 +4053,18 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'only-p100' ) ),
 			)
 		);
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should succeed when an applied coupon is re-sent in an update that keeps it eligible.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertCount( 1, $reloaded->get_items() );
-		$this->assertEquals( array( 'only-p100' ), $reloaded->get_coupon_codes() );
-		$this->assertEquals( '90.00', $reloaded->get_total() );
+		$this->assertCount( 1, $reloaded->get_items(), 'Should succeed when an applied coupon is re-sent in an update that keeps it eligible.' );
+		$this->assertEquals( array( 'only-p100' ), $reloaded->get_coupon_codes(), 'Should succeed when an applied coupon is re-sent in an update that keeps it eligible.' );
+		$this->assertEquals( '90.00', $reloaded->get_total(), 'Should succeed when an applied coupon is re-sent in an update that keeps it eligible.' );
 	}
 
 	/**
-	 * A guest order re-sending its own applied coupon, whose per-user use is
-	 * already recorded under the order's billing email, must not be rejected
-	 * for that recorded use when the coupon is still eligible.
+	 * @testdox Should not reject a guest order re-sending its own applied coupon for the per-user use already recorded under its billing email.
 	 */
-	public function test_update_order_guest_resend_of_applied_coupon_with_recorded_use_succeeds() {
+	public function test_update_order_guest_resend_of_applied_coupon_with_recorded_use_succeeds(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		$coupon      = $this->create_crud_coupon(
@@ -4104,10 +4085,10 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			$order->get_id(),
 			array( 'coupon_lines' => array( array( 'code' => 'guest-one' ) ) )
 		);
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should not reject a guest order re-sending its own applied coupon for the per-user use already recorded under its billing email.' );
 
 		$data_store = $coupon->get_data_store();
-		$this->assertEquals( 1, (int) $data_store->get_usage_by_email( $coupon, 'guest@example.com' ) );
+		$this->assertEquals( 1, (int) $data_store->get_usage_by_email( $coupon, 'guest@example.com' ), 'Should not reject a guest order re-sending its own applied coupon for the per-user use already recorded under its billing email.' );
 
 		$item_id = null;
 		foreach ( $order->get_items() as $id => $item ) {
@@ -4128,22 +4109,18 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'guest-one' ) ),
 			)
 		);
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should not reject a guest order re-sending its own applied coupon for the per-user use already recorded under its billing email.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
-		$this->assertCount( 1, $reloaded->get_items() );
-		$this->assertEquals( array( 'guest-one' ), $reloaded->get_coupon_codes() );
-		$this->assertEquals( '90.00', $reloaded->get_total() );
+		$this->assertCount( 1, $reloaded->get_items(), 'Should not reject a guest order re-sending its own applied coupon for the per-user use already recorded under its billing email.' );
+		$this->assertEquals( array( 'guest-one' ), $reloaded->get_coupon_codes(), 'Should not reject a guest order re-sending its own applied coupon for the per-user use already recorded under its billing email.' );
+		$this->assertEquals( '90.00', $reloaded->get_total(), 'Should not reject a guest order re-sending its own applied coupon for the per-user use already recorded under its billing email.' );
 	}
 
 	/**
-	 * When a coupon's global usage limit is lowered below the usage already
-	 * recorded across orders, re-sending the coupon on one of those orders
-	 * must be rejected before anything is saved: the order's own recorded
-	 * use is projected, but the remaining recorded usage still exceeds the
-	 * limit.
+	 * @testdox Should reject re-sending an applied coupon whose global usage limit was lowered below the recorded usage, before anything is saved.
 	 */
-	public function test_update_order_with_applied_coupon_over_lowered_global_limit_is_rejected_without_changes() {
+	public function test_update_order_with_applied_coupon_over_lowered_global_limit_is_rejected_without_changes(): void {
 		$product = $this->create_priced_product( 100 );
 		$this->create_crud_coupon(
 			'shared-limit',
@@ -4163,7 +4140,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		}
 
 		$coupon = new WC_Coupon( 'shared-limit' );
-		$this->assertEquals( 3, $coupon->get_usage_count() );
+		$this->assertEquals( 3, $coupon->get_usage_count(), 'Should reject re-sending an applied coupon whose global usage limit was lowered below the recorded usage, before anything is saved.' );
 		$coupon->set_usage_limit( 1 );
 		$coupon->save();
 
@@ -4182,23 +4159,20 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'shared-limit' ) ),
 			)
 		);
-		$this->assertEquals( 400, $response->get_status() );
-		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'] );
+		$this->assertEquals( 400, $response->get_status(), 'Should reject re-sending an applied coupon whose global usage limit was lowered below the recorded usage, before anything is saved.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'], 'Should reject re-sending an applied coupon whose global usage limit was lowered below the recorded usage, before anything is saved.' );
 
 		$reloaded = $this->reload_order( $target->get_id() );
 		$items    = $reloaded->get_items();
-		$this->assertEquals( 1, $items[ $item_id ]->get_quantity() );
-		$this->assertEquals( array( 'shared-limit' ), $reloaded->get_coupon_codes() );
-		$this->assertEquals( 3, ( new WC_Coupon( 'shared-limit' ) )->get_usage_count() );
+		$this->assertEquals( 1, $items[ $item_id ]->get_quantity(), 'Should reject re-sending an applied coupon whose global usage limit was lowered below the recorded usage, before anything is saved.' );
+		$this->assertEquals( array( 'shared-limit' ), $reloaded->get_coupon_codes(), 'Should reject re-sending an applied coupon whose global usage limit was lowered below the recorded usage, before anything is saved.' );
+		$this->assertEquals( 3, ( new WC_Coupon( 'shared-limit' ) )->get_usage_count(), 'Should reject re-sending an applied coupon whose global usage limit was lowered below the recorded usage, before anything is saved.' );
 	}
 
 	/**
-	 * The same projection applies to the per-user limit for a registered
-	 * customer: usage recorded by the customer's other orders still counts,
-	 * the order's own recorded use does not block the rejection, and the
-	 * rejected request changes nothing.
+	 * @testdox Should reject re-sending an applied coupon whose per-user usage limit was lowered below the usage recorded by other orders of the same customer, before anything is saved.
 	 */
-	public function test_update_order_with_applied_coupon_over_lowered_per_user_limit_is_rejected_without_changes() {
+	public function test_update_order_with_applied_coupon_over_lowered_per_user_limit_is_rejected_without_changes(): void {
 		$customer = WC_Helper_Customer::create_customer( 'limit-user', wp_generate_password(), 'limit-user@example.com' );
 		$product  = $this->create_priced_product( 100 );
 		$this->create_crud_coupon(
@@ -4220,7 +4194,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		}
 
 		$coupon = new WC_Coupon( 'per-user-limit' );
-		$this->assertEquals( 2, $coupon->get_data_store()->get_usage_by_user_id( $coupon, $customer->get_id() ) );
+		$this->assertEquals( 2, $coupon->get_data_store()->get_usage_by_user_id( $coupon, $customer->get_id() ), 'Should reject re-sending an applied coupon whose per-user usage limit was lowered below the usage recorded by other orders of the same customer, before anything is saved.' );
 		$coupon->set_usage_limit_per_user( 1 );
 		$coupon->save();
 
@@ -4239,23 +4213,21 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'per-user-limit' ) ),
 			)
 		);
-		$this->assertEquals( 400, $response->get_status() );
-		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'] );
+		$this->assertEquals( 400, $response->get_status(), 'Should reject re-sending an applied coupon whose per-user usage limit was lowered below the usage recorded by other orders of the same customer, before anything is saved.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'], 'Should reject re-sending an applied coupon whose per-user usage limit was lowered below the usage recorded by other orders of the same customer, before anything is saved.' );
 
 		$reloaded = $this->reload_order( $target->get_id() );
 		$items    = $reloaded->get_items();
-		$this->assertEquals( 1, $items[ $item_id ]->get_quantity() );
-		$this->assertEquals( array( 'per-user-limit' ), $reloaded->get_coupon_codes() );
+		$this->assertEquals( 1, $items[ $item_id ]->get_quantity(), 'Should reject re-sending an applied coupon whose per-user usage limit was lowered below the usage recorded by other orders of the same customer, before anything is saved.' );
+		$this->assertEquals( array( 'per-user-limit' ), $reloaded->get_coupon_codes(), 'Should reject re-sending an applied coupon whose per-user usage limit was lowered below the usage recorded by other orders of the same customer, before anything is saved.' );
 		$coupon = new WC_Coupon( 'per-user-limit' );
-		$this->assertEquals( 2, $coupon->get_data_store()->get_usage_by_user_id( $coupon, $customer->get_id() ) );
+		$this->assertEquals( 2, $coupon->get_data_store()->get_usage_by_user_id( $coupon, $customer->get_id() ), 'Should reject re-sending an applied coupon whose per-user usage limit was lowered below the usage recorded by other orders of the same customer, before anything is saved.' );
 	}
 
 	/**
-	 * Re-sending an applied coupon whose only recorded use is the order's
-	 * own, with the global limit set to exactly that one use, must succeed:
-	 * the projected count releases the order's own use before the check.
+	 * @testdox Should succeed when re-sending an applied coupon whose only recorded use belongs to the order itself and the global limit equals that one use.
 	 */
-	public function test_update_order_resending_applied_coupon_at_own_usage_limit_succeeds() {
+	public function test_update_order_resending_applied_coupon_at_own_usage_limit_succeeds(): void {
 		$product = $this->create_priced_product( 100 );
 		$this->create_crud_coupon(
 			'own-use-only',
@@ -4269,7 +4241,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$order = $this->create_order_with_products( array( array( $product, 1 ) ) );
 		$order->apply_coupon( 'own-use-only' );
 		$order->payment_complete();
-		$this->assertEquals( 1, ( new WC_Coupon( 'own-use-only' ) )->get_usage_count() );
+		$this->assertEquals( 1, ( new WC_Coupon( 'own-use-only' ) )->get_usage_count(), 'Should succeed when re-sending an applied coupon whose only recorded use belongs to the order itself and the global limit equals that one use.' );
 
 		$item_id  = array_key_first( $order->get_items() );
 		$response = $this->update_order_via_rest(
@@ -4284,20 +4256,19 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'coupon_lines' => array( array( 'code' => 'own-use-only' ) ),
 			)
 		);
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( 200, $response->get_status(), 'Should succeed when re-sending an applied coupon whose only recorded use belongs to the order itself and the global limit equals that one use.' );
 
 		$reloaded = $this->reload_order( $order->get_id() );
 		$items    = $reloaded->get_items();
-		$this->assertEquals( 3, $items[ $item_id ]->get_quantity() );
-		$this->assertEquals( array( 'own-use-only' ), $reloaded->get_coupon_codes() );
-		$this->assertEquals( 1, ( new WC_Coupon( 'own-use-only' ) )->get_usage_count() );
+		$this->assertEquals( 3, $items[ $item_id ]->get_quantity(), 'Should succeed when re-sending an applied coupon whose only recorded use belongs to the order itself and the global limit equals that one use.' );
+		$this->assertEquals( array( 'own-use-only' ), $reloaded->get_coupon_codes(), 'Should succeed when re-sending an applied coupon whose only recorded use belongs to the order itself and the global limit equals that one use.' );
+		$this->assertEquals( 1, ( new WC_Coupon( 'own-use-only' ) )->get_usage_count(), 'Should succeed when re-sending an applied coupon whose only recorded use belongs to the order itself and the global limit equals that one use.' );
 	}
 
 	/**
-	 * Each coupon in an update is validated once by the controller; the only
-	 * other validation is the authoritative one inside apply_coupon().
+	 * @testdox Should validate each coupon in an update once before applying, with the only other validation being the authoritative one inside apply_coupon().
 	 */
-	public function test_update_order_validates_each_coupon_once_before_applying() {
+	public function test_update_order_validates_each_coupon_once_before_applying(): void {
 		$product_100 = $this->create_priced_product( 100 );
 		$product_50  = $this->create_priced_product( 50 );
 		CouponHelper::create_coupon(
@@ -4332,8 +4303,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		} finally {
 			remove_filter( 'woocommerce_coupon_is_valid', $counter, 10 );
 		}
-		$this->assertEquals( 200, $response->get_status() );
-		$this->assertSame( 2, $calls );
+		$this->assertEquals( 200, $response->get_status(), 'Should validate each coupon in an update once before applying, with the only other validation being the authoritative one inside apply_coupon().' );
+		$this->assertSame( 2, $calls, 'Should validate each coupon in an update once before applying, with the only other validation being the authoritative one inside apply_coupon().' );
 	}
 
 	/**
