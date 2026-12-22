@@ -33,6 +33,11 @@ class WC_Marketplace_Suggestions {
 	private const PRODUCT_TAB_EXPERIMENT_BACKOFF = 'wc_marketplace_product_tab_experiment_backoff';
 
 	/**
+	 * Product tab test variations that get the new tab name and layout.
+	 */
+	private const PRODUCT_TAB_TREATMENTS = array( 'add_features', 'extensions' );
+
+	/**
 	 * Product tab variation for this request, see get_product_tab_variation().
 	 *
 	 * @var string|null
@@ -74,16 +79,16 @@ class WC_Marketplace_Suggestions {
 	 * @return array
 	 */
 	public static function product_data_tabs( $tabs ) {
-		$variation = self::get_product_tab_variation();
-		$labels    = array(
+		$labels = array(
 			'add_features' => _x( 'Add features', 'Marketplace suggestions', 'woocommerce' ),
 			'extensions'   => _x( 'Extensions', 'Marketplace suggestions', 'woocommerce' ),
 		);
+		$label  = $labels[ self::get_product_tab_variation() ] ?? null;
 
 		$tabs['marketplace-suggestions'] = array(
-			'label'    => $labels[ $variation ] ?? _x( 'Get more options', 'Marketplace suggestions', 'woocommerce' ),
+			'label'    => $label ?? _x( 'Get more options', 'Marketplace suggestions', 'woocommerce' ),
 			'target'   => 'marketplace_suggestions',
-			'class'    => isset( $labels[ $variation ] ) ? array( 'marketplace-suggestions-tab-test' ) : array(),
+			'class'    => $label ? array( 'marketplace-suggestions-tab-test' ) : array(),
 			'priority' => 1000,
 		);
 
@@ -94,13 +99,11 @@ class WC_Marketplace_Suggestions {
 	 * Render additional panels in the product data metabox.
 	 */
 	public static function product_data_panels() {
-		$variation = self::get_product_tab_variation();
-		include __DIR__ . '/templates/html-product-data-extensions.php';
+		include dirname( __FILE__ ) . '/templates/html-product-data-extensions.php';
 	}
 
 	/**
-	 * Product tab test variation for the current user: control, add_features or extensions, or none when the user isn't in the test.
-	 * Resolved once per request; ExPlat is only called on the product edit screen for English admins who allow tracking.
+	 * Product tab test variation for the current user: control, add_features or extensions, or none outside the test. Cached per request.
 	 *
 	 * @internal
 	 *
@@ -115,7 +118,18 @@ class WC_Marketplace_Suggestions {
 	}
 
 	/**
-	 * Request the product tab test variation from ExPlat when the user is eligible at the given time.
+	 * Whether the current user sees the product tab test layout.
+	 *
+	 * @internal
+	 *
+	 * @return bool
+	 */
+	public static function is_product_tab_test(): bool {
+		return in_array( self::get_product_tab_variation(), self::PRODUCT_TAB_TREATMENTS, true );
+	}
+
+	/**
+	 * Request the product tab test variation from ExPlat for English admins who allow tracking, on the product edit screen, before the end date.
 	 *
 	 * @param int $now Current Unix timestamp.
 	 * @return string
@@ -146,7 +160,7 @@ class WC_Marketplace_Suggestions {
 			$variation = 'control';
 		}
 
-		if ( in_array( $variation, array( 'add_features', 'extensions' ), true ) ) {
+		if ( in_array( $variation, self::PRODUCT_TAB_TREATMENTS, true ) ) {
 			return $variation;
 		}
 

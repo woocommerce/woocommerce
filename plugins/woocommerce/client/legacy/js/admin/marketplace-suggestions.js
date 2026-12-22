@@ -456,9 +456,12 @@
 				$(
 					'.marketplace-suggestions-container[data-marketplace-suggestions-context="product-edit-meta-tab-body"]' +
 					' .marketplace-suggestion-container'
-				).filter( '.is-dismissible' ).each( function() {
+				).each( function() {
 					var slug = this.dataset.suggestionSlug;
 					var suggestion = _.findWhere( marketplace_suggestions.suggestions_data, { slug: slug } ) || {};
+					if ( false === suggestion['allow-dismiss'] ) {
+						return;
+					}
 					dismissSuggestion(
 						'product-edit-meta-tab-body',
 						suggestion.product,
@@ -553,10 +556,6 @@
 						allowDismiss && ! isTestRow
 					);
 					if ( isTestRow ) {
-						// The test layout has no per-row "x"; "Dismiss all" only clears rows marked here.
-						if ( allowDismiss ) {
-							content.classList.add( 'is-dismissible' );
-						}
 						// The description is cut to one line, keep the full text available.
 						$( content ).find( '.marketplace-suggestion-container-content p' ).attr( 'title', suggestionsToDisplay[ i ].copy );
 					}

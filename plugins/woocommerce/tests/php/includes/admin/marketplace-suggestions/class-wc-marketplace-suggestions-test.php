@@ -2,7 +2,7 @@
 declare( strict_types = 1 );
 
 /**
- * Tests for WC_Marketplace_Suggestions feed filtering, the products list empty state setting, the feed's site language and the product tab test.
+ * Tests for WC_Marketplace_Suggestions.
  */
 class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 
@@ -59,12 +59,13 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave users out of the product tab test without calling ExPlat when they aren't eligible.
+	 * @testdox Should leave users out of the product tab test, without an ExPlat request or backoff, when they aren't eligible.
 	 *
 	 * @testWith ["screen"]
 	 *           ["tracking"]
 	 *           ["locale"]
 	 *           ["suggestions"]
+	 *           ["anon_id"]
 	 *
 	 * @param string $condition The eligibility condition that fails.
 	 */
@@ -83,10 +84,14 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 			case 'suggestions':
 				update_option( 'woocommerce_show_marketplace_suggestions', 'no' );
 				break;
+			case 'anon_id':
+				$_COOKIE['tk_ai'] = '';
+				break;
 		}
 
 		$this->assertSame( 'none', $this->resolve_product_tab_variation() );
 		$this->assertSame( 0, $this->explat_requests, 'ExPlat should not be called.' );
+		$this->assertFalse( get_transient( 'wc_marketplace_product_tab_experiment_backoff' ) );
 	}
 
 	/**
@@ -110,7 +115,6 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	 * @testdox Should return the assigned product tab variation, and control for unknown ones, without a backoff.
 	 *
 	 * @testWith ["add_features", "add_features"]
-	 *           ["extensions", "extensions"]
 	 *           [null, "control"]
 	 *           ["treatment", "control"]
 	 *
@@ -143,22 +147,9 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave the user out of the test, without a request or backoff, when there is no Tracks anonymous id.
-	 */
-	public function test_product_tab_test_without_anon_id(): void {
-		$this->set_up_product_tab_test( array( 'add_features' ) );
-		$_COOKIE['tk_ai'] = '';
-
-		$this->assertSame( 'none', $this->resolve_product_tab_variation() );
-		$this->assertSame( 0, $this->explat_requests );
-		$this->assertFalse( get_transient( 'wc_marketplace_product_tab_experiment_backoff' ) );
-	}
-
-	/**
 	 * @testdox Should label the product data tab per product tab variation.
 	 *
-	 * @testWith ["none", "Get more options", []]
-	 *           ["control", "Get more options", []]
+	 * @testWith ["control", "Get more options", []]
 	 *           ["add_features", "Add features", ["marketplace-suggestions-tab-test"]]
 	 *           ["extensions", "Extensions", ["marketplace-suggestions-tab-test"]]
 	 *

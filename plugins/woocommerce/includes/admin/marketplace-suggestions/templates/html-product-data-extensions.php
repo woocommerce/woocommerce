@@ -10,13 +10,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-if ( isset( $variation ) && in_array( $variation, array( 'add_features', 'extensions' ), true ) ) :
+if ( WC_Marketplace_Suggestions::is_product_tab_test() ) :
 	$browse_url   = add_query_arg(
 		array(
 			'utm_source'   => 'editproduct',
 			'utm_campaign' => 'marketplacesuggestions',
 			'utm_medium'   => 'product',
-			'utm_term'     => $variation,
+			'utm_term'     => WC_Marketplace_Suggestions::get_product_tab_variation(),
 		),
 		WC_Admin_Addons::add_in_app_purchase_url_params( 'https://woocommerce.com/product-category/woocommerce-extensions/' )
 	);
