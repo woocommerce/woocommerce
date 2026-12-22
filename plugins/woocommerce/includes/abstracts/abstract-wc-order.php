@@ -1293,6 +1293,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		if ( $this->is_staged() ) {
+			wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_remove_order_items' );
 			/**
 			 * Fires before the order line items are removed, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 			 *
@@ -1981,6 +1982,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		if ( $this->is_staged() ) {
+			wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_order_applied_coupon' );
 			/**
 			 * Fires when a coupon has been applied to an order, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 			 *
@@ -3094,6 +3096,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	private function calculate_item_taxes( $args ) {
 		if ( $this->is_staged() ) {
+			wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_order_before_calculate_taxes' );
 			/**
 			 * Fires before the taxes of the order items are calculated, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 			 *
@@ -3355,6 +3358,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	private function sum_totals_before_taxes( $and_taxes ): array {
 		if ( $this->is_staged() ) {
+			wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_order_before_calculate_totals' );
 			/**
 			 * Fires before the order totals are calculated, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 			 *
@@ -3462,6 +3466,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		if ( $this->is_staged() ) {
+			wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_order_after_calculate_totals' );
 			/**
 			 * Fires after the order totals are calculated, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 			 *

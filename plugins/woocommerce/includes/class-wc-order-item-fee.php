@@ -129,6 +129,7 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 		}
 
 		if ( $this->is_staged() ) {
+			wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_order_item_fee_after_calculate_taxes' );
 			/**
 			 * Fires after the taxes of a fee item are calculated, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 			 *

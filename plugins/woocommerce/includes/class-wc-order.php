@@ -311,6 +311,7 @@ class WC_Order extends WC_Abstract_Order {
 	 */
 	private function prepare_payment_complete( $transaction_id, bool $staged ) {
 		if ( $this->is_staged() ) {
+			wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_pre_payment_complete' );
 			/**
 			 * Fires before the payment of an order is completed, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 			 *
@@ -351,6 +352,7 @@ class WC_Order extends WC_Abstract_Order {
 			}
 			$status = $this->get_status();
 			if ( $this->is_staged() ) {
+				wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_payment_complete_order_status_' . $status );
 				/**
 				 * Fires when payment completes for an order whose status does not let the payment complete. The status is the last part of the name, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 				 *
@@ -681,6 +683,7 @@ class WC_Order extends WC_Abstract_Order {
 
 			if ( $manual_update ) {
 				if ( $this->is_staged() ) {
+					wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_order_edit_status' );
 					/**
 					 * Fires for a manual status change of an order, before the change is written, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
 					 *

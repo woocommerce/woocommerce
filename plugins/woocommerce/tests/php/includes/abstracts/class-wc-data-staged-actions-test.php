@@ -1,7 +1,6 @@
 <?php
 /**
- * Tests that every action a stage method fires about the marked order fires its staged name, and that an order ability
- * that stages is refused while an active WooCommerce plugin has not declared compatibility with staged_orders.
+ * Tests that every action a stage method fires about the marked order fires its staged name.
  *
  * @package WooCommerce\Tests\Abstracts
  */
@@ -10,10 +9,7 @@ declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility;
-use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
-use Automattic\WooCommerce\Utilities\FeaturesUtil;
-use Automattic\WooCommerce\Utilities\PluginUtil;
 
 // phpcs:disable Squiz.Classes.ClassFileName.NoMatch, Squiz.Classes.ValidClassName.NotCamelCaps -- Matches the WC_Data class it tests.
 /**
@@ -26,14 +22,6 @@ use Automattic\WooCommerce\Utilities\PluginUtil;
  * name, never its old name. There is no list.
  */
 class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
-
-	/**
-	 * Folders of the probe plugins that a test created, removed after the test.
-	 *
-	 * @var string[]
-	 */
-	private $probe_dirs = array();
-
 
 	/**
 	 * Products created once per test.
@@ -82,10 +70,9 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Outside an ability, the old action names fire with their arguments, and an active plugin that has not declared refuses nothing.
+	 * @testdox Outside an ability, the old action names fire with their arguments.
 	 */
 	public function test_saving_path_refuses_nobody(): void {
-		$this->activate_test_plugin( false );
 		$order = $this->create_order( 'existing' );
 		$seen  = array();
 		foreach ( array( 'woocommerce_order_before_calculate_totals', 'woocommerce_order_after_calculate_totals', 'woocommerce_order_before_calculate_taxes', 'woocommerce_order_item_after_calculate_taxes', 'woocommerce_order_edit_status', 'woocommerce_pre_payment_complete' ) as $hook ) {
@@ -109,36 +96,85 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Order changes by agents are refused while an active plugin declared nothing or declared itself incompatible, a refusal names both kinds of plugins, and changes are allowed once every active plugin declared compatibility.
+	 * Rows: callbacks on the usual action, callbacks on the staged action, and whether the change is refused. A
+	 * callback is written as plugin:name, core for a WordPress function, eval for evaluated code, or late for one that is added
+	 * while the order is staged.
+	 *
+	 * @return array
 	 */
-	public function test_compatibility_decides_a_staged_call(): void {
-		$compatibility = wc_get_container()->get( StagedOrdersCompatibility::class );
-		$plugin        = $this->activate_test_plugin( false );
+	public function provide_callbacks(): array {
+		return array(
+			'nothing on the action'               => array( array(), array(), false ),
+			'only the staged action'              => array( array(), array( 'one:a' ), false ),
+			'not adapted'                         => array( array( 'one:a' ), array(), true ),
+			'adapted with the same callback'      => array( array( 'one:a' ), array( 'one:a' ), false ),
+			'adapted with another callback'       => array( array( 'one:a' ), array( 'one:b' ), false ),
+			'another plugin adapted'              => array( array( 'one:a' ), array( 'two:a' ), true ),
+			'one of two plugins adapted'          => array( array( 'one:a', 'two:a' ), array( 'two:a' ), true ),
+			'both plugins adapted'                => array( array( 'one:a', 'two:a' ), array( 'one:b', 'two:b' ), false ),
+			'unknown plugin'                      => array( array( 'core' ), array( 'one:a' ), true ),
+			'unknown plugin, same callback'       => array( array( 'core' ), array( 'core' ), false ),
+			'two snippets of one snippets plugin' => array( array( 'eval' ), array( 'eval' ), true ),
+			'added while the order is staged'     => array( array( 'late' ), array(), true ),
+		);
+	}
 
-		$refusal = $compatibility->get_refusal();
-		$this->assertWPError( $refusal );
-		$this->assertSame( StagedOrdersCompatibility::ERROR_CODE, $refusal->get_error_code() );
-		$this->assertSame( 'undeclared_plugins', $refusal->get_error_data()['reason'] );
-		$this->assertStringContainsString( 'Staged Hooks Probe', $refusal->get_error_message() );
-		$this->assertSame( array( $plugin ), $refusal->get_error_data()['plugins'] );
+	/**
+	 * @testdox A staged change is refused, with nothing written, only when a plugin listens on an order action that the change reaches and not on its staged action.
+	 * @dataProvider provide_callbacks
+	 *
+	 * @param string[] $usual   Callbacks on the usual action.
+	 * @param string[] $staged  Callbacks on the staged action.
+	 * @param bool     $refused Whether the change is refused.
+	 */
+	public function test_staged_change_is_refused_only_for_unadapted_plugins( array $usual, array $staged, bool $refused ): void {
+		add_action( 'woocommerce_order_after_calculate_totals', '__return_null' );
+		$callbacks = array();
+		foreach ( array( 'one', 'two' ) as $slug ) {
+			$dir = WP_PLUGIN_DIR . "/staged-probe-$slug";
+			wp_mkdir_p( $dir );
+			file_put_contents( "$dir/probe.php", "<?php\nreturn array( 'a' => static function () {}, 'b' => static function () {} );\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+			$callbacks[ $slug ] = include "$dir/probe.php";
+			unlink( "$dir/probe.php" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+			rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		}
+		$add   = static function ( string $hook, string $callback ) use ( $callbacks ) {
+			list( $slug, $name ) = explode( ':', $callback . ':' );
+			if ( 'late' === $slug ) {
+				add_filter(
+					'wc_order_statuses',
+					static function ( $statuses ) use ( $hook, $callbacks ) {
+						add_action( $hook, $callbacks['one']['a'] );
+						return $statuses;
+					}
+				);
+			} elseif ( 'eval' === $slug ) {
+				add_action( $hook, eval( 'return static function () {};' ) ); // phpcs:ignore Squiz.PHP.Eval.Discouraged -- Snippet plugins run code this way.
+			} else {
+				add_action( $hook, 'core' === $slug ? '__return_null' : $callbacks[ $slug ][ $name ] );
+			}
+		};
+		$order = $this->create_order( 'existing' );
+		foreach ( $usual as $callback ) {
+			$add( 'woocommerce_order_edit_status', $callback );
+		}
+		foreach ( $staged as $callback ) {
+			$add( 'woocommerce_staged_order_edit_status', $callback );
+		}
 
-		$this->declare_test_plugin( $plugin, true );
-		$this->assertNull( $compatibility->get_refusal() );
+		$before = wc_get_order( $order->get_id() )->get_status();
+		$code   = null;
+		$order->set_staged( true );
+		try {
+			$order->stage_status( OrderStatus::COMPLETED, '', true );
+		} catch ( WC_Data_Exception $e ) {
+			$code = $e->getErrorCode();
+		} finally {
+			$order->set_staged( false );
+		}
 
-		$second = $this->activate_test_plugin( false, 'staged-hooks-probe-2' );
-		$this->assertSame( array( $second ), $compatibility->get_refusal()->get_error_data()['plugins'] );
-
-		$this->declare_test_plugin( $second, false );
-		$refusal = $compatibility->get_refusal();
-		$this->assertSame( StagedOrdersCompatibility::ERROR_CODE, $refusal->get_error_code() );
-		$this->assertSame( 'incompatible_plugins', $refusal->get_error_data()['reason'] );
-		$this->assertSame( array( $second ), $refusal->get_error_data()['plugins'] );
-
-		$third   = $this->activate_test_plugin( false, 'staged-hooks-probe-3' );
-		$refusal = $compatibility->get_refusal();
-		$this->assertSame( 'incompatible_plugins', $refusal->get_error_data()['reason'], 'An incompatible plugin stays the reason.' );
-		$this->assertSame( array( $third ), $refusal->get_error_data()['undeclared_plugins'], 'The refusal names the undeclared plugin too.' );
-		$this->assertStringContainsString( 'staged-hooks-probe-3', $refusal->get_error_message(), 'The message names the undeclared plugin too.' );
+		$this->assertSame( $refused ? StagedOrdersCompatibility::ERROR_CODE : null, $code );
+		$this->assertSame( $before, wc_get_order( $order->get_id() )->get_status(), 'Staging writes nothing.' );
 	}
 
 	/**
@@ -898,76 +934,6 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 			}
 		}
 		return false;
-	}
-
-	/**
-	 * Add an active plugin with a "WC tested up to" header, so WooCommerce counts it as it counts plugins for HPOS.
-	 *
-	 * @param bool   $declares Whether the plugin declares compatibility with staged_orders.
-	 * @param string $slug     Plugin folder and file name.
-	 * @return string Plugin ID.
-	 */
-	private function activate_test_plugin( bool $declares, string $slug = 'staged-hooks-probe' ): string {
-		$dir = WP_PLUGIN_DIR . '/' . $slug;
-		if ( ! is_dir( $dir ) ) {
-			$this->probe_dirs[] = $dir;
-		}
-		wp_mkdir_p( $dir );
-		file_put_contents( "$dir/$slug.php", "<?php\n/**\n * Plugin Name: Staged Hooks Probe $slug\n * WC tested up to: 11.5\n */\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		$plugin = "$slug/$slug.php";
-		wp_cache_delete( 'plugins', 'plugins' );
-		update_option( 'active_plugins', array_merge( (array) get_option( 'active_plugins', array() ), array( $plugin ) ) );
-		wc_get_container()->get( PluginUtil::class )->handle_plugin_de_activation();
-		if ( $declares ) {
-			$this->declare_test_plugin( $plugin );
-		}
-		return $plugin;
-	}
-
-	/**
-	 * Declare the test plugin compatible or incompatible with staged_orders, as a plugin does inside before_woocommerce_init.
-	 *
-	 * @param string $plugin     Plugin ID.
-	 * @param bool   $compatible Whether it declares itself compatible.
-	 */
-	private function declare_test_plugin( string $plugin, bool $compatible = true ): void {
-		global $wp_current_filter;
-		$wp_current_filter[] = 'before_woocommerce_init'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- declare_compatibility() only runs inside this action.
-		try {
-			FeaturesUtil::declare_compatibility( StagedOrdersCompatibility::FEATURE, WP_PLUGIN_DIR . '/' . $plugin, $compatible );
-		} finally {
-			array_pop( $wp_current_filter );
-		}
-	}
-
-	/**
-	 * Remove the test plugin's files and declaration, so the next test starts with no plugin declared.
-	 *
-	 * @after
-	 */
-	public function forget_test_plugin(): void {
-		foreach ( $this->probe_dirs as $dir ) {
-			array_map( 'unlink', (array) glob( "$dir/*.php" ) );
-			rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		}
-		$this->probe_dirs = array();
-		wp_cache_delete( 'plugins', 'plugins' );
-
-		wc_get_container()->get( PluginUtil::class )->handle_plugin_de_activation();
-		$controller = wc_get_container()->get( FeaturesController::class );
-		$plugins    = array( 'staged-hooks-probe/staged-hooks-probe.php', 'staged-hooks-probe-2/staged-hooks-probe-2.php', 'staged-hooks-probe-3/staged-hooks-probe-3.php' );
-		foreach ( array( 'compatibility_info_by_plugin', 'compatibility_info_by_feature' ) as $name ) {
-			$property = new ReflectionProperty( FeaturesController::class, $name );
-			$property->setAccessible( true );
-			$info = $property->getValue( $controller );
-			foreach ( $plugins as $plugin ) {
-				unset( $info[ $plugin ] );
-			}
-			if ( isset( $info[ StagedOrdersCompatibility::FEATURE ] ) ) {
-				$info[ StagedOrdersCompatibility::FEATURE ] = array_map( static fn( $ids ) => array_values( array_diff( $ids, $plugins ) ), $info[ StagedOrdersCompatibility::FEATURE ] );
-			}
-			$property->setValue( $controller, $info );
-		}
 	}
 
 	/**

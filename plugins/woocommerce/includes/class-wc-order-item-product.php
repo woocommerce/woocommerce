@@ -280,6 +280,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			$calculate_tax_for['tax_class'] = $this->get_tax_class();
 
 			if ( $this->is_staged() ) {
+				wc_get_container()->get( \Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility::class )->refuse_skipped_callbacks( 'woocommerce_order_item_after_calculate_taxes' );
 				/** This action is documented in includes/class-wc-order-item.php */
 				do_action( 'woocommerce_staged_order_item_after_calculate_taxes', $this, $calculate_tax_for ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
 			} else {
