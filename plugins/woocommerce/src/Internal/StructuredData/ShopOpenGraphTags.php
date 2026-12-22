@@ -27,8 +27,7 @@ class ShopOpenGraphTags {
 	 * @return array<array<string, string>>
 	 */
 	public function get_tags( WP_Post $page ): array {
-		$excerpt     = get_the_excerpt( $page );
-		$description = wc_get_container()->get( OpenGraphDescription::class )->clean( is_string( $excerpt ) ? $excerpt : '' );
+		$description = wc_get_container()->get( OpenGraphDescription::class )->clean( get_the_excerpt( $page ) );
 		$tags        = array(
 			array( 'og:title' => wp_strip_all_tags( get_the_title( $page ) ) ),
 			array( 'og:type' => 'website' ),

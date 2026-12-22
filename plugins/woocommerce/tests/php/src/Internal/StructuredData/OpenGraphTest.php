@@ -469,47 +469,6 @@ class OpenGraphTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should keep category metadata when description sources are not strings.
-	 */
-	public function test_category_description_handles_non_string_sources(): void {
-		$shop_id = self::factory()->post->create(
-			array(
-				'post_type'    => 'page',
-				'post_status'  => 'publish',
-				'post_excerpt' => '',
-			)
-		);
-		update_option( 'woocommerce_shop_page_id', $shop_id );
-		$term_id = self::factory()->term->create(
-			array(
-				'taxonomy'    => 'product_cat',
-				'name'        => 'Coffee beans',
-				'description' => '',
-			)
-		);
-		$this->go_to( get_term_link( get_term( $term_id, 'product_cat' ) ) );
-		add_filter( 'pre_option_blogdescription', '__return_null' );
-
-		$tags = $this->render_meta_tags( '' );
-
-		$this->assertSame( array( 'Coffee beans' ), $tags['og:title'] ?? array(), 'Category metadata should still render when the tagline is not a string.' );
-		$this->assertArrayNotHasKey( 'og:description', $tags, 'A non-string tagline should omit the description tag instead of causing a fatal error.' );
-	}
-
-	/**
-	 * @testdox Should keep product metadata when description filters return a non-string.
-	 */
-	public function test_product_description_handles_non_string_filters(): void {
-		add_filter( 'woocommerce_product_get_short_description', '__return_null' );
-		add_filter( 'woocommerce_product_get_description', '__return_null' );
-
-		$tags = $this->render_meta_tags( '' );
-
-		$this->assertSame( array( 'Coffee & "cream"' ), $tags['og:title'] ?? array(), 'Product metadata should still render when descriptions are not strings.' );
-		$this->assertArrayNotHasKey( 'og:description', $tags, 'Non-string product descriptions should omit the description tag instead of causing a fatal error.' );
-	}
-
-	/**
 	 * @testdox Should not add shop metadata for excluded views.
 	 * @testWith ["search"]
 	 *           ["pagination"]

@@ -23,19 +23,17 @@ class CatalogOpenGraphTags {
 	 * @since 11.4.0
 	 * @param string $title Page title.
 	 * @param string $url Canonical page URL.
-	 * @param mixed  $description Term description, when available.
+	 * @param string $description Term description, when available.
 	 * @param mixed  $term_image_id Term image ID, when available.
 	 * @return array<array<string, string>>
 	 */
-	public function get_tags( string $title, string $url, $description = '', $term_image_id = 0 ): array {
-		$description = is_string( $description ) ? $description : '';
-		$shop        = get_post( wc_get_page_id( 'shop' ) );
+	public function get_tags( string $title, string $url, string $description = '', $term_image_id = 0 ): array {
+		$shop = get_post( wc_get_page_id( 'shop' ) );
 		if ( '' === trim( wp_strip_all_tags( strip_shortcodes( $description ) ) ) && $shop instanceof \WP_Post && 'publish' === $shop->post_status && '' === $shop->post_password ) {
-			$description = is_string( $shop->post_excerpt ) ? $shop->post_excerpt : '';
+			$description = $shop->post_excerpt;
 		}
 		if ( '' === trim( wp_strip_all_tags( strip_shortcodes( $description ) ) ) ) {
-			$blog_description = get_bloginfo( 'description' );
-			$description      = is_string( $blog_description ) ? $blog_description : '';
+			$description = get_bloginfo( 'description' );
 		}
 		$description = wc_get_container()->get( OpenGraphDescription::class )->clean( $description );
 		$tags        = array(
