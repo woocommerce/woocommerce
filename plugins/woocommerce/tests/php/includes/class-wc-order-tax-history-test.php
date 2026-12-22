@@ -463,10 +463,16 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 				'tax_rate_class'    => '',
 			)
 		);
-		$order = $this->create_order();
+		$order  = $this->create_order();
 		$this->assertCount( 2, $order->get_taxes(), 'Fixture must produce two tax items.' );
 		$this->change_rate_to_20( $rate_a );
-		WC_Tax::_update_tax_rate( $rate_b, array( 'tax_rate' => '7.0000', 'tax_rate_name' => 'Second-Updated' ) );
+		WC_Tax::_update_tax_rate(
+			$rate_b,
+			array(
+				'tax_rate'      => '7.0000',
+				'tax_rate_name' => 'Second-Updated',
+			)
+		);
 		$this->simulate_new_request();
 		$order = wc_get_order( $order->get_id() );
 
@@ -510,7 +516,10 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 		// aborted invocation never reached must keep its historical values.
 		$order->update_taxes();
 
-		$historical = array( $rate_a => 10.0, $rate_b => 5.0 );
+		$historical = array(
+			$rate_a => 10.0,
+			$rate_b => 5.0,
+		);
 		wp_cache_flush();
 		$reloaded = wc_get_order( $order->get_id() );
 		foreach ( $reloaded->get_taxes() as $tax ) {
@@ -556,7 +565,13 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 		// recalculated: a reloaded order starts with the refresh state
 		// disabled, so it could not exhibit a leaked state. Only the tax
 		// item is reloaded, to assert what was persisted.
-		WC_Tax::_update_tax_rate( $rate_id, array( 'tax_rate' => '30.0000', 'tax_rate_name' => 'Thirty-VAT' ) );
+		WC_Tax::_update_tax_rate(
+			$rate_id,
+			array(
+				'tax_rate'      => '30.0000',
+				'tax_rate_name' => 'Thirty-VAT',
+			)
+		);
 		$this->simulate_new_request();
 		$order->update_taxes();
 		$tax = $this->get_tax_item( $order->get_id() );
@@ -730,7 +745,7 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 				'tax_rate_class'    => '',
 			)
 		);
-		$order = $this->create_order();
+		$order   = $this->create_order();
 
 		$parent_tax = $this->get_tax_item( $order->get_id() );
 		$this->assertSame( '0', (string) ( $this->raw_item_meta( $parent_tax->get_id() )['rate_percent'] ?? '' ), 'Fixture: the parent has a genuine stored 0%.' );
@@ -844,10 +859,16 @@ class WC_Order_Tax_History_Test extends WC_Unit_Test_Case {
 				'tax_rate_class'    => '',
 			)
 		);
-		$order = $this->create_order();
+		$order  = $this->create_order();
 		$this->assertCount( 2, $order->get_taxes(), 'Fixture must produce two tax items.' );
 		$this->change_rate_to_20( $rate_a );
-		WC_Tax::_update_tax_rate( $rate_b, array( 'tax_rate' => '7.0000', 'tax_rate_name' => 'Second-Updated' ) );
+		WC_Tax::_update_tax_rate(
+			$rate_b,
+			array(
+				'tax_rate'      => '7.0000',
+				'tax_rate_name' => 'Second-Updated',
+			)
+		);
 		$this->simulate_new_request();
 		$order = wc_get_order( $order->get_id() );
 
