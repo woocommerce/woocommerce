@@ -73,7 +73,7 @@ class CustomerDelete extends ActionableAbility {
 		return array(
 			'label'               => __( 'Delete customer', 'woocommerce' ),
 			'description'         => __(
-				'Permanently delete a registered customer\'s account, with no undo. Their orders become guest orders and keep their addresses; their saved payment methods are deleted. Only accounts with a customer role, by default customer or subscriber, can be deleted, not guests.',
+				'Permanently delete a registered customer\'s account, with no undo. Their orders become guest orders and keep their addresses, subscriptions from extensions lose their customer too, and their saved payment methods are deleted. Only accounts with a customer role, by default customer or subscriber, can be deleted, not guests.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -109,7 +109,7 @@ class CustomerDelete extends ActionableAbility {
 	}
 
 	/**
-	 * An ID that is a guest or no customer passes for users who may delete users, so they get the specific error.
+	 * An ID that is a guest or no customer passes for users who may delete users, so they get the specific error. Shop managers don't: the REST check refuses them object ID 0.
 	 *
 	 * @since 11.5.0
 	 * @param mixed $input Ability input.
