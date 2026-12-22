@@ -40,14 +40,14 @@ class TaxClassesQuery extends AbstractDomainAbility implements AbilityDefinition
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Query tax classes', 'woocommerce' ),
-			'description'         => __( 'List the tax classes of the store, including the standard class. Use tax-rates-query for the rates in a class.', 'woocommerce' ),
+			'description'         => __( 'List tax classes, including standard. Use tax-rates-query for their rates.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => array(
 				'type'                 => 'object',
 				'properties'           => array(
 					'include' => array(
 						'type'        => 'array',
-						'description' => __( 'Return only these tax class slugs, up to 50. An empty list applies no filter.', 'woocommerce' ),
+						'description' => __( 'Up to 50 slugs. Empty applies no filter.', 'woocommerce' ),
 						'maxItems'    => 50,
 						'items'       => array(
 							'type'      => 'string',

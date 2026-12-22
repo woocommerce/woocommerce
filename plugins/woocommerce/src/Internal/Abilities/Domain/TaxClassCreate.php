@@ -47,14 +47,14 @@ class TaxClassCreate extends AbstractDomainAbility implements AbilityDefinition 
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Create tax class', 'woocommerce' ),
-			'description'         => __( 'Add a tax class, such as one for books. It starts without rates; add them with tax-rate-create and the returned slug.', 'woocommerce' ),
+			'description'         => __( 'Add a tax class. It has no rates until you add them with tax-rate-create.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => array(
 				'type'                 => 'object',
 				'properties'           => array(
 					'name' => array(
 						'type'        => 'string',
-						'description' => __( 'Name of the tax class, up to 200 characters.', 'woocommerce' ),
+						'description' => __( 'Up to 200 characters.', 'woocommerce' ),
 						'pattern'     => '\S',
 						'maxLength'   => 200,
 					),
