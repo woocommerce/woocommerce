@@ -22,7 +22,11 @@ if ( $product && $thumbnail ) {
 
 	if ( $image_id ) {
 		$thumbnail_url = wp_get_attachment_image_url( $image_id, 'thumbnail' );
-		$full_image    = wp_get_attachment_image_url( $image_id, 'full' );
+$full_image = wp_get_attachment_image_url( $image_id, 'full' );
+
+if ( $full_image ) {
+    $full_image = explode( '#', $full_image, 2 )[0];
+}
 
 		if ( $thumbnail_url && $full_image ) {
 			$processor     = new WP_HTML_Tag_Processor( $thumbnail );
