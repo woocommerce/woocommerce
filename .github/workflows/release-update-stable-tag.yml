@@ -414,22 +414,15 @@ jobs:
     permissions:
       contents: read
     steps:
+      # `continue-on-error` covers a failed step but not a timed-out job, so each step stops first.
       - name: Checkout
+        timeout-minutes: 2
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
           sparse-checkout: tools/monorepo-utils
 
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: '.nvmrc'
-          cache: ''
-
-      - name: Setup PNPM
-        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
-
-      # `continue-on-error` covers a failed step but not a timed-out job, so the step stops first.
+      # `pnpm utils slack` without pnpm, so a broken Node or pnpm setup can't stop the alert.
       - name: Notify Slack
         timeout-minutes: 2
         env:
@@ -438,7 +431,7 @@ jobs:
           MESSAGE: |
             :warning: *The stable tag moved to ${{ needs.validate-release.outputs.version }}, but QIT test packages did not start*, so QIT's `latest` may still be on the previous stable line.
             <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Find the reason in the release run>. Once it is fixed, if `latest` is still behind, run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref ${{ needs.start-qit-test-packages.outputs.newest-tag || '&lt;newest-tag&gt;' }}`, with the newest release tag of that version's line.
-        run: pnpm utils slack "$MESSAGE"
+        run: node tools/monorepo-utils/bin/run slack "$MESSAGE"
 
   notify-release:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}

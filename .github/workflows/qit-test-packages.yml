@@ -341,15 +341,7 @@ jobs:
                   persist-credentials: false
                   sparse-checkout: tools/monorepo-utils
 
-            - name: 'Setup Node'
-              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-              with:
-                  node-version-file: '.nvmrc'
-                  cache: ''
-
-            - name: 'Setup PNPM'
-              uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
-
+            # This is `pnpm utils slack` without pnpm, so the Node or pnpm setup that broke the build can't stop its alert too.
             - name: 'Notify Slack'
               env:
                   SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
@@ -358,4 +350,4 @@ jobs:
                       :warning: *QIT test packages did not finish publishing from `${{ github.ref_name }}`*, so QIT may keep testing with the previous ones.
                       Build: ${{ needs.build.result }}. Publish: ${{ needs.publish.result }}.${{ github.event_name == 'workflow_run' && format( '\nNightly builds: <{0}|{1}>.', github.event.workflow_run.html_url, github.event.workflow_run.conclusion ) || '' }}
                       <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View the run>
-              run: pnpm utils slack "$MESSAGE"
+              run: node tools/monorepo-utils/bin/run slack "$MESSAGE"
