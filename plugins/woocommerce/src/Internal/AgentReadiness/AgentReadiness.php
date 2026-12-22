@@ -38,7 +38,7 @@ class AgentReadiness {
 	/**
 	 * Report field naming the scan that stored it. Removed before the report is read.
 	 */
-	private const REPORT_SCAN_ID = 'scan_id';
+	public const REPORT_SCAN_ID = 'scan_id';
 
 	/**
 	 * Times one batch is tried before the scan gives up.
