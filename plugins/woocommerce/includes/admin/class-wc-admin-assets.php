@@ -608,7 +608,55 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 			/* phpcs: enable */
 			if ( $this->is_order_meta_box_screen( $screen_id ) ) {
 				add_thickbox();
+wp_add_inline_script(
+    'thickbox',
+    sprintf(
+        <<<'JS'
+jQuery( function( $ ) {
+    var activeTrigger = null;
 
+    $( document ).on(
+        'click',
+        'a.wc-order-item-image-preview',
+        function() {
+            activeTrigger = this;
+
+            window.setTimeout( function() {
+                var modal = $( '#TB_window' );
+
+                if ( ! modal.length ) {
+                    return;
+                }
+
+                modal.attr( {
+                    'role': 'dialog',
+                    'aria-modal': 'true',
+                    'aria-label': %s,
+                    'tabindex': '-1'
+                } );
+
+                modal.trigger( 'focus' );
+            }, 0 );
+        }
+    );
+
+    $( document.body ).on(
+        'thickbox:removed',
+        function() {
+            if ( activeTrigger ) {
+                $( activeTrigger ).trigger( 'focus' );
+                activeTrigger = null;
+            }
+        }
+    );
+} );
+JS,
+        wp_json_encode(
+            __( 'Product image preview', 'woocommerce' )
+        )
+    ),
+    'after'
+);
 				$default_location = wc_get_customer_default_location();
 
 				wp_enqueue_script( 'wc-admin-order-meta-boxes', WC()->plugin_url() . '/assets/js/admin/meta-boxes-order' . $suffix . '.js', array( 'wc-admin-meta-boxes', 'wc-backbone-modal', 'selectWoo', 'wc-clipboard', 'wp-a11y', 'wp-i18n' ), $version );
