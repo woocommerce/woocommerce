@@ -438,16 +438,20 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should stop reading a log file at the size taken before the read, so lines written meanwhile are left out.
 	 */
 	public function test_stops_reading_a_file_at_the_given_end(): void {
-		$time   = time();
-		$before = gmdate( 'c', $time ) . " INFO before\n";
-		wc_get_container()->get( FileController::class )->write_to_file( 'wc_db_updates', $before . gmdate( 'c', $time ) . " INFO appended\n", $time );
+		$time    = time();
+		$first   = gmdate( 'c', $time ) . ' INFO first';
+		$second  = gmdate( 'c', $time ) . ' INFO second';
+		$written = "{$first}\n{$second}";
+		wc_get_container()->get( FileController::class )->write_to_file( 'wc_db_updates', "{$written} with appended text\n" . gmdate( 'c', $time ) . " INFO appended\n", $time );
 		$files      = wc_get_container()->get( FileController::class )->get_files( array( 'source' => 'wc_db_updates' ) );
 		$parse_file = new \ReflectionMethod( StoreLogsQuery::class, 'parse_file' );
 		$parse_file->setAccessible( true );
+		$failed = false;
 
-		$entries = iterator_to_array( $parse_file->invoke( null, $files[0], 'wc_db_updates', 0, strlen( $before ) ), false );
+		$entries = iterator_to_array( $parse_file->invokeArgs( null, array( $files[0], 'wc_db_updates', 0, strlen( $written ), &$failed ) ), false );
 
-		$this->assertSame( array( 'before' ), array_column( $entries, 'message' ) );
+		$this->assertSame( array( 'first', 'second' ), array_column( $entries, 'message' ), 'Text appended to the line at the end offset should be left out.' );
+		$this->assertFalse( $failed );
 	}
 
 	/**
