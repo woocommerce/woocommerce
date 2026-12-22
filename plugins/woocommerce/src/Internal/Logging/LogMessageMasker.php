@@ -117,7 +117,7 @@ class LogMessageMasker {
 			// Seven or more digits with single separators, except YYYY-MM-DD dates and byte counts.
 			array( '/(?<![\w+-])\+?(?!\d{4}-\d{2}-\d{2}(?!\d))\d(?:[ \-._]?(?!\d{4}-\d{2}-\d{2}(?!\d))\d){6,}(?!\d)(?!\s*bytes\b)/', '[redacted]' ),
 			// Keys, hashes and base64 data: long runs that mix letters and digits.
-			array( '#(?=[A-Za-z0-9+/=-]*\d)(?=[A-Za-z0-9+/=-]*[A-Za-z])(?<![A-Za-z0-9+/=-])[A-Za-z0-9+/=-]{24,}#', '[redacted]' ),
+			array( '#(?<![A-Za-z0-9+/=-])(?=[A-Za-z0-9+/=-]*\d)(?=[A-Za-z0-9+/=-]*[A-Za-z])[A-Za-z0-9+/=-]{24,}#', '[redacted]' ),
 		);
 
 		$masked = preg_replace( array_column( $rules, 0 ), array_column( $rules, 1 ), $message );
