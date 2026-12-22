@@ -34,6 +34,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-term-delete'         => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-delete'        => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/tax-class-delete'            => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/tax-rate-delete'             => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/order-send-email'            => 'Sends an email and returns no object data.',
 		'woocommerce/system-status-tool-run'      => 'Runs a maintenance tool and returns its message.',

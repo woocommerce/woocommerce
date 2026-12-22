@@ -52,7 +52,7 @@ final class TaxClassResource extends AbstractResource {
 	}
 
 	/**
-	 * Drop the cached list of tax classes.
+	 * Drop the cached tax classes and the rates found for them.
 	 *
 	 * @param \stdClass $subject The tax class.
 	 * @param int       $id      The tax class ID.
@@ -61,5 +61,6 @@ final class TaxClassResource extends AbstractResource {
 	public static function clean_cache( $subject, int $id ): void {
 		unset( $subject, $id );
 		wp_cache_delete( 'tax-rate-classes', 'taxes' );
+		\WC_Cache_Helper::invalidate_cache_group( 'taxes' );
 	}
 }

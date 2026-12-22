@@ -81,6 +81,7 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | --- | --- | --- |
 | `woocommerce/tax-classes-query` | Lists the tax classes, with the standard class first. | Read |
 | `woocommerce/tax-class-create` | Adds a tax class. | Write |
+| `woocommerce/tax-class-delete` | Permanently deletes a tax class and its tax rates. | Write |
 | `woocommerce/tax-rates-query` | Lists tax rates across tax classes. | Read |
 | `woocommerce/tax-rate-create` | Adds a tax rate to a tax class. | Write |
 | `woocommerce/tax-rate-update` | Updates specified fields of an existing tax rate. | Write |
