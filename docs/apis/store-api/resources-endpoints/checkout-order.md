@@ -107,6 +107,30 @@ curl --header "Nonce: 12345" --request POST https://example-store.com/wp-json/wc
 }
 ```
 
+### Stock errors
+
+Before the payment method is called, the order's items are checked against stock, and the stock is held for the order for the time set in the store's "Hold stock (minutes)" setting. When an item cannot be supplied, no payment is attempted and the request fails with a `403` status and one of these error codes:
+
+| Error code                             | Reason                                                                                                 |
+| :------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| `woocommerce_rest_out_of_stock`        | An item is out of stock, or there is not enough of it left after the stock held by other orders.       |
+| `woocommerce_product_out_of_stock`     | An item went out of stock while the request was being processed.                                       |
+| `woocommerce_product_not_enough_stock` | Another order took the remaining stock while the request was being processed.                          |
+
+**Example error response:**
+
+```json
+{
+	"code": "woocommerce_rest_out_of_stock",
+	"message": "Sorry, \"Beanie\" is no longer in stock so this order cannot be paid for. We apologize for any inconvenience caused.",
+	"data": {
+		"status": 403
+	}
+}
+```
+
+An order that still has its own unexpired stock hold can be paid for. The check is skipped for items whose stock was already reduced, and the `woocommerce_pay_order_product_in_stock` and `woocommerce_pay_order_product_has_enough_stock` filters can change its result.
+
 ## Payment Data
 
 There are many payment gateways available for merchants to use, and each one will be expecting different `payment_data`. We cannot comprehensively list all expected requests for all payment gateways, and we would recommend reaching out to the authors of the payment gateway plugins you're working with for further information.

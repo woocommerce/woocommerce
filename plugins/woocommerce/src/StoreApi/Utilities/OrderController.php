@@ -4,6 +4,8 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
+use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomerSearchService;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -1212,89 +1214,155 @@ class OrderController {
 	}
 
 	/**
-	 * Get errors for order stock on failed orders.
+	 * Get the stock error that stops an order from being paid for, if there is one.
 	 *
-	 * @throws RouteException Exception if invalid data is detected.
+	 * @since 11.5.0 Pending orders are checked too.
+	 *
 	 * @param integer $order_id Order ID.
+	 * @return array{code: string, message: string}|null Error, or null when the order can be paid for.
 	 */
 	public function get_failed_order_stock_error( $order_id ) {
 		$order = wc_get_order( $order_id );
 
-		// Ensure order items are still stocked if paying for a failed order. Pending orders do not need this check because stock is held.
-		if ( ! $order->has_status( wc_get_is_pending_statuses() ) ) {
-			$quantities = array();
+		return $order instanceof \WC_Order ? $this->check_stock_for_payment( $order )['error'] : null;
+	}
 
-			foreach ( $order->get_items() as $item_key => $item ) {
-				if ( $item && is_callable( array( $item, 'get_product' ) ) ) {
-					$product = $item->get_product();
+	/**
+	 * Check an order's stock and hold it, so the units cannot be sold while the gateway takes the payment.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @throws ReserveStockException When the order's items are not in stock, or the hold cannot be saved.
+	 * @param \WC_Order $order Order about to be paid for.
+	 */
+	public function reserve_stock_for_payment( \WC_Order $order ): void {
+		$stock = $this->check_stock_for_payment( $order );
 
-					if ( ! $product ) {
-						continue;
-					}
+		if ( $stock['error'] ) {
+			throw new ReserveStockException( esc_html( $stock['error']['code'] ), esc_html( $stock['error']['message'] ), 403 );
+		}
 
-					$quantities[ $product->get_stock_managed_by_id() ] = isset( $quantities[ $product->get_stock_managed_by_id() ] ) ? $quantities[ $product->get_stock_managed_by_id() ] + $item->get_quantity() : $item->get_quantity();
-				}
+		if ( $stock['can_hold'] ) {
+			wc_reserve_stock_for_order( $order, $stock['skip_product_ids'] );
+		}
+	}
+
+	/**
+	 * Check that the items of an order awaiting payment are still in stock.
+	 *
+	 * `can_hold` is false when stock was already reduced for the order. `skip_product_ids` lists the
+	 * stock-managing products to leave without a new hold: their stock was already reduced for an item,
+	 * or they only passed the check because of a filter or the order's own hold.
+	 *
+	 * @param \WC_Order $order Order to check.
+	 * @return array{error: array{code: string, message: string}|null, can_hold: bool, skip_product_ids: int[]}
+	 */
+	private function check_stock_for_payment( \WC_Order $order ): array {
+		// Stock levels may already have been adjusted for this order (in which case we don't need to worry about checking for low stock).
+		if ( $order->get_data_store()->get_stock_reduced( $order->get_id() ) ) {
+			return array(
+				'error'            => null,
+				'can_hold'         => false,
+				'skip_product_ids' => array(),
+			);
+		}
+
+		$products   = array();
+		$quantities = array();
+		$skip_ids   = array();
+
+		foreach ( $order->get_items() as $item ) {
+			$product = $item instanceof \WC_Order_Item_Product ? $item->get_product() : false;
+
+			if ( ! $product instanceof \WC_Product ) {
+				continue;
 			}
 
-			// Stock levels may already have been adjusted for this order (in which case we don't need to worry about checking for low stock).
-			if ( ! $order->get_data_store()->get_stock_reduced( $order->get_id() ) ) {
-				foreach ( $order->get_items() as $item_key => $item ) {
-					if ( $item && is_callable( array( $item, 'get_product' ) ) ) {
-						$product = $item->get_product();
+			// wc_reduce_stock_levels() marks each item it has taken from stock, with or without the order flag.
+			if ( $item->get_meta( '_reduced_stock', true ) ) {
+				$skip_ids[] = $product->get_stock_managed_by_id();
+				continue;
+			}
 
-						if ( ! $product ) {
-							continue;
-						}
+			$products[]                = $product;
+			$managed_id                = $product->get_stock_managed_by_id();
+			$quantities[ $managed_id ] = ( $quantities[ $managed_id ] ?? 0 ) + $item->get_quantity();
+		}
 
-						/**
-						 * Filters whether or not the product is in stock for this pay for order.
-						 *
-						 * @param boolean $is_in_stock True if in stock.
-						 * @param \WC_Product $product Product.
-						 * @param \WC_Order|\WC_Order_Refund|false $order Order.
-						 *
-						 * @since 8.1.0
-						 */
-						if ( ! apply_filters( 'woocommerce_pay_order_product_in_stock', $product->is_in_stock(), $product, $order ) ) {
-							return array(
-								'code'    => 'woocommerce_rest_out_of_stock',
-								/* translators: %s: product name */
-								'message' => sprintf( __( 'Sorry, "%s" is no longer in stock so this order cannot be paid for. We apologize for any inconvenience caused.', 'woocommerce' ), $product->get_name() ),
-							);
-						}
+		$own_holds = empty( $products ) ? array() : ( new ReserveStock() )->get_held_stock_for_order( $order );
 
-						// We only need to check products managing stock, with a limited stock qty.
-						if ( ! $product->managing_stock() || $product->backorders_allowed() ) {
-							continue;
-						}
+		foreach ( $products as $product ) {
+			$managed_id        = $product->get_stock_managed_by_id();
+			$required_stock    = $quantities[ $managed_id ];
+			$has_limited_stock = $product->managing_stock() && ! $product->backorders_allowed();
+			$has_own_hold      = $has_limited_stock && ( $own_holds[ $managed_id ] ?? 0 ) >= $required_stock;
+			$is_in_stock       = $product->is_in_stock();
 
-						// Check stock based on all items in the cart and consider any stock held by other orders.
-						$held_stock     = wc_get_held_stock_quantity( $product, $order->get_id() );
-						$required_stock = $quantities[ $product->get_stock_managed_by_id() ];
+			/**
+			 * Filters whether or not the product is in stock for this pay for order.
+			 *
+			 * @param boolean $is_in_stock True if in stock.
+			 * @param \WC_Product $product Product.
+			 * @param \WC_Order|\WC_Order_Refund|false $order Order.
+			 *
+			 * @since 8.1.0
+			 */
+			if ( ! apply_filters( 'woocommerce_pay_order_product_in_stock', $has_own_hold || $is_in_stock, $product, $order ) ) {
+				return array(
+					'error'            => array(
+						'code'    => 'woocommerce_rest_out_of_stock',
+						/* translators: %s: product name */
+						'message' => sprintf( __( 'Sorry, "%s" is no longer in stock so this order cannot be paid for. We apologize for any inconvenience caused.', 'woocommerce' ), $product->get_name() ),
+					),
+					'can_hold'         => false,
+					'skip_product_ids' => array(),
+				);
+			}
 
-						/**
-						 * Filters whether or not the product has enough stock.
-						 *
-						 * @param boolean $has_enough_stock True if has enough stock.
-						 * @param \WC_Product $product Product.
-						 * @param \WC_Order|\WC_Order_Refund|false $order Order.
-						 *
-						 * @since 8.1.0
-						 */
-						if ( ! apply_filters( 'woocommerce_pay_order_product_has_enough_stock', ( $product->get_stock_quantity() >= ( $held_stock + $required_stock ) ), $product, $order ) ) {
-							/* translators: 1: product name 2: quantity in stock */
-							return array(
-								'code'    => 'woocommerce_rest_out_of_stock',
-								/* translators: %s: product name */
-								'message' => sprintf( __( 'Sorry, we do not have enough "%1$s" in stock to fulfill your order (%2$s available). We apologize for any inconvenience caused.', 'woocommerce' ), $product->get_name(), wc_format_stock_quantity_for_display( $product->get_stock_quantity() - $held_stock, $product ) ),
-							);
-						}
-					}
-				}
+			if ( ! $is_in_stock ) {
+				$skip_ids[] = $managed_id;
+			}
+
+			// We only need to check products managing stock, with a limited stock qty.
+			if ( ! $has_limited_stock ) {
+				continue;
+			}
+
+			// Check stock based on all items in the order and consider any stock held by other orders.
+			$held_stock       = wc_get_held_stock_quantity( $product, $order->get_id() );
+			$has_enough_stock = $product->get_stock_quantity() >= ( $held_stock + $required_stock );
+
+			/**
+			 * Filters whether or not the product has enough stock.
+			 *
+			 * @param boolean $has_enough_stock True if has enough stock.
+			 * @param \WC_Product $product Product.
+			 * @param \WC_Order|\WC_Order_Refund|false $order Order.
+			 *
+			 * @since 8.1.0
+			 */
+			if ( ! apply_filters( 'woocommerce_pay_order_product_has_enough_stock', $has_own_hold || $has_enough_stock, $product, $order ) ) {
+				return array(
+					'error'            => array(
+						'code'    => 'woocommerce_rest_out_of_stock',
+						/* translators: 1: product name 2: quantity in stock */
+						'message' => sprintf( __( 'Sorry, we do not have enough "%1$s" in stock to fulfill your order (%2$s available). We apologize for any inconvenience caused.', 'woocommerce' ), $product->get_name(), wc_format_stock_quantity_for_display( $product->get_stock_quantity() - $held_stock, $product ) ),
+					),
+					'can_hold'         => false,
+					'skip_product_ids' => array(),
+				);
+			}
+
+			if ( ! $has_enough_stock ) {
+				$skip_ids[] = $managed_id;
 			}
 		}
 
-		return null;
+		return array(
+			'error'            => null,
+			'can_hold'         => true,
+			'skip_product_ids' => array_values( array_unique( $skip_ids ) ),
+		);
 	}
 
 	/**
