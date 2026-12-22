@@ -4,6 +4,7 @@
  *
  * @package WooCommerce\Classes
  * @since   3.6.0
+ * @version 11.5.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
