@@ -609,136 +609,111 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 			if ( $this->is_order_meta_box_screen( $screen_id ) ) {
 				add_thickbox();
 
-	wp_add_inline_script(
-	'thickbox',
-	sprintf(
-		<<<'JS'
+				$inline_script = <<<'JS'
 jQuery( function( $ ) {
 	var activeTrigger = null;
-	var visibilityObserver = null;
-	var focusRetryTimer = null;
-	var attempts = 0;
-	var maxAttempts = 20;
-	var modalFocused = false;
+	var trapActive    = false;
 
-	function cleanupFocusManagement() {
-		if ( visibilityObserver ) {
-			visibilityObserver.disconnect();
-			visibilityObserver = null;
+	function getFocusableElements( container ) {
+		if ( ! container ) {
+			return [];
 		}
 
-		if ( focusRetryTimer ) {
-			window.clearTimeout( focusRetryTimer );
-			focusRetryTimer = null;
-		}
-
-		attempts = 0;
-		modalFocused = false;
-	}
-
-	function isModalVisible( modal ) {
-		if ( ! modal || ! document.body.contains( modal ) ) {
-			return false;
-		}
-
-		return (
-			$( modal ).css( 'visibility' ) !== 'hidden' &&
-			$( modal ).is( ':visible' )
-		);
-	}
-
-	function focusModal( modal ) {
-		if ( modalFocused || ! isModalVisible( modal ) ) {
-			return;
-		}
-
-		modal.focus( { preventScroll: true } );
-		modalFocused = true;
-	}
-
-	function observeModalVisibility( modal ) {
-		if (
-			! modal ||
-			! document.body.contains( modal ) ||
-			! window.MutationObserver
-		) {
-			return;
-		}
-
-		visibilityObserver = new MutationObserver( function() {
-			if ( ! document.body.contains( modal ) ) {
-				cleanupFocusManagement();
-				return;
-			}
-
-			focusModal( modal );
-		} );
-
-		visibilityObserver.observe( document.body, {
-			attributes: true,
-			attributeFilter: [
-				'style',
-				'class',
-				'hidden',
-				'aria-hidden'
-			],
-			childList: true,
-			subtree: true
+		return Array.prototype.slice.call(
+			container.querySelectorAll(
+				'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+			)
+		).filter( function( el ) {
+			return el.offsetParent !== null;
 		} );
 	}
 
-	function startFocusManagement() {
-		cleanupFocusManagement();
+	function handleKeydown( event ) {
+		if ( ! trapActive || 'Tab' !== event.key ) {
+			return;
+		}
 
 		var modal = document.getElementById( 'TB_window' );
-
 		if ( ! modal ) {
 			return;
 		}
 
-		$( modal ).attr( {
-			role: 'dialog',
-			'aria-modal': 'true',
-			'aria-label': %s,
-			tabindex: '-1'
-		} );
-
-		observeModalVisibility( modal );
-		focusModal( modal );
-
-		function retryFocus() {
-			if ( ! document.body.contains( modal ) || modalFocused ) {
-				focusRetryTimer = null;
-				return;
-			}
-
-			focusModal( modal );
-
-			if ( ! modalFocused && attempts++ < maxAttempts ) {
-				focusRetryTimer = window.setTimeout( retryFocus, 100 );
-			} else {
-				focusRetryTimer = null;
-			}
+		var focusables = getFocusableElements( modal );
+		if ( ! focusables.length ) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			return;
 		}
 
-		if ( ! modalFocused ) {
-			retryFocus();
+		var first = focusables[ 0 ];
+		var last  = focusables[ focusables.length - 1 ];
+
+		event.preventDefault();
+		event.stopImmediatePropagation();
+
+		if ( event.shiftKey ) {
+			if ( document.activeElement === first || ! modal.contains( document.activeElement ) ) {
+				last.focus( { preventScroll: true } );
+			} else {
+				var prevIndex = focusables.indexOf( document.activeElement ) - 1;
+				focusables[ Math.max( 0, prevIndex ) ].focus( { preventScroll: true } );
+			}
+		} else {
+			if ( document.activeElement === last || ! modal.contains( document.activeElement ) ) {
+				first.focus( { preventScroll: true } );
+			} else {
+				var nextIndex = focusables.indexOf( document.activeElement ) + 1;
+				focusables[ Math.min( focusables.length - 1, nextIndex ) ].focus( { preventScroll: true } );
+			}
 		}
 	}
 
-	$( document.body ).on(
-		'click',
-		'a.wc-order-item-image-preview',
-		function() {
-			cleanupFocusManagement();
-			activeTrigger = this;
-
-			window.setTimeout( startFocusManagement, 0 );
+	function attachTrap() {
+		if ( trapActive ) {
+			return;
 		}
-	);
+
+		trapActive = true;
+		document.addEventListener( 'keydown', handleKeydown, true );
+	}
+
+	function detachTrap() {
+		if ( ! trapActive ) {
+			return;
+		}
+
+		trapActive = false;
+		document.removeEventListener( 'keydown', handleKeydown, true );
+	}
+
+	function setupModal() {
+		var modal = document.getElementById( 'TB_window' );
+		if ( ! modal ) {
+			return;
+		}
+
+		modal.setAttribute( 'role', 'dialog' );
+		modal.setAttribute( 'aria-modal', 'true' );
+		modal.setAttribute( 'aria-label', %s );
+
+		attachTrap();
+
+		var focusables = getFocusableElements( modal );
+		if ( focusables.length ) {
+			focusables[ 0 ].focus( { preventScroll: true } );
+		} else {
+			modal.setAttribute( 'tabindex', '-1' );
+			modal.focus( { preventScroll: true } );
+		}
+	}
+
+	$( document.body ).on( 'click', 'a.wc-order-item-image-preview', function() {
+		activeTrigger = this;
+		window.setTimeout( setupModal, 50 );
+	} );
 
 	$( document.body ).on( 'thickbox:removed', function() {
-		cleanupFocusManagement();
+		detachTrap();
 
 		if ( activeTrigger && document.body.contains( activeTrigger ) ) {
 			activeTrigger.focus( { preventScroll: true } );
@@ -747,13 +722,18 @@ jQuery( function( $ ) {
 		activeTrigger = null;
 	} );
 } );
-JS,
-		wp_json_encode(
-			__( 'Product image preview', 'woocommerce' )
-		)
-	),
-	'after'
-);
+JS;
+
+				$aria_label = wp_json_encode( __( 'Product image preview', 'woocommerce' ) );
+				if ( false === $aria_label ) {
+					$aria_label = '"Product image preview"';
+				}
+
+				wp_add_inline_script(
+					'thickbox',
+					sprintf( $inline_script, $aria_label ),
+					'after'
+				);
 
 				$default_location = wc_get_customer_default_location();
 
