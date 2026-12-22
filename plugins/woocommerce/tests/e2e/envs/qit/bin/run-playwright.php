@@ -19,13 +19,14 @@ namespace Automattic\WooCommerce\E2EPlaywright\Qit;
  * Runs Playwright for one QIT project with a soft timeout.
  */
 final class PlaywrightRunner {
-	// With KILL_AFTER_SECONDS it must stay under the manifests' run `timeout` (3600), so the report is written before QIT stops the run.
-	const DEFAULT_TIMEOUT_SECONDS = 3300;
-	const KILL_AFTER_SECONDS      = 240;
-	const TIMEOUT_EXIT_CODE       = 124;
-	const KILLED_EXIT_CODE        = 137;
-	const TIMEOUT_TEST_NAME       = 'WooCommerce core test suite exceeded its execution limit';
-	const PROJECTS                = array( 'qit-e2e', 'qit-api' );
+	// The run `timeout` in both manifests. A timeout plus KILL_AFTER_SECONDS must end before it, so the report is written before QIT stops the run.
+	const MANIFEST_RUN_TIMEOUT_SECONDS = 3600;
+	const DEFAULT_TIMEOUT_SECONDS      = 3300;
+	const KILL_AFTER_SECONDS           = 240;
+	const TIMEOUT_EXIT_CODE            = 124;
+	const KILLED_EXIT_CODE             = 137;
+	const TIMEOUT_TEST_NAME            = 'WooCommerce core test suite exceeded its execution limit';
+	const PROJECTS                     = array( 'qit-e2e', 'qit-api' );
 
 	/**
 	 * Run Playwright with a soft timeout that leaves time for QIT to collect and report results.
@@ -257,9 +258,9 @@ final class PlaywrightRunner {
 	 * Read the suite timeout from QIT_E2E_TEST_TIMEOUT_SECONDS.
 	 *
 	 * @return int
-	 * @throws \InvalidArgumentException When the value is not a positive integer.
+	 * @throws \InvalidArgumentException When the value is not a positive integer, or would end at or after the manifests' run timeout.
 	 */
-	private static function get_timeout_seconds(): int {
+	public static function get_timeout_seconds(): int {
 		$value = getenv( 'QIT_E2E_TEST_TIMEOUT_SECONDS' );
 		if ( false === $value || '' === $value ) {
 			return self::DEFAULT_TIMEOUT_SECONDS;
@@ -267,6 +268,16 @@ final class PlaywrightRunner {
 
 		if ( ! ctype_digit( $value ) || (int) $value < 1 ) {
 			throw new \InvalidArgumentException( 'QIT_E2E_TEST_TIMEOUT_SECONDS must be a positive integer.' );
+		}
+
+		if ( (int) $value + self::KILL_AFTER_SECONDS >= self::MANIFEST_RUN_TIMEOUT_SECONDS ) {
+			throw new \InvalidArgumentException(
+				sprintf(
+					'QIT_E2E_TEST_TIMEOUT_SECONDS plus %d seconds must stay under %d, the manifests\' run timeout.',
+					self::KILL_AFTER_SECONDS,
+					self::MANIFEST_RUN_TIMEOUT_SECONDS
+				)
+			);
 		}
 
 		return (int) $value;
