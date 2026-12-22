@@ -366,16 +366,13 @@ function resolveScope(
 		};
 	}
 
-	const fromTemplate = declaration.productId === null;
-	const { template } = state;
-	const scopeName =
-		declaration.scopeName ?? ( fromTemplate ? template.scopeName : null );
-	const declaredProductId = fromTemplate
-		? template.productId
-		: declaration.productId;
-	const declaredVariation = fromTemplate
-		? template.variation
-		: declaration.variation;
+	// Reading the template copies the page's server state, so only a scope that
+	// takes its product from it does.
+	const declared =
+		declaration.productId === null ? state.template : declaration;
+	const scopeName = declaration.scopeName ?? declared.scopeName;
+	const { productId: declaredProductId, variation: declaredVariation } =
+		declared;
 
 	let record: ProductScopeRecord | undefined;
 	if ( scopeName !== null ) {

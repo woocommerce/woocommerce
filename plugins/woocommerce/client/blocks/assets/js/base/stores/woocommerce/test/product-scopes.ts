@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { getContext } from '@wordpress/interactivity';
+import { getContext, getServerState } from '@wordpress/interactivity';
 import type { CartItem } from '@woocommerce/types';
 
 /**
@@ -257,6 +257,14 @@ describe( 'woocommerce store – product scopes', () => {
 			expect( draftOf( state.productScope ).quantity ).toBe( 1 );
 			expect( state.productScopes[ 't-shirt-page' ] ).toBeDefined();
 		} );
+	} );
+
+	it( "does not read the page's server state, which is copied on each read, for a scope that declares its product", () => {
+		jest.mocked( getServerState ).mockClear();
+		declare( scope( 22, blueM, 'single-product-22' ) );
+
+		expect( state.productScope.product?.id ).toBe( 101 );
+		expect( getServerState ).not.toHaveBeenCalled();
 	} );
 
 	describe( 'use case 3: grouped product', () => {
