@@ -615,7 +615,7 @@ wp_add_inline_script(
 jQuery( function( $ ) {
     var activeTrigger = null;
 
-    $( document ).on(
+    $( document.body ).on(
         'click',
         'a.wc-order-item-image-preview',
         function() {
@@ -635,7 +635,25 @@ jQuery( function( $ ) {
                     'tabindex': '-1'
                 } );
 
-                modal.trigger( 'focus' );
+                var attempts = 0;
+var maxAttempts = 20;
+
+function focusModal() {
+    if ( ! modal.length || ! document.body.contains( modal[0] ) ) {
+        return;
+    }
+
+    if ( modal.css( 'visibility' ) !== 'hidden' && modal.is( ':visible' ) ) {
+        modal.trigger( 'focus' );
+        return;
+    }
+
+    if ( attempts++ < maxAttempts ) {
+        window.setTimeout( focusModal, 100 );
+    }
+}
+
+focusModal();
             }, 0 );
         }
     );
