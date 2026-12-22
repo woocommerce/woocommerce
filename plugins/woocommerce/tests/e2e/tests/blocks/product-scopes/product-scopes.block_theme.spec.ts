@@ -103,10 +103,13 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 	test( 'the server prints what the client renders first, for nested scopes, cart rows and template scopes (use cases 2, 6 and 8)', async ( {
 		page,
 	} ) => {
+		const errors: string[] = [];
+		page.on( 'pageerror', ( error ) => errors.push( error.message ) );
 		const server = await readServer( page, pageUrl( 'parity' ) );
 		await page.goto( pageUrl( 'parity' ) );
 		const hydrated = await readHydrated( page );
 
+		expect( errors ).toEqual( [] );
 		expect( hydrated.map( ( { fields } ) => fields ) ).toEqual( server );
 		for ( const { fields, client } of hydrated ) {
 			expect( {
@@ -156,15 +159,16 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 				fields[ 'product-id' ],
 				fields.product,
 				fields[ 'scope-name' ],
+				fields.quantity,
 			] )
 		).toEqual( [
-			[ 'tshirt-blue-m', '22', 'T-shirt - Blue, M', '' ],
-			[ 'tshirt-blue-m-gift', '22', 'T-shirt - Blue, M', '' ],
-			[ 'cap', '25', 'Cap', '' ],
-			[ 'beanie-red', '24', 'Beanie - Red', '' ],
-			[ 'bundle', '40', '', '' ],
-			[ 'beanie-red-child', '24', 'Beanie - Red', '' ],
-			[ 'mug-pequeno', '26', 'Mug - Pequeño', '' ],
+			[ 'tshirt-blue-m', '22', 'T-shirt - Blue, M', '', '' ],
+			[ 'tshirt-blue-m-gift', '22', 'T-shirt - Blue, M', '', '' ],
+			[ 'cap', '25', 'Cap', '', '' ],
+			[ 'beanie-red', '24', 'Beanie - Red', '', '' ],
+			[ 'bundle', '40', '', '', '' ],
+			[ 'beanie-red-child', '24', 'Beanie - Red', '', '' ],
+			[ 'mug-pequeno', '26', 'Mug - Pequeño', '', '' ],
 		] );
 	} );
 

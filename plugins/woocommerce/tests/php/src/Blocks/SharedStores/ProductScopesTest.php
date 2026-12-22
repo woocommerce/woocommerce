@@ -367,10 +367,21 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 			),
 			$scopes
 		);
-		foreach ( array( 'productId', 'variation', 'product', 'baseProduct', 'productVariation', 'cartItem' ) as $property ) {
+		foreach ( array( 'productId', 'variation', 'product', 'baseProduct', 'productVariation', 'cartItem', 'draftCartItem' ) as $property ) {
 			$this->assertNull( $this->read[0][ $property ], "$property should be null." );
 		}
 		$this->assertSame( array(), $this->read[0]['cartItems'] );
+	}
+
+	/**
+	 * @testdox Use case 8: a cart row has no draft, and directives bound to one print nothing.
+	 */
+	public function test_cart_row_has_no_draft(): void {
+		$html = $this->render( $this->declare( $this->scope( null, null, null, 'cap' ), '<input value="9" data-wp-bind--value="state.productScope.draftCartItem.quantity"><b data-wp-text="state.productScope.draftCartItem.quantity">9</b>' ) );
+
+		$this->assertNull( $this->read[0]['draftCartItem'] );
+		$this->assertStringNotContainsString( ' value=', $html );
+		$this->assertStringContainsString( 'draftCartItem.quantity"></b>', $html );
 	}
 
 	/**

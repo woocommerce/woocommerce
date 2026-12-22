@@ -8,6 +8,8 @@ import type { CartItem } from '@woocommerce/types';
  * Internal dependencies
  */
 import type {
+	DraftCartItem,
+	ProductScope,
 	ProductScopeDeclaration,
 	ProductScopesState,
 } from '../product-scopes';
@@ -55,9 +57,7 @@ const blueS: SelectedAttributes[] = [
 	{ attribute: 'Color', value: 'blue' },
 	{ attribute: 'Size', value: 's' },
 ];
-const red: SelectedAttributes[] = [
-	{ attribute: 'Color', value: 'red' },
-];
+const red: SelectedAttributes[] = [ { attribute: 'Color', value: 'red' } ];
 // The attribute's label differs from its slug, `pa_tamano`.
 const pequeno: SelectedAttributes[] = [
 	{ attribute: 'Tamaño', value: 'pequeno' },
@@ -135,6 +135,15 @@ const scope = (
 	cartItemKey,
 } );
 
+/**
+ * Returns the draft of a scope that is not a cart row.
+ *
+ * @param productScope The scope.
+ * @return Its draft.
+ */
+const draftOf = ( productScope: ProductScope ) =>
+	productScope.draftCartItem as DraftCartItem;
+
 const sumQuantities = ( items: { quantity: number }[] ) =>
 	items.reduce( ( sum, { quantity } ) => sum + quantity, 0 );
 
@@ -160,7 +169,7 @@ describe( 'woocommerce store – product scopes', () => {
 			const context = declare( scope( 22, blueM, 'single-product-22' ) );
 
 			state.productScope.variation = blueS;
-			state.productScope.draftCartItem.quantity = 2;
+			draftOf( state.productScope ).quantity = 2;
 
 			expect( state.productScopes[ 'single-product-22' ] ).toEqual( {
 				draftCartItem: { id: 22, variation: blueS, quantity: 2 },
@@ -178,7 +187,7 @@ describe( 'woocommerce store – product scopes', () => {
 			delete state.productScopes[ 'single-product-22' ];
 
 			expect( state.productScope.variation ).toEqual( blueM );
-			expect( state.productScope.draftCartItem.quantity ).toBe( 1 );
+			expect( draftOf( state.productScope ).quantity ).toBe( 1 );
 		} );
 
 		it( 'keeps its own copy of an assigned selection', () => {
@@ -220,7 +229,7 @@ describe( 'woocommerce store – product scopes', () => {
 				state.productScope.variation = blueS;
 				// The bar sets a quantity.
 				declare( declaration );
-				state.productScope.draftCartItem.quantity = 3;
+				draftOf( state.productScope ).quantity = 3;
 
 				declare( declaration );
 				expect( state.productScope.draftCartItem ).toEqual( {
@@ -234,7 +243,7 @@ describe( 'woocommerce store – product scopes', () => {
 
 		it( 'reads the template of the page it is on after client-side navigation', () => {
 			declare();
-			state.productScope.draftCartItem.quantity = 2;
+			draftOf( state.productScope ).quantity = 2;
 
 			// The router brings the Hoodie page's server state.
 			publishTemplate( {
@@ -245,7 +254,7 @@ describe( 'woocommerce store – product scopes', () => {
 			declare();
 			expect( state.productScope.scopeName ).toBe( 'hoodie-page' );
 			expect( state.productScope.product?.name ).toBe( 'Hoodie' );
-			expect( state.productScope.draftCartItem.quantity ).toBe( 1 );
+			expect( draftOf( state.productScope ).quantity ).toBe( 1 );
 			expect( state.productScopes[ 't-shirt-page' ] ).toBeDefined();
 		} );
 	} );
@@ -259,11 +268,11 @@ describe( 'woocommerce store – product scopes', () => {
 
 		it( 'gives each row its own record and lets the group read only its rows by their declarations', () => {
 			declare( rows.logoBeanie );
-			state.productScope.draftCartItem.quantity = 2;
+			draftOf( state.productScope ).quantity = 2;
 			declare( rows.logoCap );
-			state.productScope.draftCartItem.quantity = 1;
+			draftOf( state.productScope ).quantity = 1;
 			declare( rows.winterBeanie );
-			state.productScope.draftCartItem.quantity = 5;
+			draftOf( state.productScope ).quantity = 5;
 
 			const logoDrafts = [ rows.logoBeanie, rows.logoCap ].map(
 				( row ) => state.findProductScope( row ).draftCartItem
@@ -280,36 +289,35 @@ describe( 'woocommerce store – product scopes', () => {
 
 		it( 'finds an unnamed ref only when one record matches its product', () => {
 			declare( rows.logoCap );
-			state.productScope.draftCartItem.quantity = 3;
+			draftOf( state.productScope ).quantity = 3;
 			declare( rows.logoBeanie );
-			state.productScope.draftCartItem.quantity = 2;
+			draftOf( state.productScope ).quantity = 2;
 			declare( rows.winterBeanie );
-			state.productScope.draftCartItem.quantity = 5;
+			draftOf( state.productScope ).quantity = 5;
 
 			expect(
-				state.findProductScope( { productId: 25 } ).draftCartItem
-					.quantity
+				draftOf( state.findProductScope( { productId: 25 } ) ).quantity
 			).toBe( 3 );
 			expect(
-				state.findProductScope( { productId: 24 } ).draftCartItem
-					.quantity
+				draftOf( state.findProductScope( { productId: 24 } ) ).quantity
 			).toBe( 1 );
 			expect(
-				state.findProductScope( { productId: 24, variation: red } )
-					.draftCartItem.quantity
+				draftOf(
+					state.findProductScope( { productId: 24, variation: red } )
+				).quantity
 			).toBe( 1 );
 		} );
 
 		it( 'writes a named ref to its record and refuses writes to an unnamed one', () => {
-			state.findProductScope( rows.logoCap ).draftCartItem.quantity = 2;
+			draftOf( state.findProductScope( rows.logoCap ) ).quantity = 2;
 
 			expect( state.productScopes[ 'logo-collection/25' ] ).toEqual( {
 				draftCartItem: { id: 25, variation: null, quantity: 2 },
 			} );
 			expect( () => {
-				state.findProductScope( {
-					productId: 25,
-				} ).draftCartItem.quantity = 1;
+				draftOf(
+					state.findProductScope( { productId: 25 } )
+				).quantity = 1;
 			} ).toThrow( Error );
 		} );
 	} );
@@ -326,13 +334,13 @@ describe( 'woocommerce store – product scopes', () => {
 
 		it( 'keeps a tile draft by name while other tiles are rendered', () => {
 			declare( scope( 22, blueM, 'collection/22-selector' ) );
-			state.productScope.draftCartItem.quantity = 4;
+			draftOf( state.productScope ).quantity = 4;
 
 			declare( scope( 25, null, 'collection/25' ) );
-			expect( state.productScope.draftCartItem.quantity ).toBe( 1 );
+			expect( draftOf( state.productScope ).quantity ).toBe( 1 );
 
 			declare( scope( 22, blueM, 'collection/22-selector' ) );
-			expect( state.productScope.draftCartItem.quantity ).toBe( 4 );
+			expect( draftOf( state.productScope ).quantity ).toBe( 4 );
 		} );
 	} );
 
@@ -430,7 +438,7 @@ describe( 'woocommerce store – product scopes', () => {
 
 			declare( results[ 0 ] );
 			state.productScope.variation = blueM;
-			state.productScope.draftCartItem.quantity = 2;
+			draftOf( state.productScope ).quantity = 2;
 
 			declare( results[ 1 ] );
 			expect( state.productScope.draftCartItem ).toEqual( {
@@ -561,6 +569,7 @@ describe( 'woocommerce store – product scopes', () => {
 				productVariation: null,
 				cartItem: null,
 				cartItems: [],
+				draftCartItem: null,
 				isCartRow: true,
 			} );
 		} );
@@ -574,15 +583,17 @@ describe( 'woocommerce store – product scopes', () => {
 			expect( state.productScope.product?.id ).toBe( 24 );
 		} );
 
-		it( 'refuses every write in a row', () => {
+		it( 'has no draft in a row and refuses every write', () => {
 			declare( scope( null, null, null, 'cap' ) );
 
+			expect( state.productScope.draftCartItem ).toBeNull();
 			expect( () => {
 				state.productScope.productId = 22;
 			} ).toThrow( Error );
 			expect( () => {
+				// @ts-expect-error A row has no draft to write.
 				state.productScope.draftCartItem.quantity = 2;
-			} ).toThrow( Error );
+			} ).toThrow( TypeError );
 			expect( state.productScopes ).toEqual( {} );
 		} );
 	} );
@@ -590,7 +601,7 @@ describe( 'woocommerce store – product scopes', () => {
 	describe( 'use case 9: product switcher', () => {
 		it( 'keeps a draft per declared product while the form switches between them', () => {
 			declare( scope( 22, blueM, 'switcher/22' ) );
-			state.productScope.draftCartItem.quantity = 2;
+			draftOf( state.productScope ).quantity = 2;
 
 			declare( scope( 23, null, 'switcher/23' ) );
 			state.productScope.variation = red;
@@ -614,7 +625,7 @@ describe( 'woocommerce store – product scopes', () => {
 	describe( 'use case 10: unchanged from the original proposal', () => {
 		it( 'keeps two variations of one product apart under two names', () => {
 			declare( scope( 22, blueM, 'variation-a' ) );
-			state.productScope.draftCartItem.quantity = 2;
+			draftOf( state.productScope ).quantity = 2;
 			const a = state.productScope;
 
 			declare(
@@ -629,10 +640,10 @@ describe( 'woocommerce store – product scopes', () => {
 			);
 			const b = state.productScope;
 
-			expect( [ a.product?.id, a.draftCartItem.quantity ] ).toEqual( [
+			expect( [ a.product?.id, draftOf( a ).quantity ] ).toEqual( [
 				101, 2,
 			] );
-			expect( [ b.product?.id, b.draftCartItem.quantity ] ).toEqual( [
+			expect( [ b.product?.id, draftOf( b ).quantity ] ).toEqual( [
 				102, 1,
 			] );
 		} );
@@ -651,7 +662,7 @@ describe( 'woocommerce store – product scopes', () => {
 
 		it( 'keeps a gift message as an extension prop of the draft', () => {
 			declare( scope( 22, blueM, 'gift' ) );
-			state.productScope.draftCartItem.gift_message = 'Happy birthday';
+			draftOf( state.productScope ).gift_message = 'Happy birthday';
 
 			expect( state.productScope.draftCartItem ).toEqual( {
 				id: 22,
@@ -663,7 +674,7 @@ describe( 'woocommerce store – product scopes', () => {
 
 		it( 'removes a gift message and returns the quantity to 1 when they are deleted from the draft', () => {
 			declare( scope( 22, blueM, 'gift' ) );
-			const draft = state.productScope.draftCartItem;
+			const draft = draftOf( state.productScope );
 			draft.gift_message = 'Happy birthday';
 			draft.quantity = 2;
 
@@ -680,7 +691,7 @@ describe( 'woocommerce store – product scopes', () => {
 
 		it( 'drops the selection and keeps the quantity when a product selector writes another product', () => {
 			declare( scope( 22, blueM, 'selector' ) );
-			const draft = state.productScope.draftCartItem;
+			const draft = draftOf( state.productScope );
 			draft.quantity = 2;
 
 			draft.id = 23;
@@ -707,7 +718,7 @@ describe( 'woocommerce store – product scopes', () => {
 			[ 'variation', () => ( state.productScope.variation = blueS ) ],
 			[
 				'draftCartItem.quantity',
-				() => ( state.productScope.draftCartItem.quantity = 2 ),
+				() => ( draftOf( state.productScope ).quantity = 2 ),
 			],
 		] )( 'throws on a %s write and creates no record', ( _, write ) => {
 			declare( scope( 22, blueM ) );

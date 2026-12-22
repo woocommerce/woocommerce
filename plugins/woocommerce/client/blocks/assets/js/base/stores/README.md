@@ -310,7 +310,7 @@ Until every supported WordPress version merges nested contexts per key on the se
 
 -   `scopeName` is the declared name, else the template's name for a scope that takes its product from the template, else `null`.
 -   `productId` and `variation` are the record's, else the declaration's, else the template's.
--   `draftCartItem` is `{ id, variation, quantity, …extension props }`: what the shopper has picked and typed, shaped as `add-item` takes it. `quantity` is 1 until written.
+-   `draftCartItem` is `{ id, variation, quantity, …extension props }`: what the shopper has picked and typed, shaped as `add-item` takes it. `quantity` is 1 until written. In a cart row it is `null`.
 -   `isCartRow` is `true` in a cart row and `false` everywhere else.
 
 The rest splits into a catalog half and a cart half, which never stand in for each other:
@@ -339,23 +339,28 @@ const { state } = store< { state: ProductScopesState } >(
 );
 
 // In an action of an element inside the scope.
-state.productScope.variation = [
-	{ attribute: 'Color', value: 'green' },
-];
-state.productScope.draftCartItem.quantity = 2;
-state.productScope.draftCartItem.gift_message = 'Happy birthday';
+const { productScope } = state;
+productScope.variation = [ { attribute: 'Color', value: 'green' } ];
+// A cart row has no draft.
+if ( productScope.draftCartItem ) {
+	productScope.draftCartItem.quantity = 2;
+	productScope.draftCartItem.gift_message = 'Happy birthday';
+}
 ```
 
 -   The first write creates the record from the scope's current product and selection. The store keeps its own copy of an assigned selection.
 -   Writing a different `productId` also clears the record's selection, and keeps its quantity and extension props.
 -   Deleting an extension prop from `draftCartItem` removes it from the record, and deleting `quantity` returns it to 1. Deleting `id` or `variation` throws; write them instead.
 -   To return a scope to its declaration or the template, delete its record: `delete state.productScopes[ scopeName ]`.
--   A scope without a name, every cart row included, is read-only: each assignment throws an `Error` and changes nothing.
+-   A scope without a name, every cart row included, is read-only: each assignment throws and changes nothing.
 
 To add the draft to the cart, pass it to `addCartItem` (or to `batchAddCartItems` with other items); every extension prop is posted with it, and the record stays as it was. Clearing the record after an add is the block's choice.
 
 ```ts
-yield cartActions.addCartItem( state.productScope.draftCartItem );
+const { draftCartItem } = state.productScope;
+if ( draftCartItem ) {
+	yield cartActions.addCartItem( draftCartItem );
+}
 ```
 
 A tile's "+" adds through `addCartItem` too, rather than updating `cartItem`: when the product is in the cart in two lines, `cartItem` is `null`, and an add lands where the server puts it.
@@ -363,6 +368,8 @@ A tile's "+" adds through `addCartItem` too, rather than updating `cartItem`: wh
 #### Cart rows
 
 A cart row is a read-only scope identified by its line, declared as `{ "productId": null, "variation": null, "scopeName": null, "cartItemKey": "<line key>" }`. Its `cartItem` is that line and `cartItems` holds only it; its `productId` and `variation` are the line's product and selection, resolved from the loaded catalog records. A row never reads the template or an enclosing declaration, and with a key that names no line, `productId`, `variation`, the catalog properties and `cartItem` read `null` and `cartItems` is empty.
+
+A row has no draft: `draftCartItem` is `null`, and a directive bound to one of its keys, such as `state.productScope.draftCartItem.quantity`, prints nothing, on the server and in the browser. A row's quantity is `cartItem.quantity`, changed with `updateCartItem`.
 
 A block in a cart row binds what the line shows and charges from `cartItem` (`cartItem.name`, `cartItem.prices`, `cartItem.images`). `product` and the row's `productId` and `variation` can be `null` until a block loads that product, for example for a line added in the browser. A block that behaves differently in a row and in a tile reads `state.productScope.isCartRow`.
 

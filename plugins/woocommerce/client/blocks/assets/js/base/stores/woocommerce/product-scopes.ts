@@ -59,8 +59,8 @@ export type ProductScope = {
 	productId: number | null;
 	/** Writable when the scope has a name. */
 	variation: SelectedAttributes[] | null;
-	/** Its keys are writable when the scope has a name. */
-	readonly draftCartItem: DraftCartItem;
+	/** `null` in a cart row. Its keys are writable when the scope has a name. */
+	readonly draftCartItem: DraftCartItem | null;
 	readonly isCartRow: boolean;
 	readonly baseProduct: ProductResponseItem | null;
 	readonly productVariation: ProductResponseItem | null;
@@ -329,7 +329,7 @@ const toScope = ( resolved: ResolvedScope ): ProductScope => {
 		set variation( value ) {
 			write( 'variation', value );
 		},
-		draftCartItem,
+		draftCartItem: resolved.isCartRow ? null : draftCartItem,
 		isCartRow: resolved.isCartRow,
 		baseProduct: resolved.baseProduct,
 		productVariation: resolved.productVariation,

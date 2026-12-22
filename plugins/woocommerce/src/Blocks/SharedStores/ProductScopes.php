@@ -167,11 +167,7 @@ final class ProductScopes {
 			'scopeName'        => null,
 			'productId'        => $product_id,
 			'variation'        => $variation,
-			'draftCartItem'    => array(
-				'id'        => $product_id,
-				'variation' => $variation,
-				'quantity'  => 1,
-			),
+			'draftCartItem'    => null,
 			'isCartRow'        => true,
 			'baseProduct'      => $base_product,
 			'productVariation' => $product_variation,
