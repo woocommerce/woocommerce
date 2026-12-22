@@ -1832,7 +1832,7 @@ trait ProductAbilityTrait {
 		}
 
 		// WC_Data reads an offset only on a time with seconds, so the offset is resolved here.
-		if ( 1 === preg_match( '/(?:Z|[+-][0-9]{2}:[0-9]{2})$/', $value ) ) {
+		if ( false !== strpbrk( substr( $value, 10 ), 'Z+-' ) ) {
 			return ( new \DateTimeImmutable( $value ) )->getTimestamp();
 		}
 
