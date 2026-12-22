@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
-Comment: Add PHPStan rules for Core ability error codes and direct data writes; no production change.
+Comment: Add PHPStan rules for Core ability error codes and direct writes, and ExtensibleAbilitiesResource::get_all(); no merchant change.
 

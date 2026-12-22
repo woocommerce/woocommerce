@@ -29,23 +29,26 @@ final class AbilityErrorCodeRuleTest extends RuleTestCase {
 	}
 
 	/**
-	 * @testdox Literal codes without the ability prefix are reported in new WP_Error and in code parameters of calls that return a WP_Error.
+	 * @testdox Codes that name no resource, or name one after woocommerce_ability_, are reported in new WP_Error and in code parameters of calls that return a WP_Error.
 	 */
-	public function test_reports_codes_without_prefix(): void {
-		$message = 'Ability error code "%s" does not start with woocommerce_ability_. Name it woocommerce_ability_<resource>_<reason>.';
+	public function test_reports_codes_outside_the_naming_scheme(): void {
+		$no_resource = 'Ability error code "%s" starts with neither woocommerce_<resource>_, for a resource of ExtensibleAbilitiesResource, nor woocommerce_ability_.';
+		$ability     = 'Ability error code "woocommerce_ability_%1$s" names the %2$s resource after woocommerce_ability_. Name it woocommerce_%1$s.';
 
 		$this->analyse(
 			array( __DIR__ . '/data/src/Internal/Abilities/Domain/ErrorCodes.php' ),
 			array(
-				array( sprintf( $message, 'woocommerce_product_not_found' ), 9 ),
-				array( sprintf( $message, 'error' ), 10 ),
-				array( sprintf( $message, 'woocommerce_payment_gateway_not_found' ), 35 ),
-				array( sprintf( $message, 'woocommerce_product_create_failed' ), 36 ),
-				array( sprintf( $message, 'product_failed' ), 37 ),
-				array( sprintf( $message, 'failed' ), 38 ),
-				array( sprintf( $message, 'woocommerce_product_not_found' ), 48 ),
-				array( sprintf( $message, 'woocommerce_concatenated' ), 49 ),
-				array( sprintf( $message, 'woocommerce_product_not_found' ), 56 ),
+				array( sprintf( $ability, 'product_not_found', 'product' ), 8 ),
+				array( sprintf( $no_resource, 'error' ), 10 ),
+				array( sprintf( $no_resource, 'woocommerce_payment_gateway_not_found' ), 35 ),
+				array( sprintf( $no_resource, 'product_failed' ), 37 ),
+				array( sprintf( $no_resource, 'failed' ), 38 ),
+				array( sprintf( $ability, 'product_not_found', 'product' ), 48 ),
+				array( sprintf( $no_resource, 'woocommerce_concatenated' ), 49 ),
+				array( sprintf( $ability, 'product_not_found', 'product' ), 56 ),
+				array( sprintf( $ability, 'product_term_not_found', 'product_term' ), 61 ),
+				array( sprintf( $no_resource, 'woocommerce_rest_product_invalid_id' ), 63 ),
+				array( sprintf( $no_resource, 'woocommerce_products_not_found' ), 64 ),
 			)
 		);
 	}
@@ -54,7 +57,7 @@ final class AbilityErrorCodeRuleTest extends RuleTestCase {
 	 * @testdox The src/Abilities framework and the agent readiness ability classes are checked.
 	 */
 	public function test_reports_codes_in_the_framework_and_readiness_abilities(): void {
-		$message = 'Ability error code "%s" does not start with woocommerce_ability_. Name it woocommerce_ability_<resource>_<reason>.';
+		$message = 'Ability error code "%s" starts with neither woocommerce_<resource>_, for a resource of ExtensibleAbilitiesResource, nor woocommerce_ability_.';
 
 		$this->analyse(
 			array(

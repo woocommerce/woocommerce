@@ -42,7 +42,7 @@ class ErrorHelpers {
 }
 
 class ErrorCodeConstants {
-	private const NOT_FOUND = 'woocommerce_product_not_found';
+	private const NOT_FOUND = 'woocommerce_ability_product_not_found';
 
 	public function build( string $suffix ): void {
 		new WP_Error( self::NOT_FOUND );
@@ -53,6 +53,15 @@ class ErrorCodeConstants {
 }
 
 function named_error_codes(): void {
-	new WP_Error( message: 'woocommerce_ability_message', code: 'woocommerce_product_not_found' );
-	new WP_Error( message: 'Message', code: 'woocommerce_ability_product_not_found' );
+	new WP_Error( message: 'woocommerce_product_message', code: 'woocommerce_ability_product_not_found' );
+	new WP_Error( message: 'Message', code: 'woocommerce_product_not_found' );
+}
+
+function resource_codes(): void {
+	new WP_Error( 'woocommerce_ability_product_term_not_found' );
+	new WP_Error( 'woocommerce_product_term_not_found' );
+	new WP_Error( 'woocommerce_rest_product_invalid_id' );
+	new WP_Error( 'woocommerce_products_not_found' );
+	new WP_Error( 'woocommerce_ability_shipping_disabled' );
+	new WP_Error( 'woocommerce_ability_invalid_cursor' );
 }

@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Testing\Tools\phpstan;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr\CallLike;
@@ -27,8 +28,10 @@ use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\ObjectType;
 
 /**
- * Reports a literal error code in Core ability code that does not start with woocommerce_ability_: the code
- * of a new WP_Error, or a literal passed to a `$code` or `*_code` parameter of a call that can return a WP_Error.
+ * Reports a literal error code in Core ability code that is neither woocommerce_<resource>_<reason>, for a resource
+ * of ExtensibleAbilitiesResource, nor woocommerce_ability_<reason> for a failure that names no resource. It checks
+ * the code of a new WP_Error, and a literal passed to a `$code` or `*_code` parameter of a call that can return a
+ * WP_Error.
  *
  * @implements Rule<CallLike>
  */
@@ -36,7 +39,9 @@ final class AbilityErrorCodeRule implements Rule {
 
 	use AbilitiesPathTrait;
 
-	private const PREFIX = 'woocommerce_ability_';
+	private const PREFIX = 'woocommerce_';
+
+	private const ABILITY_PREFIX = 'woocommerce_ability_';
 
 	/**
 	 * Codes that WP_Ability returns itself. Core abilities repeat them so clients see one code per failure.
@@ -75,7 +80,7 @@ final class AbilityErrorCodeRule implements Rule {
 	}
 
 	/**
-	 * Report a literal error code that lacks the ability prefix.
+	 * Report a literal error code that names no resource, or names one after the ability prefix.
 	 *
 	 * @param Node  $node  Call or instantiation node.
 	 * @param Scope $scope Scope of the call.
@@ -89,11 +94,11 @@ final class AbilityErrorCodeRule implements Rule {
 		$errors = array();
 		foreach ( $this->code_args( $node, $scope ) as $arg ) {
 			foreach ( $scope->getType( $arg->value )->getConstantStrings() as $constant ) {
-				$code = $constant->getValue();
-				if ( 0 === strpos( $code, self::PREFIX ) || isset( self::WORDPRESS_CODES[ $code ] ) ) {
+				$message = self::code_error( $constant->getValue() );
+				if ( null === $message ) {
 					continue;
 				}
-				$errors[] = RuleErrorBuilder::message( sprintf( 'Ability error code "%s" does not start with %s. Name it %s<resource>_<reason>.', $code, self::PREFIX, self::PREFIX ) )
+				$errors[] = RuleErrorBuilder::message( $message )
 					->identifier( 'woocommerce.abilityErrorCode' )
 					->line( $arg->getStartLine() )
 					->build();
@@ -101,6 +106,48 @@ final class AbilityErrorCodeRule implements Rule {
 		}
 
 		return $errors;
+	}
+
+	/**
+	 * Why the code breaks the naming scheme.
+	 *
+	 * @param string $code Literal error code.
+	 * @return string|null Null when the code follows the scheme.
+	 */
+	private static function code_error( string $code ): ?string {
+		if ( isset( self::WORDPRESS_CODES[ $code ] ) ) {
+			return null;
+		}
+
+		if ( 0 === strpos( $code, self::ABILITY_PREFIX ) ) {
+			$reason   = substr( $code, strlen( self::ABILITY_PREFIX ) );
+			$resource = self::leading_resource( $reason );
+
+			return null === $resource ? null : sprintf( 'Ability error code "%s" names the %s resource after %s. Name it %s%s.', $code, $resource, self::ABILITY_PREFIX, self::PREFIX, $reason );
+		}
+
+		if ( 0 === strpos( $code, self::PREFIX ) && null !== self::leading_resource( substr( $code, strlen( self::PREFIX ) ) ) ) {
+			return null;
+		}
+
+		return sprintf( 'Ability error code "%s" starts with neither %s<resource>_, for a resource of ExtensibleAbilitiesResource, nor %s.', $code, self::PREFIX, self::ABILITY_PREFIX );
+	}
+
+	/**
+	 * The longest resource that the code part starts with, so `product_term_` is not read as `product_`.
+	 *
+	 * @param string $part Code without its prefix.
+	 * @return string|null
+	 */
+	private static function leading_resource( string $part ): ?string {
+		$match = null;
+		foreach ( ExtensibleAbilitiesResource::get_all() as $resource ) {
+			if ( 0 === strpos( $part, $resource . '_' ) && strlen( $resource ) > strlen( (string) $match ) ) {
+				$match = $resource;
+			}
+		}
+
+		return $match;
 	}
 
 	/**
