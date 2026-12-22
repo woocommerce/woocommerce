@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAbilityTrait;
@@ -105,7 +105,7 @@ class ProductDelete extends ActionableAbility {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => false,
+					'idempotent'  => true,
 					'destructive' => true,
 				),
 			),
@@ -148,6 +148,11 @@ class ProductDelete extends ActionableAbility {
 
 		if ( is_wp_error( $product ) ) {
 			return $product;
+		}
+
+		$error = self::recheck_product_permission( $product, 'delete' );
+		if ( $error ) {
+			return $error;
 		}
 
 		/**

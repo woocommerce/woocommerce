@@ -15,7 +15,6 @@ declare global {
 			cookiePath?: string;
 			paginationBase?: string;
 			loadedUrl?: string;
-			breadcrumbs?: string[];
 			assets_url: string;
 			consentManaged?: boolean;
 			statisticsConsentCookie?: string;
@@ -26,6 +25,7 @@ declare global {
 		wp_has_consent?: ( type: string ) => boolean;
 		waitfor_consent_hook?: string;
 		wp_consent_type?: string;
+		wp_fallback_consent_type?: string;
 	}
 }
 

@@ -588,6 +588,207 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should set and clear a variation's featured image directly or through its parent while preserving its gallery.
+	 */
+	public function test_edit_variation_featured_image(): void {
+		$parent_image = $this->create_image( 'shirt.jpg' );
+		$blue_image   = $this->create_image( 'blue.jpg' );
+		$gallery      = $this->create_image( 'back.jpg' );
+		$created      = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'type'              => 'variable',
+				'name'              => 'Shirt',
+				'featured_image_id' => $parent_image,
+				'attributes'        => array(
+					array(
+						'name'    => 'Color',
+						'options' => array( 'Blue' ),
+					),
+				),
+				'variations'        => array(
+					array(
+						'attributes'        => array(
+							array(
+								'name'   => 'Color',
+								'option' => 'Blue',
+							),
+						),
+						'featured_image_id' => $blue_image,
+					),
+				),
+			)
+		);
+		$variation_id = $created['variations'][0]['id'];
+		$this->assertSame( $blue_image, $created['variations'][0]['featured_image']['id'] );
+
+		$variation = wc_get_product( $variation_id );
+		$variation->set_gallery_image_ids( array( $gallery ) );
+		$variation->save();
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'            => $variation_id,
+				'regular_price' => '10',
+			)
+		);
+		$this->assertSame( $blue_image, $updated['product']['featured_image']['id'] );
+
+		$cleared = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['product']['id'],
+				'variations' => array(
+					array(
+						'id'                => $variation_id,
+						'featured_image_id' => 0,
+					),
+				),
+			)
+		);
+		$this->assertArrayNotHasKey( 'featured_image', $cleared['variations'][0] );
+		$this->assertSame( array( $gallery ), array_column( $cleared['variations'][0]['images'], 'id' ) );
+		$this->assertSame( $parent_image, (int) wc_get_product( $variation_id )->get_image_id() );
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $variation_id,
+				'featured_image_id' => $parent_image,
+			)
+		);
+		$this->assertSame( $parent_image, $updated['product']['featured_image']['id'], 'A variation can explicitly select the same image as its parent.' );
+		$this->assertSame( array( $gallery ), array_column( $this->query_product( $variation_id )['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox Should require read access to newly assigned product or variation images.
+	 */
+	public function test_image_writes_require_read_access_to_the_attachment(): void {
+		$featured  = $this->create_image( 'front.jpg' );
+		$gallery   = $this->create_image( 'back.jpg' );
+		$private   = self::factory()->attachment->create_object(
+			array(
+				'file'           => 'private.jpg',
+				'post_mime_type' => 'image/jpeg',
+				'post_status'    => 'private',
+				'post_author'    => self::$administrator_id,
+			)
+		);
+		$parent    = WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $parent->get_children()[0] );
+		foreach ( array( $parent, $variation ) as $product ) {
+			$product->set_image_id( $featured );
+			$product->set_gallery_image_ids( array( $gallery ) );
+			$product->save();
+		}
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'shop_manager' ) );
+		$manager->add_cap( 'read_private_posts', false );
+		wp_set_current_user( $manager->ID );
+		$this->assertTrue( current_user_can( 'edit_post', $parent->get_id() ) );
+		$this->assertFalse( current_user_can( 'read_post', $private ) );
+		$this->assertTrue( current_user_can( 'read_post', $gallery ) );
+
+		$parent_input     = array( 'id' => $parent->get_id() );
+		$variation_input  = array( 'id' => $variation->get_id() );
+		$restricted_field = array( 'featured_image_id' => $private );
+		$inputs           = array(
+			$variation_input + $restricted_field,
+			$parent_input + array( 'variations' => array( $variation_input + $restricted_field ) ),
+			$parent_input + $restricted_field,
+			$parent_input + array( 'images' => array( $featured, $private ) ),
+		);
+		foreach ( $inputs as $input ) {
+			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+		}
+		foreach ( array( $parent, $variation ) as $product ) {
+			$stored = wc_get_product( $product->get_id() );
+			$this->assertSame( $featured, (int) $stored->get_image_id( 'edit' ) );
+			$this->assertSame( array( $gallery ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+		}
+
+		$updated = $this->execute( 'woocommerce/product-update', $variation_input + array( 'featured_image_id' => $gallery ) );
+		$this->assertSame( $gallery, $updated['product']['featured_image']['id'] );
+		$cleared = $this->execute( 'woocommerce/product-update', $variation_input + array( 'featured_image_id' => 0 ) );
+		$this->assertArrayNotHasKey( 'featured_image', $cleared['product'] );
+		$this->assertSame( array( $gallery ), array_column( $cleared['product']['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox A product editor can reorder or swap images already assigned to the same product.
+	 */
+	public function test_existing_image_permissions_are_scoped_to_the_product(): void {
+		$parent = WC_Helper_Product::create_variation_product();
+		$parent->set_status( 'draft' );
+		$parent->save();
+
+		$attachment = array(
+			'post_mime_type' => 'image/jpeg',
+			'post_parent'    => $parent->get_id(),
+			'post_status'    => 'inherit',
+			'post_author'    => self::$administrator_id,
+		);
+		$featured   = self::factory()->attachment->create_object( array( 'file' => 'featured.jpg' ) + $attachment );
+		$gallery    = self::factory()->attachment->create_object( array( 'file' => 'gallery.jpg' ) + $attachment );
+		$public     = $this->create_image( 'public.jpg' );
+		$parent->set_image_id( $featured );
+		$parent->set_gallery_image_ids( array( $gallery, $public ) );
+		$parent->save();
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'shop_manager' ) );
+		$manager->add_cap( 'edit_others_posts', false );
+		wp_set_current_user( $manager->ID );
+		$this->assertTrue( current_user_can( 'edit_post', $parent->get_id() ) );
+		$this->assertFalse( current_user_can( 'read_post', $featured ) );
+		$this->assertFalse( current_user_can( 'read_post', $gallery ) );
+
+		$input     = array( 'id' => $parent->get_id() );
+		$product   = $this->query_product( $parent->get_id() );
+		$reordered = array_reverse( array_column( $product['images'], 'id' ) );
+		$this->execute(
+			'woocommerce/product-update',
+			$input + array(
+				'featured_image_id' => $product['featured_image']['id'],
+				'images'            => $reordered,
+			)
+		);
+		$stored = wc_get_product( $parent->get_id() );
+		$this->assertSame( $featured, (int) $stored->get_image_id( 'edit' ) );
+		$this->assertSame( array( $public, $gallery ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+
+		$variation_id = $parent->get_children()[0];
+		$variation    = wc_get_product( $variation_id );
+		$this->assertSame( $featured, (int) $variation->get_image_id() );
+		$this->assertSame( 0, (int) $variation->get_image_id( 'edit' ) );
+		$child_input = array(
+			'id'                => $variation_id,
+			'featured_image_id' => $featured,
+		);
+		foreach ( array(
+			$child_input,
+			$input + array( 'variations' => array( $child_input ) ),
+		) as $update ) {
+			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $update );
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+		}
+
+		$this->execute(
+			'woocommerce/product-update',
+			$input + array(
+				'featured_image_id' => $gallery,
+				'images'            => array( $public, $featured ),
+			)
+		);
+		$stored = wc_get_product( $parent->get_id() );
+		$this->assertSame( $gallery, (int) $stored->get_image_id( 'edit' ) );
+		$this->assertSame( array( $public, $featured ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+	}
+
+	/**
 	 * @testdox Should set and read back the GTIN of a product and of its variations.
 	 */
 	public function test_global_unique_id_round_trips(): void {
@@ -639,6 +840,63 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( '0012345678905', $variable['global_unique_id'] );
 		$this->assertSame( '0012345678912', $this->query_product( $variable['variation_ids'][0] )['global_unique_id'] );
+	}
+
+	/**
+	 * @testdox Should set, read back and clear the MPN of a product and of its variations, without uniqueness or inheritance.
+	 */
+	public function test_mpn_round_trips(): void {
+		$variation = static fn( string $option, array $fields ): array => array_merge(
+			array(
+				'attributes' => array(
+					array(
+						'name'   => 'Size',
+						'option' => $option,
+					),
+				),
+			),
+			$fields
+		);
+		$product   = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'       => 'Cap',
+				'type'       => 'variable',
+				'mpn'        => 'Cap/X-1',
+				'attributes' => array(
+					array(
+						'name'    => 'Size',
+						'options' => array( 'S', 'M' ),
+					),
+				),
+				'variations' => array(
+					$variation( 'S', array( 'mpn' => 'Cap/X-1' ) ),
+					$variation( 'M', array() ),
+				),
+			)
+		)['product'];
+
+		$ids      = array( $product['id'], ...$product['variation_ids'] );
+		$expected = array_combine( $ids, array( 'Cap/X-1', 'Cap/X-1', '' ) );
+		$get_mpns = fn(): array => array_combine( $ids, array_map( fn( int $id ): string => $this->query_product( $id )['mpn'], $ids ) );
+		$this->assertSame( 'Cap/X-1', $product['mpn'] );
+		$this->assertSame( $expected, $get_mpns() );
+
+		foreach ( array_slice( $ids, 0, 2 ) as $id ) {
+			foreach ( array( 'Cap/X-2', '' ) as $mpn ) {
+				$updated = $this->execute(
+					'woocommerce/product-update',
+					array(
+						'id'  => $id,
+						'mpn' => $mpn,
+					)
+				)['product'];
+
+				$expected[ $id ] = $mpn;
+				$this->assertSame( $mpn, $updated['mpn'] );
+				$this->assertSame( $expected, $get_mpns() );
+			}
+		}
 	}
 
 	/**
@@ -887,8 +1145,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$lookup = $wpdb->get_row( $wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product->get_id() ), ARRAY_A );
 		$this->assertArrayHasKey( 'min_price', $lookup );
 		$this->assertArrayHasKey( 'max_price', $lookup );
-		$this->assertSame( '0.0000', $lookup['min_price'] );
-		$this->assertSame( '0.0000', $lookup['max_price'] );
+		$this->assertNull( $lookup['min_price'] );
+		$this->assertNull( $lookup['max_price'] );
 	}
 
 	/**
@@ -1027,7 +1285,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should answer the permission check without an error for a variation ID or a type that is not a string.
 	 */
 	public function test_permission_check_with_a_variation_id_or_a_bad_type(): void {
-		$variable  = WC_Helper_Product::create_variation_product();
+		$variable  = $this->create_single_variation_product();
 		$variation = $variable->get_children()[0];
 		$deny      = static fn( $caps, $cap ) => 'delete_post' === $cap ? array( 'do_not_allow' ) : $caps;
 
@@ -1054,7 +1312,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should require the delete permission for a type change that deletes variations.
 	 */
 	public function test_type_change_that_deletes_variations_requires_the_delete_permission(): void {
-		$variable = WC_Helper_Product::create_variation_product();
+		$variable = $this->create_single_variation_product();
 		$simple   = WC_Helper_Product::create_simple_product();
 		$deny     = static fn( $caps, $cap ) => 'delete_post' === $cap ? array( 'do_not_allow' ) : $caps;
 
@@ -1132,7 +1390,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should refuse a type change of a variation, variations sent with a change that deletes them, and a simple-product price on a variable product.
 	 */
 	public function test_update_refuses_type_changes_that_cannot_work(): void {
-		$variable = WC_Helper_Product::create_variation_product();
+		$variable = $this->create_single_variation_product();
 		$simple   = WC_Helper_Product::create_simple_product();
 		$ability  = wp_get_ability( 'woocommerce/product-update' );
 
@@ -1326,6 +1584,743 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( $image, (int) $stored->get_image_id() );
 		$this->assertSame( 0, $stored->get_shipping_class_id() );
 		$this->assertNull( $stored->get_date_on_sale_from() );
+	}
+
+	/**
+	 * @testdox Should refuse to delete a product created at the ID after the permission check.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $force Whether to delete permanently.
+	 */
+	public function test_delete_refuses_product_created_after_permission_check( bool $force ): void {
+		$product_id = $this->create_product_on_permission_check();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'delete_products', 'delete_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-delete' )->execute(
+			array(
+				'id'    => $product_id,
+				'force' => $force,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'publish', get_post_status( $product_id ), 'The product should be neither trashed nor deleted.' );
+	}
+
+	/**
+	 * @testdox Should refuse to update a product created at the ID after the permission check.
+	 */
+	public function test_update_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product_id,
+				'name' => 'Changed',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'Raced', get_the_title( $product_id ), 'The product should not be changed.' );
+	}
+
+	/**
+	 * @testdox Should require the delete permission for a type change on a product created at the ID after the permission check.
+	 */
+	public function test_update_type_change_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product_id,
+				'type' => 'simple',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertStringContainsString( 'delete', $result->get_error_message() );
+		$this->assertSame( 'variable', wc_get_product( $product_id )->get_type(), 'The product should keep its type.' );
+		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
+	}
+
+	/**
+	 * @testdox Should require the delete permission for variation deletes on a product created at the ID after the permission check.
+	 */
+	public function test_update_variation_delete_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'delete_products', 'delete_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product_id,
+				'variations' => array(
+					array(
+						'id'     => $product_id + 1,
+						'delete' => true,
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertStringContainsString( 'delete', $result->get_error_message() );
+		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
+	}
+
+	/**
+	 * @testdox Should refuse to add a variation to a parent created at the ID after the permission check.
+	 */
+	public function test_create_variation_refuses_parent_created_after_permission_check(): void {
+		$parent_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'type'      => 'variation',
+				'parent_id' => $parent_id,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertCount( 1, wc_get_product( $parent_id )->get_children(), 'The parent should get no new variation.' );
+	}
+
+	/**
+	 * @testdox Should check a variation update against its parent after loading it.
+	 */
+	public function test_update_rechecks_a_variation_against_its_parent(): void {
+		$user_id   = $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_published_products' ) );
+		$variable  = WC_Helper_Product::create_variation_product();
+		$variation = $variable->get_children()[0];
+		wp_update_post(
+			array(
+				'ID'          => $variable->get_id(),
+				'post_author' => $user_id,
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $variation,
+				'post_author' => self::$administrator_id,
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'            => $variation,
+				'regular_price' => '12',
+			)
+		);
+
+		$this->assertSame( '12', wc_get_product( $variation )->get_regular_price() );
+	}
+
+	/**
+	 * @testdox Should recheck a variation whose post parent is not a product against the variation itself.
+	 */
+	public function test_update_rechecks_a_variation_with_a_non_product_parent_against_itself(): void {
+		$user_id   = $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_published_products', 'edit_pages', 'edit_published_pages' ) );
+		$page_id   = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_author' => $user_id,
+			)
+		);
+		$variation = new \WC_Product_Variation();
+		$variation->set_regular_price( '10' );
+		$variation = $variation->save();
+		wp_update_post(
+			array(
+				'ID'          => $variation,
+				'post_parent' => $page_id,
+				'post_author' => self::$administrator_id,
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'            => $variation,
+				'regular_price' => '12',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( '10', wc_get_product( $variation )->get_regular_price(), 'The variation should not be changed.' );
+	}
+
+	/**
+	 * Reserve an ID that is no product yet, and create a published product of
+	 * another author there once the permission check has passed. A variable
+	 * product gets one variation, at the next ID.
+	 *
+	 * @param string $type Product type.
+	 * @return int The reserved ID.
+	 */
+	private function create_product_on_permission_check( string $type = 'simple' ): int {
+		$product_id = (int) self::factory()->post->create() + 1000;
+		add_action(
+			'wp_before_execute_ability',
+			static function () use ( $product_id, $type ) {
+				wp_insert_post(
+					array(
+						'import_id'   => $product_id,
+						'post_type'   => 'product',
+						'post_status' => 'publish',
+						'post_title'  => 'Raced',
+						'post_author' => self::$administrator_id,
+					)
+				);
+				wp_set_object_terms( $product_id, $type, 'product_type' );
+				if ( 'variable' === $type ) {
+					wp_insert_post(
+						array(
+							'import_id'   => $product_id + 1,
+							'post_type'   => 'product_variation',
+							'post_status' => 'publish',
+							'post_parent' => $product_id,
+							'post_author' => self::$administrator_id,
+						)
+					);
+				}
+			}
+		);
+
+		return $product_id;
+	}
+
+	/**
+	 * Term fields of the product abilities, with their taxonomy and whether the value clears the terms.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: bool}>
+	 */
+	public function provide_term_fields(): array {
+		return array(
+			'categories'              => array( 'categories', 'product_cat', false ),
+			'tags'                    => array( 'tags', 'product_tag', false ),
+			'brands'                  => array( 'brands', 'product_brand', false ),
+			'shipping class'          => array( 'shipping_class', 'product_shipping_class', false ),
+			'clearing categories'     => array( 'categories', 'product_cat', true ),
+			'clearing shipping class' => array( 'shipping_class', 'product_shipping_class', true ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse to update a product's terms for a user who may edit it but not assign terms.
+	 * @dataProvider provide_term_fields
+	 *
+	 * @param string $field    Input field.
+	 * @param string $taxonomy Taxonomy of the field.
+	 * @param bool   $clear    Whether the value clears the terms.
+	 */
+	public function test_update_requires_the_assign_terms_permission_for_term_fields( string $field, string $taxonomy, bool $clear ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$term    = get_term( wp_insert_term( 'Assigned', $taxonomy )['term_id'], $taxonomy );
+		wp_set_object_terms( $product->get_id(), array( $term->term_id ), $taxonomy );
+		if ( $clear ) {
+			$value = 'shipping_class' === $field ? '' : array();
+		} else {
+			$other = get_term( wp_insert_term( 'Other', $taxonomy )['term_id'], $taxonomy );
+			$value = 'shipping_class' === $field ? $other->slug : array( $other->term_id );
+		}
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product->get_id(),
+				$field => $value,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( $field ), $result->get_error_data()['fields'], 'The error should name the refused field.' );
+		$this->assertSame( array( $term->term_id ), wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ), 'The product should keep its terms.' );
+	}
+
+	/**
+	 * @testdox Should let a user who may edit a product but not assign terms change its other fields.
+	 */
+	public function test_update_without_term_fields_needs_no_assign_terms_permission(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Renamed',
+			)
+		);
+
+		$this->assertSame( 'Renamed', $result['product']['name'] );
+	}
+
+	/**
+	 * @testdox Should let a user who may edit a product and assign terms update its categories.
+	 */
+	public function test_update_term_fields_with_the_assign_terms_permission(): void {
+		$product  = WC_Helper_Product::create_simple_product();
+		$category = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'assign_product_terms' ) ) );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $category ),
+			)
+		);
+
+		$this->assertSame( array( $category ), wc_get_product( $product->get_id() )->get_category_ids() );
+	}
+
+	/**
+	 * @testdox Should refuse to assign a term that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_update_honours_a_per_term_assign_restriction(): void {
+		$product    = WC_Helper_Product::create_simple_product();
+		$allowed    = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		$restricted = wp_insert_term( 'Clearance', 'product_cat' )['term_id'];
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$refused = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $allowed, $restricted ),
+			)
+		);
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( $allowed ),
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $refused->get_error_code() );
+		$this->assertSame( array( $allowed ), wc_get_product( $product->get_id() )->get_category_ids(), 'Only the call without the restricted term should save.' );
+	}
+
+	/**
+	 * @testdox Should refuse to assign a shipping class that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_update_honours_a_per_term_assign_restriction_on_the_shipping_class(): void {
+		$product    = WC_Helper_Product::create_simple_product();
+		$restricted = get_term( wp_insert_term( 'Freight', 'product_shipping_class' )['term_id'], 'product_shipping_class' );
+		$allowed    = get_term( wp_insert_term( 'Bulky', 'product_shipping_class' )['term_id'], 'product_shipping_class' );
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted->term_id === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$refused = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'             => $product->get_id(),
+				'shipping_class' => $restricted->slug,
+			)
+		);
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'             => $product->get_id(),
+				'shipping_class' => $allowed->slug,
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $refused->get_error_code() );
+		$this->assertSame( $allowed->term_id, wc_get_product( $product->get_id() )->get_shipping_class_id(), 'Only the call with the allowed shipping class should save.' );
+	}
+
+	/**
+	 * @testdox Should refuse to create a product with categories for a user who may create products but not assign terms.
+	 */
+	public function test_create_requires_the_assign_terms_permission_for_term_fields(): void {
+		$category = wp_insert_term( 'Hoodies', 'product_cat' )['term_id'];
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name'       => 'Hoodie',
+				'categories' => array( $category ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( 0, get_term( $category, 'product_cat' )->count, 'No product should get the category.' );
+	}
+
+	/**
+	 * @testdox Should let a user who may create products but not assign terms send empty term fields, which change nothing on create.
+	 */
+	public function test_create_accepts_empty_term_fields_without_the_assign_terms_permission(): void {
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'           => 'Hoodie',
+				'categories'     => array(),
+				'tags'           => array(),
+				'brands'         => array(),
+				'shipping_class' => '',
+			)
+		)['product'];
+
+		$this->assertSame( array( (int) get_option( 'default_product_cat' ) ), wc_get_product( $created['id'] )->get_category_ids(), 'The product should get the default category, as when categories is left out.' );
+	}
+
+	/**
+	 * @testdox Should refuse a global attribute option that a map_meta_cap filter keeps the user from assigning.
+	 */
+	public function test_create_honours_a_per_term_assign_restriction_on_attribute_options(): void {
+		$color      = WC_Helper_Product::create_attribute( 'color', array( 'red', 'blue' ) );
+		$restricted = get_term_by( 'slug', 'red', 'pa_color' )->term_id;
+		$restrict   = static fn( $caps, $cap, $user_id, $args ) => 'assign_term' === $cap && isset( $args[0] ) && $restricted === $args[0] ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $restrict, 10, 4 );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name'       => 'Tee',
+				'type'       => 'variable',
+				'attributes' => array(
+					array(
+						'id'      => $color['attribute_id'],
+						'options' => array( 'red', 'blue' ),
+					),
+				),
+				'variations' => array(
+					array(
+						'attributes'    => array(
+							array(
+								'id'     => $color['attribute_id'],
+								'option' => 'blue',
+							),
+						),
+						'regular_price' => '10',
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertSame( 0, get_term( $restricted, 'pa_color' )->count, 'No product should get the restricted term.' );
+	}
+
+	/**
+	 * @testdox Product update reports an unknown term ID as not found, not as a refused clear, for a user who may not assign terms.
+	 */
+	public function test_update_reports_an_unknown_term_id_as_not_found_without_the_assign_terms_permission(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'categories' => array( 999999 ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_term_not_found', $result->get_error_code() );
+	}
+
+	/**
+	 * @testdox Should refuse a global attribute option that the save would create as a term for a user who may not assign terms.
+	 */
+	public function test_update_requires_the_assign_terms_permission_for_a_new_attribute_option(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$color   = WC_Helper_Product::create_attribute( 'color', array( 'red' ) );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product->get_id(),
+				'type'       => 'variable',
+				'attributes' => array(
+					array(
+						'id'      => $color['attribute_id'],
+						'options' => array( 'green' ),
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertFalse( get_term_by( 'slug', 'green', 'pa_color' ), 'The option should not become a term.' );
+	}
+
+	/**
+	 * @testdox Product update refuses to drop a global attribute, which clears its terms, without the assign terms permission.
+	 */
+	public function test_update_requires_the_assign_terms_permission_to_drop_a_global_attribute(): void {
+		list( $product, $term_ids ) = $this->create_variable_product_with_color();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertSame( $term_ids, wp_get_object_terms( $product->get_id(), 'pa_color', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update drops a global attribute and clears its terms with the assign terms permission.
+	 */
+	public function test_update_drops_a_global_attribute_with_the_assign_terms_permission(): void {
+		list( $product ) = $this->create_variable_product_with_color();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'assign_product_terms' ) ) );
+
+		$this->execute( 'woocommerce/product-update', $this->get_drop_color_input( $product ) );
+
+		$this->assertSame( array(), wp_get_object_terms( $product->get_id(), 'pa_color', array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * Product taxonomies a local attribute can be named after.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function provide_taxonomies_named_by_local_attributes(): array {
+		return array(
+			'categories' => array( 'product_cat' ),
+			'tags'       => array( 'product_tag' ),
+			'visibility' => array( 'product_visibility' ),
+		);
+	}
+
+	/**
+	 * @testdox Product update refuses to drop a local attribute named after a product taxonomy, which clears its terms, without the assign terms permission.
+	 * @dataProvider provide_taxonomies_named_by_local_attributes
+	 *
+	 * @param string $taxonomy Taxonomy the attribute is named after.
+	 */
+	public function test_update_requires_the_assign_terms_permission_to_drop_a_local_attribute_named_after_a_taxonomy( string $taxonomy ): void {
+		list( $product, $term_ids ) = $this->create_variable_product_with_local_attribute( $taxonomy );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( array( 'attributes' ), $result->get_error_data()['fields'] );
+		$this->assertEqualsCanonicalizing( $term_ids, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update keeps a local attribute named after a product taxonomy without the assign terms permission.
+	 * @dataProvider provide_taxonomies_named_by_local_attributes
+	 *
+	 * @param string $taxonomy Taxonomy the attribute is named after.
+	 */
+	public function test_update_keeps_a_local_attribute_named_after_a_taxonomy_without_the_assign_terms_permission( string $taxonomy ): void {
+		list( $product, $term_ids ) = $this->create_variable_product_with_local_attribute( $taxonomy );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'attributes' => array(
+					array(
+						'name'    => $taxonomy,
+						'options' => array( 'Big' ),
+					),
+				),
+			)
+		);
+
+		$this->assertEqualsCanonicalizing( $term_ids, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update drops a local attribute named after a taxonomy products don't use without that taxonomy's assign terms permission.
+	 */
+	public function test_update_drops_a_local_attribute_named_after_a_non_product_taxonomy(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Category' );
+		$attribute->set_options( array( 'Small' ) );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'assign_product_terms' ) ) );
+
+		$this->execute( 'woocommerce/product-update', $this->get_drop_color_input( $product ) );
+
+		$this->assertSame( array( 'material' ), array_keys( wc_get_product( $product->get_id() )->get_attributes() ) );
+	}
+
+	/**
+	 * @testdox Product update refuses to drop a global attribute with a non-Latin name, stored under an encoded key, without the assign terms permission.
+	 */
+	public function test_update_requires_the_assign_terms_permission_to_drop_a_non_latin_global_attribute(): void {
+		list( $product, $term_ids, $taxonomy ) = $this->create_variable_product_with_global_attribute( 'размер' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute( $this->get_drop_color_input( $product ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_term_assign_forbidden', $result->get_error_code() );
+		$this->assertSame( $term_ids, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * @testdox Product update keeps a global attribute with a non-Latin name for a user who may assign its terms one by one.
+	 */
+	public function test_update_keeps_a_non_latin_global_attribute_with_the_assign_term_permission(): void {
+		list( $product, $term_ids, $taxonomy ) = $this->create_variable_product_with_global_attribute( 'размер' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+		add_filter( 'map_meta_cap', static fn( array $caps, string $cap ) => 'assign_term' === $cap ? array( 'exist' ) : $caps, 10, 2 );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'attributes' => array(
+					array(
+						'id'      => wc_attribute_taxonomy_id_by_name( $taxonomy ),
+						'options' => array( get_term( $term_ids[0] )->slug ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( $term_ids, wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) ) );
+	}
+
+	/**
+	 * A variable product with a global attribute set to its one term.
+	 *
+	 * @param string $name Attribute name.
+	 * @return array{0: \WC_Product_Variable, 1: int[], 2: string} The product, the attribute's term IDs and its taxonomy.
+	 */
+	private function create_variable_product_with_global_attribute( string $name ): array {
+		$created   = WC_Helper_Product::create_attribute( $name, array( 'one' ) );
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_id( $created['attribute_id'] );
+		$attribute->set_name( $created['attribute_taxonomy'] );
+		$attribute->set_options( $created['term_ids'] );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		return array( $product, $created['term_ids'], $created['attribute_taxonomy'] );
+	}
+
+	/**
+	 * A variable product with a local attribute named after a product taxonomy, and terms in that taxonomy.
+	 *
+	 * @param string $taxonomy `product_cat`, `product_tag` or `product_visibility`.
+	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and its term IDs in the taxonomy.
+	 */
+	private function create_variable_product_with_local_attribute( string $taxonomy ): array {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( $taxonomy );
+		$attribute->set_options( array( 'Small' ) );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		if ( 'product_visibility' === $taxonomy ) {
+			$product->set_featured( true );
+			$product->set_catalog_visibility( 'hidden' );
+		} else {
+			$term_ids = array( self::factory()->term->create( array( 'taxonomy' => $taxonomy ) ) );
+			'product_cat' === $taxonomy ? $product->set_category_ids( $term_ids ) : $product->set_tag_ids( $term_ids );
+		}
+		$product->save();
+
+		$term_ids = wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) );
+		$this->assertNotEmpty( $term_ids );
+
+		return array( $product, $term_ids );
+	}
+
+	/**
+	 * A variable product without variations, with the global attribute `pa_color` set to `red`.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and the attribute's term IDs.
+	 */
+	private function create_variable_product_with_color(): array {
+		$color     = WC_Helper_Product::create_attribute( 'color', array( 'red' ) );
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_id( $color['attribute_id'] );
+		$attribute->set_name( 'pa_color' );
+		$attribute->set_options( $color['term_ids'] );
+		$attribute->set_variation( true );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		return array( $product, $color['term_ids'] );
+	}
+
+	/**
+	 * Input that replaces the product's attributes with a local one, dropping `pa_color`.
+	 *
+	 * @param \WC_Product $product Product to update.
+	 * @return array
+	 */
+	private function get_drop_color_input( \WC_Product $product ): array {
+		return array(
+			'id'         => $product->get_id(),
+			'attributes' => array(
+				array(
+					'name'    => 'Material',
+					'options' => array( 'Cotton' ),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Create a user with only the given capabilities.
+	 *
+	 * @param string[] $capabilities Capabilities.
+	 * @return int
+	 */
+	private function create_user_with_caps( array $capabilities ): int {
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		foreach ( $capabilities as $capability ) {
+			$user->add_cap( $capability );
+		}
+
+		return $user->ID;
+	}
+
+	/**
+	 * Create a variable product with one variation, for tests that need a variation but not several.
+	 *
+	 * @return \WC_Product_Variable
+	 */
+	private function create_single_variation_product(): \WC_Product_Variable {
+		list( $variable ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Variable product',
+			array( 'pa_size' => 'small' ),
+			array( 'size' => array( 'small' ) )
+		);
+
+		return wc_get_product( $variable->get_id() );
 	}
 
 	/**

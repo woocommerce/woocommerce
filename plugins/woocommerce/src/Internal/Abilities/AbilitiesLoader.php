@@ -8,9 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderAddNote;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderNotesQuery;
@@ -26,24 +23,31 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\OrdersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewayUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewaysQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeDelete;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZonesQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolRun;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolsQuery;
@@ -53,10 +57,11 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRatesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateUpdate;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReportAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
-use Automattic\WooCommerce\Internal\Caches\ProductCache;
 use Automattic\WooCommerce\Internal\Abilities\Domain\StoreSettingsGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\SetupTaskDismiss;
+use Automattic\WooCommerce\Internal\Abilities\Domain\SetupTasksQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsGroupsQuery;
 
 defined( 'ABSPATH' ) || exit;
@@ -83,6 +88,7 @@ class AbilitiesLoader {
 		CouponsQuery::class,
 		CouponCreate::class,
 		CouponUpdate::class,
+		CouponDelete::class,
 		OrderAddNote::class,
 		OrderCreate::class,
 		OrderNotesQuery::class,
@@ -98,11 +104,14 @@ class AbilitiesLoader {
 		ProductTermsQuery::class,
 		ProductTermCreate::class,
 		ProductTermUpdate::class,
+		ProductTermDelete::class,
 		ProductReviewsQuery::class,
 		ProductReviewUpdate::class,
 		ProductReviewReply::class,
 		ProductAttributesQuery::class,
 		ProductAttributeCreate::class,
+		ProductAttributeUpdate::class,
+		ProductAttributeDelete::class,
 		ProductCreate::class,
 		ProductDelete::class,
 		ProductUpdate::class,
@@ -113,8 +122,11 @@ class AbilitiesLoader {
 		SystemStatusToolsQuery::class,
 		SystemStatusToolRun::class,
 		ShippingZoneCreate::class,
+		ShippingZoneUpdate::class,
+		ShippingZoneDelete::class,
 		ShippingZoneMethodCreate::class,
 		ShippingZoneMethodUpdate::class,
+		ShippingZoneMethodDelete::class,
 		TaxRatesQuery::class,
 		TaxRateCreate::class,
 		TaxRateUpdate::class,
@@ -124,6 +136,8 @@ class AbilitiesLoader {
 		SettingsQuery::class,
 		SettingsUpdate::class,
 		SettingsGroupsQuery::class,
+		SetupTasksQuery::class,
+		SetupTaskDismiss::class,
 		CustomerUpdate::class,
 	);
 
@@ -142,13 +156,6 @@ class AbilitiesLoader {
 	private static array $registered_abilities = array();
 
 	/**
-	 * Query var that holds the extension filter clauses of a list ability.
-	 *
-	 * @internal
-	 */
-	public const EXTENSION_QUERY_VAR = 'woocommerce_extensible_abilities_query_args';
-
-	/**
 	 * Initialize ability registration hooks.
 	 *
 	 * @internal
@@ -161,209 +168,12 @@ class AbilitiesLoader {
 		}
 
 		AbilitiesCategories::init();
-		add_action( 'woocommerce_extensible_abilities_resources_init', array( __CLASS__, 'register_core_resources' ), 0 );
-		add_action( 'wp_abilities_api_init', array( __CLASS__, 'init_extensions' ), 0 );
+		ExtensibleAbilitiesLoader::init();
 		add_action( 'wp_abilities_api_init', array( __CLASS__, 'register_abilities' ) );
-		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', array( __CLASS__, 'add_extension_query_args' ), 10, 2 );
-		add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', array( __CLASS__, 'add_extension_query_args' ), 10, 2 );
 
 		add_filter( 'posts_join', array( OrdersQuery::class, 'join_search_matches' ), 10, 2 );
 
 		self::$initialized = true;
-	}
-
-	/**
-	 * Register the resources that Core's abilities format, so extensions can register fields on them.
-	 *
-	 * The query clauses name what each list ability runs. `include_ids` and `exclude_ids` hold the IDs of the
-	 * objects the ability lists. Customers hold user IDs, not the customer IDs of the `include` and `exclude`
-	 * inputs, and a customer `exclude_ids` keeps every guest. A product term `meta_query` reads term meta.
-	 *
-	 * @internal
-	 *
-	 * @since 11.3.0
-	 */
-	public static function register_core_resources(): void {
-		$data_id   = static fn( \WC_Data $data ): int => $data->get_id();
-		$data_type = static fn( $data ): string => $data->get_type();
-		ExtensibleAbilities::register_resource(
-			'product',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => $data_type,
-				'query_clauses'        => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => array( __CLASS__, 'clean_product_cache' ),
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'order',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => $data_type,
-				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => array( __CLASS__, 'clean_order_cache' ),
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'order_item',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => $data_type,
-				'clean_cache_callback' => static function ( \WC_Order_Item $item ): void {
-					$item->delete_meta_cache();
-				},
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'order_refund',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => $data_type,
-				'query_clauses'        => array( 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => array( __CLASS__, 'clean_order_cache' ),
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'coupon',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => static fn( \WC_Coupon $coupon ): string => $coupon->get_discount_type(),
-				'clean_cache_callback' => static function ( \WC_Coupon $coupon, int $id ): void {
-					$coupon->delete_meta_cache();
-					clean_post_cache( $id );
-				},
-				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'customer',
-			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => static fn( \WC_Customer $customer ): string => $customer->get_role(),
-				'query_clauses'        => array( 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => static function ( \WC_Customer $customer, int $id ): void {
-					$customer->delete_meta_cache();
-					clean_user_cache( $id );
-				},
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'product_review',
-			array(
-				'object_id_callback'   => static fn( \WP_Comment $comment ): int => (int) $comment->comment_ID,
-				'object_type_callback' => static fn( \WP_Comment $comment ): string => $comment->comment_type,
-			)
-		);
-		ExtensibleAbilities::register_resource(
-			'product_term',
-			array(
-				'object_id_callback'   => static fn( \WP_Term $term ): int => $term->term_id,
-				'object_type_callback' => static fn( \WP_Term $term ): string => $term->taxonomy,
-				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => static function ( \WP_Term $term, int $id ): void {
-					clean_term_cache( $id, $term->taxonomy );
-					wp_cache_delete( $id, 'term_meta' );
-				},
-			)
-		);
-	}
-
-	/**
-	 * Drop the caches of an order or a refund.
-	 *
-	 * @internal
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param \WC_Abstract_Order $order The order.
-	 * @param int                $id    The ID of the order.
-	 */
-	public static function clean_order_cache( \WC_Abstract_Order $order, int $id ): void {
-		$order->delete_meta_cache();
-		wc_get_container()->get( OrderCache::class )->remove( $id );
-		clean_post_cache( $id );
-	}
-
-	/**
-	 * Drop the caches of a product and its parent. The product type cache, the product
-	 * instance cache and the price lookup cache are separate from the post cache.
-	 *
-	 * @internal
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param \WC_Product $product The product.
-	 * @param int         $id      The ID of the product.
-	 */
-	public static function clean_product_cache( \WC_Product $product, int $id ): void {
-		$product->delete_meta_cache();
-		\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
-		$product_cache = wc_get_container()->get( ProductCache::class );
-		foreach ( array_filter( array( $id, $product->get_parent_id() ) ) as $product_id ) {
-			clean_post_cache( $product_id );
-			wp_cache_delete( 'lookup_table', 'object_' . $product_id );
-			wc_delete_product_transients( $product_id );
-			$product_cache->remove( $product_id );
-		}
-	}
-
-	/**
-	 * Add the extension filter clauses of a list ability to its WP_Query arguments.
-	 *
-	 * The posts storage ignores a meta_query argument, so a list ability puts the
-	 * clauses in the EXTENSION_QUERY_VAR query var. Other queries do not have it,
-	 * so a query that a hook runs inside the ability's query stays the same.
-	 *
-	 * @internal
-	 *
-	 * @since 11.3.0
-	 *
-	 * @param array $wp_query_args WP_Query arguments.
-	 * @param array $query_vars    Query vars of wc_get_products() or wc_get_orders().
-	 * @return array
-	 */
-	public static function add_extension_query_args( $wp_query_args, $query_vars ) {
-		if ( empty( $query_vars[ self::EXTENSION_QUERY_VAR ] ) || ! is_array( $wp_query_args ) ) {
-			return $wp_query_args;
-		}
-
-		unset( $wp_query_args[ self::EXTENSION_QUERY_VAR ] );
-		return array_merge_recursive( $wp_query_args, $query_vars[ self::EXTENSION_QUERY_VAR ] );
-	}
-
-	/**
-	 * Let extensions register their resources, then their ability fields, before the abilities build their schemas.
-	 *
-	 * @internal
-	 *
-	 * @since 11.3.0
-	 */
-	public static function init_extensions(): void {
-		if ( ! did_action( 'woocommerce_extensible_abilities_resources_init' ) ) {
-			/**
-			 * Fires when extensions can register their resources with ExtensibleAbilities.
-			 *
-			 * Fires one time, before `woocommerce_extensible_abilities_init`. It also fires when the
-			 * experimental `extensible_abilities` feature is off, because an ability that writes a
-			 * resource reads the ID of its objects from the resource.
-			 *
-			 * @since 11.3.0
-			 */
-			do_action( 'woocommerce_extensible_abilities_resources_init' );
-		}
-
-		if ( did_action( 'woocommerce_extensible_abilities_init' ) || ! ExtensibleAbilities::is_enabled() ) {
-			return;
-		}
-
-		/**
-		 * Fires when extensions can register their fields with ExtensibleAbilities.
-		 *
-		 * Fires one time, only when the experimental `extensible_abilities` feature is on.
-		 *
-		 * @since 11.3.0
-		 */
-		do_action( 'woocommerce_extensible_abilities_init' );
 	}
 
 	/**

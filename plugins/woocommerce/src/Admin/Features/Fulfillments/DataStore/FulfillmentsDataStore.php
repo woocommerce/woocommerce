@@ -134,7 +134,7 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 	 *
 	 * @return void
 	 *
-	 * @throws \Exception If the fulfillment data can't be read.
+	 * @throws \Exception If the fulfillment data can't be read or the database query fails.
 	 */
 	public function read( &$data ): void {
 		// Read the fulfillment from the database.
@@ -148,6 +148,8 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 			),
 			ARRAY_A
 		);
+
+		$this->throw_on_read_error();
 
 		if ( empty( $fulfillment_data ) ) {
 			throw new \Exception( esc_html__( 'Fulfillment not found.', 'woocommerce' ) );
@@ -349,7 +351,7 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 	 * @param Fulfillment $data The fulfillment object to read.
 	 * @return array
 	 *
-	 * @throws \Exception If the fulfillment is not saved.
+	 * @throws \Exception If the fulfillment is not saved or the database query fails.
 	 */
 	public function read_meta( &$data ): array {
 		if ( ! $data->get_id() ) {
@@ -367,6 +369,8 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 			),
 			OBJECT
 		);
+
+		$this->throw_on_read_error();
 
 		return array_map(
 			function ( $meta ) {
@@ -546,9 +550,7 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 			);
 		}
 
-		if ( is_wp_error( $fulfillment_data ) ) {
-			throw new \Exception( esc_html__( 'Failed to read fulfillment data.', 'woocommerce' ) );
-		}
+		$this->throw_on_read_error();
 
 		// Create Fulfillment objects from the data.
 		$fulfillments = array();
@@ -628,6 +630,35 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 		}
 
 		return (int) $rows_deleted;
+	}
+
+	/**
+	 * Throw if the last read query failed, as $wpdb returns an empty result in that case.
+	 * Keep the exception message generic for REST responses and chain the database error for logging.
+	 *
+	 * @return void
+	 *
+	 * @throws \RuntimeException If the last database query failed.
+	 */
+	private function throw_on_read_error(): void {
+		global $wpdb;
+
+		// A database log handler can clear the error by running another query.
+		$db_error = $wpdb->last_error;
+		if ( '' === $db_error ) {
+			return;
+		}
+
+		wc_get_logger()->error(
+			sprintf( 'Failed to read fulfillment data: %s', $db_error ),
+			array( 'source' => 'fulfillments' )
+		);
+
+		throw new \RuntimeException(
+			esc_html__( 'Failed to read fulfillment data.', 'woocommerce' ),
+			0,
+			new \Exception( $db_error ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Only the outer message is used in REST responses.
+		);
 	}
 
 	/**

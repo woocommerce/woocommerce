@@ -7,21 +7,22 @@ const debug = debugFactory( 'wc-analytics:page-name' );
 
 /**
  * Cookie holding the recent pages, oldest first: `<URL hash>~<page name>~<name of the page before>`, joined by `|`.
+ * The server reads it too (`Found_From`), to credit an add to the cart to the page it was made on.
  */
 export const RECENT_PAGES_COOKIE = 'woocommerceanalytics_pages';
 
 // Enough to find the page before after a shopper opens several product tabs from one list, in about 300 bytes.
 const MAX_RECENT_PAGES = 10;
 
-// A link followed from a tab left open this long still finds the page it was on.
+// A link followed, or an add to the cart made, this long after the page was viewed still finds it.
 const MAX_AGE_SECONDS = 2 * 24 * 60 * 60;
 
 type RecentPage = { urlHash: string; page: string; fromPage: string };
 
 /**
- * The page names `Page_Name::current()` gives, so a stored value can't carry anything else.
+ * The page names `Page_Name::current()` gives, so a stored value can't carry anything else. Same as `Page_Name::is_valid()`.
  */
-const PAGE_NAME = /^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]*)$/;
+const PAGE_NAME = /^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]{0,18})$/;
 
 /**
  * Whether a value is a page name `Page_Name::current()` gives.
@@ -34,6 +35,7 @@ export function isPageName( value: unknown ): value is string {
 
 /**
  * 32-bit FNV-1a hash of the UTF-8 bytes, in base 36, so URLs, which can carry an order key, are never stored.
+ * `Found_From` computes the same hash in PHP, which works on bytes.
  *
  * @param value - String to hash.
  */

@@ -7,7 +7,10 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermCreate;
@@ -78,6 +81,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 * @testWith ["product_cat"]
 	 *           ["product_tag"]
 	 *           ["product_brand"]
+	 *           ["product_shipping_class"]
 	 * @param string $taxonomy Taxonomy.
 	 */
 	public function test_creates_term( string $taxonomy ): void {
@@ -142,7 +146,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 * @testdox Should create a term of a global attribute created earlier in the same request.
 	 */
 	public function test_creates_attribute_term(): void {
-		$attribute = ( new Ability( ProductAttributeCreate::get_name(), ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
+		$attribute = ( new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
 		$this->assertIsArray( $attribute );
 
 		$result = $this->create(
@@ -313,6 +317,61 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 			$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
 			$this->assertSame( 404, $result->get_error_data()['status'] );
 		}
+	}
+
+	/**
+	 * @testdox Should write a product taxonomy only once an extension adds it, and name the accepted taxonomies when it refuses one.
+	 */
+	public function test_writes_taxonomy_an_extension_adds(): void {
+		register_taxonomy( 'test_vendor', 'product' );
+		$input = array(
+			'taxonomy' => 'test_vendor',
+			'name'     => 'Acme',
+		);
+
+		$before = $this->create( $input );
+		add_filter( 'woocommerce_ability_product_term_taxonomies', static fn( $taxonomies ) => array_merge( $taxonomies, array( 'test_vendor', 'category' ) ) );
+		$after     = $this->create( $input );
+		$not_found = $this->create(
+			array(
+				'taxonomy' => 'category',
+				'name'     => 'Acme',
+			)
+		);
+
+		$this->assertWPError( $before );
+		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $before->get_error_code() );
+		$this->assertStringContainsString( 'product_cat, product_tag, product_brand, product_shipping_class,', $before->get_error_message() );
+		$this->assertIsArray( $after );
+		$this->assertSame( 'Acme', get_term( $after['term']['id'], 'test_vendor' )->name );
+		$this->assertWPError( $not_found, 'A taxonomy that is not registered for products stays refused.' );
+		$this->assertStringContainsString( 'product_shipping_class, test_vendor,', $not_found->get_error_message() );
+		$this->assertFalse( get_term_by( 'name', 'Acme', 'category' ) );
+	}
+
+	/**
+	 * @testdox Should check the capabilities of a taxonomy an extension adds, not the store manager ones.
+	 */
+	public function test_checks_capabilities_of_taxonomy_an_extension_adds(): void {
+		register_taxonomy(
+			'test_vendor',
+			'product',
+			array( 'capabilities' => array( 'edit_terms' => 'edit_test_vendors' ) )
+		);
+		add_filter( 'woocommerce_ability_product_term_taxonomies', static fn( $taxonomies ) => array_merge( $taxonomies, array( 'test_vendor' ) ) );
+		$input = array(
+			'taxonomy' => 'test_vendor',
+			'name'     => 'Acme',
+		);
+
+		$without_cap = $this->create( $input );
+		wp_get_current_user()->add_cap( 'edit_test_vendors' );
+		$with_cap = $this->create( $input );
+
+		$this->assertWPError( $without_cap );
+		$this->assertSame( 'ability_invalid_permissions', $without_cap->get_error_code() );
+		$this->assertIsArray( $with_cap );
+		$this->assertSame( 'Acme', get_term( $with_cap['term']['id'], 'test_vendor' )->name );
 	}
 
 	/**
@@ -672,7 +731,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field of a new and of an existing term in an after-save callback.
+	 * @testdox Should write a sent extension field of a new and of an existing term in an after-save callback, without rewriting the term.
 	 */
 	public function test_writes_extension_fields(): void {
 		$id = self::factory()->term->create(
@@ -690,6 +749,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 				'extensions' => array( 'test-ext' => array( 'label' => 'new' ) ),
 			)
 		);
+		$edits   = did_action( 'edited_term' );
 		$updated = $this->update(
 			array(
 				'taxonomy'   => 'product_tag',
@@ -701,6 +761,55 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'new', $created['term']['extensions']['test-ext']['label'] );
 		$this->assertSame( 'new', get_term_meta( $created['term']['id'], '_test_label', true ) );
 		$this->assertSame( 'changed', $updated['term']['extensions']['test-ext']['label'] );
+		$this->assertSame( 'Existing', $updated['term']['name'] );
+		$this->assertSame( $edits, did_action( 'edited_term' ), 'A field kept in term meta does not rewrite the term.' );
+	}
+
+	/**
+	 * @testdox Should save what a field's stage_callback sets on a new and on an existing term, also when the call sends no term field.
+	 */
+	public function test_saves_what_a_stage_callback_sets(): void {
+		$id = self::factory()->term->create(
+			array(
+				'taxonomy' => 'product_tag',
+				'name'     => 'Existing',
+			)
+		);
+		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'product_term',
+						'namespace'      => 'test-ext',
+						'field'          => 'note',
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static function ( \WP_Term $term, string $note ) {
+							$term->description = $note;
+						},
+					)
+				);
+			}
+		);
+
+		$created = $this->create(
+			array(
+				'taxonomy'   => 'product_tag',
+				'name'       => 'Sale',
+				'extensions' => array( 'test-ext' => array( 'note' => 'new' ) ),
+			)
+		);
+		$updated = $this->update(
+			array(
+				'taxonomy'   => 'product_tag',
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'note' => 'changed' ) ),
+			)
+		);
+
+		$this->assertSame( 'new', get_term( $created['term']['id'] )->description );
+		$this->assertSame( 'changed', get_term( $id )->description );
+		$this->assertSame( 'changed', $updated['term']['description'] );
 		$this->assertSame( 'Existing', $updated['term']['name'] );
 	}
 
@@ -829,7 +938,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 						'resource'      => 'product_term',
 						'namespace'     => 'test-ext',
 						'field'         => 'label',
-						'object_types'  => array( 'product_tag' ),
+						'object_types'  => array( 'include' => array( 'product_tag' ) ),
 						'output_schema' => array( 'type' => 'string' ),
 						'input_schema'  => array( 'type' => 'string' ),
 						'get_callback'  => static function ( \WP_Term $term ) {
@@ -842,16 +951,17 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 					array(
 						'resource'  => 'product_term',
 						'namespace' => 'test-ext',
-						'callback'  => static fn( \WP_Term $term ) => 'Refused' === $term->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
+						'callback'  => static fn( ValidationContext $context ) => 'Refused' === $context->object()->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
 					)
 				);
 				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'product_term',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $saved, array $context ) {
+						'callback'  => static function ( AfterSaveContext $context ) {
+							$saved = $context->saved();
 							foreach ( $saved as $term ) {
-								$label = $context['fields'][ $term ]['label'] ?? null;
+								$label = $context->sent( $term )['label'] ?? null;
 								if ( 'fail' === $label ) {
 									return new \WP_Error( 'sync_failed', 'The after-save callback failed.' );
 								}

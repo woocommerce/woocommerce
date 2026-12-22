@@ -128,10 +128,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		mockProductsState.productVariations = {};
 		mockProductsState.findProduct.mockReturnValue( null );
 		mockGetConfig.mockReturnValue( {
-			errorMessages: {
-				variableProductMissingAttributes: 'Choose options.',
-				variableProductOutOfStock: 'Variation unavailable.',
-			},
 			variationOptionLabels: {
 				outOfStock: '%s, out of stock',
 			},
@@ -534,7 +530,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		expect( mockProductContext?.variationId ).toBe( 101 );
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'variableProductOutOfStock',
-			message: 'Variation unavailable.',
 			group: 'variable-product',
 		} );
 
@@ -545,7 +540,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		getRegisteredStore().callbacks.validateVariation();
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'variableProductMissingAttributes',
-			message: 'Choose options.',
 			group: 'variable-product',
 		} );
 	} );
@@ -571,4 +565,36 @@ describe( 'Add to Cart + Options variation selector store', () => {
 			expect( mockSetQuantity ).toHaveBeenCalledWith( 101, expected );
 		}
 	);
+
+	// Reading the state subscribes the watcher to it. If a run reads nothing,
+	// the watcher never runs again.
+	it( 'reads the constraints and quantity but keeps the value while the input has focus', () => {
+		const input = document.createElement( 'input' );
+		input.type = 'number';
+		input.value = '10';
+		document.body.appendChild( input );
+		input.focus();
+		mockGetElement.mockReturnValue( { ref: input } );
+
+		const readConstraints = jest.fn( () => ( { minimum: 4, maximum: 8 } ) );
+		const readQuantity = jest.fn( () => 10 );
+		mockProductsState.productVariationInContext = {
+			id: 101,
+			get add_to_cart() {
+				return readConstraints();
+			},
+		};
+		mockContext.quantity = {
+			get 101() {
+				return readQuantity();
+			},
+		};
+
+		getRegisteredStore().callbacks.watchQuantityConstraints();
+		input.remove();
+
+		expect( readConstraints ).toHaveBeenCalled();
+		expect( readQuantity ).toHaveBeenCalled();
+		expect( mockSetQuantity ).not.toHaveBeenCalled();
+	} );
 } );

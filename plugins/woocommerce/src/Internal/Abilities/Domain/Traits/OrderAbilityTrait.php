@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -206,7 +206,7 @@ trait OrderAbilityTrait {
 				'line_items'           => array(
 					'type'        => 'array',
 					'description' => __( 'Order line items. Only present when include_line_items is true.', 'woocommerce' ),
-					'items'       => ExtensibleAbilities::add_fields_schema(
+					'items'       => ExtensibleAbilitiesRuntime::add_fields_schema(
 						array(
 							'type'                 => 'object',
 							'properties'           => array(
@@ -232,7 +232,7 @@ trait OrderAbilityTrait {
 							'additionalProperties' => false,
 						),
 						'order_item',
-						self::order_item_field_filter( 'line_item' )
+						self::order_item_field_filter( array( 'line_item' ) )
 					),
 				),
 				'shipping'             => array(
@@ -250,7 +250,7 @@ trait OrderAbilityTrait {
 						'total'        => array( 'type' => 'string' ),
 						'total_tax'    => array( 'type' => 'string' ),
 					),
-					'shipping'
+					array( 'shipping' )
 				),
 				'fee_lines'            => self::get_order_lines_schema(
 					array(
@@ -264,7 +264,7 @@ trait OrderAbilityTrait {
 						'total'      => array( 'type' => 'string' ),
 						'total_tax'  => array( 'type' => 'string' ),
 					),
-					'fee'
+					array( 'fee' )
 				),
 				'coupon_lines'         => self::get_order_lines_schema(
 					array(
@@ -273,7 +273,18 @@ trait OrderAbilityTrait {
 						'discount'     => array( 'type' => 'string' ),
 						'discount_tax' => array( 'type' => 'string' ),
 					),
-					'coupon'
+					array( 'coupon' )
+				),
+				'custom_lines'         => self::get_order_lines_schema(
+					array(
+						'id'   => array( 'type' => 'integer' ),
+						'type' => array(
+							'type'        => 'string',
+							'description' => __( 'Order item type that an extension registers, such as gift_card.', 'woocommerce' ),
+						),
+						'name' => array( 'type' => 'string' ),
+					),
+					self::get_custom_order_item_types()
 				),
 				'tax_lines'            => self::get_order_lines_schema(
 					array(
@@ -289,17 +300,17 @@ trait OrderAbilityTrait {
 			),
 			'additionalProperties' => false,
 		);
-		return ExtensibleAbilities::add_fields_schema( $schema, 'order' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order' );
 	}
 
 	/**
 	 * Schema of one kind of order line other than line items. The include_lines input describes when they are present.
 	 *
-	 * @param array       $properties Properties of one line.
-	 * @param string|null $item_type  Order item type of the line, such as `fee`, to list the extension fields that apply to it. Null lists none.
+	 * @param array         $properties Properties of one line.
+	 * @param string[]|null $item_types Order item types of the line, such as `fee`, to list the extension fields that apply to them. Null lists none.
 	 * @return array
 	 */
-	private static function get_order_lines_schema( array $properties, ?string $item_type = null ): array {
+	private static function get_order_lines_schema( array $properties, ?array $item_types = null ): array {
 		$schema = array(
 			'type'                 => 'object',
 			'properties'           => $properties,
@@ -307,20 +318,46 @@ trait OrderAbilityTrait {
 		);
 		return array(
 			'type'  => 'array',
-			'items' => null === $item_type ? $schema : ExtensibleAbilities::add_fields_schema( $schema, 'order_item', self::order_item_field_filter( $item_type ) ),
+			'items' => null === $item_types ? $schema : ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order_item', self::order_item_field_filter( $item_types ) ),
 		);
 	}
 
 	/**
-	 * Field filter for add_fields_schema() that keeps the order item fields whose `object_types` include an item type.
+	 * Field filter for add_fields_schema() that keeps the order item fields that apply to one of the item types.
 	 *
-	 * @param string $item_type Order item type, such as `line_item` or `fee`.
+	 * @param string[] $item_types Order item types, such as `line_item` or `fee`.
 	 * @return callable
 	 */
-	private static function order_item_field_filter( string $item_type ): callable {
-		return static function ( array $args ) use ( $item_type ): bool {
-			return empty( $args['object_types'] ) || in_array( $item_type, $args['object_types'], true );
+	private static function order_item_field_filter( array $item_types ): callable {
+		return static function ( array $args ) use ( $item_types ): bool {
+			foreach ( $item_types as $item_type ) {
+				if ( ExtensibleAbilitiesRuntime::field_applies_to_type( $args, $item_type ) ) {
+					return true;
+				}
+			}
+			return false;
 		};
+	}
+
+	/**
+	 * Order item types that extensions register with the woocommerce_order_type_to_group filter.
+	 *
+	 * Each type needs its own group. WC_Abstract_Order::get_items() caches items by group, so a type that
+	 * shares a group with another type returns that type's items and not its own, in Core and here alike.
+	 *
+	 * @return string[]
+	 */
+	private static function get_custom_order_item_types(): array {
+		$core_types = \WC_Abstract_Order::CORE_ITEM_TYPES_TO_GROUP;
+
+		/**
+		 * This filter is documented in includes/abstracts/abstract-wc-order.php.
+		 *
+		 * @since 3.0.0
+		 */
+		$types = array_keys( (array) apply_filters( 'woocommerce_order_type_to_group', $core_types ) );
+
+		return array_values( array_diff( array_filter( $types, 'is_string' ), array_keys( $core_types ) ) );
 	}
 
 	/**
@@ -436,17 +473,19 @@ trait OrderAbilityTrait {
 	}
 
 	/**
-	 * Format an order after a save, retaining the saved object if reloading fails.
-	 * The reload picks up what the after-save callbacks wrote to storage, which the saved object does not reflect.
+	 * Format an order as it is stored after a save, so the response shows what hooks and after-save callbacks wrote.
 	 *
 	 * @param \WC_Order $order    Saved order object.
 	 * @param string[]  $includes Optional parts, as for format_order_for_response().
-	 * @return array|\WP_Error
+	 * @return array|\WP_Error A WP_Error when the order cannot be read back.
 	 */
 	protected static function format_saved_order_for_response( \WC_Order $order, array $includes = array() ) {
 		$stored = wc_get_order( $order->get_id() );
+		if ( ! $stored instanceof \WC_Order ) {
+			return new \WP_Error( 'woocommerce_ability_order_not_read_back', __( 'The order was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
-		return self::format_order_for_response( $stored instanceof \WC_Order ? $stored : $order, $includes );
+		return self::format_order_for_response( $stored, $includes );
 	}
 
 	/**
@@ -457,7 +496,7 @@ trait OrderAbilityTrait {
 	 * @return array|\WP_Error
 	 */
 	protected static function format_orders_for_response( array $orders, array $includes ) {
-		ExtensibleAbilities::prime( 'order', $orders );
+		ExtensibleAbilitiesRuntime::prime( 'order', $orders );
 		$items = array();
 		if ( in_array( 'line_items', $includes, true ) ) {
 			$product_ids = array();
@@ -477,11 +516,12 @@ trait OrderAbilityTrait {
 			}
 		}
 		if ( in_array( 'lines', $includes, true ) ) {
+			$custom_types = self::get_custom_order_item_types();
 			foreach ( $orders as $order ) {
-				array_push( $items, ...array_values( $order->get_shipping_methods() ), ...array_values( $order->get_fees() ), ...array_values( $order->get_coupons() ) );
+				array_push( $items, ...array_values( $order->get_shipping_methods() ), ...array_values( $order->get_fees() ), ...array_values( $order->get_coupons() ), ...array_values( $order->get_items( $custom_types ) ) );
 			}
 		}
-		ExtensibleAbilities::prime( 'order_item', $items );
+		ExtensibleAbilitiesRuntime::prime( 'order_item', $items );
 
 		$formatted = array();
 		foreach ( $orders as $order ) {
@@ -508,7 +548,7 @@ trait OrderAbilityTrait {
 	 * Format an order for ability output.
 	 *
 	 * @param \WC_Order $order    Order object.
-	 * @param string[]  $includes Optional parts: `line_items`, and `lines` for the shipping, fee, coupon and tax lines.
+	 * @param string[]  $includes Optional parts: `line_items`, and `lines` for the shipping, fee, coupon, tax and custom lines.
 	 * @return array|\WP_Error A WP_Error when an extension field fails or returns a value its schema does not allow.
 	 */
 	protected static function format_order_for_response( \WC_Order $order, array $includes ) {
@@ -543,7 +583,7 @@ trait OrderAbilityTrait {
 					continue;
 				}
 
-				$line_item = ExtensibleAbilities::add_fields_to_object(
+				$line_item = ExtensibleAbilitiesRuntime::add_fields_to_object(
 					self::format_line_item_for_response( $item ),
 					'order_item',
 					$item
@@ -580,7 +620,7 @@ trait OrderAbilityTrait {
 			)
 		);
 
-		return ExtensibleAbilities::add_fields_to_object( $data, 'order', $order );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'order', $order );
 	}
 
 	/**
@@ -615,7 +655,8 @@ trait OrderAbilityTrait {
 	}
 
 	/**
-	 * Format the shipping, fee, coupon and tax lines of an order, with the keys of wc/v3/orders. Tax lines have no extension fields.
+	 * Format the shipping, fee, coupon, tax and custom lines of an order. Custom lines are the items of the types that
+	 * extensions register. Tax lines have no extension fields.
 	 *
 	 * @param \WC_Order $order Order object.
 	 * @return array|\WP_Error A WP_Error when an extension field fails or returns a value its schema does not allow.
@@ -659,13 +700,23 @@ trait OrderAbilityTrait {
 					);
 				},
 			),
+			'custom_lines'   => array(
+				$order->get_items( self::get_custom_order_item_types() ),
+				static function ( \WC_Order_Item $item ): array {
+					return array(
+						'id'   => $item->get_id(),
+						'type' => $item->get_type(),
+						'name' => $item->get_name(),
+					);
+				},
+			),
 		);
 
 		$data = array();
 		foreach ( $lines as $key => list( $items, $format ) ) {
 			$data[ $key ] = array();
 			foreach ( $items as $item ) {
-				$line = ExtensibleAbilities::add_fields_to_object( $format( $item ), 'order_item', $item );
+				$line = ExtensibleAbilitiesRuntime::add_fields_to_object( $format( $item ), 'order_item', $item );
 				if ( is_wp_error( $line ) ) {
 					return $line;
 				}

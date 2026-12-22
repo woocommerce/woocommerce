@@ -1,0 +1,65 @@
+// WooCommerce > Settings > AI tools > AI shopping and AI shopping health: an admin-ui Page in the settings
+// form, in place of the WooCommerce header and the settings tabs, edge to edge.
+body.woocommerce_page_wc-settings:has(.wc-settings-section-page) {
+	.woocommerce-layout__header {
+		display: none;
+	}
+
+	#wpbody {
+		margin-top: 0;
+	}
+
+	#wpcontent {
+		padding-inline-start: 0;
+	}
+
+	.wrap.woocommerce {
+		margin: 0;
+	}
+
+	// The page header runs edge to edge; the settings form's 30px side padding would inset it.
+	#mainform {
+		padding-inline: 0;
+
+		// The settings pages pull their tab strip over that padding; the breadcrumbs keep the header's own.
+		.wc-settings-section-page nav {
+			margin: 0;
+		}
+	}
+
+	// Popovers open above the cards; @wordpress/ui leaves their z-index to the page.
+	--wp-ui-popover-z-index: 100000;
+
+	// Messages from the last save, such as "Your settings have been saved.", above the page.
+	#mainform > :is(.updated, .error, .notice) {
+		margin: var(--wpds-dimension-gap-lg) var(--wpds-dimension-padding-2xl) 0;
+	}
+}
+
+// The trail back to AI tools on the AI shopping and AI shopping health sections.
+.wc-ai-shopping-breadcrumbs {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+
+	li {
+		display: flex;
+		align-items: center;
+		margin: 0;
+	}
+
+	// The page title is semibold in the design. @wordpress/ui's heading rules set medium with the same
+	// specificity as `.x h1` and load later, so this one needs the extra `li`.
+	li > h1 {
+		margin: 0;
+		padding: 0;
+		font-weight: 600;
+		line-height: 20px;
+	}
+
+	&__separator {
+		margin-inline: var(--wpds-dimension-gap-sm);
+		color: var(--wpds-color-stroke-surface-neutral);
+		user-select: none;
+	}
+}

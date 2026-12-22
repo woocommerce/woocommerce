@@ -567,7 +567,8 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $order->apply_coupon( 'fixed-cart-25' ), 'The coupon should apply to the order' );
 		$coupon_items = array_values( $order->get_items( 'coupon' ) );
-		$this->assertEquals( 8.33, $coupon_items[0]->get_discount(), 'The coupon should record no more than the line price' );
+		// £9.99 less the 20% base tax: the £1.665 tax rounds half up, so the line price is £8.32.
+		$this->assertEquals( 8.32, $coupon_items[0]->get_discount(), 'The coupon should record no more than the line price' );
 		$this->assertEquals( 10, $order->get_total(), 'Only shipping should remain to pay' );
 	}
 
@@ -3386,5 +3387,41 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 
 		$order->remove_coupon( 'count-once' );
 		$this->assertSame( 0, ( new WC_Coupon( 'count-once' ) )->get_usage_count(), 'Removing the coupon should give the use back.' );
+	}
+
+	/**
+	 * @testdox Deleting an order that was never saved returns false.
+	 */
+	public function test_delete_returns_false_for_unsaved_order(): void {
+		$order = new WC_Order();
+
+		$this->assertFalse( $order->delete(), 'Trashing an unsaved order should report failure.' );
+		$this->assertFalse( $order->delete( true ), 'Permanently deleting an unsaved order should report failure.' );
+	}
+
+	/**
+	 * @testdox Permanently deleting an order through the object that trashed it returns false and leaves the order in the trash.
+	 */
+	public function test_force_delete_after_trash_returns_false(): void {
+		$order = wc_create_order();
+		$id    = $order->get_id();
+
+		$this->assertTrue( $order->delete(), 'Trashing should succeed.' );
+		$this->assertSame( 0, $order->get_id(), 'Trashing should clear the object ID.' );
+
+		$this->assertFalse( $order->delete( true ), 'Deleting through an object without an ID should report failure.' );
+		$this->assertSame( OrderStatus::TRASH, wc_get_order( $id )->get_status(), 'The order should stay in the trash.' );
+	}
+
+	/**
+	 * @testdox A trashed order can be permanently deleted after loading it again.
+	 */
+	public function test_force_delete_after_trash_with_reloaded_order(): void {
+		$order = wc_create_order();
+		$id    = $order->get_id();
+		$order->delete();
+
+		$this->assertTrue( wc_get_order( $id )->delete( true ), 'Permanently deleting the reloaded order should succeed.' );
+		$this->assertFalse( wc_get_order( $id ), 'The order should no longer exist.' );
 	}
 }

@@ -94,3 +94,44 @@ describe( 'prepare', () => {
 		expect( request.signal ).toBe( controller.signal );
 	} );
 } );
+
+describe( 'request source header', () => {
+	beforeEach( () => {
+		mockedApiFetch.mockReset();
+		mockedApiFetch.mockResolvedValue( {} );
+	} );
+
+	it.each( [
+		[
+			'prepare',
+			() =>
+				prepare( {
+					file: new File( [ 'a,b' ], 'a.csv', { type: 'text/csv' } ),
+					delimiter: ',',
+					notifyCustomer: false,
+					updateExisting: true,
+				} ),
+		],
+		[
+			'runChunk',
+			() =>
+				runChunk( {
+					token: 'tok',
+					offset: 0,
+					limit: 100,
+					mapping: { 0: 'order_number' },
+					notifyCustomer: false,
+					updateExisting: true,
+				} ),
+		],
+	] )( '%s sends the header of the import wizard', async ( _name, call ) => {
+		await call();
+
+		const request = mockedApiFetch.mock.calls[ 0 ][ 0 ] as {
+			headers?: Record< string, string >;
+		};
+		expect( request.headers ).toEqual( {
+			'X-WC-Fulfillments-UI': 'true',
+		} );
+	} );
+} );

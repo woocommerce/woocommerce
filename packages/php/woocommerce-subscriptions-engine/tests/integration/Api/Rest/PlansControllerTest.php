@@ -62,6 +62,20 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 		$this->assertSame( 401, $response->get_status() );
 	}
 
+	public function test_delete_requires_manage_woocommerce(): void {
+		wp_set_current_user( $this->admin_id );
+		$id = $this->create_plan( 'Guarded' );
+
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$this->assertIsInt( $customer_id );
+		wp_set_current_user( $customer_id );
+
+		$response = $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query() );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertNotNull( Plans::get( $id ), 'A refused DELETE keeps the plan.' );
+	}
+
 	public function test_patch_replaces_a_policy_wholesale_and_keeps_omitted_policies(): void {
 		wp_set_current_user( $this->admin_id );
 
@@ -1455,7 +1469,10 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 					)
 				)->get_status()
 			);
+			$this->assertSame( 400, $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query( $extension_slug ) )->get_status() );
 		}
+
+		$this->assertNotNull( Plans::get( $id ), 'A refused DELETE keeps the plan.' );
 	}
 
 	public function test_extension_slugs_outside_the_slug_format_are_refused_with_invalid_pattern(): void {
@@ -1496,11 +1513,12 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 				'invalid_pattern',
 				sprintf( 'PATCH, "%s"', $extension_slug )
 			);
+			$this->assert_invalid_param( $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query( $extension_slug ) ), 'extension_slug', 'invalid_pattern', sprintf( 'DELETE, "%s"', $extension_slug ) );
 		}
 
 		$stored = Plans::get( $id );
 		$this->assertNotNull( $stored );
-		$this->assertSame( 'Scoped', $stored->get_name(), 'A refused PATCH writes nothing.' );
+		$this->assertSame( 'Scoped', $stored->get_name(), 'A refused PATCH or DELETE writes nothing.' );
 	}
 
 	public function test_get_item_answers_a_failed_plan_read_with_a_500(): void {
@@ -1579,11 +1597,15 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 			);
 			$this->assertSame( 404, $patch->get_status() );
 			$this->assertSame( 'woocommerce_subscriptions_engine_plan_not_found', $this->response_data( $patch )['code'] );
+
+			$delete = $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query() );
+			$this->assertSame( 404, $delete->get_status() );
+			$this->assertSame( 'woocommerce_subscriptions_engine_plan_not_found', $this->response_data( $delete )['code'] );
 		}
 
 		$foreign = Plans::get( $foreign_id );
 		$this->assertNotNull( $foreign );
-		$this->assertSame( 'Foreign', $foreign->get_name(), 'A PATCH under another slug writes nothing.' );
+		$this->assertSame( 'Foreign', $foreign->get_name(), 'A PATCH or DELETE under another slug writes nothing.' );
 
 		$own = $this->request( 'GET', self::BASE . '/' . $foreign_id, array(), array( 'extension_slug' => 'woocommerce-subscriptions-test' ) );
 		$this->assertSame( 200, $own->get_status(), 'The plan resolves under its own slug.' );
@@ -1743,13 +1765,91 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 		$this->assertSame( PlanStatus::ACTIVE, $this->response_data( $restored )['status'] );
 	}
 
-	public function test_delete_route_is_not_exposed(): void {
+	public function test_delete_without_force_answers_501_and_keeps_the_plan(): void {
 		wp_set_current_user( $this->admin_id );
-		$id = $this->create_plan( 'Delete guard' );
+		$id = $this->create_plan( 'Kept' );
 
-		$response = rest_do_request( new WP_REST_Request( 'DELETE', self::BASE . '/' . $id ) );
+		$response = $this->request( 'DELETE', self::BASE . '/' . $id, array(), array( 'extension_slug' => self::EXTENSION_SLUG ) );
 
-		$this->assertContains( $response->get_status(), array( 404, 405 ), 'DELETE must not remove plans.' );
+		$this->assertSame( 501, $response->get_status() );
+		$this->assertSame( 'rest_trash_not_supported', $this->response_data( $response )['code'] );
+		$this->assertNotNull( Plans::get( $id ), 'DELETE without force keeps the plan.' );
+	}
+
+	public function test_delete_with_force_removes_the_plan_and_returns_it_as_previous(): void {
+		wp_set_current_user( $this->admin_id );
+		$id = $this->create_plan( 'Doomed' );
+		Plans::add_meta( $id, self::EXTENSION_SLUG, 'note', 'one' );
+
+		$before = $this->request( 'GET', self::BASE . '/' . $id, array(), array( 'extension_slug' => self::EXTENSION_SLUG ) );
+		$this->assertSame( 200, $before->get_status() );
+
+		$response = $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query() );
+
+		$this->assertSame( 200, $response->get_status() );
+		$data = $this->response_data( $response );
+		$this->assertTrue( $data['deleted'] );
+		$this->assertEquals( $this->response_data( $before ), $data['previous'], 'previous is the plan as GET returned it.' );
+		$this->assertNull( Plans::get( $id ) );
+		$this->assertSame( array(), Plans::get_meta( $id ) );
+
+		$again = $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query() );
+		$this->assertSame( 404, $again->get_status(), 'A deleted plan reads as missing.' );
+	}
+
+	public function test_delete_answers_a_failed_delete_with_a_logged_500(): void {
+		wp_set_current_user( $this->admin_id );
+		$id = $this->create_plan( 'Doomed to fail' );
+
+		$errors  = array();
+		$capture = static function ( $message, $level, $context ) use ( &$errors ) {
+			if ( 'error' === $level && is_string( $message ) && is_array( $context ) && 'woocommerce-subscriptions-engine' === ( $context['source'] ?? null ) ) {
+				$errors[] = $message;
+			}
+			return $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $capture, 10, 3 );
+		$this->fail_next_query( '/^\s*DELETE p, m FROM \S*selling_plans\b/' );
+
+		try {
+			$response = $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query() );
+		} finally {
+			remove_filter( 'woocommerce_logger_log_message', $capture, 10 );
+		}
+
+		$this->assertSame( 500, $response->get_status() );
+		$data = $this->response_data( $response );
+		$this->assertSame( 'woocommerce_subscriptions_engine_plan_delete_failed', $data['code'] );
+		$this->assertSame( 'The plan could not be deleted.', $data['message'] );
+		$this->assertStringNotContainsString( 'table_that_does_not_exist', (string) wp_json_encode( $response->get_data() ), 'Database details stay out of the response.' );
+		$this->assertNotEmpty( $errors, 'A failed delete is logged.' );
+		$this->assertStringContainsString( 'table_that_does_not_exist', $errors[0], 'The log carries the database error.' );
+		$this->assertNotNull( Plans::get( $id ), 'A failed delete keeps the plan.' );
+	}
+
+	public function test_delete_answers_a_failed_plan_read_with_a_500(): void {
+		wp_set_current_user( $this->admin_id );
+		$id = $this->create_plan( 'Stored' );
+		$this->fail_next_query( '/^\s*SELECT \* FROM \S*selling_plans WHERE id/' );
+
+		$response = $this->request( 'DELETE', self::BASE . '/' . $id, array(), $this->delete_query() );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'woocommerce_subscriptions_engine_plan_read_failed', $this->response_data( $response )['code'] );
+		$this->assertNotNull( Plans::get( $id ), 'A failed read deletes nothing.' );
+	}
+
+	/**
+	 * Query params of a forced DELETE.
+	 *
+	 * @param string $extension_slug Extension slug.
+	 * @return array<string, string>
+	 */
+	private function delete_query( string $extension_slug = self::EXTENSION_SLUG ): array {
+		return array(
+			'extension_slug' => $extension_slug,
+			'force'          => 'true',
+		);
 	}
 
 	/**

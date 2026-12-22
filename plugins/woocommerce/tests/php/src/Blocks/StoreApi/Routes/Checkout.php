@@ -37,6 +37,18 @@ class Checkout extends \WP_Test_REST_TestCase {
 	const TEST_COUPON_CODE = 'test_coupon_code';
 
 	/**
+	 * Hooks fired while placing an order, in the order a successful checkout fires them.
+	 */
+	private const CHECKOUT_STEP_HOOKS = array(
+		'woocommerce_store_api_checkout_update_customer_from_request',
+		'woocommerce_store_api_checkout_order_created',
+		'woocommerce_store_api_checkout_update_order_meta',
+		'woocommerce_store_api_checkout_update_order_from_request',
+		'woocommerce_store_api_checkout_order_processed',
+		'woocommerce_rest_checkout_process_payment_with_context',
+	);
+
+	/**
 	 * Product IDs shared by the class.
 	 *
 	 * @var int[]
@@ -361,6 +373,96 @@ class Checkout extends \WP_Test_REST_TestCase {
 		);
 		$response = rest_get_server()->dispatch( $request );
 		$this->assertEquals( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+	}
+
+	/**
+	 * Record each checkout step hook as it fires.
+	 *
+	 * @return \ArrayObject Names of the hooks that fired, in order.
+	 */
+	private function record_checkout_step_hooks(): \ArrayObject {
+		$fired = new \ArrayObject();
+		foreach ( self::CHECKOUT_STEP_HOOKS as $hook ) {
+			add_action(
+				$hook,
+				function () use ( $fired, $hook ) {
+					$fired[] = $hook;
+				},
+				1
+			);
+		}
+		return $fired;
+	}
+
+	/**
+	 * Place an order with the fallback addresses and BACS, replacing the given body fields.
+	 *
+	 * @param array $overrides Body fields to replace.
+	 * @return \WP_REST_Response
+	 */
+	private function place_order_with_fallback_addresses( array $overrides = array() ) {
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array_merge(
+				array(
+					'billing_address'  => (object) $this->get_fallback_billing_address(),
+					'shipping_address' => (object) $this->get_fallback_shipping_address(),
+					'payment_method'   => WC_Gateway_BACS::ID,
+				),
+				$overrides
+			)
+		);
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Assert the checkout was refused with the given error, without reaching order_processed or payment.
+	 *
+	 * @param \WP_REST_Response $response   Checkout response.
+	 * @param string            $error_code Expected error code.
+	 * @param \ArrayObject      $fired      Hooks that fired, from record_checkout_step_hooks().
+	 */
+	private function assert_refused_before_order_processed( $response, string $error_code, \ArrayObject $fired ): void {
+		$this->assertSame( 400, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( $error_code, $response->get_data()['code'] );
+		$this->assertNotContains( 'woocommerce_store_api_checkout_order_processed', $fired->getArrayCopy() );
+		$this->assertNotContains( 'woocommerce_rest_checkout_process_payment_with_context', $fired->getArrayCopy() );
+	}
+
+	/**
+	 * @testdox A successful checkout fires each checkout hook once, in order.
+	 */
+	public function test_successful_checkout_fires_checkout_hooks_in_order(): void {
+		$fired = $this->record_checkout_step_hooks();
+
+		$response = $this->place_order_with_fallback_addresses();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy() );
+	}
+
+	/**
+	 * @testdox An order that needs payment is refused without a payment method, before order_processed fires.
+	 */
+	public function test_checkout_without_payment_method_is_refused_before_order_processed(): void {
+		$fired = $this->record_checkout_step_hooks();
+
+		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_checkout_missing_payment_method', $fired );
+	}
+
+	/**
+	 * @testdox A billing address without an email is refused before order_processed fires.
+	 */
+	public function test_checkout_without_billing_email_is_refused_before_order_processed(): void {
+		$fired           = $this->record_checkout_step_hooks();
+		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
+
+		$response = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_missing_email_address', $fired );
 	}
 
 	/**
@@ -3236,6 +3338,83 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$this->expectExceptionMessage( 'This is a custom validation error' );
 
 		$method->invoke( $order_controller, $order );
+	}
+
+	/**
+	 * @testdox Checkout charges local pickup tax only when local pickup is taxable ($tax_status).
+	 *
+	 * @testWith ["none", 0.0, 38.0]
+	 *           ["taxable", 0.5, 38.5]
+	 * @param string $tax_status            Local pickup tax status.
+	 * @param float  $expected_shipping_tax Expected tax on the 5.00 pickup cost at 10%.
+	 * @param float  $expected_total        Expected order total: 30.00 of items, 3.00 item tax, 5.00 pickup, and the pickup tax.
+	 */
+	public function test_checkout_local_pickup_tax_status( string $tax_status, float $expected_shipping_tax, float $expected_total ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		$this->inserted_tax_rate_ids[] = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'US',
+				'tax_rate_state'    => 'CA',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'CA Sales Tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+			)
+		);
+
+		$pickup_settings               = get_option( 'woocommerce_pickup_location_settings' );
+		$pickup_settings['cost']       = '5';
+		$pickup_settings['tax_status'] = $tax_status;
+		update_option( 'woocommerce_pickup_location_settings', $pickup_settings );
+		WC()->shipping()->unregister_shipping_methods();
+		\WC_Cache_Helper::get_transient_version( 'shipping', true );
+
+		WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
+
+		$address = array(
+			'first_name' => 'test',
+			'last_name'  => 'test',
+			'address_1'  => 'test',
+			'city'       => 'test',
+			'state'      => 'CA',
+			'postcode'   => '12345',
+			'country'    => 'US',
+		);
+
+		// The quote the shopper sees at checkout, before the order is placed.
+		WC()->customer->set_billing_location( 'US', 'CA', '12345', 'test' );
+		WC()->customer->set_shipping_location( 'US', 'CA', '12345', 'test' );
+		WC()->cart->calculate_totals();
+		$this->assertEqualsWithDelta( $expected_shipping_tax, (float) WC()->cart->get_shipping_tax(), 0.001, 'The checkout quote should tax pickup only when it is taxable.' );
+		$this->assertEqualsWithDelta( $expected_total, (float) WC()->cart->get_total( 'edit' ), 0.001 );
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'billing_address'  => (object) array_merge( $address, array( 'email' => 'test@test.com' ) ),
+				'shipping_address' => (object) $address,
+				'payment_method'   => WC_Gateway_BACS::ID,
+			)
+		);
+
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
+
+		$order          = wc_get_order( $response->get_data()['order_id'] );
+		$shipping_lines = $order->get_items( 'shipping' );
+		$this->assertCount( 1, $shipping_lines );
+
+		$shipping_line = reset( $shipping_lines );
+		$this->assertSame( 'pickup_location', $shipping_line->get_method_id() );
+		$this->assertEqualsWithDelta( 5.0, (float) $shipping_line->get_total(), 0.001 );
+		$this->assertEqualsWithDelta( $expected_shipping_tax, (float) $shipping_line->get_total_tax(), 0.001, 'The saved pickup line should carry the tax checkout quoted.' );
+		$this->assertEqualsWithDelta( $expected_shipping_tax, (float) $order->get_shipping_tax(), 0.001 );
+		$this->assertEqualsWithDelta( 3.0, (float) $order->get_cart_tax(), 0.001 );
+		$this->assertEqualsWithDelta( $expected_total, (float) $order->get_total(), 0.001, 'The order total should match the quote, with pickup tax only when pickup is taxable.' );
 	}
 
 	/**
@@ -6139,22 +6318,22 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox is_valid_draft_order() keeps reusing a placed pending order in $country when the session fills the customer's empty billing state with the default location's state on the next request.
+	 * @testdox is_valid_draft_order() keeps reusing a placed pending order in $country when the customer's billing state is the default location's state, left over from an earlier request.
 	 * @testWith ["GB", "SW1A 1AA"]
 	 *           ["FR", "75001"]
 	 *
 	 * @param string $country  Country of the customer and the order: one with free-text states, one with none.
 	 * @param string $postcode Postcode of the customer and the order.
 	 */
-	public function test_placed_order_is_reused_when_session_fills_empty_billing_state( string $country, string $postcode ): void {
+	public function test_placed_order_is_reused_when_customer_has_leftover_default_state( string $country, string $postcode ): void {
 		$this->set_taxes_based_on( 'billing' );
 		$order = $this->create_pending_order_for_customer_without_state( $country, $postcode );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state();
 
-		$this->assertSame( 'CA', WC()->customer->get_billing_state(), 'Baseline: the session must fill the empty billing state with the shop state.' );
+		$this->assertSame( 'CA', WC()->customer->get_billing_state(), 'Baseline: the customer must keep the leftover shop state.' );
 		$this->assertSame( '', $order->get_billing_state(), 'Baseline: the placed order must have no billing state.' );
-		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A state the session filled in is not a move to another tax location, so the order must still be reused.' );
+		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A leftover default state is not a move to another tax location, so the order must still be reused.' );
 	}
 
 	/**
@@ -6164,26 +6343,26 @@ class Checkout extends \WP_Test_REST_TestCase {
 		update_option( 'woocommerce_calc_taxes', 'no' );
 		$order = $this->create_pending_order_for_customer_without_state( 'GB', 'SW1A 1AA' );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state();
 		// A client that sends the billing address as the shipping address passes the filled-in state along.
 		WC()->customer->set_shipping_state( WC()->customer->get_billing_state() );
 
 		$this->assertSame( 'CA', WC()->customer->get_shipping_state(), 'Baseline: the customer must carry the shop state as the shipping state.' );
-		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A state the session filled in is not a move to another destination, so the order must still be reused.' );
+		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A leftover default state is not a move to another destination, so the order must still be reused.' );
 	}
 
 	/**
-	 * @testdox Checkout reuses a placed pending order when the retry sends back the billing state the session filled in.
+	 * @testdox Checkout reuses a placed pending order when the retry sends back the leftover default billing state the session holds.
 	 */
 	public function test_post_reuses_pending_order_when_request_returns_session_default_state(): void {
 		$this->set_taxes_based_on( 'billing' );
 		$order = $this->create_pending_order_for_customer_without_state( 'GB', 'SW1A 1AA' );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state();
 
 		$cart          = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) )->get_data();
 		$billing_state = ( (array) $cart['billing_address'] )['state'];
-		$this->assertSame( 'CA', $billing_state, 'Baseline: the cart response must hand the client the filled-in billing state.' );
+		$this->assertSame( 'CA', $billing_state, 'Baseline: the cart response must hand the client the leftover billing state.' );
 
 		$address = array(
 			'address_1' => '1 High St',
@@ -6215,13 +6394,13 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox is_valid_draft_order() keeps reusing a placed pending order when the default location changes after the session filled in the state.
+	 * @testdox is_valid_draft_order() keeps reusing a placed pending order when the default location changes after the customer got the default state.
 	 */
 	public function test_placed_order_is_reused_when_default_location_changes_after_fill(): void {
 		$this->set_taxes_based_on( 'billing' );
 		$order = $this->create_pending_order_for_customer_without_state( 'GB', 'SW1A 1AA' );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state();
 		// As when geolocation resolves the visitor on a later request.
 		add_filter(
 			'woocommerce_customer_default_location_array',
@@ -6236,17 +6415,17 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox is_valid_draft_order() keeps reusing a placed pending order when the filled-in state comes from a filtered default location.
+	 * @testdox is_valid_draft_order() keeps reusing a placed pending order when the leftover state comes from a filtered default location.
 	 */
 	public function test_placed_order_is_reused_when_filled_state_comes_from_filtered_default(): void {
 		add_filter( 'woocommerce_customer_default_location', static fn() => 'US:NY' );
 		$this->set_taxes_based_on( 'billing' );
 		$order = $this->create_pending_order_for_customer_without_state( 'GB', 'SW1A 1AA' );
 
-		$this->reload_customer_from_session();
+		$this->reload_customer_with_leftover_default_state( 'NY' );
 
-		$this->assertSame( 'NY', WC()->customer->get_billing_state(), 'Baseline: the session must fill the empty billing state from the filtered default.' );
-		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A state filled in from the default location is read as empty when it is not the shop base state either.' );
+		$this->assertSame( 'NY', WC()->customer->get_billing_state(), 'Baseline: the customer must keep the leftover state from the filtered default.' );
+		$this->assertTrue( $this->get_draft_order_checker()->is_draft( $order ), 'A leftover state from the default location is read as empty when it is not the shop base state either.' );
 	}
 
 	/**
@@ -6381,6 +6560,17 @@ class Checkout extends \WP_Test_REST_TestCase {
 	private function reload_customer_from_session(): void {
 		WC()->customer->save();
 		WC()->customer = new \WC_Customer( get_current_user_id(), true );
+	}
+
+	/**
+	 * Gives the customer the default location's state as their billing state and reloads them from the session.
+	 * Sessions and accounts saved before 11.5.0 still hold that state on addresses in other countries.
+	 *
+	 * @param string $state The default location's state.
+	 */
+	private function reload_customer_with_leftover_default_state( string $state = 'CA' ): void {
+		WC()->customer->set_billing_state( $state );
+		$this->reload_customer_from_session();
 	}
 
 	/**
@@ -7528,6 +7718,56 @@ class Checkout extends \WP_Test_REST_TestCase {
 			),
 			'The order note should name the gateway that returned no result.'
 		);
+	}
+
+	/**
+	 * @testdox Checkout needs the customer's own authentication for their Cart-Token cart, and returns none of their details without it.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $customer_authenticated Whether the request is authenticated as the customer.
+	 */
+	public function test_checkout_requires_the_customer_for_their_cart( bool $customer_authenticated ): void {
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		update_user_meta( $customer_id, 'billing_email', 'cart-owner@example.com' );
+		wp_set_current_user( $customer_authenticated ? $customer_id : 0 );
+
+		$old_server   = $_SERVER;
+		$old_session  = WC()->session;
+		$old_customer = WC()->customer;
+		$old_cart     = WC()->cart;
+		$load_count   = $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] ?? null;
+
+		try {
+			$_SERVER['HTTP_CART_TOKEN'] = \Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils::get_cart_token( (string) $customer_id );
+
+			// Start the request without the harness's guest cart, so the route loads the session the token names.
+			WC()->session  = null;
+			WC()->customer = null;
+			WC()->cart     = null;
+			unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
+
+			$response = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/checkout' ) );
+			$data     = $response->get_data();
+
+			if ( $customer_authenticated ) {
+				$this->assertSame( 200, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
+				$this->assertSame( 'cart-owner@example.com', ( (array) $data['billing_address'] )['email'] ?? null, 'The customer should see their own details' );
+			} else {
+				$this->assertSame( 401, $response->get_status(), 'Checkout should refuse a customer cart opened by a Cart-Token alone' );
+				$this->assertSame( 'woocommerce_rest_checkout_customer_login_required', $data['code'] ?? null );
+				$this->assertStringNotContainsString( 'cart-owner@example.com', (string) wp_json_encode( $data ), 'The customer details should not be returned' );
+			}
+		} finally {
+			$_SERVER       = $old_server;
+			WC()->session  = $old_session;
+			WC()->customer = $old_customer;
+			WC()->cart     = $old_cart;
+			if ( null !== $load_count ) {
+				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the action count changed by the test.
+				$GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] = $load_count;
+			}
+		}
 	}
 
 	/**
