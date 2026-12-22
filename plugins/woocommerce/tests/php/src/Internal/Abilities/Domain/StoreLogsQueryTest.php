@@ -357,7 +357,8 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		global $wpdb;
 
 		update_option( 'woocommerce_logs_default_handler', WC_Log_Handler_DB::class );
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}woocommerce_log" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// A temporary table shadows the log, because explicit IDs would raise its AUTO_INCREMENT for later tests.
+		$wpdb->query( "CREATE TEMPORARY TABLE {$wpdb->prefix}woocommerce_log SELECT * FROM {$wpdb->prefix}woocommerce_log LIMIT 0" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$now = time();
 		foreach ( array( 5, 10001, 10002, 58001, 58002, 60001 ) as $log_id ) {
 			$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -372,11 +373,39 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 			);
 		}
 
-		$result = $this->query();
+		try {
+			$result = $this->query();
+		} finally {
+			$wpdb->query( "DROP TEMPORARY TABLE {$wpdb->prefix}woocommerce_log" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		}
 
 		$this->assertSame( array( 'entry 60001', 'entry 58002', 'entry 58001', 'entry 10002' ), array_column( $result['entries'], 'message' ), 'Rows on a window edge should be read once, and rows below the span not at all.' );
 		$this->assertSame( 4, $result['total'] );
 		$this->assertEquals( (object) array( 'info' => 4 ), $result['sources'][0]['counts'] );
+	}
+
+	/**
+	 * @testdox Should return an error, not an incomplete result, when a database log query fails.
+	 */
+	public function test_returns_an_error_when_the_database_log_read_fails(): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_logs_default_handler', WC_Log_Handler_DB::class );
+		( new WC_Log_Handler_DB() )->handle( time(), 'info', 'Update started', array( 'source' => 'wc_db_updates' ) );
+		$break_window_query = static fn( string $query ): string => false !== strpos( $query, 'LEFT(message' ) ? 'SELECT * FROM missing_table' : $query;
+		add_filter( 'query', $break_window_query );
+
+		$suppress = $wpdb->suppress_errors( true );
+
+		try {
+			$result = $this->query();
+		} finally {
+			$wpdb->suppress_errors( $suppress );
+			remove_filter( 'query', $break_window_query );
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_store_log_unavailable', $result->get_error_code() );
 	}
 
 	/**

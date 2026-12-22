@@ -149,7 +149,8 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		$masker      = wc_get_container()->get( LogMessageMasker::class );
 		$entries     = array();
 		$total       = 0;
-		$raw_entries = $use_files ? self::read_file_entries( $requested, $filters ) : self::read_db_entries( $requested, $filters, $db_sources );
+		$db_failed   = false;
+		$raw_entries = $use_files ? self::read_file_entries( $requested, $filters ) : self::read_db_entries( $requested, $filters, $db_sources, $db_failed );
 		foreach ( $raw_entries as $entry ) {
 			$entry['message'] = 'fatal-errors' === $entry['source'] ? $masker->mask_fatal_error( $entry['message'] ) : $masker->mask( $entry['message'] );
 			if ( '' !== $search && false === stripos( $entry['message'], $search ) ) {
@@ -160,6 +161,10 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			if ( count( $entries ) > 2 * $per_page ) {
 				$entries = self::newest( $entries, $per_page );
 			}
+		}
+
+		if ( $db_failed ) {
+			return self::get_unavailable_error();
 		}
 
 		$sources = $use_files ? self::get_file_sources_metadata( $requested ) : self::format_db_sources_metadata( $db_sources );
@@ -325,7 +330,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				$size        = (int) $file->get_file_size();
 				$read_bytes  = min( $size, $bytes_left );
 				$bytes_left -= $read_bytes;
-				foreach ( self::parse_file( $file, $source, $size - $read_bytes ) as $entry ) {
+				foreach ( self::parse_file( $file, $source, $size - $read_bytes, $size ) as $entry ) {
 					if ( self::matches( $entry, $filters ) ) {
 						yield $entry;
 					}
@@ -341,9 +346,10 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	 * @param File   $file   Log file.
 	 * @param string $source Source of the file.
 	 * @param int    $skip   Bytes to skip from the start, so an oversized file is read from its newest part.
+	 * @param int    $end    Offset to stop reading at, so lines written during the read are not counted.
 	 * @return \Generator<array{source: string, timestamp: int, level: string, message: string}>
 	 */
-	private static function parse_file( File $file, string $source, int $skip ): \Generator {
+	private static function parse_file( File $file, string $source, int $skip, int $end ): \Generator {
 		$stream = $file->get_stream();
 		if ( false === $stream ) {
 			return;
@@ -354,7 +360,11 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		}
 
 		$entry = null;
-		for ( $line = fgets( $stream ); false !== $line; $line = fgets( $stream ) ) {
+		while ( ftell( $stream ) < $end ) {
+			$line = fgets( $stream );
+			if ( false === $line ) {
+				break;
+			}
 			$line = rtrim( $line, "\r\n" );
 			if ( preg_match( '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}) ([A-Z]+) (.*)$/s', $line, $matches ) && WC_Log_Levels::is_valid_level( strtolower( $matches[2] ) ) ) {
 				if ( null !== $entry ) {
@@ -384,9 +394,10 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	 * @param string[]                            $sources  Readable source names.
 	 * @param array                               $filters  Minimum severity and Unix timestamp bounds; 0 means no bound.
 	 * @param array<string, array<string, mixed>> $metadata Receives counts by level and the first and last time, by source.
+	 * @param bool                                $failed   Set when a query fails, so an incomplete read is not reported as complete.
 	 * @return \Generator<array{source: string, timestamp: int, level: string, message: string}>
 	 */
-	private static function read_db_entries( array $sources, array $filters, array &$metadata ): \Generator {
+	private static function read_db_entries( array $sources, array $filters, array &$metadata, bool &$failed ): \Generator {
 		global $wpdb;
 
 		if ( empty( $sources ) ) {
@@ -397,12 +408,20 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		$placeholders = implode( ',', array_fill( 0, count( $sources ), '%s' ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The log has no read API.
 		$upper = (int) $wpdb->get_var( "SELECT MAX(log_id) FROM {$table}" );
+		if ( self::last_query_failed() ) {
+			$failed = true;
+			return;
+		}
 		$lower = max( 0, $upper - self::MAX_DB_LOG_ID_SPAN );
 
 		while ( $upper > $lower ) {
 			$window_start = max( $lower, $upper - self::DB_WINDOW_SIZE );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per source; the log has no read API.
-			$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT timestamp, level, source, LEFT(message, %d) AS message FROM {$table} WHERE log_id > %d AND log_id <= %d AND source IN ({$placeholders}) ORDER BY log_id DESC", array_merge( array( LogMessageMasker::MAX_INPUT_BYTES, $window_start, $upper ), $sources ) ), ARRAY_A );
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT timestamp, level, source, LEFT(message, %d) AS message FROM {$table} WHERE log_id > %d AND log_id <= %d AND source IN ({$placeholders}) ORDER BY log_id DESC", array_merge( array( LogMessageMasker::MAX_INPUT_BYTES, $window_start, $upper ), $sources ) ), ARRAY_A );
+			if ( self::last_query_failed() ) {
+				$failed = true;
+				return;
+			}
 			$upper = $window_start;
 
 			foreach ( (array) $rows as $row ) {
@@ -440,6 +459,18 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	}
 
 	/**
+	 * Every wpdb query resets last_error, so it describes only the latest one.
+	 *
+	 * @phpstan-impure
+	 * @return bool
+	 */
+	private static function last_query_failed(): bool {
+		global $wpdb;
+
+		return '' !== $wpdb->last_error;
+	}
+
+	/**
 	 * Check an entry against the level and date filters.
 	 *
 	 * @param array $entry   Parsed entry.
@@ -473,7 +504,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	private static function get_unavailable_error(): \WP_Error {
 		return new \WP_Error(
 			'woocommerce_ability_store_log_unavailable',
-			__( 'The log directory could not be read.', 'woocommerce' ),
+			__( 'The store log could not be read.', 'woocommerce' ),
 			array( 'status' => 500 )
 		);
 	}
