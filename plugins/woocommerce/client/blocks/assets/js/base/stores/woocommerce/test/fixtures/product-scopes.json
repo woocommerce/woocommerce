@@ -1,0 +1,592 @@
+{
+	"products": {
+		"22": {
+			"id": 22,
+			"name": "T-shirt",
+			"type": "variable",
+			"prices": {
+				"price": "2000",
+				"regular_price": "2000",
+				"sale_price": "2000",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [
+				{
+					"id": 1,
+					"name": "Color",
+					"taxonomy": "pa_color",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 1,
+							"name": "Blue",
+							"slug": "blue"
+						},
+						{
+							"id": 2,
+							"name": "Red",
+							"slug": "red"
+						},
+						{
+							"id": 3,
+							"name": "Green",
+							"slug": "green"
+						}
+					]
+				},
+				{
+					"id": 2,
+					"name": "Size",
+					"taxonomy": "pa_size",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 1,
+							"name": "S",
+							"slug": "s"
+						},
+						{
+							"id": 2,
+							"name": "M",
+							"slug": "m"
+						},
+						{
+							"id": 3,
+							"name": "L",
+							"slug": "l"
+						}
+					]
+				}
+			],
+			"variations": [
+				{
+					"id": 101,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "blue"
+						},
+						{
+							"name": "Size",
+							"value": "m"
+						}
+					]
+				},
+				{
+					"id": 102,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "green"
+						},
+						{
+							"name": "Size",
+							"value": "m"
+						}
+					]
+				},
+				{
+					"id": 103,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "red"
+						},
+						{
+							"name": "Size",
+							"value": "m"
+						}
+					]
+				},
+				{
+					"id": 104,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "blue"
+						},
+						{
+							"name": "Size",
+							"value": "s"
+						}
+					]
+				}
+			]
+		},
+		"23": {
+			"id": 23,
+			"name": "Hoodie",
+			"type": "variable",
+			"prices": {
+				"price": "4000",
+				"regular_price": "4000",
+				"sale_price": "4000",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [
+				{
+					"id": 1,
+					"name": "Color",
+					"taxonomy": "pa_color",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 1,
+							"name": "Blue",
+							"slug": "blue"
+						},
+						{
+							"id": 2,
+							"name": "Red",
+							"slug": "red"
+						},
+						{
+							"id": 3,
+							"name": "Green",
+							"slug": "green"
+						}
+					]
+				},
+				{
+					"id": 2,
+					"name": "Size",
+					"taxonomy": "pa_size",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 1,
+							"name": "S",
+							"slug": "s"
+						},
+						{
+							"id": 2,
+							"name": "M",
+							"slug": "m"
+						},
+						{
+							"id": 3,
+							"name": "L",
+							"slug": "l"
+						}
+					]
+				}
+			],
+			"variations": [
+				{
+					"id": 111,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "red"
+						},
+						{
+							"name": "Size",
+							"value": "m"
+						}
+					]
+				},
+				{
+					"id": 112,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "red"
+						},
+						{
+							"name": "Size",
+							"value": "s"
+						}
+					]
+				}
+			]
+		},
+		"24": {
+			"id": 24,
+			"name": "Beanie",
+			"type": "variable",
+			"prices": {
+				"price": "1500",
+				"regular_price": "1500",
+				"sale_price": "1500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [
+				{
+					"id": 1,
+					"name": "Color",
+					"taxonomy": "pa_color",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 1,
+							"name": "Blue",
+							"slug": "blue"
+						},
+						{
+							"id": 2,
+							"name": "Red",
+							"slug": "red"
+						},
+						{
+							"id": 3,
+							"name": "Green",
+							"slug": "green"
+						}
+					]
+				}
+			],
+			"variations": [
+				{
+					"id": 121,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "red"
+						}
+					]
+				},
+				{
+					"id": 122,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "blue"
+						}
+					]
+				}
+			]
+		},
+		"25": {
+			"id": 25,
+			"name": "Cap",
+			"type": "simple",
+			"prices": {
+				"price": "1600",
+				"regular_price": "1600",
+				"sale_price": "1600",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"30": {
+			"id": 30,
+			"name": "Logo collection",
+			"type": "grouped",
+			"prices": {
+				"price": "1500",
+				"regular_price": "1500",
+				"sale_price": "1500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		}
+	},
+	"productVariations": {
+		"101": {
+			"id": 101,
+			"parent": 22,
+			"type": "variation",
+			"name": "T-shirt - Blue, M",
+			"prices": {
+				"price": "2000",
+				"regular_price": "2000",
+				"sale_price": "2000",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"102": {
+			"id": 102,
+			"parent": 22,
+			"type": "variation",
+			"name": "T-shirt - Green, M",
+			"prices": {
+				"price": "2100",
+				"regular_price": "2100",
+				"sale_price": "2100",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"103": {
+			"id": 103,
+			"parent": 22,
+			"type": "variation",
+			"name": "T-shirt - Red, M",
+			"prices": {
+				"price": "2000",
+				"regular_price": "2000",
+				"sale_price": "2000",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"104": {
+			"id": 104,
+			"parent": 22,
+			"type": "variation",
+			"name": "T-shirt - Blue, S",
+			"prices": {
+				"price": "1900",
+				"regular_price": "1900",
+				"sale_price": "1900",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"111": {
+			"id": 111,
+			"parent": 23,
+			"type": "variation",
+			"name": "Hoodie - Red, M",
+			"prices": {
+				"price": "4200",
+				"regular_price": "4200",
+				"sale_price": "4200",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"112": {
+			"id": 112,
+			"parent": 23,
+			"type": "variation",
+			"name": "Hoodie - Red, S",
+			"prices": {
+				"price": "4100",
+				"regular_price": "4100",
+				"sale_price": "4100",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"121": {
+			"id": 121,
+			"parent": 24,
+			"type": "variation",
+			"name": "Beanie - Red",
+			"prices": {
+				"price": "1500",
+				"regular_price": "1500",
+				"sale_price": "1500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"122": {
+			"id": 122,
+			"parent": 24,
+			"type": "variation",
+			"name": "Beanie - Blue",
+			"prices": {
+				"price": "1500",
+				"regular_price": "1500",
+				"sale_price": "1500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		}
+	},
+	"cartItems": [
+		{
+			"key": "tshirt-blue-m",
+			"id": 101,
+			"type": "variation",
+			"name": "T-shirt",
+			"quantity": 1,
+			"prices": {
+				"price": "1800",
+				"regular_price": "1800",
+				"sale_price": "1800",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"variation": [
+				{
+					"raw_attribute": "attribute_pa_color",
+					"attribute": "Color",
+					"value": "Blue"
+				},
+				{
+					"raw_attribute": "attribute_pa_size",
+					"attribute": "Size",
+					"value": "M"
+				}
+			],
+			"item_data": [],
+			"parent_item_key": null,
+			"quantity_limits": {
+				"minimum": 1,
+				"maximum": 9999,
+				"multiple_of": 1,
+				"editable": true
+			}
+		},
+		{
+			"key": "tshirt-blue-m-gift",
+			"id": 101,
+			"type": "variation",
+			"name": "T-shirt",
+			"quantity": 2,
+			"prices": {
+				"price": "1800",
+				"regular_price": "1800",
+				"sale_price": "1800",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"variation": [
+				{
+					"raw_attribute": "attribute_pa_color",
+					"attribute": "Color",
+					"value": "Blue"
+				},
+				{
+					"raw_attribute": "attribute_pa_size",
+					"attribute": "Size",
+					"value": "M"
+				}
+			],
+			"item_data": [
+				{
+					"key": "Gift message",
+					"value": "Happy birthday"
+				}
+			],
+			"parent_item_key": null,
+			"quantity_limits": {
+				"minimum": 1,
+				"maximum": 9999,
+				"multiple_of": 1,
+				"editable": true
+			}
+		},
+		{
+			"key": "cap",
+			"id": 25,
+			"type": "simple",
+			"name": "Cap",
+			"quantity": 1,
+			"prices": {
+				"price": "1600",
+				"regular_price": "1600",
+				"sale_price": "1600",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"variation": [],
+			"item_data": [],
+			"parent_item_key": null,
+			"quantity_limits": {
+				"minimum": 1,
+				"maximum": 3,
+				"multiple_of": 1,
+				"editable": true
+			}
+		},
+		{
+			"key": "beanie-red",
+			"id": 121,
+			"type": "variation",
+			"name": "Beanie",
+			"quantity": 1,
+			"prices": {
+				"price": "1500",
+				"regular_price": "1500",
+				"sale_price": "1500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"variation": [
+				{
+					"raw_attribute": "attribute_pa_color",
+					"attribute": "Color",
+					"value": "Red"
+				}
+			],
+			"item_data": [],
+			"parent_item_key": null,
+			"quantity_limits": {
+				"minimum": 1,
+				"maximum": 9999,
+				"multiple_of": 1,
+				"editable": true
+			}
+		},
+		{
+			"key": "bundle",
+			"id": 40,
+			"type": "simple",
+			"name": "Winter bundle",
+			"quantity": 1,
+			"prices": {
+				"price": "3000",
+				"regular_price": "3000",
+				"sale_price": "3000",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"variation": [],
+			"item_data": [],
+			"parent_item_key": null,
+			"quantity_limits": {
+				"minimum": 1,
+				"maximum": 9999,
+				"multiple_of": 1,
+				"editable": true
+			}
+		},
+		{
+			"key": "beanie-red-child",
+			"id": 121,
+			"type": "variation",
+			"name": "Beanie",
+			"quantity": 1,
+			"prices": {
+				"price": "0",
+				"regular_price": "0",
+				"sale_price": "0",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"variation": [
+				{
+					"raw_attribute": "attribute_pa_color",
+					"attribute": "Color",
+					"value": "Red"
+				}
+			],
+			"item_data": [],
+			"parent_item_key": "bundle",
+			"quantity_limits": {
+				"minimum": 1,
+				"maximum": 9999,
+				"multiple_of": 1,
+				"editable": true
+			}
+		}
+	]
+}

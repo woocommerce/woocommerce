@@ -10,9 +10,17 @@
 import './cart/notices';
 import './cart/actions';
 import './products';
+import './product-scopes';
 
 export type { WooCommerceConfig, SelectedAttributes } from './types';
 export type { ProductDataState } from './products';
+export type {
+	ProductScopeDeclaration,
+	ProductScope,
+	DraftCartItem,
+	ProductScopeRecord,
+	ProductScopesState,
+} from './product-scopes';
 export type {
 	OptimisticCartItem,
 	AddCartItemPayload,
