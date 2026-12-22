@@ -47,7 +47,7 @@ class CustomerCreate extends ActionableAbility {
 		return array(
 			'label'               => __( 'Create customer', 'woocommerce' ),
 			'description'         => __(
-				'Create a customer account with an email, a name, and billing and shipping addresses, for example for a phone order or a wholesale customer. The store emails the customer a link to set a password, unless its "New account" email is turned off, so confirm the email address with the merchant before you call this. An email that already has an account is refused. Earlier guest orders with the same email are not linked to the new account. The response holds only the IDs of the customer.',
+				'Create a customer account. The store emails the customer a link to set a password, unless its "New account" email is turned off, so confirm the email address with the merchant first. Earlier guest orders with the same email are not linked to the account.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -59,7 +59,7 @@ class CustomerCreate extends ActionableAbility {
 					'properties' => array(
 						'id'      => array(
 							'type'        => 'integer',
-							'description' => __( 'Customer ID that the other customer abilities use. Missing when Analytics does not record the customer.', 'woocommerce' ),
+							'description' => __( 'ID for the other customer abilities. Missing when Analytics does not record the customer.', 'woocommerce' ),
 						),
 						'user_id' => array( 'type' => 'integer' ),
 					),
@@ -271,18 +271,16 @@ class CustomerCreate extends ActionableAbility {
 				'email'      => array(
 					'type'        => 'string',
 					'format'      => 'email',
-					'description' => __( 'Email the customer logs in with, up to 100 characters.', 'woocommerce' ),
+					'description' => __( 'Email the customer logs in with.', 'woocommerce' ),
 					'maxLength'   => 100,
 				),
 				'first_name' => array(
-					'type'        => 'string',
-					'description' => __( 'First name, up to 200 characters.', 'woocommerce' ),
-					'maxLength'   => 200,
+					'type'      => 'string',
+					'maxLength' => 200,
 				),
 				'last_name'  => array(
-					'type'        => 'string',
-					'description' => __( 'Last name, up to 200 characters.', 'woocommerce' ),
-					'maxLength'   => 200,
+					'type'      => 'string',
+					'maxLength' => 200,
 				),
 				'billing'    => self::get_address_input_schema( array_merge( self::get_address_fields(), array( 'email' ) ) ),
 				'shipping'   => self::get_address_input_schema( self::get_address_fields() ),
