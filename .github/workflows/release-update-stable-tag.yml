@@ -400,7 +400,7 @@ jobs:
           VERSION: ${{ needs.validate-release.outputs.version }}
           TAG: ${{ steps.newest.outputs.tag }}
         run: |
-          message="The stable tag is updated to $VERSION, but this job failed before it could start QIT test packages, so QIT's \`latest\` may still be on the previous stable line. Check it, and if needed run \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref ${TAG:-$VERSION}\`, with the newest release tag of the $(cut -d. -f1-2 <<< "$VERSION") line."
+          message="The stable tag is updated to $VERSION, but this job failed before it could start QIT test packages, so QIT's \`latest\` may still be on the previous stable line. Check it, and if needed run \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref ${TAG:-<newest-tag>}\`, with the newest release tag of the $(cut -d. -f1-2 <<< "$VERSION") line."
           echo "::warning::$message"
           echo "⚠️ $message" >> "$GITHUB_STEP_SUMMARY"
 
@@ -411,19 +411,34 @@ jobs:
     continue-on-error: true
     needs: [validate-release, update-wporg-stable-tag, start-qit-test-packages]
     if: ${{ always() && github.repository == 'woocommerce/woocommerce' && needs.update-wporg-stable-tag.result == 'success' && needs.start-qit-test-packages.outputs.started-or-not-needed != 'true' }}
-    permissions: {}
+    permissions:
+      contents: read
     steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/monorepo-utils
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: ''
+
+      - name: Setup PNPM
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+
       # `continue-on-error` covers a failed step but not a timed-out job, so the step stops first.
       - name: Notify Slack
         timeout-minutes: 2
-        uses: archive/github-actions-slack@c643e5093620d65506466f2c9b317d5d29a5e517 # v2.10.1
-        with:
-          slack-bot-user-oauth-access-token: ${{ secrets.E2E_SLACK_TOKEN }}
-          slack-channel: ${{ secrets.QIT_SLACK_CHANNEL }}
-          slack-optional-unfurl_links: false
-          slack-text: |
+        env:
+          SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
+          SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
+          MESSAGE: |
             :warning: *The stable tag moved to ${{ needs.validate-release.outputs.version }}, but QIT test packages did not start*, so QIT's `latest` may still be on the previous stable line.
-            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Find the reason in the release run>. Once it is fixed, if `latest` is still behind, run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref ${{ needs.start-qit-test-packages.outputs.newest-tag || needs.validate-release.outputs.version }}`, with the newest release tag of that version's line.
+            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Find the reason in the release run>. Once it is fixed, if `latest` is still behind, run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref ${{ needs.start-qit-test-packages.outputs.newest-tag || '&lt;newest-tag&gt;' }}`, with the newest release tag of that version's line.
+        run: pnpm utils slack "$MESSAGE"
 
   notify-release:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
