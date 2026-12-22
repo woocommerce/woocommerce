@@ -104,7 +104,7 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		$service  = wc_get_container()->get( ProductInventoryService::class );
 		$location = new Location();
 		$location->set_name( 'Shop' );
-		$location->set_type( 'pos' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 		$location_id = $location->get_id();
 
