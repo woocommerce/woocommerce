@@ -124,8 +124,8 @@ trait OrderEditTrait {
 	 * Otherwise the save calculates the totals, with a line or a price that a `stage_callback` added.
 	 *
 	 * @param \WC_Order $order Order.
-	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}> The lines that a field write
-	 *         added, for their validators and save callbacks.
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}> The lines that the input does not
+	 *         name and a field write added or changed, for their validators and save callbacks.
 	 */
 	private function finish_line_changes( \WC_Order $order ) {
 		$lines = $order->get_items( self::line_types() );
@@ -134,7 +134,7 @@ trait OrderEditTrait {
 
 		$named    = array_column( $this->line_objects, 0 );
 		$previews = array_column( $this->products_to_add, 2 );
-		$added    = array();
+		$unnamed  = array();
 		$changed  = ! empty( $this->products_to_add );
 
 		$product_added   = $changed;
@@ -152,14 +152,16 @@ trait OrderEditTrait {
 				if ( $is_product ) {
 					$this->changed_product_lines[] = $item;
 				}
-				if ( ! in_array( $item, $named, true ) ) {
-					$added[] = array( $item, 'order_item', self::line_label( $item ) );
-				}
 			} elseif ( ! empty( $item->get_changes() ) ) {
 				$changed = true;
 				if ( $is_product && array_key_exists( 'quantity', $item->get_changes() ) && ! in_array( $item, $this->changed_product_lines, true ) ) {
 					$this->changed_product_lines[] = $item;
 				}
+			} else {
+				continue;
+			}
+			if ( ! in_array( $item, $named, true ) ) {
+				$unnamed[] = array( $item, 'order_item', self::line_label( $item ) );
 			}
 		}
 		$this->removed_lines = array_diff_key( $this->lines_at_start, self::lines_by_id( $lines ) );
@@ -177,7 +179,7 @@ trait OrderEditTrait {
 		if ( $changed || $this->lines_sent ) {
 			$this->stage_line_totals( $order, $product_added );
 		}
-		return $added;
+		return $unnamed;
 	}
 
 	/**

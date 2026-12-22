@@ -1048,6 +1048,65 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should validate a line that the field of another line changed, and refuse a line that is sent twice.
+	 */
+	public function test_validates_each_changed_line_once(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'other_quantity',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WC_Order_Item_Product $item, int $quantity ) {
+							foreach ( $item->get_order()->get_items() as $other ) {
+								if ( $other !== $item ) {
+									$other->set_quantity( $quantity );
+								}
+							}
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( $context ) => $context->object()->get_quantity() > 5 ? new \WP_Error( 'test_too_many', 'Too many.' ) : null,
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$order = WC_Helper_Order::create_order();
+		$order->add_product( WC_Helper_Product::create_simple_product(), 1 );
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		list( $first, $second ) = array_keys( $order->get_items() );
+		$line                   = array(
+			'id'         => $first,
+			'extensions' => array( 'test-ext' => array( 'other_quantity' => 9 ) ),
+		);
+
+		$other    = $this->execute_error(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array( $line ),
+			)
+		);
+		$repeated = $this->execute_error(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array( $line, $line ),
+			)
+		);
+
+		$this->assertSame( "line $second: Too many.", $other->get_error_message() );
+		$this->assertSame( 1, wc_get_order( $order->get_id() )->get_item( $second )->get_quantity() );
+		$this->assertSame( 'woocommerce_ability_line_repeated', $repeated->get_error_code() );
+	}
+
+	/**
 	 * Register an order_item field that stores its value and can add it to the line total, and register order-update again so
 	 * its input schema has the field.
 	 *

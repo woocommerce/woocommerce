@@ -252,6 +252,17 @@ class OrderUpdate extends ActionableAbility {
 	 */
 	private function change_lines( \WC_Order $order, array $input ): ?\WP_Error {
 		$refused = new \WP_Error();
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$ids = array_filter( array_column( array_merge( $input['line_items'] ?? array(), $input['shipping_lines'] ?? array() ), 'id' ) );
+			foreach ( array_unique( array_diff_key( $ids, array_unique( $ids ) ) ) as $id ) {
+				$refused->add(
+					'woocommerce_ability_line_repeated',
+					/* translators: %d: order item ID. */
+					sprintf( __( 'Line %d is in the input more than once. Send every change to a line in one entry.', 'woocommerce' ), $id ),
+					array( 'status' => 400 )
+				);
+			}
+		}
 		foreach ( $input['remove_items'] ?? array() as $index => $item_id ) {
 			$item = $order->get_item( $item_id, false );
 

@@ -198,8 +198,8 @@ abstract class ActionableAbility extends Ability {
 	 * @since 11.5.0
 	 *
 	 * @param object $subject The object, with its fields set.
-	 * @return \WP_Error|array<int, array{0: object, 1: string, 2: string}> A WP_Error refuses the call. Otherwise the objects that a
-	 *         `stage_callback` added, such as an order line, with their resource and their name in refusals. Their validators run too.
+	 * @return \WP_Error|array<int, array{0: object, 1: string, 2: string}> A WP_Error refuses the call. Otherwise the other objects that a
+	 *         `stage_callback` added or changed, such as an order line, with their resource and their name in refusals. Their validators run too.
 	 */
 	protected function after_field_writes( $subject ) {
 		return array();
