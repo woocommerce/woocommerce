@@ -413,7 +413,9 @@ jobs:
     if: ${{ always() && github.repository == 'woocommerce/woocommerce' && needs.update-wporg-stable-tag.result == 'success' && needs.start-qit-test-packages.outputs.started-or-not-needed != 'true' }}
     permissions: {}
     steps:
+      # `continue-on-error` covers a failed step but not a timed-out job, so the step stops first.
       - name: Notify Slack
+        timeout-minutes: 2
         uses: archive/github-actions-slack@c643e5093620d65506466f2c9b317d5d29a5e517 # v2.10.1
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.E2E_SLACK_TOKEN }}
