@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -107,7 +107,7 @@ trait CouponAbilityTrait {
 			),
 			'additionalProperties' => false,
 		);
-		return ExtensibleAbilities::add_fields_schema( $schema, 'coupon' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'coupon' );
 	}
 
 	/**
@@ -396,6 +396,6 @@ trait CouponAbilityTrait {
 				return null !== $value;
 			}
 		);
-		return ExtensibleAbilities::add_fields_to_object( $output, 'coupon', $coupon );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $output, 'coupon', $coupon );
 	}
 }

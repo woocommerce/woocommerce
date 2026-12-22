@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Describe the private dependencies broker instead of ORG_DOWNLOADS in the config.woo privatePlugins schema descriptions.

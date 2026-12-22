@@ -28,7 +28,7 @@ class RoutesController {
 	/**
 	 * Namespace for the API.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	private static $api_namespace = 'wc/store';
 
@@ -72,10 +72,6 @@ class RoutesController {
 				Routes\V1\ProductsById::IDENTIFIER       => Routes\V1\ProductsById::class,
 				Routes\V1\ProductsBySlug::IDENTIFIER     => Routes\V1\ProductsBySlug::class,
 			],
-			'private'       => [
-				// This route should be moved outside of the Store API namespace.
-				Routes\V1\Patterns::IDENTIFIER => Routes\V1\Patterns::class,
-			],
 			'shopper_lists' => [
 				// Gated by ShopperListsController — registered only when at least one shopper-list feature is enabled.
 				Routes\V1\ShopperLists::IDENTIFIER       => Routes\V1\ShopperLists::class,
@@ -108,7 +104,6 @@ class RoutesController {
 	public function register_all_routes() {
 		$this->register_routes( 'v1', self::$api_namespace );
 		$this->register_routes( 'v1', self::$api_namespace . '/v1' );
-		$this->register_routes( 'private', 'wc/private' );
 
 		if ( wc_get_container()->get( ShopperListsController::class )->is_enabled() ) {
 			$this->register_routes( 'shopper_lists', self::$api_namespace . '/v1' );
@@ -178,8 +173,8 @@ class RoutesController {
 	/**
 	 * Register defined list of routes with WordPress.
 	 *
-	 * @param string $version API Version being registered..
-	 * @param string $namespace Overrides the default route namespace.
+	 * @param string           $version API Version being registered..
+	 * @param non-falsy-string $namespace Overrides the default route namespace.
 	 */
 	protected function register_routes( $version = 'v1', $namespace = 'wc/store/v1' ) {
 		if ( ! isset( $this->routes[ $version ] ) ) {
@@ -190,9 +185,14 @@ class RoutesController {
 			$route_instance = $this->get( $route, $version );
 			$route_instance->set_namespace( $namespace );
 
+			$path = $route_instance->get_path();
+			if ( ! $path ) {
+				continue;
+			}
+
 			register_rest_route(
-				$route_instance->get_namespace(),
-				$route_instance->get_path(),
+				$namespace,
+				$path,
 				$route_instance->get_args()
 			);
 		}

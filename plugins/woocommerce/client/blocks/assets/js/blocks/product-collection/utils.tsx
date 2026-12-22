@@ -152,7 +152,7 @@ export function getDefaultValueOfInherit() {
 }
 
 /**
- * Add Product Collection block to the parent or ancestor array of the Core Pagination block.
+ * Add Product Collection block to the ancestor array of the Core Pagination block.
  * This enhancement allows the Core Pagination block to be available for the Product Collection block.
  */
 export const addProductCollectionToQueryPaginationParentOrAncestor = () => {
@@ -168,15 +168,6 @@ export const addProductCollectionToQueryPaginationParentOrAncestor = () => {
 				return {
 					...blockSettings,
 					ancestor: [ ...blockSettings.ancestor, blockJson.name ],
-				};
-			}
-
-			// Below condition is to support WP >=6.4 where Pagination specifies the parent.
-			// Can be removed when minimum WP version is set to 6.5 and higher.
-			if ( blockSettings?.parent ) {
-				return {
-					...blockSettings,
-					parent: [ ...blockSettings.parent, blockJson.name ],
 				};
 			}
 

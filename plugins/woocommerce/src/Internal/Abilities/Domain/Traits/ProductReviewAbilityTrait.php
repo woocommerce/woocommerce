@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -231,7 +231,7 @@ trait ProductReviewAbilityTrait {
 		if ( $with_status ) {
 			$review['status'] = self::get_review_status( $comment );
 		}
-		return ExtensibleAbilities::add_fields_to_object( $review, 'product_review', $comment );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $review, 'product_review', $comment );
 	}
 
 	/**
@@ -254,7 +254,7 @@ trait ProductReviewAbilityTrait {
 			),
 		);
 
-		return ExtensibleAbilities::add_fields_schema( $schema, 'product_review' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'product_review' );
 	}
 
 	/**
@@ -290,7 +290,7 @@ trait ProductReviewAbilityTrait {
 			$output['date_created'] = $date_created;
 		}
 
-		return ExtensibleAbilities::add_fields_to_object( $output, 'product_review', $reply );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $output, 'product_review', $reply );
 	}
 
 	/**

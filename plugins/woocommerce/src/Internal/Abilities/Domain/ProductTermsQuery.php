@@ -7,14 +7,14 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductTermAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Queries product categories, tags, brands and the terms of global attributes.
+ * Queries the terms of product taxonomies, such as categories, tags, brands, shipping classes and global attributes.
  */
 class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefinition {
 
@@ -45,7 +45,7 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 
 		return array(
 			'label'               => __( 'Query product terms', 'woocommerce' ),
-			'description'         => __( 'Find product categories, tags, brands or the terms of a global attribute, such as pa_color. Use include to retrieve specific term IDs.', 'woocommerce' ),
+			'description'         => __( 'Find the terms of a product taxonomy, such as categories, tags, brands, shipping classes or a global attribute like pa_color. Use include to retrieve specific term IDs.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::get_input_schema(),
 			'output_schema'       => $output_schema,
@@ -85,8 +85,8 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 	 * @return array|\WP_Error
 	 */
 	public static function execute( array $input ) {
-		if ( ! taxonomy_exists( $input['taxonomy'] ) ) {
-			return self::get_unknown_taxonomy_error( $input['taxonomy'] );
+		if ( ! self::is_available_product_taxonomy( $input['taxonomy'] ) ) {
+			return self::get_unavailable_taxonomy_error( $input['taxonomy'] );
 		}
 
 		$page     = $input['page'] ?? 1;
@@ -116,7 +116,7 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			$args['object_ids'] = array( $input['product'] );
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'product_term', $input );
+		$extension_args = ExtensibleAbilitiesRuntime::get_query_args( 'product_term', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}
@@ -161,7 +161,7 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			_prime_post_caches( $image_ids );
 		}
 
-		ExtensibleAbilities::prime( 'product_term', $terms );
+		ExtensibleAbilitiesRuntime::prime( 'product_term', $terms );
 		$formatted = array();
 		foreach ( $terms as $term ) {
 			$data = self::format_term( $term );
@@ -229,7 +229,7 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 		$schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'taxonomy'   => self::get_taxonomy_input_schema( __( 'Product taxonomy to query: product_cat, product_tag, product_brand, or the slug of a global attribute from product-attributes-query.', 'woocommerce' ) ),
+				'taxonomy'   => self::get_taxonomy_input_schema(),
 				'include'    => array(
 					'description' => __( 'Limit results to these term IDs. Use one ID to retrieve a single term.', 'woocommerce' ),
 					'type'        => 'array',
@@ -254,7 +254,7 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 					'items'       => array( 'type' => 'string' ),
 				),
 				'parent'     => array(
-					'description' => __( 'Parent term ID for categories or brands. Use zero for top-level terms.', 'woocommerce' ),
+					'description' => __( 'Parent term ID, for taxonomies with a hierarchy, such as categories and brands. Use zero for top-level terms.', 'woocommerce' ),
 					'type'        => 'integer',
 					'minimum'     => 0,
 				),
@@ -296,6 +296,6 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			'required'             => array( 'taxonomy' ),
 			'additionalProperties' => false,
 		);
-		return ExtensibleAbilities::add_query_filters_schema( $schema, 'product_term' );
+		return ExtensibleAbilitiesRuntime::add_query_filters_schema( $schema, 'product_term' );
 	}
 }

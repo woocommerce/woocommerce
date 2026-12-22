@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -119,7 +119,7 @@ trait OrderRefundAbilityTrait {
 			'additionalProperties' => false,
 		);
 
-		return ExtensibleAbilities::add_fields_schema( $schema, 'order_refund' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order_refund' );
 	}
 
 	/**
@@ -179,7 +179,7 @@ trait OrderRefundAbilityTrait {
 			);
 		}
 
-		return ExtensibleAbilities::add_fields_to_object( $data, 'order_refund', $refund );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'order_refund', $refund );
 	}
 
 	/**
