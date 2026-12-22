@@ -184,7 +184,7 @@ function product_scopes_test_page( $page ) {
 				array( 'template' => product_scopes_test_scope( $declarations[ $page ]['productId'], null, $page . '-template' ) )
 			);
 
-			return $links . '<main data-wp-router-region="product-scopes-test">'
+			return $links . '<main data-wp-interactive="woocommerce" data-wp-router-region="product-scopes-test">'
 				. product_scopes_test_declare( $declarations[ $page ], $readout . $buttons, 'product' )
 				. '<div data-testid="template">' . $readout . '</div>'
 				. '</main>';
@@ -196,7 +196,7 @@ function product_scopes_test_page( $page ) {
 				? array( product_scopes_test_scope( 22, array( 'color' => 'blue', 'size' => 'm' ), 'collection/22' ), product_scopes_test_scope( 25, null, 'collection/25' ) )
 				: array( product_scopes_test_scope( 24, array( 'color' => 'red' ), 'collection/24' ) );
 
-			return $links . '<main data-wp-router-region="product-scopes-test">'
+			return $links . '<main data-wp-interactive="woocommerce" data-wp-router-region="product-scopes-test">'
 				. implode(
 					'',
 					array_map(
