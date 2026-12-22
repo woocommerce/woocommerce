@@ -45790,12 +45790,6 @@ parameters:
 			path: src/Blocks/BlockTemplatesController.php
 
 		-
-			message: '#^Default value of the parameter \#2 \$template_type \(string\) of method Automattic\\WooCommerce\\Blocks\\BlockTemplatesController\:\:block_template_is_available\(\) is incompatible with type array\.$#'
-			identifier: parameter.defaultValue
-			count: 1
-			path: src/Blocks/BlockTemplatesController.php
-
-		-
 			message: '#^Function remove_filter invoked with 4 parameters, 2\-3 required\.$#'
 			identifier: arguments.count
 			count: 2
@@ -45844,25 +45838,7 @@ parameters:
 			path: src/Blocks/BlockTemplatesController.php
 
 		-
-			message: '#^Parameter \#1 \$template_type of static method Automattic\\WooCommerce\\Blocks\\Utils\\BlockTemplateUtils\:\:get_templates_directory\(\) expects string, array given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Blocks/BlockTemplatesController.php
-
-		-
 			message: '#^Parameter \#2 \$template_type of function get_block_template expects ''wp_template''\|''wp_template_part'', string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Blocks/BlockTemplatesController.php
-
-		-
-			message: '#^Parameter \#2 \$template_type of method Automattic\\WooCommerce\\Blocks\\BlockTemplatesController\:\:block_template_is_available\(\) expects array, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Blocks/BlockTemplatesController.php
-
-		-
-			message: '#^Parameter \#2 \$template_type of method Automattic\\WooCommerce\\Blocks\\BlockTemplatesController\:\:get_block_templates\(\) expects string, array given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Blocks/BlockTemplatesController.php
