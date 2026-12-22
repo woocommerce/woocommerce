@@ -1308,8 +1308,6 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	 * @param WP_REST_Request $request The request object.
 	 *
 	 * @return string The request source identifier.
-	 *
-	 * @phpstan-ignore-next-line missingType.generics
 	 */
 	protected function check_request_source( WP_REST_Request $request ): string {
 		// Check for a custom header.
