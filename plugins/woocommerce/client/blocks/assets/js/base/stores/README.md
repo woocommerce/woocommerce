@@ -5,7 +5,7 @@ This folder contains the Interactivity API (iAPI) stores that WooCommerce blocks
 Stores in this folder:
 
 -   [`woocommerce/products`](#woocommerceproducts-store) — server-populated cache of product and variation data in Store API format.
--   [`woocommerce`](#woocommerce-store) — loaded from the `@woocommerce/stores/woocommerce` script module; the product and variation data of `woocommerce/products`, read-only, and cart state and actions (with mutation batching for performance). `addCartItem` and `updateCartItem` resolve with a structured per-call outcome (`CartItemOutcome`), and the store's cross-cutting side effects (sync event, legacy event, screen-reader announcement) fire exactly once per batch cycle, not once per request — see below.
+-   [`woocommerce`](#woocommerce-store) — loaded from the `@woocommerce/stores/woocommerce` script module; the product and variation data of `woocommerce/products`, read-only, [product scopes](#product-scopes), and cart state and actions (with mutation batching for performance). `addCartItem` and `updateCartItem` resolve with a structured per-call outcome (`CartItemOutcome`), and the store's cross-cutting side effects (sync event, legacy event, screen-reader announcement) fire exactly once per batch cycle, not once per request — see below.
 
 ---
 
@@ -237,7 +237,7 @@ For variable products, `findProduct` returns `null` when no variation matches th
 
 ## `woocommerce` store
 
-The `woocommerce` Interactivity API store (`base/stores/woocommerce/`) is served as the script module `@woocommerce/stores/woocommerce`, and blocks load it from that id. It holds cart state and actions, with mutation batching for performance, and exposes the product data of `woocommerce/products`. This section covers that product data, the `addCartItem` and `updateCartItem` outcome contract, and the once-per-cycle cross-cutting side effects below — it is not a write-up of the store's full state shape, its other actions, or the rest of the mutation batcher's internals.
+The `woocommerce` Interactivity API store (`base/stores/woocommerce/`) is served as the script module `@woocommerce/stores/woocommerce`, and blocks load it from that id. It holds cart state and actions, with mutation batching for performance, and exposes the product data of `woocommerce/products`. This section covers that product data, product scopes, the `addCartItem` and `updateCartItem` outcome contract, and the once-per-cycle cross-cutting side effects below — it is not a write-up of the store's full state shape, its other actions, or the rest of the mutation batcher's internals.
 
 ### Product data
 
@@ -276,6 +276,196 @@ For now the `woocommerce` store reads this data from `woocommerce/products` inst
 
 -   On the server, `products` and `productVariations` aren't arrays, so read them by ID only. `is_array()` is false for them, `foreach` finds no entries, and array functions such as `array_key_exists()` don't accept them (a `TypeError` on PHP 8). They exist only once a loader has loaded data in the request.
 -   In the serialized interactivity data, `woocommerce` carries them as empty objects. The client reads the data once the `@woocommerce/stores/woocommerce` module loads, so a block that binds it must load that module.
+
+### Product scopes
+
+A product scope tells the blocks inside an element which product they are about, which attributes the shopper has selected, what the shopper has typed but not yet added to the cart, and which cart lines are that product's. Blocks read and write it through `state.productScope`, on the server and the client alike, so the server prints what the browser renders first. The store stays locked: this section describes how WooCommerce blocks use it.
+
+#### Declaring a scope
+
+An element declares a scope with one `productScope` object in its `woocommerce` context, always with all four keys, `null` for none:
+
+```html
+<div
+	data-wp-interactive="woocommerce"
+	data-wp-key="tshirt-22-blue-tshirt-page"
+	data-wp-context='{"productScope":{"productId":22,"variation":[{"attribute":"attribute_pa_color","value":"blue"}],"scopeName":"tshirt-page","cartItemKey":null}}'
+>
+	<span data-wp-text="state.productScope.product.name"></span>
+</div>
+```
+
+-   `productId` is the product. With `null`, the scope takes its product, selection and (unless it declares its own) name from `state.template`, which the server seeds for the page.
+-   `variation` is the selection, a list of `{ attribute, value }` with `attribute_`-prefixed names and term slugs as values.
+-   `scopeName` names the scope's record in `state.productScopes` (see below). A scope without a name is read-only.
+-   `cartItemKey` is a cart line's key. With a `null` `productId`, it makes the element a cart row.
+
+A nested declaration replaces the outer one whole: an inner scope reads none of the outer scope's keys. The element that declares a scope carries a `data-wp-key` that changes with everything it declares, the selection included, so client-side navigation never reuses the element for another declaration. In a list, the list's `data-wp-each-key` plays that role.
+
+Until every supported WordPress version merges nested contexts per key on the server, declaring markup uses the form in [Declaring scopes on WordPress versions that merge nested contexts recursively](#declaring-scopes-on-wordpress-versions-that-merge-nested-contexts-recursively).
+
+#### Reading a scope
+
+`state.productScope` resolves the nearest declaration:
+
+-   `scopeName` is the declared name, else the template's name for a scope that takes its product from the template, else `null`.
+-   `productId` and `variation` are the record's, else the declaration's, else the template's.
+-   `draftCartItem` is `{ id, variation, quantity, …extension props }`: what the shopper has picked and typed, shaped as `add-item` takes it. `quantity` is 1 until written.
+-   `isCartRow` is `true` in a cart row and `false` everywhere else.
+
+The rest splits into a catalog half and a cart half, which never stand in for each other:
+
+-   `baseProduct` (catalog) is `state.products[ productId ]`, or `null`.
+-   `productVariation` (catalog) is the variation the selection matches, as `woocommerce/products`' `findProduct` matches it, or `null`.
+-   `product` (catalog) is `productVariation` when there is one, else `baseProduct`.
+-   `cartItems` (cart) is the lines the Product Button counts for this product and selection, in cart order. Lines that belong to another line (`parent_item_key`) are left out, and a variable product with no matching variation has none.
+-   `cartItem` (cart) is, with a declared `cartItemKey`, the line with that key; without one, the only line of `cartItems` when there is exactly one. Otherwise it is `null`.
+
+Catalog properties are records the page loaded through the `ProductsStore` loaders; nothing is fetched, so an unloaded product reads `null`.
+
+#### Writing a scope
+
+Assigning `productId`, `variation`, or any key of `draftCartItem` writes the scope's record and nothing else; the declaration and the template are never written. The record is `state.productScopes[ scopeName ]`, so every scope with the same name shares it, across client-side navigation too. A full page load starts with no records except those the server seeds.
+
+```ts
+import type { ProductScopesState } from '@woocommerce/stores/woocommerce';
+
+const { state } = store< { state: ProductScopesState } >(
+	'woocommerce',
+	{},
+	{ lock: universalLock }
+);
+
+// In an action of an element inside the scope.
+state.productScope.variation = [
+	{ attribute: 'attribute_pa_color', value: 'green' },
+];
+state.productScope.draftCartItem.quantity = 2;
+state.productScope.draftCartItem.gift_message = 'Happy birthday';
+```
+
+-   The first write creates the record from the scope's current product and selection. The store keeps its own copy of an assigned selection.
+-   Writing a different `productId` also clears the record's selection, and keeps its quantity and extension props.
+-   To return a scope to its declaration or the template, delete its record: `delete state.productScopes[ scopeName ]`.
+-   A scope without a name, every cart row included, is read-only: each assignment throws an `Error` and changes nothing.
+
+To add the draft to the cart, pass it to `addCartItem` (or to `batchAddCartItems` with other items); every extension prop is posted with it, and the record stays as it was. Clearing the record after an add is the block's choice.
+
+```ts
+yield cartActions.addCartItem( state.productScope.draftCartItem );
+```
+
+A tile's "+" adds through `addCartItem` too, rather than updating `cartItem`: when the product is in the cart in two lines, `cartItem` is `null`, and an add lands where the server puts it.
+
+#### Cart rows
+
+A cart row is a read-only scope identified by its line, declared as `{ "productId": null, "variation": null, "scopeName": null, "cartItemKey": "<line key>" }`. Its `cartItem` is that line and `cartItems` holds only it; its `productId` and `variation` are the line's product and selection, resolved from the loaded catalog records. A row never reads the template or an enclosing declaration, and with a key that names no line, `productId`, `variation`, the catalog properties and `cartItem` read `null` and `cartItems` is empty.
+
+A block in a cart row binds what the line shows and charges from `cartItem` (`cartItem.name`, `cartItem.prices`, `cartItem.images`). `product` and the row's `productId` and `variation` can be `null` until a block loads that product, for example for a line added in the browser. A block that behaves differently in a row and in a tile reads `state.productScope.isCartRow`.
+
+List the cart rows with `state.cartItemScopes`, one declaration per keyed line, in cart order. `data-wp-each-key` is required, so rows of unchanged lines keep their elements when another line changes:
+
+```html
+<ul data-wp-interactive="woocommerce">
+	<template
+		data-wp-each--product-scope="state.cartItemScopes"
+		data-wp-each-key="context.productScope.cartItemKey"
+	>
+		<li data-wp-text="state.productScope.cartItem.name"></li>
+	</template>
+</ul>
+```
+
+A line appears as a row once the server has answered its add; a pending line has no key and no row.
+
+#### Client-rendered lists
+
+A list a block renders in the browser, such as search results, is a list of `productScope` objects, each with all four keys, iterated with `data-wp-each--product-scope` in the `woocommerce` namespace and keyed by whatever identifies an item:
+
+```ts
+store(
+	'woocommerce',
+	{
+		state: {
+			get searchResults() {
+				return resultIds.map( ( productId ) => ( {
+					productId,
+					variation: null,
+					scopeName: `search-${ productId }`,
+					cartItemKey: null,
+				} ) );
+			},
+		},
+	},
+	{ lock: universalLock }
+);
+```
+
+```html
+<template
+	data-wp-each--product-scope="state.searchResults"
+	data-wp-each-key="context.productScope.scopeName"
+>
+	<li data-wp-text="state.productScope.product.name"></li>
+</template>
+```
+
+Each item is a scope like any other: it reads, writes and adds its own draft.
+
+#### Reading another scope
+
+`state.findProductScope( ref )` returns the scope a declaration `ref` would resolve, with the same properties and write rules as `state.productScope`, without reading the context. A parent reads a child with the child's whole declaration, selection included, so it sees what the child sees; for example, a grouped product's button reads each child row's draft before adding it:
+
+```ts
+const child = state.findProductScope( {
+	productId: 31,
+	variation: null,
+	scopeName: 'logo-collection-31',
+	cartItemKey: null,
+} );
+```
+
+With a `scopeName`, the scope's record is that name's. Without one, it is the one record whose draft has the ref's product (and the ref's selection, when it has one); when none or several match, the scope has no record.
+
+#### On the server
+
+The same members are closures in `wp_interactivity_state( 'woocommerce' )`, registered whenever a `ProductsStore` loader runs or the cart state is loaded, so directives such as `data-wp-text="state.productScope.product.name"` print the client's first render. Products and variations in what they return are Store API arrays. PHP derived state reads another scope with the `findProductScope` closure:
+
+```php
+$state = wp_interactivity_state( 'woocommerce' );
+$scope = $state['findProductScope']( array( 'productId' => 22, 'variation' => null, 'scopeName' => 'tshirt-page', 'cartItemKey' => null ) );
+```
+
+A server seeds records and the page's template the same way:
+
+```php
+wp_interactivity_state(
+	'woocommerce',
+	array(
+		'productScopes' => array(
+			'tshirt-page' => array( 'draftCartItem' => array( 'id' => 22, 'quantity' => 2 ) ),
+		),
+		'template'      => array( 'productId' => 22, 'variation' => null, 'scopeName' => 'tshirt-page' ),
+	)
+);
+```
+
+### Declaring scopes on WordPress versions that merge nested contexts recursively
+
+WordPress 7.1 and 7.2 merge a nested `data-wp-context` into the enclosing one recursively on the server, so a nested `productScope` inherits keys and selection entries from the outer one, and the server prints values the browser does not. Until every supported WordPress version merges nested contexts per key, declaring markup works around it:
+
+-   An element that declares a scope puts `{"productScope":null}` in its plain `data-wp-context` and the object in `data-wp-context---product-scope` on the same element. The reset makes the server's merge start from nothing; the browser reads the object either way.
+-   An element that holds a server-rendered `data-wp-each--product-scope` list puts `{"productScope":null}` in its `data-wp-context`. The list of `state.cartItemScopes` needs none, because its items declare every key with a `null` selection.
+
+```html
+<div
+	data-wp-key="tshirt-22-blue-tshirt-page"
+	data-wp-context='{"productScope":null}'
+	data-wp-context---product-scope='{"productScope":{"productId":22,"variation":[{"attribute":"attribute_pa_color","value":"blue"}],"scopeName":"tshirt-page","cartItemKey":null}}'
+></div>
+```
+
+The workaround lives only in declaring markup; neither the store nor the server closures know about it. To remove it, declare the object in the plain `data-wp-context` again and drop the resets; no name, shape or behavior of the store changes.
 
 ### The `addCartItem` and `updateCartItem` outcome contract
 
@@ -322,7 +512,7 @@ if ( ! outcome.success ) {
 
 **Attribution is per-call, never per-batch.** When several `addCartItem` or `updateCartItem` calls are dispatched within the same tick and coalesced into one `wc/store/v1/batch` request, or issued one after another in a loop, each call's outcome reflects only that call's own request — never a shared or last-write-wins value from a sibling call, even when calls in the same batch land different outcomes (one accepted, another rejected).
 
-**`addCartItem` only adds.** It takes an `AddCartItemPayload` — `{ id, quantity?, variation? }` — and always posts to `add-item`, where `quantity` is the amount to add (1 when omitted), never the line's new total. A numeric string such as `"2"` in `quantity` is added as the number it holds: the line shown rises by 2 and the request posts the number 2. `batchAddCartItems` takes the same payload for each item and reads its `quantity` the same way. To set a cart line's quantity, call `updateCartItem( { key, quantity }, options? )`, which posts to `update-item`.
+**`addCartItem` only adds.** It takes an `AddCartItemPayload` — `{ id, quantity?, variation?, …extension props }` — and always posts to `add-item`, where `quantity` is the amount to add (1 when omitted), never the line's new total. A numeric string such as `"2"` in `quantity` is added as the number it holds: the line shown rises by 2 and the request posts the number 2. A `null` or empty `variation` is left out of the request. Every other key of the payload, such as a plugin's gift message, is posted to `add-item` as it is, so a scope's `draftCartItem` can be passed whole; the pending line shown until the server answers holds only `id`, `quantity` and its own copy of `variation`. `batchAddCartItems` takes the same payload for each item and reads it the same way. To set a cart line's quantity, call `updateCartItem( { key, quantity }, options? )`, which posts to `update-item`.
 
 **Both actions take `{ showCartUpdatesNotices }`**, which defaults to `true`. Set to `false`, an accepted request shows no notice for lines the server changed or removed and no notice for the response's `cart.errors`, and the notices already shown stay. A rejected request shows its error notice either way.
 
