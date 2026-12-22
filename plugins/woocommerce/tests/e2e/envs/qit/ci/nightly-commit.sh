@@ -15,11 +15,14 @@ if [[ $# -eq 0 ]]; then
 	# By record, not by run status: a failed re-run turns a nightly that succeeded, and was published, into a failed run.
 	# A re-run builds trunk again, so an old run can hold the newest record. GitHub allows re-runs for 30 days; the
 	# extra day covers a re-run started at the end of them.
-	# A pull request from a fork's own trunk is listed as a trunk run too, and its record would have the fork's code published.
 	since="$(jq -nr 'now - 31 * 86400 | strftime( "%Y-%m-%d" )')"
-	run_ids="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
-		-f branch=trunk -f "created=>=$since" -F per_page=100 \
-		--jq ".workflow_runs[] | select( .head_repository.full_name == \"$GITHUB_REPOSITORY\" ) | .id")"
+	run_ids=""
+	# By event, because runs started by pull requests from a fork's own trunk are listed as trunk runs too. Their records
+	# would have the fork's code published, and their repository can't tell them apart: for a review, GitHub gives this one.
+	for event in schedule workflow_dispatch; do
+		run_ids+="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
+			-f branch=trunk -f event="$event" -f "created=>=$since" -F per_page=100 --jq '.workflow_runs[].id')"$'\n'
+	done
 	records=""
 	for id in $run_ids; do
 		records+="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \
