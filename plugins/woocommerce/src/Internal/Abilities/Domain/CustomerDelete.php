@@ -73,7 +73,7 @@ class CustomerDelete extends ActionableAbility {
 		return array(
 			'label'               => __( 'Delete customer', 'woocommerce' ),
 			'description'         => __(
-				'Permanently delete the account of a registered customer. There is no trash and no undo. The customer\'s orders stay in the store as guest orders with their billing and shipping details, and the customer\'s saved payment methods, sessions and API keys are deleted. Only accounts with a customer role, by default customer or subscriber, can be deleted. Guests have no account to delete. The response counts the orders that became guest orders.',
+				'Permanently delete a registered customer\'s account, with no undo. Their orders become guest orders and keep their addresses; their saved payment methods are deleted. Only accounts with a customer role, by default customer or subscriber, can be deleted, not guests.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -87,7 +87,7 @@ class CustomerDelete extends ActionableAbility {
 						'user_id'         => array( 'type' => 'integer' ),
 						'orders_unlinked' => array(
 							'type'        => 'integer',
-							'description' => __( 'Orders of the customer, trashed and draft orders included, that are now guest orders.', 'woocommerce' ),
+							'description' => __( 'Orders that became guest orders, trashed and drafts included.', 'woocommerce' ),
 						),
 					),
 				)
