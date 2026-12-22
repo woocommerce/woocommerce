@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\SharedStores;
 
 use Automattic\WooCommerce\Blocks\SharedStores\ProductDataView;
 use Automattic\WooCommerce\Blocks\SharedStores\ProductScopes;
+use Automattic\WooCommerce\Blocks\SharedStores\ProductsStore;
 use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
 use Automattic\WooCommerce\Internal\Utilities\InCartQuantity;
 
@@ -50,6 +51,7 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	public function tearDown(): void {
 		$this->reset_interactivity_state();
 		$this->reset_blocks_shared_state();
+		$this->reset_products_store();
 		parent::tearDown();
 	}
 
@@ -480,6 +482,66 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A selection and a variation line's row resolve on product data and a cart as the loaders store them.
+	 */
+	public function test_scopes_resolve_on_loaded_product_data(): void {
+		$this->reset_interactivity_state();
+		$this->reset_blocks_shared_state();
+		$this->reset_products_store();
+		$consent                 = 'I acknowledge that using experimental APIs means my theme or plugin will inevitably break in the next version of WooCommerce';
+		list( $tee, $variation ) = \WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Tee',
+			array(
+				'pa_size'   => 'huge',
+				'pa_number' => '1',
+			)
+		);
+		$cart_item_key           = WC()->cart->add_to_cart( $tee->get_id(), 2, $variation->get_id(), $variation->get_variation_attributes() );
+		BlocksSharedState::load_cart_state( 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce' );
+		$this->register_probe();
+		$row       = $this->declare( $this->scope( null, null, null, $cart_item_key ) );
+		$selection = array(
+			array(
+				'attribute' => 'attribute_pa_size',
+				'value'     => 'huge',
+			),
+			array(
+				'attribute' => 'attribute_pa_number',
+				'value'     => '1',
+			),
+		);
+
+		ProductsStore::load_product( $consent, $tee->get_id() );
+		$this->render( $row );
+		ProductsStore::load_variations( $consent, $tee->get_id() );
+		$this->render( $row . $this->declare( $this->scope( $tee->get_id(), $selection ) ) );
+
+		$this->assertCount( 3, $this->read, 'Every scope should resolve.' );
+		list( $listed_row, $loaded_row, $tile ) = $this->read;
+		$this->assertSame( $tee->get_id(), $listed_row['productId'], 'The listing product names a line whose variation is not loaded.' );
+		$this->assertSame( $variation->get_id(), $loaded_row['product']['id'] );
+		$this->assertEqualsCanonicalizing( $selection, $loaded_row['variation'] );
+		$this->assertSame( $variation->get_id(), $tile['productVariation']['id'] );
+		$this->assertSame( array( $cart_item_key ), array_column( $tile['cartItems'], 'key' ) );
+	}
+
+	/**
+	 * Register the `probe` derived state, which records the scope of the element that binds it.
+	 */
+	private function register_probe(): void {
+		wp_interactivity_state(
+			'woocommerce',
+			array(
+				'probe' => function (): string {
+					$this->read[] = wp_interactivity_state( 'woocommerce' )['productScope']();
+
+					return '';
+				},
+			)
+		);
+	}
+
+	/**
 	 * Put the fixture's product data and the given cart lines in state, as the loaders do, and register the scopes.
 	 *
 	 * @param array|null $items The cart lines; the fixture's when null.
@@ -499,13 +561,9 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 				'products'          => new ProductDataView( 'products' ),
 				'productVariations' => new ProductDataView( 'productVariations' ),
 				'cart'              => array( 'items' => $items ?? $this->fixture['cartItems'] ),
-				'probe'             => function (): string {
-					$this->read[] = wp_interactivity_state( 'woocommerce' )['productScope']();
-
-					return '';
-				},
 			)
 		);
+		$this->register_probe();
 		ProductScopes::register();
 	}
 
@@ -641,5 +699,22 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 		$property = ( new \ReflectionClass( BlocksSharedState::class ) )->getProperty( 'blocks_shared_cart_state' );
 		$property->setAccessible( true );
 		$property->setValue( null, null );
+	}
+
+	/**
+	 * Let ProductsStore load products again.
+	 */
+	private function reset_products_store(): void {
+		$reflection = new \ReflectionClass( ProductsStore::class );
+		foreach ( array(
+			'products'                 => array(),
+			'product_variations'       => array(),
+			'loaded_variation_parents' => array(),
+			'getters_registered'       => false,
+		) as $name => $value ) {
+			$property = $reflection->getProperty( $name );
+			$property->setAccessible( true );
+			$property->setValue( null, $value );
+		}
 	}
 }

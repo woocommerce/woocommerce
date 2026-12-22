@@ -11,6 +11,9 @@ namespace Automattic\WooCommerce\Blocks\SharedStores;
  * client store (client/blocks/assets/js/base/stores/woocommerce/product-scopes.ts)
  * resolves on its first render. Both follow the rules in the stores README.
  *
+ * In a loaded product, the listed variations, the attributes and their terms are
+ * objects, so they are cast to arrays before reading them.
+ *
  * @internal
  */
 final class ProductScopes {
@@ -223,10 +226,12 @@ final class ProductScopes {
 	 */
 	private static function find_variation( array $base_product, array $selection ): ?array {
 		foreach ( $base_product['variations'] ?? array() as $listed ) {
+			$listed  = (array) $listed;
 			$matches = true;
 			foreach ( $listed['attributes'] ?? array() as $attribute ) {
-				$selected = self::find_selected( $selection, (string) $attribute['name'] );
-				$value    = $attribute['value'] ?? null;
+				$attribute = (array) $attribute;
+				$selected  = self::find_selected( $selection, (string) $attribute['name'] );
+				$value     = $attribute['value'] ?? null;
 				if ( null === $value ? null === ( $selected['value'] ?? null ) : ( $selected['value'] ?? null ) !== $value ) {
 					$matches = false;
 					break;
@@ -296,7 +301,7 @@ final class ProductScopes {
 		$products = wp_interactivity_state( 'woocommerce/products' )['products'] ?? array();
 		foreach ( is_array( $products ) ? $products : array() as $product ) {
 			foreach ( $product['variations'] ?? array() as $listed ) {
-				if ( (int) $listed['id'] === (int) $line['id'] ) {
+				if ( (int) ( (array) $listed )['id'] === (int) $line['id'] ) {
 					return (int) $product['id'];
 				}
 			}
@@ -316,6 +321,7 @@ final class ProductScopes {
 	private static function get_line_selection( array $line, array $parent_product ): array {
 		$listed_attributes = array();
 		foreach ( $parent_product['variations'] ?? array() as $listed ) {
+			$listed = (array) $listed;
 			if ( (int) $listed['id'] === (int) $line['id'] ) {
 				$listed_attributes = $listed['attributes'] ?? array();
 				break;
@@ -327,6 +333,7 @@ final class ProductScopes {
 			$attribute = (string) $entry['raw_attribute'];
 			$value     = null;
 			foreach ( $listed_attributes as $listed_attribute ) {
+				$listed_attribute = (array) $listed_attribute;
 				if ( self::attribute_names_match( (string) $listed_attribute['name'], $attribute ) ) {
 					$value = $listed_attribute['value'] ?? null;
 					break;
@@ -351,10 +358,12 @@ final class ProductScopes {
 	 */
 	private static function find_term_slug( array $attributes, string $attribute, string $term_name ): ?string {
 		foreach ( $attributes as $product_attribute ) {
+			$product_attribute = (array) $product_attribute;
 			if ( ! self::attribute_names_match( $attribute, (string) $product_attribute['name'] ) ) {
 				continue;
 			}
 			foreach ( $product_attribute['terms'] ?? array() as $term ) {
+				$term = (array) $term;
 				if ( $term['name'] === $term_name && '' !== (string) $term['slug'] ) {
 					return (string) $term['slug'];
 				}

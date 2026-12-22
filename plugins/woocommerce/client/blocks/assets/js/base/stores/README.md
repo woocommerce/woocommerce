@@ -430,7 +430,7 @@ With a `scopeName`, the scope's record is that name's. Without one, it is the on
 
 #### On the server
 
-The same members are closures in `wp_interactivity_state( 'woocommerce' )`, registered whenever a `ProductsStore` loader runs or the cart state is loaded, so directives such as `data-wp-text="state.productScope.product.name"` print the client's first render. Products and variations in what they return are Store API arrays. PHP derived state reads another scope with the `findProductScope` closure:
+The same members are closures in `wp_interactivity_state( 'woocommerce' )`, registered whenever a `ProductsStore` loader runs or the cart state is loaded, so directives such as `data-wp-text="state.productScope.product.name"` print the client's first render. The products and variations in them are the records the loaders store: arrays whose listed variations, attributes, terms and prices are objects (`$scope['product']['prices']->price`). PHP derived state reads another scope with the `findProductScope` closure:
 
 ```php
 $state = wp_interactivity_state( 'woocommerce' );
