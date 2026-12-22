@@ -4539,4 +4539,168 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertCount( 1, $reloaded->get_items(), 'The rejected update must not persist the added item.' );
 		$this->assertEquals( '69.93', $reloaded->get_total(), 'The rejected update must leave the order total unchanged.' );
 	}
+
+	/**
+	 * @testdox Should restore stock only once when the same item is removed twice in one request.
+	 */
+	public function test_update_order_duplicate_removal_restores_stock_once(): void {
+		$product = $this->create_stock_product( 100, 10 );
+		$order   = $this->create_order_with_products( array( array( $product, 2 ) ) );
+		$order->payment_complete();
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Payment should have reduced the stock from 10 to 8.' );
+		$item_id  = array_key_first( $order->get_items() );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items' => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+				),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'Removing the same item twice in one request should succeed.' );
+		$this->assertEquals( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The duplicate removal must restore the 2 reduced units only once, returning the stock to 10.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 0, $reloaded->get_items(), 'The removed item should be gone from the order.' );
+	}
+
+	/**
+	 * @testdox Should restore the full reduced stock when a quantity change is followed by a removal of the same item.
+	 */
+	public function test_update_order_quantity_change_then_removal_restores_stock_once(): void {
+		$product = $this->create_stock_product( 100, 10 );
+		$order   = $this->create_order_with_products( array( array( $product, 2 ) ) );
+		$order->payment_complete();
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Payment should have reduced the stock from 10 to 8.' );
+		$item_id  = array_key_first( $order->get_items() );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items' => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 5,
+					),
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+				),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'A quantity change followed by a removal of the same item should succeed.' );
+		$this->assertEquals( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The removal must restore the original 2 reduced units exactly once, returning the stock to 10.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 0, $reloaded->get_items(), 'The removed item should be gone from the order.' );
+	}
+
+	/**
+	 * @testdox Should apply only the net stock change when the same item quantity is changed repeatedly in one request.
+	 */
+	public function test_update_order_repeated_quantity_changes_adjust_stock_once(): void {
+		$product = $this->create_stock_product( 100, 10 );
+		$order   = $this->create_order_with_products( array( array( $product, 2 ) ) );
+		$order->payment_complete();
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Payment should have reduced the stock from 10 to 8.' );
+		$item_id  = array_key_first( $order->get_items() );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items' => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 5,
+					),
+					array(
+						'id'       => $item_id,
+						'quantity' => 3,
+					),
+				),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'Repeated quantity changes for the same item should succeed.' );
+		$this->assertEquals( 7, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock should reflect only the final quantity of 3, moving from 8 to 7.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$items    = $reloaded->get_items();
+		$this->assertEquals( 3, $items[ $item_id ]->get_quantity(), 'The item quantity should be the final requested 3.' );
+		$this->assertEquals( '3', $items[ $item_id ]->get_meta( '_reduced_stock' ), 'The reduced stock should record the final quantity of 3.' );
+	}
+
+	/**
+	 * @testdox Should adjust stock separately for distinct order items that share the same product.
+	 */
+	public function test_update_order_distinct_items_sharing_a_product_adjust_stock_separately(): void {
+		$product = $this->create_stock_product( 100, 10 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ), array( $product, 1 ) ) );
+		$order->payment_complete();
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Payment should have reduced the stock by 1 for each of the two items, from 10 to 8.' );
+		$item_ids = array_keys( $order->get_items() );
+		$this->assertCount( 2, $item_ids, 'The order should hold two distinct items for the same product.' );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items' => array(
+					array(
+						'id'       => $item_ids[0],
+						'quantity' => 3,
+					),
+					array(
+						'id'       => $item_ids[1],
+						'quantity' => 3,
+					),
+				),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'Updating two distinct items for the same product should succeed.' );
+		$this->assertEquals( 4, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Each item moving from 1 to 3 should reduce the stock by 2, moving it from 8 to 4.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		foreach ( $reloaded->get_items() as $reloaded_item ) {
+			$this->assertEquals( '3', $reloaded_item->get_meta( '_reduced_stock' ), 'Each distinct item should record its own reduced stock of 3.' );
+		}
+	}
+
+	/**
+	 * @testdox Should preserve stock and the item when a request with a duplicate removal is rejected for an invalid coupon.
+	 */
+	public function test_update_order_rejected_duplicate_removal_preserves_stock(): void {
+		$product = $this->create_stock_product( 100, 10 );
+		$order   = $this->create_order_with_products( array( array( $product, 2 ) ) );
+		$order->payment_complete();
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Payment should have reduced the stock from 10 to 8.' );
+		$item_id  = array_key_first( $order->get_items() );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
+			)
+		);
+
+		$this->assertEquals( 400, $response->get_status(), 'The request should be rejected for the invalid coupon.' );
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The rejected duplicate removal must not restore any stock.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$items    = $reloaded->get_items();
+		$this->assertCount( 1, $items, 'The item must still be on the rejected order.' );
+		$this->assertEquals( 2, $items[ $item_id ]->get_quantity(), 'The item quantity must stay at 2 after the rejection.' );
+		$this->assertEquals( '2', $items[ $item_id ]->get_meta( '_reduced_stock' ), 'The reduced stock must stay at 2 after the rejection.' );
+	}
 }

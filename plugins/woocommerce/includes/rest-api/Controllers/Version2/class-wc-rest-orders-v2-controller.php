@@ -1327,11 +1327,47 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
 
+		// Running _reduced_stock baselines for this drain, keyed by stored
+		// item ID. A later entry for the same stored item may hold a
+		// different instance of it (a removal loads a fresh instance) whose
+		// _reduced_stock still holds the snapshot taken during preparation;
+		// initialise it from the baseline the previous adjustment for that
+		// item left behind, so each entry diffs against the running
+		// baseline instead of adjusting the stock a second time. Unsaved
+		// items have no persistent identity, so they are keyed by object
+		// identity and are never merged with each other. Baselines are
+		// looked up with array_key_exists and stored raw: a recorded 0 or
+		// empty value is a real baseline, distinct from no baseline at all.
+		// Both maps are local to this call, so a nested request draining
+		// its own queue cannot see or disturb them.
+		$reduced_stock_baselines = array();
+		$object_baselines        = array();
+
 		foreach ( $adjustments as $adjustment ) {
-			$item          = $adjustment['item'];
+			$item    = $adjustment['item'];
+			$item_id = $item->get_id();
+
+			if ( $item_id > 0 ) {
+				if ( array_key_exists( $item_id, $reduced_stock_baselines ) ) {
+					$item->update_meta_data( '_reduced_stock', $reduced_stock_baselines[ $item_id ] );
+				}
+			} elseif ( array_key_exists( spl_object_id( $item ), $object_baselines ) ) {
+				$item->update_meta_data( '_reduced_stock', $object_baselines[ spl_object_id( $item ) ] );
+			}
+
 			$changed_stock = null === $adjustment['quantity']
 				? wc_maybe_adjust_line_item_product_stock( $item )
 				: wc_maybe_adjust_line_item_product_stock( $item, $adjustment['quantity'] );
+
+			// Record the value this adjustment left behind, whether or not
+			// it changed the stock itself, for later entries for this item.
+			$item_id = $item->get_id();
+
+			if ( $item_id > 0 ) {
+				$reduced_stock_baselines[ $item_id ] = $item->get_meta( '_reduced_stock', true );
+			} else {
+				$object_baselines[ spl_object_id( $item ) ] = $item->get_meta( '_reduced_stock', true );
+			}
 
 			if ( $adjustment['note'] && is_array( $changed_stock ) ) {
 				$order->add_order_note(
