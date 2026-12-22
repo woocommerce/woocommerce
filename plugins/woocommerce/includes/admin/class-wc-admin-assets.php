@@ -636,24 +636,28 @@ jQuery( function( $ ) {
                 } );
 
                 var attempts = 0;
-var maxAttempts = 20;
+                var maxAttempts = 20;
 
-function focusModal() {
-    if ( ! modal.length || ! document.body.contains( modal[0] ) ) {
-        return;
-    }
+                function focusModal() {
+                    if ( ! modal.length || ! document.body.contains( modal[0] ) ) {
+                        return;
+                    }
 
-    if ( modal.css( 'visibility' ) !== 'hidden' && modal.is( ':visible' ) ) {
-        modal.trigger( 'focus' );
-        return;
-    }
+                    if (
+                        modal.css( 'visibility' ) !== 'hidden' &&
+                        modal.is( ':visible' )
+                    ) {
+                        modal.trigger( 'focus' );
+                        return;
+                    }
 
-    if ( attempts++ < maxAttempts ) {
-        window.setTimeout( focusModal, 100 );
-    }
-}
+                    if ( attempts++ < maxAttempts ) {
+                        window.setTimeout( focusModal, 100 );
+                    }
+                }
 
-focusModal();
+                focusModal();
+
             }, 0 );
         }
     );
