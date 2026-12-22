@@ -147,10 +147,10 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing(
 			array(
-				'woocommerce_ability_order_billing_email_invalid',
-				'woocommerce_ability_order_billing_state_invalid',
-				'woocommerce_ability_order_billing_postcode_invalid',
-				'woocommerce_ability_order_shipping_country_invalid',
+				'woocommerce_order_billing_email_invalid',
+				'woocommerce_order_billing_state_invalid',
+				'woocommerce_order_billing_postcode_invalid',
+				'woocommerce_order_shipping_country_invalid',
 			),
 			$error->get_error_codes(),
 			'A bad country should skip the postcode check, which depends on the country.'
@@ -241,9 +241,9 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing(
 			array(
-				'woocommerce_ability_order_shipping_line_method_title_required',
-				'woocommerce_ability_order_shipping_line_total_invalid',
-				'woocommerce_ability_order_line_not_found',
+				'woocommerce_order_shipping_line_method_title_required',
+				'woocommerce_order_shipping_line_total_invalid',
+				'woocommerce_order_line_not_found',
 			),
 			$error->get_error_codes()
 		);
@@ -338,7 +338,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_ability_order_save_failed', $error->get_error_code() );
+		$this->assertSame( 'woocommerce_order_save_failed', $error->get_error_code() );
 		$this->assertSame( 500, $error->get_error_data()['status'] );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_items() );
 	}
@@ -418,10 +418,10 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing(
 			array(
-				'woocommerce_ability_order_product_not_found',
-				'woocommerce_ability_order_product_variable',
-				'woocommerce_ability_order_line_item_quantity_invalid',
-				'woocommerce_ability_order_line_item_target_invalid',
+				'woocommerce_order_product_not_found',
+				'woocommerce_order_product_variable',
+				'woocommerce_order_line_item_quantity_invalid',
+				'woocommerce_order_line_item_target_invalid',
 			),
 			$error->get_error_codes()
 		);
@@ -507,7 +507,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( array( 'woocommerce_ability_order_payment_method_invalid' ), $error->get_error_codes() );
+		$this->assertSame( array( 'woocommerce_order_payment_method_invalid' ), $error->get_error_codes() );
 		$this->assertStringEndsWith( 'Send one of: bacs.', $error->get_error_message(), 'Only enabled gateways should be offered.' );
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'bacs', $order->get_payment_method() );

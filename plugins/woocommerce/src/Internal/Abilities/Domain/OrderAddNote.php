@@ -84,7 +84,7 @@ class OrderAddNote extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( '' === $note ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_note_required',
+				'woocommerce_order_note_required',
 				__( 'Order note is required.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -98,7 +98,7 @@ class OrderAddNote extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( $note_id <= 0 ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_note_create_failed',
+				'woocommerce_order_note_create_failed',
 				__( 'Failed to add order note.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

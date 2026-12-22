@@ -131,7 +131,7 @@ trait OrderRefundAbilityTrait {
 	protected static function format_saved_refund_for_response( \WC_Order_Refund $refund ) {
 		$stored = wc_get_order( $refund->get_id() );
 		if ( ! $stored instanceof \WC_Order_Refund ) {
-			return new \WP_Error( 'woocommerce_ability_order_refund_not_read_back', __( 'The refund was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_order_refund_not_read_back', __( 'The refund was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return self::format_refund_for_response( $stored );

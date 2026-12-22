@@ -241,12 +241,12 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing(
 			array(
-				'woocommerce_ability_order_customer_not_found',
-				'woocommerce_ability_order_billing_email_invalid',
-				'woocommerce_ability_order_payment_method_invalid',
-				'woocommerce_ability_order_product_not_found',
-				'woocommerce_ability_order_product_variable',
-				'woocommerce_ability_order_shipping_line_total_invalid',
+				'woocommerce_order_customer_not_found',
+				'woocommerce_order_billing_email_invalid',
+				'woocommerce_order_payment_method_invalid',
+				'woocommerce_order_product_not_found',
+				'woocommerce_order_product_variable',
+				'woocommerce_order_shipping_line_total_invalid',
 			),
 			$error->get_error_codes()
 		);
@@ -376,7 +376,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_ability_order_status_update_failed', $error->get_error_code() );
+		$this->assertSame( 'woocommerce_order_status_update_failed', $error->get_error_code() );
 		$this->assertEqualsCanonicalizing( $before, $this->get_order_ids() );
 	}
 
@@ -411,7 +411,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			$this->assertSame( $customer, wc_get_order( $result['order']['id'] )->get_customer_id() );
 		} else {
 			$this->assertWPError( $result );
-			$this->assertSame( array( 'woocommerce_ability_order_customer_not_found' ), $result->get_error_codes() );
+			$this->assertSame( array( 'woocommerce_order_customer_not_found' ), $result->get_error_codes() );
 		}
 	}
 
@@ -433,7 +433,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( array( 'woocommerce_ability_order_shipping_line_total_invalid' ), $error->get_error_codes() );
+		$this->assertSame( array( 'woocommerce_order_shipping_line_total_invalid' ), $error->get_error_codes() );
 	}
 
 	/**
@@ -457,7 +457,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
 		);
 
-		$this->assertSame( 'woocommerce_ability_order_save_failed', $error->get_error_code() );
+		$this->assertSame( 'woocommerce_order_save_failed', $error->get_error_code() );
 		$this->assertSame( 500, $error->get_error_data()['status'] );
 		$this->assertEqualsCanonicalizing( $before, $this->get_order_ids() );
 	}

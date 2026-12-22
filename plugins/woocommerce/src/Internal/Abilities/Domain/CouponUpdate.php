@@ -81,7 +81,7 @@ class CouponUpdate extends ActionableAbility {
 		// The permission check may have passed for a missing ID that has since become a coupon.
 		if ( ! wc_rest_check_post_permissions( 'shop_coupon', 'edit', $coupon->get_id() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_coupon_forbidden',
+				'woocommerce_coupon_forbidden',
 				__( 'You are not allowed to edit this coupon.', 'woocommerce' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
@@ -98,7 +98,7 @@ class CouponUpdate extends ActionableAbility {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_coupon_no_fields',
+			'woocommerce_coupon_no_fields',
 			__( 'No change was sent. Send at least one coupon field to change, in addition to the id.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -135,7 +135,7 @@ class CouponUpdate extends ActionableAbility {
 			$status = 'publish';
 		}
 		if ( $status !== $previous_status && in_array( $status, array( 'publish', 'future', 'private' ), true ) && ! wc_rest_check_post_permissions( 'shop_coupon', 'create' ) ) {
-			return new \WP_Error( 'woocommerce_ability_coupon_publish_forbidden', __( 'You are not allowed to publish coupons.', 'woocommerce' ), array( 'status' => rest_authorization_required_code() ) );
+			return new \WP_Error( 'woocommerce_coupon_publish_forbidden', __( 'You are not allowed to publish coupons.', 'woocommerce' ), array( 'status' => rest_authorization_required_code() ) );
 		}
 		return null;
 	}

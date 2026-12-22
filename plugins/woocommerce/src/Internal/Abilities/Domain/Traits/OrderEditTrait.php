@@ -112,7 +112,7 @@ trait OrderEditTrait {
 					array( 'source' => 'woocommerce-abilities' )
 				);
 				return new \WP_Error(
-					'woocommerce_ability_order_save_failed',
+					'woocommerce_order_save_failed',
 					__( 'The change could not be saved.', 'woocommerce' ),
 					array( 'status' => 500 )
 				);
@@ -133,7 +133,7 @@ trait OrderEditTrait {
 		// wc_format_decimal() drops the exponent of a number such as 1e3, which changes its value.
 		if ( isset( $line['total'] ) && ( ! is_numeric( $line['total'] ) || false !== stripos( (string) $line['total'], 'e' ) || (float) $line['total'] < 0 ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_shipping_line_total_invalid',
+				'woocommerce_order_shipping_line_total_invalid',
 				/* translators: %s: shipping total sent by the client. */
 				sprintf( __( '"%s" is not a valid shipping total. Send a decimal number that is not negative, such as 9.99.', 'woocommerce' ), $line['total'] ),
 				array( 'status' => 400 )
@@ -143,7 +143,7 @@ trait OrderEditTrait {
 		if ( empty( $line['id'] ) ) {
 			if ( empty( $line['method_title'] ) ) {
 				return new \WP_Error(
-					'woocommerce_ability_order_shipping_line_method_title_required',
+					'woocommerce_order_shipping_line_method_title_required',
 					__( 'A new shipping line needs a method_title. Send method_title, or send the id of the shipping line to change.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
@@ -205,7 +205,7 @@ trait OrderEditTrait {
 				$message = sprintf( __( '"%1$s" is not an enabled payment gateway. Send one of: %2$s.', 'woocommerce' ), $gateway_id, implode( ', ', array_map( 'strval', array_keys( $enabled ) ) ) );
 			}
 
-			return new \WP_Error( 'woocommerce_ability_order_payment_method_invalid', $message, array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_order_payment_method_invalid', $message, array( 'status' => 400 ) );
 		}
 
 		$order->set_payment_method( $gateway_id );
@@ -239,7 +239,7 @@ trait OrderEditTrait {
 
 		if ( ! $product instanceof \WC_Product ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_product_not_found',
+				'woocommerce_order_product_not_found',
 				/* translators: %d: product ID. */
 				sprintf( __( 'Product %d does not exist. Use the woocommerce/products-query ability to find the product ID.', 'woocommerce' ), $line['product_id'] ),
 				array( 'status' => 400 )
@@ -248,7 +248,7 @@ trait OrderEditTrait {
 
 		if ( $product->is_type( ProductType::VARIABLE ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_product_variable',
+				'woocommerce_order_product_variable',
 				/* translators: %d: product ID. */
 				sprintf( __( 'Product %d is a variable product and cannot be added. Send the ID of one of its variations as product_id.', 'woocommerce' ), $line['product_id'] ),
 				array( 'status' => 400 )
@@ -274,7 +274,7 @@ trait OrderEditTrait {
 	 */
 	private static function line_not_found( int $item_id ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_order_line_not_found',
+			'woocommerce_order_line_not_found',
 			/* translators: %d: order item ID. */
 			sprintf( __( 'Item %d is not a line of this order that this ability can change. Use the woocommerce/orders-query ability with include_line_items and include_lines to read the IDs of the product and shipping lines.', 'woocommerce' ), $item_id ),
 			array( 'status' => 400 )
@@ -288,6 +288,6 @@ trait OrderEditTrait {
 	 * @return \WP_Error
 	 */
 	private static function quantity_error( \Exception $exception ): \WP_Error {
-		return new \WP_Error( 'woocommerce_ability_order_line_item_quantity_invalid', $exception->getMessage(), array( 'status' => 400 ) );
+		return new \WP_Error( 'woocommerce_order_line_item_quantity_invalid', $exception->getMessage(), array( 'status' => 400 ) );
 	}
 }

@@ -68,7 +68,7 @@ trait ShippingZoneAbilityTrait {
 	private static function prepare_zone_name( string $name ) {
 		$name = sanitize_text_field( $name );
 		if ( '' === $name ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_zone_name_empty', __( 'The zone name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_shipping_zone_name_empty', __( 'The zone name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		return $name;
@@ -98,7 +98,7 @@ trait ShippingZoneAbilityTrait {
 
 		if ( ! empty( $invalid ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_zone_location_invalid',
+				'woocommerce_shipping_zone_location_invalid',
 				/* translators: %s: location codes with their types, such as "UK (country), US:ZZ (state)". */
 				sprintf( __( 'WooCommerce does not know these location codes, they do not fit their type, or a postcode is empty or longer than 200 characters: %s. Use ISO country codes such as GB, COUNTRY:STATE codes WooCommerce lists for the country, and continent codes such as EU.', 'woocommerce' ), implode( ', ', $invalid ) ),
 				array( 'status' => 400 )
@@ -154,7 +154,7 @@ trait ShippingZoneAbilityTrait {
 	private static function get_changeable_zone_or_error( int $zone_id, string $message ) {
 		$zone = self::get_zone_or_error( $zone_id );
 		if ( ! is_wp_error( $zone ) && 0 === $zone->get_id() ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_zone_rest_of_world', $message, array( 'status' => 403 ) );
+			return new \WP_Error( 'woocommerce_shipping_zone_rest_of_world', $message, array( 'status' => 403 ) );
 		}
 
 		return $zone;
@@ -287,7 +287,7 @@ trait ShippingZoneAbilityTrait {
 	private static function get_saved_method_response( int $instance_id ) {
 		$method = \WC_Shipping_Zones::get_shipping_method( $instance_id );
 		if ( ! $method instanceof \WC_Shipping_Method ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_method_not_found', __( 'The shipping method was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_shipping_method_not_found', __( 'The shipping method was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		$data = self::format_method( $method );
@@ -325,7 +325,7 @@ trait ShippingZoneAbilityTrait {
 		$unknown  = array_diff( array_keys( $settings ), $writable );
 		if ( ! empty( $unknown ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_method_setting_unknown',
+				'woocommerce_shipping_method_setting_unknown',
 				/* translators: 1: setting names, 2: shipping method ID, 3: setting names the method accepts. */
 				sprintf( __( 'The %2$s method has no setting %1$s. It accepts: %3$s.', 'woocommerce' ), implode( ', ', $unknown ), $method->id, implode( ', ', $writable ) ),
 				array( 'status' => 400 )
@@ -336,7 +336,7 @@ trait ShippingZoneAbilityTrait {
 		if ( isset( $settings['min_amount'] ) ) {
 			$min_amount = wc_format_decimal( $settings['min_amount'] );
 			if ( ! is_numeric( $min_amount ) || (float) $min_amount < 0 ) {
-				return new \WP_Error( 'woocommerce_ability_shipping_method_setting_invalid', __( 'The minimum order amount must be a number of 0 or more.', 'woocommerce' ), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_shipping_method_setting_invalid', __( 'The minimum order amount must be a number of 0 or more.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
 		}
 
@@ -363,7 +363,7 @@ trait ShippingZoneAbilityTrait {
 		$zone = \WC_Shipping_Zones::get_zone( $zone_id );
 		if ( ! $zone instanceof \WC_Shipping_Zone || ( 0 !== $zone->get_id() && '' === $zone->get_zone_name() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_zone_not_found',
+				'woocommerce_shipping_zone_not_found',
 				/* translators: %d: shipping zone ID. */
 				sprintf( __( 'There is no shipping zone with ID %d.', 'woocommerce' ), $zone_id ),
 				array( 'status' => 404 )
@@ -381,7 +381,7 @@ trait ShippingZoneAbilityTrait {
 	 */
 	private static function get_unsupported_settings_error( string $method_id ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_shipping_method_settings_unsupported',
+			'woocommerce_shipping_method_settings_unsupported',
 			/* translators: %s: shipping method ID. */
 			sprintf( __( 'The %s method takes no settings here. Only the flat rate, free shipping and local pickup methods take settings. Other methods take the enabled state, the order and extension fields.', 'woocommerce' ), $method_id ),
 			array( 'status' => 400 )
@@ -397,7 +397,7 @@ trait ShippingZoneAbilityTrait {
 	 */
 	private static function get_unsupported_method_error( string $method_id, array $available ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_shipping_method_unsupported',
+			'woocommerce_shipping_method_unsupported',
 			/* translators: 1: shipping method ID, 2: shipping method IDs. */
 			sprintf( __( 'There is no shipping method %1$s that can be added to a zone. The store has: %2$s.', 'woocommerce' ), $method_id, implode( ', ', $available ) ),
 			array( 'status' => 400 )

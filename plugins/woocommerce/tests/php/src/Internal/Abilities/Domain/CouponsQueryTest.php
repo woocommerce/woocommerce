@@ -173,7 +173,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_email_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_email_invalid', $result->get_error_code() );
 		$this->assertSame( 0, wc_get_coupon_id_by_code( 'invalid-email-create' ) );
 
 		$coupon = new \WC_Coupon();
@@ -192,7 +192,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_email_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_email_invalid', $result->get_error_code() );
 		$this->assertEquals( $before, ( new \WC_Coupon( $coupon->get_id() ) )->get_data() );
 	}
 
@@ -259,7 +259,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_publish_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_publish_forbidden', $result->get_error_code() );
 		$this->assertEquals( $before, ( new \WC_Coupon( $coupon->get_id() ) )->get_data() );
 	}
 
@@ -284,7 +284,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$result  = $ability->execute_change( $input );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_publish_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_publish_forbidden', $result->get_error_code() );
 		$this->assertEquals( $before, ( new \WC_Coupon( $coupon->get_id() ) )->get_data() );
 	}
 
@@ -340,7 +340,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$result  = $ability->execute( array( 'id' => $coupon->get_id() ) );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_no_fields', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
@@ -380,7 +380,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 				)
 			);
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_coupon_no_fields', $result->get_error_code() );
 			$this->assertSame( 400, $result->get_error_data()['status'] );
 			$this->assertSame( $saves, did_action( 'woocommerce_before_coupon_object_save' ) );
 		}
@@ -407,7 +407,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should reject duplicate draft codes and unscheduled future creation.
-	 * @testWith [{"code":"existing-draft"}, "woocommerce_ability_coupon_code_exists"]
+	 * @testWith [{"code":"existing-draft"}, "woocommerce_coupon_code_exists"]
 	 *           [{"code":"new-future","status":"future"}, "ability_invalid_input"]
 	 * @param array  $input Creation input.
 	 * @param string $error_code Expected rejection.
@@ -514,7 +514,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$stored  = new \WC_Coupon( $coupon->get_id() );
 		if ( null === $expected_status ) {
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_coupon_publish_forbidden', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_coupon_publish_forbidden', $result->get_error_code() );
 			$this->assertEquals( $before, $stored->get_data() );
 			return;
 		}
@@ -535,7 +535,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 				)
 			);
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_coupon_invalid_schedule', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_coupon_invalid_schedule', $result->get_error_code() );
 			$this->assertEquals( $before, ( new \WC_Coupon( $coupon->get_id() ) )->get_data() );
 		}
 	}
@@ -613,7 +613,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 			$this->assertNotWPError( $result );
 		} else {
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_coupon_invalid_data', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_coupon_invalid_data', $result->get_error_code() );
 			$this->assertEquals( $before, ( new \WC_Coupon( $coupon->get_id() ) )->get_data() );
 		}
 		$stored = new \WC_Coupon( $coupon->get_id() );
@@ -665,7 +665,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_code_required', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_code_required', $result->get_error_code() );
 	}
 	/**
 	 * @testdox Should report the stored status when a creation filter changes it.

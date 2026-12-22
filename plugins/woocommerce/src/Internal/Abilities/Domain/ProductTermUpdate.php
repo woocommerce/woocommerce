@@ -82,7 +82,7 @@ class ProductTermUpdate extends ActionableAbility {
 		$term = get_term( $input['id'], $taxonomy );
 		if ( ! $term instanceof \WP_Term ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_term_not_found',
+				'woocommerce_product_term_not_found',
 				/* translators: 1: term ID, 2: taxonomy name. */
 				sprintf( __( 'There is no term %1$d in "%2$s".', 'woocommerce' ), $input['id'], $taxonomy ),
 				array( 'status' => 404 )
@@ -101,7 +101,7 @@ class ProductTermUpdate extends ActionableAbility {
 	protected function change( $subject, array $input ) {
 		if ( ! array_intersect_key( $input, self::get_term_write_properties() + array( 'extensions' => true ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_term_no_fields',
+				'woocommerce_product_term_no_fields',
 				__( 'No change was sent. Send at least one term field to change, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

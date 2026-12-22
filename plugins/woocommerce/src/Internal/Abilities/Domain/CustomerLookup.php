@@ -29,7 +29,7 @@ final class CustomerLookup extends CustomersDataStore {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_customer_analytics_disabled',
+			'woocommerce_customer_analytics_disabled',
 			__( 'Customer data comes from WooCommerce Analytics, which is turned off on this store. Ask the store owner to turn it on under WooCommerce > Settings > Advanced > Features.', 'woocommerce' ),
 			array( 'status' => 503 )
 		);

@@ -130,7 +130,7 @@ class ShippingZoneUpdate extends ActionableAbility {
 
 		if ( empty( array_intersect_key( $input, self::get_change_properties() ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_zone_no_fields',
+				'woocommerce_shipping_zone_no_fields',
 				__( 'No change was sent. Send at least one of name, order or locations, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

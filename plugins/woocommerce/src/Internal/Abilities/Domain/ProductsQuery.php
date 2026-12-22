@@ -112,7 +112,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && ! empty( $input['filters'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_filters_with_id',
+				'woocommerce_product_filters_with_id',
 				__( 'Send either an id or filters, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

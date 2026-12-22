@@ -186,7 +186,7 @@ class OrderCreate extends ActionableAbility {
 		if ( isset( $input['customer_id'] ) ) {
 			if ( is_wp_error( Users::get_user_in_current_site( $input['customer_id'] ) ) ) {
 				$refused->add(
-					'woocommerce_ability_order_customer_not_found',
+					'woocommerce_order_customer_not_found',
 					/* translators: %d: user ID. */
 					sprintf( __( 'User %d is not a user of this site. Send the ID of a customer of this site, or leave out customer_id for a guest order.', 'woocommerce' ), $input['customer_id'] ),
 					array( 'status' => 400 )
@@ -262,7 +262,7 @@ class OrderCreate extends ActionableAbility {
 
 		// The error rolls back the pending order that parent::save() wrote.
 		return $subject->update_status( $this->status ) ? null : new \WP_Error(
-			'woocommerce_ability_order_status_update_failed',
+			'woocommerce_order_status_update_failed',
 			__( 'The order was not created, because its status could not be set.', 'woocommerce' ),
 			array( 'status' => 500 )
 		);

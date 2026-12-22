@@ -90,7 +90,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && ! empty( $input['filters'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_filters_with_id',
+				'woocommerce_order_filters_with_id',
 				__( 'Send either an id or filters, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -98,7 +98,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && ! empty( $input['include'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_include_with_id',
+				'woocommerce_order_include_with_id',
 				__( 'Send either an id or include, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -106,7 +106,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && isset( $input['search'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_search_with_id',
+				'woocommerce_order_search_with_id',
 				__( 'Send either an id or search, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -117,7 +117,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$search = isset( $input['search'] ) ? trim( str_replace( 'Order #', '', sanitize_text_field( $input['search'] ) ) ) : null;
 		if ( '' === $search || '0' === $search ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_search_empty',
+				'woocommerce_order_search_empty',
 				__( 'Send search with text to match, or leave it out to list all orders. A search of only "0" is not supported.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
