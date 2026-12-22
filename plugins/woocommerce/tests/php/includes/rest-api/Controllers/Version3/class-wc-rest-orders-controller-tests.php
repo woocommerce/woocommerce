@@ -3817,4 +3817,328 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$reloaded = $this->reload_order( $order->get_id() );
 		$this->assertEquals( '108.00', $reloaded->get_total() );
 	}
+
+	/**
+	 * Create a stock-managed simple product with the given price and stock.
+	 *
+	 * @param float $price Product price.
+	 * @param int   $stock Stock quantity.
+	 * @return WC_Product
+	 */
+	private function create_stock_product( $price, $stock ) {
+		$product = ProductHelper::create_simple_product();
+		$product->set_regular_price( $price );
+		$product->set_price( $price );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( $stock );
+		$product->set_stock_status( 'instock' );
+		$product->save();
+		return $product;
+	}
+
+	/**
+	 * Create a coupon through the CRUD object (supports product restrictions).
+	 *
+	 * @param string $code  Coupon code.
+	 * @param array  $props Properties to set, keyed by setter suffix.
+	 * @return WC_Coupon
+	 */
+	private function create_crud_coupon( $code, array $props ) {
+		$coupon = new WC_Coupon();
+		$coupon->set_code( $code );
+		foreach ( $props as $key => $value ) {
+			$method = 'set_' . $key;
+			$coupon->$method( $value );
+		}
+		$coupon->save();
+		return $coupon;
+	}
+
+	/**
+	 * Count an order's internal notes.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return int
+	 */
+	private function count_internal_notes( $order_id ) {
+		return count( wc_get_order_notes( array( 'order_id' => $order_id, 'type' => 'internal' ) ) );
+	}
+
+	/**
+	 * Removing an item from a stock-reduced order in a request that is then
+	 * rejected for an invalid coupon must not restore the item's stock: the
+	 * item and the stock ledger must stay exactly as they were, and a later
+	 * valid request must restore the stock exactly once.
+	 */
+	public function test_update_order_with_invalid_coupon_does_not_restore_stock_for_removed_item() {
+		$product = $this->create_stock_product( 100, 10 );
+		$order   = $this->create_order_with_products( array( array( $product, 2 ) ) );
+		$order->payment_complete();
+
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$item_id      = array_key_first( $order->get_items() );
+		$notes_before = $this->count_internal_notes( $order->get_id() );
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
+			)
+		);
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'] );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$items    = $reloaded->get_items();
+		$this->assertCount( 1, $items );
+		$this->assertEquals( 2, $items[ $item_id ]->get_quantity() );
+		$this->assertEquals( '2', $items[ $item_id ]->get_meta( '_reduced_stock' ) );
+		$this->assertEquals( '200.00', $reloaded->get_total() );
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$this->assertEquals( $notes_before, $this->count_internal_notes( $order->get_id() ) );
+
+		CouponHelper::create_coupon(
+			'ten-off',
+			'publish',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'coupon_lines' => array( array( 'code' => 'ten-off' ) ),
+			)
+		);
+		$this->assertEquals( 200, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 0, $reloaded->get_items() );
+		$this->assertEquals( 10, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * Changing the quantity of an item on a stock-reduced order in a rejected
+	 * request must not change the item, the product stock, the reduced-stock
+	 * accounting, or the order notes.
+	 */
+	public function test_update_order_with_invalid_coupon_does_not_change_stock_for_quantity_change() {
+		$product = $this->create_stock_product( 100, 10 );
+		$order   = $this->create_order_with_products( array( array( $product, 2 ) ) );
+		$order->payment_complete();
+
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$item_id      = array_key_first( $order->get_items() );
+		$notes_before = $this->count_internal_notes( $order->get_id() );
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 5 ) ),
+				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
+			)
+		);
+		$this->assertEquals( 400, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$items    = $reloaded->get_items();
+		$this->assertCount( 1, $items );
+		$this->assertEquals( 2, $items[ $item_id ]->get_quantity() );
+		$this->assertEquals( '2', $items[ $item_id ]->get_meta( '_reduced_stock' ) );
+		$this->assertEquals( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$this->assertEquals( $notes_before, $this->count_internal_notes( $order->get_id() ) );
+	}
+
+	/**
+	 * An update that removes the only item making an already applied coupon
+	 * eligible, while re-sending that coupon, must be rejected with the
+	 * order, the coupon, and its usage completely unchanged.
+	 */
+	public function test_update_order_removing_only_eligible_item_for_applied_coupon_is_rejected_without_changes() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		$this->create_crud_coupon(
+			'only-p100',
+			array(
+				'discount_type' => 'percent',
+				'amount'        => 10,
+				'product_ids'   => array( $product_100->get_id() ),
+			)
+		);
+		$order = $this->create_order_with_products( array( array( $product_100, 1 ), array( $product_50, 1 ) ) );
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array( 'coupon_lines' => array( array( 'code' => 'only-p100' ) ) )
+		);
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertEquals( '140.00', $this->reload_order( $order->get_id() )->get_total() );
+
+		$items   = $order->get_items();
+		$item_id = null;
+		foreach ( $items as $id => $item ) {
+			if ( $item->get_product_id() === $product_100->get_id() ) {
+				$item_id = $id;
+			}
+		}
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'coupon_lines' => array( array( 'code' => 'only-p100' ) ),
+			)
+		);
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'] );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 2, $reloaded->get_items() );
+		$this->assertEquals( array( 'only-p100' ), $reloaded->get_coupon_codes() );
+		$this->assertEquals( '140.00', $reloaded->get_total() );
+	}
+
+	/**
+	 * Control: re-sending an applied coupon in an update that keeps it
+	 * eligible succeeds and keeps the coupon applied.
+	 */
+	public function test_update_order_with_applied_coupon_still_eligible_succeeds() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		$this->create_crud_coupon(
+			'only-p100',
+			array(
+				'discount_type' => 'percent',
+				'amount'        => 10,
+				'product_ids'   => array( $product_100->get_id() ),
+			)
+		);
+		$order = $this->create_order_with_products( array( array( $product_100, 1 ), array( $product_50, 1 ) ) );
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array( 'coupon_lines' => array( array( 'code' => 'only-p100' ) ) )
+		);
+		$this->assertEquals( 200, $response->get_status() );
+
+		$item_id = null;
+		foreach ( $order->get_items() as $id => $item ) {
+			if ( $item->get_product_id() === $product_50->get_id() ) {
+				$item_id = $id;
+			}
+		}
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'coupon_lines' => array( array( 'code' => 'only-p100' ) ),
+			)
+		);
+		$this->assertEquals( 200, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 1, $reloaded->get_items() );
+		$this->assertEquals( array( 'only-p100' ), $reloaded->get_coupon_codes() );
+		$this->assertEquals( '90.00', $reloaded->get_total() );
+	}
+
+	/**
+	 * A guest order re-sending its own applied coupon, whose per-user use is
+	 * already recorded under the order's billing email, must not be rejected
+	 * for that recorded use when the coupon is still eligible.
+	 */
+	public function test_update_order_guest_resend_of_applied_coupon_with_recorded_use_succeeds() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		$coupon      = $this->create_crud_coupon(
+			'guest-one',
+			array(
+				'discount_type'        => 'percent',
+				'amount'               => 10,
+				'usage_limit_per_user' => 1,
+				'product_ids'          => array( $product_100->get_id() ),
+			)
+		);
+		$order = $this->create_order_with_products( array( array( $product_100, 1 ), array( $product_50, 1 ) ) );
+		$order->set_billing_email( 'guest@example.com' );
+		$order->save();
+		$order->payment_complete();
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array( 'coupon_lines' => array( array( 'code' => 'guest-one' ) ) )
+		);
+		$this->assertEquals( 200, $response->get_status() );
+
+		$data_store = $coupon->get_data_store();
+		$this->assertEquals( 1, (int) $data_store->get_usage_by_email( $coupon, 'guest@example.com' ) );
+
+		$item_id = null;
+		foreach ( $order->get_items() as $id => $item ) {
+			if ( $item->get_product_id() === $product_50->get_id() ) {
+				$item_id = $id;
+			}
+		}
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'coupon_lines' => array( array( 'code' => 'guest-one' ) ),
+			)
+		);
+		$this->assertEquals( 200, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 1, $reloaded->get_items() );
+		$this->assertEquals( array( 'guest-one' ), $reloaded->get_coupon_codes() );
+		$this->assertEquals( '90.00', $reloaded->get_total() );
+	}
+
+	/**
+	 * Each coupon in an update is validated once by the controller; the only
+	 * other validation is the authoritative one inside apply_coupon().
+	 */
+	public function test_update_order_validates_each_coupon_once_before_applying() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		CouponHelper::create_coupon(
+			'ten-off',
+			'publish',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+		$order = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
+
+		$calls   = 0;
+		$counter = function ( $valid ) use ( &$calls ) {
+			$calls++;
+			return $valid;
+		};
+		add_filter( 'woocommerce_coupon_is_valid', $counter, 10, 1 );
+		try {
+			$response = $this->update_order_via_rest(
+				$order->get_id(),
+				array(
+					'line_items'   => array(
+						array(
+							'product_id' => $product_50->get_id(),
+							'quantity'   => 1,
+						),
+					),
+					'coupon_lines' => array( array( 'code' => 'ten-off' ) ),
+				)
+			);
+		} finally {
+			remove_filter( 'woocommerce_coupon_is_valid', $counter, 10 );
+		}
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertSame( 2, $calls );
+	}
 }
