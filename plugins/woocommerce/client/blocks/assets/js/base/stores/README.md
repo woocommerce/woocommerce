@@ -289,20 +289,23 @@ An element declares a scope with one `productScope` object in its `woocommerce` 
 <div
 	data-wp-interactive="woocommerce"
 	data-wp-key="tshirt-22-blue-tshirt-page"
-	data-wp-context='{"productScope":{"productId":22,"variation":[{"attribute":"Color","value":"blue"}],"scopeName":"tshirt-page","cartItemKey":null}}'
+	data-wp-context='{"productScope":null}'
+	data-wp-context---product-scope='{"productScope":{"productId":22,"variation":[{"attribute":"Color","value":"blue"}],"scopeName":"tshirt-page","cartItemKey":null}}'
 >
 	<span data-wp-text="state.productScope.product.name"></span>
 </div>
 ```
 
+The first `data-wp-context` resets the enclosing scope, which [WordPress versions that merge nested contexts recursively](#declaring-scopes-on-wordpress-versions-that-merge-nested-contexts-recursively) need.
+
 -   `productId` is the product. With `null`, the scope takes its product, selection and (unless it declares its own) name from `state.template`, which the server seeds for the page.
 -   `variation` is the selection, a list of `{ attribute, value }`: the attribute's label, as the product's record names it (`Color`, `Tamaño`), and the term's slug. A name such as `attribute_pa_tamano` matches nothing when the label isn't the slug.
--   `scopeName` names the scope's record in `state.productScopes` (see below). A scope without a name is read-only.
+-   `scopeName` names the scope's record in `state.productScopes` (see below). A scope without a name is read-only. Use a name for one product only, above all in `state.template`: a record keeps its product, so with one name for every product page, the page reached by client-side navigation shows the product written on the previous one.
 -   `cartItemKey` is a cart line's key. With a `null` `productId`, it makes the element a cart row.
 
-A nested declaration replaces the outer one whole: an inner scope reads none of the outer scope's keys. A form with a preselected variation inside a tile therefore repeats the tile's whole declaration, name included, with its own selection: a quantity set in the tile keeps the preselection, and a selection written in either one shows in both. The element that declares a scope carries a `data-wp-key` that changes with everything it declares, the selection included, so client-side navigation never reuses the element for another declaration. In a list, the list's `data-wp-each-key` plays that role. An element that declares nothing needs no key: in the browser, `state.template` is read-only and always reads the current page's server state, so after client-side navigation it is the new page's template.
+A missing key reads as `null`, so a declaration without a `productId` and a `cartItemKey`, such as one with only a `variation`, silently takes the page's product.
 
-Until every supported WordPress version merges nested contexts per key on the server, declaring markup uses the form in [Declaring scopes on WordPress versions that merge nested contexts recursively](#declaring-scopes-on-wordpress-versions-that-merge-nested-contexts-recursively).
+A nested declaration replaces the outer one whole: an inner scope reads none of the outer scope's keys. A form with a preselected variation inside a tile therefore repeats the tile's whole declaration, name included, with its own selection: a quantity set in the tile keeps the preselection, and a selection written in either one shows in both. The element that declares a scope carries a `data-wp-key` that changes with everything it declares, the selection included, so client-side navigation never reuses the element for another declaration. In a list, the list's `data-wp-each-key` plays that role. An element that declares nothing needs no key: in the browser, `state.template` is read-only and always reads the current page's server state, so after client-side navigation it is the new page's template.
 
 #### Reading a scope
 
@@ -372,7 +375,7 @@ A cart row is a read-only scope identified by its line, declared as `{ "productI
 
 A row has no draft: `draftCartItem` is `null`, and a directive bound to one of its keys, such as `state.productScope.draftCartItem.quantity`, prints nothing, on the server and in the browser. A row's quantity is `cartItem.quantity`, changed with `updateCartItem`.
 
-A block in a cart row binds what the line shows and charges from `cartItem` (`cartItem.name`, `cartItem.prices`, `cartItem.images`). `product` and the row's `productId` and `variation` can be `null` until a block loads that product, for example for a line added in the browser. A block that behaves differently in a row and in a tile reads `state.productScope.isCartRow`.
+A block in a cart row binds what the line shows and charges from `cartItem` (`cartItem.name`, `cartItem.prices`, `cartItem.images`). `product` and the row's `productId` and `variation` can be `null` until a block loads that product, for example for a line added in the browser. So a block that binds `product` isn't expected to work unchanged in a row: a block meant for both a row and a tile branches on `state.productScope.isCartRow`, or binds a getter that does; otherwise each place has its own block.
 
 List the cart rows with `state.cartItemScopes`, one declaration per keyed line, in cart order. `data-wp-each-key` is required, so rows of unchanged lines keep their elements when another line changes:
 
@@ -386,6 +389,8 @@ List the cart rows with `state.cartItemScopes`, one declaration per keyed line, 
 	</template>
 </ul>
 ```
+
+A loop over `state.cart.items` is not a list of rows: its items declare no scope, so `state.productScope` inside it is the enclosing scope or the page's product, the same in every item.
 
 A line appears as a row once the server has answered its add; a pending line has no key and no row.
 
