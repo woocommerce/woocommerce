@@ -101,7 +101,7 @@ class TaxClassesQuery extends AbstractDomainAbility implements AbilityDefinition
 	 */
 	public static function execute( array $input ) {
 		$classes = self::get_classes();
-		$include = $input['include'] ?? array();
+		$include = array_map( array( \WC_Tax::class, 'resolve_tax_class' ), $input['include'] ?? array() );
 		if ( $include ) {
 			$classes = array_values(
 				array_filter(

@@ -136,7 +136,8 @@ class TaxClassCreate extends ActionableAbility {
 		}
 
 		// WC_Tax also reports success when the insert failed, so only a stored class counts.
-		$stored = current( wp_list_filter( \WC_Tax::get_tax_rate_classes(), array( 'slug' => $created['slug'] ) ) );
+		// wp_list_filter() compares loosely and would take the class 07 for 7.
+		$stored = array_column( \WC_Tax::get_tax_rate_classes(), null, 'slug' )[ $created['slug'] ] ?? null;
 		if ( ! $stored ) {
 			return new \WP_Error( 'woocommerce_ability_tax_class_create_failed', __( 'The tax class could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
