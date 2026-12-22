@@ -461,6 +461,12 @@ a.suggestion-dismiss::before {
 				a.button {
 					min-width: 0;
 				}
+
+				.suggestion-dismiss {
+					position: static;
+					margin: 0;
+					margin-inline-start: 8px;
+				}
 			}
 		}
 	}

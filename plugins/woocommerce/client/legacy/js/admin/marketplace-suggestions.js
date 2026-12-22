@@ -553,7 +553,7 @@
 						suggestionsToDisplay[ i ]['iam-url'] || '',
 						linkText,
 						linkoutIsButton,
-						allowDismiss && ! isTestRow
+						allowDismiss
 					);
 					if ( isTestRow ) {
 						// The description is cut to one line, keep the full text available.
