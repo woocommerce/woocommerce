@@ -249,11 +249,13 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 
 			return new \WP_Error(
 				'woocommerce_ability_extension_marketplace_rate_limited',
-				sprintf(
-					/* translators: %d: number of seconds. */
-					__( 'The WooCommerce Marketplace is receiving too many requests. Try again in %d seconds.', 'woocommerce' ),
-					is_numeric( $retry_after ) ? max( 1, (int) $retry_after ) : 10
-				),
+				is_numeric( $retry_after )
+					? sprintf(
+						/* translators: %d: number of seconds. */
+						__( 'The WooCommerce Marketplace is receiving too many requests and accepts more in %d seconds.', 'woocommerce' ),
+						max( 1, (int) $retry_after )
+					)
+					: __( 'The WooCommerce Marketplace is receiving too many requests.', 'woocommerce' ),
 				array( 'status' => 429 )
 			);
 		}
