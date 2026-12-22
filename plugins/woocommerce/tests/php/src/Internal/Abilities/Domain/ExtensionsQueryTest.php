@@ -99,6 +99,18 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 			return $body;
 		}
 
+		if ( 429 === $body ) {
+			return array(
+				'headers'  => array( 'retry-after' => '3' ),
+				'body'     => '',
+				'response' => array(
+					'code'    => 429,
+					'message' => 'Too Many Requests',
+				),
+				'cookies'  => array(),
+			);
+		}
+
 		return array(
 			'headers'  => array(),
 			'body'     => null === $body ? '' : wp_json_encode( $body ),
@@ -179,6 +191,48 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertArrayNotHasKey( 'billing_period', $extension );
 		$this->assertArrayNotHasKey( 'rating', $extension );
 		$this->assertArrayNotHasKey( 'reviews_count', $extension );
+	}
+
+	/**
+	 * @testdox Should read an empty billing period of a paid product as yearly, as WooCommerce > Extensions does.
+	 */
+	public function test_reads_an_empty_billing_period_as_yearly(): void {
+		$this->bodies['*'] = $this->search_body(
+			array(
+				$this->product( array( 'billing_period_interval' => '' ) ),
+				$this->product(
+					array(
+						'slug'                    => 'quarterly',
+						'billing_period'          => 'month',
+						'billing_period_interval' => 3,
+					)
+				),
+			)
+		);
+
+		$extensions = $this->sut->execute( array() )['extensions'];
+
+		$this->assertSame( 'year', $extensions[0]['billing_period'] );
+		$this->assertArrayNotHasKey( 'billing_period_interval', $extensions[0] );
+		$this->assertSame( 'month', $extensions[1]['billing_period'] );
+		$this->assertSame( 3, $extensions[1]['billing_period_interval'] );
+	}
+
+	/**
+	 * @testdox Should flag paid products that also have a free plan.
+	 */
+	public function test_flags_a_free_plan(): void {
+		$this->bodies['*'] = $this->search_body(
+			array(
+				$this->product( array( 'freemium_type' => 'primary' ) ),
+				$this->product( array( 'freemium_type' => 'unset' ) ),
+			)
+		);
+
+		$extensions = $this->sut->execute( array() )['extensions'];
+
+		$this->assertTrue( $extensions[0]['has_free_plan'] );
+		$this->assertArrayNotHasKey( 'has_free_plan', $extensions[1] );
 	}
 
 	/**
@@ -264,6 +318,46 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 
 		$this->assertNotWPError( $this->sut->execute( array( 'term' => 'bundles' ) ), 'A failure should not be cached.' );
 		$this->assertCount( 2, $this->requests );
+	}
+
+	/**
+	 * @testdox Should tell the agent how long to wait when WooCommerce.com limits the requests.
+	 */
+	public function test_reports_rate_limiting(): void {
+		$this->bodies['*'] = 429;
+
+		$result = $this->sut->execute( array( 'term' => 'bundles' ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_extension_marketplace_rate_limited', $result->get_error_code() );
+		$this->assertStringContainsString( '3 seconds', $result->get_error_message() );
+		$this->assertSame( 429, $result->get_error_data()['status'] );
+	}
+
+	/**
+	 * @testdox Should cache only the product fields the ability reads.
+	 */
+	public function test_caches_only_the_fields_it_reads(): void {
+		$this->bodies['*'] = $this->search_body( array( $this->product( array( 'hash' => 'abc' ) ) ) );
+
+		$cached = array();
+		add_action(
+			'set_transient',
+			static function ( $transient, $value ) use ( &$cached ): void {
+				if ( 0 === strpos( (string) $transient, 'wc_ability_extensions_' ) ) {
+					$cached[] = $value;
+				}
+			},
+			10,
+			2
+		);
+
+		$this->sut->execute( array( 'term' => 'bundles' ) );
+
+		$this->assertCount( 1, $cached );
+		$this->assertArrayNotHasKey( 'hash', $cached[0]['products'][0] );
+		$this->assertArrayNotHasKey( 'is_installable', $cached[0]['products'][0] );
+		$this->assertSame( 'woocommerce-product-bundles', $cached[0]['products'][0]['slug'] );
 	}
 
 	/**
@@ -357,6 +451,55 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 				array_map( static fn( array $extension ): array => array( $extension['installed'], $extension['active'] ), $extensions )
 			)
 		);
+	}
+
+	/**
+	 * @testdox Should report installed themes by folder name, and whether they are the active theme.
+	 */
+	public function test_reports_installed_and_active_themes(): void {
+		$this->bodies['*'] = $this->search_body(
+			array(
+				$this->product(
+					array(
+						'type' => 'theme',
+						'slug' => get_stylesheet(),
+					)
+				),
+				$this->product(
+					array(
+						'type' => 'theme',
+						'slug' => 'not-installed-theme',
+					)
+				),
+			)
+		);
+
+		$extensions = $this->sut->execute( array() )['extensions'];
+
+		$this->assertTrue( $extensions[0]['installed'] );
+		$this->assertTrue( $extensions[0]['active'] );
+		$this->assertFalse( $extensions[1]['installed'] );
+		$this->assertFalse( $extensions[1]['active'] );
+	}
+
+	/**
+	 * @testdox Should not link an installed paid product to the cart.
+	 */
+	public function test_offers_no_purchase_link_when_installed(): void {
+		$this->set_installed_plugins(
+			array(
+				'woocommerce-product-bundles/woocommerce-product-bundles.php' => array(
+					'Name' => 'Product Bundles',
+					'Woo'  => '',
+				),
+			)
+		);
+		$this->bodies['*'] = $this->search_body( array( $this->product() ) );
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertTrue( $extension['installed'] );
+		$this->assertArrayNotHasKey( 'purchase_url', $extension );
 	}
 
 	/**
