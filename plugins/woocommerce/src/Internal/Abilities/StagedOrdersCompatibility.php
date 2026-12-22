@@ -34,16 +34,16 @@ class StagedOrdersCompatibility {
 	 * @param string $hook_name Usual action that the staged action replaces.
 	 * @throws \WC_Data_Exception When a callback would be skipped.
 	 */
-	public function refuse_skipped_callbacks( string $hook_name ): void {
-		$usual = $this->get_callbacks( $hook_name );
+	public static function refuse_skipped_callbacks( string $hook_name ): void {
+		$usual = self::get_callbacks( $hook_name );
 		if ( empty( $usual ) ) {
 			return;
 		}
-		$staged  = $this->get_callbacks( 'woocommerce_staged_' . substr( $hook_name, strlen( 'woocommerce_' ) ) );
-		$adapted = array_filter( array_map( array( $this, 'get_plugin_folder' ), $staged ) );
+		$staged  = self::get_callbacks( 'woocommerce_staged_' . substr( $hook_name, strlen( 'woocommerce_' ) ) );
+		$adapted = array_filter( array_map( array( self::class, 'get_plugin_folder' ), $staged ) );
 		$skipped = array_filter(
 			array_diff_key( $usual, $staged ),
-			fn( $callback ) => ! in_array( $this->get_plugin_folder( $callback ), $adapted, true )
+			static fn( $callback ) => ! in_array( self::get_plugin_folder( $callback ), $adapted, true )
 		);
 		if ( empty( $skipped ) ) {
 			return;
@@ -55,7 +55,7 @@ class StagedOrdersCompatibility {
 			sprintf(
 				/* translators: %s: comma-separated list of extension names, or custom code on this store. */
 				__( 'Nothing was changed. This store has code that does not support this order change by AI agents: %s. The store owner can make this change in WP Admin instead.', 'woocommerce' ),
-				implode( ', ', array_unique( array_map( fn( $callback ) => $this->get_plugin_name( $callback ) ?? __( 'custom code on this store', 'woocommerce' ), $skipped ) ) )
+				implode( ', ', array_unique( array_map( static fn( $callback ) => self::get_plugin_name( $callback ) ?? __( 'custom code on this store', 'woocommerce' ), $skipped ) ) )
 			),
 			409,
 			array(
@@ -73,7 +73,7 @@ class StagedOrdersCompatibility {
 	 * @param string $hook_name Action.
 	 * @return array<string, callable>
 	 */
-	private function get_callbacks( string $hook_name ): array {
+	private static function get_callbacks( string $hook_name ): array {
 		global $wp_filter;
 
 		$callbacks = array();
@@ -89,7 +89,7 @@ class StagedOrdersCompatibility {
 	 * @param callable $callback Callback.
 	 * @return string|null
 	 */
-	private function get_plugin_folder( $callback ): ?string {
+	private static function get_plugin_folder( $callback ): ?string {
 		try {
 			$file = ( new \ReflectionFunction( \Closure::fromCallable( $callback ) ) )->getFileName();
 		} catch ( \Throwable $e ) {
@@ -109,8 +109,8 @@ class StagedOrdersCompatibility {
 	 * @param callable $callback Callback.
 	 * @return string|null
 	 */
-	private function get_plugin_name( $callback ): ?string {
-		$folder = $this->get_plugin_folder( $callback );
+	private static function get_plugin_name( $callback ): ?string {
+		$folder = self::get_plugin_folder( $callback );
 		if ( ! function_exists( 'get_plugins' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
