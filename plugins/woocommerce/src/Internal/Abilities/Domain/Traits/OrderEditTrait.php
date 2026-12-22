@@ -8,7 +8,9 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -23,7 +25,7 @@ trait OrderEditTrait {
 	use PaymentGatewayAbilityTrait;
 
 	/**
-	 * Product lines that change() added or gave a new quantity, for a stock change after the save.
+	 * Product lines that are new or have a new quantity, for a stock change after the save.
 	 *
 	 * @var array<int, \WC_Order_Item_Product>
 	 */
@@ -38,19 +40,138 @@ trait OrderEditTrait {
 
 	/**
 	 * Product lines that wait for the save. order-update adds them with WC_Order::add_product(), and order-create
-	 * attaches them to the new order.
+	 * attaches them to the new order. With the feature on, order-update also keeps the line that the validators see,
+	 * and its values before the extension fields were set.
 	 *
-	 * @var array<int, array{0: \WC_Product, 1: int}>
+	 * @var array<int, array{0: \WC_Product, 1: int, 2?: \WC_Order_Item_Product, 3?: array}>
 	 */
 	private array $products_to_add = array();
 
 	/**
-	 * Forget the line changes of an earlier call, since the ability object is reused.
+	 * Whether the input sent lines, so the totals are recalculated as the REST API does.
+	 *
+	 * @var bool
 	 */
-	private function reset_line_changes(): void {
+	private bool $lines_sent = false;
+
+	/**
+	 * The lines of the order before change(), keyed by ID, to find the lines that the call removed.
+	 *
+	 * @var array<int, \WC_Order_Item>
+	 */
+	private array $lines_at_start = array();
+
+	/**
+	 * Lines that the call removes, from remove_items or from a field write, keyed by ID.
+	 *
+	 * @var array<int, \WC_Order_Item>
+	 */
+	private array $removed_lines = array();
+
+	/**
+	 * Forget the line changes of an earlier call, since the ability object is reused, and remember the lines
+	 * that the order has before this call changes it.
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private function reset_line_changes( \WC_Order $order ): void {
 		$this->changed_product_lines  = array();
 		$this->recalculate_after_save = null;
 		$this->products_to_add        = array();
+		$this->lines_sent             = false;
+		$this->lines_at_start         = $order->get_id() ? $order->get_items( self::line_types() ) : array();
+		$this->removed_lines          = array();
+	}
+
+	/**
+	 * Once the field writes are applied, compare the lines with the lines at the start, whether the input
+	 * or a field changed them. A line that is new, removed or has new line data, such as a
+	 * price, a quantity or a product, changes the order. Meta data does not. On a saved order that is not
+	 * editable, such a change is refused. Otherwise the save calculates the totals, with a line or a price
+	 * that a `stage_callback` added.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return null|\WP_Error
+	 */
+	private function finish_line_changes( \WC_Order $order ): ?\WP_Error {
+		$lines    = $order->get_items( self::line_types() );
+		$previews = array_column( $this->products_to_add, 2 );
+		$changed  = ! empty( $this->products_to_add );
+
+		$product_added = $changed;
+		foreach ( $lines as $item ) {
+			$is_product = $item instanceof \WC_Order_Item_Product;
+			if ( in_array( $item, $previews, true ) ) {
+				continue;
+			}
+			if ( ! isset( $this->lines_at_start[ $item->get_id() ] ) ) {
+				$changed       = true;
+				$product_added = $product_added || $is_product;
+				if ( $is_product ) {
+					$this->changed_product_lines[] = $item;
+				}
+			} elseif ( ! empty( $item->get_changes() ) ) {
+				$changed = true;
+				if ( $is_product && array_key_exists( 'quantity', $item->get_changes() ) ) {
+					$this->changed_product_lines[] = $item;
+				}
+			}
+		}
+		$this->removed_lines = array_diff_key( $this->lines_at_start, $lines );
+		$changed             = $changed || ! empty( $this->removed_lines );
+
+		if ( $order->get_id() && ! $order->is_editable() ) {
+			return $changed ? self::order_not_editable( $order ) : null;
+		}
+		if ( $changed || $this->lines_sent ) {
+			$this->stage_line_totals( $order, $product_added );
+		}
+		return null;
+	}
+
+	/**
+	 * Give back the stock of the removed product lines before the save, because the save deletes the line that
+	 * holds the reduced amount.
+	 *
+	 * @return string[] The stock changes, for the order note.
+	 */
+	private function prepare_removed_lines(): array {
+
+		$notes = array();
+		foreach ( $this->removed_lines as $item ) {
+			$changed_stock = $item instanceof \WC_Order_Item_Product ? wc_maybe_adjust_line_item_product_stock( $item, 0 ) : false;
+			if ( is_array( $changed_stock ) ) {
+				$notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
+			}
+		}
+		return $notes;
+	}
+
+	/**
+	 * The types of line that the abilities compare, and that a field write may add or remove.
+	 *
+	 * @return string[]
+	 */
+	private static function line_types(): array {
+		return array( 'line_item', 'shipping', 'fee', 'coupon' );
+	}
+
+	/**
+	 * The refusal of a change to the lines of an order that is not editable.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return \WP_Error
+	 */
+	private static function order_not_editable( \WC_Order $order ): \WP_Error {
+		return new \WP_Error(
+			'woocommerce_order_not_editable',
+			sprintf(
+				/* translators: %s: order status slug. */
+				__( 'The lines of an order with the "%s" status cannot change. Move the order to an editable status, such as on-hold, with the woocommerce/order-update-status ability, then send the change again.', 'woocommerce' ),
+				$order->get_status()
+			),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**
@@ -75,14 +196,114 @@ trait OrderEditTrait {
 	 */
 	private function add_queued_products( \WC_Order $order ): array {
 		$added = array();
-		foreach ( $this->products_to_add as list( $product, $quantity ) ) {
-			$item = $order->get_item( $order->add_product( $product, $quantity, array( 'order' => $order ) ), false );
-			if ( $item instanceof \WC_Order_Item_Product ) {
-				$added[] = $item;
+		foreach ( $this->products_to_add as $entry ) {
+			$preview = $entry[2] ?? null;
+			if ( null !== $preview ) {
+				self::drop_preview( $order, $preview );
 			}
+			$item = $order->get_item( $order->add_product( $entry[0], $entry[1], array( 'order' => $order ) ), false );
+			if ( ! $item instanceof \WC_Order_Item_Product ) {
+				continue;
+			}
+			if ( null !== $preview && isset( $entry[3] ) ) {
+				self::become_saved_line( $preview, $item->get_id(), $entry[3] );
+				$order->add_item( $preview );
+				$item = $preview;
+			}
+			$added[] = $item;
 		}
 
 		return $added;
+	}
+
+	/**
+	 * Build a product line in memory, with the values that WC_Order::add_product() gives a line. set_props() keeps
+	 * the default of a value that the line refuses, such as a tax class that does not exist.
+	 *
+	 * @param \WC_Order   $order    Order.
+	 * @param \WC_Product $product  Product.
+	 * @param int         $quantity Quantity.
+	 * @return \WC_Order_Item_Product
+	 */
+	private static function build_product_line( \WC_Order $order, \WC_Product $product, int $quantity ): \WC_Order_Item_Product {
+		$total = wc_get_price_excluding_tax(
+			$product,
+			array(
+				'qty'   => $quantity,
+				'order' => $order,
+			)
+		);
+
+		$item = new \WC_Order_Item_Product();
+		$item->set_props(
+			array(
+				'product'  => $product,
+				'quantity' => $quantity,
+				'subtotal' => $total,
+				'total'    => $total,
+				'order'    => $order,
+			)
+		);
+		$item->set_backorder_meta();
+		// A line priced from its product is split from that price when the order's taxes are calculated.
+		wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $item, $product, $order, array() );
+		return $item;
+	}
+
+	/**
+	 * Take a line that only the validators needed out of the order. WC_Order::remove_item() would delete it on the
+	 * save, after it became the saved line.
+	 *
+	 * @param \WC_Order              $order Order.
+	 * @param \WC_Order_Item_Product $line  Line.
+	 */
+	private static function drop_preview( \WC_Order $order, \WC_Order_Item_Product $line ): void {
+		( function () use ( $line ) {
+			foreach ( $this->items as $key => $items ) {
+				$this->items[ $key ] = array_filter( (array) $items, static fn( $item ) => $item !== $line );
+			}
+		} )->call( $order );
+	}
+
+	/**
+	 * The properties and the meta of a line.
+	 *
+	 * @param \WC_Order_Item_Product $item Line.
+	 * @return array{0: array, 1: array<string, array>}
+	 */
+	private static function line_values( \WC_Order_Item_Product $item ): array {
+		$meta = array();
+		foreach ( $item->get_meta_data() as $entry ) {
+			$meta[ $entry->key ][] = $entry->value;
+		}
+		return array( array_diff_key( array_replace( $item->get_data(), $item->get_changes() ), array_flip( array( 'id', 'order_id', 'meta_data' ) ) ), $meta );
+	}
+
+	/**
+	 * Turn a previewed line into the line that add_product() saved, and keep what the field writes changed on it. The
+	 * object stays the same, so the save callbacks find the fields that were sent for it.
+	 *
+	 * @param \WC_Order_Item_Product $preview Previewed line.
+	 * @param int                    $id      ID of the saved line.
+	 * @param array                  $before  Values of the previewed line before the field writes.
+	 */
+	private static function become_saved_line( \WC_Order_Item_Product $preview, int $id, array $before ): void {
+		list( $props, $meta ) = self::line_values( $preview );
+		$preview->set_id( $id );
+		$preview->set_object_read( false );
+		\WC_Data_Store::load( 'order-item-product' )->read( $preview );
+		$preview->read_meta_data( true );
+
+		$preview->set_props( array_filter( $props, static fn( $value, $name ) => $value !== $before[0][ $name ], ARRAY_FILTER_USE_BOTH ) );
+		foreach ( array_keys( $meta + $before[1] ) as $key ) {
+			if ( ( $meta[ $key ] ?? null ) === ( $before[1][ $key ] ?? null ) ) {
+				continue;
+			}
+			$preview->delete_meta_data( $key );
+			foreach ( $meta[ $key ] ?? array() as $value ) {
+				$preview->add_meta_data( $key, $value );
+			}
+		}
 	}
 
 	/**
@@ -223,7 +444,8 @@ trait OrderEditTrait {
 	}
 
 	/**
-	 * Check a new product line. The line waits for the save of the ability.
+	 * Check a new product line. The line waits for the save of the ability. With the feature on, the order also
+	 * gets it in memory, for its fields and the validators.
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $line  Product line input.
@@ -257,7 +479,15 @@ trait OrderEditTrait {
 			return self::quantity_error( $exception );
 		}
 
-		$this->products_to_add[] = array( $product, $quantity );
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$item = self::build_product_line( $order, $product, $quantity );
+			$order->add_item( $item );
+			if ( $order->get_id() > 0 ) {
+				$this->products_to_add[] = array( $product, $quantity, $item, self::line_values( $item ) );
+			}
+		} else {
+			$this->products_to_add[] = array( $product, $quantity );
+		}
 
 		return null;
 	}

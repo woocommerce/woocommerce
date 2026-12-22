@@ -3616,9 +3616,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should accept extension fields in product create and order-update-status, and none in order-create and order-update.
+	 * @testdox Should accept extension fields in product create and in the order write abilities.
 	 */
-	public function test_product_create_and_order_update_status_accept_extension_fields(): void {
+	public function test_product_create_and_order_abilities_accept_extension_fields(): void {
 		$created = $this->run_ability(
 			'woocommerce/product-create',
 			array(
@@ -3628,16 +3628,15 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 
 		$this->assertSame( 'blue', wc_get_product( $created['product']['id'] )->get_meta( '_test_color' ) );
-		$this->assertArrayHasKey( 'extensions', $this->get_ability( 'woocommerce/order-update-status' )['input_schema']['properties'] );
-		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update' ) as $name ) {
-			$this->assertArrayNotHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
+		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update', 'woocommerce/order-update-status' ) as $name ) {
+			$this->assertArrayHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
 		}
 	}
 
 	/**
-	 * @testdox Should run the order validator, after-save callback and after-complete callback once in order-update-status, and not in order-create and order-update.
+	 * @testdox Should run the order validator, after-save callback and after-complete callback once in each of order-create, order-update and order-update-status.
 	 */
-	public function test_order_update_status_runs_extension_callbacks(): void {
+	public function test_order_write_abilities_run_extension_callbacks(): void {
 		$calls = array();
 		$count = static function ( string $kind ) use ( &$calls ) {
 			return static function () use ( &$calls, $kind ) {
@@ -3676,7 +3675,67 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 200, $created->get_status() );
 		$this->assertSame( 200, $updated->get_status() );
 		$this->assertSame( 200, $status->get_status() );
-		$this->assertSame( array( 'validator', 'after_save', 'after_complete' ), $calls );
+		$this->assertSame( array_merge( ...array_fill( 0, 3, array( 'validator', 'after_save', 'after_complete' ) ) ), $calls );
+	}
+
+	/**
+	 * @testdox Should run the order validators before any order hook, let an after-save callback refuse the total that an order hook changed, and restore the order.
+	 */
+	public function test_order_update_validates_before_the_order_hooks_and_rolls_back_a_refused_total(): void {
+		$log = array();
+		$this->register_validator(
+			'order',
+			'test-ext',
+			static function ( ValidationContext $context ) use ( &$log ) {
+				$log[] = 'validator:' . current( $context->object()->get_items() )->get_quantity();
+				return null;
+			}
+		);
+		$this->register_after_save(
+			'order',
+			'test-ext',
+			static function ( AfterSaveContext $context ) use ( &$log ) {
+				$total = (float) $context->saved()[0]->get_total();
+				$log[] = 'after_save:' . $total;
+				return $total > 30 ? new \WP_Error( 'test_limit', 'Over the limit.' ) : null;
+			}
+		);
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) );
+		$order   = wc_create_order();
+		$order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$this->add_test_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $and_taxes, $order ) use ( &$log ) {
+				$log[] = 'hook';
+				$order->set_total( (float) $order->get_total() + 5 );
+			},
+			10,
+			2
+		);
+		$line = current( $order->get_items() )->get_id();
+		$run  = fn( int $quantity ) => $this->run_ability_response(
+			'woocommerce/order-update',
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'       => $line,
+						'quantity' => $quantity,
+					),
+				),
+			)
+		);
+
+		$accepted = $run( 2 );
+		$refused  = $run( 3 );
+		$stored   = wc_get_order( $order->get_id() );
+
+		$this->assertSame( 200, $accepted->get_status() );
+		$this->assertSame( 'test_limit', $refused->get_data()['code'] );
+		$this->assertSame( array( 'validator:2', 'hook', 'after_save:25', 'validator:3', 'hook', 'after_save:35' ), $log );
+		$this->assertSame( 2, $stored->get_item( $line )->get_quantity() );
+		$this->assertSame( 25.0, (float) $stored->get_total() );
 	}
 
 	/**

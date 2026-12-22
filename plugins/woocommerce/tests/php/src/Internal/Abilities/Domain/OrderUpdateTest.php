@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -602,5 +604,172 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		);
 		WC()->payment_gateways()->payment_gateways = array();
 		WC()->payment_gateways()->init();
+	}
+
+	/**
+	 * @testdox Should total the order again when an order field changes the price of its lines, for a stored line and a new one.
+	 */
+	public function test_totals_the_lines_that_an_order_field_repriced(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'flat_price',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WC_Order $order, int $price ) {
+							foreach ( $order->get_items() as $item ) {
+								$item->set_total( (string) $price );
+							}
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = wc_create_order();
+		$order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$order->save();
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'extensions' => array( 'test-ext' => array( 'flat_price' => 3 ) ),
+			)
+		);
+		$this->assertEquals( 3, wc_get_order( $order->get_id() )->get_total() );
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
+				'extensions' => array( 'test-ext' => array( 'flat_price' => 4 ) ),
+			)
+		);
+		$this->assertEquals( 8, wc_get_order( $order->get_id() )->get_total() );
+	}
+
+	/**
+	 * @testdox Should treat a line that a field write removed as a removed line: deleted and its stock given back.
+	 */
+	public function test_removes_a_line_that_a_stage_callback_removed(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'drop_line',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static fn( \WC_Order $order, int $item_id ) => $order->remove_item( $item_id ),
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+		$order = WC_Helper_Order::create_order();
+		$order->add_product( $product, 2 );
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		wc_reduce_stock_levels( $order->get_id() );
+		$line = current( array_filter( $order->get_items(), static fn( $item ) => $item->get_product_id() === $product->get_id() ) );
+		$this->assertSame( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'extensions' => array( 'test-ext' => array( 'drop_line' => $line->get_id() ) ),
+			)
+		);
+
+		$this->assertFalse( wc_get_order( $order->get_id() )->get_item( $line->get_id() ) );
+		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock of the removed line should come back.' );
+	}
+
+	/**
+	 * Changes to the lines of an order, by the input or by a field write.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function line_changes(): array {
+		return array(
+			'new quantity'                 => array( 'quantity' ),
+			'removed line'                 => array( 'remove' ),
+			'new product line'             => array( 'product' ),
+			'new shipping line'            => array( 'shipping' ),
+			'order field that adds a line' => array( 'order_field' ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse to change the lines of an order that is not editable, and change nothing, for a $change.
+	 *
+	 * @dataProvider line_changes
+	 * @param string $change What changes the lines.
+	 */
+	public function test_refuses_a_line_change_on_an_order_that_is_not_editable( string $change ): void {
+		$extra = WC_Helper_Product::create_simple_product();
+		$this->enable_extensible_abilities(
+			static function () use ( $extra ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'add_extra',
+						'input_schema'   => array( 'type' => 'boolean' ),
+						'stage_callback' => static function ( \WC_Order $order ) use ( $extra ) {
+							$line = new \WC_Order_Item_Product();
+							$line->set_product( $extra );
+							$line->set_quantity( 1 );
+							$line->set_subtotal( 7 );
+							$line->set_total( 7 );
+							$order->add_item( $line );
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$item   = current( $order->get_items() );
+		$total  = $order->get_total();
+		$inputs = array(
+			'quantity'    => array(
+				'line_items' => array(
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 1,
+					),
+				),
+			),
+			'remove'      => array( 'remove_items' => array( $item->get_id() ) ),
+			'product'     => array( 'line_items' => array( array( 'product_id' => $extra->get_id() ) ) ),
+			'shipping'    => array(
+				'shipping_lines' => array(
+					array(
+						'method_title' => 'Courier',
+						'total'        => '5',
+					),
+				),
+			),
+			'order_field' => array( 'extensions' => array( 'test-ext' => array( 'add_extra' => true ) ) ),
+		);
+
+		$error = $this->execute_error( array( 'id' => $order->get_id() ) + $inputs[ $change ] );
+
+		$this->assertSame( 'woocommerce_order_not_editable', $error->get_error_code() );
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( $total, $order->get_total() );
+		$this->assertSame( array( $item->get_id() ), array_keys( $order->get_items() ) );
+		$this->assertSame( 4, $order->get_item( $item->get_id() )->get_quantity() );
 	}
 }
