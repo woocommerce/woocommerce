@@ -7,6 +7,7 @@
 
 declare( strict_types = 1 );
 
+use Automattic\WooCommerce\Abilities\StagedOrders;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -131,12 +132,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 		add_action( 'woocommerce_order_after_calculate_totals', '__return_null' );
 		$callbacks = array();
 		foreach ( array( 'one', 'two' ) as $slug ) {
-			$dir = WP_PLUGIN_DIR . "/staged-probe-$slug";
-			wp_mkdir_p( $dir );
-			file_put_contents( "$dir/probe.php", "<?php\nreturn array( 'a' => static function () {}, 'b' => static function () {} );\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-			$callbacks[ $slug ] = include "$dir/probe.php";
-			unlink( "$dir/probe.php" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-			rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+			$callbacks[ $slug ] = $this->get_plugin_callbacks( $slug );
 		}
 		$add   = static function ( string $hook, string $callback ) use ( $callbacks ) {
 			list( $slug, $name ) = explode( ':', $callback . ':' );
@@ -163,18 +159,64 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 		}
 
 		$before = wc_get_order( $order->get_id() )->get_status();
-		$code   = null;
+
+		$this->assertSame( $refused, $this->is_status_change_refused( $order ) );
+		$this->assertSame( $before, wc_get_order( $order->get_id() )->get_status(), 'Staging writes nothing.' );
+	}
+
+	/**
+	 * @testdox A plugin that says it has nothing to do on an action no longer blocks a staged change there, and only that plugin on that action.
+	 */
+	public function test_nothing_to_do_covers_one_plugin_on_one_action(): void {
+		$order = $this->create_order( 'existing' );
+		add_action( 'woocommerce_order_edit_status', $this->get_plugin_callbacks( 'three' )['a'] );
+		$this->assertTrue( $this->is_status_change_refused( $order ) );
+
+		StagedOrders::nothing_to_do( 'woocommerce_order_after_calculate_totals', WP_PLUGIN_DIR . '/staged-probe-three/probe.php' );
+		$this->assertTrue( $this->is_status_change_refused( $order ), 'Said for another action.' );
+
+		StagedOrders::nothing_to_do( 'woocommerce_order_edit_status', WP_PLUGIN_DIR . '/staged-probe-four/probe.php' );
+		$this->assertTrue( $this->is_status_change_refused( $order ), 'Said by another plugin.' );
+
+		StagedOrders::nothing_to_do( 'woocommerce_order_edit_status', WP_PLUGIN_DIR . '/staged-probe-three/probe.php' );
+		$this->assertFalse( $this->is_status_change_refused( $order ) );
+	}
+
+	/**
+	 * Two callbacks that are defined in a file of a plugin.
+	 *
+	 * @param string $slug End of the plugin's folder name.
+	 * @return array<string, callable>
+	 */
+	private function get_plugin_callbacks( string $slug ): array {
+		$dir = WP_PLUGIN_DIR . "/staged-probe-$slug";
+		wp_mkdir_p( $dir );
+		file_put_contents( "$dir/probe.php", "<?php\nreturn array( 'a' => static function () {}, 'b' => static function () {} );\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$callbacks = include "$dir/probe.php";
+		unlink( "$dir/probe.php" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		return $callbacks;
+	}
+
+	/**
+	 * Whether a manual status change of the staged order is refused.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return bool
+	 */
+	private function is_status_change_refused( WC_Order $order ): bool {
+		$status = $order->get_status();
 		$order->set_staged( true );
 		try {
 			$order->stage_status( OrderStatus::COMPLETED, '', true );
+			return false;
 		} catch ( WC_Data_Exception $e ) {
-			$code = $e->getErrorCode();
+			$this->assertSame( StagedOrdersCompatibility::ERROR_CODE, $e->getErrorCode() );
+			$order->set_status( $status );
+			return true;
 		} finally {
 			$order->set_staged( false );
 		}
-
-		$this->assertSame( $refused ? StagedOrdersCompatibility::ERROR_CODE : null, $code );
-		$this->assertSame( $before, wc_get_order( $order->get_id() )->get_status(), 'Staging writes nothing.' );
 	}
 
 	/**

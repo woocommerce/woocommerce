@@ -28,7 +28,27 @@ class StagedOrdersCompatibility {
 	public const ERROR_CODE = 'woocommerce_staged_orders_unsupported';
 
 	/**
-	 * Refuse the staged change when a plugin listens on the usual action and not on its staged action. A callback with
+	 * Folders of the plugins that said they have nothing to do on a staged order, by usual action.
+	 *
+	 * @var array<string, string[]>
+	 */
+	private static array $nothing_to_do = array();
+
+	/**
+	 * Remember that a plugin has nothing to do on the staged action. A file outside the plugin folders is ignored.
+	 *
+	 * @param string $hook_name   Usual action.
+	 * @param string $plugin_file A file of the plugin.
+	 */
+	public static function set_nothing_to_do( string $hook_name, string $plugin_file ): void {
+		$folder = self::get_folder_of_file( $plugin_file );
+		if ( null !== $folder ) {
+			self::$nothing_to_do[ $hook_name ][] = $folder;
+		}
+	}
+
+	/**
+	 * Refuse the staged change when a plugin listens on the usual action, not on its staged action, and did not say it has nothing to do there. A callback with
 	 * no known plugin, such as a snippet, counts as adapted only when the same callback is on both actions.
 	 *
 	 * @param string $hook_name Usual action that the staged action replaces.
@@ -40,7 +60,7 @@ class StagedOrdersCompatibility {
 			return;
 		}
 		$staged  = self::get_callbacks( 'woocommerce_staged_' . substr( $hook_name, strlen( 'woocommerce_' ) ) );
-		$adapted = array_filter( array_map( array( self::class, 'get_plugin_folder' ), $staged ) );
+		$adapted = array_merge( array_filter( array_map( array( self::class, 'get_plugin_folder' ), $staged ) ), self::$nothing_to_do[ $hook_name ] ?? array() );
 		$skipped = array_filter(
 			array_diff_key( $usual, $staged ),
 			static fn( $callback ) => ! in_array( self::get_plugin_folder( $callback ), $adapted, true )
@@ -95,9 +115,17 @@ class StagedOrdersCompatibility {
 		} catch ( \Throwable $e ) {
 			return null;
 		}
-		if ( ! $file || false !== strpos( $file, "eval()'d code" ) ) {
-			return null;
-		}
+
+		return $file && false === strpos( $file, "eval()'d code" ) ? self::get_folder_of_file( $file ) : null;
+	}
+
+	/**
+	 * Folder, or file, of the plugin that a file belongs to, or null when it is not in a plugin.
+	 *
+	 * @param string $file File path.
+	 * @return string|null
+	 */
+	private static function get_folder_of_file( string $file ): ?string {
 		$path = plugin_basename( $file );
 
 		return trim( wp_normalize_path( $file ), '/' ) === $path ? null : strtok( $path, '/' );
