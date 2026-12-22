@@ -15,7 +15,6 @@ import {
 	SummaryListPlaceholder,
 	SummaryNumber,
 } from '@woocommerce/components';
-import { getDateParamsFromQuery } from '@woocommerce/date';
 import { recordEvent } from '@woocommerce/tracks';
 import { CurrencyContext } from '@woocommerce/currency';
 
@@ -24,6 +23,7 @@ import { CurrencyContext } from '@woocommerce/currency';
  */
 import './style.scss';
 import { getIndicatorData, getIndicatorValues } from './utils';
+import { getComparisonLabel } from '../../analytics/components/utils';
 import { getAdminSetting } from '~/utils/admin-settings';
 import { PerformanceMetricsTour } from '~/guided-tours/performance-metrics-tour';
 
@@ -137,11 +137,7 @@ class StorePerformance extends Component {
 
 		const persistedQuery = getPersistedQuery( query );
 
-		const { compare } = getDateParamsFromQuery( query, defaultDateRange );
-		const prevLabel =
-			compare === 'previous_period'
-				? __( 'Previous period:', 'woocommerce' )
-				: __( 'Previous year:', 'woocommerce' );
+		const prevLabel = getComparisonLabel( query, defaultDateRange );
 		const { formatAmount, getCurrencyConfig } = this.context;
 		const currency = getCurrencyConfig();
 		return (
