@@ -1343,6 +1343,13 @@ return array(
 			'hook'      => 'rest_request_before_callbacks',
 			'priority'  => 10,
 			'object'    => 'StoreApi::container()->get(Automattic\\WooCommerce\\StoreApi\\Authentication)',
+			'method'    => 'rate_limit_checkout_request',
+			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
+		),
+		array(
+			'hook'      => 'rest_request_before_callbacks',
+			'priority'  => 10,
+			'object'    => 'StoreApi::container()->get(Automattic\\WooCommerce\\StoreApi\\Authentication)',
 			'method'    => 'sanitize_batch_request',
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
 		),
