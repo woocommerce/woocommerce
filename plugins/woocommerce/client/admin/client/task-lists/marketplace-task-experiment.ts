@@ -19,8 +19,8 @@ type Variation = typeof CONTROL | typeof FIRST_POSITION;
 export const MARKETPLACE_TASK_LIST_ID = 'extended';
 const TASK_ID = 'extend-store';
 
-// 2027-07-01 00:00 UTC. No assignment is requested after this.
-const END_TIMESTAMP = Date.UTC( 2027, 6, 1 );
+// 2027-05-01 00:00 UTC. No assignment is requested after this.
+const END_TIMESTAMP = Date.UTC( 2027, 4, 1 );
 
 // The ExPlat client waits 5 or 10 seconds before it falls back, too long to hold the home screen list.
 export const ASSIGNMENT_TIMEOUT_MS = 3000;

@@ -173,7 +173,7 @@ describe( 'Marketplace task experiment', () => {
 			() =>
 				jest
 					.spyOn( Date, 'now' )
-					.mockReturnValue( Date.UTC( 2027, 6, 1 ) ),
+					.mockReturnValue( Date.UTC( 2027, 4, 1 ) ),
 			HOME_ORDER,
 		],
 		[
