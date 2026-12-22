@@ -4,11 +4,13 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes\OrderConfirmation;
 
 use Automattic\WooCommerce\Blocks\BlockTypes\OrderConfirmation\AbstractOrderConfirmationBlock;
+use Automattic\WooCommerce\Enums\OrderStatus;
 use WC_Order;
+use WC_Order_Refund;
 use WC_Unit_Test_Case;
 
 /**
- * Tests for order-confirmation order key validation.
+ * Tests for order-confirmation order lookup and order key validation.
  */
 final class AbstractOrderConfirmationBlockTest extends WC_Unit_Test_Case {
 	/**
@@ -141,5 +143,81 @@ final class AbstractOrderConfirmationBlockTest extends WC_Unit_Test_Case {
 		delete_option( 'woocommerce_enable_guest_checkout' );
 
 		$this->assertFalse( $permission );
+	}
+
+	/**
+	 * @testdox The status block shows the invalid order message for a refund ID.
+	 *
+	 * @testWith [null]
+	 *           ["wc_order_incorrect"]
+	 *
+	 * @param string|null $order_key Order key in the URL, or null when it is missing.
+	 */
+	public function test_status_block_shows_invalid_order_message_for_refund_id( ?string $order_key ): void {
+		$html = $this->render_order_received_block( 'order-confirmation-status', $this->create_refund()->get_id(), $order_key );
+
+		$this->assertStringContainsString( 'Please check your email for the order confirmation.', $html, 'A refund ID must get the same message as an unknown order.' );
+		$this->assertStringContainsString( 'give your email a quick check for the confirmation.', $html, 'A refund ID must get the same notice as an unknown order.' );
+	}
+
+	/**
+	 * @testdox The downloads blocks render nothing for a refund ID.
+	 *
+	 * @testWith ["order-confirmation-downloads", null]
+	 *           ["order-confirmation-downloads", "wc_order_incorrect"]
+	 *           ["order-confirmation-downloads-wrapper", null]
+	 *           ["order-confirmation-downloads-wrapper", "wc_order_incorrect"]
+	 *
+	 * @param string      $block_name Block name without the namespace.
+	 * @param string|null $order_key  Order key in the URL, or null when it is missing.
+	 */
+	public function test_downloads_blocks_render_nothing_for_refund_id( string $block_name, ?string $order_key ): void {
+		$html = $this->render_order_received_block( $block_name, $this->create_refund()->get_id(), $order_key );
+
+		$this->assertSame( '', $html, 'A refund ID must not show any downloads.' );
+	}
+
+	/**
+	 * @testdox The status block shows the order for a valid order ID and key.
+	 */
+	public function test_status_block_shows_order_for_valid_order_id_and_key(): void {
+		$order = wc_create_order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+
+		$html = $this->render_order_received_block( 'order-confirmation-status', $order->get_id(), $order->get_order_key() );
+
+		$this->assertStringContainsString( 'Order completed', $html, 'The status block must show the status of the order.' );
+	}
+
+	/**
+	 * Create a refund for a guest order.
+	 *
+	 * @return WC_Order_Refund
+	 */
+	private function create_refund(): WC_Order_Refund {
+		$refund = new WC_Order_Refund();
+		$refund->set_parent_id( wc_create_order()->get_id() );
+		$refund->save();
+
+		return $refund;
+	}
+
+	/**
+	 * Render a registered block as the order received page does for the ID and key in the URL.
+	 *
+	 * @param string      $block_name Block name without the namespace.
+	 * @param int         $order_id   Order ID in the URL.
+	 * @param string|null $order_key  Order key in the URL, or null when it is missing.
+	 * @return string
+	 */
+	private function render_order_received_block( string $block_name, int $order_id, ?string $order_key ): string {
+		set_query_var( 'order-received', $order_id );
+
+		if ( null !== $order_key ) {
+			$_GET['key'] = $order_key;
+		}
+
+		return do_blocks( "<!-- wp:woocommerce/{$block_name} --><p>Inner content</p><!-- /wp:woocommerce/{$block_name} -->" );
 	}
 }
