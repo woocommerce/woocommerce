@@ -6092,6 +6092,30 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertNotWPError( $range_on_bounds );
 		$this->assertSame( array(), array_column( $range_on_bounds['orders'], 'id' ), 'date_after 09:00 together with date_before 11:00 should exclude the orders created at exactly those times, like a single bound does.' );
+
+		$range_from_before_epoch = wp_get_ability( 'woocommerce/orders-query' )->execute(
+			array(
+				'billing_email' => $email,
+				'date_after'    => '1969-12-31T23:59:59Z',
+				'date_before'   => '2025-07-15T10:00:00',
+				'per_page'      => 2,
+			)
+		);
+
+		$this->assertNotWPError( $range_from_before_epoch );
+		$this->assertSame( array( $early->get_id() ), array_column( $range_from_before_epoch['orders'], 'id' ), 'date_after one second before the Unix epoch together with date_before 10:00 should return only the order created at 09:00.' );
+
+		$range_at_max_date = wp_get_ability( 'woocommerce/orders-query' )->execute(
+			array(
+				'billing_email' => $email,
+				'date_after'    => '9999-12-31T23:59:59Z',
+				'date_before'   => '9999-12-31T23:59:59Z',
+				'per_page'      => 2,
+			)
+		);
+
+		$this->assertNotWPError( $range_at_max_date );
+		$this->assertSame( array(), array_column( $range_at_max_date['orders'], 'id' ), 'date_after and date_before both at 9999-12-31T23:59:59Z should return no orders.' );
 	}
 
 	/**

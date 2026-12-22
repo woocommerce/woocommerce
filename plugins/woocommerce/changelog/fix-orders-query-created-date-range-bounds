@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Exclude orders created exactly on date_after or date_before in the orders query ability when both are set, like a single bound or the modified date filters.
+Exclude orders created exactly at the start or end time when the orders query ability filters by both dates.

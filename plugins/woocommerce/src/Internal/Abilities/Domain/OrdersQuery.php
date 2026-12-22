@@ -179,12 +179,12 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$args['exclude'] = $input['exclude'];
 		}
 
-		$created_date_arg = self::build_created_date_arg( $input );
-		if ( null !== $created_date_arg ) {
-			$args['date_created'] = $created_date_arg;
+		$created_date_query = self::build_date_query_arg( $input, 'date_after', 'date_before', 'post_date_gmt' );
+		if ( null !== $created_date_query ) {
+			$args['date_query'][] = $created_date_query;
 		}
 
-		$modified_date_query = self::build_modified_date_query_arg( $input );
+		$modified_date_query = self::build_date_query_arg( $input, 'modified_after', 'modified_before', 'post_modified_gmt' );
 		if ( null !== $modified_date_query ) {
 			$args['date_query'][] = $modified_date_query;
 		}
@@ -460,38 +460,16 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 	}
 
 	/**
-	 * Build a date_created arg from date_after/date_before input.
+	 * Build a date query arg from an after/before pair of input fields.
 	 *
-	 * The timestamps are UTC, so wc_get_orders() compares them directly instead of
-	 * applying the store offset to the value a second time.
-	 *
-	 * @param array $input Ability input.
-	 * @return string|null Null when there is no valid created-date input.
+	 * @param array  $input        Ability input.
+	 * @param string $after_field  Input key for the lower bound.
+	 * @param string $before_field Input key for the upper bound.
+	 * @param string $column       GMT date column to compare.
+	 * @return array|null Null when there is no valid input for the pair.
 	 */
-	private static function build_created_date_arg( array $input ): ?string {
-		$timestamps = self::resolve_date_range_timestamps( $input, 'date_after', 'date_before' );
-
-		if ( null === $timestamps ) {
-			return null;
-		}
-
-		list( $after_timestamp, $before_timestamp ) = $timestamps;
-
-		if ( null !== $after_timestamp && null !== $before_timestamp ) {
-			return ( $after_timestamp + 1 ) . '...' . ( $before_timestamp - 1 );
-		}
-
-		return null !== $after_timestamp ? '>' . $after_timestamp : '<' . $before_timestamp;
-	}
-
-	/**
-	 * Build a modified-date query arg from modified_after/modified_before input.
-	 *
-	 * @param array $input Ability input.
-	 * @return array|null
-	 */
-	private static function build_modified_date_query_arg( array $input ): ?array {
-		$timestamps = self::resolve_date_range_timestamps( $input, 'modified_after', 'modified_before' );
+	private static function build_date_query_arg( array $input, string $after_field, string $before_field, string $column ): ?array {
+		$timestamps = self::resolve_date_range_timestamps( $input, $after_field, $before_field );
 
 		if ( null === $timestamps ) {
 			return null;
@@ -500,7 +478,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		list( $after_timestamp, $before_timestamp ) = $timestamps;
 
 		$date_query = array(
-			'column'    => 'post_modified_gmt',
+			'column'    => $column,
 			'inclusive' => false,
 		);
 
