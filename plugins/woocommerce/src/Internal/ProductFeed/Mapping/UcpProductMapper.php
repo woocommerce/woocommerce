@@ -733,18 +733,33 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 
 		// The floor keeps named variants and at least one variant: an empty
 		// `variants` array would violate the schema's `minItems: 1`.
-		$cap   = max( 1, count( $specs ), min( self::MAX_VARIANTS_PER_PRODUCT, $this->variant_budget ) );
-		$total = 0;
+		$cap      = max( 1, count( $specs ), min( self::MAX_VARIANTS_PER_PRODUCT, $this->variant_budget ) );
+		$total    = 0;
+		$loaded   = array();
+		$variants = array();
 
+		foreach ( $specs as $spec ) {
+			$variant = $this->build_spec_variant( $spec, $currency, $loaded );
+
+			if ( null !== $variant ) {
+				$variants[] = $variant;
+			}
+		}
+
+		// The cap counts variants that are returned, so a variation the price filter rejects once loaded takes no room.
 		foreach ( array_unique( $stream ) as $variation_id ) {
 			foreach ( $this->variant_specs( $variation_id, $attributes[ $variation_id ] ?? null, $axes, $selected, $earlier, $available ) as $spec ) {
 				if ( isset( $specs[ $spec['id'] ] ) ) {
 					continue;
 				}
 
-				if ( count( $specs ) >= $cap ) {
+				if ( count( $variants ) >= $cap ) {
 					// An upper bound, counted without listing: values an earlier variation takes are not netted out.
 					foreach ( array_unique( $stream ) as $id ) {
+						if ( array() === ( $loaded[ $id ] ?? null ) ) {
+							continue;
+						}
+
 						$sizes = array();
 						foreach ( $attributes[ $id ] ?? array() as $key => $value ) {
 							$sizes[] = '' === $value && ! isset( $selected[ $key ] ) ? count( $axes[ $key ]['terms'] ) : 1;
@@ -754,11 +769,17 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 					break 2;
 				}
 
+				$variant = $this->build_spec_variant( $spec, $currency, $loaded );
+
+				// A variation has one price, so its other variants would be rejected too.
+				if ( null === $variant ) {
+					continue 2;
+				}
+
 				$specs[ $spec['id'] ] = $spec;
+				$variants[]           = $variant;
 			}
 		}
-
-		$variants = $this->build_variation_list( $specs, $currency );
 
 		$this->variant_budget -= count( $variants );
 
@@ -797,38 +818,36 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	}
 
 	/**
-	 * Hydrate and transform variants in order, loading each variation once.
+	 * Hydrate and transform one variant, loading its variation once.
 	 *
-	 * @param array  $specs Variants to build, each `{ id, variation_id, options }`.
+	 * @param array  $spec The variant to build, `{ id, variation_id, options }`.
 	 * @param string $currency ISO 4217 currency code.
-	 * @return array
+	 * @param array  $loaded Variations loaded so far by id, empty for one that yields no variant.
+	 * @return array|null Null when the variation cannot be loaded or is outside the price filter.
 	 */
-	private function build_variation_list( array $specs, string $currency ): array {
-		$variants = array();
-		$loaded   = array();
+	private function build_spec_variant( array $spec, string $currency, array &$loaded ): ?array {
+		$variation_id = $spec['variation_id'];
 
-		foreach ( $specs as $spec ) {
-			$variation_id = $spec['variation_id'];
-
-			if ( ! isset( $loaded[ $variation_id ] ) ) {
-				$variation               = wc_get_product( $variation_id );
-				$loaded[ $variation_id ] = $variation instanceof \WC_Product_Variation ? array( $variation, $this->item( $variation ) ) : array();
-			}
-
-			if ( empty( $loaded[ $variation_id ] ) ) {
-				continue;
-			}
-
-			$variant       = $this->build_variation_variant( $loaded[ $variation_id ][0], $loaded[ $variation_id ][1], $spec['options'], $currency );
-			$variant['id'] = $spec['id'];
-
-			// The returned amount is the authority, should it differ from the cached price list.
-			if ( $this->in_price_range( $variant['price']['amount'] ) ) {
-				$variants[] = $variant;
-			}
+		if ( ! isset( $loaded[ $variation_id ] ) ) {
+			$variation               = wc_get_product( $variation_id );
+			$loaded[ $variation_id ] = $variation instanceof \WC_Product_Variation ? array( $variation, $this->item( $variation ) ) : array();
 		}
 
-		return $variants;
+		if ( empty( $loaded[ $variation_id ] ) ) {
+			return null;
+		}
+
+		$variant       = $this->build_variation_variant( $loaded[ $variation_id ][0], $loaded[ $variation_id ][1], $spec['options'], $currency );
+		$variant['id'] = $spec['id'];
+
+		// The returned amount is the authority, should it differ from the cached price list.
+		if ( ! $this->in_price_range( $variant['price']['amount'] ) ) {
+			$loaded[ $variation_id ] = array();
+
+			return null;
+		}
+
+		return $variant;
 	}
 
 	/**

@@ -804,6 +804,39 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A variation whose returned price falls outside the price filter should leave room under the cap for a later one.
+	 */
+	public function test_variants_the_price_filter_rejects_do_not_count_toward_the_cap(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Batch' );
+		$attribute->set_options( array_map( 'strval', range( 1, 101 ) ) );
+		$attribute->set_variation( true );
+
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'UCP Batches' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		$any   = \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-batch', 10, array() )->get_id();
+		$later = \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-batch-1', 10, array( 'batch' => '1' ) )->get_id();
+
+		// Only the returned price moves; the cached price list still has the "Any" variation in range.
+		$raise = static fn( $price, $variation ) => $variation->get_id() === $any ? '50' : $price;
+		add_filter( 'woocommerce_product_variation_get_price', $raise, 10, 2 );
+
+		$detail = $this->post(
+			'/catalog/product',
+			array(
+				'id'      => (string) $product->get_id(),
+				'filters' => array( 'price' => array( 'max' => 2000 ) ),
+			)
+		)->get_data();
+
+		remove_filter( 'woocommerce_product_variation_get_price', $raise, 10 );
+
+		$this->assertSame( array( (string) $later ), array_column( $detail['product']['variants'], 'id' ) );
+	}
+
+	/**
 	 * The opaque cursor walks forward through the result set.
 	 */
 	public function test_search_cursor_advances_to_the_next_page(): void {
