@@ -347,6 +347,7 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( gmdate( DATE_ATOM, $now - 30 ), $sources['wc_db_updates']['last'] );
 		$this->assertSame( array( 'Could not find wc_update_1150 callback', 'Fatal error (message not returned: it may contain text written by an extension)' ), array_column( $result['entries'], 'message' ) );
 		$this->assertSame( 2, $result['total'] );
+		$this->assertArrayNotHasKey( 'scanned_from', $result, 'A scan that reaches the start of the log should not report a cut.' );
 		$this->assertStringNotContainsString( 'context-value', $json, 'The context column should never be read.' );
 		$this->assertStringNotContainsString( 'Declined', $json, 'Lines from extension sources should be left out.' );
 	}
@@ -383,6 +384,7 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array( 'entry 60001', 'entry 58002', 'entry 58001', 'entry 10002' ), array_column( $result['entries'], 'message' ), 'Rows on a window edge should be read once, and rows below the span not at all.' );
 		$this->assertSame( 4, $result['total'] );
 		$this->assertEquals( (object) array( 'info' => 4 ), $result['sources'][0]['counts'] );
+		$this->assertSame( gmdate( DATE_ATOM, $now - 60001 + 10002 ), $result['scanned_from'], 'A cut scan should say where it stopped.' );
 	}
 
 	/**
