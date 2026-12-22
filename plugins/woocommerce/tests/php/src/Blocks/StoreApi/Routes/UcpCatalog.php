@@ -159,8 +159,7 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * Lookup resolves product IDs only; a SKU is reported as a miss like any other unknown id,
-	 * as is an id carrying more values than PHP parses without a warning.
+	 * @testdox Lookup should resolve product ids only, and report a SKU and an id with too many values as misses.
 	 */
 	public function test_lookup_resolves_ids_and_reports_misses(): void {
 		$newest   = end( self::$product_ids );
@@ -234,7 +233,7 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * A variation ID opens in lookup and product details when its parent is "Search results only".
+	 * @testdox A variation id should open in lookup and product details when its parent is "Search results only".
 	 */
 	public function test_lookup_and_details_open_a_variation_of_a_search_only_product(): void {
 		$product = \WC_Helper_Product::create_variation_product();
@@ -556,9 +555,7 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * A bare id of a variation with an "Any" attribute leads with that variation's first
-	 * variant, takes the options it fixes as the selection, and overrides a conflicting
-	 * request selection.
+	 * @testdox A bare id of an "Any" variation should lead with its first variant, select the options it fixes, and override a conflicting selection.
 	 */
 	public function test_product_detail_by_variation_id_leads_with_that_variation(): void {
 		$children = \WC_Helper_Product::create_variation_product()->get_children();
