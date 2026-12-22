@@ -25,7 +25,7 @@ class WC_Marketplace_Suggestions {
 	/**
 	 * No ExPlat request is made from this time (UTC) on, and everyone sees the control UI.
 	 */
-	private const PRODUCT_TAB_EXPERIMENT_END = '2027-06-30T00:00:00Z';
+	private const PRODUCT_TAB_EXPERIMENT_END = '2027-05-01T00:00:00Z';
 
 	/**
 	 * Transient set after a failed assignment request, so ExPlat isn't called again for an hour.

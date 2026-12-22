@@ -102,7 +102,7 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	public function test_product_tab_test_ends_at_end_date( int $offset, string $expected, int $requests ): void {
 		$this->set_up_product_tab_test( array( 'add_features' ) );
 
-		$this->assertSame( $expected, $this->resolve_product_tab_variation( strtotime( '2027-06-30T00:00:00Z' ) + $offset ) );
+		$this->assertSame( $expected, $this->resolve_product_tab_variation( strtotime( '2027-05-01T00:00:00Z' ) + $offset ) );
 		$this->assertSame( $requests, $this->explat_requests );
 	}
 
