@@ -142,15 +142,15 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		$per_page   = $input['per_page'] ?? 20;
 		$filters    = array(
 			'severity' => isset( $input['level'] ) ? WC_Log_Levels::get_level_severity( $input['level'] ) : 0,
-			'after'    => isset( $input['after'] ) ? (int) strtotime( $input['after'] ) : 0,
+			'after'    => isset( $input['after'] ) ? self::get_lower_bound( $input['after'] ) : 0,
 			'before'   => isset( $input['before'] ) ? (int) strtotime( $input['before'] ) : 0,
 		);
 
 		$masker      = wc_get_container()->get( LogMessageMasker::class );
 		$entries     = array();
 		$total       = 0;
-		$db_failed   = false;
-		$raw_entries = $use_files ? self::read_file_entries( $requested, $filters ) : self::read_db_entries( $requested, $filters, $db_sources, $db_failed );
+		$read_failed = false;
+		$raw_entries = $use_files ? self::read_file_entries( $requested, $filters, $read_failed ) : self::read_db_entries( $requested, $filters, $db_sources, $read_failed );
 		foreach ( $raw_entries as $entry ) {
 			$entry['message'] = 'fatal-errors' === $entry['source'] ? $masker->mask_fatal_error( $entry['message'] ) : $masker->mask( $entry['message'] );
 			if ( '' !== $search && false === stripos( $entry['message'], $search ) ) {
@@ -163,7 +163,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			}
 		}
 
-		if ( $db_failed ) {
+		if ( $read_failed ) {
 			return self::get_unavailable_error();
 		}
 
@@ -304,9 +304,10 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	 *
 	 * @param string[] $sources Readable source names.
 	 * @param array    $filters Minimum severity and Unix timestamp bounds; 0 means no bound.
+	 * @param bool     $failed  Set when a file cannot be read, so an incomplete read is not reported as complete.
 	 * @return \Generator<array{source: string, timestamp: int, level: string, message: string}>
 	 */
-	private static function read_file_entries( array $sources, array $filters ): \Generator {
+	private static function read_file_entries( array $sources, array $filters, bool &$failed ): \Generator {
 		$controller = wc_get_container()->get( FileController::class );
 
 		foreach ( $sources as $source ) {
@@ -336,7 +337,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				$size        = (int) $file->get_file_size();
 				$read_bytes  = min( $size, $bytes_left );
 				$bytes_left -= $read_bytes;
-				foreach ( self::parse_file( $file, $source, $size - $read_bytes, $size ) as $entry ) {
+				foreach ( self::parse_file( $file, $source, $size - $read_bytes, $size, $failed ) as $entry ) {
 					if ( self::matches( $entry, $filters ) ) {
 						yield $entry;
 					}
@@ -353,11 +354,13 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	 * @param string $source Source of the file.
 	 * @param int    $skip   Bytes to skip from the start, so an oversized file is read from its newest part.
 	 * @param int    $end    Offset to stop reading at, so lines written during the read are not counted.
+	 * @param bool   $failed Set when the file cannot be opened or ends before the offset.
 	 * @return \Generator<array{source: string, timestamp: int, level: string, message: string}>
 	 */
-	private static function parse_file( File $file, string $source, int $skip, int $end ): \Generator {
+	private static function parse_file( File $file, string $source, int $skip, int $end, bool &$failed ): \Generator {
 		$stream = $file->get_stream();
 		if ( false === $stream ) {
+			$failed = true;
 			return;
 		}
 		// Start one byte early, so a cut that lands on a line start keeps that line.
@@ -370,6 +373,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			// fgets() reads at most length - 1 bytes.
 			$line = fgets( $stream, max( 2, $end - (int) ftell( $stream ) + 1 ) );
 			if ( false === $line ) {
+				$failed = true;
 				break;
 			}
 			$line = rtrim( $line, "\r\n" );
@@ -435,7 +439,8 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 
 			foreach ( (array) $rows as $row ) {
 				$level = WC_Log_Levels::get_severity_level( (int) $row['level'] );
-				if ( ! is_string( $level ) ) {
+				// The source column compares without case, and an extension can log under FATAL-ERRORS.
+				if ( ! is_string( $level ) || ! in_array( $row['source'], $sources, true ) ) {
 					continue;
 				}
 				// The handler writes with date(), and WordPress runs PHP in UTC.
@@ -477,6 +482,21 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		global $wpdb;
 
 		return '' !== $wpdb->last_error;
+	}
+
+	/**
+	 * Log times have whole seconds, so a fractional lower bound rounds up to keep earlier entries out.
+	 *
+	 * @param string $time A date-time string.
+	 * @return int
+	 */
+	private static function get_lower_bound( string $time ): int {
+		$date = date_create( $time );
+		if ( false === $date ) {
+			return 0;
+		}
+
+		return $date->getTimestamp() + ( (int) $date->format( 'u' ) > 0 ? 1 : 0 );
 	}
 
 	/**

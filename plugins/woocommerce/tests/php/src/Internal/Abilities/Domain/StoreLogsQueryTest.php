@@ -451,6 +451,36 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not read a database source that matches a readable one only without case.
+	 */
+	public function test_matches_database_sources_with_case(): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_logs_default_handler', WC_Log_Handler_DB::class );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}woocommerce_log" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$handler = new WC_Log_Handler_DB();
+		$handler->handle( time() - 10, 'critical', 'Allowed memory size of 134217728 bytes exhausted', array( 'source' => 'fatal-errors' ) );
+		$handler->handle( time(), 'critical', 'Allowed memory size of an extension text', array( 'source' => 'FATAL-ERRORS' ) );
+
+		$result = $this->query();
+
+		$this->assertSame( array( 'fatal-errors' ), array_column( $result['sources'], 'source' ) );
+		$this->assertSame( array( 'fatal-errors' ), array_column( $result['entries'], 'source' ) );
+		$this->assertSame( 1, $result['other_sources'] );
+	}
+
+	/**
+	 * @testdox Should leave out entries from the same second as a fractional lower bound, and keep them for a whole-second bound.
+	 */
+	public function test_rounds_a_fractional_lower_bound_up(): void {
+		$time = time() - 60;
+		self::log_to_file( 'wc_db_updates', 'info', 'Update ran', $time );
+
+		$this->assertSame( 0, $this->query( array( 'after' => gmdate( 'Y-m-d\TH:i:s', $time ) . '.500Z' ) )['total'] );
+		$this->assertSame( 1, $this->query( array( 'after' => gmdate( 'Y-m-d\TH:i:s\Z', $time ) ) )['total'] );
+	}
+
+	/**
 	 * @testdox Should read an oversized log file from its newest part, keeping an entry that starts exactly at the cut.
 	 */
 	public function test_reads_the_newest_part_of_an_oversized_file(): void {
