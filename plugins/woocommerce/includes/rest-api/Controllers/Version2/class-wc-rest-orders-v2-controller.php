@@ -71,9 +71,13 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 	/**
 	 * Order whose item set_item() is preparing, so new line items are priced at the order's tax location.
 	 *
+	 * Protected so subclasses overriding set_item() share the same property;
+	 * a private property would silently disconnect the override from
+	 * prepare_line_items(), which reads it to price new items.
+	 *
 	 * @var WC_Order|null
 	 */
-	private $order_for_item = null;
+	protected $order_for_item = null;
 
 	/**
 	 * Register the routes for orders.

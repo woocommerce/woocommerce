@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+REST API order updates that are rejected because of an invalid coupon no longer save the other changes carried by the request.
