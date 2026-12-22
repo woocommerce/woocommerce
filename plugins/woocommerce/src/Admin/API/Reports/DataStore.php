@@ -1010,6 +1010,9 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 *
 	 * Segment queries add it so they read the intervals on the requested page, not the whole report range.
 	 * It compares the same interval expression the queries group by, so it matches the page exactly.
+	 * A page with no intervals matches no rows.
+	 *
+	 * @since 11.5.0
 	 *
 	 * @param array  $intervals     Intervals on the requested page.
 	 * @param string $select_clause SQL expression that gives a row's interval.
@@ -1018,9 +1021,12 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	protected function get_intervals_where_clause( $intervals, $select_clause ) {
 		global $wpdb;
 
-		$ids = array_map( 'strval', array_column( $intervals, 'time_interval' ) );
-		if ( empty( $ids ) || '' === $select_clause ) {
+		if ( '' === $select_clause ) {
 			return '';
+		}
+		$ids = array_map( 'strval', array_column( $intervals, 'time_interval' ) );
+		if ( empty( $ids ) ) {
+			return ' AND 1=0';
 		}
 		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%s' ) );
 		// The expression holds DATE_FORMAT patterns such as %d, so only the list goes through prepare().

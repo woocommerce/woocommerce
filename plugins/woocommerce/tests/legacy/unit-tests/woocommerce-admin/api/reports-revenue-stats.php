@@ -186,8 +186,8 @@ class WC_Admin_Tests_API_Reports_Revenue_Stats extends WC_REST_Unit_Test_Case {
 	/**
 	 * @testdox Should return the product segments of the intervals on a later page.
 	 *
-	 * The segment query pages over interval and product rows, so its offset has to skip the rows of every
-	 * product in the earlier intervals, not one row per interval.
+	 * The segment queries only read the intervals of the requested page, so a later page has to get the
+	 * same segments as when its intervals are read on their own.
 	 */
 	public function test_get_reports_segments_on_a_later_page() {
 		WC_Helper_Reports::reset_stats_dbs();
