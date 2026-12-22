@@ -55,6 +55,8 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolRun;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolsQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\TaxClassCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\TaxClassesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRatesQuery;
@@ -134,6 +136,8 @@ class AbilitiesLoader {
 		ShippingZoneMethodCreate::class,
 		ShippingZoneMethodUpdate::class,
 		ShippingZoneMethodDelete::class,
+		TaxClassesQuery::class,
+		TaxClassCreate::class,
 		TaxRatesQuery::class,
 		TaxRateCreate::class,
 		TaxRateUpdate::class,

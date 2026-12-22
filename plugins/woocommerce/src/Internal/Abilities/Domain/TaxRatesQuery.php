@@ -69,7 +69,7 @@ class TaxRatesQuery extends AbstractDomainAbility implements AbilityDefinition {
 					'class'    => array(
 						'type'        => 'string',
 						'minLength'   => 1,
-						'description' => __( 'Tax class slug; standard for the standard rates.', 'woocommerce' ),
+						'description' => __( 'Tax class slug from tax-classes-query; standard for the standard rates.', 'woocommerce' ),
 					),
 					'page'     => array(
 						'type'    => 'integer',
