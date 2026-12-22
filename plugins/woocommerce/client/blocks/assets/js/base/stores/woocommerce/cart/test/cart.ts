@@ -933,8 +933,8 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 	describe( "adding a product scope's draft (use cases 1 and 10)", () => {
 		const selection = [
-			{ attribute: 'attribute_pa_color', value: 'blue' },
-			{ attribute: 'attribute_pa_size', value: 'm' },
+			{ attribute: 'Color', value: 'blue' },
+			{ attribute: 'Size', value: 'm' },
 		];
 
 		/**

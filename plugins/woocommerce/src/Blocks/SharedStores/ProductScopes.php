@@ -311,8 +311,8 @@ final class ProductScopes {
 	}
 
 	/**
-	 * The selection of a variation line, as term slugs. The line shows term names, so
-	 * the slugs come from the parent's record.
+	 * The selection of a variation line: attribute labels and term slugs. The line shows
+	 * term names, so the slugs come from the parent's record.
 	 *
 	 * @param array $line           The cart line.
 	 * @param array $parent_product The parent product's record.
@@ -330,7 +330,7 @@ final class ProductScopes {
 
 		$selection = array();
 		foreach ( $line['variation'] ?? array() as $entry ) {
-			$attribute = (string) $entry['raw_attribute'];
+			$attribute = (string) $entry['attribute'];
 			$value     = null;
 			foreach ( $listed_attributes as $listed_attribute ) {
 				$listed_attribute = (array) $listed_attribute;

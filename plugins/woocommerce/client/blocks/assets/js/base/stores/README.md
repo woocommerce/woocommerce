@@ -289,14 +289,14 @@ An element declares a scope with one `productScope` object in its `woocommerce` 
 <div
 	data-wp-interactive="woocommerce"
 	data-wp-key="tshirt-22-blue-tshirt-page"
-	data-wp-context='{"productScope":{"productId":22,"variation":[{"attribute":"attribute_pa_color","value":"blue"}],"scopeName":"tshirt-page","cartItemKey":null}}'
+	data-wp-context='{"productScope":{"productId":22,"variation":[{"attribute":"Color","value":"blue"}],"scopeName":"tshirt-page","cartItemKey":null}}'
 >
 	<span data-wp-text="state.productScope.product.name"></span>
 </div>
 ```
 
 -   `productId` is the product. With `null`, the scope takes its product, selection and (unless it declares its own) name from `state.template`, which the server seeds for the page.
--   `variation` is the selection, a list of `{ attribute, value }` with `attribute_`-prefixed names and term slugs as values.
+-   `variation` is the selection, a list of `{ attribute, value }`: the attribute's label, as the product's record names it (`Color`, `Tamaño`), and the term's slug. A name such as `attribute_pa_tamano` matches nothing when the label isn't the slug.
 -   `scopeName` names the scope's record in `state.productScopes` (see below). A scope without a name is read-only.
 -   `cartItemKey` is a cart line's key. With a `null` `productId`, it makes the element a cart row.
 
@@ -321,6 +321,8 @@ The rest splits into a catalog half and a cart half, which never stand in for ea
 -   `cartItems` (cart) is the lines the Product Button counts for this product and selection, in cart order. Lines that belong to another line (`parent_item_key`) are left out, and a variable product with no matching variation has none.
 -   `cartItem` (cart) is, with a declared `cartItemKey`, the line with that key; without one, the only line of `cartItems` when there is exactly one. Otherwise it is `null`.
 
+A cart line shows its attribute labels formatted for HTML, so a label with an apostrophe, a quotation mark or an ampersand, such as "Size & fit", differs from the one in the product's record. `cartItems` and `cartItem` leave such a line out, and in its cart row `variation` carries the formatted label, which may match no variation.
+
 Catalog properties are records the page loaded through the `ProductsStore` loaders; nothing is fetched, so an unloaded product reads `null`.
 
 #### Writing a scope
@@ -338,7 +340,7 @@ const { state } = store< { state: ProductScopesState } >(
 
 // In an action of an element inside the scope.
 state.productScope.variation = [
-	{ attribute: 'attribute_pa_color', value: 'green' },
+	{ attribute: 'Color', value: 'green' },
 ];
 state.productScope.draftCartItem.quantity = 2;
 state.productScope.draftCartItem.gift_message = 'Happy birthday';
@@ -462,7 +464,7 @@ WordPress 7.1 and 7.2 merge a nested `data-wp-context` into the enclosing one re
 <div
 	data-wp-key="tshirt-22-blue-tshirt-page"
 	data-wp-context='{"productScope":null}'
-	data-wp-context---product-scope='{"productScope":{"productId":22,"variation":[{"attribute":"attribute_pa_color","value":"blue"}],"scopeName":"tshirt-page","cartItemKey":null}}'
+	data-wp-context---product-scope='{"productScope":{"productId":22,"variation":[{"attribute":"Color","value":"blue"}],"scopeName":"tshirt-page","cartItemKey":null}}'
 ></div>
 ```
 

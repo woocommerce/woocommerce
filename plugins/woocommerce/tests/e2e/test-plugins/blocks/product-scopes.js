@@ -33,8 +33,8 @@ const { state } = store( 'product-scopes-test', {
 	actions: {
 		pickBlueS() {
 			wooState.productScope.variation = [
-				{ attribute: 'attribute_pa_color', value: 'blue' },
-				{ attribute: 'attribute_pa_size', value: 's' },
+				{ attribute: 'Color', value: 'blue' },
+				{ attribute: 'Size', value: 's' },
 			];
 		},
 		addOne() {

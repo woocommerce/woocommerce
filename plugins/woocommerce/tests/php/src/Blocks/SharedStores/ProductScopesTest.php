@@ -219,8 +219,8 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox Use case 5: the quantities of cartItems sum to InCartQuantity for $product_id.
 	 *
-	 * @testWith [22, [{"attribute":"attribute_pa_color","value":"blue"},{"attribute":"attribute_pa_size","value":"m"}], 101]
-	 *           [24, [{"attribute":"attribute_pa_color","value":"red"}], 121]
+	 * @testWith [22, [{"attribute":"Color","value":"blue"},{"attribute":"Size","value":"m"}], 101]
+	 *           [24, [{"attribute":"Color","value":"red"}], 121]
 	 *           [25, null, 25]
 	 *           [22, null, 22]
 	 *
@@ -232,6 +232,18 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 		$this->render( $this->declare( $this->scope( $product_id, $variation ) ) );
 
 		$this->assertSame( InCartQuantity::for_product( $counted_id ), array_sum( array_column( $this->read[0]['cartItems'], 'quantity' ) ) );
+	}
+
+	/**
+	 * @testdox A selection that names a label unlike the slug, as a cart row gives it, resolves its variation and lines.
+	 */
+	public function test_selection_named_by_label_resolves(): void {
+		$this->render( $this->declare( $this->scope( null, null, null, 'mug-pequeno' ) ) );
+		$this->render( $this->declare( $this->scope( $this->read[0]['productId'], $this->read[0]['variation'] ) ) );
+
+		$this->assertSame( $this->pequeno(), $this->read[0]['variation'] );
+		$this->assertSame( 131, $this->read[1]['product']['id'] );
+		$this->assertSame( 'mug-pequeno', $this->read[1]['cartItem']['key'] );
 	}
 
 	/**
@@ -313,6 +325,7 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 				array( 'beanie-red', 24, $this->red(), 121, null, true ),
 				array( 'bundle', 40, null, null, null, true ),
 				array( 'beanie-red-child', 24, $this->red(), 121, null, true ),
+				array( 'mug-pequeno', 26, $this->pequeno(), 131, null, true ),
 			),
 			array_map(
 				static fn( array $scope ): array => array(
@@ -404,11 +417,11 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	public function test_original_proposal_cases_render_from_their_records(): void {
 		$green_m = array(
 			array(
-				'attribute' => 'attribute_pa_color',
+				'attribute' => 'Color',
 				'value'     => 'green',
 			),
 			array(
-				'attribute' => 'attribute_pa_size',
+				'attribute' => 'Size',
 				'value'     => 'm',
 			),
 		);
@@ -502,11 +515,11 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 		$row       = $this->declare( $this->scope( null, null, null, $cart_item_key ) );
 		$selection = array(
 			array(
-				'attribute' => 'attribute_pa_size',
+				'attribute' => 'size',
 				'value'     => 'huge',
 			),
 			array(
-				'attribute' => 'attribute_pa_number',
+				'attribute' => 'number',
 				'value'     => '1',
 			),
 		);
@@ -637,11 +650,11 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	private function blue_m(): array {
 		return array(
 			array(
-				'attribute' => 'attribute_pa_color',
+				'attribute' => 'Color',
 				'value'     => 'blue',
 			),
 			array(
-				'attribute' => 'attribute_pa_size',
+				'attribute' => 'Size',
 				'value'     => 'm',
 			),
 		);
@@ -655,11 +668,11 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	private function blue_s(): array {
 		return array(
 			array(
-				'attribute' => 'attribute_pa_color',
+				'attribute' => 'Color',
 				'value'     => 'blue',
 			),
 			array(
-				'attribute' => 'attribute_pa_size',
+				'attribute' => 'Size',
 				'value'     => 's',
 			),
 		);
@@ -673,8 +686,22 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	private function red(): array {
 		return array(
 			array(
-				'attribute' => 'attribute_pa_color',
+				'attribute' => 'Color',
 				'value'     => 'red',
+			),
+		);
+	}
+
+	/**
+	 * The Mug's small size, whose attribute label differs from its slug, `pa_tamano`.
+	 *
+	 * @return array
+	 */
+	private function pequeno(): array {
+		return array(
+			array(
+				'attribute' => 'Tamaño',
+				'value'     => 'pequeno',
 			),
 		);
 	}

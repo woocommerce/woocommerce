@@ -23,7 +23,7 @@ import { attributeNamesMatch } from '../../utils/variations/attribute-matching';
 export type ProductScopeDeclaration = {
 	/** The product, or `null` to take it from `state.template`. */
 	productId: number | null;
-	/** The selected attributes, with term slugs as values. */
+	/** The selected attributes, by label, with term slugs as values. */
 	variation: SelectedAttributes[] | null;
 	/** The name of the scope's record in `state.productScopes`. */
 	scopeName: string | null;
@@ -201,8 +201,8 @@ const getLineProductId = ( state: State, line: CartLine ): number | null => {
 };
 
 /**
- * The selection of a variation line, as term slugs. The line shows term
- * names, so the slugs come from the parent's record.
+ * The selection of a variation line: attribute labels and term slugs. The line
+ * shows term names, so the slugs come from the parent's record.
  */
 const getLineSelection = (
 	line: CartLine,
@@ -212,7 +212,7 @@ const getLineSelection = (
 		return null;
 	}
 	const listed = parent.variations?.find( ( { id } ) => id === line.id );
-	return line.variation.map( ( { raw_attribute: attribute, value } ) => {
+	return line.variation.map( ( { attribute, value } ) => {
 		const slug =
 			listed?.attributes.find( ( { name } ) =>
 				attributeNamesMatch( name, attribute )

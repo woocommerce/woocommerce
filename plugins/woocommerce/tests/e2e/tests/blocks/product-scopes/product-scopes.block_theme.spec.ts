@@ -164,6 +164,7 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 			[ 'beanie-red', '24', 'Beanie - Red', '' ],
 			[ 'bundle', '40', '', '' ],
 			[ 'beanie-red-child', '24', 'Beanie - Red', '' ],
+			[ 'mug-pequeno', '26', 'Mug - Pequeño', '' ],
 		] );
 	} );
 
@@ -261,8 +262,8 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 					id: 22,
 					quantity: 2,
 					variation: [
-						{ attribute: 'attribute_pa_color', value: 'blue' },
-						{ attribute: 'attribute_pa_size', value: 's' },
+						{ attribute: 'Color', value: 'blue' },
+						{ attribute: 'Size', value: 's' },
 					],
 				},
 			} ),

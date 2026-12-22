@@ -23,7 +23,7 @@ if ( ! isset( $_COOKIE['woocommerce-blocks-test-product-scopes'] ) ) {
  * A declaration with every key.
  *
  * @param int|null    $product_id    The product.
- * @param array|null  $variation     The selection, as attribute => term slug.
+ * @param array|null  $variation     The selection, as attribute label => term slug.
  * @param string|null $scope_name    The scope name.
  * @param string|null $cart_item_key The cart item key.
  * @return array
@@ -32,7 +32,7 @@ function product_scopes_test_scope( $product_id, $variation = null, $scope_name 
 	if ( null !== $variation ) {
 		$variation = array_map(
 			fn( $attribute, $value ) => array(
-				'attribute' => 'attribute_pa_' . $attribute,
+				'attribute' => $attribute,
 				'value'     => $value,
 			),
 			array_keys( $variation ),
@@ -153,16 +153,16 @@ function product_scopes_test_page( $page ) {
 				'woocommerce',
 				array(
 					'cart'     => array( 'items' => $fixture['cartItems'] ),
-					'template' => product_scopes_test_scope( 22, array( 'color' => 'blue', 'size' => 's' ), 't-shirt-page' ),
+					'template' => product_scopes_test_scope( 22, array( 'Color' => 'blue', 'Size' => 's' ), 't-shirt-page' ),
 				)
 			);
 			$rows = '<ul data-testid="rows" data-wp-context=\'{"productScope":null}\'><template data-wp-each--product-scope="state.cartItemScopes" data-wp-each-key="context.productScope.cartItemKey"><li>' . $readout . '</li></template></ul>';
 
 			return product_scopes_test_declare(
-				product_scopes_test_scope( 22, array( 'color' => 'blue', 'size' => 'm' ), 'single-product-22' ),
+				product_scopes_test_scope( 22, array( 'Color' => 'blue', 'Size' => 'm' ), 'single-product-22' ),
 				$readout
-					. product_scopes_test_declare( product_scopes_test_scope( 23, array( 'color' => 'red' ), 'look/23' ), $readout, 'hoodie' )
-					. product_scopes_test_declare( product_scopes_test_scope( 24, array( 'color' => 'red' ), 'look/24' ), $readout, 'beanie' )
+					. product_scopes_test_declare( product_scopes_test_scope( 23, array( 'Color' => 'red' ), 'look/23' ), $readout, 'hoodie' )
+					. product_scopes_test_declare( product_scopes_test_scope( 24, array( 'Color' => 'red' ), 'look/24' ), $readout, 'beanie' )
 					. $rows,
 				'tshirt'
 			)
@@ -174,8 +174,8 @@ function product_scopes_test_page( $page ) {
 		case 'hoodie':
 			product_scopes_test_load_fixture();
 			$declarations = array(
-				'tshirt'       => product_scopes_test_scope( 22, array( 'color' => 'blue', 'size' => 'm' ), 'tshirt-page' ),
-				'tshirt-green' => product_scopes_test_scope( 22, array( 'color' => 'green', 'size' => 'm' ), 'tshirt-page-green' ),
+				'tshirt'       => product_scopes_test_scope( 22, array( 'Color' => 'blue', 'Size' => 'm' ), 'tshirt-page' ),
+				'tshirt-green' => product_scopes_test_scope( 22, array( 'Color' => 'green', 'Size' => 'm' ), 'tshirt-page-green' ),
 				'hoodie'       => product_scopes_test_scope( 23, null, 'hoodie-page' ),
 			);
 
@@ -193,8 +193,8 @@ function product_scopes_test_page( $page ) {
 		case 'tiles-2':
 			product_scopes_test_load_fixture();
 			$tiles = 'tiles-1' === $page
-				? array( product_scopes_test_scope( 22, array( 'color' => 'blue', 'size' => 'm' ), 'collection/22' ), product_scopes_test_scope( 25, null, 'collection/25' ) )
-				: array( product_scopes_test_scope( 24, array( 'color' => 'red' ), 'collection/24' ) );
+				? array( product_scopes_test_scope( 22, array( 'Color' => 'blue', 'Size' => 'm' ), 'collection/22' ), product_scopes_test_scope( 25, null, 'collection/25' ) )
+				: array( product_scopes_test_scope( 24, array( 'Color' => 'red' ), 'collection/24' ) );
 
 			return $links . '<main data-wp-interactive="woocommerce" data-wp-router-region="product-scopes-test">'
 				. implode(

@@ -48,15 +48,19 @@ type State = ProductScopesState &
 	ProductDataState & { cart: { items: CartItem[] } };
 
 const blueM: SelectedAttributes[] = [
-	{ attribute: 'attribute_pa_color', value: 'blue' },
-	{ attribute: 'attribute_pa_size', value: 'm' },
+	{ attribute: 'Color', value: 'blue' },
+	{ attribute: 'Size', value: 'm' },
 ];
 const blueS: SelectedAttributes[] = [
-	{ attribute: 'attribute_pa_color', value: 'blue' },
-	{ attribute: 'attribute_pa_size', value: 's' },
+	{ attribute: 'Color', value: 'blue' },
+	{ attribute: 'Size', value: 's' },
 ];
 const red: SelectedAttributes[] = [
-	{ attribute: 'attribute_pa_color', value: 'red' },
+	{ attribute: 'Color', value: 'red' },
+];
+// The attribute's label differs from its slug, `pa_tamano`.
+const pequeno: SelectedAttributes[] = [
+	{ attribute: 'Tamaño', value: 'pequeno' },
 ];
 
 const lines = fixture.cartItems as unknown as CartItem[];
@@ -387,6 +391,17 @@ describe( 'woocommerce store – product scopes', () => {
 		);
 	} );
 
+	it( 'resolves the variation and lines of a selection that names a label unlike the slug, as a cart row gives it', () => {
+		declare( scope( null, null, null, 'mug-pequeno' ) );
+		const { productId, variation } = state.productScope;
+
+		declare( scope( productId, variation ) );
+
+		expect( variation ).toEqual( pequeno );
+		expect( state.productScope.product?.id ).toBe( 131 );
+		expect( state.productScope.cartItem?.key ).toBe( 'mug-pequeno' );
+	} );
+
 	describe( 'use case 6: nested scopes with shared attributes', () => {
 		it( 'reads only the nested declaration, never the enclosing selection', () => {
 			declare( scope( 23, null, 'look/23' ) );
@@ -510,6 +525,13 @@ describe( 'woocommerce store – product scopes', () => {
 					product: 121,
 					scopeName: null,
 				},
+				{
+					key: 'mug-pequeno',
+					productId: 26,
+					variation: pequeno,
+					product: 131,
+					scopeName: null,
+				},
 			] );
 		} );
 
@@ -599,8 +621,8 @@ describe( 'woocommerce store – product scopes', () => {
 				scope(
 					22,
 					[
-						{ attribute: 'attribute_pa_color', value: 'green' },
-						{ attribute: 'attribute_pa_size', value: 'm' },
+						{ attribute: 'Color', value: 'green' },
+						{ attribute: 'Size', value: 'm' },
 					],
 					'variation-b'
 				)
@@ -618,7 +640,7 @@ describe( 'woocommerce store – product scopes', () => {
 		it( 'keeps a draft per bundle slot', () => {
 			declare( scope( 24, red, 'bundle/slot-1' ) );
 			state.productScope.variation = [
-				{ attribute: 'attribute_pa_color', value: 'blue' },
+				{ attribute: 'Color', value: 'blue' },
 			];
 			declare( scope( 24, red, 'bundle/slot-2' ) );
 
