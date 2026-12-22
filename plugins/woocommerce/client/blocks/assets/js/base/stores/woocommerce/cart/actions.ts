@@ -8,6 +8,8 @@ import type {
 	CartVariationItem,
 	ApiErrorResponse,
 } from '@woocommerce/types';
+import '@woocommerce/stores/woocommerce/products';
+import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
 
 /**
  * Internal dependencies
@@ -35,6 +37,7 @@ import type {
 	Store,
 } from './types';
 import { doesCartItemMatchAttributes } from '../../../utils/variations/does-cart-item-match-attributes';
+import { attributeNamesMatch } from '../../../utils/variations/attribute-matching';
 
 type QuantityChanges = {
 	cartItemsPendingQuantity?: string[];
@@ -123,31 +126,40 @@ function productToken(
 /**
  * Builds the `add-item` request body and the pending line of an add.
  *
- * The body carries the payload's extension props, and the selection only when
- * it has entries. The pending line carries only `id`, `quantity` and its own
- * copy of the selection, so no caller object ends up in `state.cart.items`.
+ * The body carries the payload's `id` and extension props, and the selection
+ * only when it has entries. The pending line carries `lineProductId`, the
+ * quantity and its own copy of the selection, so it counts as a line of the
+ * product it adds and no caller object ends up in `state.cart.items`.
  *
- * @param payload The product to add.
- * @param delta   The amount to add.
+ * @param payload       The product to add.
+ * @param lineProductId The id the product's cart lines carry.
+ * @param delta         The amount to add.
  * @return The request body and the pending line.
  */
 function toAddItem(
 	payload: AddCartItemPayload,
+	lineProductId: number,
 	delta: number
 ): { body: Record< string, unknown >; line: OptimisticCartItem } {
 	// The amount posted is `delta`, never the payload's own quantity.
 	const { id, quantity, variation, ...extensionProps } = payload;
+	const selection = variation?.length
+		? variation.map( ( { attribute, value } ) => ( { attribute, value } ) )
+		: undefined;
 	const line = {
-		id,
+		id: lineProductId,
 		quantity: delta,
-		...( variation?.length && {
-			variation: variation.map( ( { attribute, value } ) => ( {
-				attribute,
-				value,
-			} ) ),
-		} ),
+		...( selection && { variation: selection } ),
 	} as OptimisticCartItem;
-	return { body: { ...extensionProps, ...line }, line };
+	return {
+		body: {
+			...extensionProps,
+			id,
+			quantity: delta,
+			...( selection && { variation: selection } ),
+		},
+		line,
+	};
 }
 
 /**
@@ -365,6 +377,42 @@ const universalLock =
 
 // Todo: export this store once the store is public.
 const { state } = store< Store >( 'woocommerce', {}, { lock: universalLock } );
+const { state: productsState } = store< ProductsStore >(
+	'woocommerce/products',
+	{},
+	{ lock: universalLock }
+);
+
+/**
+ * Gives the product id the cart lines of an added product carry: for a loaded
+ * variable product with a selection, the id of the listed variation the
+ * selection picks, as `findProduct` picks it; otherwise `id` itself.
+ *
+ * @param id        The product or variation id that is added.
+ * @param variation The selected attributes, if any.
+ * @return The id to match cart lines against.
+ */
+function getLineProductId(
+	id: number,
+	variation: SelectedAttributes[] | undefined
+): number {
+	const product = productsState.products[ id ];
+	if ( product?.type !== 'variable' || ! variation?.length ) {
+		return id;
+	}
+	const listed = product.variations?.find( ( listedVariation ) =>
+		listedVariation.attributes.every( ( { name, value } ) => {
+			const selected = variation.find( ( { attribute } ) =>
+				attributeNamesMatch( name, attribute )
+			);
+			return value === null
+				? selected !== undefined && selected.value !== null
+				: selected?.value === value;
+		} )
+	);
+	return listed?.id ?? id;
+}
+
 const { actions } = store< Store >(
 	'woocommerce',
 	{
@@ -560,7 +608,10 @@ const { actions } = store< Store >(
 			 * payload prop, such as an extension's, is posted with the request.
 			 *
 			 * @param payload                        The product to add.
-			 * @param payload.id                     The product or variation id.
+			 * @param payload.id                     The product or variation id. With a
+			 *                                       selection, a variable product's id
+			 *                                       matches the line of the variation it
+			 *                                       picks.
 			 * @param payload.quantity               The amount to add. Defaults to 1.
 			 * @param payload.variation              The selected attributes of a variation,
 			 *                                       or `null` for none.
@@ -576,8 +627,11 @@ const { actions } = store< Store >(
 			): AsyncAction< CartItemOutcome > {
 				preloadA11y();
 
-				const { id, quantity } = payload;
+				const { quantity } = payload;
 				const variation = payload.variation ?? undefined;
+				// Lines are matched, counted and pushed under the id they carry,
+				// while the request posts the payload's own id.
+				const id = getLineProductId( payload.id, variation );
 
 				// Find existing item
 				const existingItem = state.findItemInCart( { id, variation } );
@@ -598,6 +652,7 @@ const { actions } = store< Store >(
 				// matched line's key, so the server owns cart-line identity.
 				const { body: itemToSend, line: pendingLine } = toAddItem(
 					payload,
+					id,
 					delta
 				);
 
@@ -764,8 +819,9 @@ const { actions } = store< Store >(
 					>();
 					const promises = items.map( ( item ) => {
 						const variation = item.variation ?? undefined;
+						const id = getLineProductId( item.id, variation );
 						const existingItem = state.findItemInCart( {
-							id: item.id,
+							id,
 							variation,
 						} );
 
@@ -778,10 +834,10 @@ const { actions } = store< Store >(
 						// A fresh payload for the add-item endpoint that never
 						// copies the matched line's key.
 						const { body: itemToSend, line: pendingLine } =
-							toAddItem( item, delta );
+							toAddItem( item, id, delta );
 						const itemMeta: CartMutationMeta = {
 							quantityChanges: {
-								productsPendingAdd: [ item.id ],
+								productsPendingAdd: [ id ],
 							},
 							origin: 'add',
 						};
@@ -793,7 +849,7 @@ const { actions } = store< Store >(
 						// here, before applyOptimistic mutates the cart. On
 						// subsequent encounters of the same product, add only
 						// the posted delta to the running deltaTotal.
-						const token = productToken( item.id, variation );
+						const token = productToken( id, variation );
 						const capture = batchProductCaptures.get( token );
 						if ( capture ) {
 							capture.deltaTotal += delta;
@@ -804,7 +860,7 @@ const { actions } = store< Store >(
 								if (
 									lineMatchesProduct(
 										cartLine,
-										item.id,
+										id,
 										variation
 									)
 								) {
@@ -815,7 +871,7 @@ const { actions } = store< Store >(
 								}
 							}
 							batchProductCaptures.set( token, {
-								id: item.id,
+								id,
 								variation,
 								preAddTotal,
 								deltaTotal: delta,

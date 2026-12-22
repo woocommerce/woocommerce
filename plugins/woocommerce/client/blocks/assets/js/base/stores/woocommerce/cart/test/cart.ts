@@ -945,10 +945,11 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		 */
 		async function loadDraft() {
 			const actions = await loadCartStore();
-			mockOtherStates[ 'woocommerce/products' ] = {
+			// Written into the object the loaded stores read.
+			Object.assign( mockOtherStates[ 'woocommerce/products' ], {
 				products: {},
 				productVariations: {},
-			};
+			} );
 			const state = mockState as Store[ 'state' ] & ProductScopesState;
 			state.productScopes = {
 				gift: {
@@ -1027,6 +1028,74 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				{ id: 25, quantity: 1 },
 			] );
 		} );
+
+		it.each( [ 'addCartItem', 'batchAddCartItems' ] as const )(
+			"%s raises the line of the variation a variable product's draft selects, with only the product's record loaded",
+			async ( action ) => {
+				const captured = mockBatchFetch();
+				const { actions, state, draft } = await loadDraft();
+				Object.assign( mockOtherStates[ 'woocommerce/products' ], {
+					products: {
+						22: {
+							id: 22,
+							type: 'variable',
+							variations: [
+								{
+									id: 221,
+									attributes: [
+										{ name: 'Color', value: 'blue' },
+										{ name: 'Size', value: 'm' },
+									],
+								},
+							],
+						},
+					},
+				} );
+				seedCart( [
+					makeKeyedLine( {
+						key: 'V',
+						id: 221,
+						type: 'variation',
+						quantity: 1,
+						variation: [
+							{
+								raw_attribute: 'attribute_pa_color',
+								attribute: 'Color',
+								value: 'blue',
+							},
+							{
+								raw_attribute: 'attribute_pa_size',
+								attribute: 'Size',
+								value: 'm',
+							},
+						],
+					} ),
+				] );
+				let shownWhileSending: unknown;
+				const batchFetch = global.fetch;
+				global.fetch = jest.fn(
+					async ( ...args: Parameters< typeof fetch > ) => {
+						if ( args[ 1 ]?.body ) {
+							shownWhileSending = state.cart.items.map(
+								( line ) => [ line.key, line.id, line.quantity ]
+							);
+						}
+						return batchFetch( ...args );
+					}
+				);
+
+				await runAction(
+					action === 'addCartItem'
+						? actions.addCartItem( draft as AddCartItemPayload )
+						: actions.batchAddCartItems( [
+								draft as AddCartItemPayload,
+							] )
+				);
+
+				expect( captured[ 0 ].body ).toMatchObject( { id: 22 } );
+				expect( shownWhileSending ).toEqual( [ [ 'V', 221, 3 ] ] );
+			}
+		);
 	} );
 
 	describe( 'numeric-string amounts to add', () => {
