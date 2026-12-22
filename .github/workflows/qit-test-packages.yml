@@ -328,6 +328,7 @@ jobs:
         needs: [build, publish]
         # A nightly that didn't succeed skips both jobs, so their results alone would miss it. `github.ref` is always
         # trunk on `workflow_run`, so the nightly's own branch comes from the event.
+        # Keep the refs the same as the publish job's, or a failure from a missing one alerts nobody.
         if: ${{ always() && github.repository == 'woocommerce/woocommerce' && github.event_name != 'pull_request' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) || startsWith( github.ref, 'refs/tags/' ) ) && ( contains( needs.*.result, 'failure' ) || contains( needs.*.result, 'cancelled' ) || ( github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'success' ) ) }}
         runs-on: ubuntu-latest
         timeout-minutes: 5

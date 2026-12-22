@@ -421,8 +421,7 @@ jobs:
           slack-optional-unfurl_links: false
           slack-text: |
             :warning: *The stable tag moved to ${{ needs.validate-release.outputs.version }}, but QIT test packages did not start*, so QIT's `latest` may still be on the previous stable line.
-            Check it, and if needed run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref ${{ needs.start-qit-test-packages.outputs.newest-tag || needs.validate-release.outputs.version }}`, with the newest release tag of that version's line.
-            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View the release run>, whose warnings give the reason.
+            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Find the reason in the release run>. Once it is fixed, if `latest` is still behind, run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref ${{ needs.start-qit-test-packages.outputs.newest-tag || needs.validate-release.outputs.version }}`, with the newest release tag of that version's line.
 
   notify-release:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
