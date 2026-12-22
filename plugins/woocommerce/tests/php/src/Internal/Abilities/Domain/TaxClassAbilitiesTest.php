@@ -7,13 +7,14 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
- * Tests for the tax-classes-query and tax-class-create abilities.
+ * Tests for the tax-classes-query, tax-class-create and tax-class-delete abilities.
  */
 class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 
@@ -405,22 +406,212 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should let a shop manager list and create classes, and refuse a customer.
+	 * Add a tax rate for Germany.
+	 *
+	 * @param string $slug Tax class slug; empty for the standard rates.
+	 * @param string $rate Percentage.
+	 */
+	private function add_rate( string $slug, string $rate ): void {
+		\WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'DE',
+				'tax_rate'         => $rate,
+				'tax_rate_name'    => 'VAT',
+				'tax_rate_class'   => $slug,
+			)
+		);
+	}
+
+	/**
+	 * Get the percentages of the stored rates of a class.
+	 *
+	 * @param string $slug Tax class slug; empty for the standard rates.
+	 * @return float[]
+	 */
+	private function get_stored_rates( string $slug ): array {
+		global $wpdb;
+
+		return array_map( 'floatval', $wpdb->get_col( $wpdb->prepare( "SELECT tax_rate FROM {$wpdb->prefix}woocommerce_tax_rates WHERE tax_rate_class = %s", $slug ) ) );
+	}
+
+	/**
+	 * @testdox Should delete a class with its rates only, and count the rates and the products that used it.
+	 */
+	public function test_delete_class(): void {
+		\WC_Tax::create_tax_class( 'Books' );
+		$this->add_rate( '', '19' );
+		$this->add_rate( 'reduced-rate', '5' );
+		$this->add_rate( 'books', '7' );
+		$this->add_rate( 'books', '8' );
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'tax_class' => 'books' ) );
+		\WC_Helper_Product::create_simple_product( true, array( 'tax_class' => 'reduced-rate' ) );
+		$trashed = \WC_Helper_Product::create_simple_product( true, array( 'tax_class' => 'books' ) );
+		$trashed->delete();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_tax_class( 'books' );
+		$variation->save();
+
+		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'books' ) );
+
+		$this->assertSame(
+			array(
+				'class'         => array(
+					'slug' => 'books',
+					'name' => 'Books',
+				),
+				'deleted_rates' => 2,
+				'product_count' => 2,
+			),
+			$result
+		);
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+		$this->assertSame( array(), $this->get_stored_rates( 'books' ) );
+		$this->assertSame( array( 5.0 ), $this->get_stored_rates( 'reduced-rate' ) );
+		$this->assertSame( array( 19.0 ), $this->get_stored_rates( '' ) );
+		$this->assertSame( '', wc_get_product( $product->get_id() )->get_tax_class(), 'The product falls back to the standard rates.' );
+	}
+
+	/**
+	 * @testdox Should delete only the rates of the class sent when another slug is the same number.
+	 */
+	public function test_delete_tells_numeric_slugs_apart(): void {
+		\WC_Tax::create_tax_class( '07' );
+		\WC_Tax::create_tax_class( '7' );
+		$this->add_rate( '07', '1' );
+		$this->add_rate( '7', '2' );
+
+		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => '7' ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( '7', $result['class']['slug'] );
+		$this->assertSame( array( '07', 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+		$this->assertSame( array( 1.0 ), $this->get_stored_rates( '07' ) );
+		$this->assertSame( array(), $this->get_stored_rates( '7' ) );
+	}
+
+	/**
+	 * @testdox Should refuse the standard class, an unknown class and the shipping tax class, and delete nothing.
+	 *
+	 * @testWith ["standard", "woocommerce_ability_tax_class_standard", 409]
+	 *           ["missing", "woocommerce_ability_tax_class_not_found", 404]
+	 *           ["reduced-rate", "woocommerce_ability_tax_class_used_for_shipping", 409]
+	 *
+	 * @param string $slug   Class slug.
+	 * @param string $code   Expected error code.
+	 * @param int    $status Expected status.
+	 */
+	public function test_delete_refuses_class( string $slug, string $code, int $status ): void {
+		update_option( 'woocommerce_shipping_tax_class', 'reduced-rate' );
+		$this->add_rate( '', '19' );
+		$this->add_rate( 'reduced-rate', '5' );
+
+		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => $slug ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( $code, $result->get_error_code() );
+		$this->assertSame( array( 'status' => $status ), $result->get_error_data() );
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+		$this->assertSame( array( 19.0 ), $this->get_stored_rates( '' ) );
+		$this->assertSame( array( 5.0 ), $this->get_stored_rates( 'reduced-rate' ) );
+	}
+
+	/**
+	 * @testdox Should return a 500 and keep the class when its row or its rates are not deleted.
+	 *
+	 * @testWith ["DELETE FROM `{classes}`"]
+	 *           ["DELETE FROM {rates}"]
+	 *
+	 * @param string $blocked Start of the query that fails.
+	 */
+	public function test_delete_reports_failure( string $blocked ): void {
+		global $wpdb;
+
+		$this->add_rate( 'reduced-rate', '5' );
+		$blocked = strtr(
+			$blocked,
+			array(
+				'{classes}' => $wpdb->wc_tax_rate_classes,
+				'{rates}'   => $wpdb->prefix . 'woocommerce_tax_rates',
+			)
+		);
+		add_filter( 'query', static fn ( $query ) => 0 === strpos( $query, $blocked ) ? '' : $query );
+
+		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'reduced-rate' ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_tax_class_delete_failed', $result->get_error_code() );
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+		$this->assertSame( array( 5.0 ), $this->get_stored_rates( 'reduced-rate' ) );
+	}
+
+	/**
+	 * @testdox Should pass the deleted class to a validator and an after-save callback, and restore it when either refuses.
+	 *
+	 * @testWith ["validator"]
+	 *           ["after_save"]
+	 *
+	 * @param string $step Step that refuses.
+	 */
+	public function test_an_extension_can_refuse_a_delete( string $step ): void {
+		$this->add_rate( 'reduced-rate', '5' );
+		$location = array(
+			'country'   => 'DE',
+			'tax_class' => 'reduced-rate',
+		);
+		$seen     = array();
+		$this->enable_extensible_abilities(
+			static function () use ( $step, $location, &$seen ): void {
+				$args = array(
+					'resource'  => 'tax_class',
+					'namespace' => 'test-ext',
+				);
+				if ( 'validator' === $step ) {
+					$args['callback'] = static function ( ValidationContext $context ) use ( &$seen ) {
+						$seen[] = $context->object()->slug;
+						return new \WP_Error( 'test_refused', 'Refused.' );
+					};
+					ExtensibleAbilities::register_validator( $args );
+					return;
+				}
+				$args['callback'] = static function ( AfterSaveContext $context ) use ( $location, &$seen ) {
+					$seen = array_merge( $seen, wp_list_pluck( $context->deleted(), 'slug' ) );
+					// Caches that the class has no rates, which the rollback has to undo.
+					\WC_Tax::find_rates( $location );
+					return new \WP_Error( 'test_refused', 'Refused.' );
+				};
+				ExtensibleAbilities::register_after_save( $args );
+			}
+		);
+
+		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'reduced-rate' ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_refused', $result->get_error_code() );
+		$this->assertSame( array( 'reduced-rate' ), $seen );
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+		$this->assertSame( array( 5.0 ), array_values( wp_list_pluck( \WC_Tax::find_rates( $location ), 'rate' ) ) );
+	}
+
+	/**
+	 * @testdox Should let a shop manager list, create and delete classes, and refuse a customer.
 	 */
 	public function test_permissions(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
 		$this->assertNotWPError( $this->run_ability( 'woocommerce/tax-classes-query' ) );
 		$this->assertNotWPError( $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) ) );
+		$this->assertNotWPError( $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'books' ) ) );
 
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
 		$results = array(
 			$this->run_ability( 'woocommerce/tax-classes-query' ),
 			$this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'Food' ) ),
+			$this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'reduced-rate' ) ),
 		);
 		foreach ( $results as $result ) {
 			$this->assertWPError( $result );
 			$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
 		}
-		$this->assertNotContains( 'food', \WC_Tax::get_tax_class_slugs() );
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
 	}
 }
