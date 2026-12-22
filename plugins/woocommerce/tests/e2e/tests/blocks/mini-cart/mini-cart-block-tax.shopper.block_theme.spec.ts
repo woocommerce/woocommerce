@@ -1,7 +1,12 @@
 /**
  * External dependencies
  */
-import { expect, test, wpCLI } from '@woocommerce/e2e-utils';
+import {
+	expect,
+	guestFile,
+	overrideOptions,
+	test,
+} from '@woocommerce/e2e-utils';
 
 /**
  * Internal dependencies
@@ -9,6 +14,9 @@ import { expect, test, wpCLI } from '@woocommerce/e2e-utils';
 import { REGULAR_PRICED_PRODUCT_NAME } from '../checkout/constants';
 
 test.describe( 'Shopper → Tax', () => {
+	// A guest cart, because all workers share the admin cart.
+	test.use( { storageState: guestFile } );
+
 	// Polo costs $20 and the Blocks fixture's standard tax rate is 20%.
 	const taxSettings = [
 		{
@@ -63,25 +71,18 @@ test.describe( 'Shopper → Tax', () => {
 		expectedLabels,
 	} of taxSettings ) {
 		test( `Taxes ${ taxesEnabled }, prices include tax ${ pricesIncludeTax }, cart display ${ displayCart }`, async ( {
+			context,
 			frontendUtils,
 			page,
 		} ) => {
-			await wpCLI(
-				`option set woocommerce_calc_taxes ${ taxesEnabled }`
-			);
-			await wpCLI(
-				`option set woocommerce_prices_include_tax ${ pricesIncludeTax }`
-			);
-			await wpCLI(
-				`option set woocommerce_tax_display_cart ${ displayCart }`
-			);
-			// Shop display must not override the cart display setting.
-			await wpCLI(
-				`option set woocommerce_tax_display_shop ${
-					displayCart === 'incl' ? 'excl' : 'incl'
-				}`
-			);
-			await frontendUtils.emptyCart();
+			await overrideOptions( context, {
+				woocommerce_calc_taxes: taxesEnabled,
+				woocommerce_prices_include_tax: pricesIncludeTax,
+				woocommerce_tax_display_cart: displayCart,
+				// Shop display must not override the cart display setting.
+				woocommerce_tax_display_shop:
+					displayCart === 'incl' ? 'excl' : 'incl',
+			} );
 			await frontendUtils.goToShop();
 			await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
 			await frontendUtils.goToMiniCart();
