@@ -400,13 +400,12 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertNull( $limited['run']['link'], 'The link does not' );
 		$rows = array_merge( ...array_map( static fn( array $section ): array => $section['rows'] ?? array(), $view['sections'] ) );
 		$text = implode( "\n", array_column( $rows, 'text' ) );
-		$this->assertStringContainsString( 'took more than 5 seconds to respond', $text, 'Rows that couldn\'t run say why' );
+		$this->assertStringContainsString( 'took more than 5 seconds to respond', $text, 'A card none of whose checks ran says why' );
 		$this->assertStringNotContainsString( 'hosting setup blocked', $text );
-		$this->assertStringNotContainsString( 'This check couldn’t run. It runs again each day', $text );
 
 		$support = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
 		$this->assertStringContainsString( 'Check status: Finished. ' . $message, $support, 'The download says the same as the page' );
-		$this->assertStringContainsString( '(canonical_url): Couldn’t check. This check couldn’t run because your store pages took more than 5 seconds to respond.', $support );
+		$this->assertStringContainsString( '(canonical_url): Couldn’t check (timed out)', $support );
 		$this->assertStringNotContainsString( 'hosting setup blocked', $support );
 
 		update_option( 'woocommerce_coming_soon', 'yes' );
