@@ -95,6 +95,34 @@ class ProductInventoryController extends \Automattic\WooCommerce\Internal\Abstra
 	}
 
 	/**
+	 * Handle the delete_post hook: delete the stock rows of a product or variation that is
+	 * permanently deleted. Trashing does not fire this hook, so a restored product keeps its stock.
+	 * Runs even when the feature is off, like delete_stock_for_location().
+	 *
+	 * @internal
+	 *
+	 * @param mixed $post_id Id of the post being deleted.
+	 * @param mixed $post    The post being deleted.
+	 */
+	public function handle_delete_post( $post_id, $post = null ): void {
+		global $wpdb;
+
+		$post_type = $post instanceof \WP_Post ? $post->post_type : get_post_type( $post_id );
+		$post_id   = absint( $post_id );
+		if ( 0 === $post_id || ! in_array( $post_type, array( 'product', 'product_variation' ), true ) || ! $this->tables_exist() ) {
+			return;
+		}
+
+		// The post is deleted whatever happens here, so log a failure instead of throwing.
+		if ( false === $wpdb->delete( $this->get_table_name(), array( 'product_id' => $post_id ), array( '%d' ) ) ) {
+			wc_get_logger()->error(
+				sprintf( 'Could not delete the stock rows of deleted product %d.', $post_id ),
+				array( 'source' => 'multi-location-inventory' )
+			);
+		}
+	}
+
+	/**
 	 * The option name latching that the table has been created.
 	 */
 	protected function get_tables_created_option(): string {
@@ -116,5 +144,6 @@ class ProductInventoryController extends \Automattic\WooCommerce\Internal\Abstra
 	protected function register_hooks(): void {
 		add_filter( 'woocommerce_location_feature_consumers', array( $this, 'register_as_location_consumer' ) );
 		add_action( LocationDataStore::DELETED_ACTION, array( $this, 'delete_stock_for_location' ) );
+		add_action( 'delete_post', array( $this, 'handle_delete_post' ), 10, 2 );
 	}
 }

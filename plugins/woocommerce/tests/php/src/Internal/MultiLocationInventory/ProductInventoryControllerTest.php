@@ -97,6 +97,38 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Permanently deleting a product deletes its stock rows and its variations' rows; trashing keeps them.
+	 */
+	public function test_deleting_product_deletes_its_stock_rows(): void {
+		$service  = wc_get_container()->get( ProductInventoryService::class );
+		$location = new Location();
+		$location->set_name( 'Shop' );
+		$location->set_type( 'pos' );
+		$location->save();
+		$location_id = $location->get_id();
+
+		$simple       = \WC_Helper_Product::create_simple_product();
+		$variable     = \WC_Helper_Product::create_variation_product();
+		$variation_id = $variable->get_children()[0];
+		$kept         = \WC_Helper_Product::create_simple_product();
+		$simple_id    = $simple->get_id();
+
+		$service->set_stock( $simple_id, $location_id, 5.0 );
+		$service->set_stock( $variation_id, $location_id, 3.0 );
+		$service->set_stock( $kept->get_id(), $location_id, 7.0 );
+
+		$simple->delete();
+		$this->assertEquals( 5.0, $service->get_stock( $simple_id, $location_id ), 'A trashed product can be restored, so its stock must stay.' );
+
+		wc_get_product( $simple_id )->delete( true );
+		$variable->delete( true );
+
+		$this->assertEquals( 0.0, $service->get_stock( $simple_id, $location_id ), 'Stock for the deleted product must be removed.' );
+		$this->assertEquals( 0.0, $service->get_stock( $variation_id, $location_id ), 'Stock for a deleted variable product\'s variation must be removed.' );
+		$this->assertEquals( 7.0, $service->get_stock( $kept->get_id(), $location_id ), 'Stock for other products must stay.' );
+	}
+
+	/**
 	 * @testdox multi_location_inventory feature is registered, non-experimental, and off by default.
 	 */
 	public function test_feature_is_registered_non_experimental_and_off_by_default(): void {
