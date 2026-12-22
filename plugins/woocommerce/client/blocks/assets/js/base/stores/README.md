@@ -346,6 +346,7 @@ state.productScope.draftCartItem.gift_message = 'Happy birthday';
 
 -   The first write creates the record from the scope's current product and selection. The store keeps its own copy of an assigned selection.
 -   Writing a different `productId` also clears the record's selection, and keeps its quantity and extension props.
+-   Deleting an extension prop from `draftCartItem` removes it from the record, and deleting `quantity` returns it to 1. Deleting `id` or `variation` throws; write them instead.
 -   To return a scope to its declaration or the template, delete its record: `delete state.productScopes[ scopeName ]`.
 -   A scope without a name, every cart row included, is read-only: each assignment throws an `Error` and changes nothing.
 

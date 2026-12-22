@@ -243,7 +243,7 @@ type ResolvedScope = Omit< ProductScope, 'draftCartItem' > & {
 const toScope = ( resolved: ResolvedScope ): ProductScope => {
 	const { scopeName, productId, variation, draft } = resolved;
 
-	const write = ( key: string, value: unknown ) => {
+	const getRecord = () => {
 		if ( scopeName === null ) {
 			throw new Error(
 				'This product scope has no scopeName, so it is read-only.'
@@ -257,7 +257,11 @@ const toScope = ( resolved: ResolvedScope ): ProductScope => {
 				},
 			};
 		}
-		const record = state.productScopes[ scopeName ].draftCartItem;
+		return state.productScopes[ scopeName ].draftCartItem;
+	};
+
+	const write = ( key: string, value: unknown ) => {
+		const record = getRecord();
 		if ( key === 'id' ) {
 			if ( value !== record.id ) {
 				record.variation = null;
@@ -280,9 +284,32 @@ const toScope = ( resolved: ResolvedScope ): ProductScope => {
 			quantity: draft?.quantity ?? 1,
 		},
 		{
+			// The object mirrors the record, so it can be posted right after
+			// it is written.
 			set( target, key, value ) {
 				write( String( key ), value );
-				target[ String( key ) ] = value;
+				const record = getRecord();
+				Object.assign( target, {
+					[ key ]: value,
+					id: record.id,
+					variation: record.variation,
+				} );
+				return true;
+			},
+			// Removes an extension prop, or returns `quantity` to 1. The
+			// product and selection are cleared by writing them, or by deleting
+			// the record.
+			deleteProperty( target, key ) {
+				if ( key === 'id' || key === 'variation' ) {
+					throw new Error(
+						`A draft's ${ key } cannot be deleted; write it, or delete the scope's record.`
+					);
+				}
+				delete getRecord()[ String( key ) ];
+				delete target[ String( key ) ];
+				if ( key === 'quantity' ) {
+					target.quantity = 1;
+				}
 				return true;
 			},
 		}

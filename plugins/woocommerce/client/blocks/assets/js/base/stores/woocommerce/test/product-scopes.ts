@@ -639,17 +639,33 @@ describe( 'woocommerce store – product scopes', () => {
 			} );
 		} );
 
+		it( 'removes a gift message and returns the quantity to 1 when they are deleted from the draft', () => {
+			declare( scope( 22, blueM, 'gift' ) );
+			const draft = state.productScope.draftCartItem;
+			draft.gift_message = 'Happy birthday';
+			draft.quantity = 2;
+
+			delete draft.gift_message;
+			delete ( draft as Partial< typeof draft > ).quantity;
+
+			const expected = { id: 22, variation: blueM, quantity: 1 };
+			expect( draft ).toEqual( expected );
+			expect( state.productScope.draftCartItem ).toEqual( expected );
+			expect( () => {
+				delete ( draft as Partial< typeof draft > ).id;
+			} ).toThrow( Error );
+		} );
+
 		it( 'drops the selection and keeps the quantity when a product selector writes another product', () => {
 			declare( scope( 22, blueM, 'selector' ) );
-			state.productScope.draftCartItem.quantity = 2;
+			const draft = state.productScope.draftCartItem;
+			draft.quantity = 2;
 
-			state.productScope.productId = 23;
+			draft.id = 23;
 
-			expect( state.productScope.draftCartItem ).toEqual( {
-				id: 23,
-				variation: null,
-				quantity: 2,
-			} );
+			const expected = { id: 23, variation: null, quantity: 2 };
+			expect( draft ).toEqual( expected );
+			expect( state.productScope.draftCartItem ).toEqual( expected );
 		} );
 
 		it( 'keeps reading the record when the declaration under the same name changes (navigation sync)', () => {
