@@ -58,10 +58,11 @@ if ( $full_image ) {
 
 			if ( ! $has_link && $is_supported_image && $displayed_url === $thumbnail_url ) {
 				$thumbnail = sprintf(
-					'<a href="%1$s" class="thickbox">%2$s</a>',
-					esc_url( $full_image ),
-					$thumbnail
-				);
+				$thumbnail = sprintf(
+    '<a href="%1$s" class="thickbox wc-order-item-image-preview">%2$s</a>',
+    esc_url( $full_image ),
+    $thumbnail
+);
 			}
 		}
 	}
