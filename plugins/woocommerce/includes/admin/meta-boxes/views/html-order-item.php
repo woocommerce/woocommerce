@@ -56,8 +56,7 @@ if ( $full_image ) {
 					$image_path
 				);
 
-			if ( ! $has_link && $is_supported_image && $displayed_url === $thumbnail_url ) {
-		if ( ! $has_link && $is_supported_image && $displayed_url === $thumbnail_url ) {
+if ( ! $has_link && $is_supported_image && $displayed_url === $thumbnail_url ) {
     $thumbnail = sprintf(
         '<a href="%1$s" class="thickbox wc-order-item-image-preview">%2$s</a>',
         esc_url( $full_image ),
