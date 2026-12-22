@@ -17,8 +17,8 @@ if [[ $# -eq 0 ]]; then
 	# extra day covers a re-run started at the end of them.
 	since="$(jq -nr 'now - 31 * 86400 | strftime( "%Y-%m-%d" )')"
 	run_ids=""
-	# By event, because runs started by pull requests from a fork's own trunk are listed as trunk runs too. Their records
-	# would have the fork's code published, and their repository can't tell them apart: for a review, GitHub gives this one.
+	# By event: a fork's pull request can add its own trigger to nightly-builds.yml, and from a branch called trunk its
+	# runs are listed here too. The head repository can't rule them out: for a review's run, GitHub reports this one.
 	for event in schedule workflow_dispatch; do
 		run_ids+="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
 			-f branch=trunk -f event="$event" -f "created=>=$since" -F per_page=100 --jq '.workflow_runs[].id')"$'\n'

@@ -193,7 +193,11 @@ test( 'counts a re-run of an older nightly as the latest, since it builds trunk 
 } );
 
 test( "ignores the records of a fork's pull request from its own trunk", () => {
-	for ( const event of [ 'pull_request', 'pull_request_review' ] ) {
+	for ( const event of [
+		'pull_request',
+		'pull_request_review',
+		'pull_request_review_comment',
+	] ) {
 		listRuns(
 			[ 3, 'success', 1, '2026-12-22T09:00:00Z', event ],
 			TUESDAY_RUN
