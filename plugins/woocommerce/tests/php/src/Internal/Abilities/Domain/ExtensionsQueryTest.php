@@ -360,6 +360,76 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should link paid products to a WooCommerce.com cart with the product in it, and not to the install dialog.
+	 */
+	public function test_links_paid_products_to_the_cart(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$this->bodies['*'] = $this->search_body( array( $this->product() ) );
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertSame( 'https://woocommerce.com/cart/?add-to-cart=18716', $extension['purchase_url'] );
+		$this->assertArrayNotHasKey( 'install_url', $extension );
+	}
+
+	/**
+	 * @testdox Should link a free extension that is not installed to the "Add to store" dialog of WooCommerce > Extensions.
+	 */
+	public function test_links_free_extensions_to_the_install_dialog(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$this->bodies['*'] = $this->search_body( array( $this->free_product( array( 'title' => 'Google for WooCommerce & Ads' ) ) ) );
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertArrayNotHasKey( 'purchase_url', $extension );
+		$this->assertStringStartsWith( admin_url( 'admin.php?' ), $extension['install_url'] );
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( $extension['install_url'], PHP_URL_QUERY ), $query );
+		$this->assertSame(
+			array(
+				'page'           => 'wc-admin',
+				'path'           => '/extensions',
+				'tab'            => 'extensions',
+				'term'           => 'Google for WooCommerce & Ads',
+				'installProduct' => '18734002765012',
+			),
+			$query
+		);
+	}
+
+	/**
+	 * @testdox Should not offer the install dialog for a free product when $situation.
+	 *
+	 * @testWith ["the user cannot install plugins", "shop_manager", false, "extension"]
+	 *           ["it is already installed", "administrator", true, "extension"]
+	 *           ["it is a theme", "administrator", false, "theme"]
+	 *
+	 * @param string $situation Why there is no link.
+	 * @param string $role      Role of the current user.
+	 * @param bool   $installed Whether the product is installed.
+	 * @param string $type      Marketplace product type.
+	 */
+	public function test_offers_no_install_link( string $situation, string $role, bool $installed, string $type ): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => $role ) ) );
+		if ( $installed ) {
+			$this->set_installed_plugins(
+				array(
+					'google-listings-and-ads/google-listings-and-ads.php' => array(
+						'Name' => 'Google for WooCommerce',
+						'Woo'  => '',
+					),
+				)
+			);
+		}
+		$this->bodies['*'] = $this->search_body( array( $this->free_product( array( 'type' => $type ) ) ) );
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertArrayNotHasKey( 'install_url', $extension, "No install link when {$situation}." );
+		$this->assertArrayNotHasKey( 'purchase_url', $extension, 'A free product has nothing to buy.' );
+	}
+
+	/**
 	 * @testdox Should let only users who can manage WooCommerce search, as WooCommerce > Extensions does.
 	 */
 	public function test_permission_follows_manage_woocommerce(): void {
@@ -391,6 +461,27 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 			'products'       => $products,
 			'total_products' => count( $products ),
 			'total_pages'    => array() === $products ? 0 : 1,
+		);
+	}
+
+	/**
+	 * Build the free Google for WooCommerce extension as the search returns it.
+	 *
+	 * @param array $overrides Fields to change.
+	 * @return array
+	 */
+	private function free_product( array $overrides = array() ): array {
+		return $this->product(
+			array_merge(
+				array(
+					'id'        => 18734002765012,
+					'slug'      => 'google-listings-and-ads',
+					'title'     => 'Google for WooCommerce',
+					'raw_price' => 0,
+					'price'     => '&#36;0',
+				),
+				$overrides
+			)
 		);
 	}
 
