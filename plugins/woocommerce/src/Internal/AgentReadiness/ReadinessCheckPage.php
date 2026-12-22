@@ -1505,9 +1505,9 @@ class ReadinessCheckPage {
 				// The title says what the check looks for, not that it passed.
 				$title = ReadinessCopy::store_check( $check['id'] )['action'] ?? $copy['title'] ?? $check['name'];
 				$why   = self::unchecked_copy( $check, false !== $launched, $was_live );
-				// Without a policy page, the row links to where the pages are chosen.
+				// Without a policy page, the row links to where the pages are chosen, unless it asks to launch the store or check again first.
 				$link = null;
-				if ( ! empty( $check['no_policy'] ) ) {
+				if ( ! empty( $check['no_policy'] ) && ! self::checks_waiting( false !== $launched, $was_live ) ) {
 					// The privacy field only shows to users who can manage privacy options; the refund and returns page also lets the check run.
 					$link = current_user_can( 'manage_privacy_options' )
 						? self::fix_link( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#' . AgenticCommerceSettings::PRIVACY_PAGE_OPTION, '', __( 'Choose a privacy policy page', 'woocommerce' ) )

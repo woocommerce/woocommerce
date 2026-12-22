@@ -932,8 +932,26 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Choose page', $row['link']['text'] );
 		$this->assertSame( 'Choose a privacy policy page', $row['link']['sr'] );
 
+		$policy_row = fn(): array => array_column( array_column( $this->view()['sections'], null, 'id' )['buy']['rows'], null, 'id' )['policy_pages_linked'];
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$row = $policy_row();
+		$this->assertSame( 'Launch your store to run this check.', $row['text'] );
+		$this->assertNull( $row['link'], 'The row asks to launch the store, so it doesn\'t link to the page pickers' );
+		update_option( 'woocommerce_coming_soon', 'no' );
+
+		$report = get_option( AgentReadiness::REPORT_OPTION );
+		$before = $report;
+
+		$before['store_checks'][0]['ok'] = false;
+		update_option( AgentReadiness::REPORT_OPTION, $before, false );
+		$row = $policy_row();
+		$this->assertStringStartsWith( 'Your store wasn’t live at the last check.', $row['text'] );
+		$this->assertNull( $row['link'], 'The row asks to check again, so it doesn\'t link to the page pickers' );
+		update_option( AgentReadiness::REPORT_OPTION, $report, false );
+
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
-		$row = array_column( array_column( $this->view()['sections'], null, 'id' )['buy']['rows'], null, 'id' )['policy_pages_linked'];
+		$row = $policy_row();
 		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#woocommerce_refund_returns_page_id', $row['link']['href'], 'A user who can\'t manage privacy options isn\'t shown the privacy field, so the link goes to the refund and returns page' );
 		$this->assertSame( 'Choose a refund and returns policy page', $row['link']['sr'] );
 	}
