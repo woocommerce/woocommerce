@@ -52,12 +52,11 @@ function unregisterBlockVariations() {
 	// Remove unsupported social links
 	updateBlockSettings( 'core/social-link', ( current ) => ( {
 		...current,
-		variations:
-			// @ts-expect-error Type BlockConfiguration is missing variations.
-			( ( current as BlockConfiguration ).variations || [] ).filter(
-				( variation: { name: string } ) =>
-					supportedVariations.includes( variation.name )
-			),
+		variations: (
+			( current as BlockConfiguration ).variations || []
+		).filter( ( variation: { name: string } ) =>
+			supportedVariations.includes( variation.name )
+		),
 	} ) );
 }
 
@@ -66,7 +65,6 @@ function registerCustomSocialLinksBlockVariation() {
 	// This variation is used to display the social links in the email editor by automatically adding some preset social links
 	const socialLinksVariations: InnerBlockTemplate[] = [
 		{
-			// @ts-expect-error Type not complete.
 			name: 'core/social-link',
 			attributes: {
 				service: 'wordpress',
@@ -74,7 +72,6 @@ function registerCustomSocialLinksBlockVariation() {
 			},
 		},
 		{
-			// @ts-expect-error Type not complete.
 			name: 'core/social-link',
 			attributes: {
 				service: 'facebook',
@@ -82,7 +79,6 @@ function registerCustomSocialLinksBlockVariation() {
 			},
 		},
 		{
-			// @ts-expect-error Type not complete.
 			name: 'core/social-link',
 			attributes: {
 				service: 'x',

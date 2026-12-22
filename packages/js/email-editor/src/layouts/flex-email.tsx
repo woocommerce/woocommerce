@@ -34,7 +34,6 @@ import { addFilterForEmail, updateBlockSettings } from '../config-tools';
 const layoutBlockSupportKey = '__experimentalEmailFlexLayout';
 
 function hasLayoutBlockSupport( blockName: string ) {
-	// @ts-expect-error No types for this exist yet.
 	return hasBlockSupport( blockName, layoutBlockSupportKey );
 }
 
@@ -100,7 +99,6 @@ function JustificationControls( {
 function LayoutControls( { setAttributes, attributes, name: blockName } ) {
 	const layoutBlockSupport = getBlockSupport(
 		blockName,
-		// @ts-expect-error No types for this exist yet.
 		layoutBlockSupportKey,
 		{}
 	);

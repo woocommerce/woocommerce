@@ -8,7 +8,7 @@ import { __ } from '@wordpress/i18n';
 
 export const hasBackgroundImageSupport = ( nameOrType: string ) => {
 	const backgroundSupport = getBlockSupport(
-		nameOrType, // @ts-expect-error not yet supported in the types
+		nameOrType,
 		'background'
 	) as Record< string, boolean >;
 
@@ -59,19 +59,9 @@ export function BlockCompatibilityWarnings(): JSX.Element {
 
 	// Check if the selected block has enabled border configuration
 	const hasBorderSupport =
-		hasBlockSupport(
-			selectedBlock?.name,
-			// @ts-expect-error Border is not yet supported in the types
-			'border',
-			false
-		) ||
+		hasBlockSupport( selectedBlock?.name, 'border', false ) ||
 		// Core blocks and core's border support still use the __experimentalBorder key.
-		hasBlockSupport(
-			selectedBlock?.name,
-			// @ts-expect-error Border is not yet supported in the types
-			'__experimentalBorder',
-			false
-		);
+		hasBlockSupport( selectedBlock?.name, '__experimentalBorder', false );
 
 	return (
 		<>
