@@ -845,7 +845,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return float
 	 */
 	public function get_subtotal() {
-		$subtotal = NumberUtil::round( $this->get_cart_subtotal_for_order(), wc_get_price_decimals() );
+		$subtotal = NumberUtil::round( $this->get_cart_subtotal_for_order(), $this->get_price_decimals() );
 		return apply_filters( 'woocommerce_order_get_subtotal', (float) $subtotal, $this );
 	}
 
@@ -3101,7 +3101,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$subtotal = ( (float) $item->get_subtotal() ) / $item->get_quantity();
 			}
 
-			$subtotal = $round ? NumberUtil::round( $subtotal, wc_get_price_decimals() ) : $subtotal;
+			$subtotal = $round ? NumberUtil::round( $subtotal, $this->get_price_decimals() ) : $subtotal;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_item_subtotal', $subtotal, $this, $item, $inc_tax, $round );
@@ -3125,7 +3125,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$subtotal = (float) $item->get_subtotal();
 			}
 
-			$subtotal = $round ? NumberUtil::round( $subtotal, wc_get_price_decimals() ) : $subtotal;
+			$subtotal = $round ? NumberUtil::round( $subtotal, $this->get_price_decimals() ) : $subtotal;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_line_subtotal', $subtotal, $this, $item, $inc_tax, $round );
@@ -3149,7 +3149,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$total = ( (float) $item->get_total() ) / $item->get_quantity();
 			}
 
-			$total = $round ? NumberUtil::round( $total, wc_get_price_decimals() ) : $total;
+			$total = $round ? NumberUtil::round( $total, $this->get_price_decimals() ) : $total;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_item_total', $total, $this, $item, $inc_tax, $round );
@@ -3171,7 +3171,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$total = $inc_tax ? (float) $item->get_total() + (float) $item->get_total_tax() : (float) $item->get_total();
 
 			// Check if we need to round.
-			$total = $round ? NumberUtil::round( $total, wc_get_price_decimals() ) : $total;
+			$total = $round ? NumberUtil::round( $total, $this->get_price_decimals() ) : $total;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_line_total', $total, $this, $item, $inc_tax, $round );
