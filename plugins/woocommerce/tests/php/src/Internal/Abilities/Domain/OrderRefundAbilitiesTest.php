@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderRefundCreate;
 use Automattic\WooCommerce\Internal\RestApi\Refunds\DataUtils;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Helper_Order;
 use WC_Unit_Test_Case;
 
@@ -16,6 +17,8 @@ use WC_Unit_Test_Case;
  * Tests for the order-refund-create and order-refunds-query abilities.
  */
 class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
+	use ExtensibleAbilitiesTestTrait;
+
 
 	/**
 	 * Hooks of a refund, in the order they fire.
@@ -1822,6 +1825,8 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	 * @param array  $input        Rest of the ability input.
 	 */
 	public function test_refund_id_as_order_id_names_the_order( string $ability_name, array $input ): void {
+		// The order write abilities refuse a call when the order resource is not registered.
+		$this->isolate_extensible_abilities();
 		$order  = $this->create_order();
 		$refund = wc_create_refund(
 			array(
