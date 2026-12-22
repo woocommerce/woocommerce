@@ -167,12 +167,17 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 		] );
 	} );
 
-	test( 'an element that declares a scope with the key rule reads each page after client-side navigation (use cases 1 and 10)', async ( {
+	test( 'an element that declares a scope with the key rule, and one that declares nothing, read each page after client-side navigation (use cases 1, 2 and 10)', async ( {
 		page,
 	} ) => {
 		await page.goto( pageUrl( 'tshirt' ) );
 		const product = page.getByTestId( 'product' );
+		const template = page.getByTestId( 'template' );
 		await readHydrated( page );
+		await expect( field( template, 'scope-name' ) ).toHaveText(
+			'tshirt-template'
+		);
+		await expect( field( template, 'product' ) ).toHaveText( 'T-shirt' );
 
 		await expect( field( product, 'product' ) ).toHaveText(
 			'T-shirt - Blue, M'
@@ -193,6 +198,10 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 		await page.getByTestId( 'to-hoodie' ).click();
 		await expect( field( product, 'product' ) ).toHaveText( 'Hoodie' );
 		await expect( field( product, 'variation-length' ) ).toHaveText( '' );
+		await expect( field( template, 'scope-name' ) ).toHaveText(
+			'hoodie-template'
+		);
+		await expect( field( template, 'product' ) ).toHaveText( 'Hoodie' );
 
 		await page.getByTestId( 'to-tshirt' ).click();
 		await expect( field( product, 'product' ) ).toHaveText(

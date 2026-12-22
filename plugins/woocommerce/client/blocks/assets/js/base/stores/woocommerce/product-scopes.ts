@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { getContext, store } from '@wordpress/interactivity';
+import { getContext, getServerState, store } from '@wordpress/interactivity';
 import type { CartItem, ProductResponseItem } from '@woocommerce/types';
 import '@woocommerce/stores/woocommerce/products';
 import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
@@ -70,17 +70,26 @@ export type ProductScope = {
 };
 
 /**
+ * The product a page publishes for scopes that declare no product, each key
+ * `null` when the page publishes none.
+ */
+export type ProductScopeTemplate = {
+	productId: number | null;
+	variation: SelectedAttributes[] | null;
+	scopeName: string | null;
+};
+
+/**
  * The product scopes members of the `woocommerce` store's state.
  */
 export type ProductScopesState = {
 	/** Records by scope name. Kept across client-side navigation. */
 	productScopes: Record< string, ProductScopeRecord >;
-	/** The page's product, for scopes that take it from the template. */
-	template: {
-		productId?: number | null;
-		variation?: SelectedAttributes[] | null;
-		scopeName?: string | null;
-	};
+	/**
+	 * The current page's product, for scopes that take it from the template.
+	 * Read from the page's server state, so it follows client-side navigation.
+	 */
+	readonly template: ProductScopeTemplate;
 	/** The scope the element being rendered belongs to. */
 	readonly productScope: ProductScope;
 	/** The scope a declaration would give, without reading the context. */
@@ -342,15 +351,14 @@ function resolveScope(
 	}
 
 	const fromTemplate = declaration.productId === null;
-	const template = state.template ?? {};
+	const { template } = state;
 	const scopeName =
-		declaration.scopeName ??
-		( fromTemplate ? ( template.scopeName ?? null ) : null );
+		declaration.scopeName ?? ( fromTemplate ? template.scopeName : null );
 	const declaredProductId = fromTemplate
-		? ( template.productId ?? null )
+		? template.productId
 		: declaration.productId;
 	const declaredVariation = fromTemplate
-		? ( template.variation ?? null )
+		? template.variation
 		: declaration.variation;
 
 	let record: ProductScopeRecord | undefined;
@@ -420,7 +428,19 @@ store< { state: State } >(
 	{
 		state: {
 			productScopes: {},
-			template: {},
+
+			// A getter, so the router's merge of each new page's server state,
+			// which never overrides an existing key, cannot leave it stale.
+			get template(): ProductScopeTemplate {
+				const { template } = getServerState< {
+					template?: Partial< ProductScopeTemplate > | null;
+				} >( 'woocommerce' );
+				return {
+					productId: template?.productId ?? null,
+					variation: template?.variation ?? null,
+					scopeName: template?.scopeName ?? null,
+				};
+			},
 
 			get productScope(): ProductScope {
 				const context = getContext< {

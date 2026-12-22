@@ -19,6 +19,7 @@ export type {
 	ProductScope,
 	DraftCartItem,
 	ProductScopeRecord,
+	ProductScopeTemplate,
 	ProductScopesState,
 } from './product-scopes';
 export type {

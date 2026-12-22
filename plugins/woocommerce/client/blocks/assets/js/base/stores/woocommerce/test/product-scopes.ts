@@ -17,11 +17,16 @@ import type { getInCartQuantity as GetInCartQuantity } from '../../../../blocks/
 import fixture from './fixtures/product-scopes.json';
 
 const mockStates: Record< string, Record< string, unknown > > = {};
+// The current page's server state, by namespace, as `getServerState()` reads it.
+const mockServerStates: Record< string, Record< string, unknown > > = {};
 
 jest.mock(
 	'@wordpress/interactivity',
 	() => ( {
 		getContext: jest.fn(),
+		getServerState: jest.fn(
+			( namespace: string ) => mockServerStates[ namespace ] ?? {}
+		),
 		// Each namespace gets one state object, and every `store()` call for it
 		// merges its `state` descriptors (getters included) onto that object, as
 		// the library does when several modules contribute to the same store.
@@ -69,6 +74,9 @@ let getInCartQuantity: typeof GetInCartQuantity;
  */
 function loadStore( items: CartItem[] = lines ) {
 	Object.keys( mockStates ).forEach( ( key ) => delete mockStates[ key ] );
+	Object.keys( mockServerStates ).forEach(
+		( key ) => delete mockServerStates[ key ]
+	);
 	jest.isolateModules( () => {
 		require( '../products' );
 		require( '../product-scopes' );
@@ -85,6 +93,16 @@ function loadStore( items: CartItem[] = lines ) {
 	} );
 	state = mockStates.woocommerce as unknown as State;
 	state.cart = { items: JSON.parse( JSON.stringify( items ) ) };
+}
+
+/**
+ * Makes the current page publish `template` in its server state, as
+ * `wp_interactivity_state( 'woocommerce', array( 'template' => … ) )` does.
+ *
+ * @param template The page's template.
+ */
+function publishTemplate( template: Record< string, unknown > ) {
+	mockServerStates.woocommerce = { template };
 }
 
 /**
@@ -174,11 +192,11 @@ describe( 'woocommerce store – product scopes', () => {
 
 	describe( 'use case 2: product page through the template, plus a sticky bar', () => {
 		beforeEach( () => {
-			state.template = {
+			publishTemplate( {
 				productId: 22,
 				variation: blueM,
 				scopeName: 't-shirt-page',
-			};
+			} );
 		} );
 
 		it.each( [
@@ -209,6 +227,23 @@ describe( 'woocommerce store – product scopes', () => {
 				expect( state.template.variation ).toEqual( blueM );
 			}
 		);
+
+		it( 'reads the template of the page it is on after client-side navigation', () => {
+			declare();
+			state.productScope.draftCartItem.quantity = 2;
+
+			// The router brings the Hoodie page's server state.
+			publishTemplate( {
+				productId: 23,
+				variation: null,
+				scopeName: 'hoodie-page',
+			} );
+			declare();
+			expect( state.productScope.scopeName ).toBe( 'hoodie-page' );
+			expect( state.productScope.product?.name ).toBe( 'Hoodie' );
+			expect( state.productScope.draftCartItem.quantity ).toBe( 1 );
+			expect( state.productScopes[ 't-shirt-page' ] ).toBeDefined();
+		} );
 	} );
 
 	describe( 'use case 3: grouped product', () => {
@@ -400,11 +435,11 @@ describe( 'woocommerce store – product scopes', () => {
 
 	describe( 'use case 8: Mini-Cart rows as scopes', () => {
 		beforeEach( () => {
-			state.template = {
+			publishTemplate( {
 				productId: 22,
 				variation: blueS,
 				scopeName: 't-shirt-page',
-			};
+			} );
 		} );
 
 		it( 'lists one cart row declaration per keyed line, in cart order', () => {
