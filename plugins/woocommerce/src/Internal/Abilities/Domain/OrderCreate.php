@@ -170,7 +170,9 @@ class OrderCreate extends ActionableAbility {
 		$this->reset_line_changes( $subject );
 		$this->status = $input['status'] ?? $subject->get_status();
 		// Start at pending without recording a transition, so a filtered default such as on-hold still runs its status hooks.
-		self::preview_status( $subject, OrderStatus::PENDING );
+		$subject->set_object_read( false );
+		$subject->set_status( OrderStatus::PENDING );
+		$subject->set_object_read( true );
 
 		$refused = new \WP_Error();
 		if ( isset( $input['customer_id'] ) ) {
@@ -247,7 +249,7 @@ class OrderCreate extends ActionableAbility {
 	 */
 	protected function after_validators( $subject ): void {
 		if ( $subject instanceof \WC_Order && ExtensibleAbilitiesRuntime::is_enabled() ) {
-			$this->status = self::end_status_preview( $subject, OrderStatus::PENDING );
+			$this->status = self::end_status_preview( $subject );
 		}
 	}
 
