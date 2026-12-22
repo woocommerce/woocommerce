@@ -1808,10 +1808,15 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should tell a caller that passes a refund ID as the order ID which order the refund belongs to.
+	 * @testdox Should tell a caller that passes a refund ID as the order ID which order the refund belongs to, in the refund and the order abilities.
 	 *
 	 * @testWith ["woocommerce/order-refund-create", {"amount": "1"}]
 	 *           ["woocommerce/order-refunds-query", {}]
+	 *           ["woocommerce/orders-query", {}]
+	 *           ["woocommerce/order-notes-query", {}]
+	 *           ["woocommerce/order-add-note", {"note": "A note."}]
+	 *           ["woocommerce/order-update-status", {"status": "completed"}]
+	 *           ["woocommerce/order-delete", {}]
 	 *
 	 * @param string $ability_name Ability that gets the refund ID.
 	 * @param array  $input        Rest of the ability input.
@@ -1850,6 +1855,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$inputs = array(
 			'woocommerce/order-refunds-query' => array(),
 			'woocommerce/order-refund-create' => array( 'amount' => '1' ),
+			'woocommerce/orders-query'        => array(),
+			'woocommerce/order-notes-query'   => array(),
+			'woocommerce/order-update-status' => array( 'status' => 'completed' ),
 		);
 
 		foreach ( $inputs as $ability_name => $input ) {
@@ -1865,6 +1873,11 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	 *
 	 * @testWith ["woocommerce/order-refund-create", {"amount": "1"}]
 	 *           ["woocommerce/order-refunds-query", {}]
+	 *           ["woocommerce/orders-query", {}]
+	 *           ["woocommerce/order-notes-query", {}]
+	 *           ["woocommerce/order-add-note", {"note": "A note."}]
+	 *           ["woocommerce/order-update-status", {"status": "completed"}]
+	 *           ["woocommerce/order-delete", {}]
 	 *
 	 * @param string $ability_name Ability that gets the refund ID.
 	 * @param array  $input        Rest of the ability input.
