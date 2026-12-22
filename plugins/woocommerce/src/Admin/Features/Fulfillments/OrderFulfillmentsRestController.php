@@ -30,14 +30,14 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 
 	/**
 	 * REST API base.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $rest_base = '/orders/(?P<order_id>[\d]+)/fulfillments';
 
