@@ -266,6 +266,12 @@
 /plugins/woocommerce/includes/admin/class-wc-admin-importers.php @woocommerce/somewherewarm
 /plugins/woocommerce/includes/admin/class-wc-admin-exporters.php @woocommerce/somewherewarm
 
+# Shipping calculations
+/plugins/woocommerce/includes/class-wc-shipping*.php @woocommerce/escargot
+/plugins/woocommerce/includes/abstracts/abstract-wc-shipping-method.php @woocommerce/escargot
+/plugins/woocommerce/includes/shipping/ @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Shipping/ @woocommerce/escargot
+
 # Fulfillment CSV imports
 /plugins/woocommerce/src/Admin/Features/Fulfillments/Importer/ @woocommerce/escargot
 
