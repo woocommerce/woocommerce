@@ -139,6 +139,8 @@
 .woocommerce-marketplace__my-subscriptions__table-wrapper {
 	position: relative;
 	overflow: hidden;
+	// Keeps the pinned actions column below the sticky marketplace header.
+	isolation: isolate;
 }
 
 .woocommerce-marketplace__my-subscriptions__table {
@@ -147,11 +149,13 @@
 	margin-top: $grid-unit-30;
 	color: $gray-900;
 	@include content-width;
+	// Scroll a focused link clear of the pinned actions column.
+	scroll-padding-inline-end: 240px;
 }
 
 .woocommerce-marketplace__my-subscriptions__product {
 	$product-icon-size: 40px;
-	min-width: 400px;
+	min-width: 180px;
 
 	display: flex;
 	align-items: center;
@@ -306,6 +310,27 @@
 		align-items: center;
 	}
 
+	// Leave room for product names next to the pinned actions column on phones.
+	@media (max-width: #{ ($break-small - 1) }) {
+		.woocommerce-table__empty-item,
+		.woocommerce-table__header,
+		.woocommerce-table__item {
+			padding: $grid-unit-10 $grid-unit-15;
+		}
+
+		.woocommerce-marketplace__my-subscriptions__product {
+			min-width: 150px;
+		}
+
+		.woocommerce-marketplace__my-subscriptions__product-icon {
+			display: none;
+		}
+
+		.woocommerce-marketplace__my-subscriptions__product-name {
+			margin-left: 0;
+		}
+	}
+
 	.woocommerce-table__table tr:hover {
 		background: #f8f9fa;
 	}
@@ -380,9 +405,41 @@
 	}
 }
 
+// Pin the actions column to the end of the row so Connect stays in view when the table scrolls sideways.
 .woocommerce-marketplace__my-subscriptions__table__header--actions {
 	text-align: right;
 	justify-content: flex-end;
+	position: sticky;
+	inset-inline-end: 0;
+	// Above the table's scroll fade.
+	z-index: 2;
+	--woocommerce-marketplace-actions-background: #{$white};
+	background: var(--woocommerce-marketplace-actions-background);
+
+	// Fades out the columns scrolling under the pinned column.
+	&::before {
+		content: "";
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 100%;
+		width: $grid-unit-60;
+		background: linear-gradient(90deg, transparent, var(--woocommerce-marketplace-actions-background));
+		opacity: 0;
+		pointer-events: none;
+	}
+}
+
+.woocommerce-marketplace__my-subscriptions__table {
+	.woocommerce-table__header.woocommerce-marketplace__my-subscriptions__table__header--actions,
+	tr:hover .woocommerce-marketplace__my-subscriptions__table__header--actions,
+	tr:focus-within .woocommerce-marketplace__my-subscriptions__table__header--actions {
+		--woocommerce-marketplace-actions-background: #f8f9fa;
+		background: var(--woocommerce-marketplace-actions-background);
+	}
+
+	&.is-scrollable-right .woocommerce-marketplace__my-subscriptions__table__header--actions::before {
+		opacity: 1;
+	}
 }
 
 .woocommerce-marketplace__my-subscriptions__actions {

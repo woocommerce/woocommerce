@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the Actions column of the My Subscriptions table in view on tablet and laptop screens, so the Connect button no longer needs a sideways scroll to find.
