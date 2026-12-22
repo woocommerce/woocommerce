@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -97,22 +98,26 @@ trait OrderRefundAbilityTrait {
 				'line_items'       => array(
 					'type'        => 'array',
 					'description' => __( 'Order lines that the refund covers. Empty for a refund of an amount only.', 'woocommerce' ),
-					'items'       => array(
-						'type'                 => 'object',
-						'properties'           => array(
-							'refunded_item_id' => array(
-								'type'        => 'integer',
-								'description' => __( 'ID of the order line.', 'woocommerce' ),
+					'items'       => ExtensibleAbilitiesRuntime::add_fields_schema(
+						array(
+							'type'                 => 'object',
+							'properties'           => array(
+								'refunded_item_id' => array(
+									'type'        => 'integer',
+									'description' => __( 'ID of the order line.', 'woocommerce' ),
+								),
+								'name'             => array( 'type' => 'string' ),
+								'quantity'         => array( 'type' => 'number' ),
+								'total'            => array(
+									'type'        => 'string',
+									'description' => __( 'Amount refunded for the line, excluding tax. Negative for a discount or credit line.', 'woocommerce' ),
+								),
+								'total_tax'        => array( 'type' => 'string' ),
 							),
-							'name'             => array( 'type' => 'string' ),
-							'quantity'         => array( 'type' => 'number' ),
-							'total'            => array(
-								'type'        => 'string',
-								'description' => __( 'Amount refunded for the line, excluding tax. Negative for a discount or credit line.', 'woocommerce' ),
-							),
-							'total_tax'        => array( 'type' => 'string' ),
+							'additionalProperties' => false,
 						),
-						'additionalProperties' => false,
+						ExtensibleAbilitiesResource::ORDER_ITEM,
+						self::order_item_field_filter( array( 'line_item', 'fee', 'shipping' ) )
 					),
 				),
 			),
@@ -170,13 +175,21 @@ trait OrderRefundAbilityTrait {
 			if ( ! $item instanceof \WC_Order_Item_Product && ! $item instanceof \WC_Order_Item_Fee && ! $item instanceof \WC_Order_Item_Shipping ) {
 				continue;
 			}
-			$data['line_items'][] = array(
-				'refunded_item_id' => (int) $item->get_meta( '_refunded_item_id' ),
-				'name'             => $item->get_name(),
-				'quantity'         => abs( (float) $item->get_quantity() ),
-				'total'            => self::format_refunded_amount( $item->get_total() ),
-				'total_tax'        => self::format_refunded_amount( $item->get_total_tax() ),
+			$line = ExtensibleAbilitiesRuntime::add_fields_to_object(
+				array(
+					'refunded_item_id' => (int) $item->get_meta( '_refunded_item_id' ),
+					'name'             => $item->get_name(),
+					'quantity'         => abs( (float) $item->get_quantity() ),
+					'total'            => self::format_refunded_amount( $item->get_total() ),
+					'total_tax'        => self::format_refunded_amount( $item->get_total_tax() ),
+				),
+				ExtensibleAbilitiesResource::ORDER_ITEM,
+				$item
 			);
+			if ( is_wp_error( $line ) ) {
+				return $line;
+			}
+			$data['line_items'][] = $line;
 		}
 
 		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'order_refund', $refund );
