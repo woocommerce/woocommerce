@@ -271,7 +271,7 @@ const refusals = [
 		/stable version/,
 	],
 	[
-		'a stable version jq printed as null',
+		'a stable version of null',
 		{ ref: tag( '11.6.0' ), stableVersion: 'null' },
 		/null/,
 	],

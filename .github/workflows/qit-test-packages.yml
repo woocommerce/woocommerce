@@ -266,8 +266,7 @@ jobs:
               run: |
                   stable=""
                   if [[ $REF == refs/tags/* ]]; then
-                      stable=$(curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 \
-                          https://api.wordpress.org/plugins/info/1.0/woocommerce.json | jq -r '.version')
+                      stable=$(bash plugins/woocommerce/tests/e2e/envs/qit/ci/stable-version.sh)
                   fi
                   labels=$(node plugins/woocommerce/tests/e2e/envs/qit/ci/labels.mjs "$REF" "$SHA" "$stable" "$NEWEST")
                   echo "WordPress.org stable version: ${stable:-only read for release tags}"
@@ -320,5 +319,5 @@ jobs:
                   stable_line=$(cut -d. -f1-2 <<< "$STABLE")
                   if [[ $REF == refs/tags/* && $LABELS != *latest* \
                       && $(printf '%s\n' "${tag%.*}" "$stable_line" | sort -V | tail -n 1) == "${tag%.*}" ]]; then
-                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. If the stable tag already moved to $tag, run this workflow from $tag once WordPress.org shows it; otherwise Release: Update stable tag starts that run when it moves the tag."
+                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. Release: Update stable tag starts a run when it moves the stable tag to a published release."
                   fi
