@@ -4137,6 +4137,163 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * When a coupon's global usage limit is lowered below the usage already
+	 * recorded across orders, re-sending the coupon on one of those orders
+	 * must be rejected before anything is saved: the order's own recorded
+	 * use is projected, but the remaining recorded usage still exceeds the
+	 * limit.
+	 */
+	public function test_update_order_with_applied_coupon_over_lowered_global_limit_is_rejected_without_changes() {
+		$product = $this->create_priced_product( 100 );
+		$this->create_crud_coupon(
+			'shared-limit',
+			array(
+				'discount_type' => 'percent',
+				'amount'        => 10,
+				'usage_limit'   => 5,
+			)
+		);
+
+		$orders = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$order = $this->create_order_with_products( array( array( $product, 1 ) ) );
+			$order->apply_coupon( 'shared-limit' );
+			$order->payment_complete();
+			$orders[] = $order;
+		}
+
+		$coupon = new WC_Coupon( 'shared-limit' );
+		$this->assertEquals( 3, $coupon->get_usage_count() );
+		$coupon->set_usage_limit( 1 );
+		$coupon->save();
+
+		$target  = $orders[0];
+		$item_id = array_key_first( $target->get_items() );
+
+		$response = $this->update_order_via_rest(
+			$target->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 3,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'shared-limit' ) ),
+			)
+		);
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'] );
+
+		$reloaded = $this->reload_order( $target->get_id() );
+		$items    = $reloaded->get_items();
+		$this->assertEquals( 1, $items[ $item_id ]->get_quantity() );
+		$this->assertEquals( array( 'shared-limit' ), $reloaded->get_coupon_codes() );
+		$this->assertEquals( 3, ( new WC_Coupon( 'shared-limit' ) )->get_usage_count() );
+	}
+
+	/**
+	 * The same projection applies to the per-user limit for a registered
+	 * customer: usage recorded by the customer's other orders still counts,
+	 * the order's own recorded use does not block the rejection, and the
+	 * rejected request changes nothing.
+	 */
+	public function test_update_order_with_applied_coupon_over_lowered_per_user_limit_is_rejected_without_changes() {
+		$customer = WC_Helper_Customer::create_customer( 'limit-user', wp_generate_password(), 'limit-user@example.com' );
+		$product  = $this->create_priced_product( 100 );
+		$this->create_crud_coupon(
+			'per-user-limit',
+			array(
+				'discount_type'        => 'percent',
+				'amount'               => 10,
+				'usage_limit_per_user' => 5,
+			)
+		);
+
+		$orders = array();
+		for ( $i = 0; $i < 2; $i++ ) {
+			$order = $this->create_order_with_products( array( array( $product, 1 ) ) );
+			$order->set_customer_id( $customer->get_id() );
+			$order->apply_coupon( 'per-user-limit' );
+			$order->payment_complete();
+			$orders[] = $order;
+		}
+
+		$coupon = new WC_Coupon( 'per-user-limit' );
+		$this->assertEquals( 2, $coupon->get_data_store()->get_usage_by_user_id( $coupon, $customer->get_id() ) );
+		$coupon->set_usage_limit_per_user( 1 );
+		$coupon->save();
+
+		$target  = $orders[0];
+		$item_id = array_key_first( $target->get_items() );
+
+		$response = $this->update_order_via_rest(
+			$target->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 3,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'per-user-limit' ) ),
+			)
+		);
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'] );
+
+		$reloaded = $this->reload_order( $target->get_id() );
+		$items    = $reloaded->get_items();
+		$this->assertEquals( 1, $items[ $item_id ]->get_quantity() );
+		$this->assertEquals( array( 'per-user-limit' ), $reloaded->get_coupon_codes() );
+		$coupon = new WC_Coupon( 'per-user-limit' );
+		$this->assertEquals( 2, $coupon->get_data_store()->get_usage_by_user_id( $coupon, $customer->get_id() ) );
+	}
+
+	/**
+	 * Re-sending an applied coupon whose only recorded use is the order's
+	 * own, with the global limit set to exactly that one use, must succeed:
+	 * the projected count releases the order's own use before the check.
+	 */
+	public function test_update_order_resending_applied_coupon_at_own_usage_limit_succeeds() {
+		$product = $this->create_priced_product( 100 );
+		$this->create_crud_coupon(
+			'own-use-only',
+			array(
+				'discount_type' => 'percent',
+				'amount'        => 10,
+				'usage_limit'   => 1,
+			)
+		);
+
+		$order = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		$order->apply_coupon( 'own-use-only' );
+		$order->payment_complete();
+		$this->assertEquals( 1, ( new WC_Coupon( 'own-use-only' ) )->get_usage_count() );
+
+		$item_id  = array_key_first( $order->get_items() );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 3,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'own-use-only' ) ),
+			)
+		);
+		$this->assertEquals( 200, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$items    = $reloaded->get_items();
+		$this->assertEquals( 3, $items[ $item_id ]->get_quantity() );
+		$this->assertEquals( array( 'own-use-only' ), $reloaded->get_coupon_codes() );
+		$this->assertEquals( 1, ( new WC_Coupon( 'own-use-only' ) )->get_usage_count() );
+	}
+
+	/**
 	 * Each coupon in an update is validated once by the controller; the only
 	 * other validation is the authoritative one inside apply_coupon().
 	 */
