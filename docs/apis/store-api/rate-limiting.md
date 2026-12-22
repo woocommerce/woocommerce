@@ -47,8 +47,10 @@ add_filter( 'woocommerce_store_api_rate_limit_options', function() {
 		'limit' => 25, // limit of request per timeframe. Default: 25
 		'seconds' => 10, // timeframe in seconds. Default: 10
 	];
-} );
+}, 0 );
 ```
+
+The checkout limit is set on the same filter at priority `1`, so the example uses priority `0` to leave it in place. A callback that runs later should return the received `$options` with only its own changes merged in: any `enabled`, `limit` or `seconds` value it sets also replaces the checkout limit.
 
 ## Proxy standard support
 
