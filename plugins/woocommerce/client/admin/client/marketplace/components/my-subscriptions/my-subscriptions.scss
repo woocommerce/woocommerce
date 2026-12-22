@@ -491,10 +491,12 @@
 			}
 		}
 
+		// No label to take the free space here, so these start at the left edge.
 		td.woocommerce-marketplace__my-subscriptions__table__header--name,
 		td.woocommerce-marketplace__my-subscriptions__table__header--actions {
 			grid-row: 1;
 			grid-column: 1;
+			justify-content: flex-start;
 		}
 
 		td.woocommerce-marketplace__my-subscriptions__table__header--actions {
