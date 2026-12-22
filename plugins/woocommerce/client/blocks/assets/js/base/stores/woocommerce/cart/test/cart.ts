@@ -32,6 +32,8 @@ jest.mock(
 	'@wordpress/interactivity',
 	() => ( {
 		getConfig: jest.fn(),
+		// No page publishes server state in these tests.
+		getServerState: jest.fn( () => ( {} ) ),
 		store: jest.fn( ( name: string, definition ) => {
 			// The `woocommerce` store is assembled from several `store()`
 			// calls, one per file, which the library merges into one store.
