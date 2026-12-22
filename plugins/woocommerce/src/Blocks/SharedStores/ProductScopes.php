@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Automattic\WooCommerce\Blocks\SharedStores;
 
+use Automattic\WooCommerce\Enums\ProductType;
+
 /**
  * Resolves product scopes in the `woocommerce` Interactivity API server state.
  *
@@ -116,7 +118,7 @@ final class ProductScopes {
 		$variation  = null !== $draft && array_key_exists( 'variation', $draft ) ? $draft['variation'] : $declared_sel;
 
 		$base_product      = null !== $product_id ? self::get_product( (int) $product_id ) : null;
-		$product_variation = null !== $base_product && 'variable' === ( $base_product['type'] ?? null ) && ! empty( $variation )
+		$product_variation = null !== $base_product && ProductType::VARIABLE === ( $base_product['type'] ?? null ) && ! empty( $variation )
 			? self::find_variation( $base_product, $variation )
 			: null;
 		$cart_items        = self::get_counted_lines( $lines, $base_product, $product_variation, $variation );
@@ -157,7 +159,7 @@ final class ProductScopes {
 	 */
 	private static function resolve_cart_row( string $key, array $lines ): array {
 		$line              = self::find_line( $lines, $key );
-		$is_variation      = null !== $line && 'variation' === ( $line['type'] ?? null );
+		$is_variation      = null !== $line && ProductType::VARIATION === ( $line['type'] ?? null );
 		$product_id        = null !== $line ? self::get_line_product_id( $line, $is_variation ) : null;
 		$base_product      = null !== $product_id ? self::get_product( $product_id ) : null;
 		$product_variation = $is_variation ? self::get_variation( (int) $line['id'] ) : null;
@@ -192,7 +194,7 @@ final class ProductScopes {
 			return array();
 		}
 
-		$is_variable = 'variable' === ( $base_product['type'] ?? null );
+		$is_variable = ProductType::VARIABLE === ( $base_product['type'] ?? null );
 		if ( $is_variable && null === $product_variation ) {
 			return array();
 		}
@@ -203,7 +205,7 @@ final class ProductScopes {
 			if ( ( $line['id'] ?? null ) !== $counted_id || ! empty( $line['parent_item_key'] ) ) {
 				continue;
 			}
-			if ( $is_variable && 'variation' === ( $line['type'] ?? null ) && ! self::line_matches_selection( $line, $variation ?? array() ) ) {
+			if ( $is_variable && ProductType::VARIATION === ( $line['type'] ?? null ) && ! self::line_matches_selection( $line, $variation ?? array() ) ) {
 				continue;
 			}
 			$counted[] = $line;
