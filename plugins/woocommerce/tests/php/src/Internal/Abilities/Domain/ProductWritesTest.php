@@ -2044,6 +2044,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	 */
 	public function provide_taxonomies_named_by_local_attributes(): array {
 		return array(
+			'categories' => array( 'product_cat' ),
 			'tags'       => array( 'product_tag' ),
 			'visibility' => array( 'product_visibility' ),
 		);
@@ -2172,7 +2173,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	/**
 	 * A variable product with a local attribute named after a product taxonomy, and terms in that taxonomy.
 	 *
-	 * @param string $taxonomy `product_tag` or `product_visibility`.
+	 * @param string $taxonomy `product_cat`, `product_tag` or `product_visibility`.
 	 * @return array{0: \WC_Product_Variable, 1: int[]} The product and its term IDs in the taxonomy.
 	 */
 	private function create_variable_product_with_local_attribute( string $taxonomy ): array {
@@ -2185,11 +2186,11 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		if ( 'product_visibility' === $taxonomy ) {
 			$product->set_featured( true );
 			$product->set_catalog_visibility( 'hidden' );
+		} else {
+			$term_ids = array( self::factory()->term->create( array( 'taxonomy' => $taxonomy ) ) );
+			'product_cat' === $taxonomy ? $product->set_category_ids( $term_ids ) : $product->set_tag_ids( $term_ids );
 		}
 		$product->save();
-		if ( 'product_tag' === $taxonomy ) {
-			wp_set_object_terms( $product->get_id(), array( self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) ) ), 'product_tag' );
-		}
 
 		$term_ids = wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'ids' ) );
 		$this->assertNotEmpty( $term_ids );
