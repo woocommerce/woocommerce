@@ -250,6 +250,10 @@ class ExtensibleAbilities {
 	 * run even when the call sends none of the extension's fields, so stored data that breaks the rule also
 	 * refuses unrelated changes.
 	 *
+	 * A validator sees what the call and the fields set. A value that WooCommerce or an extension calculates during
+	 * the save, such as the active price of a product or the total of an order, still has its old value. Check a
+	 * rule on a calculated value in a register_after_save() callback, which can still refuse the change.
+	 *
 	 * A validator only reads. It must not change the object, save, or cause side effects, such as sending email
 	 * or making HTTP requests, because the call can still be refused.
 	 *
@@ -297,6 +301,10 @@ class ExtensibleAbilities {
 	 * tables that support transactions, and nothing is rolled back when `WC_USE_TRANSACTIONS` is false. The
 	 * callback must not cause side effects, such as sending email or making HTTP requests. Use
 	 * register_after_complete() for those.
+	 *
+	 * The saved objects have their final values, so a rule on a calculated value, such as a limit on the total of an
+	 * order, goes here. Put every other rule in a validator, because a refusal here cannot undo the side effects of
+	 * the WooCommerce hooks that ran during the save.
 	 *
 	 * Example that keeps a lookup table of the extension in step with the products of the call, and refuses the
 	 * change when the table cannot be written, so the products are not saved without it:

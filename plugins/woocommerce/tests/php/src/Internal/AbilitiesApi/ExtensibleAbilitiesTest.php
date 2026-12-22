@@ -3616,9 +3616,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should accept extension fields in product create, and none in the order write abilities.
+	 * @testdox Should accept extension fields in product create and order-update-status, and none in order-create and order-update.
 	 */
-	public function test_product_create_writes_fields_and_order_abilities_do_not(): void {
+	public function test_product_create_and_order_update_status_accept_extension_fields(): void {
 		$created = $this->run_ability(
 			'woocommerce/product-create',
 			array(
@@ -3628,15 +3628,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 
 		$this->assertSame( 'blue', wc_get_product( $created['product']['id'] )->get_meta( '_test_color' ) );
-		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update', 'woocommerce/order-update-status' ) as $name ) {
+		$this->assertArrayHasKey( 'extensions', $this->get_ability( 'woocommerce/order-update-status' )['input_schema']['properties'] );
+		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update' ) as $name ) {
 			$this->assertArrayNotHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
 		}
 	}
 
 	/**
-	 * @testdox Should run no order validator, after-save callback or after-complete callback in order-create, order-update and order-update-status.
+	 * @testdox Should run the order validator, after-save callback and after-complete callback once in order-update-status, and not in order-create and order-update.
 	 */
-	public function test_order_write_abilities_run_no_extension_callbacks(): void {
+	public function test_order_update_status_runs_extension_callbacks(): void {
 		$calls = 0;
 		$count = static function () use ( &$calls ) {
 			++$calls;
@@ -3672,7 +3673,47 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 200, $created->get_status() );
 		$this->assertSame( 200, $updated->get_status() );
 		$this->assertSame( 200, $status->get_status() );
-		$this->assertSame( 0, $calls );
+		$this->assertSame( 3, $calls );
+	}
+
+	/**
+	 * @testdox Should show the validators the new status before any status hook runs, and change nothing when one refuses it.
+	 */
+	public function test_order_update_status_validates_before_the_status_hooks(): void {
+		$log = array();
+		$this->register_validator(
+			'order',
+			'test-ext',
+			static function ( ValidationContext $context ) use ( &$log ) {
+				$log[] = 'validator:' . $context->object()->get_status();
+				return OrderStatus::CANCELLED === $context->object()->get_status() ? new \WP_Error( 'test_no_cancel', 'No.' ) : null;
+			}
+		);
+		$this->add_test_action(
+			'woocommerce_order_status_changed',
+			static function ( $id, $from, $to ) use ( &$log ) {
+				$log[] = "hook:$from:$to";
+			},
+			10,
+			3
+		);
+		$order = wc_create_order();
+		$run   = fn( string $status ) => $this->run_ability_response(
+			'woocommerce/order-update-status',
+			array(
+				'id'     => $order->get_id(),
+				'status' => $status,
+			)
+		);
+
+		$refused  = $run( OrderStatus::CANCELLED );
+		$stored   = wc_get_order( $order->get_id() )->get_status();
+		$accepted = $run( OrderStatus::PROCESSING );
+
+		$this->assertSame( 'test-ext:test_no_cancel', $refused->get_data()['code'] );
+		$this->assertSame( OrderStatus::PENDING, $stored );
+		$this->assertSame( 200, $accepted->get_status() );
+		$this->assertSame( array( 'validator:cancelled', 'validator:processing', 'hook:pending:processing' ), $log );
 	}
 
 	/**
