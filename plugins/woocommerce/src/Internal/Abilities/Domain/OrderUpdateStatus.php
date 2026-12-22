@@ -27,9 +27,9 @@ class OrderUpdateStatus extends ActionableAbility {
 	use OrderStatusPreviewTrait;
 
 	/**
-	 * The current status, the new status and its note, while save() still has to change it.
+	 * The new status and its note, while save() still has to change it.
 	 *
-	 * @var array{0: string, 1: string, 2: string}|null
+	 * @var array{0: string, 1: string}|null
 	 */
 	private ?array $pending_status = null;
 
@@ -126,19 +126,19 @@ class OrderUpdateStatus extends ActionableAbility {
 			return self::update_status( $subject, $status, self::get_note( $input ) );
 		}
 
-		$this->pending_status = array( $subject->get_status( 'edit' ), $status, self::get_note( $input ) );
+		$this->pending_status = array( $status, self::get_note( $input ) );
 		self::preview_status( $subject, $status );
 		return null;
 	}
 
 	/**
-	 * Put the current status back, so save() changes it with its hooks to the status that the validators saw.
+	 * Drop the preview, so save() changes it with its hooks to the status that the validators saw.
 	 *
 	 * @param object $subject Order.
 	 */
 	protected function after_validators( $subject ): void {
 		if ( null !== $this->pending_status && $subject instanceof \WC_Order ) {
-			$this->pending_status[1] = self::end_status_preview( $subject, $this->pending_status[0] );
+			$this->pending_status[0] = self::end_status_preview( $subject );
 		}
 	}
 
@@ -149,7 +149,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		return null === $this->pending_status ? null : self::update_status( $subject, $this->pending_status[1], $this->pending_status[2] );
+		return null === $this->pending_status ? null : self::update_status( $subject, $this->pending_status[0], $this->pending_status[1] );
 	}
 
 	/**

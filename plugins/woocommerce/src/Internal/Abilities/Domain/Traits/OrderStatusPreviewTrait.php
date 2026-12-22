@@ -15,32 +15,30 @@ defined( 'ABSPATH' ) || exit;
 trait OrderStatusPreviewTrait {
 
 	/**
-	 * Show a status in memory. The order takes it as a value read from storage, so it sets no completion or payment
-	 * date and records no status change.
+	 * Show a status in memory, as a change that is not saved. The old status stays in `get_base_data()`, so a rule can check
+	 * both. Unlike WC_Order::set_status(), it sets no completion or payment date and records no transition for the status hooks.
 	 *
 	 * @param \WC_Order $order  Order.
 	 * @param string    $status Status.
 	 */
 	private static function preview_status( \WC_Order $order, string $status ): void {
-		$order->set_object_read( false );
-		$order->set_status( $status );
-		$order->set_object_read( true );
+		( function () use ( $status ) {
+			$this->changes['status'] = $status;
+		} )->call( $order );
 	}
 
 	/**
-	 * Put the real status back, and forget the status change that a `stage_callback` recorded on the order.
+	 * Drop the preview, and the transition that a `stage_callback` recorded on the order, so the order has its old status again.
 	 *
-	 * @param \WC_Order $order  Order.
-	 * @param string    $status The status before the preview.
+	 * @param \WC_Order $order Order.
 	 * @return string The status that the validators saw, for the real change.
 	 */
-	private static function end_status_preview( \WC_Order $order, string $status ): string {
+	private static function end_status_preview( \WC_Order $order ): string {
 		$seen = $order->get_status( 'edit' );
 		( function () {
 			unset( $this->changes['status'] );
 			$this->status_transition = false;
 		} )->call( $order );
-		self::preview_status( $order, $status );
 		return $seen;
 	}
 }

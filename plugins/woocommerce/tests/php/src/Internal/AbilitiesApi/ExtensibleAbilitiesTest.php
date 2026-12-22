@@ -3680,7 +3680,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should show the validators the new status before any status hook runs, and change nothing when one refuses it.
+	 * @testdox Should show the validators the old and the new status before any status hook runs, and change nothing when one refuses it.
 	 */
 	public function test_order_update_status_validates_before_the_status_hooks(): void {
 		$log = array();
@@ -3688,7 +3688,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'order',
 			'test-ext',
 			static function ( ValidationContext $context ) use ( &$log ) {
-				$log[] = 'validator:' . $context->object()->get_status();
+				$order = $context->object();
+				$log[] = 'validator:' . $order->get_base_data()['status'] . ':' . ( $order->get_changes()['status'] ?? 'no change' );
 				return OrderStatus::CANCELLED === $context->object()->get_status() ? new \WP_Error( 'test_no_cancel', 'No.' ) : null;
 			}
 		);
@@ -3717,7 +3718,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'test-ext:test_no_cancel', $refused->get_data()['code'] );
 		$this->assertSame( OrderStatus::PENDING, $stored );
 		$this->assertSame( 200, $accepted->get_status() );
-		$this->assertSame( array( 'validator:cancelled', 'validator:processing', 'hook:pending:processing' ), $log );
+		$this->assertSame( array( 'validator:pending:cancelled', 'validator:pending:processing', 'hook:pending:processing' ), $log );
 	}
 
 	/**
