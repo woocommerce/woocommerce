@@ -1817,9 +1817,11 @@ trait ProductAbilityTrait {
 	 * @return string|int|\WP_Error
 	 */
 	private static function prepare_product_sale_date( string $field, string $value ) {
-		$is_real_date = checkdate( (int) substr( $value, 5, 2 ), (int) substr( $value, 8, 2 ), (int) substr( $value, 0, 4 ) );
+		if ( '' === $value ) {
+			return $value;
+		}
 
-		if ( '' !== $value && ! $is_real_date ) {
+		if ( ! checkdate( (int) substr( $value, 5, 2 ), (int) substr( $value, 8, 2 ), (int) substr( $value, 0, 4 ) ) ) {
 			return new \WP_Error(
 				'woocommerce_product_date_invalid',
 				__( 'Sale dates must be real dates and times, such as 2030-01-31 or 2030-01-31T18:30:00.', 'woocommerce' ),

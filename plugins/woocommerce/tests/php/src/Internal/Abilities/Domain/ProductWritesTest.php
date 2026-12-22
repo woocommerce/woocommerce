@@ -567,6 +567,34 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should remove the sale dates when an update sends them empty.
+	 */
+	public function test_empty_sale_dates_remove_them(): void {
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'              => 'Sale tee',
+				'regular_price'     => '20',
+				'sale_price'        => '15',
+				'date_on_sale_from' => '2030-01-01',
+				'date_on_sale_to'   => '2030-01-31',
+			)
+		);
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $created['product']['id'],
+				'date_on_sale_from' => '',
+				'date_on_sale_to'   => '',
+			)
+		);
+
+		$stored = wc_get_product( $created['product']['id'] );
+		$this->assertNull( $stored->get_date_on_sale_from() );
+		$this->assertNull( $stored->get_date_on_sale_to() );
+	}
+
+	/**
 	 * @testdox Should set catalog fields on a variable product and the fields its variations inherit.
 	 */
 	public function test_variable_product_fields(): void {
