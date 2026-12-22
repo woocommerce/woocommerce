@@ -113,13 +113,18 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				// The coupon is already applied to the order. Its eligibility
 				// must still be checked against the proposed order state: the
 				// update may have removed the items, or changed the totals,
-				// that made it eligible. Usage limits are excluded, because
-				// the order's own recorded use is released before the coupon
-				// is re-applied (see WC_Order::remove_coupon()); counting it
-				// here would wrongly throw an error for single-use coupons.
-				// The copy is validated in memory only and never saved.
+				// that made it eligible. The order's own recorded use is
+				// released before the coupon is re-applied (see
+				// WC_Order::remove_coupon()), so the global usage limit is
+				// checked against the stored count minus that use; checking
+				// the stored count itself would wrongly throw an error for
+				// single-use coupons. The per-user limit is projected in the
+				// mirror loop below instead. The copy is validated in memory
+				// only and never saved.
 				$check_coupon = new WC_Coupon( $coupon->get_id() );
-				$check_coupon->set_usage_limit( 0 );
+				if ( $order->get_recorded_coupon_usage_counts() ) {
+					$check_coupon->set_usage_count( max( 0, $check_coupon->get_usage_count() - 1 ) );
+				}
 				$check_coupon->set_usage_limit_per_user( 0 );
 
 				$check_result = $discounts->is_coupon_valid( $check_coupon );
@@ -165,27 +170,83 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 			$seen_codes[ wc_strtolower( $coupon_code ) ] = true;
 
-			// Guest usage limit per user, checked in WC_Order::apply_coupon()
-			// against the order's billing email when the order has no customer.
-			// For a coupon already applied to this order, the counted usage
-			// includes the order's own recorded use, which is released before
-			// the coupon is re-applied; that check is therefore left to
-			// WC_Order::apply_coupon() for applied coupons and mirrored here
-			// only for coupons new to the order.
+			// Usage limit per user. WC_Discounts::is_coupon_valid() checks it
+			// for registered customers, but not the guest check that
+			// WC_Order::apply_coupon() performs against the billing email;
+			// and for a coupon already applied to this order, the counted
+			// usage includes the order's own recorded use, which is released
+			// before the coupon is re-applied. Project that release here:
+			// when the coupon is already applied and its use was recorded
+			// under the identity being checked, subtract it from the counted
+			// usage. The recorded identity is read from the order; a coupon
+			// whose use was recorded always has one stored (both recording
+			// paths save it), so a coupon without one contributes no use.
 			$coupon_is_applied = in_array( wc_strtolower( $coupon->get_code() ), $current_order_coupon_codes, true );
 			$data_store        = $coupon->get_data_store();
 
-			if ( ! $coupon_is_applied && $data_store && 0 === $order->get_customer_id() && is_callable( array( $data_store, 'get_usage_by_email' ) ) ) {
-				$usage_count = $data_store->get_usage_by_email( $coupon, $order->get_billing_email() );
+			if ( $data_store && 0 < $coupon->get_usage_limit_per_user() ) {
+				$customer_id = $order->get_customer_id();
 
-				if ( 0 < $coupon->get_usage_limit_per_user() && $usage_count >= $coupon->get_usage_limit_per_user() ) {
-					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
-					throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', $coupon->get_coupon_error( 106 ), 400 );
+				if ( 0 < $customer_id ) {
+					/**
+					 * This filter is documented in includes/class-wc-discounts.php
+					 *
+					 * @since 11.5.0
+					 */
+					$validate_user_limit = apply_filters( 'woocommerce_coupon_validate_user_usage_limit', true, $customer_id, $coupon, $discounts );
+
+					// Registered customers: only coupons already applied need
+					// the projection; new coupons were checked above by
+					// WC_Discounts::is_coupon_valid().
+					if ( $coupon_is_applied && $validate_user_limit && is_callable( array( $data_store, 'get_usage_by_user_id' ) ) ) {
+						$usage_count = $data_store->get_usage_by_user_id( $coupon, $customer_id ) - self::projected_own_use( $order, $coupon, (string) $customer_id );
+
+						if ( $usage_count >= $coupon->get_usage_limit_per_user() ) {
+							$error_code = $data_store->get_tentative_usages_for_user( $coupon->get_id(), array( $customer_id ) ) > 0 ? WC_Coupon::E_WC_COUPON_USAGE_LIMIT_COUPON_STUCK : WC_Coupon::E_WC_COUPON_USAGE_LIMIT_REACHED;
+							// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
+							throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', $coupon->get_coupon_error( $error_code ), 400 );
+						}
+					}
+				} elseif ( is_callable( array( $data_store, 'get_usage_by_email' ) ) ) {
+					$usage_count = $data_store->get_usage_by_email( $coupon, $order->get_billing_email() );
+
+					if ( $coupon_is_applied ) {
+						$usage_count -= self::projected_own_use( $order, $coupon, $order->get_billing_email() );
+					}
+
+					if ( $usage_count >= $coupon->get_usage_limit_per_user() ) {
+						// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
+						throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', $coupon->get_coupon_error( 106 ), 400 );
+					}
 				}
 			}
 		}
 
 		return $coupon_codes;
+	}
+
+	/**
+	 * Whether the order's own recorded use of a coupon was recorded under a
+	 * given identity (a customer ID or a billing email), and is therefore
+	 * the use the update releases before re-applying the coupon.
+	 *
+	 * @param WC_Order  $order    Order data.
+	 * @param WC_Coupon $coupon   Coupon data.
+	 * @param string    $identity Customer ID or billing email being checked.
+	 * @return int 1 when the order's recorded use counts under the identity, else 0.
+	 */
+	protected static function projected_own_use( $order, $coupon, $identity ) {
+		if ( ! $order->get_recorded_coupon_usage_counts() ) {
+			return 0;
+		}
+
+		$identities = $order->get_meta( '_coupon_usage_identities' );
+
+		if ( is_array( $identities ) && array_key_exists( $coupon->get_id(), $identities ) ) {
+			return (string) $identities[ $coupon->get_id() ] === $identity ? 1 : 0;
+		}
+
+		return 0;
 	}
 
 	/**
