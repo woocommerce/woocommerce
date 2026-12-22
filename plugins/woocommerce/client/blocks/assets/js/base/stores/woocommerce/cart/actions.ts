@@ -124,6 +124,16 @@ function productToken(
 }
 
 /**
+ * The error of an add with no product, such as the draft of a scope that
+ * resolves none.
+ */
+const noProductError = () =>
+	generateError( {
+		code: 'missing_product',
+		message: 'There is no product to add to the cart.',
+	} as ApiErrorResponse );
+
+/**
  * Builds the `add-item` request body and the pending line of an add.
  *
  * The body carries the payload's `id` and extension props, and the selection
@@ -619,12 +629,19 @@ const { actions } = store< Store >(
 			 * @param options.showCartUpdatesNotices Whether to show the notices for
 			 *                                       the cart update. Defaults to true.
 			 * @return `{ success: true }` once the request is accepted, or
-			 *         `{ success: false, error }` when it is rejected.
+			 *         `{ success: false, error }` when it is rejected or the
+			 *         payload's `id` is `null`, which posts nothing.
 			 */
 			*addCartItem(
 				payload: AddCartItemPayload,
 				{ showCartUpdatesNotices = true }: CartUpdateOptions = {}
 			): AsyncAction< CartItemOutcome > {
+				if ( payload.id === null ) {
+					const error = noProductError();
+					void actions.showNoticeError( error );
+					return getFailureOutcome( error );
+				}
+
 				preloadA11y();
 
 				const { quantity } = payload;
@@ -780,7 +797,8 @@ const { actions } = store< Store >(
 			 * its other props, where `quantity` is the amount to add (1 when
 			 * omitted) and `variation` is left out when empty, with the
 			 * same optimistic update and notices as `addCartItem`. A request
-			 * failure shows an error notice and never rejects.
+			 * failure, or an item whose `id` is `null`, shows an error notice and
+			 * never rejects.
 			 *
 			 * @param items                          The products to add.
 			 * @param options                        The call options.
@@ -818,6 +836,10 @@ const { actions } = store< Store >(
 						BatchProductCapture
 					>();
 					const promises = items.map( ( item ) => {
+						if ( item.id === null ) {
+							return Promise.reject( noProductError() );
+						}
+
 						const variation = item.variation ?? undefined;
 						const id = getLineProductId( item.id, variation );
 						const existingItem = state.findItemInCart( {

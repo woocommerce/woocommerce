@@ -15,7 +15,7 @@ import type {
 	CartItemOutcome,
 	AddCartItemPayload,
 } from '../types';
-import type { ProductScopesState } from '../../product-scopes';
+import type { DraftCartItem, ProductScopesState } from '../../product-scopes';
 import { triggerAddedToCartEvent } from '../legacy-events';
 
 type MockStore = { state: Store[ 'state' ]; actions: Store[ 'actions' ] };
@@ -968,6 +968,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			productScope.variation = selection;
 			const record = JSON.parse( JSON.stringify( state.productScopes ) );
 			const draft = productScope.draftCartItem;
+			if ( ! draft ) {
+				throw new Error( 'The scope has no draft.' );
+			}
 			return { actions, state, record, draft };
 		}
 
@@ -976,9 +979,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const { actions, state, record, draft } = await loadDraft();
 			seedCart( [ makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ) ] );
 
-			const outcome = await runAction(
-				actions.addCartItem( draft as AddCartItemPayload )
-			);
+			const outcome = await runAction( actions.addCartItem( draft ) );
 
 			expect( outcome ).toEqual( { success: true } );
 			expect( captured ).toHaveLength( 1 );
@@ -1015,7 +1016,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 			await runAction(
 				actions.batchAddCartItems( [
-					draft as AddCartItemPayload,
+					draft,
 					{ id: 25, variation: null },
 				] )
 			);
@@ -1088,16 +1089,58 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 				await runAction(
 					action === 'addCartItem'
-						? actions.addCartItem( draft as AddCartItemPayload )
-						: actions.batchAddCartItems( [
-								draft as AddCartItemPayload,
-							] )
+						? actions.addCartItem( draft )
+						: actions.batchAddCartItems( [ draft ] )
 				);
 
 				expect( captured[ 0 ].body ).toMatchObject( { id: 22 } );
 				expect( shownWhileSending ).toEqual( [ [ 'V', 221, 3 ] ] );
 			}
 		);
+
+		it( 'refuses a draft with no product before anything is posted or shown, and a batch adds the other items', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state } = await loadDraft();
+			const updateNotices = jest
+				.spyOn( actions, 'updateNotices' )
+				.mockImplementation( jest.fn() );
+			const showNoticeError = jest
+				.spyOn( actions, 'showNoticeError' )
+				.mockImplementation( jest.fn() );
+			seedCart( [] );
+			const { draftCartItem } = state.findProductScope( {} );
+
+			const outcome = await runAction(
+				actions.addCartItem( draftCartItem as DraftCartItem )
+			);
+
+			expect( outcome ).toEqual( {
+				success: false,
+				error: expect.objectContaining( {
+					message: expect.any( String ),
+				} ),
+			} );
+			expect( showNoticeError ).toHaveBeenCalledTimes( 1 );
+			expect( captured ).toHaveLength( 0 );
+			expect( state.cart.items ).toHaveLength( 0 );
+
+			await runAction(
+				actions.batchAddCartItems( [
+					draftCartItem as DraftCartItem,
+					{ id: 25 },
+				] )
+			);
+
+			expect( captured.map( ( { body } ) => body ) ).toEqual( [
+				{ id: 25, quantity: 1 },
+			] );
+			expect( state.cart.items.map( ( { id } ) => id ) ).toEqual( [
+				25,
+			] );
+			expect( updateNotices ).toHaveBeenLastCalledWith( [
+				expect.objectContaining( { type: 'error' } ),
+			] );
+		} );
 	} );
 
 	describe( 'numeric-string amounts to add', () => {

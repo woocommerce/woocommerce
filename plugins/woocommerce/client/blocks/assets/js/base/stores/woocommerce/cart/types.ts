@@ -26,8 +26,8 @@ export type OptimisticCartItem = {
  * The product `addCartItem` and `batchAddCartItems` add to the cart.
  */
 export type AddCartItemPayload = {
-	/** The product or variation id. */
-	id: number;
+	/** The product or variation id. The add actions refuse `null`, the id of a scope's draft with no product. */
+	id: number | null;
 	/** The amount to add to the cart. Defaults to 1 when omitted. */
 	quantity?: number;
 	/** The selected attributes, when the product is a variation. */
