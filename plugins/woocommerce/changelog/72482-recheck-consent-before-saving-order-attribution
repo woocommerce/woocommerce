@@ -2,5 +2,3 @@ Significance: patch
 Type: fix
 
 Recheck consent before saving order attribution, so attribution collected before consent was withdrawn (for example in another open tab) is not stored on the order or customer.
-
-
