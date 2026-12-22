@@ -1427,7 +1427,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$resources = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, 'resources' );
 		$resources->setAccessible( true );
 
-		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'shipping_method' ) );
+		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'shipping_method', 'shipping_zone' ) );
 
 		$this->assertEqualsCanonicalizing( array_keys( $resources->getValue() ), $covered, 'Add the new resource to provide_list_abilities().' );
 	}
