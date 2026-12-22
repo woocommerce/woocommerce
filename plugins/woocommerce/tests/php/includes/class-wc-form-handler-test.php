@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 /**
  * WC_Form_Handler tests.
@@ -312,7 +313,8 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		}
 
 		$this->assertNull( $gateway->holds_at_payment, 'The gateway must not run for a sold out product.' );
-		$this->assertStringContainsString( 'is no longer in stock', wc_get_notices( 'error' )[0]['notice'] ?? '' );
+		$this->assertSame( 0, wc_notice_count( 'error' ), 'The order-pay page prints the stock error, so the form handler must not queue a second one.' );
+		$this->assertStringContainsString( 'is no longer in stock', ( new OrderController() )->get_failed_order_stock_error( $order->get_id() )['message'] ?? '' );
 	}
 
 	/**
@@ -2366,7 +2368,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 
 		$this->submit_payment_form( $order, $gateway );
 
-		$this->assertNotEmpty( wc_get_notices( 'error' ) );
+		$this->assertNotNull( ( new OrderController() )->get_failed_order_stock_error( $order->get_id() ) );
 		$this->assertNull( wc_get_order( $order->get_id() )->get_date_paid() );
 		$this->assertSame( '', wc_get_order( $order->get_id() )->get_transaction_id() );
 	}

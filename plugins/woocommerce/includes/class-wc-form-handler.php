@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
@@ -893,6 +894,13 @@ class WC_Form_Handler {
 								wp_redirect( $result['redirect'] ); //phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect
 								exit;
 							}
+						}
+					} catch ( ReserveStockException $e ) {
+						// The order-pay page runs the stock check again and prints its error, so only add a notice when that check passes.
+						$page_reports_stock_error = null !== ( new OrderController() )->get_failed_order_stock_error( $order_id );
+
+						if ( ! $page_reports_stock_error ) {
+							wc_add_notice( $e->getMessage(), 'error' );
 						}
 					} catch ( Exception $e ) {
 						wc_add_notice( $e->getMessage(), 'error' );
