@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
+use Automattic\WooCommerce\Internal\Tax\LineTaxCalculator;
 use Automattic\WooCommerce\StoreApi\Utilities\LocalPickupUtils;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
 
@@ -418,10 +419,7 @@ function wc_cart_totals_shipping_method_label( $method ) {
 				$taxes = $method->get_taxes();
 				// Keep exemption and shipping-tax overrides authoritative.
 				if ( (float) array_sum( $taxes ) === (float) $shipping_tax ) {
-					foreach ( $taxes as $rate_id => $tax ) {
-						$taxes[ $rate_id ] = wc_remove_number_precision( wc_round_tax_total( wc_add_number_precision( (float) $tax, false ), 0 ) );
-					}
-					$shipping_tax = array_sum( $taxes );
+					$shipping_tax = wc_get_container()->get( LineTaxCalculator::class )->rounded_shipping_tax_total( $taxes );
 				}
 			}
 			$label .= ': ' . wc_price( $method->cost + $shipping_tax );

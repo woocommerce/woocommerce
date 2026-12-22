@@ -196,6 +196,46 @@ class WC_Cart_Shipping_Rounding_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Calculate a cart with only the supplied shipping charges.
+	 *
+	 * @param WC_Shipping_Rate[] $rates Shipping rates selected for the packages.
+	 * @return WC_Cart
+	 */
+	private function calculate_shipping_cart( array $rates ): WC_Cart {
+		$cart = $this->getMockBuilder( WC_Cart::class )->onlyMethods( array( 'calculate_shipping', 'is_empty' ) )->getMock();
+		$cart->method( 'is_empty' )->willReturn( false );
+		$cart->method( 'calculate_shipping' )->willReturn( $rates );
+		$cart->calculate_totals();
+		return $cart;
+	}
+
+	/**
+	 * @testdox Shipping taxes near a half cent round the same way on the order, in the cart and on the label.
+	 * @testWith [0.1049999, 0.11]
+	 *           [0.1049994, 0.10]
+	 *
+	 * @param float $tax      Raw tax returned by a shipping provider.
+	 * @param float $expected Tax after rounding each rate.
+	 */
+	public function test_shipping_tax_near_half_cent( float $tax, float $expected ): void {
+		update_option( 'woocommerce_price_num_decimals', 2 );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_tax_display_cart', 'incl' );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+
+		$rate = new WC_Shipping_Rate( 'test:1', 'Shipping', 70, array( 1 => $tax ) );
+		$cart = $this->calculate_shipping_cart( array( $rate ) );
+
+		$item = new WC_Order_Item_Shipping();
+		$item->set_taxes( array( 'total' => $rate->get_taxes() ) );
+		$this->assertEqualsWithDelta( $expected, $item->get_total_tax(), 0.00001 );
+		$this->assertEqualsWithDelta( $expected, $cart->get_shipping_tax(), 0.00001 );
+		$this->assertEquals( array( 1 => $expected ), $cart->get_shipping_taxes() );
+		$this->assertEqualsWithDelta( 70 + $expected, $cart->get_total( 'edit' ), 0.00001 );
+		$this->assertStringContainsString( wc_price( 70 + $expected ), wc_cart_totals_shipping_method_label( $rate ) );
+	}
+
+	/**
 	 * @testdox Shipping tax filters do not compound when cart taxes are merged.
 	 * @testWith [0, "no", [{"1": 10.4}], 11.0, {"1": 11.0}, "81"]
 	 *           [0, "no", [{"1": 10.4, "2": 1.6}, {"1": 10.4}], 25.0, {"1": 22.0, "2": 3.0}, "165"]
@@ -219,11 +259,9 @@ class WC_Cart_Shipping_Rounding_Test extends WC_Unit_Test_Case {
 		foreach ( $package_taxes as $package => $taxes ) {
 			$rates[] = new WC_Shipping_Rate( 'test:' . $package, 'Shipping', 70, $taxes );
 		}
-		$cart = $this->getMockBuilder( WC_Cart::class )->onlyMethods( array( 'calculate_shipping' ) )->getMock();
-		$cart->method( 'calculate_shipping' )->willReturn( $rates );
 		add_filter( 'wc_round_tax_total', static fn( $rounded ) => 0 < $rounded ? $rounded + 1 : $rounded );
 
-		new WC_Cart_Totals( $cart );
+		$cart = $this->calculate_shipping_cart( $rates );
 
 		$this->assertEqualsWithDelta( $expected_tax, $cart->get_shipping_tax(), 0.00001 );
 		$this->assertEquals( $expected_taxes, $cart->get_shipping_taxes() );

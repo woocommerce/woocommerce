@@ -20,6 +20,35 @@ defined( 'ABSPATH' ) || exit;
 class LineTaxCalculator {
 
 	/**
+	 * Convert per-line shipping taxes to minor units without applying the tax rounding filter.
+	 *
+	 * @param array $taxes Shipping taxes in major units keyed by rate ID.
+	 * @return array<int|string, float>
+	 */
+	public function shipping_taxes_in_minor_units( array $taxes ): array {
+		foreach ( $taxes as $rate_id => $tax ) {
+			// Orders normalize in major units. Scaling first can move a value across a half-cent boundary.
+			$taxes[ $rate_id ] = wc_add_number_precision( NumberUtil::normalize( $tax ), false );
+		}
+		return $taxes;
+	}
+
+	/**
+	 * Get the per-line shipping tax for display, rounding each rate as the cart does.
+	 *
+	 * @param array $taxes Shipping taxes in major units keyed by rate ID.
+	 * @return float Shipping tax in major units.
+	 */
+	public function rounded_shipping_tax_total( array $taxes ): float {
+		$total = 0.0;
+		foreach ( $this->shipping_taxes_in_minor_units( $taxes ) as $tax ) {
+			$rounded = wc_round_tax_total( $tax, 0 );
+			$total  += wc_remove_number_precision( is_numeric( $rounded ) ? (float) $rounded : NumberUtil::round( $tax, 0, wc_get_tax_rounding_mode() ) );
+		}
+		return $total;
+	}
+
+	/**
 	 * Split a line price that includes tax.
 	 *
 	 * For £9.99 at 20%, rounded half up: £8.32 + £1.67.

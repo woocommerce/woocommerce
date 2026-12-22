@@ -378,7 +378,9 @@ final class WC_Cart_Totals {
 				$shipping_line->tax_class = get_option( 'woocommerce_shipping_tax_class', 'inherit' );
 				$shipping_line->taxable   = true;
 				$shipping_line->total     = wc_add_number_precision_deep( $shipping_object->cost );
-				$shipping_line->taxes     = wc_add_number_precision_deep( $shipping_object->taxes, false );
+				$shipping_line->taxes     = self::round_at_subtotal()
+					? wc_add_number_precision_deep( $shipping_object->taxes, false )
+					: wc_get_container()->get( LineTaxCalculator::class )->shipping_taxes_in_minor_units( (array) $shipping_object->taxes );
 				$shipping_line->total_tax = array_sum( array_map( array( $this, 'round_line_tax' ), $shipping_line->taxes ) );
 				return $shipping_line;
 			},
