@@ -32,8 +32,8 @@ class ProductOpenGraphTags {
 	 */
 	public function get_tags( WC_Product $product ): array {
 		$description = $product->get_short_description();
-		$description = '' !== $description ? $description : $product->get_description();
-		$description = wc_get_container()->get( OpenGraphDescription::class )->clean( $description );
+		$description = is_string( $description ) && '' !== $description ? $description : $product->get_description();
+		$description = wc_get_container()->get( OpenGraphDescription::class )->clean( is_string( $description ) ? $description : '' );
 		$tags        = array(
 			array( 'og:title' => $product->get_name() ),
 			array( 'og:type' => 'product' ),
