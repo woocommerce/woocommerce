@@ -44,7 +44,7 @@ export function TemplateSettingsPanel() {
 			className="woocommerce-email-editor__settings-panel"
 		>
 			{ templateSections.map( ( section ) => (
-				// @ts-expect-error ErrorBoundary might not accept children of type JSX.Element
+				// @ts-expect-error ErrorBoundary isn't typed correctly
 				<ErrorBoundary key={ `error-boundary-${ section.id }` }>
 					<div key={ section.id }>{ section.render() }</div>
 				</ErrorBoundary>
