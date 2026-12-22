@@ -22,11 +22,11 @@ const README_URL =
 
 let workPath;
 
-// Serves the readme in $STUB_DIR/readme.txt, or fails like curl does when there is none.
+// Prints the readme in $STUB_DIR/readme.txt, then exits with the code in $STUB_DIR/exit-code, if there is one.
 const CURL_STUB = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_DIR/calls"
-[[ -f "$STUB_DIR/readme.txt" ]] || { echo "curl: (22) The requested URL returned error: 503" >&2; exit 22; }
 cat "$STUB_DIR/readme.txt"
+[[ ! -f "$STUB_DIR/exit-code" ]] || exit "$(< "$STUB_DIR/exit-code")"
 `;
 
 beforeEach( () => {
@@ -40,8 +40,15 @@ afterEach( () => {
 	rmSync( workPath, { recursive: true, force: true } );
 } );
 
-const serveReadme = ( content ) =>
+const serveReadme = ( content, curlExitCode ) => {
 	writeFileSync( path.join( workPath, 'readme.txt' ), content );
+	if ( curlExitCode ) {
+		writeFileSync(
+			path.join( workPath, 'exit-code' ),
+			String( curlExitCode )
+		);
+	}
+};
 
 const stableVersion = () =>
 	spawnSync( 'bash', [ STABLE_VERSION ], {
@@ -83,7 +90,7 @@ test( 'reads the SVN trunk readme and fails on an HTTP error', () => {
 	stableVersion();
 
 	const calls = readFileSync( path.join( workPath, 'calls' ), 'utf-8' );
-	assert.match( calls, /--fail\b/ );
+	assert.match( calls, /--fail / );
 	assert.ok( calls.trim().endsWith( README_URL ), calls );
 } );
 
@@ -112,7 +119,15 @@ test( 'takes the first Stable tag line and ignores mentions inside other lines',
 } );
 
 test( 'fails with no output when the download fails', () => {
-	assertFails( stableVersion(), /^::error::.*readme/m );
+	serveReadme( '', 22 );
+
+	assertFails( stableVersion(), /^::error::Could not download/m );
+} );
+
+test( 'fails when the download is cut short, even at a valid version', () => {
+	serveReadme( '=== WooCommerce ===\nStable tag: 11.1', 18 );
+
+	assertFails( stableVersion(), /^::error::Could not download/m );
 } );
 
 test( 'fails with no output when the readme has no usable stable tag', () => {

@@ -6,7 +6,7 @@ set -euo pipefail
 
 readme_url="https://plugins.svn.wordpress.org/woocommerce/trunk/readme.txt"
 
-# Into a variable first: piping curl into a command that exits early would fail the script on SIGPIPE.
+# Into a variable first: curl fails with a write error when the command it is piped into exits early.
 if ! readme="$(curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "$readme_url")"; then
 	echo "::error::Could not download $readme_url." >&2
 	exit 1

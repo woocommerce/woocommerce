@@ -271,9 +271,9 @@ const refusals = [
 		/stable version/,
 	],
 	[
-		'a stable version of null',
-		{ ref: tag( '11.6.0' ), stableVersion: 'null' },
-		/null/,
+		'a stable version of trunk',
+		{ ref: tag( '11.6.0' ), stableVersion: 'trunk' },
+		/not .*trunk/,
 	],
 	[
 		'a stable version without a minor',
