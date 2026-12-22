@@ -3,8 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\Jetpack\Constants;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
 use Automattic\WooCommerce\Internal\Email\DeferredEmailQueue;
@@ -249,7 +249,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 		if ( $enabled ) {
 			$this->enable_extensible_abilities();
 		} else {
-			update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', 'no' );
+			update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'no' );
 		}
 
 		add_filter( 'woocommerce_defer_transactional_emails', $deferred ? '__return_true' : '__return_false' );

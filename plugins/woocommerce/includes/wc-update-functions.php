@@ -4475,3 +4475,20 @@ function wc_update_1131_invalidate_postcode_match_caches(): void {
 function wc_update_1150_remove_ptk_patterns(): void {
 	delete_option( 'ptk_patterns' );
 }
+
+/**
+ * Fill unset back in stock notification options, keeping values a merchant or host saved.
+ *
+ * Stores using the feature keep how it works today. Others get sign-ups with double opt-in,
+ * so turning the feature on later starts from verified sign-ups.
+ *
+ * @since 11.5.0
+ *
+ * @return void
+ */
+function wc_update_1150_set_stock_notification_defaults(): void {
+	$enabled = 'yes' === get_option( StockNotifications::ENABLE_OPTION_NAME );
+
+	add_option( 'woocommerce_customer_stock_notifications_allow_signups', $enabled ? 'no' : 'yes' );
+	add_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', $enabled ? 'no' : 'yes' );
+}

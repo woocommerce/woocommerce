@@ -7,6 +7,7 @@ import {
 	expect,
 	enableTestPlugin,
 	guestFile,
+	overrideOptions,
 	wpCLI,
 	BLOCK_THEME_SLUG,
 	FrontendUtils,
@@ -115,6 +116,113 @@ const test = base.extend< {
 test.describe( 'Add to Cart + Options Block', () => {
 	test.describe( 'as a guest', () => {
 		test.use( { storageState: guestFile } );
+
+		test( "allows adding products to cart when the 'Enable AJAX add to cart buttons' setting is disabled", async ( {
+			page,
+			context,
+			createAddToCartTemplate,
+		} ) => {
+			await overrideOptions( context, {
+				woocommerce_enable_ajax_add_to_cart: 'no',
+			} );
+
+			const { productUrl } = await createAddToCartTemplate( 't-shirt' );
+
+			await page.goto( productUrl );
+
+			const addToCartButton = page.getByRole( 'button', {
+				name: 'Add to cart',
+			} );
+
+			await addToCartButton.click();
+
+			await expect( addToCartButton ).toHaveText( '1 in cart' );
+		} );
+
+		test.describe( "when the 'Redirect to cart after successful addition' setting is enabled", () => {
+			test.beforeEach( async ( { context } ) => {
+				await overrideOptions( context, {
+					woocommerce_cart_redirect_after_add: 'yes',
+				} );
+			} );
+
+			test( 'allows adding simple products to cart', async ( {
+				page,
+				createAddToCartTemplate,
+			} ) => {
+				const { product, productUrl } =
+					await createAddToCartTemplate( 't-shirt' );
+
+				await page.goto( productUrl );
+
+				await page
+					.getByRole( 'button', { name: 'Add to cart' } )
+					.click();
+
+				await expect( page ).toHaveURL( /\/cart\/?$/ );
+				await expect(
+					page.getByLabel(
+						`Quantity of ${ product.name } in your cart.`
+					)
+				).toHaveValue( '1' );
+			} );
+
+			test( 'allows adding variable products to cart', async ( {
+				page,
+				createAddToCartTemplate,
+			} ) => {
+				// We intentionally test the V-Neck T-Shirt because it has variations
+				// using 'any' as a variation attribute.
+				const { product, productUrl } =
+					await createAddToCartTemplate( 'v-neck-t-shirt' );
+
+				await page.goto( productUrl );
+
+				const addToCartBlock = page.locator(
+					'.wp-block-add-to-cart-with-options'
+				);
+				await addToCartBlock
+					.getByRole( 'radiogroup', { name: 'Color' } )
+					.getByRole( 'radio', { name: 'Blue', exact: true } )
+					.click();
+				await addToCartBlock
+					.getByRole( 'radiogroup', { name: 'Size' } )
+					.getByRole( 'radio', { name: 'Large', exact: true } )
+					.click();
+
+				await page
+					.getByRole( 'button', { name: 'Add to cart' } )
+					.click();
+
+				await expect( page ).toHaveURL( /\/cart\/?$/ );
+				await expect(
+					page.getByLabel(
+						`Quantity of ${ product.name } in your cart.`
+					)
+				).toHaveValue( '1' );
+			} );
+
+			test( 'allows adding grouped products to cart', async ( {
+				page,
+				createAddToCartTemplate,
+			} ) => {
+				const { productUrl } =
+					await createAddToCartTemplate( 'logo-collection' );
+
+				await page.goto( productUrl );
+
+				await page.getByLabel( 'Increase quantity of T-Shirt' ).click();
+
+				await page
+					.getByRole( 'button', { name: 'Add to cart' } )
+					.click();
+
+				await expect( page ).toHaveURL( /\/cart\/?$/ );
+				await expect(
+					page.getByLabel( 'Quantity of T-Shirt in your cart.' )
+				).toHaveValue( '1' );
+			} );
+		} );
 
 		test( 'handles rapid add-to-cart clicks correctly', async ( {
 			page,
@@ -1505,5 +1613,49 @@ test.describe( 'Add to Cart + Options Block', () => {
 				await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
 			} );
 		} );
+	} );
+
+	test( 'shows Add to wishlist errors inside the block', async ( {
+		page,
+		context,
+		createAddToCartTemplate,
+	} ) => {
+		await overrideOptions( context, {
+			woocommerce_product_wishlist_enabled: 'yes',
+		} );
+
+		const { productUrl } = await createAddToCartTemplate( 'beanie' );
+
+		const errorMessage = 'The product could not be saved to your wishlist.';
+		await page.route( /shopper-lists/, ( route ) =>
+			route.request().method() === 'POST'
+				? route.fulfill( {
+						status: 500,
+						json: {
+							code: 'woocommerce_rest_wishlist_error',
+							message: errorMessage,
+							data: { status: 500 },
+						},
+					} )
+				: route.continue()
+		);
+
+		await page.goto( productUrl );
+
+		const addToCartBlock = page.locator(
+			'[data-block-name="woocommerce/add-to-cart-with-options"]'
+		);
+
+		// There is the chance the button might be clicked before the iAPI
+		// stores have been loaded.
+		await expect( async () => {
+			await addToCartBlock
+				.getByRole( 'button', { name: 'Add to wishlist' } )
+				.click();
+			await expect( addToCartBlock.getByRole( 'alert' ) ).toHaveText(
+				errorMessage,
+				{ timeout: 1_000 }
+			);
+		} ).toPass();
 	} );
 } );

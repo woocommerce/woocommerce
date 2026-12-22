@@ -68,6 +68,7 @@
 						"configs/**",
 						"{src,test}/**/*.js",
 						"test/fixtures/local-ci-js-receipts.json",
+						"test/fixtures/local-ci-routing.json",
 						"test/fixtures/**/*.php"
 					],
 					"events": [

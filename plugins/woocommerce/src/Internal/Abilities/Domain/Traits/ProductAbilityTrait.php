@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
@@ -211,8 +212,8 @@ trait ProductAbilityTrait {
 		}
 		$properties = array_merge( $properties, self::get_product_mutation_field_schemas_for_fields( self::get_variation_config()['fields'], true ) );
 
-		if ( ExtensibleAbilities::is_enabled() ) {
-			$properties['extensions'] = ExtensibleAbilities::get_input_schema( 'product', array( self::class, 'field_applies_to_variations' ) );
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$properties['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( 'product', array( self::class, 'field_applies_to_variations' ) );
 		}
 
 		return array(
@@ -293,6 +294,10 @@ trait ProductAbilityTrait {
 				'type'        => 'string',
 				'description' => __( 'GTIN, UPC, EAN or ISBN, unique in the store. Empty removes it.', 'woocommerce' ),
 				'pattern'     => self::get_global_unique_id_input_pattern(),
+			),
+			'mpn'                => array(
+				'type'        => 'string',
+				'description' => __( 'Manufacturer part number. Empty removes it.', 'woocommerce' ),
 			),
 			'regular_price'      => array(
 				'type'        => 'string',
@@ -483,7 +488,7 @@ trait ProductAbilityTrait {
 	 */
 	protected static function get_variation_config(): array {
 		return array(
-			'fields'        => array( 'sku', 'global_unique_id', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
+			'fields'        => array( 'sku', 'global_unique_id', 'mpn', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
 			'product_props' => array(),
 		);
 	}
@@ -642,7 +647,7 @@ trait ProductAbilityTrait {
 	 * @return array<int, string>
 	 */
 	private static function get_common_product_mutation_fields(): array {
-		return array( 'name', 'sku', 'global_unique_id', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
+		return array( 'name', 'sku', 'global_unique_id', 'mpn', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
 	}
 
 	/**
@@ -737,6 +742,7 @@ trait ProductAbilityTrait {
 			'name'               => 'set_name',
 			'sku'                => 'set_sku',
 			'global_unique_id'   => 'set_global_unique_id',
+			'mpn'                => 'set_mpn',
 			'regular_price'      => 'set_regular_price',
 			'sale_price'         => 'set_sale_price',
 			'description'        => 'set_description',
@@ -895,7 +901,8 @@ trait ProductAbilityTrait {
 	 * existing term needs `assign_term`, as the WordPress REST API checks it,
 	 * so per-term restrictions apply. Clearing a field, or an attribute option
 	 * that the save creates as a term, needs the taxonomy's `assign_terms`,
-	 * and so does dropping a global attribute, as the save clears its terms.
+	 * and so does dropping an attribute whose key is a product taxonomy, global
+	 * or local, as the save clears that taxonomy's terms.
 	 * On create an empty field changes nothing, and terms that do not exist
 	 * are left to the not-found error.
 	 *
@@ -939,9 +946,15 @@ trait ProductAbilityTrait {
 				}
 			}
 			if ( null !== $product && ! $product instanceof \WC_Product_Variation ) {
-				foreach ( $product->get_attributes() as $attribute ) {
-					if ( $attribute->is_taxonomy() && ! isset( $attribute_terms[ $attribute->get_name() ] ) ) {
-						$attribute_terms[ $attribute->get_name() ] = array( null );
+				$kept_keys = array();
+				foreach ( $input['attributes'] as $item ) {
+					$taxonomy    = self::get_global_attribute_taxonomy( $item );
+					$kept_keys[] = sanitize_title( '' === $taxonomy ? sanitize_text_field( trim( $item['name'] ?? '' ) ) : $taxonomy );
+				}
+				foreach ( array_diff( array_keys( $product->get_attributes( 'edit' ) ), $kept_keys ) as $key ) {
+					$taxonomy = taxonomy_exists( $key ) ? $key : urldecode( $key );
+					if ( is_object_in_taxonomy( 'product', $taxonomy ) ) {
+						$attribute_terms[ $taxonomy ][] = null;
 					}
 				}
 			}
@@ -2000,7 +2013,7 @@ trait ProductAbilityTrait {
 	 * @return array|\WP_Error
 	 */
 	protected static function format_products_for_response( array $products ) {
-		ExtensibleAbilities::prime( 'product', $products );
+		ExtensibleAbilitiesRuntime::prime( 'product', $products );
 		$formatted = array();
 		foreach ( $products as $product ) {
 			$data = self::format_product_for_response( $product );
@@ -2039,6 +2052,7 @@ trait ProductAbilityTrait {
 			'status'             => $product->get_status(),
 			'sku'                => $product->get_sku(),
 			'global_unique_id'   => $product->get_global_unique_id(),
+			'mpn'                => $product->get_mpn(),
 			'currency'           => get_woocommerce_currency(),
 			'currency_symbol'    => html_entity_decode(
 				get_woocommerce_currency_symbol(),
@@ -2111,7 +2125,7 @@ trait ProductAbilityTrait {
 			)
 		);
 
-		return ExtensibleAbilities::add_fields_to_object( $data, 'product', $product );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'product', $product );
 	}
 
 	/**
@@ -2160,7 +2174,7 @@ trait ProductAbilityTrait {
 		$schema['properties']['variations'] = array(
 			'type'        => 'array',
 			'description' => __( 'The variations the call created or changed, in input order. Deleted variations are not listed.', 'woocommerce' ),
-			'items'       => ExtensibleAbilities::add_fields_schema( self::get_single_product_output_schema(), 'product', array( self::class, 'field_applies_to_variations' ) ),
+			'items'       => ExtensibleAbilitiesRuntime::add_fields_schema( self::get_single_product_output_schema(), 'product', array( self::class, 'field_applies_to_variations' ) ),
 		);
 
 		return $schema;
@@ -2298,7 +2312,7 @@ trait ProductAbilityTrait {
 	 * @return array
 	 */
 	protected static function get_product_output_schema(): array {
-		return ExtensibleAbilities::add_fields_schema( self::get_single_product_output_schema(), 'product' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( self::get_single_product_output_schema(), 'product' );
 	}
 
 	/**
@@ -2342,6 +2356,7 @@ trait ProductAbilityTrait {
 				),
 				'sku'                => array( 'type' => 'string' ),
 				'global_unique_id'   => array( 'type' => 'string' ),
+				'mpn'                => array( 'type' => 'string' ),
 				'currency'           => array(
 					'type' => 'string',
 					'enum' => array_keys( get_woocommerce_currencies() ),
