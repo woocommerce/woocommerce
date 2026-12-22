@@ -15,5 +15,28 @@
 	document.addEventListener( 'wp_consent_type_defined', () => {
 		window.wc_order_attribution.setOrderTracking( wp_has_consent( window.wc_order_attribution.params.consentCategory ) );
 	} );
+
+	// Recheck consent in case it was withdrawn in another tab.
+	const recheckConsent = () => {
+		if ( 'function' !== typeof wp_has_consent ) {
+			return;
+		}
+
+		const allowed = wp_has_consent(
+			window.wc_order_attribution.params.consentCategory
+		);
+
+		if ( allowed !== window.wc_order_attribution.params.allowTracking ) {
+			window.wc_order_attribution.setOrderTracking( allowed );
+		}
+	};
+
+	document.addEventListener( 'visibilitychange', () => {
+		if ( 'visible' === document.visibilityState ) {
+			recheckConsent();
+		}
+	} );
+	window.addEventListener( 'focus', recheckConsent );
+	document.addEventListener( 'submit', recheckConsent, true );
 }() );
 
