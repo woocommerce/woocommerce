@@ -49,19 +49,20 @@
 			if ( dismissalInFlight || 0 === pendingDismissals.length ) {
 				return;
 			}
+			var slugs = pendingDismissals;
+			pendingDismissals = [];
 			dismissalInFlight = true;
 			jQuery.post(
 				ajaxurl,
 				{
 					'action': 'woocommerce_add_dismissed_marketplace_suggestion',
 					'_wpnonce': marketplace_suggestions.dismiss_suggestion_nonce,
-					'slug': pendingDismissals
+					'slug': slugs
 				}
 			).always( function() {
 				dismissalInFlight = false;
 				saveDismissals();
 			} );
-			pendingDismissals = [];
 		}
 
 		// Dismiss the specified suggestion from the UI, and save the dismissal in settings.
