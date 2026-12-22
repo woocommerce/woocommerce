@@ -151,22 +151,38 @@
 	@include content-width;
 	// Scroll a focused link clear of the pinned actions column.
 	scroll-padding-inline-end: 240px;
+
+	// Long translated headers wrap instead of widening the table.
+	.woocommerce-table__header {
+		white-space: normal;
+	}
 }
 
-$product-icon-size: 40px;
-
 .woocommerce-marketplace__my-subscriptions__product {
+	$product-icon-size: 40px;
 	min-width: 180px;
 
 	display: flex;
+	// Badges such as "Shared with you" go under the name instead of squeezing it.
+	flex-wrap: wrap;
 	align-items: center;
 
 	&-name {
+		flex: 1 1 0;
+		min-width: 0;
 		margin-left: $grid-unit-15;
 		line-height: 18px;
 		font-weight: 600;
 		color: $gray-900;
 		text-decoration: none;
+	}
+
+	&-statuses {
+		width: 100%;
+
+		&:empty {
+			display: none;
+		}
 	}
 
 	&-icon img {
@@ -485,29 +501,22 @@ $product-icon-size: 40px;
 			grid-column: 2;
 		}
 
-		// Badges such as "Shared with you" go under the name instead of squeezing it.
 		.woocommerce-marketplace__my-subscriptions__product {
 			min-width: 0;
-			flex-wrap: wrap;
 		}
 
 		.woocommerce-marketplace__my-subscriptions__product-name {
-			flex: 1 1 0;
-			min-width: 0;
-		}
-
-		.woocommerce-marketplace__my-subscriptions__product-statuses {
-			width: 100%;
-			margin-inline-start: $product-icon-size + $grid-unit-15;
-
-			&:empty {
-				display: none;
-			}
+			overflow-wrap: break-word;
 		}
 
 		.woocommerce-marketplace__my-subscriptions__cell-label {
 			flex: none;
 			color: $gray-700;
+
+			// Keeps a value at the end of the line when a long translation wraps it under the label.
+			+ * {
+				margin-inline-start: auto;
+			}
 		}
 
 		.components-button.is-link {
