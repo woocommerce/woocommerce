@@ -322,3 +322,24 @@ jobs:
                       && $(printf '%s\n' "${tag%.*}" "$stable_line" | sort -V | tail -n 1) == "${tag%.*}" ]]; then
                       echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. If the stable tag already moved to $tag, run this workflow from $tag once WordPress.org shows it; otherwise Release: Update stable tag starts that run when it moves the tag."
                   fi
+
+    notify:
+        name: 'Alert Slack that the packages were not published'
+        needs: [build, publish]
+        # A nightly that didn't succeed skips both jobs, so their results alone would miss it. `github.ref` is always
+        # trunk on `workflow_run`, so the nightly's own branch comes from the event.
+        if: ${{ always() && github.repository == 'woocommerce/woocommerce' && github.event_name != 'pull_request' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) || startsWith( github.ref, 'refs/tags/' ) ) && ( contains( needs.*.result, 'failure' ) || contains( needs.*.result, 'cancelled' ) || ( github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'success' ) ) }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions: {}
+        steps:
+            - name: 'Notify Slack'
+              uses: archive/github-actions-slack@c643e5093620d65506466f2c9b317d5d29a5e517 # v2.10.1
+              with:
+                  slack-bot-user-oauth-access-token: ${{ secrets.E2E_SLACK_TOKEN }}
+                  slack-channel: ${{ secrets.QIT_SLACK_CHANNEL }}
+                  slack-optional-unfurl_links: false
+                  slack-text: |
+                      :warning: *QIT test packages did not finish publishing from `${{ github.ref_name }}`*, so QIT may keep testing with the previous ones.
+                      Build: ${{ needs.build.result }}. Publish: ${{ needs.publish.result }}.${{ github.event_name == 'workflow_run' && format( '\nNightly builds: <{0}|{1}>.', github.event.workflow_run.html_url, github.event.workflow_run.conclusion ) || '' }}
+                      <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View the run>
