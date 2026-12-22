@@ -440,7 +440,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run_ability( 'woocommerce/tax-rate-update', array( 'id' => $rate['id'] ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_rate_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertSame( 0, $updated, 'No write should happen.' );
 	}
