@@ -35,27 +35,6 @@ class OrderUpdate extends ActionableAbility {
 	public const ABILITY_NAME = 'woocommerce/order-update';
 
 	/**
-	 * Product lines that change() removed, for the stock change in save().
-	 *
-	 * @var array<int, \WC_Order_Item_Product>
-	 */
-	private array $removed_product_lines = array();
-
-	/**
-	 * Product and shipping lines that change() removed, for the validators of the `order_item` resource.
-	 *
-	 * @var array<int, \WC_Order_Item>
-	 */
-	private array $removed_lines = array();
-
-	/**
-	 * Copies of the removed lines as they were before the save deleted them, with their IDs.
-	 *
-	 * @var array<int, \WC_Order_Item>
-	 */
-	private array $deleted_lines = array();
-
-	/**
 	 * Get the ability registration arguments.
 	 *
 	 * @return array
@@ -66,7 +45,7 @@ class OrderUpdate extends ActionableAbility {
 		return array(
 			'label'               => __( 'Update order', 'woocommerce' ),
 			'description'         => __(
-				'Update the addresses, customer note, payment method, product lines and shipping lines of an order. Setting the payment method charges nothing, and a later refund through the gateway goes to the new one. Fields that are not sent keep their value. Changing lines recalculates the totals and needs an order status that allows editing. Use the woocommerce/order-update-status ability to change the status.',
+				'Update the addresses, customer note, payment method, product lines and shipping lines of an order. Setting the payment method charges nothing, and a later refund through the gateway goes to the new one. Fields that are not sent keep their value. Adding, removing or changing a line recalculates the totals and needs an order status that allows editing, such as on-hold. Extension data on a line can change at any status, as long as it leaves the line itself unchanged. Use the woocommerce/order-update-status ability to change the status.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -131,10 +110,7 @@ class OrderUpdate extends ActionableAbility {
 	 * @return null|\WP_Error|array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
 	 */
 	public function change( $subject, array $input ) {
-		$this->removed_product_lines = array();
-		$this->removed_lines         = array();
-		$this->deleted_lines         = array();
-		$this->reset_line_changes();
+		$this->reset_line_changes( $subject );
 
 		$refused = new \WP_Error();
 		foreach ( array( 'billing', 'shipping' ) as $address_type ) {
@@ -153,64 +129,25 @@ class OrderUpdate extends ActionableAbility {
 			$refused->merge_from( $error );
 		}
 
-		if ( empty( $input['remove_items'] ) && empty( $input['shipping_lines'] ) && empty( $input['line_items'] ) ) {
-			return $refused->has_errors() ? $refused : $this->lines_for_field_writes( $subject );
-		}
-
-		// A non-editable order still takes extension data on its existing lines. after_field_writes()
-		// refuses the call when the field writes change what a line costs.
-		if ( ! $subject->is_editable() ) {
-			if ( ! self::sends_only_line_extensions( $input ) ) {
-				$refused->merge_from( self::order_not_editable( $subject ) );
-				return $refused;
-			}
-			$this->lines_locked = true;
-		}
-
-		$error = $this->change_lines( $subject, $input );
-		if ( is_wp_error( $error ) ) {
-			$refused->merge_from( $error );
-		}
-
-		return $refused->has_errors() ? $refused : $this->lines_for_field_writes( $subject );
-	}
-
-	/**
-	 * Whether the line input only sends `extensions` for existing lines, with no line to add, remove or reprice.
-	 *
-	 * @param array $input Ability input.
-	 * @return bool
-	 */
-	private static function sends_only_line_extensions( array $input ): bool {
-		if ( ! empty( $input['remove_items'] ) ) {
-			return false;
-		}
-		foreach ( array( 'line_items', 'shipping_lines' ) as $key ) {
-			foreach ( $input[ $key ] ?? array() as $line ) {
-				if ( empty( $line['id'] ) || ! empty( array_diff( array_keys( (array) $line ), array( 'id', 'extensions' ) ) ) ) {
-					return false;
-				}
+		if ( ! empty( $input['remove_items'] ) || ! empty( $input['shipping_lines'] ) || ! empty( $input['line_items'] ) ) {
+			$error = $this->change_lines( $subject, $input );
+			if ( is_wp_error( $error ) ) {
+				$refused->merge_from( $error );
 			}
 		}
-		return true;
+
+		return $refused->has_errors() ? $refused : $this->line_objects;
 	}
 
 	/**
-	 * The lines that the call removes, for the validators of the `order_item` resource.
+	 * Check and total the lines once the field writes are applied. On an order that is not editable, the
+	 * call is refused when it adds or removes a line or changes the data of one.
 	 *
-	 * @return array<int, array{0: \WC_Order_Item, 1: string}>
+	 * @param \WC_Order $subject Order.
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}>
 	 */
-	protected function get_objects_to_delete(): array {
-		return array_map( static fn( \WC_Order_Item $item ): array => array( $item, 'order_item' ), $this->removed_lines );
-	}
-
-	/**
-	 * The lines that the save removed, for the after-save callbacks of the `order_item` resource.
-	 *
-	 * @return array<int, array{0: \WC_Order_Item, 1: string}>
-	 */
-	protected function get_deleted_objects(): array {
-		return array_map( static fn( \WC_Order_Item $item ): array => array( $item, 'order_item' ), $this->deleted_lines );
+	protected function after_field_writes( $subject ) {
+		return $this->finish_line_changes( $subject );
 	}
 
 	/**
@@ -225,15 +162,7 @@ class OrderUpdate extends ActionableAbility {
 	public function save( $subject ) {
 		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
 
-		$this->deleted_lines = array_map( static fn( \WC_Order_Item $item ) => clone $item, $this->removed_lines );
-
-		$stock_notes = array();
-		foreach ( $this->removed_product_lines as $item ) {
-			$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
-			if ( is_array( $changed_stock ) ) {
-				$stock_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
-			}
-		}
+		$stock_notes = $this->prepare_removed_lines();
 
 		$added = $this->add_queued_products( $subject );
 
@@ -301,7 +230,7 @@ class OrderUpdate extends ActionableAbility {
 	 */
 	private function change_lines( \WC_Order $order, array $input ): ?\WP_Error {
 		$refused = new \WP_Error();
-		foreach ( $input['remove_items'] ?? array() as $item_id ) {
+		foreach ( $input['remove_items'] ?? array() as $index => $item_id ) {
 			$item = $order->get_item( $item_id, false );
 
 			if ( ! $item instanceof \WC_Order_Item_Product && ! $item instanceof \WC_Order_Item_Shipping ) {
@@ -309,11 +238,7 @@ class OrderUpdate extends ActionableAbility {
 				continue;
 			}
 
-			if ( $item instanceof \WC_Order_Item_Product ) {
-				$this->removed_product_lines[] = $item;
-			}
-			$this->removed_lines[] = $item;
-
+			$this->removal_labels[ $item->get_id() ] = 'remove_items[' . $index . ']';
 			$order->remove_item( $item_id );
 		}
 
@@ -323,8 +248,6 @@ class OrderUpdate extends ActionableAbility {
 				$refused->merge_from( $error );
 			}
 		}
-
-		$product_added = false;
 
 		foreach ( $input['line_items'] ?? array() as $index => $line ) {
 			if ( empty( $line['id'] ) === empty( $line['product_id'] ) ) {
@@ -340,17 +263,14 @@ class OrderUpdate extends ActionableAbility {
 			$error = empty( $line['id'] ) ? $this->add_product_line( $order, $line, $label ) : $this->change_product_line( $order, $line, $label );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
-				continue;
 			}
-
-			$product_added = $product_added || empty( $line['id'] );
 		}
 
 		if ( $refused->has_errors() ) {
 			return $refused;
 		}
 
-		$this->totals_product_added = $product_added;
+		$this->lines_sent = true;
 
 		return null;
 	}
@@ -415,8 +335,6 @@ class OrderUpdate extends ActionableAbility {
 			)
 		);
 		$item->set_quantity( $line['quantity'] );
-
-		$this->changed_product_lines[] = $item;
 
 		return null;
 	}

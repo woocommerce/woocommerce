@@ -28,9 +28,7 @@ class OrderCreate extends ActionableAbility {
 
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
-	use OrderEditTrait {
-		after_field_writes as check_edited_lines;
-	}
+	use OrderEditTrait;
 
 	/**
 	 * Ability name.
@@ -169,7 +167,7 @@ class OrderCreate extends ActionableAbility {
 	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
 	 */
 	public function change( $subject, array $input ) {
-		$this->reset_line_changes();
+		$this->reset_line_changes( $subject );
 		$this->status = $input['status'] ?? $subject->get_status();
 		// Start at pending without recording a transition, so a filtered default such as on-hold still runs its status hooks.
 		$subject->set_object_read( false );
@@ -224,37 +222,34 @@ class OrderCreate extends ActionableAbility {
 			return $refused;
 		}
 
-		if ( ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] ) ) {
-			$this->totals_product_added = ! empty( $input['line_items'] );
-		}
+		$this->lines_sent = ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] );
 
-		return $this->lines_for_field_writes( $subject );
-	}
-
-	/**
-	 * Check the lines once the fields are set, then show the validators the status that save() sets.
-	 *
-	 * @param object $subject New order.
-	 * @return \WP_Error|null
-	 */
-	protected function after_field_writes( $subject ): ?\WP_Error {
-		$error = $this->check_edited_lines( $subject );
-		if ( null !== $error ) {
-			return $error;
-		}
-
+		// The extension fields and the validators see the status of the call. save() stores the order as pending first.
 		self::show_status( $subject, $this->status );
 
-		return null;
+		return $this->line_objects;
 	}
 
 	/**
-	 * Go back to pending after the validators saw the status, because save() stores the order as pending first.
+	 * Check the lines once the extension fields are set.
+	 *
+	 * @param \WC_Order $subject New order.
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}>
+	 */
+	protected function after_field_writes( $subject ) {
+		return $this->finish_line_changes( $subject );
+	}
+
+	/**
+	 * Go back to pending for the first save, and keep the status that save() then sets, which a field may have changed.
 	 *
 	 * @param object $subject New order.
 	 */
 	protected function after_validators( $subject ): void {
-		self::show_status( $subject, OrderStatus::PENDING );
+		if ( $subject instanceof \WC_Order && ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$this->status = $subject->get_status();
+			self::show_status( $subject, OrderStatus::PENDING );
+		}
 	}
 
 	/**

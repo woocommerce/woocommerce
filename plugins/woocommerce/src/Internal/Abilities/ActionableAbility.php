@@ -193,26 +193,28 @@ abstract class ActionableAbility extends Ability {
 	 * The objects that save() will delete or trash, so the validators can check them before anything is saved.
 	 * It is read after change().
 	 * An entry is an object of the ability's resource, or `array( $object, $resource_name )` for an object of another
-	 * registered resource, which then goes through the validators of that resource.
+	 * registered resource, which then goes through the validators of that resource. An optional third entry names the
+	 * object in refusals, such as `remove_items[0]`.
 	 *
 	 * @since 11.4.0
 	 *
-	 * @return array<int, object|array{0: object, 1: string}>
+	 * @return array<int, object|array{0: object, 1: string, 2?: string}>
 	 */
 	protected function get_objects_to_delete(): array {
 		return array();
 	}
 
 	/**
-	 * Change the object once more after the extension fields are set, before the validators. Not called when change() refused.
+	 * Check the object once its extension fields are set, before the validators. Not called when change() refused.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @param object $subject The object, with its fields set.
-	 * @return \WP_Error|null A WP_Error refuses the call, and nothing is saved.
+	 * @return \WP_Error|array<int, array{0: object, 1: string, 2: string}> A WP_Error refuses the call. Otherwise the objects that a
+	 *         `stage_callback` added, such as an order line, with their resource and their name in refusals. Their validators run too.
 	 */
-	protected function after_field_writes( $subject ): ?\WP_Error {
-		return null;
+	protected function after_field_writes( $subject ) {
+		return array();
 	}
 
 	/**
@@ -223,17 +225,6 @@ abstract class ActionableAbility extends Ability {
 	 * @param object $subject The object.
 	 */
 	protected function after_validators( $subject ): void {}
-
-	/**
-	 * The objects that a field's `stage_callback` added, such as an order line, with their resource. Their validators run too.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @return array<int, array{0: object, 1: string}>
-	 */
-	protected function get_objects_added_by_fields(): array {
-		return array();
-	}
 
 	/**
 	 * Save the object and run the after-save callbacks in one transaction. An ability whose object is created by a function that also
@@ -321,18 +312,19 @@ abstract class ActionableAbility extends Ability {
 
 		if ( ! $core_refused ) {
 			try {
-				$finished = $this->after_field_writes( $subject );
+				$added = $this->after_field_writes( $subject );
 			} catch ( \Throwable $e ) {
 				$this->log_failure( 'change', $e );
 				return self::save_failed();
 			}
-			if ( null !== $finished ) {
-				$refused->merge_from( $finished );
-				$core_refused = true;
+			$core_refused = is_wp_error( $added );
+			if ( is_wp_error( $added ) ) {
+				$refused->merge_from( $added );
+				$added = array();
 			}
-		}
-		foreach ( $core_refused ? array() : $this->get_objects_added_by_fields() as list( $object, $resource_name ) ) {
-			$objects[] = array( $object, array(), $resource_name, '' );
+			foreach ( $added as list( $object, $resource_name, $label ) ) {
+				$objects[] = array( $object, array(), $resource_name, $label );
+			}
 		}
 
 		$deleting = $core_refused ? array() : $this->with_resources( $this->get_objects_to_delete() );
@@ -345,9 +337,9 @@ abstract class ActionableAbility extends Ability {
 		$staged   = array_column( $objects, 0 );
 		$saving   = array_values( array_filter( $staged, static fn( $item ) => ! in_array( $item, $removing, true ) ) );
 		$to_check = $objects;
-		foreach ( $deleting as list( $object, $resource_name ) ) {
+		foreach ( $deleting as list( $object, $resource_name, $label ) ) {
 			if ( ! in_array( $object, $staged, true ) ) {
-				$to_check[] = array( $object, array(), $resource_name, '' );
+				$to_check[] = array( $object, array(), $resource_name, $label );
 			}
 		}
 		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name, $label ) ) {
@@ -586,11 +578,11 @@ abstract class ActionableAbility extends Ability {
 	/**
 	 * Pair each entry of get_objects_to_delete(), get_deleted_objects() or get_trashed_objects() with its resource.
 	 *
-	 * @param array<int, object|array{0: object, 1: string}> $items Objects of the ability's resource, or object and resource pairs.
-	 * @return array<int, array{0: object, 1: string}>
+	 * @param array<int, object|array{0: object, 1: string, 2?: string}> $items Objects of the ability's resource, or objects with their resource and their name in refusals.
+	 * @return array<int, array{0: object, 1: string, 2: string}>
 	 */
 	private function with_resources( array $items ): array {
-		return array_map( fn( $item ) => is_array( $item ) ? array( $item[0], $item[1] ) : array( $item, $this->get_resource() ), array_values( $items ) );
+		return array_map( fn( $item ) => is_array( $item ) ? array( $item[0], $item[1], $item[2] ?? '' ) : array( $item, $this->get_resource(), '' ), array_values( $items ) );
 	}
 
 	/**
