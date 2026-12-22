@@ -308,11 +308,28 @@ describe( 'woocommerce store – product scopes', () => {
 			).toBe( 1 );
 		} );
 
+		it( 'finds a record with no written selection only for an unnamed ref that gives none', () => {
+			declare( scope( 22, blueM, 'single-product-22' ) );
+			draftOf( state.productScope ).quantity = 3;
+
+			expect(
+				draftOf( state.findProductScope( { productId: 22 } ) ).quantity
+			).toBe( 3 );
+			expect(
+				draftOf(
+					state.findProductScope( {
+						productId: 22,
+						variation: blueM,
+					} )
+				).quantity
+			).toBe( 1 );
+		} );
+
 		it( 'writes a named ref to its record and refuses writes to an unnamed one', () => {
 			draftOf( state.findProductScope( rows.logoCap ) ).quantity = 2;
 
 			expect( state.productScopes[ 'logo-collection/25' ] ).toEqual( {
-				draftCartItem: { id: 25, variation: null, quantity: 2 },
+				draftCartItem: { id: 25, quantity: 2 },
 			} );
 			expect( () => {
 				draftOf(
@@ -341,6 +358,89 @@ describe( 'woocommerce store – product scopes', () => {
 
 			declare( scope( 22, blueM, 'collection/22-selector' ) );
 			expect( draftOf( state.productScope ).quantity ).toBe( 4 );
+		} );
+	} );
+
+	describe( 'a tile and the form with a preselection nested in it, under one name', () => {
+		const tile = scope( 22, null, 'collection/22' );
+		const form = scope( 22, blueM, 'collection/22' );
+		const read = ( declaration: ProductScopeDeclaration ) => {
+			declare( declaration );
+			return state.productScope.draftCartItem;
+		};
+
+		it( 'keeps the preselection after a quantity is set in the tile, and shares the selection once one is written', () => {
+			declare( tile );
+			draftOf( state.productScope ).quantity = 3;
+
+			expect( state.productScopes[ 'collection/22' ] ).toEqual( {
+				draftCartItem: { id: 22, quantity: 3 },
+			} );
+			expect( read( form ) ).toEqual( {
+				id: 22,
+				variation: blueM,
+				quantity: 3,
+			} );
+			expect( read( tile )?.variation ).toBeNull();
+
+			declare( form );
+			state.productScope.variation = blueS;
+
+			expect( read( form )?.variation ).toEqual( blueS );
+			expect( read( tile )?.variation ).toEqual( blueS );
+		} );
+	} );
+
+	describe( 'a scope object held in a variable', () => {
+		const members = ( {
+			productId,
+			variation,
+			draftCartItem,
+		}: ProductScope ) => ( {
+			productId,
+			variation,
+			draftCartItem,
+		} );
+
+		it( 'agrees with its own writes through productId, variation or the draft', () => {
+			declare( scope( 22, blueM, 'held' ) );
+			const held = state.productScope;
+
+			draftOf( held ).quantity = 2;
+			expect( members( held ) ).toEqual( {
+				productId: 22,
+				variation: blueM,
+				draftCartItem: { id: 22, variation: blueM, quantity: 2 },
+			} );
+
+			held.variation = blueS;
+			expect( members( held ) ).toEqual( {
+				productId: 22,
+				variation: blueS,
+				draftCartItem: { id: 22, variation: blueS, quantity: 2 },
+			} );
+
+			held.productId = 23;
+			expect( members( held ) ).toEqual( {
+				productId: 23,
+				variation: null,
+				draftCartItem: { id: 23, variation: null, quantity: 2 },
+			} );
+
+			draftOf( held ).variation = red;
+			expect( members( held ) ).toEqual( {
+				productId: 23,
+				variation: red,
+				draftCartItem: { id: 23, variation: red, quantity: 2 },
+			} );
+
+			delete state.productScopes.held;
+			draftOf( held ).quantity = 4;
+			expect( members( held ) ).toEqual( {
+				productId: 22,
+				variation: blueM,
+				draftCartItem: { id: 22, variation: blueM, quantity: 4 },
+			} );
 		} );
 	} );
 

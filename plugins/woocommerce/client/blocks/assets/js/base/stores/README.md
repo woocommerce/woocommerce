@@ -300,7 +300,7 @@ An element declares a scope with one `productScope` object in its `woocommerce` 
 -   `scopeName` names the scope's record in `state.productScopes` (see below). A scope without a name is read-only.
 -   `cartItemKey` is a cart line's key. With a `null` `productId`, it makes the element a cart row.
 
-A nested declaration replaces the outer one whole: an inner scope reads none of the outer scope's keys. The element that declares a scope carries a `data-wp-key` that changes with everything it declares, the selection included, so client-side navigation never reuses the element for another declaration. In a list, the list's `data-wp-each-key` plays that role. An element that declares nothing needs no key: in the browser, `state.template` is read-only and always reads the current page's server state, so after client-side navigation it is the new page's template.
+A nested declaration replaces the outer one whole: an inner scope reads none of the outer scope's keys. A form with a preselected variation inside a tile therefore repeats the tile's whole declaration, name included, with its own selection: a quantity set in the tile keeps the preselection, and a selection written in either one shows in both. The element that declares a scope carries a `data-wp-key` that changes with everything it declares, the selection included, so client-side navigation never reuses the element for another declaration. In a list, the list's `data-wp-each-key` plays that role. An element that declares nothing needs no key: in the browser, `state.template` is read-only and always reads the current page's server state, so after client-side navigation it is the new page's template.
 
 Until every supported WordPress version merges nested contexts per key on the server, declaring markup uses the form in [Declaring scopes on WordPress versions that merge nested contexts recursively](#declaring-scopes-on-wordpress-versions-that-merge-nested-contexts-recursively).
 
@@ -348,8 +348,9 @@ if ( productScope.draftCartItem ) {
 }
 ```
 
--   The first write creates the record from the scope's current product and selection. The store keeps its own copy of an assigned selection.
--   Writing a different `productId` also clears the record's selection, and keeps its quantity and extension props.
+-   The first write creates the record with the scope's product and what was written. Until a selection is written, the record says nothing about it, so scopes that share a name each keep the selection they declare. The store keeps its own copy of an assigned selection.
+-   Writing a different `productId` leaves the scope with no selection until one is written, whatever it declares, and keeps the record's quantity and extension props.
+-   A scope held in a variable follows its own writes: its `productId`, `variation` and `draftCartItem` give what the scope now has, so its draft can be posted right away. Read `state.productScope` again for the other members (`product`, `cartItem` and the rest) and for what another scope wrote.
 -   Deleting an extension prop from `draftCartItem` removes it from the record, and deleting `quantity` returns it to 1. Deleting `id` or `variation` throws; write them instead.
 -   To return a scope to its declaration or the template, delete its record: `delete state.productScopes[ scopeName ]`.
 -   A scope without a name, every cart row included, is read-only: each assignment throws and changes nothing.
@@ -435,7 +436,7 @@ const child = state.findProductScope( {
 } );
 ```
 
-With a `scopeName`, the scope's record is that name's. Without one, it is the one record whose draft has the ref's product (and the ref's selection, when it has one); when none or several match, the scope has no record.
+With a `scopeName`, the scope's record is that name's. Without one, it is the one record whose draft has the ref's product (and, when the ref has a selection, that same selection written in it); when none or several match, the scope has no record.
 
 #### On the server
 

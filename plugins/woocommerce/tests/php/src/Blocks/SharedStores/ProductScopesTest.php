@@ -192,6 +192,56 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A record with no written selection matches only an unnamed ref that gives none.
+	 */
+	public function test_unnamed_ref_and_a_record_without_selection(): void {
+		$this->seed_records(
+			array(
+				'single-product-22' => array(
+					'draftCartItem' => array(
+						'id'       => 22,
+						'quantity' => 3,
+					),
+				),
+			)
+		);
+		$find = wp_interactivity_state( 'woocommerce' )['findProductScope'];
+
+		$this->assertSame( 3, $find( $this->scope( 22 ) )['draftCartItem']['quantity'] );
+		$this->assertSame( 1, $find( $this->scope( 22, $this->blue_m() ) )['draftCartItem']['quantity'] );
+	}
+
+	/**
+	 * @testdox A seeded quantity leaves the preselection of a form nested in a tile under the same name.
+	 */
+	public function test_record_without_selection_keeps_each_declared_selection(): void {
+		$this->seed_records(
+			array(
+				'collection/22' => array(
+					'draftCartItem' => array(
+						'id'       => 22,
+						'quantity' => 3,
+					),
+				),
+			)
+		);
+
+		$this->render( $this->declare( $this->scope( 22, null, 'collection/22' ), $this->declare( $this->scope( 22, $this->blue_m(), 'collection/22' ) ) ) );
+
+		$this->assertNull( $this->read[0]['variation'] );
+		$this->assertSame( 3, $this->read[0]['draftCartItem']['quantity'] );
+		$this->assertSame( 101, $this->read[1]['product']['id'] );
+		$this->assertSame(
+			array(
+				'id'        => 22,
+				'quantity'  => 3,
+				'variation' => $this->blue_m(),
+			),
+			$this->read[1]['draftCartItem']
+		);
+	}
+
+	/**
 	 * @testdox Use case 4: a tile without a selector shows the product, and a tile with one the selected variation.
 	 */
 	public function test_collection_tiles_resolve_their_product(): void {

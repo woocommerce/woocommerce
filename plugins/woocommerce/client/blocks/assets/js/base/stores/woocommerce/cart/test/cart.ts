@@ -938,8 +938,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		];
 
 		/**
-		 * Loads the store with a named scope whose record holds a selection, a
-		 * quantity of 2 and a gift message, and returns the scope's draft.
+		 * Loads the store with a named scope whose record holds a quantity of 2
+		 * and a gift message, writes a selection through the scope, and returns
+		 * the draft of that same scope object.
 		 *
 		 * @return The loaded actions and the draft, as the scope gives it.
 		 */
@@ -955,17 +956,18 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				gift: {
 					draftCartItem: {
 						id: 22,
-						variation: selection,
 						quantity: 2,
 						gift_message: 'Happy birthday',
 					},
 				},
 			};
-			const record = JSON.parse( JSON.stringify( state.productScopes ) );
-			const draft = state.findProductScope( {
+			const productScope = state.findProductScope( {
 				productId: 22,
 				scopeName: 'gift',
-			} ).draftCartItem;
+			} );
+			productScope.variation = selection;
+			const record = JSON.parse( JSON.stringify( state.productScopes ) );
+			const draft = productScope.draftCartItem;
 			return { actions, state, record, draft };
 		}
 

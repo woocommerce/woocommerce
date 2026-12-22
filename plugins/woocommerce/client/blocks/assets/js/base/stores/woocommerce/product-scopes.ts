@@ -232,111 +232,86 @@ const { state } = store< { state: State } >(
 	{ lock: universalLock }
 );
 
-type ResolvedScope = Omit< ProductScope, 'draftCartItem' > & {
-	draft: Partial< DraftCartItem > | undefined;
+type RecordDraft = ProductScopeRecord[ 'draftCartItem' ];
+
+/**
+ * The draft of a scope: its record's, with the declared product and selection
+ * for what the record doesn't say. A record says nothing about the selection
+ * until it has a `variation`, and `null` there is an empty selection.
+ */
+const toDraft = (
+	recordDraft: RecordDraft | undefined,
+	declaredProductId: number | null,
+	declaredVariation: SelectedAttributes[] | null
+): DraftCartItem => {
+	const recordVariation = recordDraft?.variation;
+	return {
+		...recordDraft,
+		id: recordDraft?.id ?? declaredProductId,
+		variation:
+			recordDraft &&
+			( recordVariation !== undefined || 'variation' in recordDraft )
+				? ( recordVariation ?? null )
+				: declaredVariation,
+		quantity: recordDraft?.quantity ?? 1,
+	};
 };
 
 /**
- * Builds the scope object: reads are the resolved values, and writes go to
- * the scope's record, which the first write creates.
+ * Makes the draft of a scope writable: each write goes to the scope's record,
+ * which the first one creates, and the draft then takes what the record says.
+ *
+ * @param scopeName The scope's name. Without one, every write throws.
+ * @param draft     The scope's draft.
+ * @param refresh   Gives the draft for the record as it is, or for no record.
  */
-const toScope = ( resolved: ResolvedScope ): ProductScope => {
-	const { scopeName, productId, variation, draft } = resolved;
-
-	const getRecord = () => {
+const toWritableDraft = (
+	scopeName: string | null,
+	draft: DraftCartItem,
+	refresh: ( recordDraft?: RecordDraft ) => DraftCartItem
+): DraftCartItem => {
+	const getRecordDraft = () => {
 		if ( scopeName === null ) {
 			throw new Error(
 				'This product scope has no scopeName, so it is read-only.'
 			);
 		}
-		if ( ! state.productScopes[ scopeName ] ) {
-			state.productScopes[ scopeName ] = {
-				draftCartItem: {
-					id: productId,
-					variation: copySelection( variation ),
-				},
-			};
-		}
+		state.productScopes[ scopeName ] ??= {
+			draftCartItem: { id: refresh().id },
+		};
 		return state.productScopes[ scopeName ].draftCartItem;
 	};
 
-	const write = ( key: string, value: unknown ) => {
-		const record = getRecord();
-		if ( key === 'id' ) {
-			if ( value !== record.id ) {
-				record.variation = null;
+	return new Proxy( draft, {
+		set( target, key, value ) {
+			const recordDraft = getRecordDraft();
+			if ( key === 'variation' ) {
+				recordDraft.variation = copySelection( value );
+			} else {
+				// The declared selection is another product's.
+				if ( key === 'id' && value !== recordDraft.id ) {
+					recordDraft.variation = null;
+				}
+				recordDraft[ String( key ) ] = value;
 			}
-			record.id = value as number | null;
-		} else if ( key === 'variation' ) {
-			record.variation = copySelection(
-				value as SelectedAttributes[] | null
-			);
-		} else {
-			record[ key ] = value;
-		}
-	};
-
-	const draftCartItem = new Proxy< DraftCartItem >(
-		{
-			...draft,
-			id: productId,
-			variation,
-			quantity: draft?.quantity ?? 1,
+			Object.assign( target, refresh( recordDraft ) );
+			return true;
 		},
-		{
-			// The object mirrors the record, so it can be posted right after
-			// it is written.
-			set( target, key, value ) {
-				write( String( key ), value );
-				const record = getRecord();
-				Object.assign( target, {
-					[ key ]: value,
-					id: record.id,
-					variation: record.variation,
-				} );
-				return true;
-			},
-			// Removes an extension prop, or returns `quantity` to 1. The
-			// product and selection are cleared by writing them, or by deleting
-			// the record.
-			deleteProperty( target, key ) {
-				if ( key === 'id' || key === 'variation' ) {
-					throw new Error(
-						`A draft's ${ key } cannot be deleted; write it, or delete the scope's record.`
-					);
-				}
-				delete getRecord()[ String( key ) ];
-				delete target[ String( key ) ];
-				if ( key === 'quantity' ) {
-					target.quantity = 1;
-				}
-				return true;
-			},
-		}
-	);
-
-	return {
-		scopeName,
-		get productId() {
-			return productId;
+		// Removes an extension prop, or returns `quantity` to 1. The product and
+		// selection are cleared by writing them, or by deleting the record.
+		deleteProperty( target, key ) {
+			if ( key === 'id' || key === 'variation' ) {
+				throw new Error(
+					`A draft's ${ key } cannot be deleted; write it, or delete the scope's record.`
+				);
+			}
+			const recordDraft = getRecordDraft();
+			delete recordDraft[ String( key ) ];
+			delete target[ String( key ) ];
+			Object.assign( target, refresh( recordDraft ) );
+			return true;
 		},
-		set productId( value ) {
-			write( 'id', value );
-		},
-		get variation() {
-			return variation;
-		},
-		set variation( value ) {
-			write( 'variation', value );
-		},
-		draftCartItem: resolved.isCartRow ? null : draftCartItem,
-		isCartRow: resolved.isCartRow,
-		baseProduct: resolved.baseProduct,
-		productVariation: resolved.productVariation,
-		product: resolved.product,
-		cartItem: resolved.cartItem,
-		cartItems: resolved.cartItems,
-	};
+	} );
 };
 
 /**
@@ -363,18 +338,32 @@ function resolveScope(
 			line && isVariationLine( line )
 				? ( state.productVariations[ line.id ] ?? null )
 				: null;
-		return toScope( {
+		const refuseWrite = () => {
+			throw new Error( 'A cart row is read-only.' );
+		};
+		const variation = line ? getLineSelection( line, baseProduct ) : null;
+		return {
 			scopeName: null,
-			productId,
-			variation: line ? getLineSelection( line, baseProduct ) : null,
-			draft: undefined,
+			get productId() {
+				return productId;
+			},
+			set productId( _value ) {
+				refuseWrite();
+			},
+			get variation() {
+				return variation;
+			},
+			set variation( _value ) {
+				refuseWrite();
+			},
+			draftCartItem: null,
 			isCartRow: true,
 			baseProduct,
 			productVariation,
 			product: productVariation ?? baseProduct,
 			cartItem: line,
 			cartItems: line ? [ line ] : [],
-		} );
+		};
 	}
 
 	const fromTemplate = declaration.productId === null;
@@ -404,13 +393,14 @@ function resolveScope(
 		record = matches.length === 1 ? matches[ 0 ] : undefined;
 	}
 
-	const draft = record?.draftCartItem;
-	const recordVariation = draft?.variation;
-	const productId = draft?.id ?? declaredProductId;
-	const variation =
-		draft && ( recordVariation !== undefined || 'variation' in draft )
-			? ( recordVariation ?? null )
-			: declaredVariation;
+	const refresh = ( recordDraft?: RecordDraft ) =>
+		toDraft( recordDraft, declaredProductId, declaredVariation );
+	const draftCartItem = toWritableDraft(
+		scopeName,
+		refresh( record?.draftCartItem ),
+		refresh
+	);
+	const { id: productId, variation } = draftCartItem;
 
 	const baseProduct =
 		productId !== null ? ( state.products[ productId ] ?? null ) : null;
@@ -436,18 +426,28 @@ function resolveScope(
 		cartItem = cartItems.length === 1 ? cartItems[ 0 ] : null;
 	}
 
-	return toScope( {
+	return {
 		scopeName,
-		productId,
-		variation,
-		draft,
+		get productId() {
+			return draftCartItem.id;
+		},
+		set productId( value ) {
+			draftCartItem.id = value;
+		},
+		get variation() {
+			return draftCartItem.variation;
+		},
+		set variation( value ) {
+			draftCartItem.variation = value;
+		},
+		draftCartItem,
 		isCartRow: false,
 		baseProduct,
 		productVariation,
 		product: productVariation ?? baseProduct,
 		cartItem,
 		cartItems,
-	} );
+	};
 }
 
 store< { state: State } >(
