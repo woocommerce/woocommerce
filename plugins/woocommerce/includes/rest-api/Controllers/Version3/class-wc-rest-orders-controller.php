@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -73,6 +74,257 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		if ( ! isset( $request['coupon_lines'] ) ) {
 			return array();
 		}
+
+		if ( ! $order->get_prices_include_tax() || ! wc_tax_enabled() ) {
+			return $this->validate_coupons_against_proposed_state( $request, $order );
+		}
+
+		// WC_Discounts::get_object_subtotal() judges tax-inclusive spend
+		// limits against the order's stored total tax, which still describes
+		// the persisted order, not the proposed one. Project the proposed
+		// tax onto the in-memory order for the duration of validation so
+		// the spend limits are judged on the proposed gross amount, and
+		// restore the stored values afterwards, whatever the outcome. The
+		// projection is computed purely (see get_projected_tax_totals()):
+		// nothing is calculated on, or saved through, the order itself, and
+		// WC_Order::apply_coupon() after the real calculate_totals() in
+		// save_object() remains the authoritative check.
+		// The snapshot uses the edit context: the view context applies the
+		// woocommerce_order_get_cart_tax / _shipping_tax filters, and
+		// restoring a filtered value would write it into the order's
+		// pending data, where a later save in the same request would
+		// persist a value that was never stored.
+		$previous_cart_tax     = $order->get_cart_tax( 'edit' );
+		$previous_shipping_tax = $order->get_shipping_tax( 'edit' );
+		$projected_taxes       = $this->get_projected_tax_totals( $order );
+
+		try {
+			$order->set_cart_tax( (string) $projected_taxes['cart_tax'] );
+			$order->set_shipping_tax( (string) $projected_taxes['shipping_tax'] );
+
+			return $this->validate_coupons_against_proposed_state( $request, $order );
+		} finally {
+			$order->set_cart_tax( (string) $previous_cart_tax );
+			$order->set_shipping_tax( (string) $previous_shipping_tax );
+		}
+	}
+
+	/**
+	 * Compute the tax totals the proposed order state would produce, without
+	 * persisting or firing anything.
+	 *
+	 * Mirrors WC_Abstract_Order::calculate_taxes() and update_taxes():
+	 * each proposed line and fee item is taxed with WC_Tax::calc_tax() at
+	 * the rates WC_Tax::find_rates() resolves for the order's tax location
+	 * and the item's tax class, shipping items use the shipping tax class
+	 * (inheriting the first line tax class when configured to), and the
+	 * per-rate amounts are aggregated with update_taxes()' rounding rules.
+	 * No order or item method that saves, sets item taxes, or fires order
+	 * actions is called; only the value filters inside WC_Tax run, exactly
+	 * as they do during a real recalculation.
+	 *
+	 * Lines split from an entered tax-inclusive price are projected by
+	 * running EnteredLinePrice's own split on a clone of the line (see
+	 * get_projected_item_taxes()), so the projection matches a real
+	 * recalculation for them. A line whose snapshot cannot be matched
+	 * (for example, when its order cannot be loaded) is projected from
+	 * its stored total as before. The authoritative apply-time
+	 * validation still decides accepted requests.
+	 *
+	 * @param WC_Order $order Order data, in its proposed (unsaved) state.
+	 * @return array{cart_tax: float, shipping_tax: float} Projected tax totals.
+	 */
+	protected function get_projected_tax_totals( $order ) {
+		$calculate_tax_for = $order->get_taxable_location();
+
+		/**
+		 * This filter is documented in includes/abstracts/abstract-wc-order.php
+		 *
+		 * @since 3.3.0
+		 */
+		$is_vat_exempt = (bool) apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $order->get_meta( 'is_vat_exempt' ), $order );
+
+		$shipping_tax_class = get_option( 'woocommerce_shipping_tax_class' );
+
+		if ( 'inherit' === $shipping_tax_class ) {
+			$found_classes      = array_intersect( array_merge( array( '' ), WC_Tax::get_tax_class_slugs() ), $order->get_items_tax_classes() );
+			$shipping_tax_class = count( $found_classes ) ? current( $found_classes ) : false;
+
+			if ( false === $shipping_tax_class && 0 === count( $order->get_items() ) ) {
+				$shipping_tax_class = '';
+			}
+		}
+
+		$round_at_subtotal = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' );
+		$cart_taxes        = array();
+		$shipping_taxes    = array();
+
+		if ( ! $is_vat_exempt ) {
+			/**
+			 * Item being taxed.
+			 *
+			 * @var WC_Order_Item_Product|WC_Order_Item_Fee $item
+			 */
+			foreach ( $order->get_items( array( 'line_item', 'fee' ) ) as $item ) {
+				foreach ( $this->get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt, $round_at_subtotal ) as $tax_rate_id => $tax ) {
+					$tax_amount = (float) $tax;
+
+					if ( ! $round_at_subtotal ) {
+						$tax_amount = (float) wc_round_tax_total( $tax_amount );
+					}
+
+					$cart_taxes[ $tax_rate_id ] = isset( $cart_taxes[ $tax_rate_id ] ) ? (float) $cart_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
+				}
+			}
+
+			foreach ( $order->get_shipping_methods() as $item ) {
+				if ( false === $shipping_tax_class || ! wc_tax_enabled() || 'taxable' !== $item->get_tax_status() ) {
+					continue;
+				}
+
+				$tax_rates = WC_Tax::find_shipping_rates( array_merge( $calculate_tax_for, array( 'tax_class' => $shipping_tax_class ) ) );
+				$taxes     = WC_Tax::calc_tax( (float) $item->get_total(), $tax_rates, false );
+
+				foreach ( $taxes as $tax_rate_id => $tax ) {
+					$tax_amount = (float) $tax;
+
+					if ( ! $round_at_subtotal ) {
+						$tax_amount = (float) wc_round_tax_total( $tax_amount );
+					}
+
+					$shipping_taxes[ $tax_rate_id ] = isset( $shipping_taxes[ $tax_rate_id ] ) ? (float) $shipping_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
+				}
+			}
+		}
+
+		return array(
+			'cart_tax'     => array_sum( $cart_taxes ),
+			'shipping_tax' => array_sum( $shipping_taxes ),
+		);
+	}
+
+	/**
+	 * Compute one line or fee item's proposed taxes purely, mirroring
+	 * WC_Order_Item::calculate_taxes() (and the negative-fee apportionment
+	 * in WC_Order_Item_Fee::calculate_taxes()) without setting anything
+	 * on the item.
+	 *
+	 * @param WC_Order_Item_Product|WC_Order_Item_Fee $item Item to compute taxes for.
+	 * @param array                                   $calculate_tax_for Tax location data.
+	 * @param WC_Order                                $order             Order the item belongs to.
+	 * @param bool                                    $is_vat_exempt   Whether the customer is VAT exempt.
+	 * @param bool                                    $round_at_subtotal Whether tax is rounded at subtotal level.
+	 * @return array<int, float> Tax amounts keyed by tax rate ID.
+	 */
+	protected function get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt = false, $round_at_subtotal = false ) {
+		if ( ! wc_tax_enabled() ) {
+			return array();
+		}
+
+		// A line split from its entered tax-inclusive price is taxed from
+		// that entered price by EnteredLinePrice during a real
+		// recalculation, which can differ from a calculation on the
+		// stored line total by minor rounding units (for example a
+		// 9.99 line: split tax 11.66 on a stored net of 58.27, where
+		// WC_Tax::calc_tax() on the total gives 11.65). Run the same
+		// split on a clone of the item, exactly as
+		// WC_Abstract_Order::calculate_taxes() does, and read the
+		// clone's taxes; the clone is discarded, so nothing on the
+		// order changes. Lines without a snapshot, and lines whose
+		// snapshot no longer matches, fall through to the calculation
+		// below, as they do in a real recalculation.
+		if ( ! $round_at_subtotal && $item instanceof WC_Order_Item_Product && $item->meta_exists( EnteredLinePrice::META_KEY ) ) {
+			$clone = clone $item;
+
+			if ( wc_get_container()->get( EnteredLinePrice::class )->calculate_taxes( $clone, $calculate_tax_for, $is_vat_exempt ) ) {
+				$split_taxes = array();
+
+				foreach ( (array) ( $clone->get_taxes()['total'] ?? array() ) as $tax_rate_id => $tax ) {
+					$split_taxes[ $tax_rate_id ] = (float) $tax;
+				}
+
+				return $split_taxes;
+			}
+		}
+
+		// Negative fees apportion their taxes across the order's tax
+		// classes, as WC_Order_Item_Fee::calculate_taxes() does.
+		if ( $item instanceof WC_Order_Item_Fee && 0 > (float) $item->get_total() ) {
+			$tax_class_costs = $this->get_projected_tax_class_costs( $order );
+			$total_costs     = array_sum( $tax_class_costs );
+			$discount_taxes  = array();
+
+			if ( $total_costs ) {
+				foreach ( $tax_class_costs as $tax_class => $tax_class_cost ) {
+					if ( 'non-taxable' === $tax_class ) {
+						continue;
+					}
+
+					$proportion                     = $tax_class_cost / $total_costs;
+					$calculate_tax_for['tax_class'] = $tax_class;
+					$tax_rates                      = WC_Tax::find_rates( $calculate_tax_for );
+					$discount_taxes                 = wc_array_merge_recursive_numeric( $discount_taxes, WC_Tax::calc_tax( (float) $item->get_total() * $proportion, $tax_rates ) );
+				}
+			}
+
+			return $discount_taxes;
+		}
+
+		if ( '0' === $item->get_tax_class() || 'taxable' !== $item->get_tax_status() ) {
+			return array();
+		}
+
+		$calculate_tax_for['tax_class'] = $item->get_tax_class();
+		$tax_rates                      = WC_Tax::find_rates( $calculate_tax_for );
+
+		return WC_Tax::calc_tax( (float) $item->get_total(), $tax_rates, false );
+	}
+
+	/**
+	 * Costs per tax class for the negative-fee apportionment, mirroring
+	 * WC_Order_Item_Fee::get_tax_class_costs().
+	 *
+	 * @param WC_Order $order Order data.
+	 * @return array<string, float> Costs keyed by tax class.
+	 */
+	protected function get_projected_tax_class_costs( $order ) {
+		$order_item_tax_classes = $order->get_items_tax_classes();
+		$costs                  = array_fill_keys( $order_item_tax_classes, 0 );
+		$costs['non-taxable']   = 0;
+
+		/**
+		 * Item contributing to the class costs.
+		 *
+		 * @var WC_Order_Item_Product|WC_Order_Item_Fee|WC_Order_Item_Shipping $item
+		 */
+		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item ) {
+			if ( 0 > $item->get_total() ) {
+				continue;
+			}
+
+			if ( 'taxable' !== $item->get_tax_status() ) {
+				$costs['non-taxable'] += $item->get_total();
+			} elseif ( 'inherit' === $item->get_tax_class() ) {
+				$inherit_class            = reset( $order_item_tax_classes );
+				$costs[ $inherit_class ] += $item->get_total();
+			} else {
+				$tax_class           = $item->get_tax_class();
+				$costs[ $tax_class ] = ( $costs[ $tax_class ] ?? 0 ) + $item->get_total();
+			}
+		}
+
+		return array_filter( $costs );
+	}
+
+	/**
+	 * Validate coupons against the proposed order state.
+	 *
+	 * @throws WC_REST_Exception When a coupon in the request is invalid.
+	 * @param WP_REST_Request<array<string, mixed>> $request Request object.
+	 * @param WC_Order                              $order   Order data, in its proposed (unsaved) state.
+	 * @return string[] Validated coupon codes from the request, in request order.
+	 */
+	protected function validate_coupons_against_proposed_state( $request, $order ) {
 
 		// Validate input and at the same time store the processed coupon codes to apply.
 

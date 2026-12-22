@@ -4335,4 +4335,208 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$this->assertSame( 2, $calls );
 	}
+
+	/**
+	 * Set up a 20% standard tax rate with tax-inclusive pricing, so a
+	 * product priced at 120 carries 100 of net subtotal and 20 of tax.
+	 */
+	private function set_up_inclusive_tax() {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'Test VAT 20',
+				'tax_rate_priority' => 1,
+				'tax_rate_compound' => 0,
+				'tax_rate_shipping' => 1,
+				'tax_rate_order'    => 0,
+				'tax_rate_class'    => '',
+			)
+		);
+	}
+
+	/**
+	 * @testdox Should accept a tax-inclusive minimum-spend coupon when the proposed gross subtotal reaches the minimum.
+	 */
+	public function test_update_order_tax_inclusive_minimum_spend_uses_proposed_tax(): void {
+		$this->set_up_inclusive_tax();
+		$product = $this->create_priced_product( 120 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		$this->assertEquals( '20', $order->get_total_tax(), 'The stored order should carry 20 of tax on the 120 gross price.' );
+		CouponHelper::create_coupon(
+			'min-230',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '230',
+			)
+		);
+		$items    = $order->get_items();
+		$item     = reset( $items );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 2,
+						'subtotal' => '200.00',
+						'total'    => '200.00',
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'min-230' ) ),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'A proposed gross subtotal of 240 (net 200 plus proposed tax 40) reaches the 230 minimum and must be accepted.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( '216.00', $reloaded->get_total(), 'The accepted order should total 216 after the 10 percent discount and its tax.' );
+		$this->assertCount( 1, $reloaded->get_items( 'coupon' ), 'The coupon should be applied to the accepted order.' );
+	}
+
+	/**
+	 * @testdox Should reject a tax-inclusive maximum-spend coupon before persisting any proposed change.
+	 */
+	public function test_update_order_tax_inclusive_maximum_spend_rejects_before_persistence(): void {
+		$this->set_up_inclusive_tax();
+		$product = $this->create_priced_product( 120 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		CouponHelper::create_coupon(
+			'max-239',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'maximum_amount' => '239.99',
+			)
+		);
+		$items    = $order->get_items();
+		$item     = reset( $items );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 2,
+						'subtotal' => '200.00',
+						'total'    => '200.00',
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'max-239' ) ),
+			)
+		);
+
+		$this->assertEquals( 400, $response->get_status(), 'A proposed gross subtotal of 240 (net 200 plus proposed tax 40) exceeds the 239.99 maximum and must be rejected.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'], 'The rejection should be the coupon validation error.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$items    = $reloaded->get_items();
+		$item     = reset( $items );
+		$this->assertEquals( 1, $item->get_quantity(), 'The rejected quantity change must not be persisted.' );
+		$this->assertEquals( '120.00', $reloaded->get_total(), 'The rejected order total must stay at the stored 120.' );
+		$this->assertCount( 0, $reloaded->get_items( 'coupon' ), 'The rejected coupon must not be applied.' );
+	}
+
+	/**
+	 * @testdox Should accept a tax-inclusive coupon whose minimum equals the proposed gross subtotal exactly.
+	 */
+	public function test_update_order_tax_inclusive_minimum_spend_exact_threshold_is_accepted(): void {
+		$this->set_up_inclusive_tax();
+		$product = $this->create_priced_product( 120 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		CouponHelper::create_coupon(
+			'min-240',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '240',
+			)
+		);
+		$items    = $order->get_items();
+		$item     = reset( $items );
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 2,
+						'subtotal' => '200.00',
+						'total'    => '200.00',
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'min-240' ) ),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'A proposed gross subtotal of exactly 240 meets a minimum of exactly 240 and must be accepted.' );
+	}
+
+	/**
+	 * @testdox Should accept a minimum-spend coupon on an order whose line was split from its entered tax-inclusive price.
+	 */
+	public function test_update_order_split_line_minimum_spend_uses_split_tax(): void {
+		$this->set_up_inclusive_tax();
+		$product = $this->create_priced_product( '9.99' );
+		$order   = $this->create_order_with_products( array( array( $product, 7 ) ) );
+		$this->assertEquals( '11.66', $order->get_total_tax(), 'The split of the entered 9.99 price should store 11.66 of tax on the 58.27 net subtotal.' );
+		CouponHelper::create_coupon(
+			'split-min',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '69.93',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'coupon_lines' => array( array( 'code' => 'split-min' ) ),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'A gross subtotal of 69.93 (net 58.27 plus split tax 11.66) reaches the 69.93 minimum and must be accepted.' );
+	}
+
+	/**
+	 * @testdox Should reject a maximum-spend update on a split line before persisting the other changes in the request.
+	 */
+	public function test_update_order_split_line_maximum_spend_rejects_before_persistence(): void {
+		$this->set_up_inclusive_tax();
+		$product    = $this->create_priced_product( '9.99' );
+		$product_10 = $this->create_priced_product( 10 );
+		$order      = $this->create_order_with_products( array( array( $product, 7 ) ) );
+		CouponHelper::create_coupon(
+			'split-max',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'maximum_amount' => '79.92',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'product_id' => $product_10->get_id(),
+						'quantity'   => 1,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'split-max' ) ),
+			)
+		);
+
+		$this->assertEquals( 400, $response->get_status(), 'A combined gross subtotal of 79.93 (69.93 split line plus 10.00) exceeds the 79.92 maximum and must be rejected.' );
+		$reloaded = wc_get_order( $order->get_id() );
+		$this->assertCount( 1, $reloaded->get_items(), 'The rejected update must not persist the added item.' );
+		$this->assertEquals( '69.93', $reloaded->get_total(), 'The rejected update must leave the order total unchanged.' );
+	}
 }
