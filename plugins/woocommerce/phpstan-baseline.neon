@@ -48022,12 +48022,6 @@ parameters:
 			path: src/Blocks/BlockTypes/ProductFilterCheckboxList.php
 
 		-
-			message: '#^Parameter \#1 \$text of function esc_attr expects string, string\|true given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Blocks/BlockTypes/ProductFilterCheckboxList.php
-
-		-
 			message: '#^Parameter \#1 \$text of function esc_attr expects string, string\|true\|null given\.$#'
 			identifier: argument.type
 			count: 1
