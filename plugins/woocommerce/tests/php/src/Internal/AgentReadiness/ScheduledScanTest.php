@@ -1043,6 +1043,9 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		$events = $this->finished_events(
 			function () use ( $action ): void {
 				\ActionScheduler::runner()->process_action( $action );
+				$timing             = get_option( ScheduledScan::TIMING_OPTION );
+				$timing['started'] -= 120;
+				update_option( ScheduledScan::TIMING_OPTION, $timing, false );
 				$this->run_batches();
 			}
 		);
@@ -1052,10 +1055,44 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		$this->assertSame( 'yes', $events[0]['first_report'] );
 		$this->assertGreaterThanOrEqual( 90, $events[0]['wait_seconds'] );
 		$this->assertLessThan( 150, $events[0]['wait_seconds'] );
-		$this->assertGreaterThanOrEqual( 0, $events[0]['run_seconds'] );
+		$this->assertGreaterThanOrEqual( 120, $events[0]['run_seconds'] );
+		$this->assertLessThan( 180, $events[0]['run_seconds'] );
 		$this->assertSame( 2, $events[0]['products'] );
 		$this->assertSame( 'no', $events[0]['truncated'] );
 		$this->assertFalse( get_option( ScheduledScan::TIMING_OPTION ), 'The timing is removed once sent' );
+	}
+
+	/**
+	 * @testdox A scan that finishes while another one starts keeps the new scan's timing.
+	 */
+	public function test_finished_scan_keeps_the_timing_of_a_new_one(): void {
+		self::create_products( 1 );
+		$new = array(
+			'trigger' => 'requested',
+			'first'   => false,
+			'wait'    => 0,
+			'started' => time(),
+			'chain'   => 'new-scan',
+		);
+		// The report is read after the finished scan's timing and before that timing is deleted.
+		$start_new_scan = static function ( $report ) use ( $new ) {
+			if ( is_array( $report ) && 'new-scan' !== ( get_option( ScheduledScan::TIMING_OPTION )['chain'] ?? '' ) ) {
+				update_option( ScheduledScan::TIMING_OPTION, $new, false );
+			}
+			return $report;
+		};
+
+		$events = $this->finished_events(
+			function () use ( $start_new_scan ): void {
+				$this->sut->run();
+				add_filter( 'option_' . AgentReadiness::REPORT_OPTION, $start_new_scan );
+				$this->run_batches();
+				remove_filter( 'option_' . AgentReadiness::REPORT_OPTION, $start_new_scan );
+			}
+		);
+
+		$this->assertCount( 1, $events, 'The finished scan still sends its event' );
+		$this->assertSame( $new, get_option( ScheduledScan::TIMING_OPTION ) );
 	}
 
 	/**

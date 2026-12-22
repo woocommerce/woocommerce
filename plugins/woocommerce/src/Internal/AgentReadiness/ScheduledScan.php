@@ -331,7 +331,7 @@ class ScheduledScan implements RegisterHooksInterface {
 		if ( ! is_array( $timing ) || ( $timing['chain'] ?? '' ) !== $chain || ! is_array( $report ) || ( $report[ AgentReadiness::REPORT_SCAN_ID ] ?? '' ) !== $chain ) {
 			return;
 		}
-		delete_option( self::TIMING_OPTION );
+		self::delete_timing( $timing );
 		\WC_Tracks::record_event(
 			self::FINISHED_EVENT,
 			array(
@@ -343,6 +343,25 @@ class ScheduledScan implements RegisterHooksInterface {
 				'truncated'    => empty( $report['truncated'] ) ? 'no' : 'yes',
 			)
 		);
+	}
+
+	/**
+	 * Delete a finished scan's timing, unless a scan that started since has saved its own.
+	 * One query compares and deletes, so a scan starting in between keeps its timing.
+	 *
+	 * @param array<string, mixed> $timing The finished scan's timing.
+	 */
+	private static function delete_timing( array $timing ): void {
+		global $wpdb;
+
+		$wpdb->delete(
+			$wpdb->options,
+			array(
+				'option_name'  => self::TIMING_OPTION,
+				'option_value' => maybe_serialize( $timing ),
+			)
+		);
+		wp_cache_delete( self::TIMING_OPTION, 'options' );
 	}
 
 	/**
