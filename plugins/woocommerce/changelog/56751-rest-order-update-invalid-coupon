@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Validate coupons against proposed REST order updates before saving item changes or adjusting stock, preventing partial updates when coupon pre-validation fails.
+Validate coupons before saving REST order updates to prevent partial changes when pre-validation fails.
