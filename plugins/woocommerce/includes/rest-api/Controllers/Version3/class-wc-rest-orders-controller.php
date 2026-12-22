@@ -395,8 +395,15 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 		// Request-local state: never let one request (or one batch
 		// sub-request) inherit another request's validation or deferrals.
-		$this->prepared_coupon_codes      = null;
-		$this->deferred_stock_adjustments = array();
+		// The same controller instance can also be re-entered by a nested
+		// REST dispatch while an outer request is still being processed
+		// (for example when an extension hook performs its own update), so
+		// any state belonging to an outer call is saved here and restored
+		// when this call completes, whether it returns or throws.
+		$previous_prepared_coupon_codes      = $this->prepared_coupon_codes;
+		$previous_deferred_stock_adjustments = $this->deferred_stock_adjustments;
+		$this->prepared_coupon_codes         = null;
+		$this->deferred_stock_adjustments    = array();
 
 		try {
 			$object = $this->prepare_object_for_database( $request, $creating );
@@ -482,6 +489,10 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			}
 
 			return new WP_Error( $e->getErrorCode(), $e->getMessage(), $data );
+		} finally {
+			// Restore any outer call's state saved on entry (see above).
+			$this->prepared_coupon_codes      = $previous_prepared_coupon_codes;
+			$this->deferred_stock_adjustments = $previous_deferred_stock_adjustments;
 		}
 	}
 
