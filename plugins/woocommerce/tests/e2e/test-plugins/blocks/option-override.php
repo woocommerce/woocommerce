@@ -40,7 +40,8 @@ $allowed_options = array(
 
 // WordPress adds slashes to `$_COOKIE` only after it loads the plugins, so the JSON must not be unslashed here.
 // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-$overrides = json_decode( $_COOKIE['woocommerce-blocks-test-option-override'], true );
+$overrides_json = $_COOKIE['woocommerce-blocks-test-option-override'];
+$overrides      = is_string( $overrides_json ) ? json_decode( $overrides_json, true ) : null;
 
 // Stop the request, because a test that runs without its override can pass for the wrong reason.
 if ( ! is_array( $overrides ) || array_diff( array_keys( $overrides ), $allowed_options ) ) {
