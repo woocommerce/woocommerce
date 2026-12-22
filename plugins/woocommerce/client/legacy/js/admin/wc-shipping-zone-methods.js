@@ -854,16 +854,16 @@
 								$(this).removeClass( 'wc-shipping-invalid-price' );
 								$(this).siblings( 'span.wc-shipping-invalid-price-message' ).remove();
 								const modal = $( this ).parents( '.wc-backbone-modal-main' );
-								modal.find( '#btn-ok' ).removeAttr( 'disabled' );
-								modal.find( '.wc-shipping-method-add-class-costs').show();
 								if ( ! WCNumberValidation.isValidFormattedNumber( value, config ) ) {
 									$(this).addClass( 'wc-shipping-invalid-price' );
 									$('<span class="wc-shipping-zone-method-fields-help-text wc-shipping-invalid-price-message">'
 										+ shippingZoneMethodsLocalizeScript.strings.invalid_number_format
 										+ '</span>').insertAfter( this );
-									modal.find( '#btn-ok' ).attr( 'disabled', 'disabled' );
-									modal.find( '.wc-shipping-method-add-class-costs').hide();
 								}
+								// Only allow saving when no price field in the modal is invalid.
+								const hasInvalidPrice = modal.find( '.wc-shipping-invalid-price' ).length > 0;
+								modal.find( '#btn-ok' ).prop( 'disabled', hasInvalidPrice );
+								modal.find( '.wc-shipping-method-add-class-costs' ).toggle( ! hasInvalidPrice );
 							});
 
 							$('.wc-shipping-modal-price').on('blur', function() {
