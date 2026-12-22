@@ -64,6 +64,51 @@ test( 'rejects invalid extension config before producing outputs', ( context ) =
 	);
 } );
 
+test( 'rejects PHPUnit leg environment names the runners cannot export', ( context ) => {
+	const directory = fixture( context, {
+		phpunit: {
+			legs: [ { php: '8.4', env: { _STORAGE: 'hpos', STORAGE: 'cpt' } } ],
+		},
+	} );
+	const result = spawnSync( 'bash', [ reader ], {
+		cwd: directory,
+		encoding: 'utf8',
+	} );
+	assert.equal( result.status, 1 );
+	assert.match(
+		result.stderr,
+		/legs\[0\]\.env key: "_STORAGE" does not match/
+	);
+	assert.doesNotMatch( result.stderr, /"STORAGE"/ );
+} );
+
+test( 'checks installed versions only when a leg uses both minimums', ( context ) => {
+	const directory = fixture( context, {
+		phpunit: {
+			legs: [
+				{ php: '8.4', wp: 'minimum', wc: 'minimum' },
+				{ php: '8.4', wp: 'minimum' },
+			],
+		},
+	} );
+	fs.writeFileSync(
+		path.join( directory, 'example-extension.php' ),
+		' * Requires at least: 6.8\n * WC requires at least: 10.4\n'
+	);
+	const result = spawnSync( 'bash', [ reader, '--phpunit-matrix' ], {
+		cwd: directory,
+		encoding: 'utf8',
+	} );
+	assert.equal( result.status, 0, result.stderr );
+	assert.deepEqual(
+		JSON.parse( result.stdout ).map( ( { wc, floor } ) => [ wc, floor ] ),
+		[
+			[ '10.4.0', true ],
+			[ 'latest', false ],
+		]
+	);
+} );
+
 test( 'preserves an older config without the ZIP PHP compatibility opt-in', ( context ) => {
 	const result = spawnSync( 'bash', [ reader ], {
 		cwd: fixture( context, {} ),

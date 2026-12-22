@@ -34,7 +34,7 @@ if ! command -v jq >/dev/null; then
 fi
 
 # The subset of JSON Schema that woo-config.schema.json uses: type, enum, pattern, required,
-# properties, additionalProperties, items and $ref into $defs.
+# properties, propertyNames, additionalProperties, items and $ref into $defs.
 errors=$(jq -r --slurpfile schema "$schema" '
 	def check($node; $path):
 		(if $node | has("$ref") then $schema[0]["$defs"][$node["$ref"] | split("/") | last] else $node end) as $s
@@ -46,6 +46,7 @@ errors=$(jq -r --slurpfile schema "$schema" '
 			(if $s.enum != null and ($s.enum | any(. == $value) | not) then "\($path): \($value | tojson) is not one of \($s.enum | tojson)" else empty end),
 			(if $type == "string" and $s.pattern != null and ($value | test($s.pattern) | not) then "\($path): \($value | tojson) does not match \($s.pattern)" else empty end),
 			(if $type == "object" then
+				(if $s.propertyNames != null then $value | keys[] | check($s.propertyNames; "\($path) key") else empty end),
 				(($s.required // [])[] | select(. as $key | $value | has($key) | not) | "\($path): missing \(.)"),
 				($value | to_entries[] | .key as $key | .value
 					| if ($s.properties // {}) | has($key) then check($s.properties[$key]; "\($path).\($key)")
@@ -257,7 +258,7 @@ phpunit_matrix() {
 				coverage: (.coverage // false),
 				env: (.env // {}),
 				pluginVersions: $pluginVersions,
-				floor: ($legwp == "minimum")
+				floor: ($legwp == "minimum" and $legwc == "minimum")
 			}
 			| . + { label: "PHP \(.php) / WP \(.wp) / WC \(.wc)\(if (.env | length) > 0 then " / " + (.env | to_entries | map("\(.key)=\(.value)") | join(", ")) else "" end)\($pinned | map(" / \(.key) \(.value)") | join(""))\(if $script and $script != "test:php:unit" then " / " + $script else "" end)" }
 		]

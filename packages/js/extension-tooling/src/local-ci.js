@@ -7,6 +7,7 @@ const yaml = require( 'js-yaml' );
 const picomatch = require( 'picomatch' );
 
 const reader = path.join( __dirname, '../bin/woo-config.sh' );
+const jobRunner = path.join( __dirname, '../bin/local-ci-job.sh' );
 const stubs = 'tools/php-stubs';
 const phpStanVersion = '8.4';
 const typosVersion = '1.51.1';
@@ -365,11 +366,7 @@ function prepare( args ) {
 			break;
 		}
 		case 'phpunit':
-			execute( 'bash', [
-				path.join( __dirname, '../bin/local-ci-job.sh' ),
-				type,
-				'--check',
-			] );
+			execute( 'bash', [ jobRunner, type, '--check' ] );
 			break;
 		case 'qit-package':
 		case 'js': {
@@ -395,7 +392,9 @@ function prepare( args ) {
 			}
 			checkVersion( 'Node.js', process.versions.node, node );
 			checkVersion( 'pnpm', output( 'pnpm', [ '--version' ] ), pnpm );
-			if ( type === 'js' && ! checkOnly ) {
+			if ( type === 'qit-package' ) {
+				execute( 'bash', [ jobRunner, type, '--check' ] );
+			} else if ( ! checkOnly ) {
 				execute( 'pnpm', [
 					'install',
 					'--frozen-lockfile',
@@ -416,6 +415,29 @@ function prepare( args ) {
 	}
 }
 
+function qitCheckerCommit() {
+	const refs = new Set();
+	for ( const file of fs.globSync( '.github/workflows/*.{yml,yaml}' ) ) {
+		const jobs = yaml.load( fs.readFileSync( file, 'utf8' ) )?.jobs ?? {};
+		for ( const job of Object.values( jobs ) ) {
+			const ref =
+				/^woocommerce\/\.github\/\.github\/workflows\/plugin-pr-ci(?:-private-deps)?\.yml@(.+)$/.exec(
+					job?.uses
+				)?.[ 1 ];
+			if ( ref ) {
+				refs.add( ref );
+			}
+		}
+	}
+	const [ sha ] = refs;
+	if ( refs.size !== 1 || ! /^[0-9a-f]{40}$/.test( sha ) ) {
+		throw new Error(
+			'Expected one pinned woocommerce/.github PR workflow commit in .github/workflows.'
+		);
+	}
+	return sha;
+}
+
 function run( args ) {
 	if ( args.length !== 1 ) {
 		throw new Error(
@@ -427,18 +449,10 @@ function run( args ) {
 	);
 	switch ( type ) {
 		case 'qit-package':
-			execute( 'bash', [
-				path.join( __dirname, '../bin/local-ci-job.sh' ),
-				type,
-				slug,
-			] );
+			execute( 'bash', [ jobRunner, type, slug, qitCheckerCommit() ] );
 			break;
 		case 'phpunit':
-			execute( 'bash', [
-				path.join( __dirname, '../bin/local-ci-job.sh' ),
-				type,
-				JSON.stringify( leg ),
-			] );
+			execute( 'bash', [ jobRunner, type, JSON.stringify( leg ) ] );
 			break;
 		case 'php-lint': {
 			if ( ! baseSHA ) {

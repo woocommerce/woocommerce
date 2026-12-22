@@ -9,11 +9,14 @@ if [[ $job == phpunit ]]; then
 		echo 'Run PHPUnit as a non-root user in a dedicated Docker image with gh local-ci --docker.' >&2
 		exit 1
 	fi
-	for tool in mysqld mysql mysqladmin composer svn wp; do
-		command -v "$tool" >/dev/null || { echo "Missing $tool in the PHPUnit image." >&2; exit 1; }
-	done
-	[[ $2 != --check ]] || exit 0
+	tools=(git jq curl tar mysqld mysql mysqladmin composer svn wp)
+else
+	tools=(git jq curl zip unzip npm)
 fi
+for tool in "${tools[@]}"; do
+	command -v "$tool" >/dev/null || { echo "Missing $tool for the $job job." >&2; exit 1; }
+done
+[[ $2 != --check ]] || exit 0
 
 work=$(mktemp -d)
 cleanup() {
@@ -25,19 +28,17 @@ cleanup() {
 }
 trap cleanup EXIT
 work=$(cd "$work" && pwd -P)
-git clone -q --local --no-checkout . "$work/plugin"
-git -C "$work/plugin" checkout -q --detach "$(git rev-parse HEAD)"
+# Another user can own the Docker checkout. Git only reads this exception from a config file.
+checkout=$(pwd -P)
+git config --file "$work/gitconfig" --add safe.directory "$checkout"
+git config --file "$work/gitconfig" --add safe.directory "$checkout/.git"
+GIT_CONFIG_GLOBAL="$work/gitconfig" git -c advice.detachedHead=false clone -q --no-local "$checkout" "$work/plugin"
 cd "$work/plugin"
 
 if [[ $job == qit-package ]]; then
 	# Run the checker from the woocommerce/.github commit that the plugin's PR
 	# workflow pins, including package discovery and both reporters.
-	sha=$(grep -rhoE 'woocommerce/\.github/\.github/workflows/plugin-pr-ci(-private-deps)?\.yml@[0-9a-f]{40}' .github/workflows | sed 's/.*@//' | sort -u || true)
-	if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
-		echo 'Expected one pinned woocommerce/.github PR workflow commit in .github/workflows.' >&2
-		exit 1
-	fi
-	url=https://raw.githubusercontent.com/woocommerce/.github/$sha/actions/plugin-release-tools/qit-prepare.sh
+	url=https://raw.githubusercontent.com/woocommerce/.github/$3/actions/plugin-release-tools/qit-prepare.sh
 	curl --fail --silent --show-error --proto '=https' --max-time 60 --retry 2 -o "$work/check.sh" "$url"
 	RUNNER_TEMP="$work" PLUGIN_SLUG="$2" bash "$work/check.sh" check
 	exit 0

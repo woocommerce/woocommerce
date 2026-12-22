@@ -726,6 +726,8 @@ test( 'runs the QIT package checker from the pinned shared PR workflow', ( conte
 			{
 				PATH: `${ bin }${ path.delimiter }${ process.env.PATH }`,
 				CURL_LOG: curlLog,
+				// Docker checkouts can belong to another user.
+				GIT_TEST_ASSUME_DIFFERENT_OWNER: '1',
 			}
 		);
 	const caller = ( workflow, sha ) =>
@@ -740,7 +742,9 @@ test( 'runs the QIT package checker from the pinned shared PR workflow', ( conte
 	write(
 		directory,
 		'.github/workflows/ci.yml',
-		caller( 'plugin-pr-ci-private-deps.yml', pinned )
+		`# was: woocommerce/.github/.github/workflows/plugin-pr-ci.yml@${ 'd'.repeat(
+			40
+		) }\n` + caller( 'plugin-pr-ci-private-deps.yml', pinned )
 	);
 	write(
 		directory,
@@ -767,6 +771,42 @@ test( 'runs the QIT package checker from the pinned shared PR workflow', ( conte
 	assert.notEqual( result.status, 0 );
 	assert.match( result.stderr, /Expected one pinned woocommerce\/\.github/ );
 	assert.ok( ! fs.existsSync( curlLog ) );
+
+	fs.unlinkSync( path.join( directory, '.github/workflows/manual.yml' ) );
+	write(
+		directory,
+		'.github/workflows/ci.yml',
+		`# was: ${ pinned }\n` + caller( 'plugin-pr-ci.yml', 'trunk' )
+	);
+	result = run();
+	assert.notEqual( result.status, 0 );
+	assert.match( result.stderr, /Expected one pinned woocommerce\/\.github/ );
+} );
+
+test( 'reports a missing QIT package tool before the job starts', ( context ) => {
+	const { directory } = plugin( context );
+	const bin = path.join( directory, 'tools' );
+	for ( const tool of [ 'git', 'jq', 'zip', 'unzip', 'npm' ] ) {
+		write( directory, `tools/${ tool }`, '' );
+		fs.chmodSync( path.join( bin, tool ), 0o755 );
+	}
+	const check = () =>
+		command(
+			directory,
+			'/bin/bash',
+			[
+				path.join( __dirname, '../bin/local-ci-job.sh' ),
+				'qit-package',
+				'--check',
+			],
+			{ PATH: bin }
+		);
+	const result = check();
+	assert.equal( result.status, 1 );
+	assert.match( result.stderr, /Missing curl/ );
+	write( directory, 'tools/curl', '' );
+	fs.chmodSync( path.join( bin, 'curl' ), 0o755 );
+	assert.equal( check().status, 0 );
 } );
 
 test( 'resolves previous WordPress like Actions and drops only that leg when offline', ( context ) => {
