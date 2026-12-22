@@ -417,7 +417,7 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 
 		update_option( 'woocommerce_logs_default_handler', WC_Log_Handler_DB::class );
 		delete_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY );
-		$break_source_query = static fn( string $query ): string => false !== strpos( $query, 'SELECT DISTINCT source' ) ? 'SELECT * FROM missing_table' : $query;
+		$break_source_query = static fn( string $query ): string => false !== strpos( $query, 'SELECT DISTINCT' ) ? 'SELECT * FROM missing_table' : $query;
 		add_filter( 'query', $break_source_query );
 
 		$suppress = $wpdb->suppress_errors( true );
