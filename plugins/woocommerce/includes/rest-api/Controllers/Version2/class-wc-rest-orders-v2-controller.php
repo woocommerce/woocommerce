@@ -71,13 +71,32 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 	/**
 	 * Order whose item set_item() is preparing, so new line items are priced at the order's tax location.
 	 *
-	 * Protected so subclasses overriding set_item() share the same property;
-	 * a private property would silently disconnect the override from
-	 * prepare_line_items(), which reads it to price new items.
-	 *
 	 * @var WC_Order|null
 	 */
-	protected $order_for_item = null;
+	private $order_for_item = null;
+
+	/**
+	 * Whether set_item() defers saving existing items and applying their stock
+	 * adjustments until the request has been validated.
+	 *
+	 * Subclasses that validate the prepared order before saving it can set
+	 * this to true and call apply_deferred_stock_adjustments() once validation
+	 * has passed, so that a rejected request persists nothing. When false,
+	 * items are saved and stock is adjusted during preparation, as before.
+	 *
+	 * @var bool
+	 */
+	protected $defer_item_persistence = false;
+
+	/**
+	 * Stock adjustments deferred by set_item() while preparing an order, in
+	 * preparation order. Each entry holds the item, the quantity to adjust
+	 * against (null to use the item's prepared quantity), and whether the
+	 * "Adjusted stock" order note should be added when the adjustment runs.
+	 *
+	 * @var array<int, array{item: WC_Order_Item, quantity: int|null, note: bool}>
+	 */
+	protected $deferred_stock_adjustments = array();
 
 	/**
 	 * Register the routes for orders.
@@ -1249,7 +1268,7 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 		// If creating the order, add the item to it.
 		if ( 'create' === $action ) {
 			$order->add_item( $item );
-		} else {
+		} elseif ( ! $this->defer_item_persistence ) {
 			$item->save();
 		}
 
@@ -1258,9 +1277,63 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 			'line_items' === $item_type
 			&& in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true )
 		) {
-			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
-			$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
-			if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
+			if ( $this->defer_item_persistence ) {
+				$this->deferred_stock_adjustments[] = array(
+					'item'     => $item,
+					'quantity' => null,
+					'note'     => true,
+				);
+			} else {
+				require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
+				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
+					$order->add_order_note(
+						sprintf(
+							// translators: %s item name.
+							__( 'Adjusted stock: %s', 'woocommerce' ),
+							sprintf(
+								'%1$s (%2$s&rarr;%3$s)',
+								$item->get_name(),
+								$changed_stock['from'],
+								$changed_stock['to']
+							)
+						),
+						false,
+						true
+					);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Apply the stock adjustments deferred while preparing an order.
+	 *
+	 * Runs the same adjustments, in the same order, that set_item() and
+	 * remove_item() would otherwise have applied during preparation, including
+	 * the "Adjusted stock" order notes for quantity changes. Does nothing
+	 * unless a subclass deferred persistence for this request.
+	 *
+	 * @param WC_Order $order Order being saved.
+	 * @return void
+	 */
+	protected function apply_deferred_stock_adjustments( $order ) {
+		if ( empty( $this->deferred_stock_adjustments ) ) {
+			return;
+		}
+
+		$adjustments                          = $this->deferred_stock_adjustments;
+		$this->deferred_stock_adjustments = array();
+
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		foreach ( $adjustments as $adjustment ) {
+			$item          = $adjustment['item'];
+			$changed_stock = null === $adjustment['quantity']
+				? wc_maybe_adjust_line_item_product_stock( $item )
+				: wc_maybe_adjust_line_item_product_stock( $item, $adjustment['quantity'] );
+
+			if ( $adjustment['note'] && is_array( $changed_stock ) ) {
 				$order->add_order_note(
 					sprintf(
 						// translators: %s item name.

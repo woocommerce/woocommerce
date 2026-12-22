@@ -39,6 +39,25 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	protected $namespace = 'wc/v3';
 
 	/**
+	 * Defer item saves and stock adjustments during preparation until the
+	 * prepared order has been validated (see validate_coupons()), so a
+	 * rejected update persists nothing.
+	 *
+	 * @var bool
+	 */
+	protected $defer_item_persistence = true;
+
+	/**
+	 * Coupon codes validated by save_object() for the request currently being
+	 * saved, so calculate_coupons() does not validate them a second time.
+	 * Null while no request has been pre-validated. Request-local: reset at
+	 * the start of every save_object() call.
+	 *
+	 * @var string[]|null
+	 */
+	private $prepared_coupon_codes = null;
+
+	/**
 	 * Validate the coupons in a request against an order, without changing anything.
 	 *
 	 * Mirrors every rejection calculate_coupons() can produce, including the
@@ -82,9 +101,25 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			$coupon_code = wc_format_coupon_code( wc_clean( $coupon_code ) );
 			$coupon      = new WC_Coupon( $coupon_code );
 
-			// Skip check if the coupon is already applied to the order, as this could wrongly throw an error for single-use coupons.
 			if ( ! in_array( wc_strtolower( $coupon_code ), $current_order_coupon_codes, true ) ) {
 				$check_result = $discounts->is_coupon_valid( $coupon );
+				if ( is_wp_error( $check_result ) ) {
+					throw new WC_REST_Exception( 'woocommerce_rest_' . $check_result->get_error_code(), $check_result->get_error_message(), 400 );
+				}
+			} elseif ( $coupon->get_id() ) {
+				// The coupon is already applied to the order. Its eligibility
+				// must still be checked against the proposed order state: the
+				// update may have removed the items, or changed the totals,
+				// that made it eligible. Usage limits are excluded, because
+				// the order's own recorded use is released before the coupon
+				// is re-applied (see WC_Order::remove_coupon()); counting it
+				// here would wrongly throw an error for single-use coupons.
+				// The copy is validated in memory only and never saved.
+				$check_coupon = new WC_Coupon( $coupon->get_id() );
+				$check_coupon->set_usage_limit( 0 );
+				$check_coupon->set_usage_limit_per_user( 0 );
+
+				$check_result = $discounts->is_coupon_valid( $check_coupon );
 				if ( is_wp_error( $check_result ) ) {
 					throw new WC_REST_Exception( 'woocommerce_rest_' . $check_result->get_error_code(), $check_result->get_error_message(), 400 );
 				}
@@ -127,9 +162,15 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 			// Guest usage limit per user, checked in WC_Order::apply_coupon()
 			// against the order's billing email when the order has no customer.
-			$data_store = $coupon->get_data_store();
+			// For a coupon already applied to this order, the counted usage
+			// includes the order's own recorded use, which is released before
+			// the coupon is re-applied; that check is therefore left to
+			// WC_Order::apply_coupon() for applied coupons and mirrored here
+			// only for coupons new to the order.
+			$coupon_is_applied = in_array( wc_strtolower( $coupon->get_code() ), $current_order_coupon_codes, true );
+			$data_store        = $coupon->get_data_store();
 
-			if ( $data_store && 0 === $order->get_customer_id() && is_callable( array( $data_store, 'get_usage_by_email' ) ) ) {
+			if ( ! $coupon_is_applied && $data_store && 0 === $order->get_customer_id() && is_callable( array( $data_store, 'get_usage_by_email' ) ) ) {
 				$usage_count = $data_store->get_usage_by_email( $coupon, $order->get_billing_email() );
 
 				if ( 0 < $coupon->get_usage_limit_per_user() && $usage_count >= $coupon->get_usage_limit_per_user() ) {
@@ -154,7 +195,12 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			return false;
 		}
 
-		$coupon_codes = $this->validate_coupons( $request, $order );
+		// Reuse the codes save_object() already validated for this request
+		// when available, so each coupon is validated once per request.
+		// WC_Order::apply_coupon() below remains the authoritative check.
+		$coupon_codes = null !== $this->prepared_coupon_codes
+			? $this->prepared_coupon_codes
+			: $this->validate_coupons( $request, $order );
 
 		// Remove all coupons first to ensure calculation is correct.
 		foreach ( $order->get_items( 'coupon' ) as $existing_coupon ) {
@@ -303,8 +349,18 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		}
 
 		if ( 'line_items' === $item_type ) {
-			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
-			wc_maybe_adjust_line_item_product_stock( $item, 0 );
+			if ( $this->defer_item_persistence ) {
+				// Restoring the item's stock is deferred until the request
+				// has been validated; see apply_deferred_stock_adjustments().
+				$this->deferred_stock_adjustments[] = array(
+					'item'     => $item,
+					'quantity' => 0,
+					'note'     => false,
+				);
+			} else {
+				require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+				wc_maybe_adjust_line_item_product_stock( $item, 0 );
+			}
 		}
 
 		/**
@@ -320,88 +376,6 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	}
 
 	/**
-	 * Wrapper method to create or update order items.
-	 *
-	 * Mirrors WC_REST_Orders_V2_Controller::set_item(), except that existing
-	 * items are not saved here: the order's own save persists them (see
-	 * WC_Abstract_Order::save_items()), and saving during preparation would
-	 * persist the change before the request has been fully validated.
-	 *
-	 * @param WC_Order $order     Order object.
-	 * @param string   $item_type The item type (from the request, not from the item, e.g. 'line_items' rather than 'line_item').
-	 * @param array    $posted    Item provided in the request body.
-	 * @throws WC_REST_Exception If item ID is not associated with order.
-	 */
-	protected function set_item( $order, $item_type, $posted ): void {
-		if ( ! empty( $posted['id'] ) ) {
-			$action = 'update';
-		} else {
-			$action = 'create';
-		}
-
-		$method = 'prepare_' . $item_type;
-		$item   = null;
-
-		// Verify provided line item ID is associated with order.
-		if ( 'update' === $action ) {
-			$item = $order->get_item( absint( $posted['id'] ), false );
-
-			if ( ! $item ) {
-				throw new WC_REST_Exception( 'woocommerce_rest_invalid_item_id', __( 'Order item ID provided is not associated with order.', 'woocommerce' ), 400 );
-			}
-		}
-
-		// Prepare item data.
-		$this->order_for_item = $order;
-		try {
-			$item = $this->$method( $posted, $action, $item );
-		} finally {
-			$this->order_for_item = null;
-		}
-
-		/**
-		 * Allow extensions be notified before the item is saved.
-		 *
-		 * @param WC_Order_Item $item The item object.
-		 * @param array         $posted The item data.
-		 *
-		 * @since 4.5.0.
-		 */
-		do_action( 'woocommerce_rest_set_order_item', $item, $posted );
-
-		// If creating the order, add the item to it. Existing items are left
-		// unsaved in the order's collection on purpose; see the method docblock.
-		if ( 'create' === $action ) {
-			$order->add_item( $item );
-		}
-
-		// Maybe update product stock quantity.
-		if (
-			'line_items' === $item_type
-			&& in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true )
-		) {
-			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
-			$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
-			if ( is_array( $changed_stock ) ) {
-				$order->add_order_note(
-					sprintf(
-						// translators: %s item name.
-						__( 'Adjusted stock: %s', 'woocommerce' ),
-						sprintf(
-							'%1$s (%2$s&rarr;%3$s)',
-							$item->get_name(),
-							$changed_stock['from'],
-							$changed_stock['to']
-						)
-					),
-					false,
-					true
-				);
-			}
-		}
-	}
-
-	/**
 	 * Save an object data.
 	 *
 	 * @since  3.0.0
@@ -412,6 +386,12 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 */
 	protected function save_object( $request, $creating = false ) {
 		$object = null;
+
+		// Request-local state: never let one request (or one batch
+		// sub-request) inherit another request's validation or deferrals.
+		$this->prepared_coupon_codes      = null;
+		$this->deferred_stock_adjustments = array();
+
 		try {
 			$object = $this->prepare_object_for_database( $request, $creating );
 
@@ -444,8 +424,14 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				// is saved, so a request with an invalid coupon is rejected
 				// without persisting the other changes it carries.
 				if ( $object instanceof WC_Order ) {
-					$this->validate_coupons( $request, $object );
+					$this->prepared_coupon_codes = $this->validate_coupons( $request, $object );
 				}
+
+				// Validation passed: apply the stock adjustments deferred
+				// during preparation, before totals are calculated and saved.
+				if ( $object instanceof WC_Order ) {
+			$this->apply_deferred_stock_adjustments( $object );
+		}
 
 				// If items have changed, recalculate order totals.
 				if ( isset( $request['billing'] ) || isset( $request['shipping'] ) || isset( $request['line_items'] ) || isset( $request['shipping_lines'] ) || isset( $request['fee_lines'] ) || isset( $request['coupon_lines'] ) ) {
