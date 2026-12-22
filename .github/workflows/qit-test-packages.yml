@@ -319,5 +319,5 @@ jobs:
                   stable_line=$(cut -d. -f1-2 <<< "$STABLE")
                   if [[ $REF == refs/tags/* && $LABELS != *latest* \
                       && $(printf '%s\n' "${tag%.*}" "$stable_line" | sort -V | tail -n 1) == "${tag%.*}" ]]; then
-                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. Release: Update stable tag starts the run that moves it when the stable line becomes ${tag%.*}."
+                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. Release: Update stable tag starts the run that moves it when the stable tag moves to a published ${tag%.*} release."
                   fi
