@@ -691,11 +691,12 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not add a new line that an order field removed.
+	 * @testdox Should not add a new line that an order field removed, or give it to the callbacks.
 	 */
 	public function test_does_not_add_a_new_line_that_an_order_field_removed(): void {
+		$objects = array();
 		$this->enable_extensible_abilities(
-			static function (): void {
+			static function () use ( &$objects ): void {
 				ExtensibleAbilities::register_field(
 					array(
 						'resource'       => 'order',
@@ -708,6 +709,26 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 									$order->remove_item( $key );
 								}
 							}
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$objects ) {
+							$objects[] = count( $context->objects() );
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$objects ) {
+							$objects[] = count( $context->saved() );
+							return null;
 						},
 					)
 				);
@@ -728,6 +749,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertSame( $ids, array_keys( wc_get_order( $order->get_id() )->get_items() ) );
+		$this->assertSame( array( 1 ), $objects, 'The callbacks should only get the order.' );
 	}
 
 	/**

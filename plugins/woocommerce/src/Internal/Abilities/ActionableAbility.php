@@ -198,11 +198,12 @@ abstract class ActionableAbility extends Ability {
 	 * @since 11.5.0
 	 *
 	 * @param object $subject The object, with its fields set.
-	 * @return \WP_Error|array<int, array{0: object, 1: string, 2: string}> A WP_Error refuses the call. Otherwise the other objects that a
-	 *         `stage_callback` added or changed, such as an order line, with their resource and their name in refusals. Their validators run too.
+	 * @return \WP_Error|array<int, array{0: object, 1: string, 2: string}>|null A WP_Error refuses the call. A list replaces the objects that
+	 *         change() returned, when a `stage_callback` can add, change or remove some, such as order lines. Each has its resource and its name
+	 *         in refusals. Null keeps them.
 	 */
 	protected function after_field_writes( $subject ) {
-		return array();
+		return null;
 	}
 
 	/**
@@ -288,18 +289,22 @@ abstract class ActionableAbility extends Ability {
 
 		if ( ! $core_refused ) {
 			try {
-				$added = $this->after_field_writes( $subject );
+				$others = $this->after_field_writes( $subject );
 			} catch ( \Throwable $e ) {
 				$this->log_failure( 'change', $e );
 				return self::save_failed();
 			}
-			$core_refused = is_wp_error( $added );
-			if ( is_wp_error( $added ) ) {
-				$refused->merge_from( $added );
-				$added = array();
-			}
-			foreach ( $added as list( $object, $resource_name, $label ) ) {
-				$objects[] = array( $object, array(), $resource_name, $label );
+			$core_refused = is_wp_error( $others );
+			if ( is_wp_error( $others ) ) {
+				$refused->merge_from( $others );
+			} elseif ( null !== $others ) {
+				$known   = array_column( $objects, 0 );
+				$entries = array( $objects[0] );
+				foreach ( $others as list( $object, $resource_name, $label ) ) {
+					$index     = array_search( $object, $known, true );
+					$entries[] = false === $index ? array( $object, array(), $resource_name, $label ) : $objects[ $index ];
+				}
+				$objects = $entries;
 			}
 		}
 

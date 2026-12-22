@@ -124,17 +124,19 @@ trait OrderEditTrait {
 	 * Otherwise the save calculates the totals, with a line or a price that a `stage_callback` added.
 	 *
 	 * @param \WC_Order $order Order.
-	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}> The lines that the input does not
-	 *         name and a field write added or changed, for their validators and save callbacks.
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}> The lines of the order that the input
+	 *         names, or that a field write added or changed, for their validators and save callbacks.
 	 */
 	private function finish_line_changes( \WC_Order $order ) {
 		$lines = $order->get_items( self::line_types() );
 		// The lines of the order decide what is saved, so a new line that a field removed is not added.
 		$this->products_to_add = array_values( array_filter( $this->products_to_add, static fn( $entry ) => ! isset( $entry[2] ) || in_array( $entry[2], $lines, true ) ) );
 
+		$this->line_objects = array_values( array_filter( $this->line_objects, static fn( $entry ) => in_array( $entry[0], $lines, true ) ) );
+
 		$named    = array_column( $this->line_objects, 0 );
 		$previews = array_column( $this->products_to_add, 2 );
-		$unnamed  = array();
+		$saving   = array_map( static fn( $entry ) => array( $entry[0], $entry[2], $entry[3] ), $this->line_objects );
 		$changed  = ! empty( $this->products_to_add );
 
 		$product_added   = $changed;
@@ -161,7 +163,7 @@ trait OrderEditTrait {
 				continue;
 			}
 			if ( ! in_array( $item, $named, true ) ) {
-				$unnamed[] = array( $item, 'order_item', self::line_label( $item ) );
+				$saving[] = array( $item, 'order_item', self::line_label( $item ) );
 			}
 		}
 		$this->removed_lines = array_diff_key( $this->lines_at_start, self::lines_by_id( $lines ) );
@@ -171,7 +173,7 @@ trait OrderEditTrait {
 		}
 
 		if ( $order->get_id() && ! $order->is_editable() ) {
-			return $changed ? self::order_not_editable( $order ) : array();
+			return $changed ? self::order_not_editable( $order ) : $saving;
 		}
 		if ( $coupons_changed ) {
 			return self::coupon_line_changed();
@@ -179,7 +181,7 @@ trait OrderEditTrait {
 		if ( $changed || $this->lines_sent ) {
 			$this->stage_line_totals( $order, $product_added );
 		}
-		return $unnamed;
+		return $saving;
 	}
 
 	/**
