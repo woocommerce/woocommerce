@@ -8,6 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\Domain\StoreLogsQuery;
 use Automattic\WooCommerce\Internal\Admin\Logging\FileV2\FileController;
 use Automattic\WooCommerce\Internal\Admin\Logging\LogHandlerFileV2;
 use Automattic\WooCommerce\Internal\Admin\Logging\Settings;
@@ -431,6 +432,22 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_store_log_unavailable', $result->get_error_code() );
 		$this->assertFalse( get_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY ), 'A failed query should not be cached as an empty source list.' );
+	}
+
+	/**
+	 * @testdox Should stop reading a log file at the size taken before the read, so lines written meanwhile are left out.
+	 */
+	public function test_stops_reading_a_file_at_the_given_end(): void {
+		$time   = time();
+		$before = gmdate( 'c', $time ) . " INFO before\n";
+		wc_get_container()->get( FileController::class )->write_to_file( 'wc_db_updates', $before . gmdate( 'c', $time ) . " INFO appended\n", $time );
+		$files      = wc_get_container()->get( FileController::class )->get_files( array( 'source' => 'wc_db_updates' ) );
+		$parse_file = new \ReflectionMethod( StoreLogsQuery::class, 'parse_file' );
+		$parse_file->setAccessible( true );
+
+		$entries = iterator_to_array( $parse_file->invoke( null, $files[0], 'wc_db_updates', 0, strlen( $before ) ), false );
+
+		$this->assertSame( array( 'before' ), array_column( $entries, 'message' ) );
 	}
 
 	/**

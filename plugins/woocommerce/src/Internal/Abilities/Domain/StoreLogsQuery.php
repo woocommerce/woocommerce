@@ -290,7 +290,10 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			if ( self::last_query_failed() ) {
 				return self::get_unavailable_error();
 			}
-			update_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY, $all_sources );
+			// A query can fail without an error, so an empty list is not cached.
+			if ( array() !== $all_sources ) {
+				update_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY, $all_sources );
+			}
 		}
 
 		return count( array_diff( $all_sources, self::READABLE_SOURCES ) );
@@ -359,12 +362,13 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		}
 		// Start one byte early, so a cut that lands on a line start keeps that line.
 		if ( $skip > 0 && 0 === fseek( $stream, $skip - 1 ) ) {
-			fgets( $stream );
+			fgets( $stream, max( 2, $end - $skip + 2 ) );
 		}
 
 		$entry = null;
 		while ( ftell( $stream ) < $end ) {
-			$line = fgets( $stream );
+			// fgets() reads at most length - 1 bytes.
+			$line = fgets( $stream, max( 2, $end - (int) ftell( $stream ) + 1 ) );
 			if ( false === $line ) {
 				break;
 			}
