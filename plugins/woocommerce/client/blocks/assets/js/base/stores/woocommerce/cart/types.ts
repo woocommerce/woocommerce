@@ -31,7 +31,9 @@ export type AddCartItemPayload = {
 	/** The amount to add to the cart. Defaults to 1 when omitted. */
 	quantity?: number;
 	/** The selected attributes, when the product is a variation. */
-	variation?: SelectedAttributes[];
+	variation?: SelectedAttributes[] | null;
+	/** Other `cart/add-item` props, such as those an extension accepts. */
+	[ extensionProp: string ]: unknown;
 };
 
 export type CartUpdateOptions = { showCartUpdatesNotices?: boolean };

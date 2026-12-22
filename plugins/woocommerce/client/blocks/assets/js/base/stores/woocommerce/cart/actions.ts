@@ -121,6 +121,36 @@ function productToken(
 }
 
 /**
+ * Builds the `add-item` request body and the pending line of an add.
+ *
+ * The body carries the payload's extension props, and the selection only when
+ * it has entries. The pending line carries only `id`, `quantity` and its own
+ * copy of the selection, so no caller object ends up in `state.cart.items`.
+ *
+ * @param payload The product to add.
+ * @param delta   The amount to add.
+ * @return The request body and the pending line.
+ */
+function toAddItem(
+	payload: AddCartItemPayload,
+	delta: number
+): { body: Record< string, unknown >; line: OptimisticCartItem } {
+	// The amount posted is `delta`, never the payload's own quantity.
+	const { id, quantity, variation, ...extensionProps } = payload;
+	const line = {
+		id,
+		quantity: delta,
+		...( variation?.length && {
+			variation: variation.map( ( { attribute, value } ) => ( {
+				attribute,
+				value,
+			} ) ),
+		} ),
+	} as OptimisticCartItem;
+	return { body: { ...extensionProps, ...line }, line };
+}
+
+/**
  * Merges the per-mutation `quantityChanges` records of every successful
  * mutation in a settled cycle into the single record dispatched with the
  * sync event.
@@ -526,12 +556,14 @@ const { actions } = store< Store >(
 			 * Adds `quantity` units of a product to the cart by posting `add-item`
 			 * with that amount, whatever line already holds the product. The
 			 * matching line shown rises by it at once, so rapid calls compound.
-			 * Never rejects on a request failure: the outcome carries it.
+			 * Never rejects on a request failure: the outcome carries it. Any other
+			 * payload prop, such as an extension's, is posted with the request.
 			 *
 			 * @param payload                        The product to add.
 			 * @param payload.id                     The product or variation id.
 			 * @param payload.quantity               The amount to add. Defaults to 1.
-			 * @param payload.variation              The selected attributes of a variation.
+			 * @param payload.variation              The selected attributes of a variation,
+			 *                                       or `null` for none.
 			 * @param options                        The call options.
 			 * @param options.showCartUpdatesNotices Whether to show the notices for
 			 *                                       the cart update. Defaults to true.
@@ -539,10 +571,13 @@ const { actions } = store< Store >(
 			 *         `{ success: false, error }` when it is rejected.
 			 */
 			*addCartItem(
-				{ id, quantity, variation }: AddCartItemPayload,
+				payload: AddCartItemPayload,
 				{ showCartUpdatesNotices = true }: CartUpdateOptions = {}
 			): AsyncAction< CartItemOutcome > {
 				preloadA11y();
+
+				const { id, quantity } = payload;
+				const variation = payload.variation ?? undefined;
 
 				// Find existing item
 				const existingItem = state.findItemInCart( { id, variation } );
@@ -561,11 +596,10 @@ const { actions } = store< Store >(
 
 				// A fresh payload for the add-item endpoint. It never copies the
 				// matched line's key, so the server owns cart-line identity.
-				const itemToSend = {
-					id,
-					quantity: delta,
-					...( variation && { variation } ),
-				} as OptimisticCartItem;
+				const { body: itemToSend, line: pendingLine } = toAddItem(
+					payload,
+					delta
+				);
 
 				// Capture cart state after optimistic updates for notice comparison.
 				let cartAfterOptimistic: typeof state.cart | null = null;
@@ -626,7 +660,7 @@ const { actions } = store< Store >(
 								}
 							} else {
 								// No existing item: push new optimistic item.
-								state.cart.items.push( itemToSend );
+								state.cart.items.push( pendingLine );
 							}
 							// Capture state after optimistic update.
 							cartAfterOptimistic = JSON.parse(
@@ -687,8 +721,9 @@ const { actions } = store< Store >(
 			/**
 			 * Adds several products to the cart in one cycle.
 			 *
-			 * Each item posts `add-item` with `{ id, quantity, variation? }`,
-			 * where `quantity` is the amount to add (1 when omitted), with the
+			 * Each item posts `add-item` with `{ id, quantity, variation? }` and
+			 * its other props, where `quantity` is the amount to add (1 when
+			 * omitted) and `variation` is left out when empty, with the
 			 * same optimistic update and notices as `addCartItem`. A request
 			 * failure shows an error notice and never rejects.
 			 *
@@ -728,9 +763,10 @@ const { actions } = store< Store >(
 						BatchProductCapture
 					>();
 					const promises = items.map( ( item ) => {
+						const variation = item.variation ?? undefined;
 						const existingItem = state.findItemInCart( {
 							id: item.id,
-							variation: item.variation,
+							variation,
 						} );
 
 						// As in `addCartItem`, the amount posted is the item's
@@ -741,13 +777,8 @@ const { actions } = store< Store >(
 
 						// A fresh payload for the add-item endpoint that never
 						// copies the matched line's key.
-						const itemToSend = {
-							id: item.id,
-							quantity: delta,
-							...( item.variation && {
-								variation: item.variation,
-							} ),
-						} as OptimisticCartItem;
+						const { body: itemToSend, line: pendingLine } =
+							toAddItem( item, delta );
 						const itemMeta: CartMutationMeta = {
 							quantityChanges: {
 								productsPendingAdd: [ item.id ],
@@ -762,7 +793,7 @@ const { actions } = store< Store >(
 						// here, before applyOptimistic mutates the cart. On
 						// subsequent encounters of the same product, add only
 						// the posted delta to the running deltaTotal.
-						const token = productToken( item.id, item.variation );
+						const token = productToken( item.id, variation );
 						const capture = batchProductCaptures.get( token );
 						if ( capture ) {
 							capture.deltaTotal += delta;
@@ -774,7 +805,7 @@ const { actions } = store< Store >(
 									lineMatchesProduct(
 										cartLine,
 										item.id,
-										item.variation
+										variation
 									)
 								) {
 									preAddTotal += cartLine.quantity;
@@ -785,7 +816,7 @@ const { actions } = store< Store >(
 							}
 							batchProductCaptures.set( token, {
 								id: item.id,
-								variation: item.variation,
+								variation,
 								preAddTotal,
 								deltaTotal: delta,
 								preExistingKeys,
@@ -804,7 +835,7 @@ const { actions } = store< Store >(
 									// the delta.
 									existingItem.quantity = targetQuantity;
 								} else {
-									state.cart.items.push( itemToSend );
+									state.cart.items.push( pendingLine );
 								}
 							},
 							meta: itemMeta,

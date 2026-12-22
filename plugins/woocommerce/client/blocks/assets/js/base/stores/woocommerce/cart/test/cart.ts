@@ -9,7 +9,13 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import type { Store, OptimisticCartItem, CartItemOutcome } from '../types';
+import type {
+	Store,
+	OptimisticCartItem,
+	CartItemOutcome,
+	AddCartItemPayload,
+} from '../types';
+import type { ProductScopesState } from '../../product-scopes';
 import { triggerAddedToCartEvent } from '../legacy-events';
 
 type MockStore = { state: Store[ 'state' ]; actions: Store[ 'actions' ] };
@@ -920,6 +926,104 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				mockState.cart.items.find( ( item ) => item.id === 77 )
 					?.quantity
 			).toBe( 1 );
+		} );
+	} );
+
+	describe( "adding a product scope's draft (use cases 1 and 10)", () => {
+		const selection = [
+			{ attribute: 'attribute_pa_color', value: 'blue' },
+			{ attribute: 'attribute_pa_size', value: 'm' },
+		];
+
+		/**
+		 * Loads the store with a named scope whose record holds a selection, a
+		 * quantity of 2 and a gift message, and returns the scope's draft.
+		 *
+		 * @return The loaded actions and the draft, as the scope gives it.
+		 */
+		async function loadDraft() {
+			const actions = await loadCartStore();
+			mockOtherStates[ 'woocommerce/products' ] = {
+				products: {},
+				productVariations: {},
+			};
+			const state = mockState as Store[ 'state' ] & ProductScopesState;
+			state.productScopes = {
+				gift: {
+					draftCartItem: {
+						id: 22,
+						variation: selection,
+						quantity: 2,
+						gift_message: 'Happy birthday',
+					},
+				},
+			};
+			const record = JSON.parse( JSON.stringify( state.productScopes ) );
+			const draft = state.findProductScope( {
+				productId: 22,
+				scopeName: 'gift',
+			} ).draftCartItem;
+			return { actions, state, record, draft };
+		}
+
+		it( 'addCartItem posts the draft once with its extension props, pushes a line of its own and leaves the record', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state, record, draft } = await loadDraft();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ) ] );
+
+			const outcome = await runAction(
+				actions.addCartItem( draft as AddCartItemPayload )
+			);
+
+			expect( outcome ).toEqual( { success: true } );
+			expect( captured ).toHaveLength( 1 );
+			expect( captured[ 0 ].body ).toEqual( {
+				id: 22,
+				quantity: 2,
+				variation: selection,
+				gift_message: 'Happy birthday',
+			} );
+			const pending = state.cart.items[ 1 ];
+			expect( pending ).toEqual( {
+				id: 22,
+				quantity: 2,
+				variation: selection,
+			} );
+			expect( pending.variation ).not.toBe(
+				state.productScopes.gift.draftCartItem.variation
+			);
+			expect( state.productScopes ).toEqual( record );
+
+			await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 3 } )
+			);
+			expect( captured[ 1 ].path ).toBe(
+				'/wc/store/v1/cart/update-item'
+			);
+			expect( state.cart.items[ 0 ].quantity ).toBe( 3 );
+		} );
+
+		it( 'batchAddCartItems posts each draft with its extension props', async () => {
+			const captured = mockBatchFetch();
+			const { actions, draft } = await loadDraft();
+			seedCart( [] );
+
+			await runAction(
+				actions.batchAddCartItems( [
+					draft as AddCartItemPayload,
+					{ id: 25, variation: null },
+				] )
+			);
+
+			expect( captured.map( ( request ) => request.body ) ).toEqual( [
+				{
+					id: 22,
+					quantity: 2,
+					variation: selection,
+					gift_message: 'Happy birthday',
+				},
+				{ id: 25, quantity: 1 },
+			] );
 		} );
 	} );
 
