@@ -1143,11 +1143,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Sets order tax (sum of cart and shipping tax). Used internally only.
+	 * Get the number of decimals to use when rounding monetary values for this order.
 	 *
-	 * @param string $value Value to set.
-	 * @return void
-	 * @throws WC_Data_Exception Exception may be thrown if value is invalid.
+	 * Uses the maximum of the store decimals and the order currency's locale decimals
+	 * so foreign-currency orders with more decimals than the store currency do not lose precision.
+	 *
+	 * @return int
 	 */
 	protected function get_price_decimals(): int {
 		$store_decimals = wc_get_price_decimals();
@@ -1158,11 +1159,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$currency_decimals = null;
-		if ( function_exists( 'WC' ) && WC()->countries ) {
-			foreach ( WC()->countries->get_locale_info() as $locale ) {
-				if ( isset( $locale['currency_code'], $locale['num_decimals'] ) && $currency === $locale['currency_code'] ) {
-					$currency_decimals = (int) $locale['num_decimals'];
-					break;
+		$locale_info_path  = defined( 'WC_ABSPATH' ) ? WC_ABSPATH . 'i18n/locale-info.php' : ( function_exists( 'WC' ) ? WC()->plugin_path() . '/i18n/locale-info.php' : '' );
+		if ( $locale_info_path && file_exists( $locale_info_path ) ) {
+			$locale_info = include $locale_info_path;
+			if ( is_array( $locale_info ) ) {
+				foreach ( $locale_info as $locale ) {
+					if ( isset( $locale['currency_code'], $locale['num_decimals'] ) && $currency === $locale['currency_code'] ) {
+						$currency_decimals = (int) $locale['num_decimals'];
+						break;
+					}
 				}
 			}
 		}
@@ -2904,17 +2909,45 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Helper function to sum and round line item values using the order's decimal precision.
+	 *
+	 * @param string $field Item field name ('subtotal' or 'total').
+	 * @return float
+	 */
+	protected function get_items_total_for_order( string $field ): float {
+		$decimals = $this->get_price_decimals();
+		if ( wc_get_price_decimals() === $decimals ) {
+			return wc_remove_number_precision(
+				$this->get_rounded_items_total(
+					$this->get_values_for_total( $field )
+				)
+			);
+		}
+
+		$scale           = pow( 10, $decimals );
+		$round_precision = max( 6, $decimals + 2 );
+		$values          = array_map(
+			function ( $item ) use ( $field, $scale, $round_precision ) {
+				$value = (float) $item[ $field ];
+				if ( ! $value ) {
+					return 0.0;
+				}
+				return NumberUtil::round( $value * $scale, $round_precision );
+			},
+			array_values( $this->get_items() )
+		);
+
+		return $this->get_rounded_items_total( $values ) / $scale;
+	}
+
+	/**
 	 * Helper function.
 	 * If you add all items in this order in cart again, this would be the cart subtotal (assuming all other settings are same).
 	 *
 	 * @return float Cart subtotal.
 	 */
 	protected function get_cart_subtotal_for_order() {
-		return wc_remove_number_precision(
-			$this->get_rounded_items_total(
-				$this->get_values_for_total( 'subtotal' )
-			)
-		);
+		return $this->get_items_total_for_order( 'subtotal' );
 	}
 
 	/**
@@ -2924,11 +2957,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return float Cart total.
 	 */
 	protected function get_cart_total_for_order() {
-		return wc_remove_number_precision(
-			$this->get_rounded_items_total(
-				$this->get_values_for_total( 'total' )
-			)
-		);
+		return $this->get_items_total_for_order( 'total' );
 	}
 
 	/**
