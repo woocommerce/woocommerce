@@ -48,7 +48,6 @@
 	"devDependencies": {
 		"@babel/core": "catalog:tooling",
 		"@types/jest": "catalog:types",
-		"@types/lodash": "catalog:types",
 		"@types/node": "catalog:types",
 		"@types/qs": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
@@ -60,9 +59,6 @@
 		"jest-environment-jsdom": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
-	},
-	"peerDependencies": {
-		"lodash": "^4.17.0"
 	},
 	"publishConfig": {
 		"access": "public",

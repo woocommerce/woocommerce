@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Remove lodash; scripts that use `window.lodash` must declare `lodash` as a dependency because `wc-date` no longer loads it.

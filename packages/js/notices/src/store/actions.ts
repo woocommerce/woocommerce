@@ -1,13 +1,14 @@
 /**
  * External dependencies
  */
-import { uniqueId } from 'lodash';
 import type { WPNoticeAction } from '@wordpress/notices/build-types/store/actions';
 
 /**
  * Internal dependencies
  */
 import { DEFAULT_CONTEXT, DEFAULT_STATUS } from './constants';
+
+let lastNoticeId = 0;
 
 export type Options = {
 	id: string;
@@ -62,7 +63,7 @@ export function createNotice(
 		speak = true,
 		isDismissible = true,
 		context = DEFAULT_CONTEXT,
-		id = uniqueId( context ),
+		id = `${ context }${ ++lastNoticeId }`,
 		actions = [],
 		type = 'default',
 		__unstableHTML,

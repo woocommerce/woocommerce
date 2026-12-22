@@ -1,14 +1,10 @@
 /**
- * External dependencies
- */
-import { partial } from 'lodash';
-
-/**
  * Internal dependencies
  */
 import { numberFormat, parseNumber, calculateDelta } from '../index';
 
-const defaultNumberFormat = partial( numberFormat, {} );
+const defaultNumberFormat = ( number?: number | string ) =>
+	numberFormat( {}, number );
 
 describe( 'numberFormat', () => {
 	it( 'should default to precision=null decimal=. thousands=,', () => {
