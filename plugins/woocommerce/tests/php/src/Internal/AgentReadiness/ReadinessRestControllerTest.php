@@ -386,7 +386,15 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertTrue( $checks['canonical_url']['timed_out'] );
 		$this->assertFalse( $checks['launched']['timed_out'] ?? false, 'Setup steps read settings, not pages' );
 
-		$view    = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		if ( is_multisite() ) {
+			// Only super admins can open Site Health on multisite.
+			grant_super_admin( get_current_user_id() );
+		}
+		$view = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		if ( is_multisite() ) {
+			// A super admin has every capability, so the filter below would do nothing.
+			revoke_super_admin( get_current_user_id() );
+		}
 		$message = ReadinessCheckPage::slow_pages_message();
 		$this->assertStringContainsString( 'took more than 5 seconds to respond', $message );
 		$this->assertSame( $message, $view['run']['message'], 'The page says it once, under Check again' );

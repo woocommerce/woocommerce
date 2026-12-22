@@ -1499,19 +1499,18 @@ class StoreOutputChecks {
 		$sent           = $responses->can_request( $url );
 		$first_response = $responses->post_json( $url, array() );
 		$first          = self::endpoint_answer( $first_response );
+		// Only the search's last try says whether it timed out: not the profile read that names the endpoint,
+		// nor a first try the retry got an answer after. So nothing below reads the profile again.
+		$responses->forget_timeout_read();
 		// Asked once more before it fails, so one slow or briefly refused request doesn't mark AI shopping as broken.
 		$answer = true === $first ? true : self::endpoint_answer( $responses->post_json_again( $url, array() ) );
 		if ( $sent ) {
 			// The first answer is read before the retry replaces it, so a recovery still says what was in the way.
 			$first_seen = self::seen_from( $first_response );
 			$recovered  = true === $answer && true !== $first ? $first_seen : '';
-			$seen       = true === $answer ? '' : self::search_seen( $responses );
+			$seen       = true === $answer ? '' : self::seen_from( $responses->post_json( $url, array() ) );
 			self::count_search_answer( $first, $answer, $seen, $recovered );
 		}
-		// Only the search's own last answer, read from the scan's copy, says whether it timed out: not the
-		// profile read that names the endpoint, nor a first try the retry got an answer after.
-		$responses->forget_timeout_read();
-		$responses->post_json( $url, array() );
 		return $answer;
 	}
 
