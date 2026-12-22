@@ -2921,19 +2921,24 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox Both list reads report malformed status filters before querying.
+	 * @testdox List, count and customer reads reject the same malformed status filters.
 	 */
-	public function test_list_and_count_reject_invalid_status_shapes(): void {
-		foreach ( array( 'list', 'count' ) as $method ) {
+	public function test_contract_reads_reject_invalid_status_shapes(): void {
+		$reads = array(
+			static fn ( array $args ) => Contracts::list( $args ),
+			static fn ( array $args ) => Contracts::count( $args ),
+			static fn ( array $args ) => Contracts::list_for_customer( 44, 20, 0, $args ),
+		);
+		foreach ( $reads as $read ) {
 			foreach ( array( null, false, 12, array( 'key' => ContractStatus::ACTIVE ) ) as $invalid ) {
 				$this->assert_validation_errors(
-					static fn () => Contracts::$method( array( 'status' => $invalid ) ),
+					static fn () => $read( array( 'status' => $invalid ) ),
 					array( array( ValidationErrorCode::INVALID_TYPE, 'status' ) )
 				);
 			}
 
 			$this->assert_validation_errors(
-				static fn () => Contracts::$method( array( 'status' => array( ContractStatus::ACTIVE, 42, '' ) ) ),
+				static fn () => $read( array( 'status' => array( ContractStatus::ACTIVE, 42, '' ) ) ),
 				array(
 					array( ValidationErrorCode::INVALID_TYPE, 'status.1' ),
 					array( ValidationErrorCode::REQUIRED, 'status.2' ),
@@ -3062,6 +3067,23 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 		$this->assertCount( 1, $views );
 		$this->assertSame( $suspended, $views[0]->get_id() );
+	}
+
+	/**
+	 * @testdox list_for_customer reports invalid status and owner filters together.
+	 */
+	public function test_list_for_customer_reports_both_invalid_filters(): void {
+		$args = array(
+			'status'         => null,
+			'extension_slug' => 'any',
+		);
+		$this->assert_validation_errors(
+			static fn () => Contracts::list_for_customer( 44, 20, 0, $args ),
+			array(
+				array( ValidationErrorCode::INVALID_TYPE, 'status' ),
+				array( ValidationErrorCode::INVALID_VALUE, 'extension_slug' ),
+			)
+		);
 	}
 
 	/**

@@ -709,7 +709,7 @@ final class Contracts {
 	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function list( array $args = array() ): array {
-		$filtered_args = self::get_list_args( $args, __METHOD__ );
+		$filtered_args = self::get_list_args( $args, self::LIST_KEYS, __METHOD__ );
 		return self::views( ( new ContractRepository() )->query( $filtered_args ) );
 	}
 
@@ -736,28 +736,41 @@ final class Contracts {
 	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function count( array $args = array() ): int {
-		$filtered_args = self::get_list_args( $args, __METHOD__ );
+		$filtered_args = self::get_list_args( $args, self::LIST_KEYS, __METHOD__ );
 		return ( new ContractRepository() )->count( $filtered_args );
 	}
 
 	/**
 	 * Keep single strings distinct from lists so an unknown string can still mean no filter.
 	 *
-	 * @param array<string, mixed> $args   Query arguments.
-	 * @param string               $method Calling method for unknown-key notices.
+	 * @param array<string, mixed> $args    Query arguments.
+	 * @param array<string, true>  $allowed Accepted keys for this read.
+	 * @param string               $method  Calling method for unknown-key notices.
 	 * @return array<string, mixed>
-	 * @throws ValidationException If the status filter has an invalid shape.
+	 * @throws ValidationException If the status or owner filter is invalid.
 	 */
-	private static function get_list_args( array $args, string $method ): array {
-		$filtered_args = ArgumentFilter::filter_known_keys( $method, $args, self::LIST_KEYS );
+	private static function get_list_args( array $args, array $allowed, string $method ): array {
+		$filtered_args = ArgumentFilter::filter_known_keys( $method, $args, $allowed );
+		$validator     = new ArgumentValidator();
 		if ( array_key_exists( 'status', $filtered_args ) && ! is_string( $filtered_args['status'] ) ) {
-			$validator               = new ArgumentValidator();
 			$filtered_args['status'] = $validator->get_string_list( 'status', $filtered_args['status'] );
-			try {
-				$validator->throw_errors();
-			} catch ( InvalidInputException $e ) {
-				throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+		if ( array_key_exists( 'extension_slug', $filtered_args ) ) {
+			$filtered_args['extension_slug'] = $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] );
+			if ( 'any' === $filtered_args['extension_slug'] ) {
+				$validator->add(
+					new InvalidInputException(
+						ValidationErrorCode::INVALID_VALUE,
+						'extension_slug',
+						'"extension_slug" must not be "any": leave it out to list every extension\'s contracts.'
+					)
+				);
 			}
+		}
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
 		}
 
 		return $filtered_args;
@@ -777,7 +790,6 @@ final class Contracts {
 		return ( new ContractRepository() )->count_items_by_contract( $contract_ids );
 	}
 
-	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
 	/**
 	 * List a single customer's contracts, newest first - the customer
 	 * portal's owner-scoped list read.
@@ -798,45 +810,21 @@ final class Contracts {
 	 *     Optional. Query args.
 	 *
 	 *     @type string|string[] $status         An empty or unknown string leaves the customer's contracts unfiltered by status.
-	 *                                           A list matches only its registered members, or nothing if none remain.
+	 *                                           A list of non-empty strings matches only its registered members, or nothing if none remain.
 	 *     @type string          $extension_slug Owning extension slug (exact, case-sensitive match; `any` is refused).
 	 *                                           Absent: every extension.
 	 * }
 	 * @return array<int, ContractView> The customer's contracts, newest first.
-	 * @throws ValidationException If `extension_slug` is empty, not a string, not a valid extension slug, or `any`.
+	 * @throws ValidationException If the status filter has an invalid shape or the owner filter is invalid.
 	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function list_for_customer( int $customer_id, int $limit = 20, int $offset = 0, array $args = array() ): array {
-		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::LIST_FOR_CUSTOMER_KEYS );
-
-		$query = array(
-			'limit'  => $limit,
-			'offset' => $offset,
-			'status' => $filtered_args['status'] ?? '',
-		);
-		if ( array_key_exists( 'extension_slug', $filtered_args ) ) {
-			$validator      = new ArgumentValidator();
-			$extension_slug = $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] );
-			if ( 'any' === $extension_slug ) {
-				$validator->add(
-					new InvalidInputException(
-						ValidationErrorCode::INVALID_VALUE,
-						'extension_slug',
-						'"extension_slug" must not be "any": leave it out to list every extension\'s contracts.'
-					)
-				);
-			}
-			try {
-				$validator->throw_errors();
-			} catch ( InvalidInputException $e ) {
-				throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
-			}
-			$query['extension_slug'] = $extension_slug;
-		}
+		$query           = self::get_list_args( $args, self::LIST_FOR_CUSTOMER_KEYS, __METHOD__ );
+		$query['limit']  = $limit;
+		$query['offset'] = $offset;
 
 		return self::views( ( new ContractRepository() )->find_by_customer_id( $customer_id, $query ) );
 	}
-	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
 	/**
