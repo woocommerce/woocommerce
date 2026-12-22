@@ -89,7 +89,8 @@ final class OrderStatus {
 	public const DRAFT = 'draft';
 
 	/**
-	 * Checkout Draft orders are created when customers start the checkout process while the block version of the checkout is in place.
+	 * Checkout Draft orders are created when customers start the checkout process while the block version of the checkout is in place,
+	 * or when a cart is saved in Point of Sale.
 	 *
 	 * @var string
 	 */
