@@ -161,10 +161,11 @@ class OrderCreate extends ActionableAbility {
 
 	/**
 	 * Set the customer, addresses, payment method and lines in memory. save() sets the status. Every refusal comes back in one error.
+	 * The product and shipping lines are the secondary objects, of the `order_item` resource.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @param array     $input   Ability input.
-	 * @return null|\WP_Error
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
 	 */
 	public function change( $subject, array $input ) {
 		$this->reset_line_changes( $subject );
@@ -204,15 +205,15 @@ class OrderCreate extends ActionableAbility {
 			$refused->merge_from( $error );
 		}
 
-		foreach ( $input['shipping_lines'] ?? array() as $line ) {
-			$error = self::set_shipping_line( $subject, $line );
+		foreach ( $input['shipping_lines'] ?? array() as $index => $line ) {
+			$error = $this->set_shipping_line( $subject, $line, 'shipping_lines[' . $index . ']' );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
 		}
 
-		foreach ( $input['line_items'] ?? array() as $line ) {
-			$error = $this->add_product_line( $subject, $line );
+		foreach ( $input['line_items'] ?? array() as $index => $line ) {
+			$error = $this->add_product_line( $subject, $line, 'line_items[' . $index . ']' );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
@@ -229,16 +230,16 @@ class OrderCreate extends ActionableAbility {
 			self::preview_status( $subject, $this->status );
 		}
 
-		return null;
+		return $this->line_objects;
 	}
 
 	/**
 	 * Check the lines once the extension fields are set.
 	 *
 	 * @param \WC_Order $subject New order.
-	 * @return null|\WP_Error
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}>
 	 */
-	protected function after_field_writes( $subject ): ?\WP_Error {
+	protected function after_field_writes( $subject ) {
 		return $this->finish_line_changes( $subject );
 	}
 
@@ -349,15 +350,18 @@ class OrderCreate extends ActionableAbility {
 					'minItems'    => 1,
 					'items'       => array(
 						'type'                 => 'object',
-						'properties'           => array(
-							'product_id' => array(
-								'type'    => 'integer',
-								'minimum' => 1,
+						'properties'           => self::add_line_extensions_schema(
+							array(
+								'product_id' => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
+								'quantity'   => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
 							),
-							'quantity'   => array(
-								'type'    => 'integer',
-								'minimum' => 1,
-							),
+							'line_item'
 						),
 						'required'             => array( 'product_id' ),
 						'additionalProperties' => false,
@@ -368,10 +372,13 @@ class OrderCreate extends ActionableAbility {
 					'minItems' => 1,
 					'items'    => array(
 						'type'                 => 'object',
-						'properties'           => array(
-							'method_id'    => array( 'type' => 'string' ),
-							'method_title' => array( 'type' => 'string' ),
-							'total'        => array( 'type' => 'string' ),
+						'properties'           => self::add_line_extensions_schema(
+							array(
+								'method_id'    => array( 'type' => 'string' ),
+								'method_title' => array( 'type' => 'string' ),
+								'total'        => array( 'type' => 'string' ),
+							),
+							'shipping'
 						),
 						'required'             => array( 'method_title' ),
 						'additionalProperties' => false,

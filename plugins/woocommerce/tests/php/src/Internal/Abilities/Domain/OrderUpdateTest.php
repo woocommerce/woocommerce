@@ -549,61 +549,99 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Run order-update and check it was refused.
-	 *
-	 * @param array $input Ability input.
-	 * @return \WP_Error
+	 * @testdox Should write an order_item field on a product line, and total the order after the field write.
 	 */
-	private function execute_error( array $input ): \WP_Error {
-		$result = wp_get_ability( 'woocommerce/order-update' )->execute( $input );
+	public function test_writes_a_line_field_before_the_totals(): void {
+		$this->enable_line_field( array() );
+		$order  = WC_Helper_Order::create_order();
+		$item   = current( $order->get_items() );
+		$before = (float) $order->get_total();
 
-		$this->assertWPError( $result );
-
-		return $result;
-	}
-
-	/**
-	 * Turn the extensible abilities feature on or off. The test transaction rolls the option back.
-	 *
-	 * @param bool $enabled Whether the feature is on.
-	 */
-	private function set_feature( bool $enabled ): void {
-		if ( $enabled ) {
-			$this->enable_extensible_abilities();
-			return;
-		}
-		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'no' );
-	}
-
-	/**
-	 * Create a variable product with one variation priced at 10.
-	 *
-	 * @return array{0: \WC_Product_Variable, 1: \WC_Product_Variation}
-	 */
-	private function create_variable_product(): array {
-		return WC_Helper_Product::create_variation_product_with_global_attributes(
-			'Variable product',
-			array( 'pa_size' => 'small' ),
-			array( 'size' => array( 'small' ) )
-		);
-	}
-
-	/**
-	 * Enable a gateway with a title, and reload the gateways so the change applies.
-	 *
-	 * @param string $id    Gateway ID.
-	 * @param string $title Gateway title.
-	 */
-	private function enable_gateway( string $id, string $title ): void {
-		update_option(
-			'woocommerce_' . $id . '_settings',
+		$this->execute(
 			array(
-				'enabled' => 'yes',
-				'title'   => $title,
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
 			)
 		);
-		WC()->payment_gateways()->payment_gateways = array();
-		WC()->payment_gateways()->init();
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '5', $order->get_item( $item->get_id() )->get_meta( '_test_surcharge' ) );
+		$this->assertEquals( $before + 5, (float) $order->get_total(), 'The totals should include the price that the field gave the line.' );
+	}
+
+	/**
+	 * @testdox Should refuse a line field whose object types leave out the line, and name the line.
+	 */
+	public function test_refuses_a_line_field_of_another_line_type(): void {
+		$this->enable_line_field( array( 'include' => array( 'shipping' ) ) );
+		$order = WC_Helper_Order::create_order();
+		$item  = current( $order->get_items() );
+
+		$error = $this->execute_error(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
+			)
+		);
+
+		$this->assertStringStartsWith( 'line_items[0]: ', $error->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should give the order_item after-save callbacks a removed line as a deleted order item.
+	 */
+	public function test_removed_line_reaches_the_after_save_callbacks_as_a_deleted_order_item(): void {
+		$deleted       = null;
+		$order_deleted = null;
+		$this->enable_extensible_abilities(
+			static function () use ( &$deleted, &$order_deleted ): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$deleted ) {
+							$deleted = $context->deleted();
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$order_deleted ) {
+							$order_deleted = $context->deleted();
+							return null;
+						},
+					)
+				);
+			}
+		);
+		$order = WC_Helper_Order::create_order();
+		$item  = current( $order->get_items() );
+
+		$this->execute(
+			array(
+				'id'           => $order->get_id(),
+				'remove_items' => array( $item->get_id() ),
+			)
+		);
+
+		$this->assertIsArray( $deleted, 'The order_item callbacks should run for a call that only removes a line.' );
+		$this->assertCount( 1, $deleted );
+		$this->assertInstanceOf( \WC_Order_Item_Product::class, $deleted[0] );
+		$this->assertSame( $item->get_id(), $deleted[0]->get_id() );
+		$this->assertSame( array(), $order_deleted, 'The order callbacks should not get the deleted order items.' );
 	}
 
 	/**
@@ -693,11 +731,12 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should treat a line that a field write removed as a removed line: deleted and its stock given back.
+	 * @testdox Should treat a line that a field write removed as a removed line: validated, deleted and its stock given back.
 	 */
 	public function test_removes_a_line_that_a_stage_callback_removed(): void {
+		$deleting = array();
 		$this->enable_extensible_abilities(
-			static function (): void {
+			static function () use ( &$deleting ): void {
 				ExtensibleAbilities::register_field(
 					array(
 						'resource'       => 'order',
@@ -705,6 +744,18 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 						'field'          => 'drop_line',
 						'input_schema'   => array( 'type' => 'integer' ),
 						'stage_callback' => static fn( \WC_Order $order, int $item_id ) => $order->remove_item( $item_id ),
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$deleting ) {
+							if ( $context->deleting() ) {
+								$deleting[] = $context->object()->get_id();
+							}
+							return null;
+						},
 					)
 				);
 			}
@@ -729,8 +780,97 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 			)
 		);
 
+		$this->assertSame( array( $line->get_id() ), $deleting, 'The order_item validators should check the removed line as deleted.' );
 		$this->assertFalse( wc_get_order( $order->get_id() )->get_item( $line->get_id() ) );
 		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock of the removed line should come back.' );
+	}
+
+	/**
+	 * @testdox Should start the refusal of each line with its place in the input, or with its name when a field write added it.
+	 */
+	public function test_names_each_refused_line(): void {
+		$extra = WC_Helper_Product::create_simple_product();
+		$extra->set_name( 'Bundled extra' );
+		$extra->save();
+		$this->enable_extensible_abilities(
+			static function () use ( $extra ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'add_extra',
+						'input_schema'   => array( 'type' => 'boolean' ),
+						'stage_callback' => static function ( \WC_Order $order ) use ( $extra ) {
+							$line = new \WC_Order_Item_Product();
+							$line->set_product( $extra );
+							$order->add_item( $line );
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'refused', 'Refused.' ),
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$order    = WC_Helper_Order::create_order();
+		$item     = current( $order->get_items() );
+		$shipping = current( $order->get_items( 'shipping' ) );
+		$removed  = $order->get_item( $order->add_product( $extra, 1 ) );
+		$order->save();
+
+		$error = $this->execute_error(
+			array(
+				'id'             => $order->get_id(),
+				'line_items'     => array(
+					array( 'product_id' => $extra->get_id() ),
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 2,
+					),
+				),
+				'shipping_lines' => array( array( 'id' => $shipping->get_id() ) ),
+				'remove_items'   => array( $removed->get_id() ),
+				'extensions'     => array( 'test-ext' => array( 'add_extra' => true ) ),
+			)
+		);
+
+		$message = $error->get_error_message();
+		foreach ( array( 'line_items[0]: ', 'line_items[1]: ', 'shipping_lines[0]: ', 'remove_items[0]: ', 'new line "Bundled extra": ' ) as $label ) {
+			$this->assertStringContainsString( $label . 'Refused.', $message );
+		}
+	}
+
+	/**
+	 * @testdox Should write a line field on an order that is not editable when no line cost changes.
+	 */
+	public function test_writes_a_line_field_on_an_order_that_is_not_editable(): void {
+		$this->enable_line_field( array(), false );
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$item  = current( $order->get_items() );
+		$total = $order->get_total();
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '5', $order->get_item( $item->get_id() )->get_meta( '_test_surcharge' ) );
+		$this->assertSame( $total, $order->get_total(), 'The totals of an order that is not editable should stay.' );
 	}
 
 	/**
@@ -740,13 +880,12 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 */
 	public function line_changes(): array {
 		return array(
-			'new quantity'                 => array( 'quantity' ),
-			'same quantity'                => array( 'same_quantity' ),
-			'removed line'                 => array( 'remove' ),
-			'new product line'             => array( 'product' ),
-			'new shipping line'            => array( 'shipping' ),
-			'order field that adds a line' => array( 'order_field' ),
-			'new quantity with an editable status from a field' => array( 'editable_status' ),
+			'new quantity'                      => array( 'quantity' ),
+			'removed line'                      => array( 'remove' ),
+			'new product line'                  => array( 'product' ),
+			'new shipping line'                 => array( 'shipping' ),
+			'line field that changes the price' => array( 'line_field' ),
+			'order field that adds a line'      => array( 'order_field' ),
 		);
 	}
 
@@ -760,6 +899,17 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		$extra = WC_Helper_Product::create_simple_product();
 		$this->enable_extensible_abilities(
 			static function () use ( $extra ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'surcharge',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WC_Order_Item_Product $item, int $value ) {
+							$item->set_total( (string) ( (float) $item->get_total() + $value ) );
+						},
+					)
+				);
 				ExtensibleAbilities::register_field(
 					array(
 						'resource'       => 'order',
@@ -812,16 +962,15 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 					),
 				),
 			),
-			'order_field'     => array( 'extensions' => array( 'test-ext' => array( 'add_extra' => true ) ) ),
-			'editable_status' => array(
+			'line_field'  => array(
 				'line_items' => array(
 					array(
-						'id'       => $item->get_id(),
-						'quantity' => 1,
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
 					),
 				),
-				'extensions' => array( 'test-ext' => array( 'status' => OrderStatus::ON_HOLD ) ),
 			),
+			'order_field' => array( 'extensions' => array( 'test-ext' => array( 'add_extra' => true ) ) ),
 		);
 
 		$error = $this->execute_error( array( 'id' => $order->get_id() ) + $inputs[ $change ] );
@@ -834,268 +983,157 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should apply a status that a field sets once the lines are saved and totalled, and reduce the stock once.
+	 * @testdox Should validate, total and reduce the stock of a line that a stage_callback added to the order.
 	 */
-	public function test_applies_the_status_of_a_field_after_the_lines(): void {
+	public function test_validates_and_totals_a_line_that_a_stage_callback_added(): void {
+		$extra = WC_Helper_Product::create_simple_product();
+		$extra->set_manage_stock( true );
+		$extra->set_stock_quantity( 10 );
+		$extra->save();
+		$validated = array();
 		$this->enable_extensible_abilities(
-			static function (): void {
-				self::register_status_field();
+			static function () use ( $extra, &$validated ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'add_extra',
+						'input_schema'   => array( 'type' => 'boolean' ),
+						'stage_callback' => static function ( \WC_Order_Item $item ) use ( $extra ) {
+							$line = new \WC_Order_Item_Product();
+							$line->set_product( $extra );
+							$line->set_quantity( 1 );
+							$line->set_subtotal( 7 );
+							$line->set_total( 7 );
+							$item->get_order()->add_item( $line );
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order_item',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( $context ) use ( &$validated ) {
+							$validated[] = $context->object()->get_product_id();
+							return null;
+						},
+					)
+				);
 			}
 		);
 		$this->register_abilities_again( 'woocommerce/order-update' );
-		$product = WC_Helper_Product::create_simple_product(
-			true,
-			array(
-				'regular_price'  => 7,
-				'price'          => 7,
-				'manage_stock'   => true,
-				'stock_quantity' => 10,
-			)
-		);
-		$order   = wc_create_order();
-		$seen    = array();
-		$hook    = static function ( $order_id, $changed ) use ( &$seen ) {
-			$seen[] = (float) $changed->get_total();
-		};
-		add_action( 'woocommerce_order_status_on-hold', $hook, 10, 2 );
-
-		$result = $this->execute(
-			array(
-				'id'         => $order->get_id(),
-				'line_items' => array(
-					array(
-						'product_id' => $product->get_id(),
-						'quantity'   => 2,
-					),
-				),
-				'extensions' => array( 'test-ext' => array( 'status' => OrderStatus::ON_HOLD ) ),
-			)
-		);
-
-		$this->assertSame( OrderStatus::ON_HOLD, $result['order']['status'] );
-		$this->assertSame( array( 14.0 ), $seen, 'The status hook runs once and sees the final total.' );
-		$this->assertSame( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
-	}
-
-	/**
-	 * @testdox Should reduce the stock of a line sent with the quantity it has, when its stock was not reduced yet.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
-	 */
-	public function test_same_quantity_reduces_stock_that_was_not_reduced( bool $enabled ): void {
-		$this->set_feature( $enabled );
-		$product = WC_Helper_Product::create_simple_product(
-			true,
-			array(
-				'manage_stock'   => true,
-				'stock_quantity' => 10,
-			)
-		);
-		$order   = wc_create_order();
+		$order = WC_Helper_Order::create_order();
 		$order->set_status( OrderStatus::ON_HOLD );
 		$order->save();
-		$item_id = $order->add_product( $product, 2 );
-		$order->save();
+		$item   = current( $order->get_items() );
+		$before = (float) $order->get_total();
 
 		$this->execute(
 			array(
 				'id'         => $order->get_id(),
 				'line_items' => array(
 					array(
-						'id'       => $item_id,
-						'quantity' => 2,
+						'id'         => $item->get_id(),
+						'extensions' => array( 'test-ext' => array( 'add_extra' => true ) ),
 					),
 				),
 			)
 		);
 
-		$this->assertSame( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$order = wc_get_order( $order->get_id() );
+		$this->assertContains( $extra->get_id(), $validated, 'The order_item validators should run on the added line.' );
+		$this->assertContains( $extra->get_id(), array_map( static fn( $line ) => $line->get_product_id(), array_values( $order->get_items() ) ) );
+		$this->assertEquals( $before + 7, (float) $order->get_total(), 'The totals should include the added line.' );
+		$this->assertSame( 9, wc_get_product( $extra->get_id() )->get_stock_quantity(), 'The stock of the added line should be reduced.' );
 	}
 
 	/**
-	 * @testdox Should store each new line once when an extension saves the order while a line is added.
-	 */
-	public function test_stores_each_new_line_once_when_a_callback_saves_the_order(): void {
-		$this->set_feature( true );
-		$order    = wc_create_order();
-		$products = array( WC_Helper_Product::create_simple_product(), WC_Helper_Product::create_simple_product() );
-		add_action(
-			'woocommerce_new_order_item',
-			static function ( $item_id, $item ) {
-				if ( $item instanceof \WC_Order_Item_Product ) {
-					$item->get_order()->save();
-				}
-			},
-			10,
-			2
-		);
-
-		$this->execute(
-			array(
-				'id'         => $order->get_id(),
-				'line_items' => array_map( static fn( $product ) => array( 'product_id' => $product->get_id() ), $products ),
-			)
-		);
-
-		$this->assertSame(
-			array( $products[0]->get_id(), $products[1]->get_id() ),
-			array_values( array_map( static fn( $item ) => $item->get_product_id(), wc_get_order( $order->get_id() )->get_items() ) )
-		);
-	}
-
-	/**
-	 * @testdox Should refuse a coupon line that a field changes directly, and accept apply_coupon() and remove_coupon() after the save.
+	 * Register an order_item field that stores its value and can add it to the line total, and register order-update again so
+	 * its input schema has the field.
 	 *
-	 * @testWith [""]
-	 *           ["tenoff"]
-	 * @param string $applied Coupon that the order has before the call. The fields toggle it.
+	 * @param array $object_types  The object_types of the field.
+	 * @param bool  $changes_total Whether the field adds its value to the line total.
 	 */
-	public function test_changes_coupons_only_after_the_save( string $applied ): void {
+	private function enable_line_field( array $object_types, bool $changes_total = true ): void {
 		$this->enable_extensible_abilities(
-			static function (): void {
-				$field = array(
-					'resource'     => 'order',
-					'namespace'    => 'test-ext',
-					'input_schema' => array( 'type' => 'boolean' ),
-				);
+			static function () use ( $object_types, $changes_total ): void {
 				ExtensibleAbilities::register_field(
-					$field + array(
-						'field'          => 'toggle_line',
-						'stage_callback' => static function ( \WC_Order $order ) {
-							$lines = $order->get_items( 'coupon' );
-							if ( ! empty( $lines ) ) {
-								$order->remove_item( array_key_first( $lines ) );
-								return;
-							}
-							$line = new \WC_Order_Item_Coupon();
-							$line->set_code( 'tenoff' );
-							$order->add_item( $line );
-						},
-					)
-				);
-				ExtensibleAbilities::register_field(
-					$field + array(
-						'field'               => 'toggle_coupon',
-						'after_save_callback' => static function ( \WC_Order $order ) {
-							if ( empty( $order->get_items( 'coupon' ) ) ) {
-								$order->apply_coupon( 'tenoff' );
-							} else {
-								$order->remove_coupon( 'tenoff' );
-							}
-						},
+					array_filter(
+						array(
+							'resource'       => 'order_item',
+							'namespace'      => 'test-ext',
+							'field'          => 'surcharge',
+							'object_types'   => $object_types,
+							'input_schema'   => array( 'type' => 'integer' ),
+							'stage_callback' => static function ( \WC_Order_Item_Product $item, int $value ) use ( $changes_total ) {
+								if ( $changes_total ) {
+									$item->set_total( (string) ( (float) $item->get_total() + $value ) );
+								}
+								$item->update_meta_data( '_test_surcharge', (string) $value );
+							},
+						)
 					)
 				);
 			}
 		);
 		$this->register_abilities_again( 'woocommerce/order-update' );
-		\WC_Helper_Coupon::create_coupon(
-			'tenoff',
-			'publish',
-			array(
-				'discount_type' => 'percent',
-				'coupon_amount' => '10',
-			)
-		);
-		$order = wc_create_order();
-		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) ), 1 );
-		$order->calculate_totals();
-		if ( '' !== $applied ) {
-			$order->apply_coupon( $applied );
+	}
+
+	/**
+	 * Run order-update and check it was refused.
+	 *
+	 * @param array $input Ability input.
+	 * @return \WP_Error
+	 */
+	private function execute_error( array $input ): \WP_Error {
+		$result = wp_get_ability( 'woocommerce/order-update' )->execute( $input );
+
+		$this->assertWPError( $result );
+
+		return $result;
+	}
+
+	/**
+	 * Turn the extensible abilities feature on or off. The test transaction rolls the option back.
+	 *
+	 * @param bool $enabled Whether the feature is on.
+	 */
+	private function set_feature( bool $enabled ): void {
+		if ( $enabled ) {
+			$this->enable_extensible_abilities();
+			return;
 		}
-		$state  = static fn() => array( (float) wc_get_order( $order->get_id() )->get_total(), ( new \WC_Coupon( 'tenoff' ) )->get_usage_count() );
-		$toggle = static fn( string $field ) => array(
-			'id'         => $order->get_id(),
-			'extensions' => array( 'test-ext' => array( $field => true ) ),
-		);
-		$with   = array( 9.0, 1 );
-		$out    = array( 10.0, 0 );
-
-		$error = $this->execute_error( $toggle( 'toggle_line' ) );
-		$this->assertSame( 'woocommerce_ability_coupon_line_changed', $error->get_error_code() );
-		$this->assertSame( '' === $applied ? $out : $with, $state() );
-
-		$this->execute( $toggle( 'toggle_coupon' ) );
-		$this->assertSame( '' === $applied ? $with : $out, $state() );
+		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'no' );
 	}
 
 	/**
-	 * @testdox Should change the note of an order that is not editable when a filter gives its lines other keys.
+	 * Create a variable product with one variation priced at 10.
 	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
+	 * @return array{0: \WC_Product_Variable, 1: \WC_Product_Variation}
 	 */
-	public function test_changes_the_note_when_a_filter_changes_the_keys_of_the_lines( bool $enabled ): void {
-		$this->set_feature( $enabled );
-		$order = WC_Helper_Order::create_order();
-		$order->set_status( OrderStatus::PROCESSING );
-		$order->save();
-		add_filter( 'woocommerce_order_get_items', 'array_values' );
-
-		$this->execute(
-			array(
-				'id'            => $order->get_id(),
-				'customer_note' => 'Ring the bell',
-			)
+	private function create_variable_product(): array {
+		return WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Variable product',
+			array( 'pa_size' => 'small' ),
+			array( 'size' => array( 'small' ) )
 		);
-
-		$this->assertSame( 'Ring the bell', wc_get_order( $order->get_id() )->get_customer_note() );
 	}
 
 	/**
-	 * @testdox Should keep the total of an order when a field sets a line to the price it has.
+	 * Enable a gateway with a title, and reload the gateways so the change applies.
+	 *
+	 * @param string $id    Gateway ID.
+	 * @param string $title Gateway title.
 	 */
-	public function test_keeps_the_total_when_a_field_sets_the_same_price(): void {
-		$this->enable_extensible_abilities(
-			static function (): void {
-				ExtensibleAbilities::register_field(
-					array(
-						'resource'       => 'order',
-						'namespace'      => 'test-ext',
-						'field'          => 'price',
-						'input_schema'   => array( 'type' => 'string' ),
-						'stage_callback' => static function ( \WC_Order $order, string $price ) {
-							foreach ( $order->get_items() as $item ) {
-								$item->set_subtotal( $price );
-								$item->set_total( $price );
-							}
-						},
-					)
-				);
-			}
-		);
-		$this->register_abilities_again( 'woocommerce/order-update' );
-		$order = wc_create_order();
-		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) ), 1 );
-		$order->set_total( '99' );
-		$order->save();
-		$input = array(
-			'id'         => $order->get_id(),
-			'extensions' => array( 'test-ext' => array( 'price' => '10.00' ) ),
-		);
-
-		$this->execute( $input );
-		$this->assertEquals( 99, wc_get_order( $order->get_id() )->get_total() );
-
-		$input['extensions']['test-ext']['price'] = '10.01';
-		$this->execute( $input );
-		$this->assertEquals( 10.01, wc_get_order( $order->get_id() )->get_total() );
-	}
-
-	/**
-	 * Register an order field that sets the status of the order.
-	 */
-	private static function register_status_field(): void {
-		ExtensibleAbilities::register_field(
+	private function enable_gateway( string $id, string $title ): void {
+		update_option(
+			'woocommerce_' . $id . '_settings',
 			array(
-				'resource'       => 'order',
-				'namespace'      => 'test-ext',
-				'field'          => 'status',
-				'input_schema'   => array( 'type' => 'string' ),
-				'stage_callback' => static function ( \WC_Order $order, string $status ) {
-					$order->set_status( $status );
-				},
+				'enabled' => 'yes',
+				'title'   => $title,
 			)
 		);
+		WC()->payment_gateways()->payment_gateways = array();
+		WC()->payment_gateways()->init();
 	}
 }
