@@ -47,7 +47,7 @@ trait TaxClassAbilityTrait {
 			'properties'           => array(
 				'slug' => array(
 					'type'        => 'string',
-					'description' => __( 'Slug to send as class to the tax rate abilities.', 'woocommerce' ),
+					'description' => __( 'Send as class to the tax rate abilities.', 'woocommerce' ),
 				),
 				'name' => array( 'type' => 'string' ),
 			),
