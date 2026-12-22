@@ -10,7 +10,6 @@
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Admin\Orders\IncompleteOrderRequestException;
-use Automattic\WooCommerce\Internal\Admin\Orders\ItemStockValidator;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -805,7 +804,7 @@ class WC_Meta_Box_Order_Data {
 	public static function save( $order_id ) {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 
-		if ( ! isset( $_POST['order_status'] ) || ! is_string( $_POST['order_status'] ) ) {
+		if ( ! isset( $_POST['order_status'] ) ) {
 			throw new IncompleteOrderRequestException( esc_html__( 'Order status is missing.', 'woocommerce' ), 400 );
 		}
 
@@ -820,9 +819,6 @@ class WC_Meta_Box_Order_Data {
 		// Get order object.
 		$order = wc_get_order( $order_id );
 		$props = array();
-		if ( ! $order instanceof WC_Order ) {
-			return;
-		}
 
 		// Create order key.
 		if ( ! $order->get_order_key() ) {
@@ -946,10 +942,7 @@ class WC_Meta_Box_Order_Data {
 
 		// Save order data.
 		$order->set_props( $props );
-		$new_status = sanitize_text_field( wp_unslash( $_POST['order_status'] ) );
-		if ( wc_get_container()->get( ItemStockValidator::class )->validate_status_change( $order, $new_status ) ) {
-			$order->set_status( $new_status, '', true );
-		}
+		$order->set_status( wc_clean( wp_unslash( $_POST['order_status'] ) ), '', true );
 		$order->save();
 
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
