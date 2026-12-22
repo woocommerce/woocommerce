@@ -19,16 +19,18 @@ $thumbnail_default = $product ? $product->get_image( 'thumbnail', array( 'title'
 // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Existing hook, unchanged.
 $thumbnail = $product ? apply_filters( 'woocommerce_admin_order_item_thumbnail', $thumbnail_default, $item_id, $item ) : '';
 $full_src  = '';
-// Only unfiltered thumbnails are enlarged to the full-size product image; filtered ones keep their own src.
+// Only unfiltered thumbnails that show the product's own attachment are enlarged to its full-size image.
+// Filtered or replaced images (e.g. via woocommerce_product_get_image) keep their own src.
 if ( $product && $thumbnail === $thumbnail_default ) {
 	$image_id = $product->get_image_id();
 	if ( ! $image_id && $product->get_parent_id() ) {
 		$parent   = wc_get_product( $product->get_parent_id() );
 		$image_id = $parent ? $parent->get_image_id() : 0;
 	}
-	$full_src = $image_id ? wp_get_attachment_image_url( $image_id, 'full' ) : '';
+	// Image markup escapes attributes, so a URL with a query string appears with &amp;.
+	$thumbnail_src = $image_id ? wp_get_attachment_image_url( $image_id, 'thumbnail' ) : '';
+	$full_src      = $thumbnail_src && false !== strpos( $thumbnail, esc_attr( $thumbnail_src ) ) ? wp_get_attachment_image_url( $image_id, 'full' ) : '';
 }
-// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Existing hook, unchanged.
 $row_class    = apply_filters( 'woocommerce_admin_html_order_item_class', ! empty( $class ) ? $class : '', $item, $order );
 $wc_price_arg = array( 'currency' => $order->get_currency() );
 $is_visible   = $product && $product->is_visible();

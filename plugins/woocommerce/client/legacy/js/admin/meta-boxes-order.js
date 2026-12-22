@@ -408,14 +408,19 @@ jQuery( function ( $ ) {
 			var src       = thumbnail.getAttribute( 'src' );
 
 			// Leave images wrapped in a link to the extension that added it.
-			if ( ! src || $( thumbnail ).closest( 'a' ).length ) {
+			// Skip if a lightbox is already open, e.g. when init() has bound this handler twice.
+			if ( ! src || $( thumbnail ).closest( 'a' ).length || document.querySelector( '.wc-order-item-lightbox' ) ) {
 				return;
 			}
 
-			var overlay = document.createElement( 'div' );
-			var image   = document.createElement( 'img' );
+			var previousFocus = document.activeElement;
+			var overlay       = document.createElement( 'div' );
+			var image         = document.createElement( 'img' );
 
 			overlay.className = 'wc-order-item-lightbox';
+			overlay.tabIndex  = -1;
+			overlay.setAttribute( 'role', 'dialog' );
+			overlay.setAttribute( 'aria-modal', 'true' );
 			image.alt         = thumbnail.getAttribute( 'alt' ) || '';
 			// Unfiltered thumbnails carry the full-size URL; filtered ones keep their own src.
 			// Fall back to the displayed image if the full-size URL does not load.
@@ -431,15 +436,27 @@ jQuery( function ( $ ) {
 
 			var close = function( e ) {
 				if ( e.type === 'keydown' && e.key !== 'Escape' ) {
+					// Keep focus on the overlay so the page behind it can't be reached.
+					if ( e.key === 'Tab' ) {
+						e.preventDefault();
+					}
 					return;
 				}
 				document.removeEventListener( 'keydown', close );
 				overlay.remove();
+				if ( previousFocus && document.body.contains( previousFocus ) ) {
+					previousFocus.focus();
+				}
 			};
 
-			overlay.addEventListener( 'click', close );
+			overlay.addEventListener( 'click', function( e ) {
+				if ( e.target === overlay ) {
+					close( e );
+				}
+			} );
 			document.addEventListener( 'keydown', close );
 			document.body.appendChild( overlay );
+			overlay.focus();
 		},
 
 		block: function() {

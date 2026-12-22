@@ -117,6 +117,38 @@ describe( 'Order item thumbnail lightbox', () => {
 		expect( lightbox() ).toBeNull();
 	} );
 
+	test( 'stays open when the enlarged image is clicked', () => {
+		renderThumbnail();
+		clickThumbnail();
+		lightbox().querySelector( 'img' ).click();
+
+		expect( lightbox() ).not.toBeNull();
+	} );
+
+	test( 'opens only one lightbox when init() has bound the handler twice', () => {
+		renderThumbnail();
+		window.dispatchEvent( new CustomEvent( 'wc_meta_boxes_order_items_init' ) );
+		clickThumbnail();
+
+		expect(
+			document.querySelectorAll( '.wc-order-item-lightbox' )
+		).toHaveLength( 1 );
+	} );
+
+	test( 'moves focus to the lightbox and restores it on close', () => {
+		renderThumbnail();
+		const button = document.createElement( 'button' );
+		document.body.appendChild( button );
+		button.focus();
+		clickThumbnail();
+
+		expect( document.activeElement ).toBe( lightbox() );
+
+		document.dispatchEvent( new KeyboardEvent( 'keydown', { key: 'Escape' } ) );
+		expect( document.activeElement ).toBe( button );
+		button.remove();
+	} );
+
 	test( 'closes when Escape is pressed but not for other keys', () => {
 		renderThumbnail();
 		clickThumbnail();

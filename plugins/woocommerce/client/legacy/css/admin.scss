@@ -1583,6 +1583,7 @@ body.woocommerce_page_wc-customer-stock-notifications {
 		max-width: 90%;
 		max-height: 90%;
 		object-fit: contain;
+		cursor: default;
 	}
 }
 
@@ -1882,6 +1883,10 @@ body.woocommerce_page_wc-customer-stock-notifications {
 						margin: 0;
 						padding: 0;
 						position: relative;
+					}
+
+					a img {
+						cursor: pointer;
 					}
 				}
 			}
