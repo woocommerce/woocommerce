@@ -30,6 +30,18 @@ class CustomerCreate extends ActionableAbility {
 	public const ABILITY_NAME = 'woocommerce/customer-create';
 
 	/**
+	 * Address field limits below the general one. Analytics drops a customer whose postcode, city, state or phone is
+	 * longer than its column, and the other customer abilities then cannot find that customer.
+	 */
+	private const ADDRESS_MAX_LENGTHS = array(
+		'postcode' => 20,
+		'city'     => 100,
+		'state'    => 100,
+		'phone'    => 100,
+		'email'    => 100,
+	);
+
+	/**
 	 * True while the current call holds its emails in a HeldEmails frame that is still open.
 	 *
 	 * @var bool
@@ -47,7 +59,7 @@ class CustomerCreate extends ActionableAbility {
 		return array(
 			'label'               => __( 'Create customer', 'woocommerce' ),
 			'description'         => __(
-				'Create a customer account. The store emails the customer a link to set a password, unless its "New account" email is turned off, so confirm the email address with the merchant first. Earlier guest orders with the same email are not linked to the account.',
+				'Create a customer account. The store emails the customer a link to set a password, unless its "New account" email is turned off, so confirm the email address with the merchant first. Earlier guest orders with the same email are linked once the customer confirms the email, for example by setting a password through that link.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -254,7 +266,7 @@ class CustomerCreate extends ActionableAbility {
 	private static function email_exists_error(): \WP_Error {
 		return new \WP_Error(
 			'woocommerce_ability_customer_email_exists',
-			__( 'An account with this email already exists, so no customer was created. Use the woocommerce/customers-query ability to search for the email and offer the existing customer.', 'woocommerce' ),
+			__( 'An account with this email already exists, so no customer was created. Search for the email with the woocommerce/customers-query ability and offer the existing customer. An empty result means that the account is not a customer, or that Analytics has not recorded it yet.', 'woocommerce' ),
 			array( 'status' => 409 )
 		);
 	}
@@ -271,22 +283,40 @@ class CustomerCreate extends ActionableAbility {
 				'email'      => array(
 					'type'        => 'string',
 					'format'      => 'email',
-					'description' => __( 'Email the customer logs in with.', 'woocommerce' ),
+					'description' => __( 'Email the customer logs in with. Up to 100 characters.', 'woocommerce' ),
 					'maxLength'   => 100,
 				),
 				'first_name' => array(
-					'type'      => 'string',
-					'maxLength' => 200,
+					'type'        => 'string',
+					'description' => __( 'Up to 200 characters.', 'woocommerce' ),
+					'maxLength'   => 200,
 				),
 				'last_name'  => array(
-					'type'      => 'string',
-					'maxLength' => 200,
+					'type'        => 'string',
+					'description' => __( 'Up to 200 characters.', 'woocommerce' ),
+					'maxLength'   => 200,
 				),
-				'billing'    => self::get_address_input_schema( array_merge( self::get_address_fields(), array( 'email' ) ) ),
-				'shipping'   => self::get_address_input_schema( self::get_address_fields() ),
+				'billing'    => self::build_address_schema( array_merge( self::get_address_fields(), array( 'email' ) ) ),
+				'shipping'   => self::build_address_schema( self::get_address_fields() ),
 			),
 			'required'             => array( 'email' ),
 			'additionalProperties' => false,
 		);
+	}
+
+	/**
+	 * Add length limits to the shared address schema, which has none.
+	 *
+	 * @param array<int, string> $fields Address fields.
+	 * @return array
+	 */
+	private static function build_address_schema( array $fields ): array {
+		$schema                = self::get_address_input_schema( $fields );
+		$schema['description'] = __( 'Countries use ISO 3166-1 alpha-2 codes, and states use WooCommerce state codes. Up to 20 characters for the postcode, 100 for city, state, phone and email, and 200 for the other fields.', 'woocommerce' );
+		foreach ( $fields as $field ) {
+			$schema['properties'][ $field ]['maxLength'] = self::ADDRESS_MAX_LENGTHS[ $field ] ?? 200;
+		}
+
+		return $schema;
 	}
 }

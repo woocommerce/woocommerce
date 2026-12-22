@@ -281,6 +281,74 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse a $type $field of $length characters, which Analytics could not store.
+	 * @testWith ["billing", "city", 101]
+	 *           ["billing", "state", 101]
+	 *           ["billing", "postcode", 21]
+	 *           ["billing", "phone", 101]
+	 *           ["shipping", "phone", 101]
+	 *
+	 * @param string $type   Address type.
+	 * @param string $field  Address field.
+	 * @param int    $length Length of its value.
+	 */
+	public function test_refuses_an_address_field_that_is_too_long( string $type, string $field, int $length ): void {
+		$result = $this->execute(
+			array(
+				'email' => self::EMAIL,
+				$type   => array( $field => str_repeat( '1', $length ) ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertFalse( email_exists( self::EMAIL ) );
+	}
+
+	/**
+	 * @testdox Should return the customer ID when every address field that Analytics stores has its longest value.
+	 */
+	public function test_records_the_longest_address_in_analytics(): void {
+		$result = $this->execute(
+			array(
+				'email'    => self::EMAIL,
+				'billing'  => array(
+					'city'     => str_repeat( 'é', 100 ),
+					'state'    => str_repeat( 'S', 100 ),
+					'postcode' => str_repeat( '1', 20 ),
+					'phone'    => str_repeat( '1', 100 ),
+				),
+				'shipping' => array( 'phone' => str_repeat( '1', 100 ) ),
+			)
+		);
+
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		$this->assertArrayHasKey( 'id', $result['customer'] );
+	}
+
+	/**
+	 * @testdox Should leave an earlier guest order unlinked until the customer sets a password through the emailed link.
+	 */
+	public function test_links_a_guest_order_once_the_email_is_confirmed(): void {
+		$this->arrange_emails( false );
+		$order = wc_create_order();
+		$order->set_billing_email( self::EMAIL );
+		$order->save();
+
+		$result = $this->execute( array( 'email' => self::EMAIL ) );
+
+		$this->assertSame( 0, wc_get_order( $order->get_id() )->get_customer_id() );
+
+		$this->assertCount( 1, $this->mails );
+		$this->assertSame( 1, preg_match( '/[?&]key=([A-Za-z0-9]+)/', html_entity_decode( $this->mails[0]['message'] ), $matches ) );
+		$user = check_password_reset_key( $matches[1], get_userdata( $result['customer']['user_id'] )->user_login );
+		$this->assertInstanceOf( \WP_User::class, $user );
+		reset_password( $user, 'a new password' );
+
+		$this->assertSame( $user->ID, wc_get_order( $order->get_id() )->get_customer_id() );
+	}
+
+	/**
 	 * @testdox Should send the customer one email with a set-password link.
 	 */
 	public function test_emails_a_set_password_link(): void {
