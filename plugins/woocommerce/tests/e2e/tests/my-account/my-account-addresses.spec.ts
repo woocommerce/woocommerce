@@ -60,7 +60,7 @@ test.describe( 'Customer can manage addresses in My Account > Addresses page', (
 		const stateRow = page.locator( '#billing_state_field' );
 		await page.locator( '#billing_country' ).selectOption( 'CY' );
 		await expect( stateRow ).toBeHidden();
-		await page.locator( '#billing_country' ).selectOption( 'LT' );
+		await page.locator( '#billing_country' ).selectOption( 'KZ' );
 		await expect( stateRow ).toBeVisible();
 		await expect( stateRow ).toContainClass( 'validate-required' );
 
