@@ -106,6 +106,10 @@ class OrderAttributionBlocksController implements RegisterHooksInterface {
 				}
 
 				// Check if this order already has any attribution data to prevent duplicates attribution data.
+				if ( ! $this->order_attribution_controller->is_tracking_allowed() ) {
+					return;
+				}
+
 				if ( $this->order_attribution_controller->has_attribution( $order ) ) {
 					return;
 				}
