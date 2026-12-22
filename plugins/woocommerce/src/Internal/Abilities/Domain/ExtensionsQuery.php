@@ -26,6 +26,11 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 	private const SLUG_PATTERN = '^[a-z0-9-]+$';
 
 	/**
+	 * Fields of a WooCommerce.com product that the ability reads, the only ones it caches.
+	 */
+	private const PRODUCT_FIELDS = array( 'id', 'slug', 'title', 'type', 'excerpt', 'vendor_name', 'raw_price', 'currency', 'billing_period', 'billing_period_interval', 'freemium_type', 'link', 'rating', 'reviews_count' );
+
+	/**
 	 * Get the ability name.
 	 *
 	 * @return string
@@ -239,7 +244,21 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 				'country' => true,
 			)
 		);
-		$body     = is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response )
+		if ( ! is_wp_error( $response ) && 429 === wp_remote_retrieve_response_code( $response ) ) {
+			$retry_after = wp_remote_retrieve_header( $response, 'retry-after' );
+
+			return new \WP_Error(
+				'woocommerce_ability_extension_marketplace_rate_limited',
+				sprintf(
+					/* translators: %d: number of seconds. */
+					__( 'The WooCommerce Marketplace is receiving too many requests. Try again in %d seconds.', 'woocommerce' ),
+					is_numeric( $retry_after ) ? max( 1, (int) $retry_after ) : 10
+				),
+				array( 'status' => 429 )
+			);
+		}
+
+		$body = is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response )
 			? null
 			: self::normalize_search_body( json_decode( wp_remote_retrieve_body( $response ), true ) );
 
@@ -267,8 +286,16 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			return null;
 		}
 
+		$fields   = array_flip( self::PRODUCT_FIELDS );
+		$products = array();
+		foreach ( $body['products'] as $product ) {
+			if ( is_array( $product ) ) {
+				$products[] = array_intersect_key( $product, $fields );
+			}
+		}
+
 		return array(
-			'products'       => $body['products'],
+			'products'       => $products,
 			'total_products' => is_numeric( $body['total_products'] ?? null ) ? (int) $body['total_products'] : count( $body['products'] ),
 			'total_pages'    => is_numeric( $body['total_pages'] ?? null ) ? (int) $body['total_pages'] : 1,
 		);
@@ -290,32 +317,52 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 				continue;
 			}
 
-			$local = $local ?? self::get_local_plugins();
-			$file  = $local['by_product_id'][ (int) $product['id'] ] ?? $local['by_slug'][ $product['slug'] ] ?? null;
+			$local = $local ?? self::get_local_products();
+			$type  = (string) ( $product['type'] ?? '' );
 			$price = (float) ( $product['raw_price'] ?? 0 );
+
+			if ( 'theme' === $type ) {
+				$theme     = $local['themes_by_product_id'][ (int) $product['id'] ] ?? $local['themes_by_slug'][ $product['slug'] ] ?? null;
+				$installed = null !== $theme;
+				$active    = $installed && in_array( $theme, array( get_stylesheet(), get_template() ), true );
+			} else {
+				$file      = $local['plugins_by_product_id'][ (int) $product['id'] ] ?? $local['plugins_by_slug'][ $product['slug'] ] ?? null;
+				$installed = null !== $file;
+				$active    = $installed && is_plugin_active( $file );
+			}
 
 			$extension = array(
 				'id'          => (int) $product['id'],
 				'slug'        => $product['slug'],
 				'name'        => self::plain_text( $product['title'] ?? '' ),
-				'type'        => (string) ( $product['type'] ?? '' ),
+				'type'        => $type,
 				'description' => self::plain_text( $product['excerpt'] ?? '' ),
 				'vendor'      => self::plain_text( $product['vendor_name'] ?? '' ),
 				'price'       => $price,
 				'currency'    => (string) ( $product['currency'] ?? '' ),
 				'is_free'     => 0.0 === $price,
 				'url'         => self::strip_tracking( (string) ( $product['link'] ?? '' ) ),
-				'installed'   => null !== $file,
-				'active'      => null !== $file && is_plugin_active( $file ),
+				'installed'   => $installed,
+				'active'      => $active,
 			);
 
 			if ( ! $extension['is_free'] ) {
-				$extension['purchase_url'] = add_query_arg( 'add-to-cart', $extension['id'], PluginsHelper::WOO_CART_PAGE_URL );
-			} elseif ( $can_install && ! $extension['installed'] && 'extension' === $extension['type'] ) {
-				$extension['install_url'] = self::get_install_url( $extension['id'], $extension['name'] );
+				// WooCommerce.com sends an empty period for yearly products, as WooCommerce > Extensions reads it.
+				$period                      = (string) ( $product['billing_period'] ?? '' );
+				$extension['billing_period'] = '' === $period ? 'year' : $period;
+
+				$interval = $product['billing_period_interval'] ?? null;
+				if ( is_numeric( $interval ) && (int) $interval > 1 ) {
+					$extension['billing_period_interval'] = (int) $interval;
+				}
 			}
-			if ( ! empty( $product['billing_period'] ) ) {
-				$extension['billing_period'] = (string) $product['billing_period'];
+			if ( 'primary' === ( $product['freemium_type'] ?? null ) ) {
+				$extension['has_free_plan'] = true;
+			}
+			if ( ! $extension['is_free'] && ! $installed ) {
+				$extension['purchase_url'] = add_query_arg( 'add-to-cart', $extension['id'], PluginsHelper::WOO_CART_PAGE_URL );
+			} elseif ( $extension['is_free'] && $can_install && ! $installed && 'extension' === $type ) {
+				$extension['install_url'] = self::get_install_url( $extension['id'], $extension['name'] );
 			}
 			if ( isset( $product['rating'] ) && is_numeric( $product['rating'] ) ) {
 				$extension['rating'] = (float) $product['rating'];
@@ -351,28 +398,40 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 	}
 
 	/**
-	 * Index installed plugins by their WooCommerce.com product ID and by their folder name.
+	 * Index installed plugins (by file) and themes (by folder) by their WooCommerce.com product ID and by their folder name.
 	 *
-	 * @return array{by_product_id: array<int, string>, by_slug: array<string, string>}
+	 * @return array{plugins_by_product_id: array<int, string>, plugins_by_slug: array<string, string>, themes_by_product_id: array<int, string>, themes_by_slug: array<string, string>}
 	 */
-	private static function get_local_plugins(): array {
+	private static function get_local_products(): array {
 		if ( ! class_exists( 'WC_Helper' ) ) {
 			include_once WC_ABSPATH . 'includes/admin/helper/class-wc-helper.php';
 		}
 
-		$by_product_id = array();
+		$plugins_by_product_id = array();
 		foreach ( \WC_Helper::get_local_woo_plugins() as $file => $data ) {
-			$by_product_id[ (int) $data['_product_id'] ] = $file;
+			$plugins_by_product_id[ (int) $data['_product_id'] ] = $file;
 		}
 
-		$by_slug = array();
+		$plugins_by_slug = array();
 		foreach ( array_keys( get_plugins() ) as $file ) {
-			$by_slug[ dirname( $file ) ] = $file;
+			$plugins_by_slug[ dirname( $file ) ] = $file;
+		}
+
+		$themes_by_product_id = array();
+		foreach ( \WC_Helper::get_local_woo_themes() as $data ) {
+			$themes_by_product_id[ (int) $data['_product_id'] ] = (string) $data['_stylesheet'];
+		}
+
+		$themes_by_slug = array();
+		foreach ( array_keys( wp_get_themes() ) as $stylesheet ) {
+			$themes_by_slug[ (string) $stylesheet ] = (string) $stylesheet;
 		}
 
 		return array(
-			'by_product_id' => $by_product_id,
-			'by_slug'       => $by_slug,
+			'plugins_by_product_id' => $plugins_by_product_id,
+			'plugins_by_slug'       => $plugins_by_slug,
+			'themes_by_product_id'  => $themes_by_product_id,
+			'themes_by_slug'        => $themes_by_slug,
 		);
 	}
 
@@ -417,46 +476,57 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'id'             => array(
+				'id'                      => array(
 					'type'        => 'integer',
 					'description' => __( 'WooCommerce.com product ID.', 'woocommerce' ),
 				),
-				'slug'           => array(
+				'slug'                    => array(
 					'type'        => 'string',
 					'description' => __( 'WooCommerce.com product slug, accepted by include.', 'woocommerce' ),
 				),
-				'name'           => array( 'type' => 'string' ),
-				'type'           => array(
+				'name'                    => array( 'type' => 'string' ),
+				'type'                    => array(
 					'type'        => 'string',
 					'description' => __( 'Kind of product: extension, theme or business-service.', 'woocommerce' ),
 				),
-				'description'    => array( 'type' => 'string' ),
-				'vendor'         => array( 'type' => 'string' ),
-				'price'          => array(
+				'description'             => array( 'type' => 'string' ),
+				'vendor'                  => array( 'type' => 'string' ),
+				'price'                   => array(
 					'type'        => 'number',
-					'description' => __( 'Price in currency, per billing_period when there is one.', 'woocommerce' ),
+					'description' => __( 'Price in currency, charged every billing_period.', 'woocommerce' ),
 				),
-				'currency'       => array( 'type' => 'string' ),
-				'is_free'        => array( 'type' => 'boolean' ),
-				'billing_period' => array( 'type' => 'string' ),
-				'rating'         => array(
+				'currency'                => array( 'type' => 'string' ),
+				'is_free'                 => array( 'type' => 'boolean' ),
+				'has_free_plan'           => array(
+					'type'        => 'boolean',
+					'description' => __( 'Present when a free plan is available besides the price.', 'woocommerce' ),
+				),
+				'billing_period'          => array(
+					'type'        => 'string',
+					'description' => __( 'Usually year, or day, week or month.', 'woocommerce' ),
+				),
+				'billing_period_interval' => array(
+					'type'        => 'integer',
+					'description' => __( 'Charged every this many billing periods; omitted when 1.', 'woocommerce' ),
+				),
+				'rating'                  => array(
 					'type'        => 'number',
 					'description' => __( 'Average review rating, out of 5.', 'woocommerce' ),
 				),
-				'reviews_count'  => array( 'type' => 'integer' ),
-				'url'            => array(
+				'reviews_count'           => array( 'type' => 'integer' ),
+				'url'                     => array(
 					'type'        => 'string',
 					'format'      => 'uri',
 					'description' => __( 'Product page on WooCommerce.com, where the merchant can buy it.', 'woocommerce' ),
 				),
-				'installed'      => array( 'type' => 'boolean' ),
-				'active'         => array( 'type' => 'boolean' ),
-				'install_url'    => array(
+				'installed'               => array( 'type' => 'boolean' ),
+				'active'                  => array( 'type' => 'boolean' ),
+				'install_url'             => array(
 					'type'        => 'string',
 					'format'      => 'uri',
-					'description' => __( 'Admin page where the merchant installs this free extension.', 'woocommerce' ),
+					'description' => __( 'Admin page where the merchant can install this free extension, if WooCommerce.com allows it for the store.', 'woocommerce' ),
 				),
-				'purchase_url'   => array(
+				'purchase_url'            => array(
 					'type'        => 'string',
 					'format'      => 'uri',
 					'description' => __( 'WooCommerce.com cart with this product in it.', 'woocommerce' ),
