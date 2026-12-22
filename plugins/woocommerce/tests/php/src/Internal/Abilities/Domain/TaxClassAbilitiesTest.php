@@ -7,12 +7,17 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests for the tax-classes-query and tax-class-create abilities.
  */
 class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * Administrator used as the current user.
@@ -58,6 +63,7 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 
 		wc_get_container()->get( AbilitiesLoader::class )->init();
 		self::reset_registries();
+		$this->isolate_extensible_abilities();
 		wp_set_current_user( self::$administrator_id );
 	}
 
@@ -231,6 +237,107 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_tax_class_create_failed', $result->get_error_code() );
 		$this->assertSame( array( 'status' => 500 ), $result->get_error_data() );
+	}
+
+	/**
+	 * @testdox Should write an extension field on a created class and list it on stored classes only, primed once.
+	 */
+	public function test_extension_fields(): void {
+		$primed = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$primed ): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'            => 'tax_class',
+						'namespace'           => 'test-ext',
+						'field'               => 'tax_code',
+						'input_schema'        => array( 'type' => 'string' ),
+						'output_schema'       => array( 'type' => 'string' ),
+						'after_save_callback' => static function ( \stdClass $tax_class, $value ) {
+							update_option( 'test_tax_code_' . $tax_class->tax_rate_class_id, $value );
+							return null;
+						},
+						'get_callback'        => static fn( \stdClass $tax_class ) => get_option( 'test_tax_code_' . $tax_class->tax_rate_class_id, 'none' ),
+					)
+				);
+				ExtensibleAbilities::register_prime(
+					array(
+						'resource'  => 'tax_class',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $tax_classes ) use ( &$primed ): array {
+							$primed[] = wp_list_pluck( $tax_classes, 'slug' );
+							return array();
+						},
+					)
+				);
+			}
+		);
+
+		$created = $this->run_ability(
+			'woocommerce/tax-class-create',
+			array(
+				'name'       => 'Books',
+				'extensions' => array( 'test-ext' => array( 'tax_code' => 'B100' ) ),
+			)
+		);
+		$listed  = $this->run_ability( 'woocommerce/tax-classes-query' );
+
+		$this->assertNotWPError( $created );
+		$this->assertSame( 'B100', $created['class']['extensions']['test-ext']['tax_code'] );
+		$this->assertNotWPError( $listed );
+		$this->assertSame( array( 'standard', 'books', 'reduced-rate' ), wp_list_pluck( $listed['classes'], 'slug' ) );
+		$this->assertArrayNotHasKey( 'extensions', $listed['classes'][0], 'The standard class is not stored.' );
+		$this->assertSame( 'B100', $listed['classes'][1]['extensions']['test-ext']['tax_code'] );
+		$this->assertSame( 'none', $listed['classes'][2]['extensions']['test-ext']['tax_code'] );
+		$this->assertSame( array( array( 'books', 'reduced-rate' ) ), $primed );
+	}
+
+	/**
+	 * @testdox Should let a tax class validator refuse a create, and create nothing.
+	 */
+	public function test_a_validator_can_refuse_a_create(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'tax_class',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( ValidationContext $context ) => 'books' === $context->object()->slug
+							? new \WP_Error( 'test_taken', 'The extension uses this slug.' )
+							: null,
+					)
+				);
+			}
+		);
+
+		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_taken', $result->get_error_code() );
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+	}
+
+	/**
+	 * @testdox Should remove the class when an after-save callback refuses the create.
+	 */
+	public function test_a_refused_after_save_rolls_the_create_back(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'tax_class',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'test_refused', 'Refused.' ),
+					)
+				);
+			}
+		);
+
+		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_refused', $result->get_error_code() );
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
 	}
 
 	/**

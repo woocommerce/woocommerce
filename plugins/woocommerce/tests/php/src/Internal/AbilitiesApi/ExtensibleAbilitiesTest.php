@@ -1258,6 +1258,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		// A customer's id is its Analytics customer ID; extensions get the WC_Customer of its user.
 		$id_key = 'customer' === $resource_name ? 'user_id' : 'id';
 		$ids    = array_column( $list, $id_key );
+		if ( 'tax_class' === $resource_name ) {
+			// The output identifies a tax class by its slug.
+			$class_ids = array_column( \WC_Tax::get_tax_rate_classes(), 'tax_rate_class_id', 'slug' );
+			$ids       = array_map( static fn( string $slug ): int => (int) $class_ids[ $slug ], array_column( $list, 'slug' ) );
+		}
 		$this->assertCount( 2, $ids );
 		$this->assertSame( array( array( 'test-ext', $ids ), array( 'other_ext', $ids ) ), $calls );
 		$this->assertSame( 'test-ext-' . $ids[0], $list[0]['extensions']['test-ext']['primed'] );
@@ -1416,6 +1421,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					return array( 'id' => $order->get_id() );
 				},
 			),
+			'tax_class'         => array(
+				'tax_class',
+				'woocommerce/tax-classes-query',
+				'classes',
+				static function (): array {
+					\WC_Tax::create_tax_class( 'Prime one' );
+					\WC_Tax::create_tax_class( 'Prime two' );
+					return array( 'include' => array( 'prime-one', 'prime-two' ) );
+				},
+			),
 		);
 	}
 
@@ -1435,12 +1450,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	/**
 	 * ID of an object a prime callback receives.
 	 *
-	 * @param \WC_Data|\WP_Term|\WP_Comment|\stdClass $data_object Object, or an attribute as wc_get_attribute() returns it.
+	 * @param \WC_Data|\WP_Term|\WP_Comment|\stdClass $data_object Object, an attribute as wc_get_attribute() returns it, or a tax class as WC_Tax::get_tax_rate_classes() returns it.
 	 * @return int
 	 */
 	private static function prime_object_id( $data_object ): int {
 		if ( $data_object instanceof \stdClass ) {
-			return $data_object->id;
+			return (int) ( $data_object->id ?? $data_object->tax_rate_class_id );
 		}
 		if ( $data_object instanceof \WP_Term ) {
 			return $data_object->term_id;
