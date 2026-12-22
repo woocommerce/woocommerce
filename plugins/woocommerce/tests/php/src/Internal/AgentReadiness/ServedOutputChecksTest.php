@@ -565,6 +565,17 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertSame( '503 text/html', $checks['ucp_endpoints_live']['source'], 'Couldn\'t check keeps what came back too' );
 		$this->assertStringEndsWith( $search, $checks['ucp_endpoints_live']['seen_at'] );
 		$this->assertFalse( $checks['ucp_endpoints_live']['conflict'], 'The address is not a conflict, so the page doesn\'t link it' );
+		$answered_profile              = $responses['/.well-known/ucp'];
+		$responses['/.well-known/ucp'] = null;
+		$this->serve( $responses );
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertTrue( $checks['ucp_profile']['timed_out'], 'The profile itself timed out' );
+		$this->assertNull( $checks['ucp_endpoints_live']['ok'] );
+		$this->assertFalse( $checks['ucp_endpoints_live']['timed_out'], 'Catalog search answered 503, so the profile that timed out is not why' );
+		$responses[ 'POST ' . $search ] = null;
+		$this->serve( $responses );
+		$this->assertTrue( array_column( $this->sut->all(), 'timed_out', 'id' )['ucp_endpoints_live'], 'Catalog search itself timed out' );
+		$responses['/.well-known/ucp']  = $answered_profile;
 		$responses[ 'POST ' . $search ] = null;
 		$this->serve( $responses );
 		$this->assertSame( '', array_column( $this->sut->all(), 'source', 'id' )['ucp_endpoints_live'], 'No answer leaves nothing to show' );
@@ -719,6 +730,7 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 		$counts = StoreOutputChecks::search_counts();
 		$this->assertNull( $checks['ucp_endpoints_live']['ok'], 'A retry that times out is couldn\'t check' );
 		$this->assertSame( '403 text/html', $checks['ucp_endpoints_live']['source'], 'A retry that times out keeps the first answer' );
+		$this->assertTrue( $checks['ucp_endpoints_live']['timed_out'], 'and still says it timed out' );
 		$this->assertSame( array( 6, 5, 1, 3, '403 text/html', $today ), array( $counts['checks'], $counts['first_try_failed'], $counts['failed'], $counts['no_answer'], $counts['last_seen'], $counts['last_seen_on'] ) );
 		$this->assertSame( '403 text/html', $counts['last_recovered'], 'A later failure leaves the last recovery in place' );
 

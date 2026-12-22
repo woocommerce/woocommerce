@@ -264,7 +264,7 @@ class SupportReport {
 			$status = 'Not checked yet. ' . $unchecked[1];
 		} elseif ( null === $check['ok'] ) {
 			// A timeout is named: support can act on it.
-			$status = 'Couldn’t check' . ( ! empty( $check['timed_out'] ) ? '. ' . $unchecked[1] : '' );
+			$status = 'Couldn’t check' . ( ! empty( $check['timed_out'] ) ? ' (timed out)' : '' );
 		} else {
 			$status = $check['ok'] ? '✔' : '❌ ' . trim( $found );
 		}

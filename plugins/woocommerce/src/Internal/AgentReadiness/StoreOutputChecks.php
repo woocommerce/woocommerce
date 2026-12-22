@@ -100,6 +100,8 @@ class StoreOutputChecks {
 					array( 'source' => 'agent-readiness' )
 				);
 			}
+			// Read now: naming where a failure was seen reads pages again below.
+			$timed_out = $responses->timeout_was_read();
 			// Nothing to check when no sampled product has the detail, such as a barcode: not shown, rather than "couldn't check".
 			$skipped  = null === $ok && isset( $check['applies'] ) && array() === array_filter( $responses->products(), $check['applies'] );
 			$conflict = false === $ok && ! empty( $check['conflict'] );
@@ -150,7 +152,7 @@ class StoreOutputChecks {
 				// Not checked rather than couldn't check: the check reads a product page and there was no product to open.
 				'no_product' => $this->take_no_product_page() && null === $ok,
 				// Couldn't check because a page it read took longer than StoreResponses::TIMEOUT.
-				'timed_out'  => null === $ok && ! $pending && $responses->timeout_was_read(),
+				'timed_out'  => null === $ok && ! $pending && $timed_out,
 				'seen_at'    => $seen_at,
 				'source'     => $source,
 				// The product whose page failed, 0 when the check doesn't read product pages or didn't fail on one.
@@ -1525,13 +1527,16 @@ class StoreOutputChecks {
 		$sent           = $responses->can_request( $url );
 		$first_response = $responses->post_json( $url, array() );
 		$first          = self::endpoint_answer( $first_response );
+		// Only the search's last try says whether it timed out: not the profile read that names the endpoint,
+		// nor a first try the retry got an answer after. So nothing below reads the profile again.
+		$responses->forget_timeout_read();
 		// Asked once more before it fails, so one slow or briefly refused request doesn't mark AI shopping as broken.
 		$answer = true === $first ? true : self::endpoint_answer( $responses->post_json_again( $url, array() ) );
 		if ( $sent ) {
 			// The first answer is read before the retry replaces it, so a recovery still says what was in the way.
 			$first_seen = self::seen_from( $first_response );
 			$recovered  = true === $answer && true !== $first ? $first_seen : '';
-			$seen       = true === $answer ? '' : self::search_seen( $responses );
+			$seen       = true === $answer ? '' : self::seen_from( $responses->post_json( $url, array() ) );
 			self::count_search_answer( $first, $answer, $seen, $recovered );
 		}
 		return $answer;

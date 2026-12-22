@@ -320,7 +320,7 @@ class ReadinessCheckPage {
 				'link'    => $stalled ? array(
 					'href' => admin_url( 'admin.php?page=wc-status&tab=action-scheduler&status=pending' ),
 					'text' => __( 'View Scheduled Actions', 'woocommerce' ),
-				) : ( $slow ? array(
+				) : ( $slow && current_user_can( 'view_site_health_checks' ) ? array(
 					'href' => admin_url( 'site-health.php' ),
 					'text' => __( 'View Site Health', 'woocommerce' ),
 				) : null ),
@@ -822,7 +822,7 @@ class ReadinessCheckPage {
 	public static function slow_pages_message(): string {
 		return sprintf(
 			/* translators: %d: seconds the check waits for a store page. */
-			__( 'Some store pages took more than %d seconds to respond, so some checks couldn’t run. AI assistants often load pages while a shopper waits for an answer, so a faster store helps.', 'woocommerce' ),
+			__( 'Some store pages took more than %d seconds to respond, so some checks couldn’t run.', 'woocommerce' ),
 			StoreResponses::TIMEOUT
 		);
 	}
@@ -918,11 +918,11 @@ class ReadinessCheckPage {
 
 	/**
 	 * Why one check has no result, for its row and the support report: coming soon, checked before
-	 * the store went live, no product page to check, store pages too slow, or it couldn't run.
+	 * the store went live, no product page to check, or it couldn't run.
 	 *
-	 * @param array{no_product?:bool,timed_out?:bool} $check    Store check with no result.
-	 * @param bool                                    $launched Whether the store is launched now.
-	 * @param bool|null                               $was_live Whether the store was live when it was checked.
+	 * @param array{no_product?:bool} $check    Store check with no result.
+	 * @param bool                    $launched Whether the store is launched now.
+	 * @param bool|null               $was_live Whether the store was live when it was checked.
 	 * @return array{0:bool,1:string} Whether the check waits for the merchant (Not checked yet), and why.
 	 */
 	public static function unchecked_copy( array $check, bool $launched, ?bool $was_live ): array {
@@ -939,13 +939,6 @@ class ReadinessCheckPage {
 		}
 		if ( ! empty( $check['no_product'] ) ) {
 			return array( true, __( 'This check needs a product page. It runs once you have a published product that AI assistants can see.', 'woocommerce' ) );
-		}
-		if ( ! empty( $check['timed_out'] ) ) {
-			return array(
-				false,
-				/* translators: %d: seconds the check waits for a store page. */
-				sprintf( __( 'This check couldn’t run because your store pages took more than %d seconds to respond.', 'woocommerce' ), StoreResponses::TIMEOUT ),
-			);
 		}
 		return array(
 			false,
