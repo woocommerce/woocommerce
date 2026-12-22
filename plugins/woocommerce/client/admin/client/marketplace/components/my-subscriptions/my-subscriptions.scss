@@ -479,7 +479,7 @@
 			display: flex;
 			grid-column: 1 / -1;
 			flex-wrap: wrap;
-			justify-content: space-between;
+			justify-content: flex-end;
 			align-items: center;
 			gap: 0 $grid-unit-10;
 			min-height: $grid-unit-40;
@@ -509,14 +509,10 @@
 			overflow-wrap: break-word;
 		}
 
+		// The label takes the free space, so the value sits at the end of the line, also when it wraps under the label.
 		.woocommerce-marketplace__my-subscriptions__cell-label {
-			flex: none;
+			margin-inline-end: auto;
 			color: $gray-700;
-
-			// Keeps a value at the end of the line when a long translation wraps it under the label.
-			+ * {
-				margin-inline-start: auto;
-			}
 		}
 
 		.components-button.is-link {
