@@ -55,6 +55,11 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	private const RUN_LOCK_TTL = 5 * MINUTE_IN_SECONDS;
 
 	/**
+	 * User option holding the headers and column mapping of the user's last completed import.
+	 */
+	private const MAPPING_OPTION = 'woocommerce_fulfillments_import_mapping';
+
+	/**
 	 * Upload helper that stages the CSV under the wc-imports directory.
 	 *
 	 * @var CSVUploadHelper
@@ -214,7 +219,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			'detected_mapping' => array(
 				'type'                 => 'object',
 				'additionalProperties' => array( 'type' => 'string' ),
-				'description'          => __( 'Auto-detected column mapping, keyed by CSV column index.', 'woocommerce' ),
+				'description'          => __( 'Column mapping to offer for this file, keyed by CSV column index. The mapping of the user\'s last completed import when that file had the same headers, otherwise the one detected from the headers.', 'woocommerce' ),
 			),
 			'delimiter'        => array(
 				'type'        => 'string',
@@ -508,22 +513,44 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			);
 		}
 
+		$headers           = (array) ( $parsed['headers'] ?? array() );
+		$detected          = (array) ( $parsed['detected_mapping'] ?? array() );
 		$source            = $this->request_source( $request );
-		$column_count      = count( (array) ( $parsed['headers'] ?? array() ) );
+		$column_count      = count( $headers );
 		$all_detected      = array() === FulfillmentsCsvImporter::find_missing_required_columns(
-			FulfillmentsCsvImporter::mapping_to_header_map( (array) ( $parsed['detected_mapping'] ?? array() ) )
+			FulfillmentsCsvImporter::mapping_to_header_map( $detected )
 		);
 		$default_delimiter = ',' === ( $parsed['delimiter'] ?? ',' );
 		$this->track_safely(
 			fn() => FulfillmentsTracker::track_fulfillment_import_prepared( $source, $total, $column_count, $all_detected, $default_delimiter )
 		);
 
+		// Only when the headers match: the mapping is by column index, so another file's
+		// mapping would read the wrong columns.
+		$remembered       = get_user_option( self::MAPPING_OPTION, $user_id );
+		$from_last_import = is_array( $remembered )
+			&& ( $remembered['headers'] ?? null ) === $headers
+			&& is_array( $remembered['mapping'] ?? null )
+			&& array() !== $remembered['mapping'];
+		$offered          = $from_last_import ? $remembered['mapping'] : $detected;
+
+		/**
+		 * Filters the column mapping offered for an uploaded fulfillments CSV.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param array $offered          CSV column index => canonical column key.
+		 * @param array $headers          Header cells of the uploaded file.
+		 * @param bool  $from_last_import Whether $offered is the mapping of the user's last completed import.
+		 */
+		$offered = (array) apply_filters( 'woocommerce_fulfillments_csv_import_mapped_columns', $offered, $headers, $from_last_import );
+
 		return array(
 			'token'            => $session->token(),
-			'headers'          => $parsed['headers'] ?? array(),
+			'headers'          => $headers,
 			'sample'           => $parsed['sample'] ?? array(),
 			'total'            => $parsed['total'] ?? 0,
-			'detected_mapping' => $this->mapping_for_response( (array) ( $parsed['detected_mapping'] ?? array() ) ),
+			'detected_mapping' => $this->mapping_for_response( $offered ),
 			'delimiter'        => $parsed['delimiter'] ?? ',',
 		);
 	}
@@ -809,6 +836,22 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 				);
 			}
 			return null;
+		}
+
+		$mapping = (array) $session->frozen_mapping();
+		if ( array() !== $mapping ) {
+			// User meta is unslashed on the way in, which would drop a backslash from a header
+			// and stop it ever matching the same file again.
+			update_user_option(
+				$session->user_id(),
+				self::MAPPING_OPTION,
+				wp_slash(
+					array(
+						'headers' => $session->headers(),
+						'mapping' => $mapping,
+					)
+				)
+			);
 		}
 
 		$hook_depth = count( $GLOBALS['wp_current_filter'] );
@@ -1365,7 +1408,10 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	private function mapping_for_response( array $mapping ): \stdClass {
 		$out = array();
 		foreach ( $mapping as $col => $canonical ) {
-			$out[ (string) $col ] = (string) $canonical;
+			// A filter callback can return anything, and a non-scalar would fatal on the cast.
+			if ( is_scalar( $canonical ) ) {
+				$out[ (string) $col ] = (string) $canonical;
+			}
 		}
 		return (object) $out;
 	}
