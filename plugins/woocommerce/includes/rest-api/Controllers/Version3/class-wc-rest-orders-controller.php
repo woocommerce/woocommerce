@@ -198,7 +198,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 					// Registered customers: only coupons already applied need
 					// the projection; new coupons were checked above by
 					// WC_Discounts::is_coupon_valid().
-					if ( $coupon_is_applied && $validate_user_limit && is_callable( array( $data_store, 'get_usage_by_user_id' ) ) ) {
+					if ( $coupon_is_applied && $validate_user_limit && is_callable( array( $data_store, 'get_usage_by_user_id' ) ) && is_callable( array( $data_store, 'get_tentative_usages_for_user' ) ) ) {
 						$usage_count = $data_store->get_usage_by_user_id( $coupon, $customer_id ) - self::projected_own_use( $order, $coupon, (string) $customer_id );
 
 						if ( $usage_count >= $coupon->get_usage_limit_per_user() ) {
