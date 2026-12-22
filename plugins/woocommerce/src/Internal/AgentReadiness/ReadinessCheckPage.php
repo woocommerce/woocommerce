@@ -320,7 +320,7 @@ class ReadinessCheckPage {
 				'link'    => $stalled ? array(
 					'href' => admin_url( 'admin.php?page=wc-status&tab=action-scheduler&status=pending' ),
 					'text' => __( 'View Scheduled Actions', 'woocommerce' ),
-				) : ( $slow ? array(
+				) : ( $slow && current_user_can( 'view_site_health_checks' ) ? array(
 					'href' => admin_url( 'site-health.php' ),
 					'text' => __( 'View Site Health', 'woocommerce' ),
 				) : null ),

@@ -392,6 +392,12 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertSame( $message, $view['run']['message'], 'The page says it once, under Check again' );
 		$this->assertStringContainsString( 'site-health.php', $view['run']['link']['href'] );
 		$this->assertFalse( $view['run']['stalled'], 'scan_stalled keeps its meaning: scheduled actions are running' );
+		$no_site_health = static fn( array $caps ): array => array_merge( $caps, array( 'view_site_health_checks' => false ) );
+		add_filter( 'user_has_cap', $no_site_health );
+		$limited        = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		remove_filter( 'user_has_cap', $no_site_health );
+		$this->assertSame( $message, $limited['run']['message'], 'The message stays for a user who cannot open Site Health' );
+		$this->assertNull( $limited['run']['link'], 'The link does not' );
 		$rows = array_merge( ...array_map( static fn( array $section ): array => $section['rows'] ?? array(), $view['sections'] ) );
 		$text = implode( "\n", array_column( $rows, 'text' ) );
 		$this->assertStringContainsString( 'took more than 5 seconds to respond', $text, 'Rows that couldn\'t run say why' );

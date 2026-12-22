@@ -100,6 +100,8 @@ class StoreOutputChecks {
 					array( 'source' => 'agent-readiness' )
 				);
 			}
+			// Read now: naming where a failure was seen reads pages again below.
+			$timed_out = $responses->timeout_was_read();
 			// Nothing to check when no sampled product has the detail, such as a barcode: not shown, rather than "couldn't check".
 			$skipped  = null === $ok && isset( $check['applies'] ) && array() === array_filter( $responses->products(), $check['applies'] );
 			$conflict = false === $ok && ! empty( $check['conflict'] );
@@ -143,7 +145,7 @@ class StoreOutputChecks {
 				// Not checked rather than couldn't check: the check reads a product page and there was no product to open.
 				'no_product' => $this->take_no_product_page() && null === $ok,
 				// Couldn't check because a page it read took longer than StoreResponses::TIMEOUT.
-				'timed_out'  => null === $ok && ! $pending && $responses->timeout_was_read(),
+				'timed_out'  => null === $ok && ! $pending && $timed_out,
 				'seen_at'    => $seen_at,
 				'source'     => $source,
 				// The product whose page failed, 0 when the check doesn't read product pages or didn't fail on one.
@@ -1506,6 +1508,10 @@ class StoreOutputChecks {
 			$seen       = true === $answer ? '' : self::search_seen( $responses );
 			self::count_search_answer( $first, $answer, $seen, $recovered );
 		}
+		// Only the search's own last answer, read from the scan's copy, says whether it timed out: not the
+		// profile read that names the endpoint, nor a first try the retry got an answer after.
+		$responses->forget_timeout_read();
+		$responses->post_json( $url, array() );
 		return $answer;
 	}
 
