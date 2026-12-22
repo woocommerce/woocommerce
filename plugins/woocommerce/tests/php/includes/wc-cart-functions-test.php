@@ -29,6 +29,19 @@ class WC_Cart_Functions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A zero tax on an exempt rate stays zero even if a rounding filter adds a unit.
+	 */
+	public function test_exempt_shipping_label_skips_rounding_zero_tax(): void {
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		add_filter( 'woocommerce_cart_display_prices_including_tax', '__return_true' );
+		add_filter( 'wc_round_tax_total', static fn( $rounded ) => $rounded + 1 );
+		WC()->customer->set_is_vat_exempt( true );
+		$rate = new WC_Shipping_Rate( 'flat_rate:1', 'Flat rate', 70, array( 0.0 ), 'flat_rate' );
+
+		$this->assertStringStartsWith( 'Flat rate: ' . wc_price( 70 ), wc_cart_totals_shipping_method_label( $rate ) );
+	}
+
+	/**
 	 * @testdox Shipping labels use per-rate tax rounding without changing the stored rate.
 	 * @testWith ["no", [10.5], 81, false, false]
 	 *           ["yes", [10.5], 81, false, false]

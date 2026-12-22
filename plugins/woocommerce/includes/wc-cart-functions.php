@@ -414,7 +414,7 @@ function wc_cart_totals_shipping_method_label( $method ) {
 	if ( $has_cost && ! $hide_cost ) {
 		if ( WC()->cart->display_prices_including_tax() ) {
 			$shipping_tax = $method->get_shipping_tax();
-			if ( 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) && ( ! WC()->customer || ! WC()->customer->get_is_vat_exempt() ) ) {
+			if ( 0.0 !== (float) $shipping_tax && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
 				$taxes = $method->get_taxes();
 				// Keep exemption and shipping-tax overrides authoritative.
 				if ( (float) array_sum( $taxes ) === (float) $shipping_tax ) {
