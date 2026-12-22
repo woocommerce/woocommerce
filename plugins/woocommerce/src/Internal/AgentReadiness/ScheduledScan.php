@@ -143,7 +143,15 @@ class ScheduledScan implements RegisterHooksInterface {
 		// A single action due now rather than an async one, which has no date to tell a stalled scan by.
 		// Unique, so two requests that both found nothing pending still queue one scan.
 		// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
-		if ( ! as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true, self::PRIORITY ) ) {
+		$queued = ActionSchedulerUtil::schedule_single(
+			time(),
+			self::RUN_NOW_HOOK,
+			array(),
+			self::GROUP,
+			true,
+			self::PRIORITY
+		);
+		if ( ! $queued ) {
 			return false;
 		}
 		self::start_queue_runner();
@@ -276,7 +284,14 @@ class ScheduledScan implements RegisterHooksInterface {
 
 		$this->remote_rules->refresh( array_keys( $this->agent_readiness->get_default_rules() ) );
 		as_unschedule_all_actions( self::NEXT_HOOK );
-		as_schedule_single_action( time(), self::NEXT_HOOK, array( $this->agent_readiness->start_refresh() ), self::GROUP, false, self::PRIORITY );
+		ActionSchedulerUtil::schedule_single(
+			time(),
+			self::NEXT_HOOK,
+			array( $this->agent_readiness->start_refresh() ),
+			self::GROUP,
+			false,
+			self::PRIORITY
+		);
 	}
 
 	/**
@@ -379,11 +394,25 @@ class ScheduledScan implements RegisterHooksInterface {
 	public function run_batch( $chain = '' ): void {
 		$chain = is_string( $chain ) ? $chain : '';
 		// Runs only if this action ends early, as on a timeout, and goes on from the last finished batch.
-		as_schedule_single_action( time() + self::RETRY_AFTER, self::NEXT_HOOK, array( $chain ), self::GROUP, false, self::PRIORITY );
+		ActionSchedulerUtil::schedule_single(
+			time() + self::RETRY_AFTER,
+			self::NEXT_HOOK,
+			array( $chain ),
+			self::GROUP,
+			false,
+			self::PRIORITY
+		);
 		$more = $this->agent_readiness->continue_refresh( $chain );
 		as_unschedule_all_actions( self::NEXT_HOOK, array( $chain ), self::GROUP );
 		if ( $more ) {
-			as_schedule_single_action( time(), self::NEXT_HOOK, array( $chain ), self::GROUP, false, self::PRIORITY );
+			ActionSchedulerUtil::schedule_single(
+				time(),
+				self::NEXT_HOOK,
+				array( $chain ),
+				self::GROUP,
+				false,
+				self::PRIORITY
+			);
 		}
 	}
 }
