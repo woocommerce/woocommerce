@@ -760,13 +760,16 @@ class BlockTemplateUtils {
 	}
 
 	/**
-	 * Gets the template part by slug
+	 * Gets the template part by slug.
 	 *
+	 * @deprecated 11.4.2 Use get_block_template() with the wp_template_part type.
 	 * @param string $slug The template part slug.
 	 *
 	 * @return string The template part content.
 	 */
 	public static function get_template_part( $slug ) {
+		wc_deprecated_function( __METHOD__, '11.4.2', 'get_block_template' );
+
 		$templates_from_db = self::get_block_templates_from_db( array( $slug ), 'wp_template_part' );
 		if ( count( $templates_from_db ) > 0 ) {
 			$template_slug_to_load = $templates_from_db[0]->theme;

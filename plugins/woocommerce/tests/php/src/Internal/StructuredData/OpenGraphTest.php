@@ -448,6 +448,27 @@ class OpenGraphTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep shop metadata when the excerpt filter returns a non-string.
+	 */
+	public function test_shop_description_handles_non_string_excerpt(): void {
+		$shop_id = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_title'  => 'Coffee shop',
+				'post_status' => 'publish',
+			)
+		);
+		update_option( 'woocommerce_shop_page_id', $shop_id );
+		$this->go_to( get_permalink( $shop_id ) );
+		add_filter( 'get_the_excerpt', '__return_null' );
+
+		$tags = $this->render_meta_tags( '' );
+
+		$this->assertSame( array( 'Coffee shop' ), $tags['og:title'] ?? array(), 'Shop metadata should still render when the excerpt is not a string.' );
+		$this->assertArrayNotHasKey( 'og:description', $tags, 'A non-string excerpt should omit the description tag instead of causing a fatal error.' );
+	}
+
+	/**
 	 * @testdox Should not add shop metadata for excluded views.
 	 * @testWith ["search"]
 	 *           ["pagination"]
