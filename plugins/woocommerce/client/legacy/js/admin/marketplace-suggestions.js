@@ -42,9 +42,14 @@
 		}
 
 		var pendingDismissals = [];
+		var dismissalInFlight = false;
 
-		// One request per tick: the handler rewrites the whole list, so parallel requests overwrite each other.
+		// One request at a time: the handler rewrites the whole list, so overlapping requests overwrite each other.
 		function saveDismissals() {
+			if ( dismissalInFlight || 0 === pendingDismissals.length ) {
+				return;
+			}
+			dismissalInFlight = true;
 			jQuery.post(
 				ajaxurl,
 				{
@@ -52,7 +57,10 @@
 					'_wpnonce': marketplace_suggestions.dismiss_suggestion_nonce,
 					'slug': pendingDismissals
 				}
-			);
+			).always( function() {
+				dismissalInFlight = false;
+				saveDismissals();
+			} );
 			pendingDismissals = [];
 		}
 
