@@ -3468,4 +3468,353 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( $stored_before, array_map( fn( $key ) => $reloaded_order->get_meta( $key ), $meta_keys ), 'The stored field values should not change.' );
 		$this->assertSame( '', $reloaded_order->get_meta( $shipping_key ), 'A field without a value should not get one.' );
 	}
+	/**
+	 * Reload an order bypassing the order cache, so assertions reflect stored state.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return WC_Order|false
+	 */
+	private function reload_order( $order_id ) {
+		wc_get_container()->get( OrderCache::class )->remove( $order_id );
+		return wc_get_order( $order_id );
+	}
+
+	/**
+	 * Create a simple product with the given price.
+	 *
+	 * @param float $price Product price.
+	 * @return WC_Product
+	 */
+	private function create_priced_product( $price ) {
+		$product = ProductHelper::create_simple_product();
+		$product->set_regular_price( $price );
+		$product->set_price( $price );
+		$product->save();
+		return $product;
+	}
+
+	/**
+	 * Create a pending order containing the given product/quantity pairs.
+	 *
+	 * @param array $lines List of [ WC_Product, quantity ] pairs.
+	 * @return WC_Order
+	 */
+	private function create_order_with_products( array $lines ) {
+		$_SERVER['REMOTE_ADDR'] = '127.0.0.1'; // Required, else wc_create_order throws an exception.
+		$order = wc_create_order();
+		foreach ( $lines as $line ) {
+			$order->add_product( $line[0], $line[1] );
+		}
+		$order->calculate_totals();
+		$order->save();
+		return $order;
+	}
+
+	/**
+	 * Dispatch an order update request.
+	 *
+	 * @param int   $order_id Order ID.
+	 * @param array $body     Request body.
+	 * @return WP_REST_Response
+	 */
+	private function update_order_via_rest( $order_id, array $body ) {
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order_id );
+		$request->set_body_params( $body );
+		return $this->server->dispatch( $request );
+	}
+
+	/**
+	 * An order update that is rejected for an invalid coupon must not persist
+	 * the other changes carried by the same request.
+	 */
+	public function test_update_order_with_invalid_coupon_does_not_persist_added_item() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		$order       = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'product_id' => $product_50->get_id(),
+						'quantity'   => 1,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
+			)
+		);
+		$data     = $response->get_data();
+
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $data['code'] );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( '100.00', $reloaded->get_total() );
+		$this->assertCount( 1, $reloaded->get_items() );
+	}
+
+	/**
+	 * Repeated rejected updates must not accumulate line items, and a later
+	 * valid request must produce the same result as if the rejected ones
+	 * never happened.
+	 */
+	public function test_update_order_with_invalid_coupon_does_not_accumulate_items() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		$order       = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
+		CouponHelper::create_coupon(
+			'ten-off',
+			'publish',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+
+		$body = array(
+			'line_items'   => array(
+				array(
+					'product_id' => $product_50->get_id(),
+					'quantity'   => 1,
+				),
+			),
+			'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
+		);
+		for ( $attempt = 0; $attempt < 3; $attempt++ ) {
+			$response = $this->update_order_via_rest( $order->get_id(), $body );
+			$this->assertEquals( 400, $response->get_status() );
+		}
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( '100.00', $reloaded->get_total() );
+		$this->assertCount( 1, $reloaded->get_items() );
+
+		$body['coupon_lines'] = array( array( 'code' => 'ten-off' ) );
+		$response             = $this->update_order_via_rest( $order->get_id(), $body );
+		$this->assertEquals( 200, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( '135.00', $reloaded->get_total() );
+		$this->assertCount( 2, $reloaded->get_items() );
+	}
+
+	/**
+	 * A quantity change for an existing item must not be saved when the
+	 * request is rejected for an invalid coupon.
+	 */
+	public function test_update_order_with_invalid_coupon_does_not_persist_quantity_change() {
+		$product = $this->create_priced_product( 100 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		$items   = $order->get_items();
+		$item    = reset( $items );
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 3,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
+			)
+		);
+		$this->assertEquals( 400, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$items    = $reloaded->get_items();
+		$item     = reset( $items );
+		$this->assertEquals( 1, $item->get_quantity() );
+		$this->assertEquals( '100.00', $reloaded->get_total() );
+	}
+
+	/**
+	 * Removing an item must not take effect when the request is rejected for
+	 * an invalid coupon, and the same removal must still work afterwards.
+	 */
+	public function test_update_order_with_invalid_coupon_does_not_persist_item_removal() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		$order       = $this->create_order_with_products( array( array( $product_100, 1 ), array( $product_50, 1 ) ) );
+
+		$item_id = null;
+		foreach ( $order->get_items() as $item ) {
+			if ( $product_50->get_id() === $item->get_product_id() ) {
+				$item_id = $item->get_id();
+			}
+		}
+		$this->assertNotNull( $item_id );
+
+		$removal = array(
+			'line_items' => array(
+				array(
+					'id'       => $item_id,
+					'quantity' => 0,
+				),
+			),
+		);
+
+		$response = $this->update_order_via_rest( $order->get_id(), $removal + array( 'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ) ) );
+		$this->assertEquals( 400, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 2, $reloaded->get_items() );
+		$this->assertEquals( '150.00', $reloaded->get_total() );
+
+		// The item ID must still be usable: the same removal on its own succeeds.
+		$response = $this->update_order_via_rest( $order->get_id(), $removal );
+		$this->assertEquals( 200, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 1, $reloaded->get_items() );
+		$this->assertEquals( '100.00', $reloaded->get_total() );
+	}
+
+	/**
+	 * Listing the same coupon twice in one request must be rejected before
+	 * anything is applied or saved.
+	 */
+	public function test_update_order_with_duplicate_coupon_code_applies_nothing() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		$order       = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
+		CouponHelper::create_coupon(
+			'ten-off',
+			'publish',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'product_id' => $product_50->get_id(),
+						'quantity'   => 1,
+					),
+				),
+				'coupon_lines' => array(
+					array( 'code' => 'ten-off' ),
+					array( 'code' => 'ten-off' ),
+				),
+			)
+		);
+		$data     = $response->get_data();
+
+		$this->assertEquals( 400, $response->get_status() );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $data['code'] );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( '100.00', $reloaded->get_total() );
+		$this->assertCount( 1, $reloaded->get_items() );
+		$this->assertCount( 0, $reloaded->get_coupons() );
+
+		$coupon = new WC_Coupon( 'ten-off' );
+		$this->assertEquals( 0, $coupon->get_usage_count() );
+	}
+
+	/**
+	 * A rejected attempt to replace the order's coupons must leave the
+	 * coupons that were already applied (and the totals) untouched.
+	 */
+	public function test_update_order_with_invalid_coupon_keeps_existing_coupon() {
+		$product = $this->create_priced_product( 100 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		CouponHelper::create_coupon(
+			'ten-off',
+			'publish',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+
+		$response = $this->update_order_via_rest( $order->get_id(), array( 'coupon_lines' => array( array( 'code' => 'ten-off' ) ) ) );
+		$this->assertEquals( 200, $response->get_status() );
+
+		$response = $this->update_order_via_rest( $order->get_id(), array( 'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ) ) );
+		$this->assertEquals( 400, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( '90.00', $reloaded->get_total() );
+		$this->assertEquals( array( 'ten-off' ), $reloaded->get_coupon_codes() );
+	}
+
+	/**
+	 * Control: a valid coupon still applies to an order update, with totals
+	 * calculated from the updated items.
+	 */
+	public function test_update_order_with_valid_coupon_applies_and_recalculates() {
+		$product_100 = $this->create_priced_product( 100 );
+		$product_50  = $this->create_priced_product( 50 );
+		$order       = $this->create_order_with_products( array( array( $product_100, 1 ) ) );
+		CouponHelper::create_coupon(
+			'ten-off',
+			'publish',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'product_id' => $product_50->get_id(),
+						'quantity'   => 1,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'ten-off' ) ),
+			)
+		);
+		$this->assertEquals( 200, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( '135.00', $reloaded->get_total() );
+		$this->assertCount( 2, $reloaded->get_items() );
+		$this->assertEquals( array( 'ten-off' ), $reloaded->get_coupon_codes() );
+	}
+
+	/**
+	 * Control: coupon eligibility is evaluated against the order as updated
+	 * by the request, not against the previously stored order.
+	 */
+	public function test_update_order_coupon_eligibility_uses_updated_items() {
+		$product_80 = $this->create_priced_product( 80 );
+		$product_40 = $this->create_priced_product( 40 );
+		$order      = $this->create_order_with_products( array( array( $product_80, 1 ) ) );
+		CouponHelper::create_coupon(
+			'min-spend-100',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '100',
+			)
+		);
+
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'line_items'   => array(
+					array(
+						'product_id' => $product_40->get_id(),
+						'quantity'   => 1,
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'min-spend-100' ) ),
+			)
+		);
+		$this->assertEquals( 200, $response->get_status() );
+
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( '108.00', $reloaded->get_total() );
+	}
 }
