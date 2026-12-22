@@ -459,7 +459,7 @@ function wc_get_held_stock_quantity( WC_Product $product, $exclude_order_id = 0 
  * @since 4.1.0
  * @since 11.5.0 Added the `$skip_product_ids` parameter.
  * @param \WC_Order|int $order            Order ID or instance.
- * @param int[]         $skip_product_ids IDs of stock-managing products to leave unchecked and without a hold.
+ * @param int[]         $skip_product_ids IDs of stock-managing products to leave unchecked and without a hold. Every order line that draws on that stock is skipped.
  */
 function wc_reserve_stock_for_order( $order, $skip_product_ids = array() ) {
 	/**

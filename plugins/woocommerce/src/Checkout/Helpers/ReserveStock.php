@@ -157,7 +157,7 @@ final class ReserveStock {
 	 *
 	 * @param \WC_Order $order            Order object.
 	 * @param int       $minutes          How long to reserve stock in minutes. Defaults to 60.
-	 * @param int[]     $skip_product_ids IDs of stock-managing products to leave unchecked and without a hold.
+	 * @param int[]     $skip_product_ids IDs of stock-managing products to leave unchecked and without a hold. Every order line that draws on that stock is skipped.
 	 */
 	public function reserve_stock_for_order( $order, $minutes = 60, $skip_product_ids = array() ) {
 		if ( ! $this->is_enabled() ) {
