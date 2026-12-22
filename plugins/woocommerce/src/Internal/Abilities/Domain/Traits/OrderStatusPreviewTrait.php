@@ -35,7 +35,7 @@ trait OrderStatusPreviewTrait {
 	 * @return string The status that the validators saw, for the real change.
 	 */
 	private static function end_status_preview( \WC_Order $order, string $status ): string {
-		$seen = $order->get_status();
+		$seen = $order->get_status( 'edit' );
 		( function () {
 			unset( $this->changes['status'] );
 			$this->status_transition = false;

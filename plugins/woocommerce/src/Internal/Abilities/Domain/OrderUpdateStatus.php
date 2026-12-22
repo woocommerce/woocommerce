@@ -126,7 +126,7 @@ class OrderUpdateStatus extends ActionableAbility {
 			return self::update_status( $subject, $status, self::get_note( $input ) );
 		}
 
-		$this->pending_status = array( $subject->get_status(), $status, self::get_note( $input ) );
+		$this->pending_status = array( $subject->get_status( 'edit' ), $status, self::get_note( $input ) );
 		self::preview_status( $subject, $status );
 		return null;
 	}

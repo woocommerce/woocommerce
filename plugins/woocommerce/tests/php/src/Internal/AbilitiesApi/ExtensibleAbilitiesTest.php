@@ -3664,7 +3664,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'shipping' => array( 'city' => 'Lisbon' ),
 			)
 		);
-		$status  = $this->run_ability_response(
+		$this->assertSame( array(), $calls, 'order-create and order-update should run none.' );
+		$status = $this->run_ability_response(
 			'woocommerce/order-update-status',
 			array(
 				'id'     => $order->get_id(),
@@ -3720,7 +3721,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should save the status that the validators saw when a field changes it, and keep the completion date of a completed order.
+	 * @testdox Should save the status that the validators saw when a field changes it, not a filtered one, and keep the completion date of a completed order.
 	 */
 	public function test_order_update_status_saves_the_status_that_the_validators_saw(): void {
 		$seen = array();
@@ -3729,10 +3730,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'order',
 			'test-ext',
 			static function ( ValidationContext $context ) use ( &$seen ) {
-				$seen[] = $context->object()->get_status();
+				$seen[] = $context->object()->get_status( 'edit' );
 				return null;
 			}
 		);
+		$this->add_test_filter( 'woocommerce_order_get_status', static fn( $status ) => OrderStatus::ON_HOLD === $status ? OrderStatus::PROCESSING : $status );
 		$order = wc_create_order();
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->set_date_completed( '2020-01-02T00:00:00' );
@@ -3751,7 +3753,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 		$this->assertSame( array( OrderStatus::ON_HOLD ), $seen );
-		$this->assertSame( OrderStatus::ON_HOLD, $stored->get_status() );
+		$this->assertSame( OrderStatus::ON_HOLD, $stored->get_status( 'edit' ) );
 		$this->assertSame( $before, $stored->get_date_completed()->getTimestamp() );
 	}
 
