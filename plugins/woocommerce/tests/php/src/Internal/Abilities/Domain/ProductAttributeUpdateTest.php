@@ -334,7 +334,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 
 		$empty = $this->sut->execute( array( 'id' => $id ) );
 		$this->assertWPError( $empty );
-		$this->assertSame( 'woocommerce_product_attribute_no_fields', $empty->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $empty->get_error_code() );
 
 		$missing = $this->sut->execute(
 			array(

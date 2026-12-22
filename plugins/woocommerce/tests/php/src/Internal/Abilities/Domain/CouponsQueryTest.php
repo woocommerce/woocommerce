@@ -340,7 +340,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$result  = $ability->execute( array( 'id' => $coupon->get_id() ) );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_coupon_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
@@ -380,7 +380,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 				)
 			);
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_coupon_no_fields', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 			$this->assertSame( 400, $result->get_error_data()['status'] );
 			$this->assertSame( $saves, did_action( 'woocommerce_before_coupon_object_save' ) );
 		}

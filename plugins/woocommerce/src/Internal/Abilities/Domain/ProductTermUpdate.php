@@ -101,7 +101,7 @@ class ProductTermUpdate extends ActionableAbility {
 	protected function change( $subject, array $input ) {
 		if ( ! array_intersect_key( $input, self::get_term_write_properties() + array( 'extensions' => true ) ) ) {
 			return new \WP_Error(
-				'woocommerce_product_term_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'No change was sent. Send at least one term field to change, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

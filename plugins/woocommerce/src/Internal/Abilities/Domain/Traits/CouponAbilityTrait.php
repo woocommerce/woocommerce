@@ -179,7 +179,7 @@ trait CouponAbilityTrait {
 
 		if ( $coupon_id < 1 ) {
 			return new \WP_Error(
-				'woocommerce_coupon_id_required',
+				'woocommerce_ability_id_required',
 				__( 'Coupon ID is required.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

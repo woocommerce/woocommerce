@@ -187,7 +187,7 @@ class CustomerUpdate extends ActionableAbility {
 
 		if ( empty( array_diff( array_keys( $input ), array( 'id' ) ) ) ) {
 			return new \WP_Error(
-				'woocommerce_customer_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'No change was sent. Send at least one customer field to change, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

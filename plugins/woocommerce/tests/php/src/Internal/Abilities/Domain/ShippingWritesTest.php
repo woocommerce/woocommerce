@@ -1544,7 +1544,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should refuse an update that sends no change, or a bad name or region, and save nothing.
-	 * @testWith [{}, "woocommerce_shipping_zone_no_fields"]
+	 * @testWith [{}, "woocommerce_ability_no_fields"]
 	 *           [{"name": " <b></b> "}, "woocommerce_shipping_zone_name_empty"]
 	 *           [{"name": "Renamed", "locations": [{"code": "UK", "type": "country"}]}, "woocommerce_shipping_zone_location_invalid"]
 	 *

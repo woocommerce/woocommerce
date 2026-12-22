@@ -45,7 +45,7 @@ trait ProductAbilityTrait {
 	 * The schema is one flat object with the fields of every supported product
 	 * type. The description of `type` lists the fields that each type takes,
 	 * and the ability refuses a field that the type does not take with
-	 * `woocommerce_product_field_unsupported`, naming the fields it takes.
+	 * `woocommerce_ability_field_unsupported`, naming the fields it takes.
 	 *
 	 * @param bool $creating Whether the schema is for product-create.
 	 * @return array
@@ -1646,7 +1646,7 @@ trait ProductAbilityTrait {
 		/* translators: Suggested next steps for the caller, usually an agent acting on behalf of the merchant, when omitting a field would change the requested result. */
 		$message .= ' ' . __( 'If you can fulfill the request another way, do so. If you can do only part and the merchant’s conditions allow it, explain what they would need to do and ask whether they want you to do your part. Wait for their agreement.', 'woocommerce' );
 
-		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
+		return new \WP_Error( 'woocommerce_ability_field_unsupported', $message, array( 'status' => 400 ) );
 	}
 
 	/**

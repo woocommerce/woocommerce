@@ -227,7 +227,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'woocommerce_customer_not_found', $result->get_error_code() );
 
 		$result = $this->execute( array( 'id' => $this->registered_customer()[0] ) );
-		$this->assertSame( 'woocommerce_customer_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 	}
 
 	/**

@@ -302,7 +302,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 
 		$result = $this->sut->execute( array( 'id' => $id ) );
 
-		$this->assertSame( 'woocommerce_product_review_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 
 		add_filter( 'woocommerce_rest_product_review_trashable', '__return_false' );
 

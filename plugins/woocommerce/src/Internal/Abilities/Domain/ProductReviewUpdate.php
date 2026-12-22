@@ -147,7 +147,7 @@ class ProductReviewUpdate extends ActionableAbility {
 		$this->wrote_fields = ! empty( array_filter( (array) ( $input['extensions'] ?? array() ) ) );
 		if ( ! isset( $input['status'] ) && ! $this->wrote_fields ) {
 			return new \WP_Error(
-				'woocommerce_product_review_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'No change was sent. Send a status or extension fields, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

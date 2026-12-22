@@ -89,7 +89,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 		$this->stored           = null;
 
 		if ( ! array_intersect( array_merge( self::FIELDS, array( 'extensions' ) ), array_keys( $input ) ) ) {
-			return new \WP_Error( 'woocommerce_product_attribute_no_fields', __( 'No change was sent. The call has only the id.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_ability_no_fields', __( 'No change was sent. The call has only the id.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		$attribute = self::get_product_attribute_or_error( $input['id'] );

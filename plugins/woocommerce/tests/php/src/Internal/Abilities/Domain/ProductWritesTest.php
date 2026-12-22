@@ -479,7 +479,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertNotWPError( $accepted );
 		$this->assertSame( $image, $accepted['product']['featured_image']['id'] );
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $refused->get_error_code() );
 		$this->assertSame( $image, (int) wc_get_product( $product->get_id() )->get_image_id() );
 	}
 
@@ -1361,7 +1361,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'woocommerce_product_type_unsupported', $from_variation->get_error_code() );
 		$this->assertSame( 'woocommerce_product_type_unsupported', $with_items->get_error_code() );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $price->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $price->get_error_code() );
 		$this->assertSame( 'simple', wc_get_product( $simple->get_id() )->get_type() );
 		$this->assertNotEmpty( wc_get_product( $variable->get_id() )->get_children() );
 	}
@@ -1421,7 +1421,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $status );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $status->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $status->get_error_code() );
 	}
 
 	/**
@@ -1452,7 +1452,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $rejected );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $rejected->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $rejected->get_error_code() );
 	}
 
 	/**
@@ -1474,7 +1474,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $result->get_error_code() );
 	}
 
 	/**
