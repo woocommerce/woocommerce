@@ -10,7 +10,7 @@ import { test as baseTest, expect } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 
 const TRACKING_SETTING = `${ WC_API_PATH }/settings/advanced/woocommerce_allow_tracking`;
-let originalTracking = 'no';
+let originalTracking: string | undefined;
 
 const test = baseTest.extend( {
 	storageState: ADMIN_STATE_PATH,
@@ -39,6 +39,10 @@ test.beforeAll( async ( { restApi } ) => {
 } );
 
 test.afterAll( async ( { restApi } ) => {
+	// Nothing to restore if reading the setting failed.
+	if ( originalTracking === undefined ) {
+		return;
+	}
 	await restApi.put( TRACKING_SETTING, { value: originalTracking } );
 } );
 
@@ -46,9 +50,6 @@ test( 'records the product update event when optional fields are missing', async
 	page,
 	product,
 } ) => {
-	const pageErrors: string[] = [];
-	page.on( 'pageerror', ( error ) => pageErrors.push( error.message ) );
-
 	// Without the remote Tracks script, events stay in window._tkq where the test can read them.
 	await page.route( /stats\.wp\.com/, ( route ) => route.abort() );
 
@@ -71,6 +72,9 @@ test( 'records the product update event when optional fields are missing', async
 	} );
 
 	await test.step( 'click Update and check the recorded event', async () => {
+		const pageErrors: string[] = [];
+		page.on( 'pageerror', ( error ) => pageErrors.push( error.message ) );
+
 		await page
 			.locator( '#publishing-action' )
 			.getByRole( 'button', { name: 'Update' } )
