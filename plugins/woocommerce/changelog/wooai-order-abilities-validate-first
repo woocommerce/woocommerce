@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Let extensions add their own fields to orders and refunds that AI agents create or change, and refuse changes that break their rules.

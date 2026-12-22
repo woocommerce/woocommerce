@@ -10,17 +10,26 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * The WooCommerce order update status ability. It runs the steps of
- * ActionableAbility. change() calls WC_Order::update_status(), which also saves.
+ * ActionableAbility. The validators see the new status in memory, and save() then changes it with
+ * WC_Order::update_status(), so its hooks run as on the order screen.
  */
 class OrderUpdateStatus extends ActionableAbility {
 
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
+
+	/**
+	 * The current status, the new status and its note, while save() still has to change it.
+	 *
+	 * @var array{0: string, 1: string, 2: string}|null
+	 */
+	private ?array $pending_status = null;
 
 	/**
 	 * Ability name.
@@ -70,15 +79,6 @@ class OrderUpdateStatus extends ActionableAbility {
 	}
 
 	/**
-	 * The ability writes no extension fields and runs no validators for now, with the feature on or off.
-	 *
-	 * @return bool
-	 */
-	protected function is_extensible(): bool {
-		return false;
-	}
-
-	/**
 	 * Load the order to change.
 	 *
 	 * @param array $input Ability input.
@@ -89,15 +89,16 @@ class OrderUpdateStatus extends ActionableAbility {
 	}
 
 	/**
-	 * Check the new status, and change it with WC_Order::update_status(), which
-	 * also saves. No field or validator runs before the save, so save() does nothing.
+	 * Check the new status, and stage it as a manual change with the feature on. With the feature off, change
+	 * it with WC_Order::update_status(), which also saves, so save() does nothing.
 	 *
 	 * @param \WC_Order $subject Order.
 	 * @param array     $input   Ability input.
 	 * @return null|\WP_Error
 	 */
 	public function change( $subject, array $input ) {
-		$status = $input['status'];
+		$this->pending_status = null;
+		$status               = $input['status'];
 
 		if ( $status === $subject->get_status() ) {
 			return new \WP_Error(
@@ -119,17 +120,35 @@ class OrderUpdateStatus extends ActionableAbility {
 			);
 		}
 
-		return self::update_status( $subject, $status, self::get_note( $input ) );
+		if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
+			return self::update_status( $subject, $status, self::get_note( $input ) );
+		}
+
+		// Not a manual change here, so woocommerce_order_edit_status waits for save().
+		$this->pending_status = array( $subject->get_status(), $status, self::get_note( $input ) );
+		$subject->set_status( $status );
+		return null;
 	}
 
 	/**
-	 * Save the order. change() already saved it through WC_Order::update_status().
+	 * Put the current status back once the validators saw the new one, so save() changes it with its hooks.
+	 *
+	 * @param object $subject Order.
+	 */
+	protected function after_validators( $subject ): void {
+		if ( null !== $this->pending_status && $subject instanceof \WC_Order ) {
+			$subject->set_status( $this->pending_status[0] );
+		}
+	}
+
+	/**
+	 * Change the status and save the order. With the feature off, change() already did.
 	 *
 	 * @param \WC_Order $subject Order.
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		return null;
+		return null === $this->pending_status ? null : self::update_status( $subject, $this->pending_status[1], $this->pending_status[2] );
 	}
 
 	/**

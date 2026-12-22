@@ -204,6 +204,57 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
+	 * Change the object once more after the extension fields are set, before the validators. Not called when change() refused.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The object, with its fields set.
+	 * @return \WP_Error|null A WP_Error refuses the call, and nothing is saved.
+	 */
+	protected function after_field_writes( $subject ): ?\WP_Error {
+		return null;
+	}
+
+	/**
+	 * Undo a value that only the validators needed to see, after they ran and before the save or the refusal.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The object.
+	 */
+	protected function after_validators( $subject ): void {}
+
+	/**
+	 * The objects that a field's `stage_callback` added, such as an order line, with their resource. Their validators run too.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return array<int, array{0: object, 1: string}>
+	 */
+	protected function get_objects_added_by_fields(): array {
+		return array();
+	}
+
+	/**
+	 * Save the object and run the after-save callbacks in one transaction. An ability whose object is created by a function that also
+	 * does work that cannot be rolled back, such as a refund, overrides this to run the callbacks before that work.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object   $subject    The changed object.
+	 * @param callable $replace    Takes the object that is really saved in place of $subject, and sets the fields on it. Returns a WP_Error or null.
+	 * @param callable $after_save Runs the after-save callbacks on the saved objects. Returns a WP_Error or null.
+	 * @return \WP_Error|null
+	 */
+	protected function commit( $subject, callable $replace, callable $after_save ): ?\WP_Error {
+		return DatabaseTransaction::run(
+			function () use ( $subject, $after_save ) {
+				return $this->save( $subject ) ?? $after_save();
+			}
+		);
+	}
+
+	/**
 	 * Run the change. This is the execute callback of the ability.
 	 *
 	 * @internal
@@ -247,7 +298,7 @@ abstract class ActionableAbility extends Ability {
 			$changed = null;
 		}
 
-		$objects = array( array( $subject, $updates, $this->get_resource() ) );
+		$objects = array( array( $subject, $updates, $this->get_resource(), '' ) );
 		foreach ( (array) $changed as $secondary ) {
 			$resource_name = $secondary[2] ?? $this->get_resource();
 			if ( ! ExtensibleAbilitiesRuntime::is_resource_registered( $resource_name ) ) {
@@ -257,15 +308,31 @@ abstract class ActionableAbility extends Ability {
 			if ( is_wp_error( $fields ) ) {
 				return $fields;
 			}
-			$objects[] = array( $secondary[0], $fields, $resource_name );
+			$objects[] = array( $secondary[0], $fields, $resource_name, $secondary[3] ?? '' );
 		}
 
-		foreach ( $objects as $index => list( $object, $fields ) ) {
-			$objects[ $index ][1] = self::validate_fields( $object, $fields, $refused );
+		foreach ( $objects as $index => list( $object, $fields, , $label ) ) {
+			$objects[ $index ][1] = self::validate_fields( $object, $fields, $refused, $label );
 		}
 		$sent = array();
-		foreach ( $objects as list( $object, $fields ) ) {
-			$this->apply_fields( $object, $fields, $sent, $refused );
+		foreach ( $objects as list( $object, $fields, , $label ) ) {
+			$this->apply_fields( $object, $fields, $sent, $refused, $label );
+		}
+
+		if ( ! $core_refused ) {
+			try {
+				$finished = $this->after_field_writes( $subject );
+			} catch ( \Throwable $e ) {
+				$this->log_failure( 'change', $e );
+				return self::save_failed();
+			}
+			if ( null !== $finished ) {
+				$refused->merge_from( $finished );
+				$core_refused = true;
+			}
+		}
+		foreach ( $core_refused ? array() : $this->get_objects_added_by_fields() as list( $object, $resource_name ) ) {
+			$objects[] = array( $object, array(), $resource_name, '' );
 		}
 
 		$deleting = $core_refused ? array() : $this->with_resources( $this->get_objects_to_delete() );
@@ -280,25 +347,31 @@ abstract class ActionableAbility extends Ability {
 		$to_check = $objects;
 		foreach ( $deleting as list( $object, $resource_name ) ) {
 			if ( ! in_array( $object, $staged, true ) ) {
-				$to_check[] = array( $object, array(), $resource_name );
+				$to_check[] = array( $object, array(), $resource_name, '' );
 			}
 		}
-		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name ) ) {
-			$this->validate( $object, $resource_name, $subject, $saving, $removing, $sent, $refused );
+		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name, $label ) ) {
+			$this->validate( $object, $resource_name, $subject, $saving, $removing, $sent, $refused, $label );
 		}
+		$this->after_validators( $subject );
 		if ( $core_refused || $refused->has_errors() ) {
 			return self::join_refusals( $refused );
 		}
 
 		$id_before = ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() );
 		try {
-			$saved = DatabaseTransaction::run(
-				function () use ( $subject, $objects, $sent, $enabled ) {
-					$saved = $this->save( $subject );
-					if ( is_wp_error( $saved ) || ! $enabled ) {
-						return $saved;
-					}
-					return $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent );
+			$saved = $this->commit(
+				$subject,
+				function ( $replacement ) use ( &$subject, &$objects, &$sent ): ?\WP_Error {
+					$failed        = new \WP_Error();
+					$sent          = array();
+					$subject       = $replacement;
+					$objects[0][0] = $replacement;
+					$this->apply_fields( $replacement, $objects[0][1], $sent, $failed, '' );
+					return $failed->has_errors() ? self::join_refusals( $failed ) : null;
+				},
+				function () use ( &$objects, &$sent, $enabled ): ?\WP_Error {
+					return $enabled ? $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent ) : null;
 				}
 			);
 		} catch ( \Throwable $e ) {
@@ -725,9 +798,10 @@ abstract class ActionableAbility extends Ability {
 	 * @param object    $subject Object to change.
 	 * @param array     $updates Pairs of field arguments and value from prepare_fields().
 	 * @param \WP_Error $refused Collects the refusals, including a field that does not apply to the object.
+	 * @param string    $label   Name of the object in the input, such as `line_items[0]`, or an empty string.
 	 * @return array The pairs that were not refused.
 	 */
-	private static function validate_fields( $subject, array $updates, \WP_Error $refused ): array {
+	private static function validate_fields( $subject, array $updates, \WP_Error $refused, string $label ): array {
 		foreach ( $updates as $param => list( $args, $value ) ) {
 			if ( ! ExtensibleAbilitiesRuntime::field_applies_to( $args, $subject ) ) {
 				$rejected = new \WP_Error(
@@ -745,7 +819,7 @@ abstract class ActionableAbility extends Ability {
 				$rejected = isset( $args['validate_callback'] ) ? self::run_callback( $args['validate_callback'], array( $subject, $value ), array( 'field' => $param ) ) : null;
 			}
 			if ( null !== $rejected ) {
-				self::add_refusal( $rejected, explode( '.', $param, 3 )[1], $refused );
+				self::add_refusal( $rejected, explode( '.', $param, 3 )[1], $refused, $label );
 				unset( $updates[ $param ] );
 			}
 		}
@@ -762,13 +836,14 @@ abstract class ActionableAbility extends Ability {
 	 * @param array                                                          $updates Pairs of field arguments and value from validate_fields().
 	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    Collects the sent values, as get_sent_fields() describes.
 	 * @param \WP_Error                                                      $refused Collects the refusals.
+	 * @param string                                                         $label   Name of the object in the input, such as `line_items[0]`, or an empty string.
 	 */
-	private function apply_fields( $subject, array $updates, array &$sent, \WP_Error $refused ): void {
+	private function apply_fields( $subject, array $updates, array &$sent, \WP_Error $refused, string $label ): void {
 		foreach ( $updates as $param => list( $args, $value ) ) {
 			$rejected                    = isset( $args['stage_callback'] ) ? self::run_callback( $args['stage_callback'], array( $subject, $value ), array( 'field' => $param ) ) : null;
 			list( , $namespace, $field ) = explode( '.', $param, 3 );
 			if ( null !== $rejected ) {
-				self::add_refusal( $rejected, $namespace, $refused );
+				self::add_refusal( $rejected, $namespace, $refused, $label );
 			} else {
 				$fields             = self::get_sent_fields( $sent, $namespace );
 				$fields[ $subject ] = $fields[ $subject ] + array( $field => $value );
@@ -816,13 +891,14 @@ abstract class ActionableAbility extends Ability {
 	 * @param object[]                                                       $objects_to_delete Objects the call deletes or trashes.
 	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent              The sent field values of each namespace, from apply_fields().
 	 * @param \WP_Error                                                      $refused           Collects the refusals.
+	 * @param string                                                         $label             Name of the object in the input, such as `line_items[0]`, or an empty string.
 	 */
-	private function validate( $subject, string $resource_name, $primary, array $objects, array $objects_to_delete, array $sent, \WP_Error $refused ): void {
+	private function validate( $subject, string $resource_name, $primary, array $objects, array $objects_to_delete, array $sent, \WP_Error $refused, string $label ): void {
 		foreach ( ExtensibleAbilitiesRuntime::get_validators( $resource_name ) as $args ) {
 			$context  = new ValidationContext( $subject, $primary, $objects, $objects_to_delete, self::get_sent_fields( $sent, $args['namespace'] ) );
 			$rejected = self::run_callback( $args['callback'], array( $context ), array( 'namespace' => $args['namespace'] ) );
 			if ( null !== $rejected ) {
-				self::add_refusal( $rejected, $args['namespace'], $refused );
+				self::add_refusal( $rejected, $args['namespace'], $refused, $label );
 			}
 		}
 	}
@@ -833,13 +909,15 @@ abstract class ActionableAbility extends Ability {
 	 * When the code is already taken in the same namespace, it gets a numeric
 	 * suffix, as `<namespace>:<code>:2`. The errors keep the run order, so the
 	 * first rejection gives the response its code and status, and
-	 * join_refusals() puts every message into the first one.
+	 * join_refusals() puts every message into the first one. A message about an
+	 * object that the input names, such as a line, starts with that name.
 	 *
 	 * @param \WP_Error $rejected  Rejection from run_callback().
 	 * @param string    $extension Extension that owns the callback.
 	 * @param \WP_Error $refused   Collects the refusals.
+	 * @param string    $label     Name of the object in the input, such as `line_items[0]`, or an empty string.
 	 */
-	private static function add_refusal( \WP_Error $rejected, string $extension, \WP_Error $refused ): void {
+	private static function add_refusal( \WP_Error $rejected, string $extension, \WP_Error $refused, string $label ): void {
 		foreach ( $rejected->get_error_codes() as $code ) {
 			$key = $extension . ':' . $code;
 			$n   = 1;
@@ -847,7 +925,7 @@ abstract class ActionableAbility extends Ability {
 				$key = $extension . ':' . $code . ':' . ( ++$n );
 			}
 			foreach ( $rejected->get_error_messages( $code ) as $message ) {
-				$refused->add( $key, $message );
+				$refused->add( $key, '' === $label ? $message : $label . ': ' . $message );
 			}
 			$refused->add_data( array_merge( $rejected->get_error_data( $code ), array( 'namespace' => $extension ) ), $key );
 		}

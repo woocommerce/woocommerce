@@ -7,23 +7,33 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderRefundAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\RestApi\Refunds\DataUtils;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Refunds an order with wc_create_refund(), as the admin screen and the REST API do, after checking that the
- * call does not repeat a recent refund.
+ * call does not repeat a recent refund. The validators check a refund in memory first. The after-save callbacks
+ * run on the saved refund, before the payment gateway.
  */
-class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefinition {
+class OrderRefundCreate extends ActionableAbility {
 
+	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
 	use OrderRefundAbilityTrait;
+
+	/**
+	 * Ability name.
+	 */
+	public const ABILITY_NAME = 'woocommerce/order-refund-create';
 
 	/**
 	 * Seconds for which a refund blocks the same refund of the order, so a call retried after a timeout cannot refund twice.
@@ -85,15 +95,32 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	);
 
 	/**
-	 * Get the ability name.
+	 * What load() worked out for commit(): the order, the amount, the lines and the fingerprints.
 	 *
-	 * @return string
-	 *
-	 * @since 11.4.0
+	 * @var array{order: \WC_Order, amount: float, line_items: array, fingerprint: string, resolved: string}|null
 	 */
-	public static function get_name(): string {
-		return 'woocommerce/order-refund-create';
-	}
+	private ?array $refund = null;
+
+	/**
+	 * Input of the current call.
+	 *
+	 * @var array
+	 */
+	private array $input = array();
+
+	/**
+	 * Lock value of the current call.
+	 *
+	 * @var string
+	 */
+	private string $lock = '';
+
+	/**
+	 * Whether the gateway refunded the payment in the current call.
+	 *
+	 * @var bool
+	 */
+	private bool $paid = false;
 
 	/**
 	 * Get the ability registration arguments.
@@ -112,7 +139,6 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::build_output_schema(),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_refund_order' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -130,15 +156,25 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
+	 * Resource that the ability changes.
+	 *
+	 * @return string
+	 */
+	public function get_resource(): string {
+		return ExtensibleAbilitiesResource::ORDER_REFUND;
+	}
+
+	/**
 	 * Refund the order while holding its lock, so a second call cannot pass the duplicate and amount checks
 	 * before the first refund is saved.
 	 *
-	 * @param array $input Ability input.
-	 * @return array|\WP_Error
+	 * @internal
 	 *
-	 * @since 11.4.0
+	 * @param mixed $input Ability input.
+	 * @return array|\WP_Error
 	 */
-	public static function execute( array $input ) {
+	public function execute_change( $input = null ) {
+		$input = is_array( $input ) ? $input : array();
 		if ( ! isset( $input['amount'] ) && ! isset( $input['line_items'] ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_order_refund_missing_amount',
@@ -147,7 +183,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			);
 		}
 
-		$order_id = $input['id'];
+		$order_id = (int) ( $input['id'] ?? 0 );
 		$lock     = self::lock_order( $order_id );
 		if ( false === $lock ) {
 			return self::lock_failed_error();
@@ -160,27 +196,32 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			);
 		}
 
+		// The ability object is reused, also by a refund that a callback makes during this one.
+		$outer        = array( $this->refund, $this->input, $this->lock, $this->paid );
+		$this->refund = null;
+		$this->input  = $input;
+		$this->lock   = $lock;
+		$this->paid   = false;
 		try {
-			$order = self::get_order_from_input( $input );
-			if ( is_wp_error( $order ) ) {
-				return $order;
-			}
-
-			return self::refund( $order, $input, $lock );
+			return parent::execute_change( $input );
 		} finally {
 			self::unlock_order( $order_id, $lock );
+			list( $this->refund, $this->input, $this->lock, $this->paid ) = $outer;
 		}
 	}
 
 	/**
-	 * Check the call against recent refunds and the gateway, then create the refund.
+	 * Check the call against recent refunds and the gateway, and build the refund in memory for the validators.
 	 *
-	 * @param \WC_Order $order Order.
-	 * @param array     $input Ability input.
-	 * @param string    $lock  Lock value of the call.
-	 * @return array|\WP_Error
+	 * @param array $input Ability input.
+	 * @return \WC_Order_Refund|\WP_Error
 	 */
-	private static function refund( \WC_Order $order, array $input, string $lock ) {
+	protected function load( array $input ) {
+		$order = self::get_order_from_input( $input );
+		if ( is_wp_error( $order ) ) {
+			return $order;
+		}
+
 		$decimals       = wc_get_price_decimals();
 		$refund_payment = $input['refund_payment'] ?? false;
 
@@ -245,7 +286,107 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			);
 		}
 
-		$order_id   = $order->get_id();
+		$this->refund = array(
+			'order'       => $order,
+			'amount'      => $amount,
+			'line_items'  => $prepared['line_items'],
+			'fingerprint' => $fingerprint,
+			'resolved'    => $resolved_fingerprint,
+		);
+		return self::build_preview( $order, $amount, $prepared['line_items'], self::get_reason( $input ) );
+	}
+
+	/**
+	 * Build the refund in memory with its amount, reason and lines, as wc_create_refund() will make it.
+	 *
+	 * @param \WC_Order   $order      Order.
+	 * @param float       $amount     Amount.
+	 * @param array       $line_items The line_items argument of wc_create_refund().
+	 * @param string|null $reason     Reason.
+	 * @return \WC_Order_Refund
+	 */
+	private static function build_preview( \WC_Order $order, float $amount, array $line_items, ?string $reason ): \WC_Order_Refund {
+		$refund = new \WC_Order_Refund();
+		$refund->set_currency( $order->get_currency() );
+		$refund->set_amount( wc_format_decimal( $amount ) );
+		$refund->set_parent_id( $order->get_id() );
+		$refund->set_refunded_by( get_current_user_id() );
+		$refund->set_prices_include_tax( $order->get_prices_include_tax() );
+		$refund->set_total( wc_format_decimal( $amount * -1 ) );
+		if ( null !== $reason ) {
+			$refund->set_reason( $reason );
+		}
+
+		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item_id => $item ) {
+			$line = $line_items[ $item_id ] ?? null;
+			if ( null === $line || ! ( $item instanceof \WC_Order_Item_Product || $item instanceof \WC_Order_Item_Fee || $item instanceof \WC_Order_Item_Shipping ) ) {
+				continue;
+			}
+			$total    = wc_format_decimal( wc_format_refund_total( $line['refund_total'] ?? 0 ) );
+			$tax      = array_map( static fn( $value ) => wc_format_refund_total( (float) $value ), array_filter( (array) ( $line['refund_tax'] ?? array() ), 'is_numeric' ) );
+			$refunded = clone $item;
+			$refunded->set_id( 0 );
+			$refunded->add_meta_data( '_refunded_item_id', (string) $item_id, true );
+			$refunded->set_total( $total );
+			$refunded->set_taxes(
+				array(
+					'total'    => $tax,
+					'subtotal' => $tax,
+				)
+			);
+			if ( $refunded instanceof \WC_Order_Item_Product ) {
+				$refunded->set_subtotal( $total );
+				$refunded->set_quantity( ( $line['qty'] ?? 0 ) * -1 );
+			}
+			$refund->add_item( $refunded );
+		}
+
+		return $refund;
+	}
+
+	/**
+	 * The reason of the refund, or null when none was sent.
+	 *
+	 * @param array $input Ability input.
+	 * @return string|null
+	 */
+	private static function get_reason( array $input ): ?string {
+		return isset( $input['reason'] ) ? sanitize_textarea_field( $input['reason'] ) : null;
+	}
+
+	/**
+	 * Nothing to change: load() builds the refund in memory.
+	 *
+	 * @param \WC_Order_Refund $subject Refund in memory.
+	 * @param array            $input   Ability input.
+	 * @return null
+	 */
+	protected function change( $subject, array $input ) {
+		return null;
+	}
+
+	/**
+	 * Create the refund with wc_create_refund(). Its woocommerce_create_refund hook runs once the refund is calculated and has an ID,
+	 * and before the gateway, so the fields and the after-save callbacks run there, in a transaction. A refusal deletes the refund.
+	 *
+	 * @param \WC_Order_Refund $subject    Refund in memory.
+	 * @param callable         $replace    Sets the fields on the saved refund.
+	 * @param callable         $after_save Runs the after-save callbacks on the saved refund.
+	 * @return \WP_Error|null
+	 */
+	protected function commit( $subject, callable $replace, callable $after_save ): ?\WP_Error {
+		if ( null === $this->refund ) {
+			return self::save_failed();
+		}
+		$input                = $this->input;
+		$lock                 = $this->lock;
+		$amount               = $this->refund['amount'];
+		$fingerprint          = $this->refund['fingerprint'];
+		$resolved_fingerprint = $this->refund['resolved'];
+		$refund_payment       = $input['refund_payment'] ?? false;
+
+		$order_id   = $this->refund['order']->get_id();
+		$refused    = null;
 		$tagged     = null;
 		$saved      = false;
 		$paid       = false;
@@ -259,7 +400,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		 */
 		$candidate = null;
 		$marker    = wp_generate_uuid4();
-		$reason    = isset( $input['reason'] ) ? sanitize_textarea_field( $input['reason'] ) : null;
+		$reason    = self::get_reason( $input );
 
 		// First, so the meta is on the refund before callbacks that move money see it, and a lost lock declines it before they run.
 		$tag = static function ( $refund, $args ) use ( $order_id, $lock, $marker, $fingerprint, $resolved_fingerprint, $refund_payment, &$candidate, &$tagged, &$lock_error ): void {
@@ -290,11 +431,31 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			}
 			$paid = $paid || ( null !== $tagged && $refund === $tagged && $refund->get_refunded_payment( 'edit' ) );
 		};
+		// Last, so the callbacks see what the other listeners of the hook changed. An exception makes wc_create_refund() delete the refund.
+		$check      = static function ( $refund ) use ( &$tagged, &$refused, $replace, $after_save ): void {
+			if ( null === $tagged || $refund !== $tagged || ! ExtensibleAbilitiesRuntime::is_enabled() ) {
+				return;
+			}
+			$refused = DatabaseTransaction::run(
+				static function () use ( $refund, $replace, $after_save ) {
+					$failed = $replace( $refund );
+					if ( null !== $failed ) {
+						return $failed;
+					}
+					$refund->save();
+					return null === $refund->get_last_save_error() ? $after_save() : self::save_failed();
+				}
+			);
+			if ( null !== $refused ) {
+				throw new \Exception( esc_html( $refused->get_error_message() ) );
+			}
+		};
 		$watch_save = static function ( $refund ) use ( &$tagged, &$saved ): void {
 			$saved = $saved || ( null !== $tagged && $refund === $tagged );
 		};
 
 		add_action( 'woocommerce_create_refund', $tag, PHP_INT_MIN, 2 );
+		add_action( 'woocommerce_create_refund', $check, PHP_INT_MAX );
 		add_action( 'woocommerce_before_order_refund_object_save', $watch_paid, PHP_INT_MIN );
 		add_action( 'woocommerce_after_order_refund_object_save', $watch_save, PHP_INT_MIN );
 		/**
@@ -309,7 +470,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 					'amount'         => $amount,
 					'reason'         => $reason,
 					'order_id'       => $order_id,
-					'line_items'     => $prepared['line_items'],
+					'line_items'     => $this->refund['line_items'],
 					'refund_payment' => $refund_payment,
 					'restock_items'  => $input['restock_items'] ?? false,
 					self::CALL_ARG   => $marker,
@@ -326,11 +487,19 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			}
 		} finally {
 			remove_action( 'woocommerce_create_refund', $tag, PHP_INT_MIN );
+			remove_action( 'woocommerce_create_refund', $check, PHP_INT_MAX );
 			remove_action( 'woocommerce_before_order_refund_object_save', $watch_paid, PHP_INT_MIN );
 			remove_action( 'woocommerce_after_order_refund_object_save', $watch_save, PHP_INT_MIN );
 		}
 
+		$this->paid = $paid;
+		if ( null !== $refused ) {
+			return $refused;
+		}
 		if ( $result instanceof \WC_Order_Refund ) {
+			if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
+				$replace( $result );
+			}
 			// An order save stores its exception instead of throwing, so wc_create_refund() goes on after a failed save.
 			$save_error = $result->get_last_save_error();
 			if ( null !== $save_error ) {
@@ -352,12 +521,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 				);
 			}
 
-			$formatted = self::format_saved_refund_for_response( $result );
-			if ( is_wp_error( $formatted ) ) {
-				return ExtensibleAbilitiesRuntime::saved_write_error( $formatted, 'order_refund', $result->get_id(), array( 'refunded_payment' => $paid ) );
-			}
-
-			return array( 'refund' => $formatted );
+			return null;
 		}
 
 		if ( is_wp_error( $result ) && 'woocommerce_refund_post_payment_error' === $result->get_error_code() ) {
@@ -382,6 +546,22 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		return self::create_error( $result, $order_id, $lock_error, $saved || $crashed, $paid, $refund_payment && ! $crashed );
+	}
+
+	/**
+	 * The ability output for the refund, as it is stored.
+	 *
+	 * @param \WC_Order_Refund $subject Saved refund.
+	 * @return array|\WP_Error
+	 */
+	protected function prepare_response( $subject ) {
+		$formatted = self::format_saved_refund_for_response( $subject );
+		if ( is_wp_error( $formatted ) ) {
+			$data = $formatted->get_error_data();
+			return new \WP_Error( $formatted->get_error_code(), $formatted->get_error_message(), array_merge( is_array( $data ) ? $data : array(), array( 'refunded_payment' => $this->paid ) ) );
+		}
+
+		return array( 'refund' => $formatted );
 	}
 
 	/**
