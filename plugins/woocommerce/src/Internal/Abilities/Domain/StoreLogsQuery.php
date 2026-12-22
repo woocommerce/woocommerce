@@ -285,8 +285,9 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 
 		$all_sources = get_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY, null );
 		if ( ! is_array( $all_sources ) ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same query and cache as the Logs screen.
-			$all_sources = $wpdb->get_col( "SELECT DISTINCT source FROM {$wpdb->prefix}woocommerce_log WHERE source != '' ORDER BY source ASC" );
+			// The column compares without case, so DISTINCT would fold FATAL-ERRORS into fatal-errors.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same cache as the Logs screen.
+			$all_sources = $wpdb->get_col( "SELECT DISTINCT CAST(source AS BINARY) AS source FROM {$wpdb->prefix}woocommerce_log WHERE source != '' ORDER BY source ASC" );
 			if ( self::last_query_failed() ) {
 				return self::get_unavailable_error();
 			}
