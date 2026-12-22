@@ -857,15 +857,18 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			}
 		}
 
+		// Values are read as the cart and variant ids read them: the item's are cached, and outlive a change to one variation.
+		$ids = array_map( 'intval', array_column( (array) $item['variations'], 'id' ) );
+		_prime_post_caches( $ids );
+
 		$attributes = array();
 
-		foreach ( (array) $item['variations'] as $variation ) {
-			$attributes[ (int) $variation['id'] ] = array();
+		foreach ( $ids as $id ) {
+			$own               = wc_get_product_variation_attributes( $id );
+			$attributes[ $id ] = array();
 
-			foreach ( array_values( (array) $variation['attributes'] ) as $index => $attribute ) {
-				if ( isset( $keys[ $index ] ) ) {
-					$attributes[ (int) $variation['id'] ][ $keys[ $index ] ] = (string) $attribute['value'];
-				}
+			foreach ( $keys as $key ) {
+				$attributes[ $id ][ $key ] = (string) ( $own[ $key ] ?? '' );
 			}
 		}
 

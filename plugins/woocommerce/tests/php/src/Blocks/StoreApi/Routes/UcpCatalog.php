@@ -713,6 +713,19 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A variation's options should follow a value written straight to its meta, without the parent being saved.
+	 */
+	public function test_variant_options_follow_a_value_written_to_variation_meta(): void {
+		$small = (string) \WC_Helper_Product::create_variation_product()->get_children()[0];
+
+		$this->post( '/catalog/product', array( 'id' => $small ) );
+		update_post_meta( (int) $small, 'attribute_pa_size', 'large' );
+		$detail = $this->post( '/catalog/product', array( 'id' => $small ) )->get_data();
+
+		$this->assertSame( 'large', array_column( $detail['product']['variants'][0]['options'], 'label', 'name' )['size'] );
+	}
+
+	/**
 	 * @testdox The featured variant should take the default from the next match when an earlier variation has taken it from the first.
 	 */
 	public function test_featured_variant_keeps_the_default_an_earlier_variation_takes_from_the_first_match(): void {
