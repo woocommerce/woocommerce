@@ -8,7 +8,6 @@ import {
 	hasBlockSupport,
 	getBlockTypes,
 } from '@wordpress/blocks';
-import { Block } from '@wordpress/blocks/index';
 import { __ } from '@wordpress/i18n';
 import { justifyLeft, justifyCenter, justifyRight } from '@wordpress/icons';
 import {
@@ -168,7 +167,7 @@ function LayoutControls( { setAttributes, attributes, name: blockName } ) {
  * Filters registered block settings, extending attributes to include `layout`.
  */
 export function addAttribute() {
-	getBlockTypes().forEach( ( blockType: Block ) => {
+	getBlockTypes().forEach( ( blockType ) => {
 		if ( hasLayoutBlockSupport( blockType.name ) ) {
 			updateBlockSettings( blockType.name, ( current ) => ( {
 				...current,

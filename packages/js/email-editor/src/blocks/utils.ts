@@ -9,8 +9,7 @@ import { getBlockTypes, Block } from '@wordpress/blocks';
 export function getAllowedBlockNames(): string[] {
 	try {
 		return getBlockTypes()
-			.filter( ( block: Block ) => {
-				// @ts-expect-error: 'email' is a custom property
+			.filter( ( block ) => {
 				return block.supports?.email === true;
 			} )
 			.map( ( block ) => block.name );

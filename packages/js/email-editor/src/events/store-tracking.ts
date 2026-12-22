@@ -5,10 +5,7 @@ import { use, select } from '@wordpress/data';
 import { store as preferencesStore } from '@wordpress/preferences';
 import { store as editorStore } from '@wordpress/editor';
 import { store as blockEditorStore } from '@wordpress/block-editor';
-import {
-	isUnmodifiedDefaultBlock,
-	type BlockInstance,
-} from '@wordpress/blocks';
+import { isUnmodifiedDefaultBlock, type Block } from '@wordpress/blocks';
 import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
@@ -85,7 +82,7 @@ const trackBlockAndPatternInsertion = ( ...args ) => {
 
 // The types miss the `role` argument. With 'content', an empty paragraph that only has styles set still counts, as in Gutenberg's inserter.
 const isUnmodifiedDefaultBlockWithRole = isUnmodifiedDefaultBlock as (
-	block: Pick< BlockInstance, 'name' | 'attributes' >,
+	block: Pick< Block, 'name' | 'attributes' >,
 	role?: string
 ) => boolean;
 
@@ -124,7 +121,7 @@ const getReplacingInserter = (
 
 const trackBlockAndPatternReplacement = (
 	clientIds: string | string[],
-	blocks: BlockInstance | BlockInstance[],
+	blocks: Block | Block[],
 	_indexToSelect?: number | null,
 	initialPosition?: number | null,
 	meta?: string | { patternName?: string }

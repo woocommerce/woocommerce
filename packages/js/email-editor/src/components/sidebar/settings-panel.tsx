@@ -52,6 +52,7 @@ export function SettingsPanel() {
 			className="woocommerce-email-editor__settings-panel"
 		>
 			<Slot />
+			{ /* @ts-expect-error ErrorBoundary might not accept children of type JSX.Element */ }
 			<ErrorBoundary canCopyContent>
 				{ <SidebarExtensionComponent /> }
 			</ErrorBoundary>

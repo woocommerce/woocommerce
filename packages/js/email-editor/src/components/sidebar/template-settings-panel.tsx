@@ -3,7 +3,7 @@
  */
 import { __ } from '@wordpress/i18n';
 import { applyFilters } from '@wordpress/hooks';
-import { PluginDocumentSettingPanel, ErrorBoundary } from '@wordpress/editor';
+import { ErrorBoundary, PluginDocumentSettingPanel } from '@wordpress/editor';
 
 /**
  * Internal dependencies
@@ -44,6 +44,7 @@ export function TemplateSettingsPanel() {
 			className="woocommerce-email-editor__settings-panel"
 		>
 			{ templateSections.map( ( section ) => (
+				// @ts-expect-error ErrorBoundary might not accept children of type JSX.Element
 				<ErrorBoundary key={ `error-boundary-${ section.id }` }>
 					<div key={ section.id }>{ section.render() }</div>
 				</ErrorBoundary>
