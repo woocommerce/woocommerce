@@ -349,7 +349,7 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	/**
 	 * Records why the input schema would reject a scalar value the output schema allows.
 	 * Scalar unions are compared by their types only, since a list or an object can go to a separate field, such as values.
-	 * An object is compared with the input object alternative that shares the most properties with it.
+	 * An object is compared property by property with the input object alternatives that declare each property.
 	 * An object the input takes as an ID, such as a term or an image, is left out by design.
 	 * Enum values are not compared, because outputs report internal states, such as trash or auto-draft, and extension types that writes don't take.
 	 *
@@ -409,8 +409,8 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Compares an object with the input object alternative that shares the most properties with it.
-	 * Picking by shared properties keeps an alternative that lacks a changed property from hiding the change.
+	 * Records the object properties that no input object alternative declaring them accepts.
+	 * A property is compared only with the alternatives that declare it, so an alternative without it can't hide a change.
 	 *
 	 * @param array                 $output     Schema of the returned object.
 	 * @param array                 $input      Schema of the accepted value.
@@ -418,22 +418,31 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 	 * @param array<string, string> $violations Collected violations, by path.
 	 */
 	private static function compare_object_alternatives( array $output, array $input, string $path, array &$violations ): void {
-		$output_keys = array_keys( (array) ( $output['properties'] ?? array() ) );
-		$closest     = null;
-		$most_shared = -1;
-		foreach ( self::get_alternatives( $input ) as $alternative ) {
-			$types = self::get_types( $alternative );
-			if ( array() !== $types && ! in_array( 'object', $types, true ) ) {
+		$alternatives = array_filter(
+			self::get_alternatives( $input ),
+			static function ( array $alternative ): bool {
+				$types = self::get_types( $alternative );
+				return array() === $types || in_array( 'object', $types, true );
+			}
+		);
+		foreach ( (array) ( $output['properties'] ?? array() ) as $key => $output_property ) {
+			if ( ! is_array( $output_property ) ) {
 				continue;
 			}
-			$shared = count( array_intersect( $output_keys, array_keys( (array) ( $alternative['properties'] ?? array() ) ) ) );
-			if ( $shared > $most_shared ) {
-				$closest     = $alternative;
-				$most_shared = $shared;
+			$rejections = null;
+			foreach ( $alternatives as $alternative ) {
+				if ( ! is_array( $alternative['properties'][ $key ] ?? null ) ) {
+					continue;
+				}
+				$found = array();
+				self::compare_value( $output_property, $alternative['properties'][ $key ], "{$path}.{$key}", $found );
+				if ( array() === $found ) {
+					$rejections = null;
+					break;
+				}
+				$rejections = $rejections ?? $found;
 			}
-		}
-		if ( null !== $closest ) {
-			self::compare_round_trip( $output, $closest, $path, $violations );
+			$violations = array_merge( $violations, $rejections ?? array() );
 		}
 	}
 
