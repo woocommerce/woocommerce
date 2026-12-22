@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent a critical error on the block order confirmation page when the URL contains a refund ID.
