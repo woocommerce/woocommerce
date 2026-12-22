@@ -18,6 +18,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 const NIGHTLY_COMMIT = path.join( import.meta.dirname, 'nightly-commit.sh' );
 const MONDAY = 'a'.repeat( 40 );
 const TUESDAY = 'b'.repeat( 40 );
+const FORK = 'f'.repeat( 40 );
 
 let workPath;
 
@@ -54,14 +55,22 @@ afterEach( () => {
 
 const artifactsPath = ( id ) => path.join( workPath, `artifacts/${ id }` );
 
-// Each run is [ id, conclusion of its latest attempt, number of its latest attempt, when that attempt started ].
+// Each run is [ id, conclusion of its latest attempt, number of its latest attempt, when that attempt started, repository of
+// its commit ]. That repository is null when the fork was deleted.
 const listRuns = ( ...runs ) => {
 	const workflowRuns = runs.map(
-		( [ id, conclusion, attempt, startedAt ] ) => ( {
+		( [
+			id,
+			conclusion,
+			attempt,
+			startedAt,
+			repository = 'woocommerce/woocommerce',
+		] ) => ( {
 			id,
 			conclusion,
 			run_attempt: attempt,
 			run_started_at: startedAt,
+			head_repository: repository && { full_name: repository },
 		} )
 	);
 	writeFileSync(
@@ -179,6 +188,19 @@ test( 'counts a re-run of an older nightly as the latest, since it builds trunk 
 	recordCommit( 2, 1, TUESDAY, '2026-12-22T00:07:00Z' );
 
 	assert.equal( nightlyCommit().stdout, `${ MONDAY }\n` );
+} );
+
+test( "ignores the records of a fork's pull request from its own trunk", () => {
+	for ( const fork of [ 'someone/woocommerce', null ] ) {
+		listRuns(
+			[ 3, 'success', 1, '2026-12-22T09:00:00Z', fork ],
+			TUESDAY_RUN
+		);
+		recordCommit( 2, 1, TUESDAY, '2026-12-22T00:07:00Z' );
+		recordCommit( 3, 1, FORK, '2026-12-22T09:04:00Z' );
+
+		assert.equal( nightlyCommit().stdout, `${ TUESDAY }\n` );
+	}
 } );
 
 test( 'finds the newest record when its run is past the first page', () => {
