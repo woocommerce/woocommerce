@@ -435,7 +435,7 @@ a.suggestion-dismiss::before {
 				h4 {
 					margin: 0;
 					font-size: 13px;
-					line-height: 20px;
+					line-height: 16px;
 				}
 
 				p {
@@ -444,7 +444,7 @@ a.suggestion-dismiss::before {
 					padding: 0;
 					color: $gray-900;
 					font-size: 13px;
-					line-height: 20px;
+					line-height: 16px;
 					text-overflow: ellipsis;
 					white-space: nowrap;
 				}
@@ -460,12 +460,6 @@ a.suggestion-dismiss::before {
 
 				a.button {
 					min-width: 0;
-				}
-
-				.suggestion-dismiss {
-					position: static;
-					margin: 0;
-					margin-inline-start: 8px;
 				}
 			}
 		}
