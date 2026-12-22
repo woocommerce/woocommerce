@@ -653,6 +653,46 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not add a new line that an order field removed.
+	 */
+	public function test_does_not_add_a_new_line_that_an_order_field_removed(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'drop_new',
+						'input_schema'   => array( 'type' => 'boolean' ),
+						'stage_callback' => static function ( \WC_Order $order ) {
+							foreach ( $order->get_items() as $key => $item ) {
+								if ( 0 === $item->get_id() ) {
+									$order->remove_item( $key );
+								}
+							}
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		$ids = array_keys( $order->get_items() );
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array( array( 'product_id' => WC_Helper_Product::create_simple_product()->get_id() ) ),
+				'extensions' => array( 'test-ext' => array( 'drop_new' => true ) ),
+			)
+		);
+
+		$this->assertSame( $ids, array_keys( wc_get_order( $order->get_id() )->get_items() ) );
+	}
+
+	/**
 	 * @testdox Should treat a line that a field write removed as a removed line: deleted and its stock given back.
 	 */
 	public function test_removes_a_line_that_a_stage_callback_removed(): void {

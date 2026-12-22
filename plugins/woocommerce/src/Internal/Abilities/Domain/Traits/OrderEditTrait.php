@@ -94,7 +94,10 @@ trait OrderEditTrait {
 	 * @return null|\WP_Error
 	 */
 	private function finish_line_changes( \WC_Order $order ): ?\WP_Error {
-		$lines    = $order->get_items( self::line_types() );
+		$lines = $order->get_items( self::line_types() );
+		// The lines of the order decide what is saved, so a new line that a field removed is not added.
+		$this->products_to_add = array_values( array_filter( $this->products_to_add, static fn( $entry ) => ! isset( $entry[2] ) || in_array( $entry[2], $lines, true ) ) );
+
 		$previews = array_column( $this->products_to_add, 2 );
 		$changed  = ! empty( $this->products_to_add );
 

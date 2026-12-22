@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderStatusPreviewTrait;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Email\HeldEmails;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
@@ -29,6 +30,7 @@ class OrderCreate extends ActionableAbility {
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
 	use OrderEditTrait;
+	use OrderStatusPreviewTrait;
 
 	/**
 	 * Ability name.
@@ -109,8 +111,7 @@ class OrderCreate extends ActionableAbility {
 
 	/**
 	 * Create the order and hold the transactional emails its save triggers until the order is saved, so a rollback
-	 * drops them. prepare_response() runs only after the save and releases them. Without a transaction nothing rolls
-	 * back, so the emails go out at once.
+	 * drops them. after_commit() releases them. Without a transaction nothing rolls back, so the emails go out at once.
 	 *
 	 * @param mixed $input Ability input.
 	 * @return mixed The ability output, or a WP_Error.
@@ -133,7 +134,7 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Drop the held emails when the call ended without reaching prepare_response(), so the order was not saved.
+	 * Drop the held emails when the call ended without reaching after_commit(), so the order was not saved.
 	 *
 	 * @param HeldEmails $held_emails Held emails.
 	 */
@@ -169,9 +170,7 @@ class OrderCreate extends ActionableAbility {
 		$this->reset_line_changes( $subject );
 		$this->status = $input['status'] ?? $subject->get_status();
 		// Start at pending without recording a transition, so a filtered default such as on-hold still runs its status hooks.
-		$subject->set_object_read( false );
-		$subject->set_status( OrderStatus::PENDING );
-		$subject->set_object_read( true );
+		self::preview_status( $subject, OrderStatus::PENDING );
 
 		$refused = new \WP_Error();
 		if ( isset( $input['customer_id'] ) ) {
@@ -224,7 +223,9 @@ class OrderCreate extends ActionableAbility {
 		$this->lines_sent = ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] );
 
 		// The extension fields and the validators see the status of the call. save() stores the order as pending first.
-		self::show_status( $subject, $this->status );
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			self::preview_status( $subject, $this->status );
+		}
 
 		return null;
 	}
@@ -246,22 +247,7 @@ class OrderCreate extends ActionableAbility {
 	 */
 	protected function after_validators( $subject ): void {
 		if ( $subject instanceof \WC_Order && ExtensibleAbilitiesRuntime::is_enabled() ) {
-			$this->status = $subject->get_status();
-			self::show_status( $subject, OrderStatus::PENDING );
-		}
-	}
-
-	/**
-	 * Set the status in memory without a transition, so no status hook fires.
-	 *
-	 * @param object $order  New order.
-	 * @param string $status Status.
-	 */
-	private static function show_status( $order, string $status ): void {
-		if ( $order instanceof \WC_Order && ExtensibleAbilitiesRuntime::is_enabled() ) {
-			$order->set_object_read( false );
-			$order->set_status( $status );
-			$order->set_object_read( true );
+			$this->status = self::end_status_preview( $subject, OrderStatus::PENDING );
 		}
 	}
 
@@ -309,17 +295,22 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
+	 * Send the emails of the order, now that it is saved.
+	 */
+	protected function after_commit(): void {
+		if ( $this->holding_emails ) {
+			$this->holding_emails = false;
+			wc_get_container()->get( HeldEmails::class )->release();
+		}
+	}
+
+	/**
 	 * The ability output for the saved order. It includes the lines, so the client gets their IDs.
 	 *
 	 * @param \WC_Order $subject Saved order.
 	 * @return array|\WP_Error
 	 */
 	public function prepare_response( $subject ) {
-		if ( $this->holding_emails ) {
-			$this->holding_emails = false;
-			wc_get_container()->get( HeldEmails::class )->release();
-		}
-
 		$order = self::format_saved_order_for_response( $subject, array( 'line_items', 'lines' ) );
 		if ( is_wp_error( $order ) ) {
 			return $order;

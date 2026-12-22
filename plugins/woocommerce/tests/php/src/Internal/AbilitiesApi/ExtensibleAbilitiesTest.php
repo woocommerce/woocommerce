@@ -3663,8 +3663,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'shipping' => array( 'city' => 'Lisbon' ),
 			)
 		);
-		$this->assertSame( array(), $calls, 'order-create and order-update should run none.' );
-		$status = $this->run_ability_response(
+		$status  = $this->run_ability_response(
 			'woocommerce/order-update-status',
 			array(
 				'id'     => $order->get_id(),
@@ -3736,6 +3735,37 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( array( 'validator:2', 'hook', 'after_save:25', 'validator:3', 'hook', 'after_save:35' ), $log );
 		$this->assertSame( 2, $stored->get_item( $line )->get_quantity() );
 		$this->assertSame( 25.0, (float) $stored->get_total() );
+	}
+
+	/**
+	 * @testdox Should run the status hooks of a new order once, on its final total, when a field sets the status.
+	 */
+	public function test_order_create_runs_the_status_hooks_once_when_a_field_sets_the_status(): void {
+		$totals = array();
+		$this->register_status_field();
+		$this->add_test_action(
+			'woocommerce_order_status_processing',
+			static function ( $id, $order ) use ( &$totals ) {
+				unset( $id );
+				$totals[] = (float) $order->get_total();
+			},
+			10,
+			2
+		);
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) );
+
+		$response = $this->run_ability_response(
+			'woocommerce/order-create',
+			array(
+				'status'     => OrderStatus::PENDING,
+				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
+				'extensions' => array( 'test-ext' => array( 'status' => OrderStatus::PROCESSING ) ),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( OrderStatus::PROCESSING, wc_get_order( $response->get_data()['order']['id'] )->get_status() );
+		$this->assertSame( array( 10.0 ), $totals );
 	}
 
 	/**

@@ -213,6 +213,13 @@ abstract class ActionableAbility extends Ability {
 	protected function after_validators( $subject ): void {}
 
 	/**
+	 * Do what waited for the change to be final, before the after-complete callbacks and the response, which can fail.
+	 *
+	 * @since 11.5.0
+	 */
+	protected function after_commit(): void {}
+
+	/**
 	 * Run the change. This is the execute callback of the ability.
 	 *
 	 * @internal
@@ -331,6 +338,11 @@ abstract class ActionableAbility extends Ability {
 		if ( is_wp_error( $saved ) ) {
 			$this->clean_rolled_back_objects( $objects, $this->with_resources( array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) ) );
 			return $saved;
+		}
+		try {
+			$this->after_commit();
+		} catch ( \Throwable $e ) {
+			$this->log_failure( 'after_commit', $e );
 		}
 		$id = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
 		if ( $enabled ) {
