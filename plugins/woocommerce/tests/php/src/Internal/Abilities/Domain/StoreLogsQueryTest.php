@@ -409,6 +409,31 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return an error and cache nothing when the database source list query fails.
+	 */
+	public function test_does_not_cache_sources_when_their_query_fails(): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_logs_default_handler', WC_Log_Handler_DB::class );
+		delete_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY );
+		$break_source_query = static fn( string $query ): string => false !== strpos( $query, 'SELECT DISTINCT source' ) ? 'SELECT * FROM missing_table' : $query;
+		add_filter( 'query', $break_source_query );
+
+		$suppress = $wpdb->suppress_errors( true );
+
+		try {
+			$result = $this->query();
+		} finally {
+			$wpdb->suppress_errors( $suppress );
+			remove_filter( 'query', $break_source_query );
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_store_log_unavailable', $result->get_error_code() );
+		$this->assertFalse( get_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY ), 'A failed query should not be cached as an empty source list.' );
+	}
+
+	/**
 	 * @testdox Should read an oversized log file from its newest part, keeping an entry that starts exactly at the cut.
 	 */
 	public function test_reads_the_newest_part_of_an_oversized_file(): void {

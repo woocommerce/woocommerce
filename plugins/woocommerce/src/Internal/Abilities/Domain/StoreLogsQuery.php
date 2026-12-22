@@ -278,15 +278,18 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Count the database log sources that this ability does not read, from the source list the Logs screen caches.
 	 *
-	 * @return int
+	 * @return int|\WP_Error
 	 */
-	private static function count_other_db_sources(): int {
+	private static function count_other_db_sources() {
 		global $wpdb;
 
 		$all_sources = get_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY, null );
 		if ( ! is_array( $all_sources ) ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same query and cache as the Logs screen.
 			$all_sources = $wpdb->get_col( "SELECT DISTINCT source FROM {$wpdb->prefix}woocommerce_log WHERE source != '' ORDER BY source ASC" );
+			if ( self::last_query_failed() ) {
+				return self::get_unavailable_error();
+			}
 			update_option( WC_Admin_Log_Table_List::SOURCE_CACHE_OPTION_KEY, $all_sources );
 		}
 
@@ -407,11 +410,13 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		$table        = "{$wpdb->prefix}woocommerce_log";
 		$placeholders = implode( ',', array_fill( 0, count( $sources ), '%s' ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The log has no read API.
-		$upper = (int) $wpdb->get_var( "SELECT MAX(log_id) FROM {$table}" );
-		if ( self::last_query_failed() ) {
+		$max_row = $wpdb->get_row( "SELECT MAX(log_id) AS max_id FROM {$table}", ARRAY_A );
+		// The aggregate returns a row even for an empty table, so no row means the query failed.
+		if ( null === $max_row || self::last_query_failed() ) {
 			$failed = true;
 			return;
 		}
+		$upper = (int) $max_row['max_id'];
 		$lower = max( 0, $upper - self::MAX_DB_LOG_ID_SPAN );
 
 		while ( $upper > $lower ) {
