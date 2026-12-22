@@ -7,6 +7,7 @@ namespace Automattic\WooCommerce\Blocks\Utils;
 use InvalidArgumentException;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\Hydration;
+use Automattic\WooCommerce\Blocks\SharedStores\ProductScopes;
 use Automattic\WooCommerce\Internal\Utilities\CurrencySymbol;
 use Automattic\WooCommerce\Internal\Utilities\PriceSeparators;
 
@@ -92,7 +93,7 @@ class BlocksSharedState {
 	}
 
 	/**
-	 * Load cart state into interactivity state.
+	 * Load cart state into interactivity state, and register the product scopes that list and resolve its lines.
 	 *
 	 * @param string $consent_statement The consent statement string.
 	 * @return void
@@ -128,6 +129,7 @@ class BlocksSharedState {
 					'restUrl'  => get_rest_url(),
 				)
 			);
+			ProductScopes::register();
 		}
 	}
 
