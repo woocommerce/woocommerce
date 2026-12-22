@@ -467,6 +467,35 @@ function resolveItemDataEntryForHTML(): ItemData | undefined {
 	);
 }
 
+/**
+ * Gets the name of the current cart item as HTML, after the `itemName` filter.
+ *
+ * The Store API runs the name through `wp_kses_post()`, so it can hold markup
+ * and HTML entities. Use `state.cartItemName` where plain text is needed.
+ */
+function getCartItemNameHTML(): string {
+	const { cartItem } = cartItemState;
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	const applyCheckoutFilter = ( window.wc as any )?.blocksCheckout
+		?.applyCheckoutFilter;
+
+	const name = applyCheckoutFilter
+		? applyCheckoutFilter( {
+				filterName: 'itemName',
+				defaultValue: cartItem.name,
+				extensions: cartItem.extensions,
+				arg: {
+					context: 'cart',
+					cartItem,
+					cart: woocommerceState.cart,
+				},
+			} )
+		: cartItem.name;
+
+	// `state.cartItem` is an empty object when the item is no longer in the cart.
+	return name ?? '';
+}
+
 const { state: cartItemState } = store(
 	'woocommerce/mini-cart-products-table-block',
 	{
@@ -592,29 +621,9 @@ const { state: cartItemState } = store(
 			},
 
 			get cartItemName(): string {
-				const txt = document.createElement( 'textarea' );
-				let { name } = cartItemState.cartItem;
-				if (
-					// eslint-disable-next-line @typescript-eslint/no-explicit-any
-					( window.wc as any )?.blocksCheckout?.applyCheckoutFilter
-				) {
-					name =
-						// eslint-disable-next-line @typescript-eslint/no-explicit-any
-						( window.wc as any ).blocksCheckout.applyCheckoutFilter(
-							{
-								filterName: 'itemName',
-								defaultValue: name,
-								extensions: cartItemState.cartItem.extensions,
-								arg: {
-									context: 'cart',
-									cartItem: cartItemState.cartItem,
-									cart: woocommerceState.cart,
-								},
-							}
-						);
-				}
-				txt.innerHTML = name;
-				return txt.value;
+				const template = document.createElement( 'template' );
+				template.innerHTML = getCartItemNameHTML();
+				return template.content.textContent ?? '';
 			},
 
 			get itemThumbnail(): string {
@@ -941,6 +950,14 @@ const { state: cartItemState } = store(
 							shortDescription || description
 						);
 					}
+				}
+			},
+
+			itemNameInnerHTML() {
+				const { ref } = getElement();
+
+				if ( ref ) {
+					ref.innerHTML = getCartItemNameHTML();
 				}
 			},
 
