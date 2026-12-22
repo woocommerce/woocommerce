@@ -737,7 +737,7 @@ class WC_AJAX {
 			$status = sanitize_text_field( wp_unslash( $_GET['status'] ) );
 			$order  = wc_get_order( absint( wp_unslash( $_GET['order_id'] ) ) );
 
-			if ( wc_is_order_status( 'wc-' . $status ) && $order ) {
+			if ( wc_is_order_status( 'wc-' . $status ) && $order instanceof WC_Order ) {
 				// Initialize payment gateways in case order has hooked status transition actions.
 				WC()->payment_gateways();
 

@@ -1582,7 +1582,7 @@ class ListTable extends WP_List_Table {
 		foreach ( $order_ids as $id ) {
 			$order = wc_get_order( $id );
 
-			if ( ! $order ) {
+			if ( ! $order instanceof WC_Order ) {
 				continue;
 			}
 
