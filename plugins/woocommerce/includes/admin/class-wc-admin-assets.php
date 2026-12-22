@@ -608,77 +608,153 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 			/* phpcs: enable */
 			if ( $this->is_order_meta_box_screen( $screen_id ) ) {
 				add_thickbox();
-wp_add_inline_script(
-    'thickbox',
-    sprintf(
-        <<<'JS'
+
+	wp_add_inline_script(
+	'thickbox',
+	sprintf(
+		<<<'JS'
 jQuery( function( $ ) {
-    var activeTrigger = null;
+	var activeTrigger = null;
+	var visibilityObserver = null;
+	var focusRetryTimer = null;
+	var attempts = 0;
+	var maxAttempts = 20;
+	var modalFocused = false;
 
-    $( document.body ).on(
-        'click',
-        'a.wc-order-item-image-preview',
-        function() {
-            activeTrigger = this;
+	function cleanupFocusManagement() {
+		if ( visibilityObserver ) {
+			visibilityObserver.disconnect();
+			visibilityObserver = null;
+		}
 
-            window.setTimeout( function() {
-                var modal = $( '#TB_window' );
+		if ( focusRetryTimer ) {
+			window.clearTimeout( focusRetryTimer );
+			focusRetryTimer = null;
+		}
 
-                if ( ! modal.length ) {
-                    return;
-                }
+		attempts = 0;
+		modalFocused = false;
+	}
 
-                modal.attr( {
-                    'role': 'dialog',
-                    'aria-modal': 'true',
-                    'aria-label': %s,
-                    'tabindex': '-1'
-                } );
+	function isModalVisible( modal ) {
+		if ( ! modal || ! document.body.contains( modal ) ) {
+			return false;
+		}
 
-                var attempts = 0;
-                var maxAttempts = 20;
+		return (
+			$( modal ).css( 'visibility' ) !== 'hidden' &&
+			$( modal ).is( ':visible' )
+		);
+	}
 
-                function focusModal() {
-                    if ( ! modal.length || ! document.body.contains( modal[0] ) ) {
-                        return;
-                    }
+	function focusModal( modal ) {
+		if ( modalFocused || ! isModalVisible( modal ) ) {
+			return;
+		}
 
-                    if (
-                        modal.css( 'visibility' ) !== 'hidden' &&
-                        modal.is( ':visible' )
-                    ) {
-                        modal.trigger( 'focus' );
-                        return;
-                    }
+		modal.focus( { preventScroll: true } );
+		modalFocused = true;
+	}
 
-                    if ( attempts++ < maxAttempts ) {
-                        window.setTimeout( focusModal, 100 );
-                    }
-                }
+	function observeModalVisibility( modal ) {
+		if (
+			! modal ||
+			! document.body.contains( modal ) ||
+			! window.MutationObserver
+		) {
+			return;
+		}
 
-                focusModal();
+		visibilityObserver = new MutationObserver( function() {
+			if ( ! document.body.contains( modal ) ) {
+				cleanupFocusManagement();
+				return;
+			}
 
-            }, 0 );
-        }
-    );
+			focusModal( modal );
+		} );
 
-    $( document.body ).on(
-        'thickbox:removed',
-        function() {
-            if ( activeTrigger ) {
-                $( activeTrigger ).trigger( 'focus' );
-                activeTrigger = null;
-            }
-        }
-    );
+		visibilityObserver.observe( document.body, {
+			attributes: true,
+			attributeFilter: [
+				'style',
+				'class',
+				'hidden',
+				'aria-hidden'
+			],
+			childList: true,
+			subtree: true
+		} );
+	}
+
+	function startFocusManagement() {
+		cleanupFocusManagement();
+
+		var modal = document.getElementById( 'TB_window' );
+
+		if ( ! modal ) {
+			return;
+		}
+
+		$( modal ).attr( {
+			role: 'dialog',
+			'aria-modal': 'true',
+			'aria-label': %s,
+			tabindex: '-1'
+		} );
+
+		observeModalVisibility( modal );
+		focusModal( modal );
+
+		function retryFocus() {
+			if ( ! document.body.contains( modal ) || modalFocused ) {
+				focusRetryTimer = null;
+				return;
+			}
+
+			focusModal( modal );
+
+			if ( ! modalFocused && attempts++ < maxAttempts ) {
+				focusRetryTimer = window.setTimeout( retryFocus, 100 );
+			} else {
+				focusRetryTimer = null;
+			}
+		}
+
+		if ( ! modalFocused ) {
+			retryFocus();
+		}
+	}
+
+	$( document.body ).on(
+		'click',
+		'a.wc-order-item-image-preview',
+		function() {
+			cleanupFocusManagement();
+			activeTrigger = this;
+
+			window.setTimeout( startFocusManagement, 0 );
+		}
+	);
+
+	$( document.body ).on( 'thickbox:removed', function() {
+		cleanupFocusManagement();
+
+		if ( activeTrigger && document.body.contains( activeTrigger ) ) {
+			activeTrigger.focus( { preventScroll: true } );
+		}
+
+		activeTrigger = null;
+	} );
 } );
 JS,
-        wp_json_encode(
-            __( 'Product image preview', 'woocommerce' )
-        )
-    ),
-    'after'
+		wp_json_encode(
+			__( 'Product image preview', 'woocommerce' )
+		)
+	),
+	'after'
 );
+
 				$default_location = wc_get_customer_default_location();
 
 				wp_enqueue_script( 'wc-admin-order-meta-boxes', WC()->plugin_url() . '/assets/js/admin/meta-boxes-order' . $suffix . '.js', array( 'wc-admin-meta-boxes', 'wc-backbone-modal', 'selectWoo', 'wc-clipboard', 'wp-a11y', 'wp-i18n' ), $version );
