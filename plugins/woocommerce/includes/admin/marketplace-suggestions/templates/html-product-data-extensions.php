@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( WC_Marketplace_Suggestions::is_product_tab_test() ) :
-	$browse_url   = add_query_arg(
+	$browse_url     = add_query_arg(
 		array(
 			'utm_source'   => 'editproduct',
 			'utm_campaign' => 'marketplacesuggestions',
@@ -21,7 +21,8 @@ if ( WC_Marketplace_Suggestions::is_product_tab_test() ) :
 		),
 		WC_Admin_Addons::add_in_app_purchase_url_params( 'https://woocommerce.com/product-category/woocommerce-extensions/' )
 	);
-	$settings_url = admin_url( 'admin.php?page=wc-settings&tab=advanced&section=woocommerce_com' );
+	$extensions_url = admin_url( 'admin.php?page=wc-admin&tab=extensions&path=/extensions' );
+	$settings_url   = admin_url( 'admin.php?page=wc-settings&tab=advanced&section=woocommerce_com' );
 	?>
 <div id="marketplace_suggestions" class="panel woocommerce_options_panel hidden marketplace-suggestions-tab-test">
 	<div class="marketplace-suggestions-tab-test__header">
@@ -39,7 +40,7 @@ if ( WC_Marketplace_Suggestions::is_product_tab_test() ) :
 	</div>
 	<?php WC_Marketplace_Suggestions::render_suggestions_container( 'product-edit-meta-tab-body' ); ?>
 	<div class="marketplace-suggestions-tab-test__footer">
-		<a href="<?php echo esc_url( $browse_url ); ?>" target="_blank" class="marketplace-suggestions-browse-link" data-slug="product-edit-meta-tab-footer-browse-all" data-context="product-edit-meta-tab-footer"><?php esc_html_e( 'Browse the Marketplace', 'woocommerce' ); ?></a>
+		<a href="<?php echo esc_url( $extensions_url ); ?>" target="_blank" class="marketplace-suggestions-browse-link" data-slug="product-edit-meta-tab-footer-browse-all" data-context="product-edit-meta-tab-footer"><?php esc_html_e( 'Browse the Marketplace', 'woocommerce' ); ?></a>
 	</div>
 	<div class="marketplace-suggestions-metabox-nosuggestions-placeholder hidden">
 		<img src="https://woocommerce.com/wp-content/plugins/wccom-plugins/marketplace-suggestions/icons/get_more_options.svg" class="marketplace-suggestion-icon" width="48" height="48" alt="">

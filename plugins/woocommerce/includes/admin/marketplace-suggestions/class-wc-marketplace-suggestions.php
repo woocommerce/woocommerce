@@ -107,6 +107,7 @@ class WC_Marketplace_Suggestions {
 	 *
 	 * @internal
 	 *
+	 * @since 11.5.0
 	 * @return string
 	 */
 	public static function get_product_tab_variation() {
@@ -122,6 +123,7 @@ class WC_Marketplace_Suggestions {
 	 *
 	 * @internal
 	 *
+	 * @since 11.5.0
 	 * @return bool
 	 */
 	public static function is_product_tab_test(): bool {

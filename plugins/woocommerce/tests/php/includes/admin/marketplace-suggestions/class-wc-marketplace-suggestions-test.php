@@ -167,6 +167,21 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should send the treatment footer link to the in-app Marketplace, like the control footer.
+	 */
+	public function test_treatment_footer_links_to_in_app_marketplace(): void {
+		$this->set_product_tab_variation( 'add_features' );
+
+		ob_start();
+		WC_Marketplace_Suggestions::product_data_panels();
+		$html = ob_get_clean();
+
+		$extensions_url = esc_url( admin_url( 'admin.php?page=wc-admin&tab=extensions&path=/extensions' ) );
+		$this->assertMatchesRegularExpression( '#<a href="' . preg_quote( $extensions_url, '#' ) . '"[^>]*data-slug="product-edit-meta-tab-footer-browse-all"#', $html );
+		$this->assertMatchesRegularExpression( '#<a href="https://woocommerce\.com/product-category/woocommerce-extensions/[^"]*"[^>]*data-slug="product-edit-empty-footer-browse-all"#', $html );
+	}
+
+	/**
 	 * Resolve the product tab variation without the per-request cache.
 	 *
 	 * @param int|null $now Unix timestamp, defaults to a time while the test runs.
