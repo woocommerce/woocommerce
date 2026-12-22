@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderStatusPreviewTrait;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
@@ -23,6 +24,7 @@ class OrderUpdateStatus extends ActionableAbility {
 
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
+	use OrderStatusPreviewTrait;
 
 	/**
 	 * The current status, the new status and its note, while save() still has to change it.
@@ -89,7 +91,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	}
 
 	/**
-	 * Check the new status, and stage it as a manual change with the feature on. With the feature off, change
+	 * Check the new status, and show it to the fields and the validators with the feature on. With the feature off, change
 	 * it with WC_Order::update_status(), which also saves, so save() does nothing.
 	 *
 	 * @param \WC_Order $subject Order.
@@ -124,20 +126,19 @@ class OrderUpdateStatus extends ActionableAbility {
 			return self::update_status( $subject, $status, self::get_note( $input ) );
 		}
 
-		// Not a manual change here, so woocommerce_order_edit_status waits for save().
 		$this->pending_status = array( $subject->get_status(), $status, self::get_note( $input ) );
-		$subject->set_status( $status );
+		self::preview_status( $subject, $status );
 		return null;
 	}
 
 	/**
-	 * Put the current status back once the validators saw the new one, so save() changes it with its hooks.
+	 * Put the current status back, so save() changes it with its hooks to the status that the validators saw.
 	 *
 	 * @param object $subject Order.
 	 */
 	protected function after_validators( $subject ): void {
 		if ( null !== $this->pending_status && $subject instanceof \WC_Order ) {
-			$subject->set_status( $this->pending_status[0] );
+			$this->pending_status[1] = self::end_status_preview( $subject, $this->pending_status[0] );
 		}
 	}
 

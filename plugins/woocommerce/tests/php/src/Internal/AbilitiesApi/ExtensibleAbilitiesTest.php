@@ -3638,14 +3638,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should run the order validator, after-save callback and after-complete callback once in order-update-status, and not in order-create and order-update.
 	 */
 	public function test_order_update_status_runs_extension_callbacks(): void {
-		$calls = 0;
-		$count = static function () use ( &$calls ) {
-			++$calls;
-			return null;
+		$calls = array();
+		$count = static function ( string $kind ) use ( &$calls ) {
+			return static function () use ( &$calls, $kind ) {
+				$calls[] = $kind;
+				return null;
+			};
 		};
-		$this->register_validator( 'order', 'test-ext', $count );
-		$this->register_after_save( 'order', 'test-ext', $count );
-		$this->register_after_complete( 'order', 'test-ext', $count );
+		$this->register_validator( 'order', 'test-ext', $count( 'validator' ) );
+		$this->register_after_save( 'order', 'test-ext', $count( 'after_save' ) );
+		$this->register_after_complete( 'order', 'test-ext', $count( 'after_complete' ) );
 		$this->reset_registries();
 		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
@@ -3673,7 +3675,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 200, $created->get_status() );
 		$this->assertSame( 200, $updated->get_status() );
 		$this->assertSame( 200, $status->get_status() );
-		$this->assertSame( 3, $calls );
+		$this->assertSame( array( 'validator', 'after_save', 'after_complete' ), $calls );
 	}
 
 	/**
@@ -3692,6 +3694,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->add_test_action(
 			'woocommerce_order_status_changed',
 			static function ( $id, $from, $to ) use ( &$log ) {
+				unset( $id );
 				$log[] = "hook:$from:$to";
 			},
 			10,
@@ -3714,6 +3717,62 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( OrderStatus::PENDING, $stored );
 		$this->assertSame( 200, $accepted->get_status() );
 		$this->assertSame( array( 'validator:cancelled', 'validator:processing', 'hook:pending:processing' ), $log );
+	}
+
+	/**
+	 * @testdox Should save the status that the validators saw when a field changes it, and keep the completion date of a completed order.
+	 */
+	public function test_order_update_status_saves_the_status_that_the_validators_saw(): void {
+		$seen = array();
+		$this->register_status_field();
+		$this->register_validator(
+			'order',
+			'test-ext',
+			static function ( ValidationContext $context ) use ( &$seen ) {
+				$seen[] = $context->object()->get_status();
+				return null;
+			}
+		);
+		$order = wc_create_order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->set_date_completed( '2020-01-02T00:00:00' );
+		$order->save();
+		$before = $order->get_date_completed()->getTimestamp();
+
+		$response = $this->run_ability_response(
+			'woocommerce/order-update-status',
+			array(
+				'id'         => $order->get_id(),
+				'status'     => OrderStatus::CANCELLED,
+				'extensions' => array( 'test-ext' => array( 'status' => OrderStatus::ON_HOLD ) ),
+			)
+		);
+		$stored   = wc_get_order( $order->get_id() );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( array( OrderStatus::ON_HOLD ), $seen );
+		$this->assertSame( OrderStatus::ON_HOLD, $stored->get_status() );
+		$this->assertSame( $before, $stored->get_date_completed()->getTimestamp() );
+	}
+
+	/**
+	 * Register an order field that sets the status of the order.
+	 */
+	private function register_status_field(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'status',
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static fn( \WC_Order $order, string $status ) => $order->set_status( $status ),
+					)
+				);
+			}
+		);
 	}
 
 	/**
