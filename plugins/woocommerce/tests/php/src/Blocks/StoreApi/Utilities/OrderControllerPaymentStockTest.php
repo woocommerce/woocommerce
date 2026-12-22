@@ -119,15 +119,51 @@ class OrderControllerPaymentStockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should let an order with its own unexpired hold be paid for after stock was lowered, and keep that hold.
+	 * @testdox Should not let an order's own hold stand in for stock that was lowered below what the order needs.
 	 */
-	public function test_order_with_its_own_hold_passes(): void {
+	public function test_own_hold_does_not_pass_when_stock_no_longer_covers_it(): void {
 		$product = $this->create_product( 1 );
 		$order   = $this->create_order( $product, 1 );
 		wc_reserve_stock_for_order( $order );
 		wc_update_product_stock( $product->get_id(), 0, 'set' );
 
-		$this->assertNull( $this->sut->get_failed_order_stock_error( $order->get_id() ) );
+		$error = $this->sut->get_failed_order_stock_error( $order->get_id() );
+
+		$this->assertSame( 'woocommerce_rest_out_of_stock', $error['code'] ?? null );
+
+		$this->expectException( ReserveStockException::class );
+		$this->sut->reserve_stock_for_payment( $order );
+	}
+
+	/**
+	 * @testdox Should let an order be paid for when its product is marked out of stock by the no stock threshold, only if the order holds units that are still there.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $order_has_hold Whether the order holds its unit before the threshold is raised.
+	 */
+	public function test_own_hold_passes_when_the_threshold_marks_covered_stock_out_of_stock( bool $order_has_hold ): void {
+		$product = $this->create_product( 2 );
+		$order   = $this->create_order( $product, 1 );
+
+		if ( $order_has_hold ) {
+			wc_reserve_stock_for_order( $order );
+		}
+
+		update_option( 'woocommerce_notify_no_stock_amount', 2 );
+		$product = wc_get_product( $product->get_id() );
+		$product->save();
+		$this->assertFalse( wc_get_product( $product->get_id() )->is_in_stock(), 'The threshold should mark the product out of stock.' );
+
+		$error = $this->sut->get_failed_order_stock_error( $order->get_id() );
+
+		if ( ! $order_has_hold ) {
+			$this->assertSame( 'woocommerce_rest_out_of_stock', $error['code'] ?? null );
+			return;
+		}
+
+		$this->assertNull( $error );
 
 		$this->sut->reserve_stock_for_payment( $order );
 

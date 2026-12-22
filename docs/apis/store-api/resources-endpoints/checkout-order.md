@@ -129,7 +129,7 @@ Before the payment method is called, the order's items are checked against stock
 }
 ```
 
-An order that still has its own unexpired stock hold can be paid for. The check is skipped for items whose stock was already reduced, and the `woocommerce_pay_order_product_in_stock` and `woocommerce_pay_order_product_has_enough_stock` filters can change its result.
+An order's own unexpired stock hold does not stand in for stock: when stock is lowered below what the order needs, the order cannot be paid for. The hold only matters when the "Out of stock threshold" setting marks a product out of stock while the held units are still there. The check is skipped for items whose stock was already reduced, and the `woocommerce_pay_order_product_in_stock` and `woocommerce_pay_order_product_has_enough_stock` filters can change its result.
 
 ## Payment Data
 

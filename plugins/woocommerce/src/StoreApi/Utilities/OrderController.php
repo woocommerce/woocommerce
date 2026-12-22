@@ -1299,11 +1299,13 @@ class OrderController {
 		$own_holds = empty( $products ) ? array() : ( new ReserveStock() )->get_held_stock_for_order( $order );
 
 		foreach ( $products as $product ) {
-			$managed_id        = $product->get_stock_managed_by_id();
-			$required_stock    = $quantities[ $managed_id ];
-			$has_limited_stock = $product->managing_stock() && ! $product->backorders_allowed();
-			$has_own_hold      = $has_limited_stock && ( $own_holds[ $managed_id ] ?? 0 ) >= $required_stock;
-			$is_in_stock       = $product->is_in_stock();
+			$managed_id          = $product->get_stock_managed_by_id();
+			$required_stock      = $quantities[ $managed_id ];
+			$has_limited_stock   = $product->managing_stock() && ! $product->backorders_allowed();
+			$held_stock          = $has_limited_stock ? wc_get_held_stock_quantity( $product, $order->get_id() ) : 0;
+			$has_enough_stock    = $has_limited_stock && $product->get_stock_quantity() >= ( $held_stock + $required_stock );
+			$own_hold_is_covered = $has_enough_stock && ( $own_holds[ $managed_id ] ?? 0 ) >= $required_stock;
+			$is_in_stock         = $product->is_in_stock();
 
 			/**
 			 * Filters whether or not the product is in stock for this pay for order.
@@ -1314,7 +1316,7 @@ class OrderController {
 			 *
 			 * @since 8.1.0
 			 */
-			if ( ! apply_filters( 'woocommerce_pay_order_product_in_stock', $has_own_hold || $is_in_stock, $product, $order ) ) {
+			if ( ! apply_filters( 'woocommerce_pay_order_product_in_stock', $own_hold_is_covered || $is_in_stock, $product, $order ) ) {
 				return array(
 					'error'            => array(
 						'code'    => 'woocommerce_rest_out_of_stock',
@@ -1335,10 +1337,6 @@ class OrderController {
 				continue;
 			}
 
-			// Check stock based on all items in the order and consider any stock held by other orders.
-			$held_stock       = wc_get_held_stock_quantity( $product, $order->get_id() );
-			$has_enough_stock = $product->get_stock_quantity() >= ( $held_stock + $required_stock );
-
 			/**
 			 * Filters whether or not the product has enough stock.
 			 *
@@ -1348,7 +1346,7 @@ class OrderController {
 			 *
 			 * @since 8.1.0
 			 */
-			if ( ! apply_filters( 'woocommerce_pay_order_product_has_enough_stock', $has_own_hold || $has_enough_stock, $product, $order ) ) {
+			if ( ! apply_filters( 'woocommerce_pay_order_product_has_enough_stock', $has_enough_stock, $product, $order ) ) {
 				return array(
 					'error'            => array(
 						'code'    => 'woocommerce_rest_out_of_stock',
