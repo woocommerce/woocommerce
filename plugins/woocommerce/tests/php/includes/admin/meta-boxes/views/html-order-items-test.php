@@ -163,6 +163,10 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 		$product_item = $order->get_item( $product_item_id );
 		$stored_total = $product_item->get_total( 'edit' );
 		$stored_taxes = $product_item->get_taxes( 'edit' );
+		$fee_taxes    = ( new WC_Order_Item_Fee( $fee_id ) )->get_taxes( 'edit' );
+		$ship_taxes   = ( new WC_Order_Item_Shipping( $shipping_id ) )->get_taxes( 'edit' );
+		$this->assertNotSame( '2.10', $fee_taxes['total'][ $rate_id ], 'The fee tax should be stored without padding.' );
+		$this->assertNotSame( '2.10', $ship_taxes['total'][ $rate_id ], 'The shipping tax should be stored without padding.' );
 		if ( $filter_numeric_values ) {
 			add_filter( 'woocommerce_order_item_get_total', 'floatval' );
 			add_filter( 'woocommerce_order_item_get_subtotal', 'floatval' );
@@ -205,8 +209,12 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 		$this->assertSame( $stored_total, $saved->get_total( 'edit' ) );
 		$this->assertSame( $stored_total, $saved->get_subtotal( 'edit' ) );
 		$this->assertSame( $stored_taxes, $saved->get_taxes( 'edit' ) );
-		$this->assertSame( '10', ( new WC_Order_Item_Fee( $fee_id ) )->get_total( 'edit' ) );
-		$this->assertSame( '10', ( new WC_Order_Item_Shipping( $shipping_id ) )->get_total( 'edit' ) );
+		$saved_fee      = new WC_Order_Item_Fee( $fee_id );
+		$saved_shipping = new WC_Order_Item_Shipping( $shipping_id );
+		$this->assertSame( '10', $saved_fee->get_total( 'edit' ) );
+		$this->assertSame( $fee_taxes, $saved_fee->get_taxes( 'edit' ), 'An unchanged save must not pad the stored fee tax.' );
+		$this->assertSame( '10', $saved_shipping->get_total( 'edit' ) );
+		$this->assertSame( $ship_taxes, $saved_shipping->get_taxes( 'edit' ), 'An unchanged save must not pad the stored shipping tax.' );
 	}
 
 	/**
