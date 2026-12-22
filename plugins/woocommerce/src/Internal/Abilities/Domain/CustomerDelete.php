@@ -73,7 +73,7 @@ class CustomerDelete extends ActionableAbility {
 		return array(
 			'label'               => __( 'Delete customer', 'woocommerce' ),
 			'description'         => __(
-				'Permanently delete a registered customer\'s account, with no undo. Their orders become guest orders and keep their addresses, subscriptions from extensions lose their customer too, and their saved payment methods are deleted. Only accounts with a customer role, by default customer or subscriber, can be deleted, not guests.',
+				'Permanently delete a registered customer\'s account, with no undo. Their orders become guest orders and keep their addresses; their saved payment methods are deleted. Only accounts with a customer role, by default customer or subscriber, can be deleted, not guests.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
