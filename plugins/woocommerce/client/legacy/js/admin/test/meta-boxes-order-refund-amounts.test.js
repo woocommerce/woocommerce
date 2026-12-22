@@ -1,7 +1,8 @@
 describe( 'Order refund amounts for a refund quantity', () => {
 	let $;
 
-	// One line: its price before tax, its tax, its quantity, and the quantity and amounts already refunded.
+	// One line: its price before tax, its tax, its quantity, and the quantity and amounts already refunded. decimals is
+	// the precision the reloaded order is refunded at.
 	const renderOrderItems = ( {
 		total,
 		tax,
@@ -9,8 +10,10 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		refundedQty = 0,
 		refundedTotal = 0,
 		refundedTax = 0,
+		decimals = 2,
 	} ) => {
 		document.getElementById( 'woocommerce-order-items' ).innerHTML = `
+			<div class="woocommerce_order_items_wrapper" data-price_decimals="${ decimals }"></div>
 			<table class="woocommerce_order_items">
 				<tbody>
 					<tr class="item" data-order_item_id="1">
@@ -59,6 +62,7 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		Object.assign(
 			global.woocommerce_admin_meta_boxes,
 			{
+				currency_format_num_decimals: 2,
 				order_prices_include_tax: 'yes',
 				round_at_subtotal: 'no',
 				tax_rounding_mode: 1,
@@ -77,6 +81,7 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		global.accounting = require( '../../accounting/accounting' );
 		$.fn.selectWoo = jest.fn().mockReturnThis();
 		$.fn.stupidtable = jest.fn().mockReturnThis();
+		$.fn.tipTip = jest.fn().mockReturnThis();
 		global.woocommerce_admin = { mon_decimal_point: '.' };
 		global.wp = {
 			i18n: {
@@ -383,6 +388,19 @@ describe( 'Order refund amounts for a refund quantity', () => {
 			total: '4.995',
 			tax: '0.999',
 			amount: '5.99',
+		} );
+	} );
+
+	test( 'refunds at the decimals of the reloaded order items', () => {
+		// A USD order on a JPY store, recalculated on the page at the store precision: $9.00 + $0.90 tax, total $10.
+		storeSettings( { order_prices_include_tax: 'no' } );
+		renderOrderItems( { total: '9', tax: '0.9', qty: 1, decimals: 0 } );
+		$( '#woocommerce-order-items' ).trigger( 'wc_order_items_reloaded' );
+
+		expect( refund( 1 ) ).toEqual( {
+			total: '9',
+			tax: '1',
+			amount: '10',
 		} );
 	} );
 } );

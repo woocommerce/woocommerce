@@ -22,6 +22,7 @@ use Automattic\WooCommerce\Internal\Orders\PaymentInfo;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Tax\LineTaxCalculator;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
+use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
@@ -1157,6 +1158,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Set total.
 	 *
+	 * Rounds to the order currency's precision, so set the currency first; until then the store precision applies.
+	 *
 	 * @param string $value Value to set.
 	 * @param string $deprecated Function used to set different totals based on this.
 	 *
@@ -1173,7 +1176,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$value = (float) $value;
 		}
 
-		$this->set_prop( 'total', wc_format_decimal( $value, wc_get_price_decimals() ) );
+		$this->set_prop( 'total', wc_format_decimal( $value, CurrencyUtil::get_price_decimals( $this->get_currency( 'edit' ) ) ) );
 	}
 
 	/**

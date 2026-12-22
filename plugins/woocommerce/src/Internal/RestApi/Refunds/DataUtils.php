@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Internal\RestApi\Refunds;
 defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use WC_Order;
 use WC_Order_Item_Fee;
@@ -53,6 +54,17 @@ class DataUtils {
 	 * @var string
 	 */
 	private $log_source = self::DEFAULT_LOG_SOURCE;
+
+	/**
+	 * Price decimals of the order an entry-point pipeline runs for.
+	 *
+	 * Set by compute_refund_preview_or_error() and prepare_refund_creation_or_error() to the precision the order
+	 * is refunded at, which can have more decimals than the store's, and cleared afterwards. Null means the
+	 * store's precision. State rather than a parameter for the same reason as $log_source.
+	 *
+	 * @var int|null
+	 */
+	private $price_decimals = null;
 
 	/**
 	 * Convert line items (schema format) to internal format. This keys arrays by item ID and has some different naming
@@ -102,7 +114,7 @@ class DataUtils {
 			if ( ! isset( $line_item['refund_tax'] ) && isset( $line_item['refund_total'] ) ) {
 				$original_item = $order->get_item( $line_item['line_item_id'] );
 				if ( $original_item instanceof WC_Order_Item_Product || $original_item instanceof WC_Order_Item_Shipping || $original_item instanceof WC_Order_Item_Fee ) {
-					$split = $this->split_inclusive_by_stored_ratio( (float) $line_item['refund_total'], $original_item, wc_get_price_decimals() );
+					$split = $this->split_inclusive_by_stored_ratio( (float) $line_item['refund_total'], $original_item, $this->get_price_decimals() );
 
 					// Leave a tax-free line untouched: refund_total stays the full
 					// (tax-exclusive == tax-inclusive) amount and no refund_tax is set.
@@ -181,7 +193,7 @@ class DataUtils {
 			}
 		}
 
-		return (float) NumberUtil::round( $amount, wc_get_price_decimals() );
+		return (float) NumberUtil::round( $amount, $this->get_price_decimals() );
 	}
 
 	/**
@@ -354,8 +366,8 @@ class DataUtils {
 			// validate_preview_line_items() exactly — a previewed amount that is
 			// accepted (or rejected) there behaves the same way here.
 			if ( isset( $line_item['refund_total'] ) ) {
-				$price_decimals    = wc_get_price_decimals();
-				$signed_line_total = (float) $item->get_total() + (float) $item->get_total_tax();
+				$price_decimals    = $this->get_price_decimals();
+				$signed_line_total = (float) $item->get_total() + $this->get_item_total_tax( $item );
 
 				// Reject a refund_total whose sign is opposite the line: you cannot refund
 				// a positive amount from a discount line, or a negative amount from a normal
@@ -445,7 +457,7 @@ class DataUtils {
 							);
 						}
 
-						$price_decimals = wc_get_price_decimals();
+						$price_decimals = $this->get_price_decimals();
 						$stored_tax     = (float) $item_taxes['total'][ $tax_id ];
 						$requested_tax  = (float) $tax_refund_total;
 
@@ -514,8 +526,8 @@ class DataUtils {
 	 * @return true|WP_Error Validation result.
 	 */
 	public function validate_refund_line_total( $item, float $refund_total, float $already_refunded_total ) {
-		$price_decimals      = wc_get_price_decimals();
-		$signed_line_total   = (float) $item->get_total() + (float) $item->get_total_tax();
+		$price_decimals      = $this->get_price_decimals();
+		$signed_line_total   = (float) $item->get_total() + $this->get_item_total_tax( $item );
 		$item_total_with_tax = abs( $signed_line_total );
 		$abs_refund_total    = NumberUtil::round( abs( $refund_total ), $price_decimals );
 
@@ -708,7 +720,7 @@ class DataUtils {
 			throw new \InvalidArgumentException( sprintf( 'Quantity must be >= 1, got %d.', (int) $quantity ) );
 		}
 
-		$price_decimals = wc_get_price_decimals();
+		$price_decimals = $this->get_price_decimals();
 
 		if ( $item instanceof WC_Order_Item_Product ) {
 			$original_qty = $item->get_quantity();
@@ -719,11 +731,11 @@ class DataUtils {
 				);
 				return 0.0;
 			}
-			$unit_price_with_tax = ( (float) $item->get_total() + (float) $item->get_total_tax() ) / $original_qty;
+			$unit_price_with_tax = ( (float) $item->get_total() + $this->get_item_total_tax( $item ) ) / $original_qty;
 			return NumberUtil::round( $unit_price_with_tax * $quantity, $price_decimals );
 		}
 
-		return NumberUtil::round( (float) $item->get_total() + (float) $item->get_total_tax(), $price_decimals );
+		return NumberUtil::round( (float) $item->get_total() + $this->get_item_total_tax( $item ), $price_decimals );
 	}
 
 	/**
@@ -766,8 +778,8 @@ class DataUtils {
 	 */
 	private function compute_quantity_refund_total( $item, int $quantity, array $refund_data ): float {
 		$computed          = $this->compute_line_item_refund_total( $item, $quantity );
-		$price_decimals    = wc_get_price_decimals();
-		$signed_line_total = (float) $item->get_total() + (float) $item->get_total_tax();
+		$price_decimals    = $this->get_price_decimals();
+		$signed_line_total = (float) $item->get_total() + $this->get_item_total_tax( $item );
 		$refunded_total    = abs( (float) ( $refund_data['totals'][ $item->get_id() ] ?? 0.0 ) );
 		$remaining_total   = NumberUtil::round( abs( $signed_line_total ) - $refunded_total, $price_decimals );
 
@@ -810,7 +822,7 @@ class DataUtils {
 	 * @return bool
 	 */
 	private function line_refund_history_matches_quantities( WC_Order_Item_Product $item, array $line_refunds ): bool {
-		$price_decimals = wc_get_price_decimals();
+		$price_decimals = $this->get_price_decimals();
 
 		foreach ( $line_refunds as $refund_line ) {
 			if ( $refund_line['qty'] <= 0 ) {
@@ -836,12 +848,12 @@ class DataUtils {
 	 * and already rounded by {@see compute_line_item_refund_total()}.
 	 *
 	 * @param array $line_items Line items in schema format.
-	 * @return array Line items with numeric refund_total values rounded to wc_get_price_decimals().
+	 * @return array Line items with numeric refund_total values rounded to the precision the order is refunded at.
 	 *
 	 * @since 10.9.0
 	 */
 	public function normalize_refund_totals( array $line_items ): array {
-		$price_decimals = wc_get_price_decimals();
+		$price_decimals = $this->get_price_decimals();
 		foreach ( $line_items as $key => $line_item ) {
 			if ( isset( $line_item['refund_total'] ) && is_numeric( $line_item['refund_total'] ) ) {
 				$line_items[ $key ]['refund_total'] = NumberUtil::round( (float) $line_item['refund_total'], $price_decimals );
@@ -955,7 +967,7 @@ class DataUtils {
 	 * @since 10.9.0
 	 */
 	public function build_refund_preview( WC_Order $order, array $line_items ): array {
-		$price_decimals = wc_get_price_decimals();
+		$price_decimals = $this->get_price_decimals();
 		$refund_data    = $this->compute_refunded_quantities_and_totals( $order );
 		$sections       = array(
 			'products' => array(
@@ -1057,7 +1069,7 @@ class DataUtils {
 			'subtotal'       => wc_format_decimal( $grand_subtotal, $price_decimals ),
 			'tax'            => wc_format_decimal( $grand_tax, $price_decimals ),
 			'total'          => wc_format_decimal( $grand_total, $price_decimals ),
-			'max_refundable' => wc_format_decimal( $order->get_remaining_refund_amount(), $price_decimals ),
+			'max_refundable' => $order->get_remaining_refund_amount(),
 		);
 	}
 
@@ -1159,8 +1171,8 @@ class DataUtils {
 				);
 			}
 
-			$price_decimals    = wc_get_price_decimals();
-			$signed_line_total = (float) $item->get_total() + (float) $item->get_total_tax();
+			$price_decimals    = $this->get_price_decimals();
+			$signed_line_total = (float) $item->get_total() + $this->get_item_total_tax( $item );
 
 			// Validate an explicit refund_total. Mirrors validate_line_items() exactly (sign,
 			// zero, and the three over-refund caps) so a previewed amount that is accepted or
@@ -1319,7 +1331,8 @@ class DataUtils {
 	 * @since 11.1.0
 	 */
 	public function compute_refund_preview_or_error( WC_Order $order, array $line_items, string $log_source ) {
-		$this->log_source = $log_source;
+		$this->log_source     = $log_source;
+		$this->price_decimals = CurrencyUtil::get_refund_price_decimals( $order );
 		try {
 			// Round caller-supplied refund_total values once, up front, so validation and
 			// the computed preview use the same precision the create flow stores. Reused
@@ -1382,7 +1395,7 @@ class DataUtils {
 					sprintf(
 						/* translators: 1: requested preview total including tax, 2: remaining refundable */
 						__( 'Requested refund preview (%1$s) exceeds the remaining refundable amount (%2$s).', 'woocommerce' ),
-						wc_format_decimal( $preview_total_with_tax, wc_get_price_decimals() ),
+						wc_format_decimal( $preview_total_with_tax, $this->get_price_decimals() ),
 						$preview['max_refundable']
 					),
 					array( 'status' => WP_Http::UNPROCESSABLE_ENTITY )
@@ -1391,7 +1404,8 @@ class DataUtils {
 
 			return $preview;
 		} finally {
-			$this->log_source = self::DEFAULT_LOG_SOURCE;
+			$this->log_source     = self::DEFAULT_LOG_SOURCE;
+			$this->price_decimals = null;
 		}
 	}
 
@@ -1426,7 +1440,8 @@ class DataUtils {
 	 * @since 11.1.0
 	 */
 	public function prepare_refund_creation_or_error( WC_Order $order, array $line_items, bool $has_amount_override, $amount_override, string $log_source ) {
-		$this->log_source = $log_source;
+		$this->log_source     = $log_source;
+		$this->price_decimals = CurrencyUtil::get_refund_price_decimals( $order );
 		try {
 			// Fill in refund_total for any line items that omit it. The simplified
 			// request form sends only {line_item_id, quantity}; the backend derives
@@ -1479,14 +1494,14 @@ class DataUtils {
 
 			// Prevent under-refunding: the amount cannot be less than the calculated line
 			// items total. Over-refunding is allowed for goodwill/compensation scenarios.
-			if ( $has_amount_override && $calculated_total > 0 && NumberUtil::round( (float) $amount, wc_get_price_decimals() ) < NumberUtil::round( $calculated_total, wc_get_price_decimals() ) ) {
+			if ( $has_amount_override && $calculated_total > 0 && NumberUtil::round( (float) $amount, $this->get_price_decimals() ) < NumberUtil::round( $calculated_total, $this->get_price_decimals() ) ) {
 				return new WP_Error(
 					'invalid_refund_amount',
 					sprintf(
 						/* translators: %1$s: refund amount, %2$s: calculated total from line items */
 						__( 'Refund amount (%1$s) cannot be less than the total of line items (%2$s).', 'woocommerce' ),
-						wc_format_decimal( $amount, wc_get_price_decimals() ),
-						wc_format_decimal( $calculated_total, wc_get_price_decimals() )
+						wc_format_decimal( $amount, $this->get_price_decimals() ),
+						wc_format_decimal( $calculated_total, $this->get_price_decimals() )
 					),
 					array( 'status' => WP_Http::BAD_REQUEST )
 				);
@@ -1496,15 +1511,15 @@ class DataUtils {
 			// exceed the order's remaining refundable amount. Reject up-front with a clear
 			// 422 rather than relying on wc_create_refund's generic failure, mirroring the
 			// preview pipeline's preview_exceeds_max_refundable guard.
-			$remaining_refundable = (float) $order->get_remaining_refund_amount();
-			if ( NumberUtil::round( (float) $amount, wc_get_price_decimals() ) > NumberUtil::round( $remaining_refundable, wc_get_price_decimals() ) ) {
+			$remaining_refundable = $order->get_remaining_refund_amount();
+			if ( NumberUtil::round( (float) $amount, $this->get_price_decimals() ) > (float) $remaining_refundable ) {
 				return new WP_Error(
 					'refund_exceeds_remaining',
 					sprintf(
 						/* translators: %1$s: requested refund amount, %2$s: remaining refundable amount */
 						__( 'Refund amount (%1$s) exceeds the remaining refundable amount (%2$s).', 'woocommerce' ),
-						wc_format_decimal( $amount, wc_get_price_decimals() ),
-						wc_format_decimal( $remaining_refundable, wc_get_price_decimals() )
+						wc_format_decimal( $amount, $this->get_price_decimals() ),
+						$remaining_refundable
 					),
 					array( 'status' => WP_Http::UNPROCESSABLE_ENTITY )
 				);
@@ -1516,8 +1531,46 @@ class DataUtils {
 				'amount'            => $amount,
 			);
 		} finally {
-			$this->log_source = self::DEFAULT_LOG_SOURCE;
+			$this->log_source     = self::DEFAULT_LOG_SOURCE;
+			$this->price_decimals = null;
 		}
+	}
+
+	/**
+	 * Get the price decimals amounts are rounded at: the order's refund precision inside an entry-point pipeline, else the store's.
+	 *
+	 * @return int
+	 */
+	private function get_price_decimals(): int {
+		return $this->price_decimals ?? wc_get_price_decimals();
+	}
+
+	/**
+	 * Get a line's tax at the price decimals amounts are rounded at.
+	 *
+	 * An item rounds its total tax at the store's precision when it loads, so for an order refunded at more
+	 * decimals the tax is summed from the item's taxes instead, rounded the way the item rounds them.
+	 *
+	 * @param WC_Order_Item_Product|WC_Order_Item_Shipping|WC_Order_Item_Fee $item The order or refund item.
+	 * @return float
+	 */
+	private function get_item_total_tax( $item ): float {
+		$price_decimals = $this->get_price_decimals();
+		if ( $price_decimals <= wc_get_price_decimals() ) {
+			return (float) $item->get_total_tax();
+		}
+
+		$taxes = array_map( 'floatval', $item->get_taxes()['total'] ?? array() );
+		if ( 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+			$taxes = array_map(
+				static function ( float $tax ) use ( $price_decimals ): float {
+					return (float) wc_round_tax_total( $tax, $price_decimals );
+				},
+				$taxes
+			);
+		}
+
+		return (float) array_sum( $taxes );
 	}
 
 	/**
@@ -1612,10 +1665,10 @@ class DataUtils {
 			foreach ( $refunded_line_items as $refunded_item ) {
 				$original_id                    = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
 				$qtys[ $original_id ]           = ( $qtys[ $original_id ] ?? 0 ) + $refunded_item->get_quantity();
-				$totals[ $original_id ]         = ( $totals[ $original_id ] ?? 0.0 ) + ( (float) $refunded_item->get_total() + (float) $refunded_item->get_total_tax() ) * -1;
+				$totals[ $original_id ]         = ( $totals[ $original_id ] ?? 0.0 ) + ( (float) $refunded_item->get_total() + $this->get_item_total_tax( $refunded_item ) ) * -1;
 				$line_refunds[ $original_id ][] = array(
 					'qty'   => absint( $refunded_item->get_quantity() ),
-					'gross' => abs( (float) $refunded_item->get_total() + (float) $refunded_item->get_total_tax() ),
+					'gross' => abs( (float) $refunded_item->get_total() + $this->get_item_total_tax( $refunded_item ) ),
 				);
 				$add_refunded_taxes( $refunded_item, $original_id );
 			}
@@ -1627,7 +1680,7 @@ class DataUtils {
 			$refunded_fees = $refund->get_items( 'fee' );
 			foreach ( $refunded_fees as $refunded_item ) {
 				$original_id            = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
-				$totals[ $original_id ] = ( $totals[ $original_id ] ?? 0.0 ) + ( (float) $refunded_item->get_total() + (float) $refunded_item->get_total_tax() ) * -1;
+				$totals[ $original_id ] = ( $totals[ $original_id ] ?? 0.0 ) + ( (float) $refunded_item->get_total() + $this->get_item_total_tax( $refunded_item ) ) * -1;
 				$add_refunded_taxes( $refunded_item, $original_id );
 			}
 			/**
@@ -1638,7 +1691,7 @@ class DataUtils {
 			$refunded_shipping = $refund->get_items( 'shipping' );
 			foreach ( $refunded_shipping as $refunded_item ) {
 				$original_id            = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
-				$totals[ $original_id ] = ( $totals[ $original_id ] ?? 0.0 ) + ( (float) $refunded_item->get_total() + (float) $refunded_item->get_total_tax() ) * -1;
+				$totals[ $original_id ] = ( $totals[ $original_id ] ?? 0.0 ) + ( (float) $refunded_item->get_total() + $this->get_item_total_tax( $refunded_item ) ) * -1;
 				$add_refunded_taxes( $refunded_item, $original_id );
 			}
 		}

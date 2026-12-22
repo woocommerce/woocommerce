@@ -248,6 +248,75 @@ class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The refund panel shows what was refunded, and what is left, at the precision the order is refunded at.
+	 * @testWith ["USD", 9.9, "4.5", "0.45", "$4.95", "2"]
+	 *           ["USD", 10, "5", "0", "$5", "0"]
+	 *           ["JPY", 10, "5", "0", "¥5", "0"]
+	 *
+	 * @param string $currency       Order currency, on a JPY store with 0 decimals.
+	 * @param float  $total          Order total for $9.00 plus $0.90 tax: with cents, or rounded at the store's precision.
+	 * @param string $expected_total Expected data-refunded_total after refunding 4.50 + 0.45 tax.
+	 * @param string $expected_tax   Expected data-refunded_tax.
+	 * @param string $expected_left  Expected amount available to refund.
+	 * @param string $decimals       Expected decimals passed to the refund form.
+	 */
+	public function test_refund_inputs_carry_refunded_amounts_at_order_precision( string $currency, float $total, string $expected_total, string $expected_tax, string $expected_left, string $decimals ): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$rate_id = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10' ) );
+
+		$order = wc_create_order();
+		$order->set_currency( $currency );
+		$item = new WC_Order_Item_Product();
+		$item->set_product( WC_Helper_Product::create_simple_product() );
+		$item->set_quantity( 2 );
+		$item->set_total( 9 );
+		$item->set_subtotal( 9 );
+		$item->set_taxes(
+			array(
+				'total'    => array( $rate_id => 0.9 ),
+				'subtotal' => array( $rate_id => 0.9 ),
+			)
+		);
+		$order->add_item( $item );
+		$tax_item = new WC_Order_Item_Tax();
+		$tax_item->set_rate( $rate_id );
+		$order->add_item( $tax_item );
+		$order->set_total( $total );
+		$order->save();
+
+		wc_create_refund(
+			array(
+				'amount'     => 4.95,
+				'order_id'   => $order->get_id(),
+				'line_items' => array(
+					$item->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => 4.5,
+						'refund_tax'   => array( $rate_id => 0.45 ),
+					),
+				),
+			)
+		);
+		$order = wc_get_order( $order->get_id() );
+
+		ob_start();
+		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
+		$xpath = $this->get_xpath_for_html( (string) ob_get_clean() );
+
+		$total_input = $xpath->query( "//input[@name='refund_line_total[{$item->get_id()}]']" )->item( 0 );
+		$tax_input   = $xpath->query( "//input[@name='refund_line_tax[{$item->get_id()}][{$rate_id}]']" )->item( 0 );
+
+		$this->assertNotNull( $total_input, 'The line should render a refund total input.' );
+		$this->assertNotNull( $tax_input, 'The line should render a refund tax input.' );
+		$this->assertSame( $expected_total, $total_input->getAttribute( 'data-refunded_total' ), 'The refunded total should use the order\'s refund precision.' );
+		$this->assertSame( $expected_tax, $tax_input->getAttribute( 'data-refunded_tax' ), 'The refunded tax should use the order\'s refund precision.' );
+		$this->assertSame( $expected_left, trim( $xpath->query( "//tr[td[contains(., 'Total available to refund')]]/td[@class='total']" )->item( 0 )->textContent ), 'The amount left to refund should use the order\'s refund precision.' );
+		$this->assertSame( $decimals, $xpath->query( "//div[contains(@class, 'woocommerce_order_items_wrapper')]" )->item( 0 )->getAttribute( 'data-price_decimals' ), 'The reloaded items should tell the refund form its decimals.' );
+	}
+
+	/**
 	 * Parses an HTML fragment and returns an XPath object for it.
 	 *
 	 * @param string $html The HTML fragment.
