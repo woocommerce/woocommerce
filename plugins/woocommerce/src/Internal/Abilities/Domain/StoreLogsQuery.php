@@ -146,15 +146,19 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			'before'   => isset( $input['before'] ) ? (int) strtotime( $input['before'] ) : 0,
 		);
 
-		$masker      = wc_get_container()->get( LogMessageMasker::class );
-		$entries     = array();
-		$total       = 0;
-		$read_failed = false;
-		$raw_entries = $use_files ? self::read_file_entries( $requested, $filters, $read_failed ) : self::read_db_entries( $requested, $filters, $db_sources, $read_failed );
+		$masker       = wc_get_container()->get( LogMessageMasker::class );
+		$entries      = array();
+		$total        = 0;
+		$read_failed  = false;
+		$scanned_from = 0;
+		$raw_entries  = $use_files ? self::read_file_entries( $requested, $filters, $read_failed ) : self::read_db_entries( $requested, $filters, $db_sources, $read_failed, $scanned_from );
 		foreach ( $raw_entries as $entry ) {
-			$entry['message'] = 'fatal-errors' === $entry['source'] ? $masker->mask_fatal_error( $entry['message'] ) : $masker->mask( $entry['message'] );
-			if ( '' !== $search && false === stripos( $entry['message'], $search ) ) {
-				continue;
+			// Search runs on masked text, so it cannot find masked values. Without a search only the kept entries are masked.
+			if ( '' !== $search ) {
+				$entry['message'] = self::mask_message( $masker, $entry );
+				if ( false === stripos( $entry['message'], $search ) ) {
+					continue;
+				}
 			}
 			++$total;
 			$entries[] = $entry;
@@ -172,11 +176,14 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			return $sources;
 		}
 
-		return array(
+		$result = array(
 			'sources'       => $sources,
 			'other_sources' => $other_sources,
 			'entries'       => array_map(
-				static function ( array $entry ): array {
+				static function ( array $entry ) use ( $masker, $search ): array {
+					if ( '' === $search ) {
+						$entry['message'] = self::mask_message( $masker, $entry );
+					}
 					$entry['timestamp'] = gmdate( DATE_ATOM, $entry['timestamp'] );
 					return $entry;
 				},
@@ -184,6 +191,22 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			),
 			'total'         => $total,
 		);
+		if ( $scanned_from > $filters['after'] ) {
+			$result['scanned_from'] = gmdate( DATE_ATOM, $scanned_from );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Fatal errors keep their message only when PHP raised them in core code.
+	 *
+	 * @param LogMessageMasker $masker Masker.
+	 * @param array            $entry  Parsed entry.
+	 * @return string
+	 */
+	private static function mask_message( LogMessageMasker $masker, array $entry ): string {
+		return 'fatal-errors' === $entry['source'] ? $masker->mask_fatal_error( $entry['message'] ) : $masker->mask( $entry['message'] );
 	}
 
 	/**
@@ -287,7 +310,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		if ( ! is_array( $all_sources ) ) {
 			// The column compares without case, so DISTINCT would fold FATAL-ERRORS into fatal-errors.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same cache as the Logs screen.
-			$all_sources = $wpdb->get_col( "SELECT DISTINCT CAST(source AS BINARY) AS source FROM {$wpdb->prefix}woocommerce_log WHERE source != '' ORDER BY source ASC" );
+			$all_sources = $wpdb->get_col( "SELECT CAST(source AS BINARY) AS source_name FROM {$wpdb->prefix}woocommerce_log WHERE source != '' GROUP BY source_name ORDER BY MIN(source) ASC, source_name ASC" );
 			if ( self::last_query_failed() ) {
 				return self::get_unavailable_error();
 			}
@@ -407,9 +430,10 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	 * @param array                               $filters  Minimum severity and Unix timestamp bounds; 0 means no bound.
 	 * @param array<string, array<string, mixed>> $metadata Receives counts by level and the first and last time, by source.
 	 * @param bool                                $failed   Set when a query fails, so an incomplete read is not reported as complete.
+	 * @param int                                 $scanned_from Receives the time of the oldest row in the span when the span does not reach the start of the log.
 	 * @return \Generator<array{source: string, timestamp: int, level: string, message: string}>
 	 */
-	private static function read_db_entries( array $sources, array $filters, array &$metadata, bool &$failed ): \Generator {
+	private static function read_db_entries( array $sources, array $filters, array &$metadata, bool &$failed, int &$scanned_from ): \Generator {
 		global $wpdb;
 
 		if ( empty( $sources ) ) {
@@ -427,6 +451,15 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		}
 		$upper = (int) $max_row['max_id'];
 		$lower = max( 0, $upper - self::MAX_DB_LOG_ID_SPAN );
+		if ( $lower > 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The log has no read API.
+			$oldest = $wpdb->get_var( $wpdb->prepare( "SELECT timestamp FROM {$table} WHERE log_id > %d ORDER BY log_id ASC LIMIT 1", $lower ) );
+			if ( self::last_query_failed() ) {
+				$failed = true;
+				return;
+			}
+			$scanned_from = null === $oldest ? 0 : (int) strtotime( $oldest . ' UTC' );
+		}
 
 		while ( $upper > $lower ) {
 			$window_start = max( $lower, $upper - self::DB_WINDOW_SIZE );
@@ -666,6 +699,11 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				'total'         => array(
 					'type'        => 'integer',
 					'description' => __( 'Number of matching entries in the most recent logs, of which entries holds the newest. Older entries beyond the read limit are not counted.', 'woocommerce' ),
+				),
+				'scanned_from'  => array(
+					'type'        => 'string',
+					'format'      => 'date-time',
+					'description' => __( 'Only when the read limit stopped the database log read after the start of the requested time: entries before this time were not read, so the result may be incomplete.', 'woocommerce' ),
 				),
 			),
 			'additionalProperties' => false,
