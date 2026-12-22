@@ -2699,15 +2699,18 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox handle_prepare answers even when a filter callback returns a value that cannot be a column.
+	 * @testdox handle_prepare keeps only the entries of a filtered mapping the mapping screen can show.
 	 */
-	public function test_prepare_survives_an_unstringable_filter_result(): void {
+	public function test_prepare_drops_unusable_entries_from_a_filter_callback(): void {
 		add_filter(
 			'woocommerce_fulfillments_csv_import_mapped_columns',
 			function () {
 				return array(
-					0 => new \stdClass(),
-					1 => FulfillmentsCsvImporter::COL_TRACKING_NUMBER,
+					0     => new \stdClass(),
+					1     => FulfillmentsCsvImporter::COL_TRACKING_NUMBER,
+					2     => 'not_a_column',
+					9     => FulfillmentsCsvImporter::COL_PROVIDER,
+					'two' => FulfillmentsCsvImporter::COL_ORDER_NUMBER,
 				);
 			}
 		);
@@ -2717,7 +2720,7 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertSame(
 			array( 1 => FulfillmentsCsvImporter::COL_TRACKING_NUMBER ),
 			(array) $result['detected_mapping'],
-			'The object is dropped instead of fataling on the string cast'
+			'An object, an unknown column, a column the three-column file does not have and a non-numeric index are all dropped'
 		);
 	}
 }

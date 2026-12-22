@@ -544,6 +544,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 		 * @param bool  $from_last_import Whether $offered is the mapping of the user's last completed import.
 		 */
 		$offered = (array) apply_filters( 'woocommerce_fulfillments_csv_import_mapped_columns', $offered, $headers, $from_last_import );
+		$offered = $this->usable_mapping( $offered, $column_count );
 
 		return array(
 			'token'            => $session->token(),
@@ -1396,6 +1397,35 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	}
 
 	/**
+	 * Keep only the entries of a filtered mapping that the mapping screen can show: a column
+	 * of this file mapped to a canonical column.
+	 *
+	 * The screen draws one row per header, so an entry for a column the file does not have
+	 * would be invisible, leaving the merchant no way to remove it before the run step
+	 * rejects the import.
+	 *
+	 * @param array $mapping      Column index => canonical column, as a callback returned it.
+	 * @param int   $column_count Columns in the file being prepared.
+	 * @return array<int, string>
+	 */
+	private function usable_mapping( array $mapping, int $column_count ): array {
+		$canonical = array_flip( FulfillmentsCsvImporter::canonical_columns() );
+		$usable    = array();
+
+		foreach ( $mapping as $index => $column ) {
+			if ( ! is_int( $index ) || ! is_string( $column ) ) {
+				continue;
+			}
+			if ( $index < 0 || $index >= $column_count || ! isset( $canonical[ $column ] ) ) {
+				continue;
+			}
+			$usable[ $index ] = $column;
+		}
+
+		return $usable;
+	}
+
+	/**
 	 * Shape the detected mapping so it always serializes as a JSON object.
 	 *
 	 * PHP canonicalizes numeric string keys back to int, so a mapping over contiguous
@@ -1408,10 +1438,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	private function mapping_for_response( array $mapping ): \stdClass {
 		$out = array();
 		foreach ( $mapping as $col => $canonical ) {
-			// A filter callback can return anything, and a non-scalar would fatal on the cast.
-			if ( is_scalar( $canonical ) ) {
-				$out[ (string) $col ] = (string) $canonical;
-			}
+			$out[ (string) $col ] = (string) $canonical;
 		}
 		return (object) $out;
 	}
