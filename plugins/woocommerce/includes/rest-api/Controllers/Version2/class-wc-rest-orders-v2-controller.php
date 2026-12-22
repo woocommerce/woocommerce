@@ -1322,7 +1322,7 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 			return;
 		}
 
-		$adjustments                          = $this->deferred_stock_adjustments;
+		$adjustments                      = $this->deferred_stock_adjustments;
 		$this->deferred_stock_adjustments = array();
 
 		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';

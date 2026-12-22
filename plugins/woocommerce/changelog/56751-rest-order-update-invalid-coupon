@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-REST API order updates rejected for an invalid coupon no longer save the request's other changes, stock included.
+Validate coupons against proposed REST order updates before saving item changes or adjusting stock, preventing partial updates when coupon pre-validation fails.

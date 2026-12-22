@@ -3501,7 +3501,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 */
 	private function create_order_with_products( array $lines ) {
 		$_SERVER['REMOTE_ADDR'] = '127.0.0.1'; // Required, else wc_create_order throws an exception.
-		$order = wc_create_order();
+		$order                  = wc_create_order();
 		foreach ( $lines as $line ) {
 			$order->add_product( $line[0], $line[1] );
 		}
@@ -3861,7 +3861,14 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * @return int
 	 */
 	private function count_internal_notes( $order_id ) {
-		return count( wc_get_order_notes( array( 'order_id' => $order_id, 'type' => 'internal' ) ) );
+		return count(
+			wc_get_order_notes(
+				array(
+					'order_id' => $order_id,
+					'type'     => 'internal',
+				)
+			)
+		);
 	}
 
 	/**
@@ -3882,7 +3889,12 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response = $this->update_order_via_rest(
 			$order->get_id(),
 			array(
-				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+				),
 				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
 			)
 		);
@@ -3909,7 +3921,12 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response = $this->update_order_via_rest(
 			$order->get_id(),
 			array(
-				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+				),
 				'coupon_lines' => array( array( 'code' => 'ten-off' ) ),
 			)
 		);
@@ -3937,7 +3954,12 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response = $this->update_order_via_rest(
 			$order->get_id(),
 			array(
-				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 5 ) ),
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 5,
+					),
+				),
 				'coupon_lines' => array( array( 'code' => 'this-coupon-does-not-exist' ) ),
 			)
 		);
@@ -3988,7 +4010,12 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response = $this->update_order_via_rest(
 			$order->get_id(),
 			array(
-				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+				),
 				'coupon_lines' => array( array( 'code' => 'only-p100' ) ),
 			)
 		);
@@ -4034,7 +4061,12 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response = $this->update_order_via_rest(
 			$order->get_id(),
 			array(
-				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+				),
 				'coupon_lines' => array( array( 'code' => 'only-p100' ) ),
 			)
 		);
@@ -4063,7 +4095,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'product_ids'          => array( $product_100->get_id() ),
 			)
 		);
-		$order = $this->create_order_with_products( array( array( $product_100, 1 ), array( $product_50, 1 ) ) );
+		$order       = $this->create_order_with_products( array( array( $product_100, 1 ), array( $product_50, 1 ) ) );
 		$order->set_billing_email( 'guest@example.com' );
 		$order->save();
 		$order->payment_complete();
@@ -4087,7 +4119,12 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response = $this->update_order_via_rest(
 			$order->get_id(),
 			array(
-				'line_items'   => array( array( 'id' => $item_id, 'quantity' => 0 ) ),
+				'line_items'   => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 0,
+					),
+				),
 				'coupon_lines' => array( array( 'code' => 'guest-one' ) ),
 			)
 		);
@@ -4118,7 +4155,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		$calls   = 0;
 		$counter = function ( $valid ) use ( &$calls ) {
-			$calls++;
+			++$calls;
 			return $valid;
 		};
 		add_filter( 'woocommerce_coupon_is_valid', $counter, 10, 1 );

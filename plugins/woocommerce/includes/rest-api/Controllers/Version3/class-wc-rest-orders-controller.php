@@ -90,11 +90,13 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 		foreach ( $request['coupon_lines'] as $item ) {
 			if ( ! empty( $item['id'] ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 				throw new WC_REST_Exception( 'woocommerce_rest_coupon_item_id_readonly', __( 'Coupon item ID is readonly.', 'woocommerce' ), 400 );
 			}
 
 			$coupon_code = ArrayUtil::get_value_or_default( $item, 'code' );
 			if ( StringUtil::is_null_or_whitespace( $coupon_code ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 				throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', __( 'Coupon code is required.', 'woocommerce' ), 400 );
 			}
 
@@ -104,6 +106,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			if ( ! in_array( wc_strtolower( $coupon_code ), $current_order_coupon_codes, true ) ) {
 				$check_result = $discounts->is_coupon_valid( $coupon );
 				if ( is_wp_error( $check_result ) ) {
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 					throw new WC_REST_Exception( 'woocommerce_rest_' . $check_result->get_error_code(), $check_result->get_error_message(), 400 );
 				}
 			} elseif ( $coupon->get_id() ) {
@@ -121,6 +124,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 				$check_result = $discounts->is_coupon_valid( $check_coupon );
 				if ( is_wp_error( $check_result ) ) {
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 					throw new WC_REST_Exception( 'woocommerce_rest_' . $check_result->get_error_code(), $check_result->get_error_message(), 400 );
 				}
 			}
@@ -139,6 +143,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 			// WC_Order::apply_coupon() rejects a code that loads a different coupon.
 			if ( ! wc_is_same_coupon( $coupon->get_code(), $coupon_code ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 				throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', __( 'Invalid coupon code', 'woocommerce' ), 400 );
 			}
 
@@ -174,6 +179,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				$usage_count = $data_store->get_usage_by_email( $coupon, $order->get_billing_email() );
 
 				if ( 0 < $coupon->get_usage_limit_per_user() && $usage_count >= $coupon->get_usage_limit_per_user() ) {
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 					throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', $coupon->get_coupon_error( 106 ), 400 );
 				}
 			}
@@ -430,8 +436,8 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				// Validation passed: apply the stock adjustments deferred
 				// during preparation, before totals are calculated and saved.
 				if ( $object instanceof WC_Order ) {
-			$this->apply_deferred_stock_adjustments( $object );
-		}
+					$this->apply_deferred_stock_adjustments( $object );
+				}
 
 				// If items have changed, recalculate order totals.
 				if ( isset( $request['billing'] ) || isset( $request['shipping'] ) || isset( $request['line_items'] ) || isset( $request['shipping_lines'] ) || isset( $request['fee_lines'] ) || isset( $request['coupon_lines'] ) ) {
