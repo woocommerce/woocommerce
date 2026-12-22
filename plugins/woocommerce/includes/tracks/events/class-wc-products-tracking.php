@@ -206,7 +206,7 @@ class WC_Products_Tracking {
 						const productTypeOptionsString = getProductTypeOptionsString( productTypeOptions );
 
 						if ( ! isBlockEditor ) {
-							tagsText          = $( '[name=\"tax_input[product_tag]\"]' ).val();
+							tagsText          = $( '[name=\"tax_input[product_tag]\"]' ).val() || '';
 							if ( $( '#content' ).is( ':visible' ) ) {
 								description_value = $( '#content' ).val();
 							} else if ( typeof tinymce === 'object' && tinymce.get( 'content' ) ) {
@@ -237,12 +237,12 @@ class WC_Products_Tracking {
 							is_block_editor:		     isBlockEditor,
 							is_downloadable:		     $( '#_downloadable' ).is( ':checked' ) ? 'Yes' : 'No',
 							manage_stock:			     $( '#_manage_stock' ).is( ':checked' ) ? 'Yes' : 'No',
-							menu_order:				     parseInt( $( '#menu_order' ).val(), 10 ) !== 0 ? 'Yes' : 'No',
+							menu_order:				     parseInt( $( '#menu_order' ).val() || 0, 10 ) !== 0 ? 'Yes' : 'No',
 							product_gallery:		     $( '#product_images_container .product_images > li' ).length,
 							product_image:			     $( '#_thumbnail_id' ).val() > 0 ? 'Yes' : 'No',
 							product_type:			     $( '#product-type' ).val(),
 							product_type_options_string: productTypeOptionsString,
-							purchase_note:			     $( '#_purchase_note' ).val().length ? 'yes' : 'no',
+							purchase_note:			     ( $( '#_purchase_note' ).val() || '' ).length ? 'yes' : 'no',
 							sale_price:				     $( '#_sale_price' ).val() ? 'yes' : 'no',
 							short_description:		     $( '#excerpt' ).val() ? 'yes' : 'no',
 							stock_quantity_update:	     ( initialStockValue != currentStockValue ) ? 'Yes' : 'No',
