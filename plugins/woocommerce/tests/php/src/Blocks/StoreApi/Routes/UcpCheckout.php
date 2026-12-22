@@ -1108,6 +1108,43 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox An update refused because its order could not be cancelled leaves the stored cart as it was, and a retry applies it.
+	 */
+	public function test_update_refused_by_a_failed_cancellation_saves_nothing(): void {
+		$created = $this->create_ready_checkout();
+		$path    = '/checkout-sessions/' . $created['id'];
+		$url     = $this->request( 'POST', $path . '/complete' )->get_data()['continue_url'];
+		$order   = (int) WC()->session->get( 'store_api_draft_order' );
+		$body    = array( 'line_items' => array( $this->line_item( 1, 2 ) ) );
+		$this->simulate_new_request( $created['id'] );
+
+		$fail = static function ( $order ) {
+			if ( $order->has_status( OrderStatus::CANCELLED ) ) {
+				throw new \Exception( 'Save failed.' );
+			}
+		};
+		add_action( 'woocommerce_before_order_object_save', $fail );
+		try {
+			$refused = $this->request( 'PUT', $path, $body );
+		} finally {
+			remove_action( 'woocommerce_before_order_object_save', $fail );
+		}
+		$this->assertSame( 500, $refused->get_status() );
+		$this->assertFalse( has_action( 'shutdown', array( WC()->session, 'save_data' ) ), 'The refused change must not be saved at shutdown either.' );
+
+		$this->simulate_new_request( $created['id'], false );
+		$read = $this->request( 'GET', $path )->get_data();
+		$this->assertSame( array( (string) self::$product_ids[0] ), array_column( array_column( $read['line_items'], 'item' ), 'id' ), 'The cart still matches the order the buyer can pay.' );
+		$this->assertSame( $url, $read['continue_url'] ?? null );
+
+		$this->simulate_new_request( $created['id'], false );
+		$retried = $this->request( 'PUT', $path, $body );
+		$this->assertSame( 200, $retried->get_status() );
+		$this->assertSame( array( (string) self::$product_ids[1] ), array_column( array_column( $retried->get_data()['line_items'], 'item' ), 'id' ) );
+		$this->assertTrue( wc_get_order( $order )->has_status( OrderStatus::CANCELLED ) );
+	}
+
+	/**
 	 * @testdox A payment stored after the order was cached is kept, and the checkout reports it.
 	 */
 	public function test_update_keeps_an_order_paid_behind_the_cache(): void {

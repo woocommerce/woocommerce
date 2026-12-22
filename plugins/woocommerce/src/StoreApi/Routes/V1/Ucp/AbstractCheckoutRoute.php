@@ -71,6 +71,22 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	private $claim = null;
 
 	/**
+	 * Whether the request was refused after it changed its session, which is then not saved.
+	 *
+	 * @var bool
+	 */
+	private $session_discarded = false;
+
+	/**
+	 * Leave what the request changed in its session unsaved, so a refused request changes nothing.
+	 *
+	 * @return void
+	 */
+	protected function discard_session_changes(): void {
+		$this->session_discarded = true;
+	}
+
+	/**
 	 * Whether the request still owns its checkout, which one that outlived its claim does not.
 	 *
 	 * @return bool
@@ -119,11 +135,11 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			$held     = $claim->is_held();
 
 			if ( $session && $saveable ) {
-				if ( $held ) {
+				if ( $held && ! $this->session_discarded ) {
 					// Saved before the release, so the next request to take the claim loads what this one wrote.
 					$session->save_data();
 				} else {
-					// The claim's new owner may have saved the session since: neither save may write over it.
+					// A refused request keeps none of its changes, and a lost claim's new owner may have saved the session since: neither save may run.
 					remove_action( 'shutdown', array( $session, 'save_data' ), 20 );
 				}
 			}
@@ -134,7 +150,8 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			}
 
 			// The route instance outlives the request.
-			$this->claim = null;
+			$this->claim             = null;
+			$this->session_discarded = false;
 
 			// Here, so it also runs when the route threw after doing that work.
 			if ( ! $held ) {

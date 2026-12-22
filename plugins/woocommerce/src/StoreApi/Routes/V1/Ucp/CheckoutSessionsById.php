@@ -125,8 +125,10 @@ class CheckoutSessionsById extends AbstractCheckoutRoute {
 			$state = $this->cancel_handed_off_order( $state, __( 'UCP checkout session changed after payment was handed off.', 'woocommerce' ) );
 
 			// The cart no longer matches the order. A payment URL that is still live has to be reported
-			// as a failure; an order paid while this request ran is reported as it now stands.
+			// as a failure, with the cart left as it was; an order paid while this request ran is reported as it now stands.
 			if ( $this->hand_off_is_payable( $state ) ) {
+				$this->discard_session_changes();
+
 				return $this->refuse_kept_order();
 			}
 		}
