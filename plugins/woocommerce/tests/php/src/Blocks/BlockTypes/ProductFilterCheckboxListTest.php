@@ -30,6 +30,43 @@ class ProductFilterCheckboxListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Selections where the filter is active, so "All" must not be selected.
+	 *
+	 * @return array<string, array<mixed>>
+	 */
+	public function provider_active_selections(): array {
+		return array(
+			'active value with no option in the list' => array(
+				array(
+					'selectedItems' => array(
+						array(
+							'id'       => 'item-green',
+							'label'    => 'Green',
+							'value'    => 'green',
+							'selected' => true,
+						),
+					),
+				),
+			),
+			'parent without selected items'           => array( array(), 'blue' ),
+		);
+	}
+
+	/**
+	 * @testdox Should not select "All" while the filter has an active value.
+	 * @dataProvider provider_active_selections
+	 *
+	 * @param array  $context        Extra selectable items context.
+	 * @param string $selected_value Value of the option marked selected, if any.
+	 */
+	public function test_single_selection_all_is_not_selected_while_filter_is_active( array $context, string $selected_value = '' ): void {
+		$inputs = $this->get_inputs( $this->render_list( 'single', $context, $selected_value ) );
+
+		$this->assertSame( '', $inputs[0]['value'] );
+		$this->assertFalse( $inputs[0]['checked'] );
+	}
+
+	/**
 	 * @testdox Should keep showing checkboxes with multiple select.
 	 */
 	public function test_multiple_selection_shows_checkboxes(): void {
@@ -44,9 +81,11 @@ class ProductFilterCheckboxListTest extends WC_Unit_Test_Case {
 	 * Render the Checkbox List block with two options.
 	 *
 	 * @param string $selection_mode Either "single" or "multiple".
+	 * @param array  $context        Extra selectable items context.
+	 * @param string $selected_value Value of the option to mark selected, if any.
 	 * @return string Rendered markup.
 	 */
-	private function render_list( string $selection_mode ): string {
+	private function render_list( string $selection_mode, array $context = array(), string $selected_value = '' ): string {
 		$block = new \WP_Block(
 			array(
 				'blockName'    => 'woocommerce/product-filter-checkbox-list',
@@ -54,19 +93,19 @@ class ProductFilterCheckboxListTest extends WC_Unit_Test_Case {
 				'innerContent' => array(),
 			),
 			array(
-				'woocommerce/selectableItems' => array(
+				'woocommerce/selectableItems' => $context + array(
 					'items'          => array(
 						array(
 							'id'       => 'item-red',
 							'label'    => 'Red',
 							'value'    => 'red',
-							'selected' => false,
+							'selected' => 'red' === $selected_value,
 						),
 						array(
 							'id'       => 'item-blue',
 							'label'    => 'Blue',
 							'value'    => 'blue',
-							'selected' => false,
+							'selected' => 'blue' === $selected_value,
 						),
 					),
 					'selectionMode'  => $selection_mode,

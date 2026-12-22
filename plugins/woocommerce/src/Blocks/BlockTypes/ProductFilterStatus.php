@@ -11,6 +11,7 @@ use WP_Block;
  * Product Filter: Status Block.
  */
 final class ProductFilterStatus extends AbstractBlock {
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -137,6 +138,7 @@ final class ProductFilterStatus extends AbstractBlock {
 			'selectionMode'  => 'multiple',
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => __( 'Availability', 'woocommerce' ),
+			'selectedItems'  => $this->get_selected_items( $filter_params, 'status' ),
 		);
 
 		$wrapper_attributes = array(

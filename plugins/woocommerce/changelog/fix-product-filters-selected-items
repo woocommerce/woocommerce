@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Filters no longer show "All" as selected while an active filter value has no option in the list, and "All" clears it.

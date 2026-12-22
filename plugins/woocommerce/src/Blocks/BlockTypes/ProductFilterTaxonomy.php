@@ -13,6 +13,7 @@ use WP_Block;
  * Product Filter: Taxonomy Block.
  */
 final class ProductFilterTaxonomy extends AbstractBlock {
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -219,6 +220,7 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			'selectionMode'  => 'multiple',
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => $taxonomy_object->labels->singular_name,
+			'selectedItems'  => $this->get_selected_items( $block->context['filterParams'] ?? array(), 'taxonomy/' . $taxonomy ),
 		);
 		$taxonomy_counts = $this->get_taxonomy_term_counts( $block, $taxonomy );
 

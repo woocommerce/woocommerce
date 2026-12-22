@@ -22,6 +22,11 @@ export type SelectableItem< T = unknown > = (
 
 export interface SelectableItemsContext< T = unknown > {
 	items: SelectableItem< T >[];
+	/**
+	 * The parent's selected items. Can include active values that have no
+	 * option in `items`. When missing, inner blocks use `items[].selected`.
+	 */
+	selectedItems?: SelectableItem< T >[];
 	selectionMode: 'single' | 'multiple';
 	storeNamespace: string;
 	groupLabel?: string;
@@ -54,6 +59,12 @@ export type SelectableItemsBlockContext< T = unknown > = {
 export interface SelectableItemsParentStore< T = unknown > {
 	state: {
 		selectableItems: readonly SelectableItem< T >[];
+		/**
+		 * Selected items, including active values with no option in
+		 * `selectableItems`. Optional: without it, inner blocks use
+		 * `selectableItems[].selected`.
+		 */
+		selectedItems?: readonly SelectableItem< T >[];
 	};
 	actions: {
 		toggle: ( item?: SelectableItem< T > ) => void;

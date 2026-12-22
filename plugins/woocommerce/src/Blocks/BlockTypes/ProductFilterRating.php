@@ -15,6 +15,8 @@ use WP_Block;
  * @package Automattic\WooCommerce\Blocks\BlockTypes
  */
 final class ProductFilterRating extends AbstractBlock {
+	use ProductFilterSelectedItemsTrait;
+
 	/**
 	 * Block name.
 	 *
@@ -136,6 +138,7 @@ final class ProductFilterRating extends AbstractBlock {
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => __( 'Rating', 'woocommerce' ),
 			'filterType'     => 'rating',
+			'selectedItems'  => $this->get_selected_items( $filter_params, 'rating' ),
 		);
 
 		$wrapper_attributes = array(

@@ -41,6 +41,9 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 
 		$block_context   = $block->context['woocommerce/selectableItems'];
 		$items           = is_array( $block_context['items'] ?? null ) ? $block_context['items'] : array();
+		$selected_items  = is_array( $block_context['selectedItems'] ?? null )
+			? $block_context['selectedItems']
+			: array_filter( $items, fn( $item ) => is_array( $item ) && ! empty( $item['selected'] ) );
 		$store_namespace = $block_context['storeNamespace'] ?? 'woocommerce/product-filters';
 		$filter_type     = $block_context['filterType'] ?? '';
 		$display_limit   = self::DISPLAY_LIMIT;
@@ -61,6 +64,7 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 					'storeNamespace' => $store_namespace,
 					'displayLimit'   => $display_limit,
 					'isExpanded'     => false,
+					'hasSelection'   => ! empty( $selected_items ),
 				),
 				JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 			),
@@ -87,9 +91,7 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 				array(
 					// The "All" option is selected while the filter has no selected option.
 					'hasNoSelection' => static function () {
-						$context = wp_interactivity_get_context();
-						$parent  = wp_interactivity_get_context( $context['storeNamespace'] ?? '' );
-						return ! in_array( true, array_column( $parent['items'] ?? array(), 'selected' ), true );
+						return empty( wp_interactivity_get_context()['hasSelection'] );
 					},
 				)
 			);

@@ -13,8 +13,8 @@ use WP_Block;
  * Product Filter: Price Block.
  */
 final class ProductFilterPrice extends AbstractBlock {
-
 	use EnableBlockJsonAssetsTrait;
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -56,7 +56,8 @@ final class ProductFilterPrice extends AbstractBlock {
 		}
 
 		$item = array(
-			'type' => 'price',
+			'type'  => 'price',
+			'label' => self::get_price_range_label( $min_price, $max_price ),
 		);
 
 		if ( $formatted_min_price && $formatted_max_price ) {
@@ -156,6 +157,7 @@ final class ProductFilterPrice extends AbstractBlock {
 			'selectionMode'  => 'single',
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => __( 'Price', 'woocommerce' ),
+			'selectedItems'  => $this->get_selected_items( $filter_params, 'price' ),
 		);
 
 		$context = array(

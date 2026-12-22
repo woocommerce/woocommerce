@@ -13,6 +13,7 @@ use WP_Block;
  * Product Filter: Attribute Block.
  */
 final class ProductFilterAttribute extends AbstractBlock {
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -195,6 +196,7 @@ final class ProductFilterAttribute extends AbstractBlock {
 			'selectionMode'  => $block_attributes['selectType'] ?? 'multiple',
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => $product_attribute->name,
+			'selectedItems'  => $this->get_selected_items( $filter_params, 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug ) ),
 		);
 
 		if ( ! empty( $attribute_counts ) ) {
