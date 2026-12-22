@@ -106,4 +106,28 @@ final class ExtensibleAbilitiesResource {
 	 * @var string
 	 */
 	public const SHIPPING_ZONE = 'shipping_zone';
+
+	/**
+	 * Returns every resource value defined by this enum, as a flat list. It holds only Core's resources, not
+	 * those registered with ExtensibleAbilitiesRuntime::register_resource().
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return string[]
+	 */
+	public static function get_all(): array {
+		return array(
+			self::COUPON,
+			self::CUSTOMER,
+			self::ORDER,
+			self::ORDER_ITEM,
+			self::ORDER_REFUND,
+			self::PRODUCT,
+			self::PRODUCT_ATTRIBUTE,
+			self::PRODUCT_REVIEW,
+			self::PRODUCT_TERM,
+			self::SHIPPING_METHOD,
+			self::SHIPPING_ZONE,
+		);
+	}
 }
