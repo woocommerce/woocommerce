@@ -6,14 +6,16 @@ set -euo pipefail
 
 readme_url="https://plugins.svn.wordpress.org/woocommerce/trunk/readme.txt"
 
-# Into a variable first: curl fails with a write error when the command it is piped into exits early.
-if ! readme="$(curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "$readme_url")"; then
+# To a file: curl empties it before a retry, but can't take back what a cut-short attempt sent to stdout.
+readme_file="$(mktemp)"
+trap 'rm -f "$readme_file"' EXIT
+if ! curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 --output "$readme_file" "$readme_url"; then
 	echo "::error::Could not download $readme_url." >&2
 	exit 1
 fi
 
 # Only the first line counts. [[:space:]] also covers the CR of a CRLF readme.
-line="$(grep -m 1 '^Stable tag:' <<< "$readme" || true)"
+line="$(grep -m 1 '^Stable tag:' "$readme_file" || true)"
 if [[ ! $line =~ ^Stable\ tag:[[:space:]]*([0-9]+\.[0-9]+(\.[0-9]+)?)[[:space:]]*$ ]]; then
 	echo "::error::The readme.txt at $readme_url has no stable tag of the form X.Y or X.Y.Z: ${line//$'\r'/}" >&2
 	exit 1
