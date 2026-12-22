@@ -76,7 +76,7 @@ class LocationsController extends \Automattic\WooCommerce\Internal\AbstractFeatu
 ) $collate;
 CREATE TABLE {$capabilities_table} (
 	location_id bigint(20) unsigned NOT NULL,
-	capability varchar(32) NOT NULL,
+	capability varchar(191) NOT NULL,
 	PRIMARY KEY  (location_id,capability),
 	KEY capability (capability,location_id)
 ) $collate;";

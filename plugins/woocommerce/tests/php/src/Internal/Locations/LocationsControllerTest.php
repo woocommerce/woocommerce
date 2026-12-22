@@ -60,6 +60,7 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 		$capabilities_sql   = $wpdb->get_var( "SHOW CREATE TABLE {$capabilities_table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 		$this->assertStringContainsString( 'PRIMARY KEY (`location_id`,`capability`)', $capabilities_sql );
 		$this->assertStringContainsString( 'KEY `capability` (`capability`,`location_id`)', $capabilities_sql );
+		$this->assertStringContainsString( '`capability` varchar(191)', $capabilities_sql, 'Capability values need room for names from extensions.' );
 	}
 
 	/**

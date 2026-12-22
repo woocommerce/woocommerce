@@ -31,7 +31,7 @@ final class LocationCapability {
 	public const POS = 'pos';
 
 	/**
-	 * Every allowed capability. The maximum length of a value is 32 characters (the column width).
+	 * Every allowed capability. The maximum length of a value is 191 characters (the column width): the longest utf8mb4 string that older MySQL versions can index.
 	 */
 	public const ALL = array( self::POS );
 
