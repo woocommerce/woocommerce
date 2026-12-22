@@ -1,7 +1,6 @@
 /**
  * External dependencies
  */
-import { request } from '@playwright/test';
 import { WC_API_PATH } from '@woocommerce/e2e-utils-playwright';
 
 /**
@@ -9,7 +8,9 @@ import { WC_API_PATH } from '@woocommerce/e2e-utils-playwright';
  */
 import { test as baseTest, expect } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
-import { setOption } from '../../utils/options';
+
+const TRACKING_SETTING = `${ WC_API_PATH }/settings/advanced/woocommerce_allow_tracking`;
+let originalTracking = 'no';
 
 const test = baseTest.extend( {
 	storageState: ADMIN_STATE_PATH,
@@ -31,22 +32,14 @@ const test = baseTest.extend( {
 	},
 } );
 
-test.beforeAll( async ( { baseURL } ) => {
-	await setOption(
-		request,
-		baseURL ?? '',
-		'woocommerce_allow_tracking',
-		'yes'
-	);
+test.beforeAll( async ( { restApi } ) => {
+	const { data } = await restApi.get( TRACKING_SETTING );
+	originalTracking = data.value;
+	await restApi.put( TRACKING_SETTING, { value: 'yes' } );
 } );
 
-test.afterAll( async ( { baseURL } ) => {
-	await setOption(
-		request,
-		baseURL ?? '',
-		'woocommerce_allow_tracking',
-		'no'
-	);
+test.afterAll( async ( { restApi } ) => {
+	await restApi.put( TRACKING_SETTING, { value: originalTracking } );
 } );
 
 test( 'records the product update event when optional fields are missing', async ( {
