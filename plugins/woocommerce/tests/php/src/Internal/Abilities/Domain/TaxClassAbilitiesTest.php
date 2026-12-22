@@ -159,6 +159,27 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should find a non-Latin class by its encoded slug, decoded slug or name, and a stored slug as it is.
+	 */
+	public function test_query_include_resolves_slugs(): void {
+		\WC_Tax::create_tax_class( 'Книги' );
+		\WC_Tax::create_tax_class( 'Custom', 'Mixed.Slug' );
+		$encoded  = sanitize_title( 'Книги' );
+		$expected = array(
+			$encoded                 => $encoded,
+			rawurldecode( $encoded ) => $encoded,
+			'Книги'                  => $encoded,
+			'Mixed.Slug'             => 'Mixed.Slug',
+		);
+
+		foreach ( $expected as $include => $slug ) {
+			$result = $this->run_ability( 'woocommerce/tax-classes-query', array( 'include' => array( $include ) ) );
+
+			$this->assertSame( array( $slug ), wp_list_pluck( $result['classes'], 'slug' ), "Include {$include}" );
+		}
+	}
+
+	/**
 	 * @testdox Should create a class that tax-rate-create accepts.
 	 */
 	public function test_create_class_then_rate(): void {
@@ -237,6 +258,49 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_tax_class_create_failed', $result->get_error_code() );
 		$this->assertSame( array( 'status' => 500 ), $result->get_error_data() );
+	}
+
+	/**
+	 * @testdox Should return the created class, not one whose slug is the same number.
+	 *
+	 * @testWith ["07", "7"]
+	 *           ["10", "1e1"]
+	 *
+	 * @param string $existing Name of the class the store has.
+	 * @param string $name     Name of the class to create.
+	 */
+	public function test_create_tells_numeric_slugs_apart( string $existing, string $name ): void {
+		\WC_Tax::create_tax_class( $existing );
+
+		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => $name ) );
+
+		$this->assertSame(
+			array(
+				'class' => array(
+					'slug' => $name,
+					'name' => $name,
+				),
+			),
+			$result
+		);
+	}
+
+	/**
+	 * @testdox Should return a 500 for a class that is not stored when another slug is the same number.
+	 */
+	public function test_create_reports_failed_insert_with_numeric_slug(): void {
+		global $wpdb;
+
+		\WC_Tax::create_tax_class( '07' );
+		add_filter(
+			'query',
+			static fn ( $query ) => 0 === strpos( $query, "INSERT INTO `{$wpdb->wc_tax_rate_classes}`" ) ? '' : $query
+		);
+
+		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => '7' ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_tax_class_create_failed', $result->get_error_code() );
 	}
 
 	/**
