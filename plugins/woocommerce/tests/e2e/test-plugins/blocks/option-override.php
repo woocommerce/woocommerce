@@ -44,9 +44,10 @@ $overrides_json = $_COOKIE['woocommerce-blocks-test-option-override'];
 $overrides      = is_string( $overrides_json ) ? json_decode( $overrides_json, true ) : null;
 
 // Stop the request, because a test that runs without its override can pass for the wrong reason.
-if ( ! is_array( $overrides ) || array_diff( array_keys( $overrides ), $allowed_options ) ) {
+// `pre_option_*` ignores `false`, so a `false` value would leave the stored option in place.
+if ( ! is_array( $overrides ) || array_diff( array_keys( $overrides ), $allowed_options ) || in_array( false, $overrides, true ) ) {
 	http_response_code( 400 );
-	exit( 'The option override cookie is not valid JSON, or has an option that is not in the allowed list of option-override.php.' );
+	exit( 'The option override cookie is not valid JSON, has an option that is not in the allowed list of option-override.php, or has a false value.' );
 }
 
 foreach ( $overrides as $option => $value ) {
