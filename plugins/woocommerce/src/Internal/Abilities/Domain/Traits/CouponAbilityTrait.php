@@ -175,26 +175,16 @@ trait CouponAbilityTrait {
 	 * @return \WC_Coupon|\WP_Error
 	 */
 	protected static function get_coupon_from_input( array $input ) {
-		$coupon_id = isset( $input['id'] ) ? (int) $input['id'] : 0;
-
-		if ( $coupon_id < 1 ) {
-			return new \WP_Error(
-				'woocommerce_ability_id_required',
-				__( 'Coupon ID is required.', 'woocommerce' ),
-				array( 'status' => 400 )
-			);
-		}
-
-		if ( 'shop_coupon' !== get_post_type( $coupon_id ) ) {
+		if ( 'shop_coupon' !== get_post_type( $input['id'] ) ) {
 			return new \WP_Error(
 				'woocommerce_coupon_not_found',
 				/* translators: %d: coupon ID. */
-				sprintf( __( 'Coupon %d does not exist. Use the woocommerce/coupons-query ability to find the coupon ID.', 'woocommerce' ), $coupon_id ),
+				sprintf( __( 'Coupon %d does not exist. Use the woocommerce/coupons-query ability to find the coupon ID.', 'woocommerce' ), $input['id'] ),
 				array( 'status' => 404 )
 			);
 		}
 
-		return new \WC_Coupon( $coupon_id );
+		return new \WC_Coupon( $input['id'] );
 	}
 
 	/**
