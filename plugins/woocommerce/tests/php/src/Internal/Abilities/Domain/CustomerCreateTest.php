@@ -163,8 +163,8 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 		$this->assertSame(
 			array(
 				'woocommerce_customer_email_exists',
-				'woocommerce_ability_customer_billing_country_invalid',
-				'woocommerce_ability_customer_shipping_state_invalid',
+				'woocommerce_customer_billing_country_invalid',
+				'woocommerce_customer_shipping_state_invalid',
 			),
 			$result->get_error_codes()
 		);
@@ -238,7 +238,7 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 		$result = $this->execute( array( 'email' => self::EMAIL ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_customer_analytics_disabled', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_analytics_disabled', $result->get_error_code() );
 		$this->assertFalse( email_exists( self::EMAIL ) );
 	}
 
