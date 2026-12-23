@@ -205,7 +205,7 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should let an agent change a registered feature only when its opt-in is exactly true.
+	 * @testdox Should let an agent change a registered feature only when its opt-in is exactly true and its state is not fixed.
 	 *
 	 * @dataProvider provider_opt_ins
 	 *
@@ -242,6 +242,14 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 			'missing'      => array( array(), false ),
 			'string'       => array( array( 'abilities' => array( 'write' => 'yes' ) ), false ),
 			'not an array' => array( array( 'abilities' => true ), false ),
+			'object'       => array( array( 'abilities' => (object) array( 'write' => true ) ), false ),
+			'fixed off'    => array(
+				array(
+					'abilities' => array( 'write' => true ),
+					'setting'   => array( 'value' => 'no' ),
+				),
+				false,
+			),
 		);
 	}
 
