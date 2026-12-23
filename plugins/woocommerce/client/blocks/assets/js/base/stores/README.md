@@ -441,7 +441,7 @@ const child = state.findProductScope( {
 } );
 ```
 
-With a `scopeName`, the scope's record is that name's. Without one, it is the one record whose draft has the ref's product (and, when the ref has a selection, that same selection written in it); when none or several match, the scope has no record.
+Without a `scopeName`, a ref that gives a product resolves its product, variation and cart lines, but has no record, whatever records hold that product: its `quantity` is 1 and it is read-only. To read what the shopper typed, pass the scope's name.
 
 #### On the server
 

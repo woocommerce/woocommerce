@@ -32,10 +32,10 @@ final class ProductScopes {
 				'productScope'     => static function (): array {
 					$context = wp_interactivity_get_context( 'woocommerce' );
 
-					return self::resolve( self::to_declaration( $context['productScope'] ?? null ), false );
+					return self::resolve( self::to_declaration( $context['productScope'] ?? null ) );
 				},
 				'findProductScope' => static function ( $ref ): array {
-					return self::resolve( self::to_declaration( $ref ), true );
+					return self::resolve( self::to_declaration( $ref ) );
 				},
 				'cartItemScopes'   => static function (): array {
 					$scopes = array();
@@ -77,10 +77,9 @@ final class ProductScopes {
 	 * Resolve the scope a declaration gives.
 	 *
 	 * @param array $declaration The declaration, every key present.
-	 * @param bool  $lookup      Whether an unnamed declaration reads the one record whose draft matches its product.
 	 * @return array The scope's properties.
 	 */
-	private static function resolve( array $declaration, bool $lookup ): array {
+	private static function resolve( array $declaration ): array {
 		$lines = self::get_cart_lines();
 
 		if ( null === $declaration['productId'] && null !== $declaration['cartItemKey'] ) {
@@ -95,24 +94,7 @@ final class ProductScopes {
 		$declared_sel  = $from_template ? ( $template['variation'] ?? null ) : $declaration['variation'];
 		$records       = is_array( $state['productScopes'] ?? null ) ? $state['productScopes'] : array();
 
-		$record = null;
-		if ( null !== $scope_name ) {
-			$record = $records[ $scope_name ] ?? null;
-		} elseif ( $lookup ) {
-			$matches = array_values(
-				array_filter(
-					$records,
-					static function ( $candidate ) use ( $declared_id, $declared_sel ): bool {
-						$draft = $candidate['draftCartItem'] ?? array();
-
-						return ( $draft['id'] ?? null ) === $declared_id
-							&& ( null === $declared_sel || self::selections_match( $draft['variation'] ?? array(), $declared_sel ) );
-					}
-				)
-			);
-			$record  = 1 === count( $matches ) ? $matches[0] : null;
-		}
-
+		$record     = null !== $scope_name ? ( $records[ $scope_name ] ?? null ) : null;
 		$draft      = is_array( $record['draftCartItem'] ?? null ) ? $record['draftCartItem'] : null;
 		$product_id = $draft['id'] ?? $declared_id;
 
@@ -394,39 +376,6 @@ final class ProductScopes {
 		}
 
 		return null;
-	}
-
-	/**
-	 * Whether two selections hold the same entries.
-	 *
-	 * @param mixed $a A selection.
-	 * @param array $b A selection.
-	 * @return bool
-	 */
-	private static function selections_match( $a, array $b ): bool {
-		if ( ! is_array( $a ) || count( $a ) !== count( $b ) ) {
-			return false;
-		}
-		foreach ( $b as $entry ) {
-			if ( ! in_array(
-				array(
-					'attribute' => $entry['attribute'] ?? null,
-					'value'     => $entry['value'] ?? null,
-				),
-				array_map(
-					static fn( $other ) => array(
-						'attribute' => $other['attribute'] ?? null,
-						'value'     => $other['value'] ?? null,
-					),
-					$a
-				),
-				true
-			) ) {
-				return false;
-			}
-		}
-
-		return true;
 	}
 
 	/**

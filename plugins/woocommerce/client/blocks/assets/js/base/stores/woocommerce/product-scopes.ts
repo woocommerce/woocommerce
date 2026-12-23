@@ -132,19 +132,6 @@ const copySelection = (
 		? selection.map( ( { attribute, value } ) => ( { attribute, value } ) )
 		: null;
 
-const selectionsMatch = (
-	a: SelectedAttributes[],
-	b: SelectedAttributes[]
-): boolean =>
-	a.length === b.length &&
-	a.every( ( entry ) =>
-		b.some(
-			( other ) =>
-				other.attribute === entry.attribute &&
-				other.value === entry.value
-		)
-	);
-
 const isChildLine = ( line: CartLine ): boolean =>
 	'parent_item_key' in line && !! line.parent_item_key;
 
@@ -332,13 +319,8 @@ const toWritableDraft = (
  * Resolves the scope a declaration gives.
  *
  * @param declaration The declaration, every key present.
- * @param lookup      Whether an unnamed declaration may read the one record
- *                    whose draft matches its product, as `findProductScope` does.
  */
-function resolveScope(
-	declaration: ProductScopeDeclaration,
-	lookup: boolean
-): ProductScope {
+function resolveScope( declaration: ProductScopeDeclaration ): ProductScope {
 	const lines: CartLine[] = state.cart?.items ?? [];
 
 	if ( declaration.productId === null && declaration.cartItemKey !== null ) {
@@ -388,21 +370,8 @@ function resolveScope(
 	const { productId: declaredProductId, variation: declaredVariation } =
 		declared;
 
-	let record: ProductScopeRecord | undefined;
-	if ( scopeName !== null ) {
-		record = state.productScopes[ scopeName ];
-	} else if ( lookup ) {
-		const matches = Object.values( state.productScopes ).filter(
-			( { draftCartItem } ) =>
-				draftCartItem.id === declaredProductId &&
-				( declaredVariation === null ||
-					selectionsMatch(
-						draftCartItem.variation ?? [],
-						declaredVariation
-					) )
-		);
-		record = matches.length === 1 ? matches[ 0 ] : undefined;
-	}
+	const record =
+		scopeName !== null ? state.productScopes[ scopeName ] : undefined;
 
 	const refresh = ( recordDraft?: RecordDraft ) =>
 		toDraft( recordDraft, declaredProductId, declaredVariation );
@@ -484,16 +453,13 @@ store< { state: State } >(
 				const context = getContext< {
 					productScope?: Partial< ProductScopeDeclaration > | null;
 				} >( 'woocommerce' );
-				return resolveScope(
-					toDeclaration( context?.productScope ),
-					false
-				);
+				return resolveScope( toDeclaration( context?.productScope ) );
 			},
 
 			findProductScope(
 				ref: Partial< ProductScopeDeclaration >
 			): ProductScope {
-				return resolveScope( toDeclaration( ref ), true );
+				return resolveScope( toDeclaration( ref ) );
 			},
 
 			get cartItemScopes(): ProductScopeDeclaration[] {

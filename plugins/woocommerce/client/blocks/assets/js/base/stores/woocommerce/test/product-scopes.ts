@@ -295,55 +295,38 @@ describe( 'woocommerce store – product scopes', () => {
 			).toBe( 121 );
 		} );
 
-		it( 'finds an unnamed ref only when one record matches its product', () => {
-			declare( rows.logoCap );
-			draftOf( state.productScope ).quantity = 3;
-			declare( rows.logoBeanie );
-			draftOf( state.productScope ).quantity = 2;
-			declare( rows.winterBeanie );
-			draftOf( state.productScope ).quantity = 5;
-
-			expect(
-				draftOf( state.findProductScope( { productId: 25 } ) ).quantity
-			).toBe( 3 );
-			expect(
-				draftOf( state.findProductScope( { productId: 24 } ) ).quantity
-			).toBe( 1 );
-			expect(
-				draftOf(
-					state.findProductScope( { productId: 24, variation: red } )
-				).quantity
-			).toBe( 1 );
-		} );
-
-		it( 'finds a record with no written selection only for an unnamed ref that gives none', () => {
-			declare( scope( 22, blueM, 'single-product-22' ) );
-			draftOf( state.productScope ).quantity = 3;
-
-			expect(
-				draftOf( state.findProductScope( { productId: 22 } ) ).quantity
-			).toBe( 3 );
-			expect(
-				draftOf(
-					state.findProductScope( {
-						productId: 22,
-						variation: blueM,
-					} )
-				).quantity
-			).toBe( 1 );
-		} );
-
-		it( 'writes a named ref to its record and refuses writes to an unnamed one', () => {
+		it( 'writes a named ref to its record', () => {
 			draftOf( state.findProductScope( rows.logoCap ) ).quantity = 2;
 
 			expect( state.productScopes[ 'logo-collection/25' ] ).toEqual( {
 				draftCartItem: { id: 25, quantity: 2 },
 			} );
-			expect( () => {
-				draftOf(
-					state.findProductScope( { productId: 25 } )
-				).quantity = 1;
-			} ).toThrow( Error );
+		} );
+	} );
+
+	it( 'resolves the product, variation and lines of a ref with no name, which reads no record and is read-only', () => {
+		state.productScopes[ 'single-product-22' ] = {
+			draftCartItem: { id: 22, quantity: 3 },
+		};
+
+		const product = state.findProductScope( { productId: 22 } );
+		const variation = state.findProductScope( {
+			productId: 22,
+			variation: blueM,
+		} );
+
+		expect( draftOf( product ).quantity ).toBe( 1 );
+		expect( variation.productVariation?.id ).toBe( 101 );
+		expect( variation.cartItems.map( ( { key } ) => key ) ).toEqual( [
+			'tshirt-blue-m',
+			'tshirt-blue-m-gift',
+		] );
+		expect( draftOf( variation ).quantity ).toBe( 1 );
+		expect( () => {
+			draftOf( variation ).quantity = 2;
+		} ).toThrow( Error );
+		expect( state.productScopes ).toEqual( {
+			'single-product-22': { draftCartItem: { id: 22, quantity: 3 } },
 		} );
 	} );
 

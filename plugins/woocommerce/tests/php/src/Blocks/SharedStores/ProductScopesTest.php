@@ -136,7 +136,7 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Use case 3: a grouped product's rows read their own records with findProductScope, and an unnamed ref matches only one record.
+	 * @testdox Use case 3: a grouped product's rows read their own records with findProductScope.
 	 */
 	public function test_grouped_rows_read_their_own_records(): void {
 		$this->seed_records(
@@ -187,14 +187,12 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 			$logo_drafts
 		);
 		$this->assertSame( 121, $find( $this->scope( 24, $this->red(), 'logo-collection/24' ) )['productVariation']['id'] );
-		$this->assertSame( 3, $find( array( 'productId' => 25 ) )['draftCartItem']['quantity'] );
-		$this->assertSame( 1, $find( array( 'productId' => 24 ) )['draftCartItem']['quantity'], 'Two records match the Beanie, so the ref has no draft.' );
 	}
 
 	/**
-	 * @testdox A record with no written selection matches only an unnamed ref that gives none.
+	 * @testdox A ref with no name resolves its product, variation and lines, and reads no record.
 	 */
-	public function test_unnamed_ref_and_a_record_without_selection(): void {
+	public function test_unnamed_ref_reads_no_record(): void {
 		$this->seed_records(
 			array(
 				'single-product-22' => array(
@@ -207,8 +205,12 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 		);
 		$find = wp_interactivity_state( 'woocommerce' )['findProductScope'];
 
-		$this->assertSame( 3, $find( $this->scope( 22 ) )['draftCartItem']['quantity'] );
-		$this->assertSame( 1, $find( $this->scope( 22, $this->blue_m() ) )['draftCartItem']['quantity'] );
+		$scope = $find( $this->scope( 22, $this->blue_m() ) );
+		$this->assertSame( 1, $find( $this->scope( 22 ) )['draftCartItem']['quantity'] );
+		$this->assertSame( 1, $scope['draftCartItem']['quantity'] );
+		$this->assertSame( 101, $scope['productVariation']['id'] );
+		$this->assertSame( array( 'tshirt-blue-m', 'tshirt-blue-m-gift' ), array_column( $scope['cartItems'], 'key' ) );
+		$this->assertSame( 3, $find( $this->scope( 22, $this->blue_m(), 'single-product-22' ) )['draftCartItem']['quantity'] );
 	}
 
 	/**
