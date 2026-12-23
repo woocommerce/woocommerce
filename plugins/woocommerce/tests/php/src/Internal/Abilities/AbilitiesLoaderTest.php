@@ -1556,6 +1556,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'system-status-tools-query'      => array( 'woocommerce/system-status-tools-query', array() ),
 			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'clear_transients' ) ),
+			'features-query'                 => array( 'woocommerce/features-query', array() ),
+			'feature-update'                 => array(
+				'woocommerce/feature-update',
+				array(
+					'id'      => 'order_attribution',
+					'enabled' => false,
+				),
+			),
 		);
 	}
 
