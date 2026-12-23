@@ -417,7 +417,7 @@ trait ProductAbilityTrait {
 			),
 			'tax_class'          => array(
 				'type'        => 'string',
-				'description' => __( 'Store tax class slug. Use an empty string for standard rates or "parent" on a variation to inherit its parent’s tax class.', 'woocommerce' ),
+				'description' => __( 'Store tax class slug. Use an empty string or "standard" for standard rates, or "parent" on a variation to inherit its parent’s tax class.', 'woocommerce' ),
 			),
 			'sold_individually'  => array(
 				'type'        => 'boolean',
@@ -1812,7 +1812,7 @@ trait ProductAbilityTrait {
 
 			return new \WP_Error(
 				'woocommerce_ability_product_tax_class_not_found',
-				__( 'The tax_class must be an existing tax class slug or an empty string for standard rates.', 'woocommerce' ),
+				__( 'Use an existing tax class slug for tax_class, an empty string or "standard" for standard rates, or "parent" on a variation to inherit its parent’s tax class.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
 		}

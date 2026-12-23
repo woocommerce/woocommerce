@@ -63,6 +63,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $error );
 		$this->assertSame( 400, $error->get_error_data()['status'] );
 		$this->assertStringContainsString( 'tax_class', $error->get_error_message() );
+		$this->assertStringContainsString( '"parent"', $error->get_error_message() );
+		$this->assertStringContainsString( '"standard"', $error->get_error_message() );
 		$this->assertSame( 'reduced-rate', $this->query_product( $created['id'] )['tax_class'] );
 
 		$this->execute( 'woocommerce/product-update', $id + array( 'tax_class' => '' ) );
