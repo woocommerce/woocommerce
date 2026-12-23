@@ -3000,6 +3000,140 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	}
 
 	/**
+	 * @testdox Creating an order doesn't overwrite an existing order when the posts table hands out an ID that is already in use.
+	 */
+	public function test_create_does_not_overwrite_existing_order_when_post_id_is_reused() {
+		global $wpdb;
+
+		$this->toggle_cot_feature_and_usage( true );
+		$this->toggle_cot_authoritative( true );
+		$this->disable_cot_sync();
+
+		$existing_order = new WC_Order();
+		$existing_order->set_billing_email( 'existing@example.com' );
+		$existing_order->add_meta_data( '_marker', 'existing' );
+		$existing_order->save();
+		$existing_id = $existing_order->get_id();
+
+		// Simulate a posts table auto-increment that fell behind: the next post gets the existing order's ID.
+		$wpdb->delete( $wpdb->posts, array( 'ID' => $existing_id ) );
+		clean_post_cache( $existing_id );
+		$reuse_id = function ( $data ) use ( $existing_id, &$reuse_id ) {
+			remove_filter( 'wp_insert_post_data', $reuse_id );
+			$data['ID'] = $existing_id;
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $reuse_id );
+
+		$new_order = new WC_Order();
+		$new_order->set_billing_email( 'new@example.com' );
+		$new_order->save();
+
+		$this->assertGreaterThan( $existing_id, $new_order->get_id() );
+		$this->assert_order_record_existence( $new_order->get_id(), false, true, 'shop_order_placehold' );
+		$this->assertNull( get_post( $existing_id ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Test query with an integer ID.
+		$this->assertSame( '0', $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE ID = %d", $existing_id ) ) );
+
+		$existing_order = wc_get_order( $existing_id );
+		$this->assertSame( 'existing@example.com', $existing_order->get_billing_email() );
+		$this->assertSame( 'existing', $existing_order->get_meta( '_marker' ) );
+		$this->assertSame( 'new@example.com', wc_get_order( $new_order->get_id() )->get_billing_email() );
+	}
+
+	/**
+	 * @testdox A failed deletion of the conflicting backup post makes the save fail and leaves no ID on the order.
+	 */
+	public function test_failed_conflicting_post_deletion_leaves_order_without_id() {
+		global $wpdb;
+
+		$this->toggle_cot_feature_and_usage( true );
+		$this->toggle_cot_authoritative( true );
+		$this->disable_cot_sync();
+
+		$existing_order = new WC_Order();
+		$existing_order->set_billing_email( 'existing@example.com' );
+		$existing_order->save();
+		$existing_id = $existing_order->get_id();
+
+		$wpdb->delete( $wpdb->posts, array( 'ID' => $existing_id ) );
+		clean_post_cache( $existing_id );
+
+		$reuse_id = function ( $data ) use ( $existing_id, &$reuse_id ) {
+			remove_filter( 'wp_insert_post_data', $reuse_id );
+			$data['ID'] = $existing_id;
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $reuse_id );
+
+		// Make the deletion of the conflicting post fail by emptying the query.
+		$fail_delete = function ( $query ) use ( $wpdb, $existing_id ) {
+			$is_conflicting_delete = 0 === strpos( $query, "DELETE FROM `{$wpdb->posts}` " ) && false !== strpos( $query, (string) $existing_id );
+			return $is_conflicting_delete ? '' : $query;
+		};
+		add_filter( 'query', $fail_delete );
+
+		$new_order = new WC_Order();
+		$new_order->set_billing_email( 'new@example.com' );
+
+		// WC_Abstract_Order::save() catches exceptions and records the last one.
+		try {
+			$new_order->save();
+		} finally {
+			remove_filter( 'query', $fail_delete );
+			remove_filter( 'wp_insert_post_data', $reuse_id );
+		}
+
+		$this->assertInstanceOf( \Exception::class, $new_order->get_last_save_error() );
+		$this->assertSame( 'Could not create order in posts table.', $new_order->get_last_save_error()->getMessage() );
+		$this->assertSame( 0, $new_order->get_id() );
+	}
+
+	/**
+	 * @testdox A failed replacement backup post insert leaves the order with ID 0, so a retried save gets a fresh ID.
+	 */
+	public function test_failed_replacement_insert_leaves_order_without_id() {
+		global $wpdb;
+
+		$this->toggle_cot_feature_and_usage( true );
+		$this->toggle_cot_authoritative( true );
+		$this->disable_cot_sync();
+
+		$existing_order = new WC_Order();
+		$existing_order->set_billing_email( 'existing@example.com' );
+		$existing_order->save();
+		$existing_id = $existing_order->get_id();
+
+		$wpdb->delete( $wpdb->posts, array( 'ID' => $existing_id ) );
+		clean_post_cache( $existing_id );
+
+		$throw = function () use ( &$throw ) {
+			remove_filter( 'wp_insert_post_data', $throw );
+			throw new \Exception( 'Replacement insert failed.' );
+		};
+
+		$reuse_id = function ( $data ) use ( $existing_id, &$reuse_id, &$throw ) {
+			remove_filter( 'wp_insert_post_data', $reuse_id );
+			add_filter( 'wp_insert_post_data', $throw );
+			$data['ID'] = $existing_id;
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $reuse_id );
+
+		$new_order = new WC_Order();
+		$new_order->set_billing_email( 'new@example.com' );
+		$new_order->save();
+
+		$this->assertSame( 0, $new_order->get_id() );
+
+		$new_order->save();
+
+		$this->assertGreaterThan( $existing_id, $new_order->get_id() );
+		$this->assertSame( 'existing@example.com', wc_get_order( $existing_id )->get_billing_email() );
+		$this->assertSame( 'new@example.com', wc_get_order( $new_order->get_id() )->get_billing_email() );
+	}
+
+	/**
 	 * @testdox When deleting an order whose associated post type is hierarchical, child orders aren't deleted and get the parent id of their parent order.
 	 */
 	public function test_order_deletion_when_post_type_is_hierarchical_results_in_child_order_upshifting() {
@@ -4885,5 +5019,31 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 		$this->sut->set_recorded_coupon_usage_counts( $order, true );
 
 		return $order;
+	}
+
+	/**
+	 * @testdox update_order_from_object() keeps a sync-on-read marker set by a caller for the same order.
+	 */
+	public function test_update_order_from_object_keeps_outer_sync_on_read_marker() {
+		$this->enable_cot_sync();
+		$order = OrderHelper::create_order();
+
+		$set_marker = function ( $order_id ) {
+			self::$sync_on_read_order_ids[ $order_id ] = true;
+		};
+		$has_marker = function ( $order_id ) {
+			return isset( self::$sync_on_read_order_ids[ $order_id ] );
+		};
+
+		$set_marker->call( $this->sut, $order->get_id() );
+		try {
+			$this->sut->update_order_from_object( $order );
+			$marker_kept = $has_marker->call( $this->sut, $order->get_id() );
+		} finally {
+			$this->reset_order_data_store_state( $this->sut );
+			$this->disable_cot_sync();
+		}
+
+		$this->assertTrue( $marker_kept, 'The marker set before the call should still be there.' );
 	}
 }

@@ -159,11 +159,12 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * Lookup resolves product IDs only; a SKU is reported as a miss like any other unknown id.
+	 * @testdox Lookup should resolve product ids only, and report a SKU and an id with too many values as misses.
 	 */
 	public function test_lookup_resolves_ids_and_reports_misses(): void {
 		$newest   = end( self::$product_ids );
-		$response = $this->post( '/catalog/lookup', array( 'ids' => array( (string) $newest, self::SKU ) ) );
+		$oversize = $newest . ':' . str_repeat( 'a=1&', 1001 );
+		$response = $this->post( '/catalog/lookup', array( 'ids' => array( (string) $newest, self::SKU, $oversize ) ) );
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status() );
@@ -172,6 +173,7 @@ class UcpCatalog extends ControllerTestCase {
 		$this->assertSame( (string) $newest, $data['products'][0]['id'] );
 		$this->assertSame( array( (string) $newest ), wp_list_pluck( $data['products'][0]['variants'][0]['inputs'], 'id' ) );
 
+		$this->assertCount( 2, $data['messages'] );
 		$this->assertSame( 'not_found', $data['messages'][0]['code'] );
 		$this->assertSame( '$.ids', $data['messages'][0]['path'] );
 	}
@@ -231,14 +233,14 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * A variation ID opens in lookup and product details when its parent is "Search results only".
+	 * @testdox A variation id should open in lookup and product details when its parent is "Search results only".
 	 */
 	public function test_lookup_and_details_open_a_variation_of_a_search_only_product(): void {
 		$product = \WC_Helper_Product::create_variation_product();
 		$product->set_catalog_visibility( 'search' );
 		$product->save();
-		$children     = $product->get_children();
-		$variation_id = (string) end( $children );
+		// The helper's third variation fixes every attribute, so its id is a variant id as is.
+		$variation_id = (string) $product->get_children()[2];
 
 		$data = $this->post( '/catalog/lookup', array( 'ids' => array( $variation_id ) ) )->get_data();
 
@@ -493,16 +495,13 @@ class UcpCatalog extends ControllerTestCase {
 		if ( empty( $expected ) ) {
 			$this->assertSame( 'error', $detail['ucp']['status'] );
 			$this->assertSame( array(), $lookup['products'] );
+			$this->assertSame( '$.filters', $lookup['messages'][0]['path'], 'A filtered-out product is not reported as a missing id' );
 			return;
 		}
 
+		// An "Any" variation comes back once per value, at one price.
 		$amounts = static function ( array $product ): array {
-			return array_map(
-				static function ( array $variant ): int {
-					return $variant['price']['amount'];
-				},
-				$product['variants']
-			);
+			return array_values( array_unique( array_column( array_column( $product['variants'], 'price' ), 'amount' ) ) );
 		};
 
 		$this->assertSame( $expected, $amounts( $detail['product'] ) );
@@ -532,16 +531,39 @@ class UcpCatalog extends ControllerTestCase {
 		$this->assertSame( 'success', $data['ucp']['status'] );
 		$this->assertSame( array(), $data['product']['selected'] );
 		$this->assertSame( 1500, $data['product']['variants'][0]['price']['amount'] );
+
+		// Number 2 belongs to the huge/blue/2 variation, now out of range: the "Any" one beside it matches but has no variant for it.
+		$selected = array();
+		foreach ( array( 'huge', 'blue', '2' ) as $index => $label ) {
+			$selected[] = array(
+				'name'  => array( 'size', 'colour', 'number' )[ $index ],
+				'label' => $label,
+			);
+		}
+
+		$data = $this->post(
+			'/catalog/product',
+			array(
+				'id'       => $id,
+				'selected' => $selected,
+				'filters'  => array( 'price' => array( 'min' => 1900 ) ),
+			)
+		)->get_data();
+
+		$this->assertSame( 'success', $data['ucp']['status'] );
+		$this->assertSame( array( 'huge', 'blue' ), wp_list_pluck( $data['product']['selected'], 'label' ) );
 	}
 
 	/**
-	 * A variant id puts that variation first, takes its options as the selection,
-	 * and overrides a conflicting request selection.
+	 * @testdox A bare id of an "Any" variation should lead with its first variant, select the options it fixes, and override a conflicting selection.
 	 */
 	public function test_product_detail_by_variation_id_leads_with_that_variation(): void {
 		$children = \WC_Helper_Product::create_variation_product()->get_children();
 		// The helper's last variation: size huge, colour blue, number left as "Any".
 		$variation_id = (string) end( $children );
+
+		// A term whose slug is 0 is still named by its slug in a variant id, not by its name.
+		wp_update_term( get_term_by( 'slug', '0', 'pa_number' )->term_id, 'pa_number', array( 'name' => '0%' ) );
 
 		$data = $this->post(
 			'/catalog/product',
@@ -556,7 +578,6 @@ class UcpCatalog extends ControllerTestCase {
 			)
 		)->get_data();
 
-		$this->assertSame( $variation_id, $data['product']['variants'][0]['id'] );
 		$this->assertSame(
 			array(
 				array(
@@ -570,8 +591,249 @@ class UcpCatalog extends ControllerTestCase {
 			),
 			$data['product']['selected']
 		);
-		// The huge/blue variation with number 2 matches the same selection; nothing else does.
-		$this->assertCount( 2, $data['product']['variants'] );
+		// Number 2 goes to the huge/blue/2 variation, which comes first, as on the storefront.
+		$this->assertSame(
+			array( $variation_id . ':pa_number=0', $variation_id . ':pa_number=1', (string) $children[4] ),
+			wp_list_pluck( $data['product']['variants'], 'id' )
+		);
+
+		// A selection for the attribute left as "Any" narrows the variation's variants.
+		$selected = array();
+		foreach ( array( 'red', '1' ) as $index => $label ) {
+			$selected[] = array(
+				'name'  => array( 'colour', 'number' )[ $index ],
+				'label' => $label,
+			);
+		}
+
+		$product = $this->post(
+			'/catalog/product',
+			array(
+				'id'       => $variation_id,
+				'selected' => $selected,
+			)
+		)->get_data()['product'];
+
+		$this->assertSame( array( 'huge', 'blue', '1' ), wp_list_pluck( $product['selected'], 'label' ) );
+		$this->assertSame( array( $variation_id . ':pa_number=1' ), wp_list_pluck( $product['variants'], 'id' ) );
+	}
+
+	/**
+	 * @testdox A variant of an "Any" variation should be found by the id naming its value, and by no other value.
+	 */
+	public function test_any_variation_variant_id_resolves_exactly(): void {
+		$children   = \WC_Helper_Product::create_variation_product()->get_children();
+		$variant_id = end( $children ) . ':pa_number=1';
+
+		// Number 9 is no term; number 2 belongs to the earlier huge/blue/2 variation.
+		$misses = array( end( $children ) . ':pa_number=9', end( $children ) . ':pa_number=2' );
+		$lookup = $this->post( '/catalog/lookup', array( 'ids' => array_merge( array( $variant_id ), $misses ) ) )->get_data();
+
+		$this->assertSame( array( $variant_id ), wp_list_pluck( $lookup['products'][0]['variants'], 'id' ) );
+		$this->assertSame( 'exact', $lookup['products'][0]['variants'][0]['inputs'][0]['match'] );
+		$this->assertSame( array( 'not_found', 'not_found' ), wp_list_pluck( $lookup['messages'], 'code' ) );
+
+		$detail = $this->post( '/catalog/product', array( 'id' => $variant_id ) )->get_data();
+
+		$this->assertSame( $variant_id, $detail['product']['variants'][0]['id'] );
+		$this->assertSame( array( 'huge', 'blue', '1' ), wp_list_pluck( $detail['product']['selected'], 'label' ) );
+		$this->assertSame( $detail['product']['selected'], $detail['product']['variants'][0]['options'] );
+
+		// An unpriced variation claims nothing, as in the cart: number 2 now falls to the "Any" one.
+		$earlier = wc_get_product( $children[4] );
+		$earlier->set_regular_price( '' );
+		$earlier->save();
+		\WC_Product_Variable::sync( $earlier->get_parent_id() );
+
+		$lookup = $this->post( '/catalog/lookup', array( 'ids' => array( $misses[1] ) ) )->get_data();
+
+		$this->assertSame( array( $misses[1] ), wp_list_pluck( $lookup['products'][0]['variants'], 'id' ) );
+	}
+
+	/**
+	 * @testdox A term named as another term's slug should be the one its variant id and its label select.
+	 */
+	public function test_a_term_named_as_another_terms_slug_is_not_taken_for_it(): void {
+		$product = \WC_Helper_Product::create_variation_product();
+		$small   = (string) $product->get_children()[0];
+
+		// Size small is now labelled "huge", the slug of a size listed before it.
+		wp_update_term( get_term_by( 'slug', 'huge', 'pa_size' )->term_id, 'pa_size', array( 'name' => 'Mega' ) );
+		wp_update_term( get_term_by( 'slug', 'small', 'pa_size' )->term_id, 'pa_size', array( 'name' => 'huge' ) );
+
+		$by_id    = $this->post( '/catalog/product', array( 'id' => $small ) )->get_data();
+		$by_label = $this->post(
+			'/catalog/product',
+			array(
+				'id'       => (string) $product->get_id(),
+				'selected' => array(
+					array(
+						'name'  => 'size',
+						'label' => 'huge',
+					),
+				),
+			)
+		)->get_data();
+
+		$this->assertStringStartsWith( $small . ':', $by_id['product']['variants'][0]['id'] );
+		$this->assertStringStartsWith( $small . ':', $by_label['product']['variants'][0]['id'] );
+	}
+
+	/**
+	 * @testdox An "Any" variation should leave out every combination an earlier variation takes, whole values and single combinations alike.
+	 */
+	public function test_any_variation_leaves_out_combinations_earlier_variations_take(): void {
+		$product = \WC_Helper_Product::create_variation_product();
+		$any     = \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-everything', 10, array() );
+
+		// Small and large go whole, as does blue under huge; huge red 0 and huge red 2 go one by one.
+		$lookup = $this->post( '/catalog/lookup', array( 'ids' => array( (string) $any->get_id() ) ) )->get_data();
+
+		$this->assertSame(
+			array( $any->get_id() . ':pa_size=huge&pa_colour=red&pa_number=1' ),
+			wp_list_pluck( $lookup['products'][0]['variants'], 'id' )
+		);
+	}
+
+	/**
+	 * @testdox Attributes sharing one label should each keep their own key and values in variant ids.
+	 */
+	public function test_attributes_sharing_a_label_keep_their_own_values(): void {
+		$product = \WC_Helper_Product::create_variation_product();
+		$any     = \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-everything', 10, array() );
+
+		add_filter( 'woocommerce_attribute_label', fn() => 'Option' );
+		$lookup = $this->post( '/catalog/lookup', array( 'ids' => array( (string) $any->get_id() ) ) )->get_data();
+		remove_all_filters( 'woocommerce_attribute_label' );
+
+		$this->assertSame(
+			array( $any->get_id() . ':pa_size=huge&pa_colour=red&pa_number=1' ),
+			wp_list_pluck( $lookup['products'][0]['variants'], 'id' )
+		);
+	}
+
+	/**
+	 * @testdox A variation's options should follow a value written straight to its meta, without the parent being saved.
+	 */
+	public function test_variant_options_follow_a_value_written_to_variation_meta(): void {
+		$small = (string) \WC_Helper_Product::create_variation_product()->get_children()[0];
+
+		$this->post( '/catalog/product', array( 'id' => $small ) );
+		update_post_meta( (int) $small, 'attribute_pa_size', 'large' );
+		$detail = $this->post( '/catalog/product', array( 'id' => $small ) )->get_data();
+
+		$this->assertSame( 'large', array_column( $detail['product']['variants'][0]['options'], 'label', 'name' )['size'] );
+	}
+
+	/**
+	 * @testdox The featured variant should take the default from the next match when an earlier variation has taken it from the first.
+	 */
+	public function test_featured_variant_keeps_the_default_an_earlier_variation_takes_from_the_first_match(): void {
+		$fixtures = new \Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData();
+		$parent   = $fixtures->get_variable_product(
+			array( 'name' => 'UCP Default Tee' ),
+			array(
+				$fixtures->get_product_attribute( 'size', array( 'small', 'large' ) ),
+				$fixtures->get_product_attribute( 'colour', array( 'blue', 'red' ) ),
+			)
+		);
+
+		$small = get_term_by( 'name', 'small', 'pa_size' )->slug;
+		$red   = get_term_by( 'name', 'red', 'pa_colour' )->slug;
+		$parent->set_default_attributes( array( 'pa_colour' => $red ) );
+		$parent->save();
+
+		// Small red is out of the price range, yet still takes red from the small variation after it.
+		$variation = function ( string $size, string $colour, string $price ) use ( $fixtures, $parent ): int {
+			$attributes = array(
+				'pa_size'   => $size,
+				'pa_colour' => $colour,
+			);
+
+			return $fixtures->get_variation_product( $parent->get_id(), $attributes, array( 'regular_price' => $price ) )->get_id();
+		};
+		$variation( $small, $red, '100' );
+		$variation( $small, '', '10' );
+		$large = $variation( get_term_by( 'name', 'large', 'pa_size' )->slug, '', '10' );
+
+		$data = $this->post(
+			'/catalog/product',
+			array(
+				'id'      => (string) $parent->get_id(),
+				'filters' => array( 'price' => array( 'max' => 5000 ) ),
+			)
+		)->get_data();
+
+		$this->assertSame( $large . ':pa_colour=' . $red, $data['product']['variants'][0]['id'] );
+		$this->assertSame( array( 'large', 'red' ), wp_list_pluck( $data['product']['selected'], 'label' ) );
+	}
+
+	/**
+	 * @testdox An "Any" variation with every value taken by earlier variations should be a miss, not its siblings.
+	 */
+	public function test_any_variation_with_no_value_left_is_not_found(): void {
+		$product = \WC_Helper_Product::create_variation_product();
+		\WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-everything', 10, array() );
+		$taken = (string) \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-taken', 10, array() )->get_id();
+
+		$detail = $this->post( '/catalog/product', array( 'id' => $taken ) )->get_data();
+
+		$this->assertSame( 'error', $detail['ucp']['status'] );
+		$this->assertArrayNotHasKey( 'product', $detail );
+		$this->assertSame( array( 'not_found', '$.id' ), array( $detail['messages'][0]['code'], $detail['messages'][0]['path'] ) );
+	}
+
+	/**
+	 * @testdox A cut variant list should give its total as an upper bound when an "Any" variation is counted.
+	 */
+	public function test_truncated_any_variation_reports_its_total_as_an_upper_bound(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Batch' );
+		$attribute->set_options( array_map( 'strval', range( 1, 101 ) ) );
+		$attribute->set_variation( true );
+
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'UCP Batches' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		\WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-batch', 10, array() );
+
+		$detail = $this->post( '/catalog/product', array( 'id' => (string) $product->get_id() ) )->get_data();
+
+		$this->assertStringStartsWith( 'Showing 100 of up to 101 variants', $detail['messages'][0]['content'] );
+	}
+
+	/**
+	 * @testdox A variation whose returned price falls outside the price filter should leave room under the cap for a later one.
+	 */
+	public function test_variants_the_price_filter_rejects_do_not_count_toward_the_cap(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Batch' );
+		$attribute->set_options( array_map( 'strval', range( 1, 101 ) ) );
+		$attribute->set_variation( true );
+
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'UCP Batches' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		$any   = \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-any-batch', 10, array() )->get_id();
+		$later = \WC_Helper_Product::create_product_variation_object( $product->get_id(), 'ucp-batch-1', 10, array( 'batch' => '1' ) )->get_id();
+
+		// Only the returned price moves; the cached price list still has the "Any" variation in range.
+		$raise = static fn( $price, $variation ) => $variation->get_id() === $any ? '50' : $price;
+		add_filter( 'woocommerce_product_variation_get_price', $raise, 10, 2 );
+
+		$detail = $this->post(
+			'/catalog/product',
+			array(
+				'id'      => (string) $product->get_id(),
+				'filters' => array( 'price' => array( 'max' => 2000 ) ),
+			)
+		)->get_data();
+
+		remove_filter( 'woocommerce_product_variation_get_price', $raise, 10 );
+
+		$this->assertSame( array( (string) $later ), array_column( $detail['product']['variants'], 'id' ) );
 	}
 
 	/**

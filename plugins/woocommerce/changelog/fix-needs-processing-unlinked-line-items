@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep paid orders in Processing when a line item is no longer linked to a product, instead of completing them.
