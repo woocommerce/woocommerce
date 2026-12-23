@@ -38,6 +38,10 @@ final class ExtensibleAbilitiesResource {
 	 * order type, such as `shop_order` or `shop_subscription`. The list ability runs `meta_query`, `include_ids`
 	 * and `exclude_ids`.
 	 *
+	 * A field that changes the coupons of an order calls `apply_coupon()` or `remove_coupon()` on it in
+	 * `after_save_callback`. A coupon line that a `stage_callback` adds, removes or changes is refused, because the
+	 * line alone does not update the usage of the coupon.
+	 *
 	 * @var string
 	 */
 	public const ORDER = 'order';

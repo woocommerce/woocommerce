@@ -945,25 +945,43 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should apply the coupons again when a field removes a coupon line or adds one.
+	 * @testdox Should refuse a coupon line that a field changes directly, and accept apply_coupon() and remove_coupon() after the save.
+	 *
+	 * @testWith [""]
+	 *           ["tenoff"]
+	 * @param string $applied Coupon that the order has before the call. The fields toggle it.
 	 */
-	public function test_applies_the_coupons_again_when_a_field_changes_a_coupon_line(): void {
+	public function test_changes_coupons_only_after_the_save( string $applied ): void {
 		$this->enable_extensible_abilities(
 			static function (): void {
+				$field = array(
+					'resource'     => 'order',
+					'namespace'    => 'test-ext',
+					'input_schema' => array( 'type' => 'boolean' ),
+				);
 				ExtensibleAbilities::register_field(
-					array(
-						'resource'       => 'order',
-						'namespace'      => 'test-ext',
-						'field'          => 'coupon',
-						'input_schema'   => array( 'type' => 'string' ),
-						'stage_callback' => static function ( \WC_Order $order, string $code ) {
-							foreach ( $order->get_items( 'coupon' ) as $key => $item ) {
-								$order->remove_item( $key );
+					$field + array(
+						'field'          => 'toggle_line',
+						'stage_callback' => static function ( \WC_Order $order ) {
+							$lines = $order->get_items( 'coupon' );
+							if ( ! empty( $lines ) ) {
+								$order->remove_item( array_key_first( $lines ) );
+								return;
 							}
-							if ( '' !== $code ) {
-								$line = new \WC_Order_Item_Coupon();
-								$line->set_code( $code );
-								$order->add_item( $line );
+							$line = new \WC_Order_Item_Coupon();
+							$line->set_code( 'tenoff' );
+							$order->add_item( $line );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					$field + array(
+						'field'               => 'toggle_coupon',
+						'after_save_callback' => static function ( \WC_Order $order ) {
+							if ( empty( $order->get_items( 'coupon' ) ) ) {
+								$order->apply_coupon( 'tenoff' );
+							} else {
+								$order->remove_coupon( 'tenoff' );
 							}
 						},
 					)
@@ -982,21 +1000,23 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		$order = wc_create_order();
 		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) ), 1 );
 		$order->calculate_totals();
-		$order->apply_coupon( 'tenoff' );
-		$this->assertEquals( 9, $order->get_total() );
-
-		foreach ( array(
-			''       => 10,
-			'tenoff' => 9,
-		) as $code => $total ) {
-			$this->execute(
-				array(
-					'id'         => $order->get_id(),
-					'extensions' => array( 'test-ext' => array( 'coupon' => $code ) ),
-				)
-			);
-			$this->assertEquals( $total, wc_get_order( $order->get_id() )->get_total() );
+		if ( '' !== $applied ) {
+			$order->apply_coupon( $applied );
 		}
+		$state  = static fn() => array( (float) wc_get_order( $order->get_id() )->get_total(), ( new \WC_Coupon( 'tenoff' ) )->get_usage_count() );
+		$toggle = static fn( string $field ) => array(
+			'id'         => $order->get_id(),
+			'extensions' => array( 'test-ext' => array( $field => true ) ),
+		);
+		$with   = array( 9.0, 1 );
+		$out    = array( 10.0, 0 );
+
+		$error = $this->execute_error( $toggle( 'toggle_line' ) );
+		$this->assertSame( 'woocommerce_ability_coupon_line_changed', $error->get_error_code() );
+		$this->assertSame( '' === $applied ? $out : $with, $state() );
+
+		$this->execute( $toggle( 'toggle_coupon' ) );
+		$this->assertSame( '' === $applied ? $with : $out, $state() );
 	}
 
 	/**

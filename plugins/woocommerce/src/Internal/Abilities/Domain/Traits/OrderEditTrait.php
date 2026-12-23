@@ -96,8 +96,8 @@ trait OrderEditTrait {
 	 * Once the field writes are applied, compare the lines with the lines at the start, whether the input
 	 * or a field changed them. A line that is new, removed or has new line data, such as a
 	 * price, a quantity or a product, changes the order. Meta data does not. On a saved order that is not
-	 * editable, such a change is refused. Otherwise the save calculates the totals, with a line or a price
-	 * that a `stage_callback` added.
+	 * editable, such a change is refused. A change to a coupon line is refused on every order.
+	 * Otherwise the save calculates the totals, with a line or a price that a `stage_callback` added.
 	 *
 	 * @param \WC_Order $order Order.
 	 * @return null|\WP_Error
@@ -144,8 +144,11 @@ trait OrderEditTrait {
 		if ( ! $this->editable ) {
 			return $changed ? self::order_not_editable( $order ) : null;
 		}
+		if ( $coupons_changed ) {
+			return self::coupon_line_changed();
+		}
 		if ( $changed || $this->lines_sent ) {
-			$this->stage_line_totals( $order, $product_added, $coupons_changed );
+			$this->stage_line_totals( $order, $product_added );
 		}
 		return null;
 	}
@@ -233,6 +236,20 @@ trait OrderEditTrait {
 	}
 
 	/**
+	 * The refusal of a coupon line that a field added, removed or changed, because the line alone does not update the
+	 * usage of the coupon or check its limits. WC_Order::apply_coupon() and WC_Order::remove_coupon() do.
+	 *
+	 * @return \WP_Error
+	 */
+	private static function coupon_line_changed(): \WP_Error {
+		return new \WP_Error(
+			'woocommerce_ability_coupon_line_changed',
+			__( 'An extension field changed a coupon line of the order directly, so nothing was saved. The extension must call apply_coupon() or remove_coupon() on the order in its after_save_callback, which also update the coupon usage.', 'woocommerce' ),
+			array( 'status' => 500 )
+		);
+	}
+
+	/**
 	 * The refusal of a change to the lines of an order that is not editable.
 	 *
 	 * @param \WC_Order $order Order.
@@ -252,15 +269,13 @@ trait OrderEditTrait {
 
 	/**
 	 * Leave the totals for recalculate_saved_order() after the lines changed. Coupons apply again after a
-	 * product is added, because they were applied before the new line existed, and after a field adds, removes
-	 * or changes a coupon line, as WC_Order::remove_coupon() does.
+	 * product is added, because they were applied before the new line existed.
 	 *
-	 * @param \WC_Order $order           Order.
-	 * @param bool      $product_added   Whether a product line was added.
-	 * @param bool      $coupons_changed Whether a coupon line was added, removed or changed.
+	 * @param \WC_Order $order         Order.
+	 * @param bool      $product_added Whether a product line was added.
 	 */
-	private function stage_line_totals( \WC_Order $order, bool $product_added, bool $coupons_changed ): void {
-		$recalculate_coupons = $coupons_changed || ( $product_added && ! empty( $order->get_items( 'coupon' ) ) );
+	private function stage_line_totals( \WC_Order $order, bool $product_added ): void {
+		$recalculate_coupons = $product_added && ! empty( $order->get_items( 'coupon' ) );
 
 		$this->recalculate_after_save = $recalculate_coupons ? 'coupons' : 'totals';
 	}
