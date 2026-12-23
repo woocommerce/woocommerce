@@ -25,6 +25,8 @@ const rules = parseRules(
 	].join( '\n' )
 );
 const route = 'store/cart/RouteV1.php';
+const pending =
+	'**Pending code owner reviews**\n- `@woocommerce/big-ocean` or `@woocommerce/rubik`';
 
 test( 'last matching rule wins, including paths with dots and directory boundaries', () => {
 	assert.deepEqual(
@@ -45,16 +47,13 @@ test( 'last matching rule wins, including paths with dots and directory boundari
 	assert.deepEqual( groupsFor( rules, [ 'docs/file', 'stores/cart' ] ), [] );
 	assert.throws(
 		() => parseRules( '/src/** @woocommerce/rubik' ),
-		/Unsupported/
+		( error ) => error.message.startsWith( 'Unsupported CODEOWNERS entry' )
 	);
 } );
 
 test( 'either co-owner covers a shared path but not other independently owned files', () => {
 	const groups = groupsFor( rules, [ route, route ] );
-	assert.match(
-		formatOwners( groups, new Set() ),
-		/`@woocommerce\/big-ocean` or `@woocommerce\/rubik`/
-	);
+	assert.equal( formatOwners( groups, new Set() ), pending );
 	for ( const team of groups[ 0 ] ) {
 		assert.equal( formatOwners( groups, new Set( [ team ] ) ), '' );
 	}
@@ -111,7 +110,7 @@ test( 'renamed files, non-owner approvals and dismissed reviews keep the pending
 		{ state: 'APPROVED', author: { login: 'other' } },
 		{ state: 'DISMISSED', author: { login: 'sam' } },
 	] );
-	assert.match( await section( github ), /Pending code owner reviews/ );
+	assert.equal( await section( github ), pending );
 } );
 
 test( 'a second owner approval leaves an outstanding request for changes visible', async () => {
@@ -135,12 +134,13 @@ test( 'replace stale owners with a notice above the file limit and refresh at th
 	};
 	github.pr.changed_files = 3001;
 	const notice = await section( github );
-	assert.match( notice, /3,000 files/ );
-	assert.doesNotMatch( notice, /Pending|@woocommerce/ );
+	assert.ok( notice.includes( '3,000 files' ) );
+	assert.ok( ! notice.includes( 'Pending' ) );
+	assert.ok( ! notice.includes( '@woocommerce' ) );
 	assert.equal( reads, 0 );
 
 	github.pr.changed_files = 3000;
-	assert.match( await section( github ), /Pending code owner reviews/ );
+	assert.equal( await section( github ), pending );
 	assert.equal( reads, 1 );
 } );
 
@@ -148,7 +148,7 @@ test( 'count approvals beyond the first page and reject a head change between pa
 	const github = client();
 	let secondHead = 'abc';
 	github.graphql = async ( query, { cursor } ) => {
-		assert.match( query, /after: \$cursor/ );
+		assert.ok( query.includes( 'after: $cursor' ) );
 		const second = cursor === 'next';
 		const approval = { state: 'APPROVED', author: { login: 'Sam' } };
 		return {
@@ -166,7 +166,9 @@ test( 'count approvals beyond the first page and reject a head change between pa
 	assert.equal( await section( github ), '' );
 
 	secondHead = 'different';
-	await assert.rejects( section( github ), /outdated review data/ );
+	await assert.rejects( section( github ), {
+		message: 'Incomplete or outdated review data',
+	} );
 } );
 
 test( 'reject conflicting reviews across pages and count identical reviews once', async () => {
@@ -183,15 +185,20 @@ test( 'reject conflicting reviews across pages and count identical reviews once'
 		};
 		return page;
 	};
-	await assert.rejects( section( github ), /Conflicting reviews/ );
+	await assert.rejects( section( github ), {
+		message: 'Conflicting reviews across pages',
+	} );
 	firstState = 'CHANGES_REQUESTED';
-	assert.equal( ( await section( github ) ).match( /`@sam`/gi ).length, 1 );
+	const summary = ( await section( github ) ).toLowerCase();
+	assert.equal( summary.split( '`@sam`' ).length - 1, 1 );
 } );
 
 test( 'skip closed PRs, clear drafts and reject incomplete file data', async () => {
 	const github = client();
 	github.pr.changed_files = 2;
-	await assert.rejects( section( github ), /Incomplete/ );
+	await assert.rejects( section( github ), {
+		message: 'Incomplete changed file list',
+	} );
 	github.pr.draft = true;
 	assert.equal( await section( github ), '' );
 	github.pr.state = 'closed';
@@ -342,7 +349,7 @@ test( 'a failed refresh fails the read step before the comment can be replaced',
 			context: { repo: {} },
 			number: 123,
 		} ),
-		/Service unavailable/
+		{ message: 'Service unavailable' }
 	);
 } );
 
