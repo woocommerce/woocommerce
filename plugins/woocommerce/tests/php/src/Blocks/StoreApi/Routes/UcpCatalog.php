@@ -436,7 +436,7 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * With `ucp_multi_version` on, 2026-04-08 is served when named and 2026-08-25 is still refused.
+	 * @testdox Enabling multi-version support still serves only the implemented protocol version.
 	 *
 	 * @testWith ["2026-04-08", 200]
 	 *           ["2026-08-25", 422]
