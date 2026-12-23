@@ -110,10 +110,16 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 			return;
 		}
 
+		$db_info      = $this->get_db_info();
 		$placeholders = implode( ', ', array_fill( 0, count( $user_ids ), '%d' ) );
 		$rows         = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT user_id, umeta_id as meta_id, meta_key, meta_value FROM {$wpdb->usermeta} WHERE user_id IN ( $placeholders ) ORDER BY umeta_id", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are interpolated.
+				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Table and column names, and placeholders.
+				"SELECT {$db_info['object_id_field']} as object_id, {$db_info['meta_id_field']} as meta_id, meta_key, meta_value
+				FROM {$db_info['table']}
+				WHERE {$db_info['object_id_field']} IN ( $placeholders )
+				ORDER BY {$db_info['meta_id_field']}",
+				// phpcs:enable
 				$user_ids
 			)
 		);
@@ -123,8 +129,8 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 
 		self::$preloaded_meta = array_fill_keys( $user_ids, array() );
 		foreach ( $rows as $row ) {
-			$user_id = (int) $row->user_id;
-			unset( $row->user_id );
+			$user_id = (int) $row->object_id;
+			unset( $row->object_id );
 			self::$preloaded_meta[ $user_id ][] = $row;
 		}
 	}
