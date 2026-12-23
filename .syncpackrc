@@ -434,7 +434,6 @@
 				"@wordpress/fields",
 				"@wordpress/icons",
 				"@wordpress/style-runtime",
-				"@wordpress/theme",
 				"@wordpress/ui",
 				"@wordpress/undo-manager",
 				"@wordpress/views"

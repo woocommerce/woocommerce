@@ -152,7 +152,7 @@
 		"@wordpress/rich-text": "catalog:wp-min",
 		"@wordpress/scripts": "catalog:tooling",
 		"@wordpress/stylelint-config": "catalog:tooling",
-		"@wordpress/theme": "catalog:wp-bundled",
+		"@wordpress/theme": "catalog:wp-min",
 		"ajv-cli": "3.3.x",
 		"autoprefixer": "10.4.14",
 		"babel-jest": "catalog:tooling",

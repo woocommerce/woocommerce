@@ -94,7 +94,7 @@
 		"@wordpress/notices": "catalog:wp-min",
 		"@wordpress/plugins": "catalog:wp-min",
 		"@wordpress/primitives": "catalog:wp-min",
-		"@wordpress/theme": "catalog:wp-bundled",
+		"@wordpress/theme": "catalog:wp-min",
 		"@wordpress/ui": "catalog:wp-bundled",
 		"@wordpress/url": "catalog:wp-min",
 		"@wordpress/warning": "catalog:wp-min",

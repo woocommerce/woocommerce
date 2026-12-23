@@ -59,7 +59,7 @@
 		"@automattic/color-studio": "^4.0.0",
 		"@wordpress/base-styles": "catalog:wp-bundled",
 		"@wordpress/postcss-plugins-preset": "catalog:tooling",
-		"@wordpress/theme": "catalog:wp-bundled",
+		"@wordpress/theme": "catalog:wp-min",
 		"chokidar": "^3.6.0",
 		"css-loader": "catalog:tooling",
 		"esbuild": "^0.28.1",
