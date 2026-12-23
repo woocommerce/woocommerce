@@ -51,6 +51,25 @@ class ProductInventoryServiceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_stock_for_products() returns stock at one location, and 0 for a product with no row.
+	 */
+	public function test_get_stock_for_products(): void {
+		$this->sut->set_stock( 10, 1, 5.0 );
+		$this->sut->set_stock( 11, 1, -2.0 );
+		$this->sut->set_stock( 12, 2, 9.0 );
+
+		$this->assertSame(
+			array(
+				10 => 5.0,
+				11 => -2.0,
+				12 => 0.0,
+			),
+			$this->sut->get_stock_for_products( array( 10, 11, 12, 10 ), 1 )
+		);
+		$this->assertSame( array(), $this->sut->get_stock_for_products( array(), 1 ) );
+	}
+
+	/**
 	 * @testdox increase_stock() adds to the existing quantity.
 	 */
 	public function test_increase_stock_adds(): void {
