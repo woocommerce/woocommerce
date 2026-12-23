@@ -859,9 +859,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should check the permission against the actual type of the order ID.
+	 * @testdox Should check the permission against the actual type of the order ID: a refund ID against the order it belongs to, which the error names.
 	 */
-	public function test_orders_query_refuses_id_of_unsupported_order_type(): void {
+	public function test_orders_query_checks_id_of_refund_against_its_order(): void {
 		$order  = \WC_Helper_Order::create_order();
 		$refund = wc_create_refund(
 			array(
@@ -878,7 +878,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 	}
 
 	/**
@@ -1672,7 +1673,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			);
 
 			$this->assertWPError( $result, "coupon-update should refuse ID {$id}." );
-			$this->assertSame( 'woocommerce_ability_coupon_not_found', $result->get_error_code(), "coupon-update should name missing coupon {$id}, not refuse permission." );
+			$this->assertSame( 'woocommerce_coupon_not_found', $result->get_error_code(), "coupon-update should name missing coupon {$id}, not refuse permission." );
 			$this->assertStringContainsString( (string) $id, $result->get_error_message() );
 		}
 	}
@@ -1711,7 +1712,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_forbidden', $result->get_error_code() );
 		$this->assertSame( 'shop_coupon', get_post_type( $coupon_id ), 'The filter should have created the coupon.' );
 		$this->assertSame( 0.0, (float) ( new \WC_Coupon( $coupon_id ) )->get_amount(), 'The coupon should not be changed.' );
 	}
@@ -1739,10 +1740,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse permission when an order mutation receives the ID of a refund.
+	 * @testdox Should answer an order mutation that receives the ID of a refund with not found, naming the refund's order, and change nothing.
 	 */
-	public function test_order_mutations_refuse_id_of_refund(): void {
+	public function test_order_mutations_name_the_order_of_a_refund_id(): void {
 		$order  = \WC_Helper_Order::create_order();
+		$status = $order->get_status();
 		$refund = wc_create_refund(
 			array(
 				'order_id' => $order->get_id(),
@@ -1753,9 +1755,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		foreach ( $this->get_order_mutation_inputs( $refund->get_id() ) as $ability_id => $input ) {
 			$result = wp_get_ability( $ability_id )->execute( $input );
 
-			$this->assertWPError( $result, "{$ability_id} should refuse a refund ID." );
-			$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+			$this->assertWPError( $result, "{$ability_id} should not act on a refund ID." );
+			$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code(), $ability_id );
+			$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message(), $ability_id );
 		}
+
+		$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $refund->get_id() ) );
+		$this->assertSame( $status, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_shipping_city() );
 	}
 
 	/**
@@ -2803,7 +2810,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'test-subscription', $subscription['product']['type'] );
 		$this->assertSame( '9.00', $subscription['product']['regular_price'] );
 		$this->assertWPError( $bundle_price );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $bundle_price->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $bundle_price->get_error_code() );
 		$this->assertStringStartsWith( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class. No product changes were saved.', $bundle_price->get_error_message() );
 	}
 
@@ -3100,7 +3107,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			remove_filter( 'woocommerce_ability_product_type_fields', $no_attributes, 10 );
 		}
 		$this->assertWPError( $through_parent );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $through_parent->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $through_parent->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $through_parent->get_error_message(), 'The parent route does not point at itself.' );
 
 		$no_variations = static fn( $fields, $type ) => 'variable' === $type ? array_values( array_diff( $fields, array( 'variations' ) ) ) : $fields;
@@ -3116,7 +3123,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			remove_filter( 'woocommerce_ability_product_type_fields', $no_variations, 10 );
 		}
 		$this->assertWPError( $closed_parent );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $closed_parent->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $closed_parent->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $closed_parent->get_error_message(), 'A parent that does not take variations is no route.' );
 
 		wp_update_post(
@@ -3135,7 +3142,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $orphan );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $orphan->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $orphan->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $orphan->get_error_message(), 'An orphan variation has no parent to name.' );
 	}
 
@@ -3182,7 +3189,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $direct_options );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $direct_options->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $direct_options->get_error_code() );
 		$this->assertStringContainsString( 'attributes', $direct_options->get_error_message() );
 		$this->assertStringContainsString( "update its parent product {$parent_id} and send the variation in the variations input", $direct_options->get_error_message(), 'The refusal names the parent route.' );
 
@@ -3380,7 +3387,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $not_variable );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $not_variable->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $not_variable->get_error_code() );
 	}
 
 	/**
@@ -3786,9 +3793,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $nested );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $nested->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $nested->get_error_code() );
 		$this->assertWPError( $direct );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $direct->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $direct->get_error_code() );
 		$this->assertSame( '10.00', wc_get_product( $variation_id )->get_regular_price() );
 	}
 
@@ -4173,7 +4180,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $result->get_error_code() );
 		$this->assertStringStartsWith( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products. No product changes were saved.', $result->get_error_message() );
 	}
 
@@ -4460,7 +4467,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result    = $formatter::format( $product );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_not_read_back', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_not_read_back', $result->get_error_code() );
 	}
 
 	/**
@@ -4481,7 +4488,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result    = $formatter::format( $order );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_not_read_back', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_read_back', $result->get_error_code() );
 	}
 
 	/**
@@ -4721,7 +4728,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $result->get_error_code() );
 		$this->assertSame( '', wc_get_product( $product->get_id() )->get_regular_price() );
 	}
 
@@ -4847,7 +4854,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_update_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 	}
 
 	/**
@@ -4923,7 +4930,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_trash_not_supported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_trash_not_supported', $result->get_error_code() );
 		$this->assertNotSame( 'trash', get_post_status( $product->get_id() ) );
 	}
 
@@ -5090,7 +5097,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_term_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -5302,10 +5309,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame(
 			array(
-				'woocommerce_ability_order_billing_email_invalid',
-				'woocommerce_ability_order_shipping_postcode_invalid',
-				'woocommerce_ability_order_line_not_found',
-				'woocommerce_ability_order_line_item_target_invalid',
+				'woocommerce_order_billing_email_invalid',
+				'woocommerce_order_shipping_postcode_invalid',
+				'woocommerce_order_line_not_found',
+				'woocommerce_ability_line_item_target_invalid',
 			),
 			$result->get_error_codes()
 		);
@@ -5355,7 +5362,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	 */
 	public function provider_invalid_order_updates(): array {
 		return array(
-			'no fields'           => array( array(), 'woocommerce_ability_order_no_fields', 'Send at least one' ),
+			'no fields'           => array( array(), 'woocommerce_ability_no_fields', 'Send at least one' ),
 			'country'             => array(
 				array(
 					'shipping' => array(
@@ -5363,7 +5370,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						'country' => 'XX',
 					),
 				),
-				'woocommerce_ability_order_shipping_country_invalid',
+				'woocommerce_order_shipping_country_invalid',
 				'ISO 3166-1',
 			),
 			'state kept from old' => array(
@@ -5373,7 +5380,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						'country' => 'CA',
 					),
 				),
-				'woocommerce_ability_order_shipping_state_invalid',
+				'woocommerce_order_shipping_state_invalid',
 				'ON',
 			),
 			'postcode'            => array(
@@ -5383,7 +5390,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						'postcode' => 'not a zip',
 					),
 				),
-				'woocommerce_ability_order_shipping_postcode_invalid',
+				'woocommerce_order_shipping_postcode_invalid',
 				'format of that country',
 			),
 			'billing email'       => array(
@@ -5391,7 +5398,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping' => array( 'city' => 'After' ),
 					'billing'  => array( 'email' => 'not-an-email' ),
 				),
-				'woocommerce_ability_order_billing_email_invalid',
+				'woocommerce_order_billing_email_invalid',
 				'valid address',
 			),
 			'unknown line'        => array(
@@ -5399,7 +5406,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'     => array( 'city' => 'After' ),
 					'remove_items' => array( 999999 ),
 				),
-				'woocommerce_ability_order_line_not_found',
+				'woocommerce_order_line_not_found',
 				'include_line_items',
 			),
 			'no line target'      => array(
@@ -5407,7 +5414,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'   => array( 'city' => 'After' ),
 					'line_items' => array( array( 'quantity' => 2 ) ),
 				),
-				'woocommerce_ability_order_line_item_target_invalid',
+				'woocommerce_ability_line_item_target_invalid',
 				'product_id',
 			),
 			'unknown product'     => array(
@@ -5415,7 +5422,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'   => array( 'city' => 'After' ),
 					'line_items' => array( array( 'product_id' => 999999 ) ),
 				),
-				'woocommerce_ability_order_product_not_found',
+				'woocommerce_order_product_not_found',
 				'woocommerce/products-query',
 			),
 			'bad shipping total'  => array(
@@ -5428,7 +5435,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						),
 					),
 				),
-				'woocommerce_ability_order_shipping_line_total_invalid',
+				'woocommerce_order_shipping_line_total_invalid',
 				'9.99',
 			),
 			'no method title'     => array(
@@ -5436,7 +5443,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'       => array( 'city' => 'After' ),
 					'shipping_lines' => array( array( 'total' => '1.00' ) ),
 				),
-				'woocommerce_ability_order_shipping_line_method_title_required',
+				'woocommerce_ability_shipping_line_method_title_required',
 				'method_title',
 			),
 		);
@@ -5573,7 +5580,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_not_editable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_editable', $result->get_error_code() );
 		$this->assertStringContainsString( 'woocommerce/order-update-status', $result->get_error_message() );
 		$this->assertArrayHasKey( $shipping_id, wc_get_order( $order->get_id() )->get_shipping_methods() );
 	}
@@ -5598,7 +5605,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			);
 
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_order_line_not_found', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_order_line_not_found', $result->get_error_code() );
 		}
 	}
 
@@ -5800,9 +5807,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should check the order-notes-query permission against the actual type of the order ID.
+	 * @testdox Should check the order-notes-query permission against the actual type of the order ID: a refund ID against the order it belongs to, which the error names.
 	 */
-	public function test_order_notes_query_refuses_id_of_unsupported_order_type(): void {
+	public function test_order_notes_query_checks_id_of_refund_against_its_order(): void {
 		$order  = \WC_Helper_Order::create_order();
 		$refund = wc_create_refund(
 			array(
@@ -5814,7 +5821,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/order-notes-query' )->execute( array( 'id' => $refund->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 	}
 
 	/**

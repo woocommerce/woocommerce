@@ -292,7 +292,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 			'An email search matches the whole address, so it cannot spell one out.'
 		);
 		$this->assertSame(
-			'woocommerce_ability_customer_search_unsupported',
+			'woocommerce_ability_search_unsupported',
 			$this->sut->execute(
 				array(
 					'search'    => $email . ',other@example.test',
@@ -306,7 +306,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array(), $result['customers'], 'A whitespace-only search matches no one, not everyone.' );
 		$this->assertSame( 0, $result['total'] );
 
-		$this->assertSame( 'woocommerce_ability_customer_search_unsupported', $this->sut->execute( array( 'search' => '0' ) )->get_error_code(), 'A search of "0" is refused rather than read as no search.' );
+		$this->assertSame( 'woocommerce_ability_search_unsupported', $this->sut->execute( array( 'search' => '0' ) )->get_error_code(), 'A search of "0" is refused rather than read as no search.' );
 
 		$encoded_user = self::factory()->user->create(
 			array(
@@ -491,7 +491,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute();
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_customer_analytics_disabled', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_analytics_disabled', $result->get_error_code() );
 	}
 
 	/**
