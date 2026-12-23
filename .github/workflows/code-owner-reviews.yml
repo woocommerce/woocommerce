@@ -1,0 +1,94 @@
+name: Show pending code owner reviews
+
+on:
+    pull_request_target:
+        branches: [trunk]
+        types: [opened, ready_for_review, synchronize, converted_to_draft, edited]
+    push:
+        branches: [trunk]
+        paths: [CODEOWNERS]
+    # Reviews on forks cannot write the shared comment. Pick up submissions
+    # and dismissals from trunk without running the contributor's workflow.
+    schedule:
+        - cron: '7,22,37,52 * * * *'
+    workflow_dispatch:
+        inputs:
+            number:
+                description: Pull request number to refresh
+                required: true
+                type: number
+
+permissions: {}
+
+jobs:
+    select:
+        if: github.repository == 'woocommerce/woocommerce' && github.ref == 'refs/heads/trunk'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            pull-requests: read
+        outputs:
+            numbers: ${{ steps.select.outputs.result }}
+        steps:
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  ref: refs/heads/trunk
+                  sparse-checkout: .github/workflows/scripts
+                  persist-credentials: false
+            - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+              id: select
+              with:
+                  script: |
+                      const { selectPulls } = require('./.github/workflows/scripts/code-owner-reviews');
+                      return selectPulls({ github, context });
+
+    update:
+        needs: select
+        if: needs.select.outputs.numbers != '[]'
+        strategy:
+            fail-fast: false
+            max-parallel: 4
+            matrix:
+                number: ${{ fromJSON(needs.select.outputs.numbers) }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            pull-requests: write
+        concurrency:
+            group: pr-comment-${{ matrix.number }}
+            cancel-in-progress: false
+            queue: max
+        env:
+            PR_NUMBER: ${{ matrix.number }}
+        steps:
+            # Only load scripts and CODEOWNERS from the trusted base branch.
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  ref: refs/heads/trunk
+                  sparse-checkout: .github/workflows/scripts
+                  persist-credentials: false
+            - name: Check approvals against team membership
+              uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+              id: owners
+              with:
+                  github-token: ${{ secrets.PR_ASSIGN_TOKEN }}
+                  retries: 2
+                  script: |
+                      const { getSection } = require('./.github/workflows/scripts/code-owner-reviews');
+                      return getSection({ github, context, core, number: Number(process.env.PR_NUMBER) });
+            - name: Update the existing PR comment
+              if: steps.owners.outputs.result != 'null'
+              uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+              env:
+                  SECTION: ${{ steps.owners.outputs.result }}
+              with:
+                  script: |
+                      const { writeSection } = require('./.github/workflows/scripts/pr-comment-sections');
+                      await writeSection({
+                          github,
+                          context: { repo: context.repo, issue: { number: Number(process.env.PR_NUMBER) } },
+                          id: 'owners',
+                          body: JSON.parse(process.env.SECTION),
+                      });
