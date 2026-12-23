@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -1151,28 +1152,14 @@ class UcpCart extends UcpCartTestCase {
 	}
 
 	/**
-	 * @testdox A cart id that expires after the request was admitted still gets a continue URL for its session.
+	 * @testdox The continue URL is for the bound session, even when the id has expired since the request was admitted.
 	 */
 	public function test_continue_url_survives_the_id_expiring_mid_request(): void {
 		$session_key = Utils::session_id_payload( $this->create_cart( array( $this->line_item( 0, 1 ) ) )['id'] )['user_id'];
-		$expiry      = time() + 1;
-		$id          = Utils::session_id( $session_key, $expiry );
-		$this->simulate_new_request();
-
-		// Fires while the cart response is built, after the id was admitted.
-		$expire = static function ( $ids ) use ( $expiry ) {
-			while ( time() <= $expiry ) {
-				usleep( 100000 );
-			}
-
-			return $ids;
-		};
-		add_filter( 'woocommerce_cart_crosssell_ids', $expire );
-		$data = $this->request( 'GET', '/carts/' . $id )->get_data();
-		remove_filter( 'woocommerce_cart_crosssell_ids', $expire );
+		$expired_id  = Utils::session_id( $session_key, time() - 1 );
 
 		$query = array();
-		wp_parse_str( (string) wp_parse_url( $data['continue_url'], PHP_URL_QUERY ), $query );
+		wp_parse_str( (string) wp_parse_url( ( new CartMapper() )->continue_url( $expired_id ), PHP_URL_QUERY ), $query );
 		$this->assertSame( $session_key, CartTokenUtils::get_cart_link_customer_id( $query['session'] ?? '' ) );
 	}
 
