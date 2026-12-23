@@ -289,6 +289,13 @@ function wc_rest_check_user_permissions( $context = 'read', $object_id = 0 ) {
 		$permission = current_user_can( $contexts[ $context ], $object_id );
 	}
 
+	// Besides `edit_users` and `delete_users` capabilities, we also need to
+	// check `edit_user` and `delete_user` capabilities with the ID of the user
+	// being acted on.
+	if ( $permission && $object_id && in_array( $context, array( 'edit', 'delete' ), true ) ) {
+		$permission = current_user_can( 'edit' === $context ? 'edit_user' : 'delete_user', (int) $object_id );
+	}
+
 	// Possibly revoke $permission if the user is 'out of bounds' from a multisite-network perspective.
 	if ( $permission && ! Users::get_user_in_current_site( $object_id ) ) {
 		$permission = false;

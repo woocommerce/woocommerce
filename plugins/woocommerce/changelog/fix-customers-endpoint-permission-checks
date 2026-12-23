@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Extend permission checks for certain operations on the customers endpoint
