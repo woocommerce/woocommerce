@@ -124,6 +124,49 @@ test( 'a second owner approval leaves an outstanding request for changes visible
 	);
 } );
 
+test( 'keep the last comment above the file limit and refresh at the limit', async () => {
+	const github = client();
+	const files = Array( 3000 ).fill( { filename: 'docs/a' } );
+	files[ 2999 ] = { filename: route };
+	let reads = 0;
+	github.paginate = async () => {
+		reads++;
+		return files;
+	};
+	github.pr.changed_files = 3001;
+	assert.equal( await section( github ), null );
+	assert.equal( reads, 0 );
+
+	github.pr.changed_files = 3000;
+	assert.match( await section( github ), /Pending code owner reviews/ );
+	assert.equal( reads, 1 );
+} );
+
+test( 'count approvals beyond the first page and reject a head change between pages', async () => {
+	const github = client();
+	let secondHead = 'abc';
+	github.graphql = async ( query, { cursor } ) => {
+		assert.match( query, /after: \$cursor/ );
+		const second = cursor === 'next';
+		const approval = { state: 'APPROVED', author: { login: 'Sam' } };
+		return {
+			repository: {
+				pullRequest: {
+					headRefOid: second ? secondHead : 'abc',
+					latestOpinionatedReviews: {
+						nodes: second ? [ approval ] : [],
+						pageInfo: { hasNextPage: ! second, endCursor: 'next' },
+					},
+				},
+			},
+		};
+	};
+	assert.equal( await section( github ), '' );
+
+	secondHead = 'different';
+	await assert.rejects( section( github ), /outdated review data/ );
+} );
+
 test( 'skip closed PRs, clear drafts and reject incomplete file data', async () => {
 	const github = client();
 	github.pr.changed_files = 2;

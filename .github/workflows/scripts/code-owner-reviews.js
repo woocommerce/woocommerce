@@ -90,6 +90,40 @@ function formatOwners( groups, approvedTeams, changes = [] ) {
 	return [ summary, requests ].filter( Boolean ).join( '\n\n' );
 }
 
+// A comment after an approval does not revoke it. Read GitHub's latest
+// opinionated review for each reviewer, checking the head on every page.
+async function latestReviews( github, repo, number, head ) {
+	const reviews = [];
+	let cursor = null;
+	do {
+		const { repository } = await github.graphql(
+			`query( $owner: String!, $repo: String!, $number: Int!, $cursor: String ) {
+				repository(owner: $owner, name: $repo) {
+					pullRequest(number: $number) {
+						headRefOid
+						latestOpinionatedReviews(first: 100, after: $cursor) {
+							nodes { state author { login } }
+							pageInfo { hasNextPage endCursor }
+						}
+					}
+				}
+			}`,
+			{ ...repo, number, cursor }
+		);
+		const { headRefOid, latestOpinionatedReviews: page } =
+			repository.pullRequest;
+		if (
+			headRefOid !== head ||
+			( page.pageInfo.hasNextPage && ! page.pageInfo.endCursor )
+		) {
+			throw new Error( 'Incomplete or outdated review data' );
+		}
+		reviews.push( ...page.nodes );
+		cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+	} while ( cursor );
+	return reviews;
+}
+
 async function ownerSection( github, repo, number, rules ) {
 	const params = { ...repo, pull_number: number, per_page: 100 };
 	const { data: pr } = await github.rest.pulls.get( {
@@ -101,6 +135,14 @@ async function ownerSection( github, repo, number, rules ) {
 	}
 	if ( pr.draft || pr.base.ref !== 'trunk' ) {
 		return '';
+	}
+	// REST caps listFiles at 3,000 files. Retrying the same incomplete list
+	// would keep the scheduled poll from ever recording a successful run.
+	if ( pr.changed_files > 3000 ) {
+		console.warn(
+			`Skipping owner refresh for #${ number }: over 3,000 changed files.`
+		);
+		return null;
 	}
 	const files = await github.paginate( github.rest.pulls.listFiles, params );
 	if ( files.length !== pr.changed_files ) {
@@ -118,31 +160,9 @@ async function ownerSection( github, repo, number, rules ) {
 		return '';
 	}
 
-	// Comments after an approval do not revoke it. Dismissals and requests
-	// for changes do. Read GitHub's current opinionated reviews for each user.
-	const { repository } = await github.graphql(
-		`query( $owner: String!, $repo: String!, $number: Int! ) {
-			repository(owner: $owner, name: $repo) {
-				pullRequest(number: $number) {
-					headRefOid
-					latestOpinionatedReviews(first: 100) {
-						nodes { state author { login } }
-						pageInfo { hasNextPage }
-					}
-				}
-			}
-		}`,
-		{ ...repo, number }
-	);
-	const reviews = repository.pullRequest.latestOpinionatedReviews;
-	if (
-		reviews.pageInfo.hasNextPage ||
-		repository.pullRequest.headRefOid !== pr.head.sha
-	) {
-		throw new Error( 'Incomplete or outdated review data' );
-	}
+	const reviews = await latestReviews( github, repo, number, pr.head.sha );
 	const approved = new Set(
-		reviews.nodes
+		reviews
 			.filter( ( r ) => r.state === 'APPROVED' && r.author )
 			.map( ( r ) => r.author.login.toLowerCase() )
 	);
@@ -166,7 +186,7 @@ async function ownerSection( github, repo, number, rules ) {
 			}
 		}
 	}
-	const changes = reviews.nodes
+	const changes = reviews
 		.filter( ( r ) => r.state === 'CHANGES_REQUESTED' && r.author )
 		.map( ( r ) => r.author.login );
 	return formatOwners( groups, approvedTeams, changes );
