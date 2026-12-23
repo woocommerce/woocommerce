@@ -198,6 +198,7 @@
 		"storybook": "10.6.5",
 		"stylelint": "catalog:tooling",
 		"stylelint-scss": "^6.4.0",
+		"terser-webpack-plugin": "5.4.0",
 		"typescript": "catalog:tooling",
 		"webpack": "catalog:tooling",
 		"webpack-bundle-analyzer": "4.9.x",
@@ -246,7 +247,6 @@
 		"react-transition-group": "^4.4.5",
 		"temporal-polyfill": "1.0.4",
 		"use-debounce": "9.0.4",
-		"wordpress-components": "npm:@wordpress/components@14.2.0",
 		"wordpress-components-slotfill": "npm:@wordpress/components@29.5.4"
 	},
 	"peerDependencies": {

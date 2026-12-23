@@ -433,6 +433,21 @@ class UcpCart extends UcpCartTestCase {
 	}
 
 	/**
+	 * @testdox A cart in a currency whose minor unit isn't the store's number of decimals carries a warning.
+	 */
+	public function test_cart_warns_when_decimals_differ_from_the_minor_unit(): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+
+		$data = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+
+		$this->assertSame( 'success', $data['ucp']['status'] );
+		$this->assertSame(
+			array( 'Amounts in this response are in 2 decimals, but the minor unit of JPY is 0 decimals, so they may be misread.' ),
+			array_column( wp_list_filter( $data['messages'] ?? array(), array( 'code' => 'amounts_not_in_minor_unit' ) ), 'content' )
+		);
+	}
+
+	/**
 	 * @testdox The continue URL names the cart's session with a link token, which is not a cart token.
 	 */
 	public function test_continue_url_carries_a_link_token_not_the_cart_token(): void {
@@ -714,6 +729,44 @@ class UcpCart extends UcpCartTestCase {
 		$this->assertSame( 'UCP Cart Tee - small', $data['line_items'][0]['item']['title'] );
 		$this->assertSame( 1200, $data['line_items'][0]['item']['price'] );
 		$this->assertSame( 2400, $this->total( $data['totals'], 'total' ) );
+	}
+
+	/**
+	 * @testdox A variant of an "Any" variation should go into a cart under the id naming its value, and come back under it.
+	 */
+	public function test_cart_holds_a_variant_of_an_any_variation(): void {
+		$fixtures   = new \Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData();
+		$parent     = $fixtures->get_variable_product( array( 'name' => 'UCP Any Tee' ), array( $fixtures->get_product_attribute( 'size', array( 'small', 'large' ) ) ) );
+		$bare_id    = (string) $fixtures->get_variation_product( $parent->get_id(), array( 'pa_size' => '' ) )->get_id();
+		$slugs      = wc_get_product_terms( $parent->get_id(), 'pa_size', array( 'fields' => 'slugs' ) );
+		$line_items = array(
+			array(
+				'item'     => array( 'id' => $bare_id . ':pa_size=' . $slugs[0] ),
+				'quantity' => 1,
+			),
+			array(
+				'item'     => array( 'id' => $bare_id . ':pa_size=' . $slugs[1] ),
+				'quantity' => 2,
+			),
+		);
+
+		$created = $this->create_cart( $line_items );
+		$ids     = static function ( array $cart ): array {
+			return array_column( array_column( $cart['line_items'], 'item' ), 'id' );
+		};
+
+		$this->assertSame( array( $bare_id . ':pa_size=' . $slugs[0], $bare_id . ':pa_size=' . $slugs[1] ), $ids( $created ) );
+
+		// The same items sent back, without line ids, leave both lines as they are.
+		$resent = $this->request( 'PUT', '/carts/' . $created['id'], array( 'line_items' => $line_items ) )->get_data();
+
+		$this->assertSame( $ids( $created ), $ids( $resent ) );
+		$this->assertSame( array( 1, 2 ), wp_list_pluck( $resent['line_items'], 'quantity' ) );
+
+		// The bare id names no value for the open attribute, so it is not orderable.
+		$bare = $this->request( 'POST', '/carts', array( 'line_items' => array( array( 'item' => array( 'id' => $bare_id ) ) ) ) )->get_data();
+
+		$this->assertSame( 'error', $bare['ucp']['status'] );
 	}
 
 	/**

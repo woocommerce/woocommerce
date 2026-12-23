@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\CouponAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -97,7 +97,7 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		if ( isset( $input['code'] ) ) {
 			$args['title'] = wc_format_coupon_code( $input['code'] );
 			if ( '' === $args['title'] ) {
-				return new \WP_Error( 'woocommerce_ability_coupon_code_required', __( 'Coupon code is required.', 'woocommerce' ), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_ability_code_required', __( 'Coupon code is required.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
 		}
 		if ( isset( $input['discount_type'] ) ) {
@@ -109,7 +109,7 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			);
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'coupon', $input );
+		$extension_args = ExtensibleAbilitiesRuntime::get_query_args( 'coupon', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}
@@ -149,7 +149,7 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			},
 			$query->posts
 		);
-		ExtensibleAbilities::prime( 'coupon', $coupons );
+		ExtensibleAbilitiesRuntime::prime( 'coupon', $coupons );
 		$formatted = array();
 		foreach ( $coupons as $coupon ) {
 			$data = self::format_coupon_for_response( $coupon );
@@ -229,6 +229,6 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			'additionalProperties' => false,
 			'default'              => array(),
 		);
-		return ExtensibleAbilities::add_query_filters_schema( $schema, 'coupon' );
+		return ExtensibleAbilitiesRuntime::add_query_filters_schema( $schema, 'coupon' );
 	}
 }

@@ -45,6 +45,10 @@ class CartMapper {
 			is_array( $context['messages'] ?? null ) ? $context['messages'] : array(),
 			$this->error_messages( (array) ( $cart['errors'] ?? array() ) )
 		);
+		$warning  = Utils::minor_unit_warning( $payload['currency'], (int) ( $cart['totals']['currency_minor_unit'] ?? wc_get_price_decimals() ) );
+		if ( null !== $warning ) {
+			$messages[] = $warning;
+		}
 		if ( ! empty( $messages ) ) {
 			$payload['messages'] = $messages;
 		}
@@ -55,7 +59,7 @@ class CartMapper {
 	/**
 	 * Build the UCP line items.
 	 *
-	 * `item.id` is the variation id for variations, matching the ids catalog hands out.
+	 * `item.id` is the variant id for variations, matching the ids catalog hands out.
 	 *
 	 * @param array $items Store API cart items.
 	 * @return array
@@ -75,7 +79,7 @@ class CartMapper {
 			}
 
 			$item = array(
-				'id'    => (string) $cart_item['id'],
+				'id'    => (string) ( $cart_item['catalog_id'] ?? $cart_item['id'] ),
 				'title' => $title,
 				'price' => (int) $cart_item['prices']['price'],
 			);

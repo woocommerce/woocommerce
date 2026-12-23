@@ -33,5 +33,5 @@ Update `80903` to reflect your preferred postcode/zip, and `COLORADO SPRINGS` wi
 _Shipping Address_ is not displayed on the admin order emails when Local Pickup is used as the shipping method.
 
 Since all core shipping options use the standard order flow, customers receive the same order confirmation email whether they select local pickup or any other shipping option. 
-Use this guide to create custom emails for local pickup if you'd like to send a separate email for local pickup orders: [How to Add a Custom WooCommerce Email](https://www.skyverge.com/blog/how-to-add-a-custom-woocommerce-email/).
+Use the [custom email integration guide](/docs/features/email/email-editor-integration/) to create a separate email for local pickup orders.
 

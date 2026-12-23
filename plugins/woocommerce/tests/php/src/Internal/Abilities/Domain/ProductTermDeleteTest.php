@@ -157,7 +157,7 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 	 * @testdox Should delete a global attribute term and remove it from the products that use it.
 	 */
 	public function test_deletes_attribute_term(): void {
-		$attribute = ( new Ability( ProductAttributeCreate::get_name(), ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
+		$attribute = ( new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() ) )->execute( array( 'name' => 'Color' ) );
 		$this->assertIsArray( $attribute );
 		$teal    = self::factory()->term->create(
 			array(
@@ -185,7 +185,7 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 		$result = $this->delete( 'product_cat', $default );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_term_default_category', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_default_category', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertNotNull( term_exists( $default, 'product_cat' ) );
 	}
@@ -200,7 +200,7 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 		$repeat = $this->delete( 'product_tag', $id );
 
 		$this->assertWPError( $repeat );
-		$this->assertSame( 'woocommerce_ability_product_term_not_found', $repeat->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_not_found', $repeat->get_error_code() );
 		$this->assertSame( 404, $repeat->get_error_data()['status'] );
 	}
 
@@ -214,7 +214,7 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 		$result = $this->delete( 'pa_other_plugin', $id );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_taxonomy_unknown', $result->get_error_code() );
 		$this->assertNotNull( term_exists( $id, 'pa_other_plugin' ) );
 	}
 
