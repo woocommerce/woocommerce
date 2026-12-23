@@ -298,11 +298,9 @@
 # Tax rate import
 /plugins/woocommerce/includes/admin/importers/class-wc-tax-rate-importer.php @woocommerce/escargot
 
-# Tax REST API and abilities
+# Tax REST API
 /plugins/woocommerce/includes/rest-api/Controllers/Version*/class-wc-rest-tax*.php @woocommerce/escargot
 /plugins/woocommerce/src/Admin/API/Taxes.php @woocommerce/escargot
-/plugins/woocommerce/src/Internal/Abilities/Domain/TaxRate*.php @woocommerce/escargot
-/plugins/woocommerce/src/Internal/Abilities/Domain/Traits/TaxRateAbilityTrait.php @woocommerce/escargot
 
 # Tax onboarding
 /plugins/woocommerce/src/Admin/Features/OnboardingTasks/Tasks/Tax.php @woocommerce/escargot
