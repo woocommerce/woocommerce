@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Email;
 
 use Automattic\WooCommerce\Internal\Email\HeldEmails;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use WC_Unit_Test_Case;
 
 /**
@@ -93,6 +94,31 @@ class HeldEmailsTest extends WC_Unit_Test_Case {
 		$this->assertSame( array(), $this->sent, 'The inner emails should wait for the outer frame.' );
 
 		$outer_saved ? $this->sut->release() : $this->sut->drop();
+		$this->assertSame( $expected, $this->sent );
+	}
+
+	/**
+	 * @testdox Should send the emails of a frame released inside a transaction only when that transaction commits.
+	 *
+	 * @testWith [true, ["a"]]
+	 *           [false, []]
+	 *
+	 * @param bool     $commit   Whether the transaction commits.
+	 * @param string[] $expected Emails that should go out.
+	 */
+	public function test_release_waits_for_the_transaction( bool $commit, array $expected ): void {
+		$sent_inside = null;
+		DatabaseTransaction::run(
+			function () use ( $commit, &$sent_inside ) {
+				$this->sut->start();
+				$this->sut->hold( $this->send( 'a' ) );
+				$this->sut->release();
+				$sent_inside = $this->sent;
+				return $commit ? null : new \WP_Error( 'refused' );
+			}
+		);
+
+		$this->assertSame( array(), $sent_inside, 'Nothing should go out before the commit.' );
 		$this->assertSame( $expected, $this->sent );
 	}
 

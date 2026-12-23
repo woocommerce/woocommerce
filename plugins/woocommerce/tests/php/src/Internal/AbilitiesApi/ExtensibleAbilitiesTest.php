@@ -6389,6 +6389,52 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should run the after-complete callback of an ability called during the save of another one only when the outer change is saved.
+	 *
+	 * @testWith [false, 1]
+	 *           [true, 0]
+	 *
+	 * @param bool $refuse   Whether the outer change is refused.
+	 * @param int  $expected How many times the callback should run.
+	 */
+	public function test_an_after_complete_callback_of_a_nested_call_waits_for_the_outer_change( bool $refuse, int $expected ): void {
+		$fired = 0;
+		$this->register_after_complete(
+			'coupon',
+			'test-ext',
+			static function () use ( &$fired ) {
+				++$fired;
+			}
+		);
+		$this->register_after_save( 'product', 'test-ext', static fn() => $refuse ? new \WP_Error( 'refused', 'Refused.' ) : null );
+		$this->reset_registries();
+		$product      = \WC_Helper_Product::create_simple_product();
+		$inner        = null;
+		$fired_inside = null;
+		$this->add_test_action(
+			'woocommerce_update_product',
+			static function () use ( &$inner, &$fired, &$fired_inside ) {
+				if ( null === $inner ) {
+					$inner        = wp_get_ability( 'woocommerce/coupon-create' )->execute( array( 'code' => 'nested' ) );
+					$fired_inside = $fired;
+				}
+			}
+		);
+
+		$this->run_ability_response(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertNotWPError( $inner );
+		$this->assertSame( 0, $fired_inside, 'The callback should not run while the outer change can still roll back.' );
+		$this->assertSame( $expected, $fired );
+	}
+
+	/**
 	 * @testdox Should run the other after-complete callbacks when one throws, and return an error that says the change is saved.
 	 */
 	public function test_an_after_complete_exception_returns_a_saved_write_error(): void {

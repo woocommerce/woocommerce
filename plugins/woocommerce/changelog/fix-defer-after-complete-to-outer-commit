@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop sending emails and other extension notifications for a change made by an AI agent that is then undone.

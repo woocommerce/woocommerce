@@ -77,6 +77,13 @@ final class DatabaseTransaction {
 	private static $lost = false;
 
 	/**
+	 * Callbacks that wait for the outermost run() to commit, each with the depth it was added at.
+	 *
+	 * @var array<int, array{callable, int}>
+	 */
+	private static $after_commit = array();
+
+	/**
 	 * Connection handle that the outermost run() started its transaction or savepoint on.
 	 *
 	 * @var object|null
@@ -105,6 +112,7 @@ final class DatabaseTransaction {
 		self::$depth = $level;
 		$started     = false;
 		$result      = null;
+		$callbacks   = array();
 		try {
 			if ( $autocommit ) {
 				self::query( 'SET autocommit = 0' );
@@ -133,6 +141,8 @@ final class DatabaseTransaction {
 			$should_report_lost = true;
 		} finally {
 			if ( $outermost ) {
+				$callbacks          = self::$after_commit;
+				self::$after_commit = array();
 				remove_filter( 'query', array( self::class, 'watch' ) );
 				self::$watching   = false;
 				self::$lost       = false;
@@ -152,7 +162,25 @@ final class DatabaseTransaction {
 			);
 		}
 
+		foreach ( $callbacks as list( $callback ) ) {
+			$callback();
+		}
+
 		return $result;
+	}
+
+	/**
+	 * Run a callback once the outermost run() has committed, or now when no run() is open. It does not run when the
+	 * level it was added in, or one around it, rolls back.
+	 *
+	 * @param callable $callback Callback to run. It must not throw, because the change is already saved.
+	 */
+	public static function after_commit( callable $callback ): void {
+		if ( ! self::$watching ) {
+			$callback();
+			return;
+		}
+		self::$after_commit[] = array( $callback, self::$depth );
 	}
 
 	/**
@@ -258,6 +286,16 @@ final class DatabaseTransaction {
 		self::check_last_error();
 		if ( self::$watching && self::connection() !== self::$connection ) {
 			self::$lost = true;
+		}
+		foreach ( self::$after_commit as $key => list( $callback, $depth ) ) {
+			if ( $depth <= $level ) {
+				continue;
+			}
+			if ( $commit && ! self::$lost ) {
+				self::$after_commit[ $key ][1] = $level;
+			} else {
+				unset( self::$after_commit[ $key ] );
+			}
 		}
 		self::$depth = $level;
 	}

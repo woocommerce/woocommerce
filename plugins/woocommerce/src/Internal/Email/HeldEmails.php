@@ -4,6 +4,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Email;
 
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
+
 /**
  * Transactional emails held until the ability call that triggered them saves its change, and dropped if it rolls back.
  *
@@ -44,7 +46,7 @@ final class HeldEmails {
 
 	/**
 	 * Close the innermost frame and keep its emails. They move to the frame around it, or go out when it was the
-	 * outermost one. Every send runs, and the sends that threw are logged after the last one.
+	 * outermost one. Inside an open DatabaseTransaction::run(), they go out once it commits.
 	 */
 	public function release(): void {
 		$sends = array_pop( $this->frames ) ?? array();
@@ -54,6 +56,15 @@ final class HeldEmails {
 			return;
 		}
 
+		DatabaseTransaction::after_commit( fn() => $this->send_all( $sends ) );
+	}
+
+	/**
+	 * Run every send, then log the ones that threw.
+	 *
+	 * @param array<int, callable> $sends Sends, oldest first.
+	 */
+	private function send_all( array $sends ): void {
 		$failures = array();
 		foreach ( $sends as $send ) {
 			try {

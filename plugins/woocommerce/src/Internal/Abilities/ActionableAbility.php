@@ -382,7 +382,13 @@ abstract class ActionableAbility extends Ability {
 		$id = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
 		if ( $enabled ) {
 			list( $own, $call ) = $this->get_save_context( $objects );
-			$failed             = self::after_complete( $own, $call, $sent );
+			$failed             = array();
+			// Inside the save of another ability, the callbacks wait until that change is final too, and a failure is only logged.
+			DatabaseTransaction::after_commit(
+				static function () use ( $own, $call, $sent, &$failed ): void {
+					$failed = self::after_complete( $own, $call, $sent );
+				}
+			);
 			if ( ! empty( $failed ) ) {
 				return ExtensibleAbilitiesRuntime::saved_write_error(
 					new \WP_Error( 'woocommerce_ability_after_complete_failed', implode( ' ', $failed ) ),

@@ -124,6 +124,39 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox after_commit() should run a callback after the outermost COMMIT, and drop one whose level rolled back.
+	 */
+	public function test_after_commit_waits_for_the_outermost_commit(): void {
+		$ran = array();
+		$add = function ( string $name ) use ( &$ran ) {
+			DatabaseTransaction::after_commit(
+				function () use ( $name, &$ran ) {
+					$ran[] = array( $name, in_array( 'COMMIT', $this->statements, true ) );
+				}
+			);
+		};
+
+		DatabaseTransaction::run(
+			static function () use ( $add ) {
+				DatabaseTransaction::run( static fn() => $add( 'inner' ) );
+				DatabaseTransaction::run(
+					static function () use ( $add ) {
+						$add( 'refused' );
+						return new \WP_Error( 'refused' );
+					}
+				);
+				wc_transaction_query( 'start' );
+				DatabaseTransaction::run( static fn() => $add( 'undone by its caller' ) );
+				wc_transaction_query( 'rollback' );
+				$add( 'outer' );
+			}
+		);
+		$add( 'outside' );
+
+		$this->assertSame( array( array( 'inner', true ), array( 'outer', true ), array( 'outside', true ) ), $ran );
+	}
+
+	/**
 	 * @testdox run() should commit what it opened when a caller inside it leaves a transaction open.
 	 */
 	public function test_run_closes_a_transaction_that_a_caller_left_open(): void {
