@@ -172,17 +172,42 @@ async function ownerSection( github, repo, number, rules ) {
 	return formatOwners( groups, approvedTeams, changes );
 }
 
-async function getSection( { github, context, number, core } ) {
-	try {
-		const rules = parseRules( readFileSync( 'CODEOWNERS', 'utf8' ) );
-		return await ownerSection( github, context.repo, number, rules );
-	} catch ( error ) {
-		core.warning( error.message );
-		return '**Code owner reviews:** Unable to refresh. Check the merge requirements below.';
-	}
+function getSection( { github, context, number } ) {
+	// Fail before the write step on incomplete data. Keep the last good comment.
+	const rules = parseRules( readFileSync( 'CODEOWNERS', 'utf8' ) );
+	return ownerSection( github, context.repo, number, rules );
 }
 
-async function selectPulls( { github, context, now = Date.now() } ) {
+// Each caller matrix entry is a string input to one reusable workflow.
+// Only that workflow expands its slice into jobs with per-PR comment locks.
+function batchPulls( numbers ) {
+	const limit = 256;
+	const batches = [];
+	for ( let i = 0; i < numbers.length; i += limit ) {
+		batches.push( JSON.stringify( numbers.slice( i, i + limit ) ) );
+	}
+	if ( batches.length > limit ) {
+		throw new Error( 'Too many pull requests for the workflow matrices' );
+	}
+	return batches;
+}
+
+async function lastPoll( github, repo ) {
+	const { data } = await github.rest.actions.listWorkflowRuns( {
+		...repo,
+		workflow_id: 'code-owner-reviews.yml',
+		branch: 'trunk',
+		event: 'schedule',
+		status: 'success',
+		per_page: 1,
+	} );
+	const previous = data.workflow_runs[ 0 ];
+	// Use the start of the last complete pass, including its processing time.
+	// Allow for indexing delay. Without history, check all open review activity.
+	return previous ? Date.parse( previous.created_at ) - 5 * 60 * 1000 : 0;
+}
+
+async function selectPulls( { github, context } ) {
 	if ( context.payload.pull_request ) {
 		return [ context.payload.pull_request.number ];
 	}
@@ -205,10 +230,7 @@ async function selectPulls( { github, context, now = Date.now() } ) {
 		after = parseRules( readFileSync( 'CODEOWNERS', 'utf8' ) );
 	}
 
-	// Overlap polling windows to tolerate delayed schedules. writeSection
-	// only edits when the content changed. Never fan out to every open PR
-	// just because an unrelated rule changed.
-	const cutoff = now - 45 * 60 * 1000;
+	const cutoff = changedRules ? null : await lastPoll( github, context.repo );
 	const numbers = [];
 	let cursor = null;
 	do {
@@ -220,7 +242,7 @@ async function selectPulls( { github, context, now = Date.now() } ) {
 						pageInfo { hasNextPage endCursor }
 						nodes {
 							number isDraft updatedAt
-							files(first: 100) @include(if: $rules) { nodes { path } pageInfo { hasNextPage } }
+							files(first: 100) @include(if: $rules) { nodes { path changeType } pageInfo { hasNextPage } }
 							timelineItems(last: 1, itemTypes: [PULL_REQUEST_REVIEW, REVIEW_DISMISSED_EVENT]) @skip(if: $rules) {
 								nodes {
 									... on PullRequestReview { submittedAt }
@@ -244,6 +266,10 @@ async function selectPulls( { github, context, now = Date.now() } ) {
 					JSON.stringify( groupsFor( rules, paths ) );
 				if (
 					pr.files.pageInfo.hasNextPage ||
+					// GraphQL omits previous_filename. Let the REST reader check both paths.
+					pr.files.nodes.some(
+						( file ) => file.changeType === 'RENAMED'
+					) ||
 					key( before ) !== key( after )
 				) {
 					numbers.push( pr.number );
@@ -275,5 +301,6 @@ module.exports = {
 	formatOwners,
 	ownerSection,
 	getSection,
+	batchPulls,
 	selectPulls,
 };

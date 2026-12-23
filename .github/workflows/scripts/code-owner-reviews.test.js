@@ -6,6 +6,8 @@ const {
 	formatOwners,
 	ownerSection,
 	selectPulls,
+	getSection,
+	batchPulls,
 } = require( './code-owner-reviews' );
 const {
 	writeSection,
@@ -171,12 +173,12 @@ test( 'update the existing bot comment once, preserving other sections when appr
 	assert.equal( edits, 2 );
 } );
 
-test( 'pick up recent review submissions and dismissals, excluding drafts and older activity', async () => {
-	const now = Date.parse( '2026-12-23T12:00:00Z' );
+test( 'recover reviews and dismissals since the last successful poll, including after a long gap', async () => {
+	const lastSuccess = '2026-12-23T09:00:00Z';
 	const nodes = [
 		{ submittedAt: '2026-12-23T11:59:00Z' },
-		{ createdAt: '2026-12-23T11:58:00Z' },
-		{ submittedAt: '2026-12-23T10:00:00Z' },
+		{ createdAt: '2026-12-23T09:15:00Z' },
+		{ submittedAt: '2026-12-23T08:00:00Z' },
 		{ submittedAt: '2026-12-23T11:58:00Z' },
 	].map( ( event, i ) => ( {
 		number: i + 1,
@@ -189,10 +191,27 @@ test( 'pick up recent review submissions and dismissals, excluding drafts and ol
 		} ),
 	};
 	const context = { eventName: 'schedule', payload: {}, repo: {} };
-	assert.deepEqual( await selectPulls( { github, context, now } ), [ 1, 2 ] );
+	github.rest = {
+		actions: {
+			listWorkflowRuns: async ( params ) => {
+				assert.equal( params.event, 'schedule' );
+				assert.equal( params.status, 'success' );
+				assert.equal( params.branch, 'trunk' );
+				assert.equal( params.workflow_id, 'code-owner-reviews.yml' );
+				return {
+					data: { workflow_runs: [ { created_at: lastSuccess } ] },
+				};
+			},
+		},
+	};
+	assert.deepEqual( await selectPulls( { github, context } ), [ 1, 2 ] );
+	github.rest.actions.listWorkflowRuns = async () => ( {
+		data: { workflow_runs: [] },
+	} );
+	assert.deepEqual( await selectPulls( { github, context } ), [ 1, 2, 3 ] );
 } );
 
-test( 'a change to CODEOWNERS selects affected existing PRs, including incomplete file lists', async () => {
+test( 'a change to CODEOWNERS selects affected existing PRs, including renames and incomplete file lists', async () => {
 	const context = { eventName: 'push', payload: { before: 'old' }, repo: {} };
 	const github = {
 		rest: {
@@ -210,18 +229,71 @@ test( 'a change to CODEOWNERS selects affected existing PRs, including incomplet
 			repository: {
 				pullRequests: {
 					pageInfo: {},
-					nodes: [ 'CODEOWNERS', 'unowned.txt', 'another.txt' ].map(
-						( path, i ) => ( {
-							number: i + 1,
-							files: {
-								nodes: [ { path } ],
-								pageInfo: { hasNextPage: i === 2 },
-							},
-						} )
-					),
+					nodes: [
+						'CODEOWNERS',
+						'unowned.txt',
+						'another.txt',
+						'renamed.txt',
+					].map( ( path, i ) => ( {
+						number: i + 1,
+						files: {
+							nodes: [
+								{
+									path,
+									changeType:
+										i === 3 ? 'RENAMED' : 'MODIFIED',
+								},
+							],
+							pageInfo: { hasNextPage: i === 2 },
+						},
+					} ) ),
 				},
 			},
 		} ),
 	};
-	assert.deepEqual( await selectPulls( { github, context } ), [ 1, 3 ] );
+	assert.deepEqual( await selectPulls( { github, context } ), [ 1, 3, 4 ] );
+} );
+
+test( 'reopening refreshes the PR and moving off trunk clears the owner section', async () => {
+	const github = client();
+	const context = {
+		eventName: 'pull_request_target',
+		payload: { action: 'reopened', pull_request: { number: 123 } },
+	};
+	assert.deepEqual( await selectPulls( { github, context } ), [ 123 ] );
+	github.pr.base.ref = 'release/11.0';
+	context.payload.action = 'edited';
+	assert.deepEqual( await selectPulls( { github, context } ), [ 123 ] );
+	assert.equal( await section( github ), '' );
+} );
+
+test( 'a failed refresh fails the read step before the comment can be replaced', async () => {
+	const github = client();
+	github.rest.pulls.get = async () => {
+		throw new Error( 'Service unavailable' );
+	};
+	await assert.rejects(
+		getSection( {
+			github,
+			context: { repo: {} },
+			number: 123,
+		} ),
+		/Service unavailable/
+	);
+} );
+
+test( 'batch large selections without dropping or duplicating PRs', () => {
+	for ( const count of [ 0, 1, 255, 256, 257, 513, 1024 ] ) {
+		const numbers = Array.from( { length: count }, ( _, i ) => i + 1 );
+		const batches = batchPulls( numbers ).map( ( batch ) =>
+			JSON.parse( batch )
+		);
+		assert.ok( batches.length <= 256 );
+		assert.ok(
+			batches.every(
+				( batch ) => batch.length > 0 && batch.length <= 256
+			)
+		);
+		assert.deepEqual( batches.flat(), numbers );
+	}
 } );
