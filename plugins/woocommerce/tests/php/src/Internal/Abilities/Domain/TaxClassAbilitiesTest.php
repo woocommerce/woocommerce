@@ -7,18 +7,12 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AfterSaveContext;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
-use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests for the tax-classes-query, tax-class-create and tax-class-delete abilities.
  */
 class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
-
-	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * Administrator used as the current user.
@@ -64,7 +58,6 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 
 		wc_get_container()->get( AbilitiesLoader::class )->init();
 		self::reset_registries();
-		$this->isolate_extensible_abilities();
 		wp_set_current_user( self::$administrator_id );
 	}
 
@@ -319,107 +312,6 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write an extension field on a created class and list it on stored classes only, primed once.
-	 */
-	public function test_extension_fields(): void {
-		$primed = array();
-		$this->enable_extensible_abilities(
-			static function () use ( &$primed ): void {
-				ExtensibleAbilities::register_field(
-					array(
-						'resource'            => 'tax_class',
-						'namespace'           => 'test-ext',
-						'field'               => 'tax_code',
-						'input_schema'        => array( 'type' => 'string' ),
-						'output_schema'       => array( 'type' => 'string' ),
-						'after_save_callback' => static function ( \stdClass $tax_class, $value ) {
-							update_option( 'test_tax_code_' . $tax_class->tax_rate_class_id, $value );
-							return null;
-						},
-						'get_callback'        => static fn( \stdClass $tax_class ) => get_option( 'test_tax_code_' . $tax_class->tax_rate_class_id, 'none' ),
-					)
-				);
-				ExtensibleAbilities::register_prime(
-					array(
-						'resource'  => 'tax_class',
-						'namespace' => 'test-ext',
-						'callback'  => static function ( array $tax_classes ) use ( &$primed ): array {
-							$primed[] = wp_list_pluck( $tax_classes, 'slug' );
-							return array();
-						},
-					)
-				);
-			}
-		);
-
-		$created = $this->run_ability(
-			'woocommerce/tax-class-create',
-			array(
-				'name'       => 'Books',
-				'extensions' => array( 'test-ext' => array( 'tax_code' => 'B100' ) ),
-			)
-		);
-		$listed  = $this->run_ability( 'woocommerce/tax-classes-query' );
-
-		$this->assertNotWPError( $created );
-		$this->assertSame( 'B100', $created['class']['extensions']['test-ext']['tax_code'] );
-		$this->assertNotWPError( $listed );
-		$this->assertSame( array( 'standard', 'books', 'reduced-rate' ), wp_list_pluck( $listed['classes'], 'slug' ) );
-		$this->assertArrayNotHasKey( 'extensions', $listed['classes'][0], 'The standard class is not stored.' );
-		$this->assertSame( 'B100', $listed['classes'][1]['extensions']['test-ext']['tax_code'] );
-		$this->assertSame( 'none', $listed['classes'][2]['extensions']['test-ext']['tax_code'] );
-		$this->assertSame( array( array( 'books', 'reduced-rate' ) ), $primed );
-	}
-
-	/**
-	 * @testdox Should let a tax class validator refuse a create, and create nothing.
-	 */
-	public function test_a_validator_can_refuse_a_create(): void {
-		$this->enable_extensible_abilities(
-			static function (): void {
-				ExtensibleAbilities::register_validator(
-					array(
-						'resource'  => 'tax_class',
-						'namespace' => 'test-ext',
-						'callback'  => static fn( ValidationContext $context ) => 'books' === $context->object()->slug
-							? new \WP_Error( 'test_taken', 'The extension uses this slug.' )
-							: null,
-					)
-				);
-			}
-		);
-
-		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) );
-
-		$this->assertWPError( $result );
-		$this->assertStringEndsWith( 'test_taken', $result->get_error_code() );
-		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
-	}
-
-	/**
-	 * @testdox Should remove the class when an after-save callback refuses the create.
-	 */
-	public function test_a_refused_after_save_rolls_the_create_back(): void {
-		$this->enable_extensible_abilities(
-			static function (): void {
-				ExtensibleAbilities::register_after_save(
-					array(
-						'resource'  => 'tax_class',
-						'namespace' => 'test-ext',
-						'callback'  => static fn() => new \WP_Error( 'test_refused', 'Refused.' ),
-					)
-				);
-			}
-		);
-
-		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) );
-
-		$this->assertWPError( $result );
-		$this->assertStringEndsWith( 'test_refused', $result->get_error_code() );
-		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
-	}
-
-	/**
 	 * Add a tax rate for Germany.
 	 *
 	 * @param string $slug Tax class slug; empty for the standard rates.
@@ -622,51 +514,25 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should pass the deleted class to a validator and an after-save callback, and restore it when either refuses.
-	 *
-	 * @testWith ["validator"]
-	 *           ["after_save"]
-	 *
-	 * @param string $step Step that refuses.
+	 * @testdox Should not list a deleted class that another request cached before the delete was committed.
 	 */
-	public function test_an_extension_can_refuse_a_delete( string $step ): void {
-		$this->add_rate( 'reduced-rate', '5' );
-		$location = array(
-			'country'   => 'DE',
-			'tax_class' => 'reduced-rate',
-		);
-		$seen     = array();
-		$this->enable_extensible_abilities(
-			static function () use ( $step, $location, &$seen ): void {
-				$args = array(
-					'resource'  => 'tax_class',
-					'namespace' => 'test-ext',
-				);
-				if ( 'validator' === $step ) {
-					$args['callback'] = static function ( ValidationContext $context ) use ( &$seen ) {
-						$seen[] = $context->object()->slug;
-						return new \WP_Error( 'test_refused', 'Refused.' );
-					};
-					ExtensibleAbilities::register_validator( $args );
-					return;
-				}
-				$args['callback'] = static function ( AfterSaveContext $context ) use ( $location, &$seen ) {
-					$seen = array_merge( $seen, wp_list_pluck( $context->deleted(), 'slug' ) );
-					// Caches that the class has no rates, which the rollback has to undo.
-					\WC_Tax::find_rates( $location );
-					return new \WP_Error( 'test_refused', 'Refused.' );
-				};
-				ExtensibleAbilities::register_after_save( $args );
+	public function test_delete_clears_cache_after_commit(): void {
+		$classes = \WC_Tax::get_tax_rate_classes();
+		$cached  = false;
+		$recache = static function ( $query ) use ( $classes, &$cached ) {
+			if ( 0 === strpos( $query, 'RELEASE SAVEPOINT' ) ) {
+				$cached = wp_cache_set( 'tax-rate-classes', $classes, 'taxes' );
 			}
-		);
+			return $query;
+		};
+		add_filter( 'query', $recache );
 
 		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'reduced-rate' ) );
 
-		$this->assertWPError( $result );
-		$this->assertStringEndsWith( 'test_refused', $result->get_error_code() );
-		$this->assertSame( array( 'reduced-rate' ), $seen );
-		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
-		$this->assertSame( array( 5.0 ), array_values( wp_list_pluck( \WC_Tax::find_rates( $location ), 'rate' ) ) );
+		remove_filter( 'query', $recache );
+		$this->assertNotWPError( $result );
+		$this->assertTrue( $cached );
+		$this->assertSame( array(), \WC_Tax::get_tax_class_slugs() );
 	}
 
 	/**

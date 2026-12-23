@@ -34,6 +34,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-term-delete'         => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-delete'        => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/tax-class-create'            => 'WC_Tax fires no hook while it saves a class, so nothing can change it during the save.',
 		'woocommerce/tax-class-delete'            => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/tax-rate-delete'             => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/order-send-email'            => 'Sends an email and returns no object data.',
@@ -386,24 +387,6 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 				wc_update_attribute( $id, array( 'name' => 'Stored' ) );
 			},
 			'path'     => array( 'attribute', 'name' ),
-			'expected' => 'Stored',
-		);
-	}
-
-	/**
-	 * Arrange tax-class-create.
-	 *
-	 * @return array
-	 */
-	private function arrange_tax_class_create(): array {
-		return array(
-			'input'    => array( 'name' => 'Input' ),
-			'write'    => static function ( \stdClass $tax_class ): void {
-				global $wpdb;
-				$wpdb->update( $wpdb->wc_tax_rate_classes, array( 'name' => 'Stored' ), array( 'tax_rate_class_id' => $tax_class->tax_rate_class_id ) );
-				wp_cache_delete( 'tax-rate-classes', 'taxes' );
-			},
-			'path'     => array( 'class', 'name' ),
 			'expected' => 'Stored',
 		);
 	}

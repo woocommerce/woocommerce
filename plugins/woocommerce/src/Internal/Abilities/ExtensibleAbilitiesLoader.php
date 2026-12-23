@@ -18,7 +18,6 @@ use Automattic\WooCommerce\Internal\Abilities\Resources\ProductReviewResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductTermResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ShippingMethodResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ShippingZoneResource;
-use Automattic\WooCommerce\Internal\Abilities\Resources\TaxClassResource;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -75,7 +74,6 @@ class ExtensibleAbilitiesLoader {
 		ProductAttributeResource::register();
 		ShippingMethodResource::register();
 		ShippingZoneResource::register();
-		TaxClassResource::register();
 	}
 
 	/**

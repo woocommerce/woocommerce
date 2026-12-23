@@ -7,29 +7,34 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
-use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
+use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\TaxClassAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Creates a tax class. The class is an object as WC_Tax::get_tax_rate_classes() returns it.
+ * Registers the ability that creates a tax class.
  */
-class TaxClassCreate extends ActionableAbility {
+class TaxClassCreate extends AbstractDomainAbility implements AbilityDefinition {
 
-	use DomainAbilityHelpers;
 	use TaxClassAbilityTrait;
-
-	/** Ability name. */
-	public const ABILITY_NAME = 'woocommerce/tax-class-create';
 
 	/**
 	 * Slugs that already have a meaning: the standard rates, the class of the parent product
 	 * on a variation, and the class of the cart items in the shipping tax setting.
 	 */
 	private const RESERVED_SLUGS = array( 'standard', 'parent', 'inherit' );
+
+	/**
+	 * Get the ability name.
+	 *
+	 * @return string
+	 *
+	 * @since 11.5.0
+	 */
+	public static function get_name(): string {
+		return 'woocommerce/tax-class-create';
+	}
 
 	/**
 	 * Get the ability registration arguments.
@@ -57,6 +62,7 @@ class TaxClassCreate extends ActionableAbility {
 				'additionalProperties' => false,
 			),
 			'output_schema'       => self::get_entity_output_schema( 'class', self::get_class_output_schema() ),
+			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_create_tax_classes' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -74,96 +80,39 @@ class TaxClassCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Resource being changed.
+	 * Add the class, unless WooCommerce uses its slug itself.
 	 *
-	 * @return string
+	 * @param array $input Ability input.
+	 * @return array|\WP_Error
 	 *
 	 * @since 11.5.0
 	 */
-	public function get_resource(): string {
-		return ExtensibleAbilitiesResource::TAX_CLASS;
-	}
-
-	/**
-	 * A new tax class, without an ID until it is saved.
-	 *
-	 * @param array $input Ability input.
-	 * @return \stdClass
-	 */
-	protected function load( array $input ) {
-		unset( $input );
-
-		return (object) array(
-			'tax_rate_class_id' => 0,
-			'name'              => '',
-			'slug'              => '',
-		);
-	}
-
-	/**
-	 * Set the name and its slug, unless WooCommerce uses the slug itself.
-	 *
-	 * @param \stdClass $subject New tax class.
-	 * @param array     $input   Ability input.
-	 * @return null|\WP_Error
-	 */
-	protected function change( $subject, array $input ) {
-		$subject->name = sanitize_text_field( $input['name'] );
-		$subject->slug = sanitize_title( $subject->name );
+	public static function execute( array $input ) {
+		$name = sanitize_text_field( $input['name'] );
 
 		// Products and imports can set a class by name, so a class named like the built-in one would take its products.
 		$reserved = array_merge( self::RESERVED_SLUGS, array( sanitize_title( __( 'Standard rate', 'woocommerce' ) ) ) );
-		if ( in_array( $subject->slug, $reserved, true ) ) {
+		if ( in_array( sanitize_title( $name ), $reserved, true ) ) {
 			return new \WP_Error(
 				'woocommerce_tax_class_name_reserved',
 				/* translators: %s: tax class name. */
-				sprintf( __( 'WooCommerce uses the name %s itself, so a tax class cannot have it.', 'woocommerce' ), $subject->name ),
+				sprintf( __( 'WooCommerce uses the name %s itself, so a tax class cannot have it.', 'woocommerce' ), $name ),
 				array( 'status' => 400 )
 			);
 		}
 
-		return null;
-	}
-
-	/**
-	 * Create the class, then give the object its stored values, so the after-save callbacks get the ID.
-	 *
-	 * @param \stdClass $subject New tax class.
-	 * @return null|\WP_Error
-	 */
-	protected function save( $subject ) {
-		$created = \WC_Tax::create_tax_class( $subject->name, $subject->slug );
+		$created = \WC_Tax::create_tax_class( $name );
 		if ( is_wp_error( $created ) ) {
 			return self::get_create_error( $created );
 		}
 
 		// WC_Tax also reports success when the insert failed, so only a stored class counts.
-		// wp_list_filter() compares loosely and would take the class 07 for 7.
-		$stored = array_column( \WC_Tax::get_tax_rate_classes(), null, 'slug' )[ $created['slug'] ] ?? null;
+		$stored = self::get_stored_class( $created['slug'] );
 		if ( ! $stored ) {
 			return new \WP_Error( 'woocommerce_tax_class_create_failed', __( 'The tax class could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
-		foreach ( get_object_vars( $stored ) as $field => $value ) {
-			$subject->$field = $value;
-		}
 
-		return null;
-	}
-
-	/**
-	 * Return the class as stored after the save, which an after-save callback may have changed.
-	 *
-	 * @param \stdClass $subject Created tax class.
-	 * @return array|\WP_Error
-	 */
-	protected function prepare_response( $subject ) {
-		$stored = current( wp_list_filter( \WC_Tax::get_tax_rate_classes(), array( 'tax_rate_class_id' => $subject->tax_rate_class_id ) ) );
-		if ( ! $stored ) {
-			return new \WP_Error( 'woocommerce_tax_class_not_read_back', __( 'The tax class was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
-		}
-		$tax_class = self::format_class( $stored );
-
-		return is_wp_error( $tax_class ) ? $tax_class : array( 'class' => $tax_class );
+		return array( 'class' => self::format_class( $stored ) );
 	}
 
 	/**

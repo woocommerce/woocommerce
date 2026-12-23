@@ -106,12 +106,4 @@ final class ExtensibleAbilitiesResource {
 	 * @var string
 	 */
 	public const SHIPPING_ZONE = 'shipping_zone';
-
-	/**
-	 * Tax classes. The ID is the tax class ID, and every class has the type `tax_class`. The standard class is not
-	 * stored, so it takes no fields. No list ability runs query filters on it.
-	 *
-	 * @var string
-	 */
-	public const TAX_CLASS = 'tax_class';
 }
