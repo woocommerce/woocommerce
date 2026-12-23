@@ -230,6 +230,54 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should leave the email free when a registration hook fails with a PHP error.
+	 */
+	public function test_leaves_the_email_free_after_a_php_error(): void {
+		$registered = false;
+		add_action(
+			'woocommerce_created_customer',
+			static function () use ( &$registered ): void {
+				$registered = (bool) email_exists( self::EMAIL );
+				throw new \Error( 'Failed.' );
+			}
+		);
+
+		$result = $this->execute( array( 'email' => self::EMAIL ) );
+
+		$this->assertTrue( $registered );
+		$this->assertWPError( $result );
+		$this->assertFalse( email_exists( self::EMAIL ) );
+	}
+
+	/**
+	 * @testdox Should report a failed save and send no email when the database refuses the new user.
+	 */
+	public function test_reports_a_failed_user_insert(): void {
+		global $wpdb;
+		$this->arrange_emails( false );
+		$refused = false;
+		add_filter(
+			'query',
+			static function ( $query ) use ( $wpdb, &$refused ) {
+				if ( 0 !== strpos( $query, "INSERT INTO `{$wpdb->users}`" ) ) {
+					return $query;
+				}
+				$refused = true;
+				return '';
+			}
+		);
+
+		$result = $this->execute( array( 'email' => self::EMAIL ) );
+
+		$this->assertTrue( $refused );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_save_failed', $result->get_error_code() );
+		$this->assertSame( 500, $result->get_error_data()['status'] );
+		$this->assertFalse( email_exists( self::EMAIL ) );
+		$this->assertSame( array(), $this->mails );
+	}
+
+	/**
 	 * @testdox Should refuse to run while Analytics is off.
 	 */
 	public function test_refuses_without_analytics(): void {

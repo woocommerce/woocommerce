@@ -202,32 +202,39 @@ class CustomerCreate extends ActionableAbility {
 	 *
 	 * @param \WC_Customer $subject Customer.
 	 * @return null|\WP_Error
-	 * @throws \Error When a hook fails with a PHP error.
 	 */
 	protected function save( $subject ) {
 		try {
 			$subject->save();
-		} catch ( \Error $e ) {
-			self::forget_cached_user( $subject );
-			throw $e;
+		} catch ( \WC_Data_Exception $e ) {
+			return self::registration_error( $e );
 		} catch ( \Exception $e ) {
-			self::forget_cached_user( $subject );
-			$code = $e instanceof \WC_Data_Exception ? $e->getErrorCode() : '';
-			if ( in_array( $code, array( 'registration-error-email-exists', 'existing_user_email' ), true ) ) {
-				return self::email_exists_error();
-			}
-			if ( '' !== $code && 'db_insert_error' !== $code ) {
-				return new \WP_Error( 'woocommerce_customer_registration_refused', wp_strip_all_tags( $e->getMessage() ), array( 'status' => 400 ) );
-			}
-
 			wc_get_logger()->error(
 				sprintf( 'Ability "%s" failed to save: %s', $this->get_name(), $e->getMessage() ),
 				array( 'source' => 'woocommerce-abilities' )
 			);
 			return self::save_failed();
+		} finally {
+			if ( $subject->get_id() <= 0 ) {
+				self::forget_cached_user( $subject );
+			}
 		}
 
 		return $subject->get_id() > 0 ? null : self::save_failed();
+	}
+
+	/**
+	 * The error for a refused registration. The email can get an account between the check in change() and the save.
+	 *
+	 * @param \WC_Data_Exception $exception Refusal.
+	 * @return \WP_Error
+	 */
+	private static function registration_error( \WC_Data_Exception $exception ): \WP_Error {
+		if ( in_array( $exception->getErrorCode(), array( 'registration-error-email-exists', 'existing_user_email' ), true ) ) {
+			return self::email_exists_error();
+		}
+
+		return new \WP_Error( 'woocommerce_customer_registration_refused', wp_strip_all_tags( $exception->getMessage() ), array( 'status' => 400 ) );
 	}
 
 	/**
