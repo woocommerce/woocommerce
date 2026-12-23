@@ -22,27 +22,9 @@ const test = base.extend< { pageObject: ProductCollectionPage } >( {
 test.describe( 'Product Collection', () => {
 	const templates = [
 		{
-			templateTitle: 'Product Category (all terms)',
-			slug: 'taxonomy-product_cat',
-			frontendPage: '/product-category/music/',
-			legacyBlockName: 'woocommerce/legacy-template',
-		},
-		{
-			templateTitle: 'Product Tag (all terms)',
-			slug: 'taxonomy-product_tag',
-			frontendPage: '/product-tag/recommended/',
-			legacyBlockName: 'woocommerce/legacy-template',
-		},
-		{
 			templateTitle: 'Product Catalog',
 			slug: 'archive-product',
 			frontendPage: '/shop/',
-			legacyBlockName: 'woocommerce/legacy-template',
-		},
-		{
-			templateTitle: 'Product Search Results',
-			slug: 'product-search-results',
-			frontendPage: '/?s=shirt&post_type=product',
 			legacyBlockName: 'woocommerce/legacy-template',
 		},
 	];

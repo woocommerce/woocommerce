@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\Utilities;
 
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils as UcpUtils;
 use WC_Order_Item;
 
 defined( 'ABSPATH' ) || exit;
@@ -43,6 +44,7 @@ final class OrderItemMetaUtil {
 				'_reduced_stock',
 				'_restock_refunded_items',
 				EnteredLinePrice::META_KEY,
+				UcpUtils::ITEM_ID_META_KEY,
 			)
 		);
 	}

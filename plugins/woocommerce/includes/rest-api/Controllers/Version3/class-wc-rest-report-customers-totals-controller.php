@@ -21,7 +21,7 @@ class WC_REST_Report_Customers_Totals_Controller extends WC_REST_Reports_Control
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 

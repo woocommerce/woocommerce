@@ -7,21 +7,22 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Resources\CouponResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\CustomerResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderItemResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderRefundResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\ProductAttributeResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductReviewResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductTermResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ShippingMethodResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\ShippingZoneResource;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers Core's resources with ExtensibleAbilities, fires the actions where extensions register theirs, and
+ * Registers Core's resources, fires the action where extensions register with ExtensibleAbilities, and
  * passes the extension filter clauses of the list abilities to their queries.
  *
  * @internal
@@ -45,7 +46,6 @@ class ExtensibleAbilitiesLoader {
 	 * @since 11.5.0
 	 */
 	final public static function init(): void {
-		add_action( 'woocommerce_extensible_abilities_resources_init', array( __CLASS__, 'register_core_resources' ), 0 );
 		add_action( 'wp_abilities_api_init', array( __CLASS__, 'init_extensions' ), 0 );
 		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', array( __CLASS__, 'add_extension_query_args' ), 10, 2 );
 		add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', array( __CLASS__, 'add_extension_query_args' ), 10, 2 );
@@ -71,7 +71,9 @@ class ExtensibleAbilitiesLoader {
 		CustomerResource::register();
 		ProductReviewResource::register();
 		ProductTermResource::register();
+		ProductAttributeResource::register();
 		ShippingMethodResource::register();
+		ShippingZoneResource::register();
 	}
 
 	/**
@@ -99,32 +101,21 @@ class ExtensibleAbilitiesLoader {
 	}
 
 	/**
-	 * Let extensions register their resources, then their ability fields, before the abilities build their schemas.
+	 * Register the resources, then let extensions register with ExtensibleAbilities, before the abilities build their schemas.
 	 *
 	 * @internal
 	 *
 	 * @since 11.3.0
 	 */
 	public static function init_extensions(): void {
-		if ( ! did_action( 'woocommerce_extensible_abilities_resources_init' ) ) {
-			/**
-			 * Fires when extensions can register their resources with ExtensibleAbilities.
-			 *
-			 * Fires one time, before `woocommerce_extensible_abilities_init`. It also fires when the
-			 * experimental `extensible_abilities` feature is off, because an ability that writes a
-			 * resource reads the ID of its objects from the resource.
-			 *
-			 * @since 11.3.0
-			 */
-			do_action( 'woocommerce_extensible_abilities_resources_init' );
-		}
+		self::register_core_resources();
 
-		if ( did_action( 'woocommerce_extensible_abilities_init' ) || ! ExtensibleAbilities::is_enabled() ) {
+		if ( did_action( 'woocommerce_extensible_abilities_init' ) || ! ExtensibleAbilitiesRuntime::is_enabled() ) {
 			return;
 		}
 
 		/**
-		 * Fires when extensions can register their fields with ExtensibleAbilities.
+		 * Fires when extensions can register with ExtensibleAbilities.
 		 *
 		 * Fires one time, only when the experimental `extensible_abilities` feature is on.
 		 *

@@ -22,12 +22,16 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | `woocommerce/product-delete` | Moves a product to the trash or deletes it permanently. | Write |
 | `woocommerce/product-attributes-query` | Lists global product attributes and their terms. | Read |
 | `woocommerce/product-attribute-create` | Creates a global product attribute. | Write |
-| `woocommerce/product-terms-query` | Finds product terms, such as categories or tags. | Read |
-| `woocommerce/product-term-create` | Creates a product term, such as a category or tag. | Write |
+| `woocommerce/product-attribute-update` | Renames or changes the settings of a global product attribute. | Write |
+| `woocommerce/product-attribute-delete` | Permanently deletes a global product attribute and its terms. | Write |
+| `woocommerce/product-terms-query` | Finds product terms, such as categories, tags or shipping classes. | Read |
+| `woocommerce/product-term-create` | Creates a product term, such as a category, tag or shipping class. | Write |
 | `woocommerce/product-term-update` | Updates an existing product term. | Write |
 | `woocommerce/product-reviews-query` | Finds product reviews and their ratings and moderation status. | Read |
 | `woocommerce/product-review-update` | Changes the moderation status of a product review or reply. | Write |
 | `woocommerce/product-review-reply` | Publishes a reply to a product review. | Write |
+
+The product term abilities accept categories, tags, brands, shipping classes and global attributes. An extension adds a taxonomy it registers for products with the `woocommerce_ability_product_term_taxonomies` filter. The abilities then check access with that taxonomy's own capabilities.
 
 ## Orders
 
@@ -65,8 +69,11 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | --- | --- | --- |
 | `woocommerce/shipping-zones-query` | Lists shipping zones with their regions and methods. | Read |
 | `woocommerce/shipping-zone-create` | Creates a shipping zone for a set of regions. | Write |
+| `woocommerce/shipping-zone-update` | Renames a shipping zone, changes its regions, or moves it in the matching order. | Write |
+| `woocommerce/shipping-zone-delete` | Permanently deletes a shipping zone and its methods. | Write |
 | `woocommerce/shipping-zone-method-create` | Adds a supported shipping method to a zone. | Write |
 | `woocommerce/shipping-zone-method-update` | Changes a shipping method's settings or position in a zone. | Write |
+| `woocommerce/shipping-zone-method-delete` | Permanently removes a shipping method from its zone. | Write |
 
 ## Taxes
 

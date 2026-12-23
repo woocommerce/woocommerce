@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -206,7 +206,7 @@ trait OrderAbilityTrait {
 				'line_items'           => array(
 					'type'        => 'array',
 					'description' => __( 'Order line items. Only present when include_line_items is true.', 'woocommerce' ),
-					'items'       => ExtensibleAbilities::add_fields_schema(
+					'items'       => ExtensibleAbilitiesRuntime::add_fields_schema(
 						array(
 							'type'                 => 'object',
 							'properties'           => array(
@@ -300,7 +300,7 @@ trait OrderAbilityTrait {
 			),
 			'additionalProperties' => false,
 		);
-		return ExtensibleAbilities::add_fields_schema( $schema, 'order' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order' );
 	}
 
 	/**
@@ -318,7 +318,7 @@ trait OrderAbilityTrait {
 		);
 		return array(
 			'type'  => 'array',
-			'items' => null === $item_types ? $schema : ExtensibleAbilities::add_fields_schema( $schema, 'order_item', self::order_item_field_filter( $item_types ) ),
+			'items' => null === $item_types ? $schema : ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order_item', self::order_item_field_filter( $item_types ) ),
 		);
 	}
 
@@ -331,7 +331,7 @@ trait OrderAbilityTrait {
 	private static function order_item_field_filter( array $item_types ): callable {
 		return static function ( array $args ) use ( $item_types ): bool {
 			foreach ( $item_types as $item_type ) {
-				if ( ExtensibleAbilities::field_applies_to_type( $args, $item_type ) ) {
+				if ( ExtensibleAbilitiesRuntime::field_applies_to_type( $args, $item_type ) ) {
 					return true;
 				}
 			}
@@ -496,7 +496,7 @@ trait OrderAbilityTrait {
 	 * @return array|\WP_Error
 	 */
 	protected static function format_orders_for_response( array $orders, array $includes ) {
-		ExtensibleAbilities::prime( 'order', $orders );
+		ExtensibleAbilitiesRuntime::prime( 'order', $orders );
 		$items = array();
 		if ( in_array( 'line_items', $includes, true ) ) {
 			$product_ids = array();
@@ -521,7 +521,7 @@ trait OrderAbilityTrait {
 				array_push( $items, ...array_values( $order->get_shipping_methods() ), ...array_values( $order->get_fees() ), ...array_values( $order->get_coupons() ), ...array_values( $order->get_items( $custom_types ) ) );
 			}
 		}
-		ExtensibleAbilities::prime( 'order_item', $items );
+		ExtensibleAbilitiesRuntime::prime( 'order_item', $items );
 
 		$formatted = array();
 		foreach ( $orders as $order ) {
@@ -583,7 +583,7 @@ trait OrderAbilityTrait {
 					continue;
 				}
 
-				$line_item = ExtensibleAbilities::add_fields_to_object(
+				$line_item = ExtensibleAbilitiesRuntime::add_fields_to_object(
 					self::format_line_item_for_response( $item ),
 					'order_item',
 					$item
@@ -620,7 +620,7 @@ trait OrderAbilityTrait {
 			)
 		);
 
-		return ExtensibleAbilities::add_fields_to_object( $data, 'order', $order );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'order', $order );
 	}
 
 	/**
@@ -716,7 +716,7 @@ trait OrderAbilityTrait {
 		foreach ( $lines as $key => list( $items, $format ) ) {
 			$data[ $key ] = array();
 			foreach ( $items as $item ) {
-				$line = ExtensibleAbilities::add_fields_to_object( $format( $item ), 'order_item', $item );
+				$line = ExtensibleAbilitiesRuntime::add_fields_to_object( $format( $item ), 'order_item', $item );
 				if ( is_wp_error( $line ) ) {
 					return $line;
 				}
