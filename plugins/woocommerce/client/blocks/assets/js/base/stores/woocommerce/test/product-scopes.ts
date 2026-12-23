@@ -399,6 +399,34 @@ describe( 'woocommerce store – product scopes', () => {
 		} );
 	} );
 
+	it.each( [
+		[ 'a scope declares', scope( 22, blueS, 'shared' ) ],
+		[ 'the template gives', undefined ],
+	] )(
+		'does not apply the selection %s to a record of another product',
+		( _, declaration ) => {
+			publishTemplate( {
+				productId: 22,
+				variation: blueS,
+				scopeName: 'shared',
+			} );
+			state.productScopes.shared = {
+				draftCartItem: { id: 23, quantity: 2 },
+			};
+
+			declare( declaration );
+
+			expect( state.productScope.productId ).toBe( 23 );
+			expect( state.productScope.variation ).toBeNull();
+			expect( state.productScope.productVariation ).toBeNull();
+			expect( state.productScope.draftCartItem ).toEqual( {
+				id: 23,
+				variation: null,
+				quantity: 2,
+			} );
+		}
+	);
+
 	describe( 'a scope object held in a variable', () => {
 		const members = ( {
 			productId,

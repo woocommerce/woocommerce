@@ -237,7 +237,9 @@ type RecordDraft = ProductScopeRecord[ 'draftCartItem' ];
 /**
  * The draft of a scope: its record's, with the declared product and selection
  * for what the record doesn't say. A record says nothing about the selection
- * until it has a `variation`, and `null` there is an empty selection.
+ * until it has a `variation`, and `null` there is an empty selection. The
+ * declared selection is the declared product's, so a record of another product
+ * never takes it.
  */
 const toDraft = (
 	recordDraft: RecordDraft | undefined,
@@ -245,14 +247,17 @@ const toDraft = (
 	declaredVariation: SelectedAttributes[] | null
 ): DraftCartItem => {
 	const recordVariation = recordDraft?.variation;
+	const id = recordDraft?.id ?? declaredProductId;
+	const impliedVariation =
+		id === declaredProductId ? declaredVariation : null;
 	return {
 		...recordDraft,
-		id: recordDraft?.id ?? declaredProductId,
+		id,
 		variation:
 			recordDraft &&
 			( recordVariation !== undefined || 'variation' in recordDraft )
 				? ( recordVariation ?? null )
-				: declaredVariation,
+				: impliedVariation,
 		quantity: recordDraft?.quantity ?? 1,
 	};
 };
@@ -297,7 +302,8 @@ const toWritableDraft = (
 			if ( key === 'variation' ) {
 				recordDraft.variation = copySelection( value );
 			} else {
-				// The declared selection is another product's.
+				// An explicit `null`, so that writing the declared product
+				// back later does not bring its declared selection back.
 				if ( key === 'id' && value !== recordDraft.id ) {
 					recordDraft.variation = null;
 				}

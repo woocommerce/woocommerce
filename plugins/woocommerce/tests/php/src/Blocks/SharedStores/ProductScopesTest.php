@@ -242,6 +242,49 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The selection a scope declares, or the template gives, does not apply to a record of another product.
+	 */
+	public function test_record_of_another_product_has_no_declared_selection(): void {
+		wp_interactivity_state(
+			'woocommerce',
+			array(
+				'template' => array(
+					'productId' => 22,
+					'variation' => $this->blue_s(),
+					'scopeName' => 'shared',
+				),
+			)
+		);
+		$this->seed_records(
+			array(
+				'shared' => array(
+					'draftCartItem' => array(
+						'id'       => 23,
+						'quantity' => 2,
+					),
+				),
+			)
+		);
+
+		$this->render( $this->declare( $this->scope( 22, $this->blue_s(), 'shared' ) ) . $this->declare( null ) );
+
+		$this->assertCount( 2, $this->read );
+		foreach ( $this->read as $scope ) {
+			$this->assertSame( 23, $scope['productId'] );
+			$this->assertNull( $scope['variation'] );
+			$this->assertNull( $scope['productVariation'] );
+			$this->assertSame(
+				array(
+					'id'        => 23,
+					'quantity'  => 2,
+					'variation' => null,
+				),
+				$scope['draftCartItem']
+			);
+		}
+	}
+
+	/**
 	 * @testdox Use case 4: a tile without a selector shows the product, and a tile with one the selected variation.
 	 */
 	public function test_collection_tiles_resolve_their_product(): void {

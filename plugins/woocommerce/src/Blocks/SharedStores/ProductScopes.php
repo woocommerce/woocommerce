@@ -115,7 +115,13 @@ final class ProductScopes {
 
 		$draft      = is_array( $record['draftCartItem'] ?? null ) ? $record['draftCartItem'] : null;
 		$product_id = $draft['id'] ?? $declared_id;
-		$variation  = null !== $draft && array_key_exists( 'variation', $draft ) ? $draft['variation'] : $declared_sel;
+
+		if ( null !== $draft && array_key_exists( 'variation', $draft ) ) {
+			$variation = $draft['variation'];
+		} else {
+			// The declared selection is the declared product's, so a record of another product never takes it.
+			$variation = $product_id === $declared_id ? $declared_sel : null;
+		}
 
 		$base_product      = null !== $product_id ? self::get_product( (int) $product_id ) : null;
 		$product_variation = null !== $base_product && ProductType::VARIABLE === ( $base_product['type'] ?? null ) && ! empty( $variation )

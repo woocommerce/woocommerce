@@ -312,7 +312,7 @@ A nested declaration replaces the outer one whole: an inner scope reads none of 
 `state.productScope` resolves the nearest declaration:
 
 -   `scopeName` is the declared name, else the template's name for a scope that takes its product from the template, else `null`.
--   `productId` and `variation` are the record's, else the declaration's, else the template's.
+-   `productId` and `variation` are the record's, else the declaration's, else the template's. A declared or template selection belongs to its product: over a record of another product, `variation` is `null` until one is written.
 -   `draftCartItem` is `{ id, variation, quantity, …extension props }`: what the shopper has picked and typed, shaped as `add-item` takes it. `quantity` is 1 until written. In a cart row it is `null`.
 -   `isCartRow` is `true` in a cart row and `false` everywhere else.
 
@@ -351,7 +351,7 @@ if ( productScope.draftCartItem ) {
 }
 ```
 
--   The first write creates the record with the scope's product and what was written. Until a selection is written, the record says nothing about it, so scopes that share a name each keep the selection they declare. The store keeps its own copy of an assigned selection.
+-   The first write creates the record with the scope's product and what was written. Until a selection is written, the record says nothing about it, so scopes that share a name each keep the selection they declare for that product. The store keeps its own copy of an assigned selection.
 -   Writing a different `productId` leaves the scope with no selection until one is written, whatever it declares, and keeps the record's quantity and extension props.
 -   A scope held in a variable follows its own writes: its `productId`, `variation` and `draftCartItem` give what the scope now has, so its draft can be posted right away. Read `state.productScope` again for the other members (`product`, `cartItem` and the rest) and for what another scope wrote.
 -   Deleting an extension prop from `draftCartItem` removes it from the record, and deleting `quantity` returns it to 1. Deleting `id` or `variation` throws; write them instead.
