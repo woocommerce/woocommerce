@@ -36340,12 +36340,6 @@ parameters:
 			path: src/Admin/API/Reports/Customers/Controller.php
 
 		-
-			message: '#^@param int \$customer_id does not accept actual type of parameter\: int\|false\.$#'
-			identifier: parameter.phpDocType
-			count: 1
-			path: src/Admin/API/Reports/Customers/DataStore.php
-
-		-
 			message: '#^@param int \$customer_id does not accept actual type of parameter\: int\|true\.$#'
 			identifier: parameter.phpDocType
 			count: 1
