@@ -575,7 +575,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 				'status' => 'trash',
 			)
 		);
-		$this->assertSame( 'woocommerce_ability_product_review_trash_with_extensions', $mixed->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_trash_with_extensions', $mixed->get_error_code() );
 		$this->assertTrue( $trashed['changed'] );
 		$this->assertSame( array( 'deleting', 'trashed ' . $id, 'saved 0' ), $log, 'The validator sees the trash move as a delete, and the after-save callback gets the review as trashed, not saved.' );
 	}

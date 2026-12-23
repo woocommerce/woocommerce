@@ -190,7 +190,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_attribute_slug_change_unconfirmed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_slug_change_unconfirmed', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertSame(
 			array(

@@ -665,7 +665,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_code_required', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_code_required', $result->get_error_code() );
 	}
 	/**
 	 * @testdox Should report the stored status when a creation filter changes it.

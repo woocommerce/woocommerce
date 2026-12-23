@@ -204,7 +204,7 @@ class ProductReviewUpdate extends ActionableAbility {
 
 			if ( $this->wrote_fields ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_review_trash_with_extensions',
+					'woocommerce_ability_trash_with_extensions',
 					__( 'A review cannot get extension fields in the call that moves it to the trash. First call this ability with the extension fields and no status, then call it again with status "trash" and no extensions.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);

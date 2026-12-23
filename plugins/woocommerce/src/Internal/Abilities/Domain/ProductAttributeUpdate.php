@@ -144,7 +144,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 		if ( isset( $changes['slug'] ) && true !== ( $input['confirm_slug_change'] ?? false ) ) {
 			$usage = self::count_product_attribute_usage( $subject->slug );
 			return new \WP_Error(
-				'woocommerce_ability_product_attribute_slug_change_unconfirmed',
+				'woocommerce_ability_slug_change_unconfirmed',
 				sprintf(
 					/* translators: 1: current attribute taxonomy, such as pa_colour, 2: new attribute taxonomy. */
 					__( 'Changing the slug renames the taxonomy %1$s to %2$s. Products and variations keep their values, but saved filter links, term archive URLs and code that use %1$s stop working.', 'woocommerce' ),

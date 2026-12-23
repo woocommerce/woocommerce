@@ -233,7 +233,7 @@ trait CouponAbilityTrait {
 
 			if ( '' === $code ) {
 				return new \WP_Error(
-					'woocommerce_ability_coupon_code_required',
+					'woocommerce_coupon_code_required',
 					__( 'Coupon code is required.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);

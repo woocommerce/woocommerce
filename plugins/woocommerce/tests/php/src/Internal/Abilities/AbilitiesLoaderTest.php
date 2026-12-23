@@ -5305,7 +5305,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce_order_billing_email_invalid',
 				'woocommerce_order_shipping_postcode_invalid',
 				'woocommerce_order_line_not_found',
-				'woocommerce_ability_order_line_item_target_invalid',
+				'woocommerce_ability_line_item_target_invalid',
 			),
 			$result->get_error_codes()
 		);
@@ -5407,7 +5407,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'   => array( 'city' => 'After' ),
 					'line_items' => array( array( 'quantity' => 2 ) ),
 				),
-				'woocommerce_ability_order_line_item_target_invalid',
+				'woocommerce_ability_line_item_target_invalid',
 				'product_id',
 			),
 			'unknown product'     => array(
@@ -5436,7 +5436,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'       => array( 'city' => 'After' ),
 					'shipping_lines' => array( array( 'total' => '1.00' ) ),
 				),
-				'woocommerce_ability_order_shipping_line_method_title_required',
+				'woocommerce_ability_shipping_line_method_title_required',
 				'method_title',
 			),
 		);

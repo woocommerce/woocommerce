@@ -141,7 +141,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	public static function execute( array $input ) {
 		if ( ! isset( $input['amount'] ) && ! isset( $input['line_items'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_refund_missing_amount',
+				'woocommerce_ability_missing_amount',
 				__( 'No amount or lines to refund were sent, so no refund was created. Send amount, line_items, or both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -227,7 +227,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 
 		if ( $allowed_id > 0 && ! $allowed_found && ! self::repeats_older_refund( $order, $allowed_id, $fingerprint, $resolved_fingerprint ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_refund_duplicate_mismatch',
+				'woocommerce_ability_duplicate_mismatch',
 				sprintf(
 					/* translators: %d: refund ID. */
 					__( 'Refund %d is not a refund of this order with the same amount and lines, so no refund was created. Send allow_duplicate_of only with the refund ID that a duplicate error returned, and the same input as that call.', 'woocommerce' ),

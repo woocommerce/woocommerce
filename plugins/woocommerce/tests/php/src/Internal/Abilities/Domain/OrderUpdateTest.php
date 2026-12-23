@@ -241,7 +241,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing(
 			array(
-				'woocommerce_ability_order_shipping_line_method_title_required',
+				'woocommerce_ability_shipping_line_method_title_required',
 				'woocommerce_order_shipping_line_total_invalid',
 				'woocommerce_order_line_not_found',
 			),
@@ -420,7 +420,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 				'woocommerce_order_product_not_found',
 				'woocommerce_order_product_variable',
 				'woocommerce_order_line_item_quantity_invalid',
-				'woocommerce_ability_order_line_item_target_invalid',
+				'woocommerce_ability_line_item_target_invalid',
 			),
 			$error->get_error_codes()
 		);

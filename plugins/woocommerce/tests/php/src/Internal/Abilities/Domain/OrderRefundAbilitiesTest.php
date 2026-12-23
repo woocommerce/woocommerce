@@ -490,7 +490,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate_mismatch', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_duplicate_mismatch', $result->get_error_code() );
 		$this->assertStringStartsWith( 'Refund ' . $named['refund']['id'] . ' is not a refund of this order with the same amount and lines,', $result->get_error_message() );
 		$this->assertCount( $count, wc_get_order( $order->get_id() )->get_refunds() );
 	}
@@ -533,7 +533,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$result = $this->refund( array( 'id' => $order->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_missing_amount', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_missing_amount', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertStringContainsString( 'Send amount, line_items, or both.', $result->get_error_message() );
 		$this->assertNull( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'woocommerce_ability_order_refund_lock_' . $order->get_id() ) ) );
@@ -564,9 +564,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should refuse allow_duplicate_of when the input does not repeat that refund, and not copy the refund from its ID.
-	 * @testWith [{"amount":"5"}, 0, "woocommerce_ability_order_refund_duplicate_mismatch"]
-	 *           [{"amount":"10"}, 99999999, "woocommerce_ability_order_refund_duplicate_mismatch"]
-	 *           [{}, 0, "woocommerce_ability_order_refund_missing_amount"]
+	 * @testWith [{"amount":"5"}, 0, "woocommerce_ability_duplicate_mismatch"]
+	 *           [{"amount":"10"}, 99999999, "woocommerce_ability_duplicate_mismatch"]
+	 *           [{}, 0, "woocommerce_ability_missing_amount"]
 	 *
 	 * @param array  $input      Input sent with allow_duplicate_of.
 	 * @param int    $allowed_id Refund ID to send, or 0 for the ID of the refund made first.

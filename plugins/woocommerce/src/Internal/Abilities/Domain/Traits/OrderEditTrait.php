@@ -139,7 +139,7 @@ trait OrderEditTrait {
 		if ( empty( $line['id'] ) ) {
 			if ( empty( $line['method_title'] ) ) {
 				return new \WP_Error(
-					'woocommerce_ability_order_shipping_line_method_title_required',
+					'woocommerce_ability_shipping_line_method_title_required',
 					__( 'A new shipping line needs a method_title. Send method_title, or send the id of the shipping line to change.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);

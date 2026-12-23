@@ -378,7 +378,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 		$result = OrdersQuery::execute( array( 'search' => $search ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_search_empty', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_search_empty', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
