@@ -4,10 +4,14 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\MultiLocationInventory;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\Locations\Location;
 use Automattic\WooCommerce\Internal\Locations\LocationCapability;
+use Automattic\WooCommerce\Internal\Locations\LocationDataStore;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\PosLocationSeeder;
 use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController;
+use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryService;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
 use WC_Unit_Test_Case;
 
 /**
@@ -87,7 +91,7 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		$locations->method( 'get_table_names' )->willReturn( array() );
 		$locations->expects( $this->once() )->method( 'create_tables' );
 		$sut = new ProductInventoryController();
-		$sut->init( $locations, $seeder );
+		$sut->init( $locations, $seeder, wc_get_container()->get( DatabaseUtil::class ) );
 		remove_all_actions( 'woocommerce_installed' );
 		$sut->register();
 
@@ -104,7 +108,7 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		$seeder = $this->createMock( PosLocationSeeder::class );
 		$seeder->method( 'maybe_seed' )->willThrowException( new \TypeError( 'Broken callback.' ) );
 		$sut = new ProductInventoryController();
-		$sut->init( wc_get_container()->get( LocationsController::class ), $seeder );
+		$sut->init( wc_get_container()->get( LocationsController::class ), $seeder, wc_get_container()->get( DatabaseUtil::class ) );
 
 		$sut->maybe_install();
 
@@ -122,7 +126,7 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		$seeder = $this->createMock( PosLocationSeeder::class );
 		$seeder->expects( $this->never() )->method( 'maybe_seed' );
 		$sut = new ProductInventoryController();
-		$sut->init( $locations, $seeder );
+		$sut->init( $locations, $seeder, wc_get_container()->get( DatabaseUtil::class ) );
 
 		$sut->maybe_install();
 
@@ -134,5 +138,136 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_uninstall_table_list_includes_feature_tables(): void {
 		$this->assertSame( array(), array_diff( $this->sut->get_table_names(), \WC_Install::get_tables() ) );
+	}
+
+	/**
+	 * @testdox Deleting a location deletes its stock rows and keeps other locations' rows.
+	 */
+	public function test_deleting_location_deletes_its_stock_rows(): void {
+		$service = wc_get_container()->get( ProductInventoryService::class );
+
+		$deleted    = $this->create_location();
+		$deleted_id = $deleted->get_id();
+
+		$kept = $this->create_location();
+
+		$service->set_stock( 42, $deleted_id, 5.0 );
+		$service->set_stock( 42, $kept->get_id(), 7.0 );
+
+		$deleted->delete();
+
+		$this->assertEquals( 0.0, $service->get_stock( 42, $deleted_id ), 'Stock for the deleted location must be removed.' );
+		$this->assertEquals( 7.0, $service->get_stock( 42, $kept->get_id() ), 'Stock for other locations must stay.' );
+	}
+
+	/**
+	 * @testdox A failed stock delete keeps the location and its stock, so the delete can be retried.
+	 */
+	public function test_failed_stock_delete_keeps_the_location(): void {
+		global $wpdb;
+		$service  = wc_get_container()->get( ProductInventoryService::class );
+		$location = $this->create_location();
+		$id       = $location->get_id();
+		$service->set_stock( 42, $id, 5.0 );
+
+		$table    = $wpdb->prefix . 'wc_product_inventory';
+		$break    = function ( $query ) use ( $table ) {
+			$is_stock_delete = 0 === stripos( ltrim( $query ), 'DELETE' ) && false !== strpos( $query, $table );
+			return $is_stock_delete ? 'DELETE FROM missing_table_for_test' : $query;
+		};
+		$caught   = null;
+		$suppress = $wpdb->suppress_errors();
+		add_filter( 'query', $break );
+		try {
+			$location->delete();
+		} catch ( \Exception $e ) {
+			$caught = $e;
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$this->assertNotNull( $caught, 'delete() must throw when the stock rows cannot be deleted.' );
+		$this->assertSame( $id, $location->get_id() );
+		$this->assertTrue( ( new LocationDataStore() )->location_exists( $id ), 'The location must be restored.' );
+		$this->assertEquals( 5.0, $service->get_stock( 42, $id ) );
+
+		$location->delete();
+
+		$this->assertFalse( ( new LocationDataStore() )->location_exists( $id ), 'A second delete must work.' );
+		$this->assertEquals( 0.0, $service->get_stock( 42, $id ) );
+	}
+
+	/**
+	 * @testdox Permanently deleting a product deletes its stock rows and its variations' rows; trashing keeps them.
+	 */
+	public function test_deleting_product_deletes_its_stock_rows(): void {
+		$service     = wc_get_container()->get( ProductInventoryService::class );
+		$location    = $this->create_location();
+		$location_id = $location->get_id();
+
+		$simple       = \WC_Helper_Product::create_simple_product();
+		$variable     = \WC_Helper_Product::create_variation_product();
+		$variation_id = $variable->get_children()[0];
+		$kept         = \WC_Helper_Product::create_simple_product();
+		$simple_id    = $simple->get_id();
+
+		$service->set_stock( $simple_id, $location_id, 5.0 );
+		$service->set_stock( $variation_id, $location_id, 3.0 );
+		$service->set_stock( $kept->get_id(), $location_id, 7.0 );
+
+		$simple->delete();
+		$this->assertEquals( 5.0, $service->get_stock( $simple_id, $location_id ), 'A trashed product can be restored, so its stock must stay.' );
+
+		wc_get_product( $simple_id )->delete( true );
+		$variable->delete( true );
+
+		$this->assertEquals( 0.0, $service->get_stock( $simple_id, $location_id ), 'Stock for the deleted product must be removed.' );
+		$this->assertEquals( 0.0, $service->get_stock( $variation_id, $location_id ), 'Stock for a deleted variable product\'s variation must be removed.' );
+		$this->assertEquals( 7.0, $service->get_stock( $kept->get_id(), $location_id ), 'Stock for other products must stay.' );
+	}
+
+	/**
+	 * @testdox create_tables() creates wc_product_inventory with one row per product and location.
+	 */
+	public function test_create_tables_creates_table_with_unique_product_location(): void {
+		global $wpdb;
+
+		$table      = $this->sut->get_table_name();
+		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
+		$this->assertStringContainsString( 'UNIQUE KEY `product_location` (`product_id`,`location_id`)', $create_sql );
+		$this->assertStringNotContainsString( '`variation_id`', $create_sql, 'Stock is keyed by the id that manages it, as in wc_reserved_stock.' );
+		$this->assertStringContainsString( '`low_stock_amount` decimal(19,6) DEFAULT NULL', $create_sql );
+	}
+
+	/**
+	 * @testdox create_tables() adds a column that is missing from an existing table.
+	 *
+	 * @ddlInTransaction The test is about dbDelta adding a column; it writes no rows before the ALTER.
+	 */
+	public function test_create_tables_adds_missing_column_to_existing_table(): void {
+		global $wpdb;
+
+		$table = $this->sut->get_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Trusted table name; the test needs a table from before the column existed.
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN low_stock_amount" );
+		$this->assertEmpty( $wpdb->get_results( "SHOW COLUMNS FROM {$table} LIKE 'low_stock_amount'" ) );
+
+		$this->sut->create_tables();
+
+		$this->assertCount( 1, $wpdb->get_results( "SHOW COLUMNS FROM {$table} LIKE 'low_stock_amount'" ) );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange
+	}
+
+	/**
+	 * Create and save a location.
+	 */
+	private function create_location(): Location {
+		$location = new Location();
+		$location->set_name( 'Shop' );
+		$location->set_capabilities( array( LocationCapability::POS ) );
+		$location->save();
+		return $location;
 	}
 }
