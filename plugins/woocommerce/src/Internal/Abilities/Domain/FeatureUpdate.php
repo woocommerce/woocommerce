@@ -28,7 +28,6 @@ class FeatureUpdate extends AbstractDomainAbility implements AbilityDefinition {
 		'blueprint',
 		'cost_of_goods_sold',
 		'order_attribution',
-		'order_withdrawal',
 		'rate_limit_checkout',
 	);
 

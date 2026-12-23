@@ -256,17 +256,17 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_update_checks_incompatible_plugins_when_turning_on(): void {
 		$this->declare_incompatible_plugins( array( 'active/active.php' ) );
-		update_option( 'woocommerce_feature_order_withdrawal_enabled', 'no' );
+		update_option( 'woocommerce_feature_cost_of_goods_sold_enabled', 'no' );
 
-		$refused = $this->update_feature( 'order_withdrawal', true );
+		$refused = $this->update_feature( 'cost_of_goods_sold', true );
 
 		$this->assertWPError( $refused );
 		$this->assertSame( 'woocommerce_feature_incompatible_plugins', $refused->get_error_code() );
 		$this->assertStringContainsString( 'Plugin active/active.php', $refused->get_error_message() );
-		$this->assertSame( 'no', get_option( 'woocommerce_feature_order_withdrawal_enabled' ) );
+		$this->assertSame( 'no', get_option( 'woocommerce_feature_cost_of_goods_sold_enabled' ) );
 
-		update_option( 'woocommerce_feature_order_withdrawal_enabled', 'yes' );
-		$off = $this->update_feature( 'order_withdrawal', false );
+		update_option( 'woocommerce_feature_cost_of_goods_sold_enabled', 'yes' );
+		$off = $this->update_feature( 'cost_of_goods_sold', false );
 
 		$this->assertNotWPError( $off );
 		$this->assertFalse( $off['feature']['enabled'] );
