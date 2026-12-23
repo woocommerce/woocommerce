@@ -861,7 +861,7 @@
 										+ '</span>').insertAfter( this );
 								}
 								// Only allow saving when no price field in the modal is invalid.
-								const hasInvalidPrice = modal.find( '.wc-shipping-invalid-price' ).length > 0;
+								const hasInvalidPrice = modal.find( '.wc-shipping-modal-price.wc-shipping-invalid-price' ).length > 0;
 								modal.find( '#btn-ok' ).prop( 'disabled', hasInvalidPrice );
 								modal.find( '.wc-shipping-method-add-class-costs' ).toggle( ! hasInvalidPrice );
 							});
