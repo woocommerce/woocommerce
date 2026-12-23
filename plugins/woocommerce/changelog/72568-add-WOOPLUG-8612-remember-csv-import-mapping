@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Start the fulfillments CSV mapping step with the columns you mapped last time, when the file has the same headers.
