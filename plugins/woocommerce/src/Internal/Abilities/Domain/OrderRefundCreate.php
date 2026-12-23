@@ -467,7 +467,7 @@ class OrderRefundCreate extends ActionableAbility {
 			$saved = $saved || ( null !== $tagged && $refund === $tagged );
 		};
 
-		$has_listeners = has_action( 'woocommerce_create_refund' );
+		$listeners = array_sum( array_map( 'count', $GLOBALS['wp_filter']['woocommerce_create_refund']->callbacks ?? array() ) );
 		add_action( 'woocommerce_create_refund', $tag, PHP_INT_MIN, 2 );
 		add_action( 'woocommerce_create_refund', $check, PHP_INT_MAX );
 		add_action( 'woocommerce_before_order_refund_object_save', $watch_paid, PHP_INT_MIN );
@@ -558,12 +558,7 @@ class OrderRefundCreate extends ActionableAbility {
 				);
 			}
 			// The other listeners of the hook ran before the refusal, and some gateways refund the payment there.
-			return ! $has_listeners ? $refused : new \WP_Error(
-				$refused->get_error_code(),
-				/* translators: %s: error message. */
-				sprintf( __( '%s No refund was recorded, but an extension may already have refunded the payment. Check with the merchant and the payment gateway before you refund again.', 'woocommerce' ), $refused->get_error_message() ),
-				$refused->get_error_data()
-			);
+			return 0 === $listeners ? $refused : new \WP_Error( $refused->get_error_code(), self::warn_about_payment( $refused->get_error_message() ), $refused->get_error_data() );
 		}
 
 		if ( $crashed && null === $tagged ) {
@@ -575,7 +570,8 @@ class OrderRefundCreate extends ActionableAbility {
 			);
 		}
 
-		return self::create_error( $result, $order_id, $lock_error, $saved || $crashed, $paid, $refund_payment && ! $crashed );
+		// A single listener is the one that declined the refund. With more, another one may have refunded the payment before it.
+		return self::create_error( $result, $order_id, $lock_error, $saved || $crashed, $paid, $refund_payment && ! $crashed, null !== $tagged && $listeners > 1 );
 	}
 
 	/**
@@ -657,6 +653,17 @@ class OrderRefundCreate extends ActionableAbility {
 	}
 
 	/**
+	 * Add to a refusal that an extension may already have refunded the payment.
+	 *
+	 * @param string $reason Why the refund was refused.
+	 * @return string
+	 */
+	private static function warn_about_payment( string $reason ): string {
+		/* translators: %s: error message. */
+		return sprintf( __( '%s No refund was recorded, but an extension may already have refunded the payment. Check with the merchant and the payment gateway before you refund again.', 'woocommerce' ), $reason );
+	}
+
+	/**
 	 * The error of a failed wc_create_refund() call that did not retain its refund.
 	 * An extension may have moved money in a callback, so the error warns against retrying.
 	 *
@@ -666,9 +673,10 @@ class OrderRefundCreate extends ActionableAbility {
 	 * @param bool           $saved          Whether the refund was saved after woocommerce_create_refund, or a callback crashed.
 	 * @param bool           $paid           Whether the gateway refunded the payment.
 	 * @param bool           $refund_payment Whether the call asked the gateway to refund the payment.
+	 * @param bool           $maybe_paid     Whether an extension may have refunded the payment before another one declined the refund.
 	 * @return \WP_Error
 	 */
-	private static function create_error( $result, int $order_id, ?\WP_Error $lock_error, bool $saved, bool $paid, bool $refund_payment ): \WP_Error {
+	private static function create_error( $result, int $order_id, ?\WP_Error $lock_error, bool $saved, bool $paid, bool $refund_payment, bool $maybe_paid ): \WP_Error {
 		$reason = is_wp_error( $result ) ? $result->get_error_message() : __( 'The refund could not be created.', 'woocommerce' );
 
 		if ( null !== $lock_error ) {
@@ -676,7 +684,7 @@ class OrderRefundCreate extends ActionableAbility {
 		}
 
 		if ( ! $saved ) {
-			return new \WP_Error( 'woocommerce_order_refund_declined', $reason, array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_order_refund_declined', $maybe_paid ? self::warn_about_payment( $reason ) : $reason, array( 'status' => 400 ) );
 		}
 
 		if ( $refund_payment && ! $paid ) {

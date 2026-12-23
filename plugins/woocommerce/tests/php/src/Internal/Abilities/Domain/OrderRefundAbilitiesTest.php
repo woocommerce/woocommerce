@@ -260,11 +260,12 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the message of an extension that declines the refund by throwing, and save nothing.
+	 * @testdox Should return the message of an extension that declines the refund by throwing, save nothing, and warn about the payment when another extension listens too.
 	 */
 	public function test_returns_declined_refund_message(): void {
 		$order    = $this->create_order_without_lines();
 		$declined = null;
+		remove_all_actions( 'woocommerce_create_refund' );
 		add_action(
 			'woocommerce_create_refund',
 			static function ( $refund ) use ( &$declined ) {
@@ -286,6 +287,18 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 		$this->assertInstanceOf( \WC_Order_Refund::class, $declined );
 		$this->assertSame( 0, $declined->get_id(), 'The refund should be deleted, not only rolled back, for tables without transactions.' );
+
+		add_action( 'woocommerce_create_refund', '__return_null', 5 );
+		$result = $this->refund(
+			array(
+				'id'     => $order->get_id(),
+				'amount' => '5',
+			)
+		);
+
+		$this->assertSame( 'woocommerce_order_refund_declined', $result->get_error_code() );
+		$this->assertStringStartsWith( 'Team seats are still in use.', $result->get_error_message() );
+		$this->assertStringContainsString( 'may already have refunded the payment', $result->get_error_message(), 'Another listener ran before the one that declined, and may have moved the money.' );
 	}
 
 	/**
