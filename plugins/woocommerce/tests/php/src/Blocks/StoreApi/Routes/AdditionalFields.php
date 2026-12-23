@@ -2989,7 +2989,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 	/**
 	 * @testdox Fields hidden by a conditional rule are not saved to the order, whatever their location.
 	 */
-	public function test_hidden_fields_are_not_saved_to_order() {
+	public function test_hidden_fields_are_not_saved_to_order(): void {
 		$this->unregister_fields();
 
 		foreach ( array( 'address', 'contact', 'order' ) as $location ) {
@@ -3034,7 +3034,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 	/**
 	 * @testdox Fields that are visible because of a saved value stay on the order when the request omits additional fields, as express payments do.
 	 */
-	public function test_visible_fields_saved_in_session_are_kept_when_request_omits_them() {
+	public function test_visible_fields_saved_in_session_are_kept_when_request_omits_them(): void {
 		$this->unregister_fields();
 
 		\woocommerce_register_additional_checkout_field(
@@ -3082,7 +3082,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 	 *
 	 * @param bool $experimental_blocks Whether the experimental-blocks feature is enabled, which clears hidden fields earlier.
 	 */
-	public function test_visible_field_is_kept_when_the_field_it_depends_on_is_hidden( bool $experimental_blocks ) {
+	public function test_visible_field_is_kept_when_the_field_it_depends_on_is_hidden( bool $experimental_blocks ): void {
 		$this->unregister_fields();
 
 		$set_feature = function ( $features ) use ( $experimental_blocks ) {
@@ -3126,7 +3126,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 	/**
 	 * @testdox Address rules use the billing address for shipping when the store only ships to the billing address.
 	 */
-	public function test_hidden_shipping_fields_follow_the_billing_address_when_shipping_to_billing_only() {
+	public function test_hidden_shipping_fields_follow_the_billing_address_when_shipping_to_billing_only(): void {
 		$this->unregister_fields();
 		update_option( 'woocommerce_ship_to_destination', 'billing_only' );
 
@@ -3155,6 +3155,52 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		foreach ( array( '_wc_billing/', '_wc_shipping/' ) as $prefix ) {
 			$this->assertSame( '1', $order->get_meta( $prefix . 'plugin-namespace/hidden-in-ae' ) );
 			$this->assertFalse( $order->meta_exists( $prefix . 'plugin-namespace/hidden-in-gb' ) );
+		}
+	}
+
+	/**
+	 * @testdox Address rules compare the saved value, not the value formatted for display.
+	 */
+	public function test_address_rules_use_unformatted_values(): void {
+		$this->unregister_fields();
+
+		$company_type = "Smith's \"shop\"";
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/company-type',
+				'label'    => 'Company type',
+				'location' => 'address',
+				'type'     => 'text',
+			)
+		);
+		foreach ( array(
+			'hidden'  => array( 'const' => $company_type ),
+			'visible' => array( 'not' => array( 'const' => $company_type ) ),
+		) as $name => $rule ) {
+			\woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => "plugin-namespace/$name",
+					'label'    => $name,
+					'location' => 'address',
+					'type'     => 'checkbox',
+					'hidden'   => $this->get_property_rule( 'customer', 'address', $this->get_property_rule( 'plugin-namespace/company-type', null, $rule ) ),
+				)
+			);
+		}
+
+		$order = $this->place_order(
+			array(
+				'plugin-namespace/company-type' => $company_type,
+				'plugin-namespace/hidden'       => true,
+				'plugin-namespace/visible'      => true,
+			)
+		);
+
+		foreach ( array( '_wc_billing/', '_wc_shipping/' ) as $prefix ) {
+			$this->assertSame( $company_type, $order->get_meta( $prefix . 'plugin-namespace/company-type' ) );
+			$this->assertFalse( $order->meta_exists( $prefix . 'plugin-namespace/hidden' ), "$prefix hidden field should not be saved." );
+			$this->assertSame( '1', $order->get_meta( $prefix . 'plugin-namespace/visible' ), "$prefix visible field should be saved." );
 		}
 	}
 

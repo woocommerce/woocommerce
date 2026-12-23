@@ -520,9 +520,14 @@ trait ProcessCheckoutTrait {
 		// Express payments leave these fields out of the request, so fall back to the values saved on the order.
 		$rules_request = clone $request;
 		$rules_request->set_param( 'additional_fields', array_merge( $field_values, (array) ( $request['additional_fields'] ?? [] ) ) );
-		// Without addresses in the request, the rules use the session customer, which already has the addresses the order gets.
-		$rules_request->set_param( 'billing_address', null );
-		$rules_request->set_param( 'shipping_address', null );
+		// The posted addresses can differ from the ones on the order, e.g. when the store only ships to the billing address.
+		foreach ( [ 'billing', 'shipping' ] as $group ) {
+			$address = $order->get_address( $group );
+			foreach ( array_keys( $this->additional_fields_controller->get_all_fields_from_object( $order, $group ) ) as $key ) {
+				$address[ $key ] = $this->additional_fields_controller->get_field_from_object( $key, $order, $group, false );
+			}
+			$rules_request->set_param( $group . '_address', $address );
+		}
 		$document_object = $this->get_document_object_from_rest_request( $rules_request );
 
 		$contexts = [
