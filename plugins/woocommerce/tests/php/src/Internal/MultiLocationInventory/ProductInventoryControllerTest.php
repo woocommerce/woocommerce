@@ -108,7 +108,7 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		$seeder = $this->createMock( PosLocationSeeder::class );
 		$seeder->method( 'maybe_seed' )->willThrowException( new \TypeError( 'Broken callback.' ) );
 		$sut = new ProductInventoryController();
-		$sut->init( wc_get_container()->get( LocationsController::class ), $seeder );
+		$sut->init( wc_get_container()->get( LocationsController::class ), $seeder, wc_get_container()->get( DatabaseUtil::class ) );
 
 		$sut->maybe_install();
 

@@ -59,8 +59,28 @@ class ProductInventoryService {
 	 * @throws \Exception When the upsert fails.
 	 */
 	public function set_stock( int $product_id, int $location_id, float $quantity ): float {
-		$quantity = (float) wc_stock_amount( $quantity );
-		$this->write( $product_id, $location_id, 'quantity', $quantity );
+		global $wpdb;
+
+		$quantity   = (float) wc_stock_amount( $quantity );
+		$table_name = $this->get_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$result = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$table_name} ( product_id, location_id, quantity )
+				VALUES ( %d, %d, %f )
+				ON DUPLICATE KEY UPDATE quantity = VALUES( quantity )",
+				$product_id,
+				$location_id,
+				$quantity
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		if ( false === $result ) {
+			throw new \Exception( esc_html__( 'Failed to set product inventory.', 'woocommerce' ) );
+		}
+
 		return $quantity;
 	}
 
@@ -76,7 +96,7 @@ class ProductInventoryService {
 	public function increase_stock( int $product_id, int $location_id, float $quantity ): float {
 		$quantity = (float) wc_stock_amount( $quantity );
 		if ( $quantity > 0.0 ) {
-			$this->write( $product_id, $location_id, 'quantity', $quantity, true );
+			$this->change_stock( $product_id, $location_id, $quantity );
 		}
 		return $this->get_stock( $product_id, $location_id );
 	}
@@ -96,7 +116,7 @@ class ProductInventoryService {
 	public function decrease_stock( int $product_id, int $location_id, float $quantity ): float {
 		$quantity = (float) wc_stock_amount( $quantity );
 		if ( $quantity > 0.0 ) {
-			$this->write( $product_id, $location_id, 'quantity', -$quantity, true );
+			$this->change_stock( $product_id, $location_id, -$quantity );
 		}
 		return $this->get_stock( $product_id, $location_id );
 	}
@@ -132,32 +152,17 @@ class ProductInventoryService {
 	 * @throws \Exception When the upsert fails.
 	 */
 	public function set_low_stock_amount( int $product_id, int $location_id, ?float $amount ): void {
-		$this->write( $product_id, $location_id, 'low_stock_amount', null === $amount ? null : (float) wc_stock_amount( $amount ) );
-	}
-
-	/**
-	 * Write one column for a product at a location, in a single atomic query. Inserts the row if there is none.
-	 *
-	 * @param int        $product_id  Id of the product or variation that manages the stock.
-	 * @param int        $location_id Location id.
-	 * @param string     $column      Column to write: quantity or low_stock_amount.
-	 * @param float|null $value       Value to write.
-	 * @param bool       $add         Whether to add the value to the stored one instead of replacing it.
-	 * @throws \Exception When the query fails.
-	 */
-	private function write( int $product_id, int $location_id, string $column, ?float $value, bool $add = false ): void {
 		global $wpdb;
 
 		$table_name = $this->get_table_name();
-		$value      = null === $value ? 'NULL' : $wpdb->prepare( '%f', $value );
-		$new_value  = $add ? "{$column} + VALUES( {$column} )" : "VALUES( {$column} )";
+		$value      = null === $amount ? 'NULL' : $wpdb->prepare( '%f', (float) wc_stock_amount( $amount ) );
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table and column names; interpolated because %i is not supported by every $wpdb drop-in. $value is NULL or a prepared float.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in. $value is NULL or a prepared float.
 		$result = $wpdb->query(
 			$wpdb->prepare(
-				"INSERT INTO {$table_name} ( product_id, location_id, {$column} )
+				"INSERT INTO {$table_name} ( product_id, location_id, low_stock_amount )
 				VALUES ( %d, %d, {$value} )
-				ON DUPLICATE KEY UPDATE {$column} = {$new_value}",
+				ON DUPLICATE KEY UPDATE low_stock_amount = VALUES( low_stock_amount )",
 				$product_id,
 				$location_id
 			)
@@ -165,7 +170,38 @@ class ProductInventoryService {
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( false === $result ) {
-			throw new \Exception( esc_html__( 'Failed to save product inventory.', 'woocommerce' ) );
+			throw new \Exception( esc_html__( 'Failed to set the low stock amount.', 'woocommerce' ) );
+		}
+	}
+
+	/**
+	 * Add an amount to the stock for a product at a location, in one atomic query. Inserts the row if there is none.
+	 *
+	 * @param int   $product_id  Id of the product or variation that manages the stock.
+	 * @param int   $location_id Location id.
+	 * @param float $change      Amount to add. A negative amount reduces the stock.
+	 * @throws \Exception When the query fails.
+	 */
+	private function change_stock( int $product_id, int $location_id, float $change ): void {
+		global $wpdb;
+
+		$table_name = $this->get_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$result = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$table_name} ( product_id, location_id, quantity )
+				VALUES ( %d, %d, %f )
+				ON DUPLICATE KEY UPDATE quantity = quantity + VALUES( quantity )",
+				$product_id,
+				$location_id,
+				$change
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		if ( false === $result ) {
+			throw new \Exception( esc_html__( 'Failed to change product inventory.', 'woocommerce' ) );
 		}
 	}
 }
