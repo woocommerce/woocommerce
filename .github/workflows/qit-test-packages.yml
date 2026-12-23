@@ -160,6 +160,9 @@ jobs:
         permissions:
             actions: read
             contents: read
+        outputs:
+            checked-at: ${{ steps.newest.outputs.checked-at }}
+            published: ${{ steps.publish.outputs.published }}
         env:
             NO_COLOR: 1
             QIT_DISABLE_ONBOARDING: 'yes'
@@ -212,6 +215,7 @@ jobs:
                   SHA: ${{ github.sha }}
               run: |
                   if [[ $REF == refs/heads/trunk ]]; then
+                      echo "checked-at=$(date +%s)" >> "$GITHUB_OUTPUT"
                       nightly=$(bash plugins/woocommerce/tests/e2e/envs/qit/ci/nightly-commit.sh)
                       if [ "$nightly" != "$BUILT" ]; then
                           echo "::notice::The latest successful nightly is ${nightly:0:7}, so this run of ${BUILT:0:7} publishes nothing."
@@ -302,6 +306,7 @@ jobs:
                   php qit-cli/qit partner:add --user="$QIT_USER" --qit_token="$QIT_TOKEN"
 
             - name: 'Publish and confirm each label'
+              id: publish
               if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
                   REF: ${{ github.ref }}
@@ -310,6 +315,7 @@ jobs:
               run: |
                   read -ra labels <<< "$LABELS"
                   node plugins/woocommerce/tests/e2e/envs/qit/ci/publish.mjs qit-cli/qit "$RUNNER_TEMP/qit-packages" "${labels[@]}"
+                  echo "published=true" >> "$GITHUB_OUTPUT"
                   {
                       echo "### QIT test packages published"
                       for label in "${labels[@]}"; do
@@ -343,6 +349,7 @@ jobs:
 
             # This is `pnpm utils slack` without pnpm, so the Node or pnpm setup that broke the build can't stop its alert too.
             - name: 'Notify Slack'
+              id: slack
               env:
                   SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
                   SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
@@ -351,3 +358,71 @@ jobs:
                       Build: ${{ needs.build.result }}. Publish: ${{ needs.publish.result }}.${{ github.event_name == 'workflow_run' && format( '\nNightly builds: <{0}|{1}>.', github.event.workflow_run.html_url, github.event.workflow_run.conclusion ) || '' }}
                       <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View the run>
               run: node tools/monorepo-utils/bin/run slack "$MESSAGE"
+
+            # The artifact's name is the record: `close-alerts.mjs` reads the alert's kind and Slack timestamp from it.
+            - name: 'Record the trunk alert'
+              id: record
+              if: ${{ github.ref == 'refs/heads/trunk' && steps.slack.outputs.ts }}
+              continue-on-error: true
+              env:
+                  KIND: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && 'nightly' || 'publish' }}
+                  TS: ${{ steps.slack.outputs.ts }}
+              run: |
+                  echo "$KIND $TS" > "$RUNNER_TEMP/alert.txt"
+                  echo "name=qit-nightly-alert-$KIND-$TS" >> "$GITHUB_OUTPUT"
+
+            - name: 'Upload the alert record'
+              if: ${{ steps.record.outputs.name }}
+              continue-on-error: true
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+              with:
+                  name: ${{ steps.record.outputs.name }}
+                  path: ${{ runner.temp }}/alert.txt
+                  if-no-files-found: error
+                  retention-days: 90
+
+    # Keep it out of the notify job's `needs`: a failure here must not alert that nothing was published.
+    close-alerts:
+        name: 'Say in Slack that the trunk alerts are fixed'
+        needs: [build, publish]
+        if: ${{ github.ref == 'refs/heads/trunk' && needs.publish.outputs.published == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        continue-on-error: true
+        # One at a time, so two runs can't answer the same alert.
+        concurrency:
+            group: qit-close-alerts
+            cancel-in-progress: false
+            queue: max
+        permissions:
+            actions: read
+            contents: read
+        steps:
+            - name: 'Checkout'
+              uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  persist-credentials: false
+                  sparse-checkout: |
+                      plugins/woocommerce/tests/e2e/envs/qit/ci
+                      tools/monorepo-utils
+
+            - name: 'Reply to the alerts this publish fixes'
+              # Shorter than the job's, so there is always time left to record the answered alerts.
+              timeout-minutes: 8
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
+                  SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
+                  CHECKED_AT: ${{ needs.publish.outputs.checked-at }}
+                  COMMIT: ${{ needs.build.outputs.commit }}
+              run: node plugins/woocommerce/tests/e2e/envs/qit/ci/close-alerts.mjs tools/monorepo-utils/bin/run "$CHECKED_AT" "$COMMIT" "$RUNNER_TEMP/closed-alerts.txt"
+
+            # Also after a failed reply, so the alerts already answered aren't answered again. No file means none was.
+            - name: 'Record the answered alerts'
+              if: ${{ always() }}
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+              with:
+                  name: qit-nightly-closed-alerts-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/closed-alerts.txt
+                  if-no-files-found: ignore
+                  retention-days: 90

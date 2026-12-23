@@ -1,0 +1,204 @@
+/**
+ * Replies in the Slack thread of each open trunk alert that a publish of `nightly` fixes, and records the answered ones.
+ *
+ * Usage: node close-alerts.mjs <monorepo-utils-bin> <checked-at> <commit> <closed-alerts-file>
+ * <checked-at> is the Unix time just before the publish read which nightly was the newest, and <commit> is the one it
+ * published. Writes the Slack timestamp of each answered alert to <closed-alerts-file>, and no file when there is none.
+ */
+
+/**
+ * External dependencies
+ */
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+// The workflow names its artifacts with these prefixes.
+const ALERT_PREFIX = 'qit-nightly-alert-';
+const CLOSED_PREFIX = 'qit-nightly-closed-alerts-';
+const ALERT_NAME = new RegExp(
+	`^${ ALERT_PREFIX }(nightly|publish)-(\\d{10}\\.\\d{6})$`
+);
+// Bounds each GitHub and Slack call; the job's own timeout bounds the run.
+const CALL_TIMEOUT_MS = 60 * 1000;
+
+const { GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SERVER_URL } = process.env;
+
+const fail = ( message ) => {
+	console.error( `::error::${ message }` );
+	process.exit( 1 );
+};
+
+const runGh = ( args ) => {
+	const result = spawnSync( 'gh', args, {
+		encoding: 'utf-8',
+		stdio: [ 'ignore', 'pipe', 'inherit' ],
+		timeout: CALL_TIMEOUT_MS,
+	} );
+	if ( result.error || result.status !== 0 ) {
+		fail(
+			`gh ${ args.join( ' ' ) } failed: ${
+				result.error?.message ?? `exit ${ result.status }`
+			}. No alert was answered.`
+		);
+	}
+	return result.stdout;
+};
+
+const readFromGitHub = ( endpoint, filter ) =>
+	runGh( [
+		'api',
+		'--method',
+		'GET',
+		'--paginate',
+		`repos/${ GITHUB_REPOSITORY }/actions/${ endpoint }`,
+		'--jq',
+		filter,
+	] )
+		.split( '\n' )
+		.filter( Boolean )
+		.map( ( line ) => JSON.parse( line ) );
+
+// By event: a fork's pull request from a branch called trunk is listed here too, and GitHub can give this repository
+// as its head. GitHub allows re-runs for 30 days; the extra day covers one started at the end of them.
+const listTrunkRuns = ( workflow, events ) => {
+	const since = new Date( Date.now() - 31 * 86400 * 1000 )
+		.toISOString()
+		.slice( 0, 10 );
+	return events.flatMap( ( event ) =>
+		readFromGitHub(
+			`workflows/${ workflow }/runs?branch=trunk&event=${ event }&created=%3E%3D${ since }&per_page=100`,
+			'.workflow_runs[] | { id, run_attempt, run_started_at }'
+		)
+	);
+};
+
+const parseAlert = ( name ) => {
+	const [ , kind, ts ] = name.match( ALERT_NAME ) ?? [];
+	if ( ! ts ) {
+		console.log( `Skipped ${ name }: not a valid kind and timestamp.` );
+		return [];
+	}
+	return [ { kind, ts } ];
+};
+
+const readClosedAlerts = ( { runId, name } ) => {
+	const downloadPath = mkdtempSync( path.join( tmpdir(), 'closed-alerts-' ) );
+	runGh( [
+		'run',
+		'download',
+		String( runId ),
+		'--repo',
+		GITHUB_REPOSITORY,
+		'--name',
+		name,
+		'--dir',
+		downloadPath,
+	] );
+	const closed = readFileSync(
+		path.join( downloadPath, 'closed-alerts.txt' ),
+		'utf-8'
+	);
+	rmSync( downloadPath, { recursive: true } );
+	return closed.split( '\n' ).filter( Boolean );
+};
+
+const listOpenAlerts = () => {
+	const artifacts = listTrunkRuns( 'qit-test-packages.yml', [
+		'workflow_run',
+		'workflow_dispatch',
+	] ).flatMap( ( { id } ) =>
+		readFromGitHub(
+			`runs/${ id }/artifacts`,
+			'.artifacts[] | { name }'
+		).map( ( { name } ) => ( { runId: id, name } ) )
+	);
+	const closed = new Set(
+		artifacts
+			.filter( ( { name } ) => name.startsWith( CLOSED_PREFIX ) )
+			.flatMap( readClosedAlerts )
+	);
+	return artifacts
+		.filter( ( { name } ) => name.startsWith( ALERT_PREFIX ) )
+		.flatMap( ( { name } ) => parseAlert( name ) )
+		.filter( ( { ts } ) => ! closed.has( ts ) )
+		.sort( ( a, b ) => a.ts - b.ts );
+};
+
+const toUnixTime = ( date ) => Date.parse( date ) / 1000;
+
+// The start of the last nightly after `since` that this publish could already see as successful. Read by attempt,
+// because a run is listed with only its latest one, and a failed re-run would hide the one that succeeded.
+const latestNightlyStart = ( since, checkedAt ) => {
+	const starts = listTrunkRuns( 'nightly-builds.yml', [
+		'schedule',
+		'workflow_dispatch',
+	] )
+		.filter( ( run ) => toUnixTime( run.run_started_at ) > since )
+		.flatMap( ( { id, run_attempt: attempts } ) =>
+			Array.from( { length: attempts }, ( _, index ) =>
+				readFromGitHub(
+					`runs/${ id }/attempts/${ index + 1 }`,
+					'{ conclusion, run_started_at, updated_at }'
+				)
+			).flat()
+		)
+		.filter(
+			( attempt ) =>
+				attempt.conclusion === 'success' &&
+				toUnixTime( attempt.updated_at ) <= checkedAt
+		)
+		.map( ( attempt ) => toUnixTime( attempt.run_started_at ) );
+	return Math.max( 0, ...starts );
+};
+
+const reply = ( slackPath, ts, message ) => {
+	const { status } = spawnSync(
+		process.execPath,
+		[ slackPath, 'slack', message, '--reply-ts', ts ],
+		{ stdio: 'inherit', timeout: CALL_TIMEOUT_MS }
+	);
+	return status === 0;
+};
+
+const [ slackPath, checkedAtArgument, commit, closedAlertsPath ] =
+	process.argv.slice( 2 );
+const checkedAt = Number( checkedAtArgument );
+if ( ! slackPath || ! checkedAt || ! commit || ! closedAlertsPath ) {
+	fail(
+		'Usage: node close-alerts.mjs <monorepo-utils-bin> <checked-at> <commit> <closed-alerts-file>'
+	);
+}
+
+const openAlerts = listOpenAlerts();
+const oldestNightlyAlert = openAlerts.find(
+	( { kind } ) => kind === 'nightly'
+);
+const nightlyStart = oldestNightlyAlert
+	? latestNightlyStart( Number( oldestNightlyAlert.ts ), checkedAt )
+	: 0;
+
+const repositoryUrl = `${ GITHUB_SERVER_URL }/${ GITHUB_REPOSITORY }`;
+const shortCommit = commit.slice( 0, 7 );
+const message = [
+	`:done-2: *Fixed: \`nightly\` is published to QIT again*, from \`trunk\` at <${ repositoryUrl }/commit/${ commit }|${ shortCommit }>.`,
+	`<${ repositoryUrl }/actions/runs/${ GITHUB_RUN_ID }|View the run>`,
+].join( '\n' );
+
+for ( const { kind, ts } of openAlerts ) {
+	const isFixed =
+		Number( ts ) < checkedAt &&
+		( kind === 'publish' || Number( ts ) < nightlyStart );
+	if ( ! isFixed ) {
+		console.log( `Left the ${ kind } alert ${ ts } open.` );
+	} else if ( reply( slackPath, ts, message ) ) {
+		appendFileSync( closedAlertsPath, `${ ts }\n` );
+		console.log( `Answered the ${ kind } alert ${ ts }.` );
+	} else {
+		console.error(
+			`::error::Could not answer the ${ kind } alert ${ ts }.`
+		);
+		process.exitCode = 1;
+	}
+}
