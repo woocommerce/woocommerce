@@ -15,7 +15,7 @@ import type {
 	CartItemOutcome,
 	AddCartItemPayload,
 } from '../types';
-import type { DraftCartItem, ProductScopesState } from '../../product-scopes';
+import type { ProductScopesState } from '../../product-scopes';
 import { triggerAddedToCartEvent } from '../legacy-events';
 
 type MockStore = { state: Store[ 'state' ]; actions: Store[ 'actions' ] };
