@@ -244,6 +244,9 @@ class ExtensibleAbilities {
 	 * Use a validator for a rule on the whole object, or across fields. To check the value of one field, use the
 	 * `validate_callback` of the field instead.
 	 *
+	 * Refuse only a change that the extension would not allow in WP Admin either, such as removing one component of a
+	 * composite product from an order.
+	 *
 	 * Validators run for each object that a write ability is about to save or delete, after Core and each
 	 * `stage_callback` have changed it, and before anything is saved. Each validator runs, and the client
 	 * gets all refusals in one error, each code prefixed with the namespace as `<namespace>:<code>`. Validators
@@ -302,8 +305,9 @@ class ExtensibleAbilities {
 	 * callback must not cause side effects, such as sending email or making HTTP requests. Use
 	 * register_after_complete() for those.
 	 *
-	 * The saved objects have their final values, so a rule on a calculated value, such as a limit on the total of an
-	 * order, goes here. Put every other rule in a validator, because a refusal here cannot undo the side effects of
+	 * The saved objects have their final values, so a rule on a calculated value, such as "a deposit is not more than
+	 * the order total", goes here. As in a validator, refuse only what the extension would not allow in WP Admin either.
+	 * Put every other rule in a validator, because a refusal here cannot undo the side effects of
 	 * the WooCommerce hooks that ran during the save. The caches of other objects that those hooks changed can also keep
 	 * the refused data, such as the stock of a product when an order changes status.
 	 *
