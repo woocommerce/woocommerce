@@ -316,13 +316,13 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 		$can_install = current_user_can( 'install_plugins' );
 
 		foreach ( $products as $product ) {
-			if ( ! is_array( $product ) || empty( $product['id'] ) || empty( $product['slug'] ) || ! is_string( $product['slug'] ) ) {
+			if ( ! is_array( $product ) || empty( $product['id'] ) || empty( $product['slug'] ) || ! is_string( $product['slug'] ) || ! is_numeric( $product['raw_price'] ?? null ) ) {
 				continue;
 			}
 
 			$local = $local ?? self::get_local_products();
 			$type  = (string) ( $product['type'] ?? '' );
-			$price = (float) ( $product['raw_price'] ?? 0 );
+			$price = (float) $product['raw_price'];
 
 			if ( 'theme' === $type ) {
 				$theme     = $local['themes_by_product_id'][ (int) $product['id'] ] ?? $local['themes_by_slug'][ $product['slug'] ] ?? null;

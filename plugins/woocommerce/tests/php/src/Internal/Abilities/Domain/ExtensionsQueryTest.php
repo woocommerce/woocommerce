@@ -236,6 +236,28 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should leave out a product whose price is $situation rather than call it free.
+	 *
+	 * @testWith ["missing", null]
+	 *           ["not a number", "unknown"]
+	 *
+	 * @param string      $situation What is wrong with the price.
+	 * @param string|null $price     Price the Marketplace sends.
+	 */
+	public function test_leaves_out_products_without_a_price( string $situation, ?string $price ): void {
+		$this->bodies['*'] = $this->search_body(
+			array(
+				$this->free_product( array( 'raw_price' => $price ) ),
+				$this->product(),
+			)
+		);
+
+		$extensions = $this->sut->execute( array() )['extensions'];
+
+		$this->assertSame( array( 'woocommerce-product-bundles' ), array_column( $extensions, 'slug' ) );
+	}
+
+	/**
 	 * @testdox Should pass the term, category and page to the Marketplace search.
 	 */
 	public function test_passes_search_parameters(): void {
