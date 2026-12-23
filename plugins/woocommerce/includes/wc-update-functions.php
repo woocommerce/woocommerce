@@ -4375,6 +4375,68 @@ function wc_update_1140_add_mpn_to_product_lookup_table(): void {
 }
 
 /**
+ * Delete any REST API key assigned to a user that does not exist. Runs in batches of 250.
+ *
+ * @since 11.4.2
+ */
+function wc_update_1142_delete_api_keys_for_deleted_users(): bool {
+	global $wpdb;
+
+	$batch_size = 250;
+
+	$key_ids = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT k.key_id FROM {$wpdb->prefix}woocommerce_api_keys k
+			LEFT JOIN {$wpdb->users} u ON k.user_id = u.ID
+			WHERE u.ID IS NULL
+			LIMIT %d",
+			$batch_size
+		)
+	);
+
+	if ( empty( $key_ids ) ) {
+		return false;
+	}
+
+	$key_id_placeholders = implode( ', ', array_fill( 0, count( $key_ids ), '%d' ) );
+
+	$wpdb->query(
+		$wpdb->prepare(
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $key_id_placeholders is a fixed string of %d placeholders built above, not user input.
+			"DELETE FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id IN ( $key_id_placeholders )",
+			$key_ids
+		)
+	);
+
+	$logger = wc_get_logger();
+
+	if ( '' !== $wpdb->last_error ) {
+		if ( $logger ) {
+			$logger->error(
+				sprintf( 'Stopped deleting orphaned REST API keys: %s', $wpdb->last_error ),
+				array( 'source' => 'wc-updater' )
+			);
+		}
+
+		return false;
+	}
+
+	if ( $logger ) {
+		$logger->info(
+			sprintf(
+				'During the update to 11.4.2, WooCommerce deleted %d REST API key(s) whose assigned user no longer exists.',
+				count( $key_ids )
+			),
+			array(
+				'source' => 'wc-updater',
+			)
+		);
+	}
+
+	return true;
+}
+
+/**
  * Remove PHP objects from product default attributes, where WooCommerce only stores strings.
  *
  * Rows are decoded without allowing classes and written directly, so a stored object is never created. A row holding an object that
