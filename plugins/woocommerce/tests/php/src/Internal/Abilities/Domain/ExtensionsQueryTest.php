@@ -514,6 +514,31 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a product as active when any plugin file with its product ID is active.
+	 */
+	public function test_reports_active_when_any_file_with_the_product_id_is_active(): void {
+		$this->set_installed_plugins(
+			array(
+				'bundles-current/bundles.php'  => array(
+					'Name' => 'Product Bundles',
+					'Woo'  => '18716:abc123',
+				),
+				'bundles-old-copy/bundles.php' => array(
+					'Name' => 'Product Bundles',
+					'Woo'  => '18716:abc123',
+				),
+			)
+		);
+		update_option( 'active_plugins', array( 'bundles-current/bundles.php' ) );
+		$this->bodies['*'] = $this->search_body( array( $this->product() ) );
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertTrue( $extension['installed'] );
+		$this->assertTrue( $extension['active'] );
+	}
+
+	/**
 	 * @testdox Should report installed themes by folder name, and whether they are the active theme.
 	 */
 	public function test_reports_installed_and_active_themes(): void {
