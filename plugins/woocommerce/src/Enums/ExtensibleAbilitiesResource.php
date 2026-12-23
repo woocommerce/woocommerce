@@ -112,7 +112,8 @@ final class ExtensibleAbilitiesResource {
 
 	/**
 	 * The shipping zones. The ID is the zone ID, and every zone has the type `shipping_zone`. No list ability runs
-	 * query filters on it. Zones take no extension fields; validators and save callbacks run.
+	 * query filters on it. The zone abilities neither accept nor return extension fields; validators and save
+	 * callbacks run.
 	 *
 	 * @var string
 	 */
