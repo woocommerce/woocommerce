@@ -4,8 +4,10 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\StockNotifications;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Factory;
+use Automattic\WooCommerce\Internal\StockNotifications\Frontend\ProductPageIntegration;
 use Automattic\WooCommerce\Internal\StockNotifications\LegacyExtensionSupport;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
@@ -212,24 +214,24 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Old email links and theme forms are handled only on stores that have had the extension, without a query on other stores.
+	 * @testdox Old email links are handled only on requests that carry one, and theme forms only when the form is rendered.
 	 */
-	public function test_frontend_hooks_need_the_extension_to_have_been_installed(): void {
-		global $wpdb;
-
-		wp_load_alloptions();
-		$queries = $wpdb->num_queries;
+	public function test_frontend_hooks_are_added_only_when_needed(): void {
 		$this->sut->register();
 
-		$this->assertSame( $queries, $wpdb->num_queries );
 		$this->assertFalse( has_action( 'template_redirect', array( $this->sut, 'handle_template_redirect' ) ) );
 		$this->assertFalse( has_filter( 'wc_get_template', array( $this->sut, 'handle_wc_get_template' ) ) );
 
-		update_option( 'wc_bis_version', '3.4.0' );
-		$this->sut->register();
-
-		$this->assertSame( 9, has_action( 'template_redirect', array( $this->sut, 'handle_template_redirect' ) ) );
-		$this->assertSame( PHP_INT_MAX, has_filter( 'wc_get_template', array( $this->sut, 'handle_wc_get_template' ) ) );
+		foreach ( array( 'bis_ver', 'bis_unsub' ) as $key_arg ) {
+			$_GET = array( $key_arg => 'key' );
+			try {
+				$this->sut->register();
+				$this->assertSame( 9, has_action( 'template_redirect', array( $this->sut, 'handle_template_redirect' ) ), $key_arg );
+			} finally {
+				$_GET = array();
+				remove_action( 'template_redirect', array( $this->sut, 'handle_template_redirect' ), 9 );
+			}
+		}
 	}
 
 	/**
@@ -241,19 +243,17 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	 * @param string $contents Template contents.
 	 */
 	public function test_extension_form_override_is_replaced( string $contents ): void {
-		update_option( 'wc_bis_version', '3.4.0' );
-		$this->sut->register();
+		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		$this->init_stock_notifications_services();
 		$this->override_form( $contents );
 
-		$html = wc_get_template_html(
-			self::FORM_TEMPLATE,
-			array(
-				'product_id'       => 1,
-				'show_email_field' => true,
-				'button_class'     => 'button',
-				'is_visible'       => true,
-			)
-		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'stock_status' => ProductStockStatus::OUT_OF_STOCK ) );
+		$this->go_to( get_permalink( $product->get_id() ) );
+		$GLOBALS['product'] = $product; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		ob_start();
+		wc_get_container()->get( ProductPageIntegration::class )->maybe_render_form();
+		$html = ob_get_clean();
 
 		$this->assertStringContainsString( 'name="wc_bis_register"', $html );
 	}

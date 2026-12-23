@@ -33,11 +33,6 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 	private const LEGACY_ID_META_KEY_PREFIX = '_wc_bis_core_migration_legacy_id_';
 
 	/**
-	 * Option the extension saves when it's installed. It stays after the extension is deactivated or deleted.
-	 */
-	private const EXTENSION_VERSION_OPTION = 'wc_bis_version';
-
-	/**
 	 * Register the hooks.
 	 *
 	 * @internal
@@ -47,13 +42,10 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 		add_action( 'admin_notices', array( $this, 'handle_admin_notices' ) );
 		add_filter( 'woocommerce_admin_shared_settings', array( $this, 'handle_admin_shared_settings' ), 20 );
 
-		// Only stores that have had the extension need these. The option is autoloaded, and get_option() would query for it on every request where it's missing.
-		if ( ! isset( wp_load_alloptions()[ self::EXTENSION_VERSION_OPTION ] ) ) {
-			return;
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Email links carry a key, not a nonce.
+		if ( isset( $_GET['bis_ver'] ) || isset( $_GET['bis_unsub'] ) ) {
+			add_action( 'template_redirect', array( $this, 'handle_template_redirect' ), 9 );
 		}
-
-		add_action( 'template_redirect', array( $this, 'handle_template_redirect' ), 9 );
-		add_filter( 'wc_get_template', array( $this, 'handle_wc_get_template' ), PHP_INT_MAX, 5 );
 	}
 
 	/**

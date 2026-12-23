@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\Config;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\EligibilityService;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoint;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\SignupService;
+use Automattic\WooCommerce\Internal\StockNotifications\LegacyExtensionSupport;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use WC_Product;
 use WC_Product_Variation;
@@ -430,6 +431,8 @@ class ProductPageIntegration {
 			'button_class'     => $button_class,
 			'is_visible'       => $is_visible,
 		);
+
+		add_filter( 'wc_get_template', array( wc_get_container()->get( LegacyExtensionSupport::class ), 'handle_wc_get_template' ), PHP_INT_MAX, 5 ); // Remove with LegacyExtensionSupport.
 
 		// Changed in the rendered markup, so template overrides get it too.
 		$html = new \WP_HTML_Tag_Processor( wc_get_template_html( 'single-product/back-in-stock-form.php', $args ) );
