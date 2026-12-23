@@ -303,7 +303,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 	 *           [{"slug": "abcdefghijklmnopqrstuvwxyz0123"}, "woocommerce_product_attribute_slug_too_long"]
 	 *           [{"slug": "!!!"}, "woocommerce_product_attribute_slug_empty"]
 	 *           [{"name": "SIZE"}, "woocommerce_product_attribute_name_exists"]
-	 *           [{"name": "Size!"}, "woocommerce_ability_product_attribute_name_ambiguous"]
+	 *           [{"name": "Size!"}, "woocommerce_product_attribute_name_ambiguous"]
 	 *           [{"name": "<b></b>"}, "woocommerce_product_attribute_name_empty"]
 	 * @param array  $change Fields to send.
 	 * @param string $code   Expected error code.

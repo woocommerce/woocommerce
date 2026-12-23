@@ -126,9 +126,9 @@ trait ProductAttributeAbilityTrait {
 			}
 			if ( ( $slug_changed && wc_attribute_taxonomy_slug( (string) $attribute->attribute_label ) === $slug ) || ( $name_changed && $attribute->attribute_name === $name_slug ) ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_attribute_name_ambiguous',
+					'woocommerce_product_attribute_name_ambiguous',
 					/* translators: 1: attribute name, 2: existing attribute name. */
-					sprintf( __( 'Product writes could not tell "%1$s" apart from the global attribute "%2$s". Choose another name or slug.', 'woocommerce' ), $name, $attribute->attribute_label ),
+					sprintf( __( '"%1$s" is too similar to the global attribute "%2$s", so the two could be confused when an attribute is looked up by name. Choose another name or slug.', 'woocommerce' ), $name, $attribute->attribute_label ),
 					array(
 						'status' => 400,
 						'id'     => (int) $attribute->attribute_id,
