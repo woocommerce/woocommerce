@@ -305,7 +305,7 @@ class WC_Admin_Tests_API_Reports_Import extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertCount( 1, $reports );
+		$this->assertCount( 2, $reports );
 
 		// Delete all stats.
 		$request  = new WP_REST_Request( 'POST', $this->endpoint . '/delete' );
