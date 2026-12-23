@@ -26,9 +26,9 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 	private const SLUG_PATTERN = '^[a-z0-9-]+$';
 
 	/**
-	 * Fields of a WooCommerce.com product that the ability reads, the only ones it caches.
+	 * Fields of a WooCommerce.com product that the ability reads, the only ones it caches. Only promoted products have a label, even a null one.
 	 */
-	private const PRODUCT_FIELDS = array( 'id', 'slug', 'title', 'type', 'excerpt', 'vendor_name', 'raw_price', 'currency', 'billing_period', 'billing_period_interval', 'freemium_type', 'link', 'rating', 'reviews_count' );
+	private const PRODUCT_FIELDS = array( 'id', 'slug', 'title', 'type', 'excerpt', 'vendor_name', 'raw_price', 'currency', 'billing_period', 'billing_period_interval', 'freemium_type', 'link', 'rating', 'reviews_count', 'label' );
 
 	/**
 	 * Get the ability name.
@@ -181,7 +181,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			return $response;
 		}
 
-		// With no match, WooCommerce.com still returns promoted products, which are not results.
+		// With no match, WooCommerce.com still returns promoted products, which then cannot be results.
 		$products = $response['total_products'] > 0 ? $response['products'] : array();
 
 		return array(
@@ -359,6 +359,9 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 					$extension['billing_period_interval'] = (int) $interval;
 				}
 			}
+			if ( array_key_exists( 'label', $product ) ) {
+				$extension['promoted'] = true;
+			}
 			if ( 'primary' === ( $product['freemium_type'] ?? null ) ) {
 				$extension['has_free_plan'] = true;
 			}
@@ -500,6 +503,10 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 				),
 				'currency'                => array( 'type' => 'string' ),
 				'is_free'                 => array( 'type' => 'boolean' ),
+				'promoted'                => array(
+					'type'        => 'boolean',
+					'description' => __( 'Present when WooCommerce.com placed it as a promotion; it may also match the search.', 'woocommerce' ),
+				),
 				'has_free_plan'           => array(
 					'type'        => 'boolean',
 					'description' => __( 'Present when a free plan is available besides the price.', 'woocommerce' ),
