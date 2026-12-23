@@ -45,6 +45,10 @@ class CartMapper {
 			is_array( $context['messages'] ?? null ) ? $context['messages'] : array(),
 			$this->error_messages( (array) ( $cart['errors'] ?? array() ) )
 		);
+		$warning  = Utils::minor_unit_warning( $payload['currency'], (int) ( $cart['totals']['currency_minor_unit'] ?? wc_get_price_decimals() ) );
+		if ( null !== $warning ) {
+			$messages[] = $warning;
+		}
 		if ( ! empty( $messages ) ) {
 			$payload['messages'] = $messages;
 		}
