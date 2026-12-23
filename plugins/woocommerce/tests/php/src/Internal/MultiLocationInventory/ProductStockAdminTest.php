@@ -324,7 +324,7 @@ class ProductStockAdminTest extends WC_Unit_Test_Case {
 	private function render_inventory_tab( WC_Product $product_object ): string {
 		global $post, $thepostid;
 		$thepostid = $product_object->get_id();
-		$post      = get_post( $thepostid ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The view helpers read it; the base class resets it.
+		$post      = get_post( $thepostid ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The view helpers read it.
 		ob_start();
 		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-product-data-inventory.php';
 		return (string) ob_get_clean();
