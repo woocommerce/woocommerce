@@ -163,12 +163,22 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should list a user created outside WooCommerce with the customer role at once.
+	 * @testdox Should list a user created outside WooCommerce with the customer role at once, and pass their customer ID to the hook.
 	 */
 	public function test_lists_a_new_user_with_the_customer_role(): void {
-		$user_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$hook_ids = array();
+		add_action(
+			'woocommerce_analytics_update_customer',
+			function ( $customer_id ) use ( &$hook_ids ) {
+				$hook_ids[] = $customer_id;
+			}
+		);
 
-		$this->assertSame( array( $user_id ), array_column( $this->sut->execute( array( 'user_id' => $user_id ) )['customers'], 'user_id' ) );
+		$user_id   = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$customers = $this->sut->execute( array( 'user_id' => $user_id ) )['customers'];
+
+		$this->assertSame( array( $user_id ), array_column( $customers, 'user_id' ) );
+		$this->assertSame( array_column( $customers, 'id' ), $hook_ids );
 	}
 
 	/**

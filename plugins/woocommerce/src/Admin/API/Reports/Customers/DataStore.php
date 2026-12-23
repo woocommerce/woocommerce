@@ -1057,6 +1057,10 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		$results = $wpdb->replace( self::get_db_table_name(), $data, $format );
 
+		if ( ! $customer_id && $results ) {
+			$customer_id = $wpdb->insert_id;
+		}
+
 		/**
 		 * Fires when customser's reports are updated.
 		 *
