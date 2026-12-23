@@ -147,7 +147,7 @@ class ProductReviewUpdate extends ActionableAbility {
 		$this->wrote_fields = ! empty( array_filter( (array) ( $input['extensions'] ?? array() ) ) );
 		if ( ! isset( $input['status'] ) && ! $this->wrote_fields ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_review_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'No change was sent. Send a status or extension fields, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -169,7 +169,7 @@ class ProductReviewUpdate extends ActionableAbility {
 		$previous = $this->previous_status;
 		if ( ! array_key_exists( $previous, self::get_review_statuses() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_review_status_locked',
+				'woocommerce_product_review_status_locked',
 				'post-trashed' === $previous
 					? __( 'The product of this review is in the trash. Restore the product to moderate its reviews.', 'woocommerce' )
 					/* translators: %s: stored comment status. */
@@ -196,7 +196,7 @@ class ProductReviewUpdate extends ActionableAbility {
 			// wp_trash_comment() deletes permanently when trash is off, whatever the filter says.
 			if ( ! $trashable || EMPTY_TRASH_DAYS <= 0 ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_review_trash_not_supported',
+					'woocommerce_product_review_trash_not_supported',
 					__( 'This site deletes trashed comments immediately, so the review cannot be moved to the trash.', 'woocommerce' ),
 					array( 'status' => 501 )
 				);
@@ -204,7 +204,7 @@ class ProductReviewUpdate extends ActionableAbility {
 
 			if ( $this->wrote_fields ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_review_trash_with_extensions',
+					'woocommerce_ability_trash_with_extensions',
 					__( 'A review cannot get extension fields in the call that moves it to the trash. First call this ability with the extension fields and no status, then call it again with status "trash" and no extensions.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
@@ -236,7 +236,7 @@ class ProductReviewUpdate extends ActionableAbility {
 			$columns = array_diff_key( get_object_vars( $subject ), array( 'comment_approved' => true ) );
 			$updated = wp_update_comment( wp_slash( $columns ), true );
 			if ( is_wp_error( $updated ) ) {
-				return new \WP_Error( 'woocommerce_ability_product_review_update_failed', $updated->get_error_message(), array( 'status' => 500 ) );
+				return new \WP_Error( 'woocommerce_product_review_update_failed', $updated->get_error_message(), array( 'status' => 500 ) );
 			}
 		}
 
@@ -271,7 +271,7 @@ class ProductReviewUpdate extends ActionableAbility {
 
 		if ( true !== $ok ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_review_status_failed',
+				'woocommerce_product_review_status_failed',
 				is_wp_error( $ok ) ? $ok->get_error_message() : __( 'Failed to update the review status.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
@@ -280,7 +280,7 @@ class ProductReviewUpdate extends ActionableAbility {
 		$stored = get_comment( $review_id );
 		if ( ! $stored instanceof \WP_Comment ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_review_status_failed',
+				'woocommerce_product_review_status_failed',
 				__( 'The review could not be read back.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

@@ -18,20 +18,25 @@ import { afterEach, beforeEach, test } from 'node:test';
 const NIGHTLY_COMMIT = path.join( import.meta.dirname, 'nightly-commit.sh' );
 const MONDAY = 'a'.repeat( 40 );
 const TUESDAY = 'b'.repeat( 40 );
+const FORK = 'f'.repeat( 40 );
 
 let workPath;
 
 // Lists the runs and each run's artifacts through the script's own jq filters, and downloads from artifacts/<run>/<name>.
-// As on GitHub, the runs past the first page are listed only with --paginate.
+// As on GitHub, the listing can be limited to an event, and the runs past the first page are listed only with --paginate.
 const GH_STUB = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_DIR/calls"
 if [[ $1 == api ]]; then
 	response="$STUB_DIR/runs.json"
 	[[ "$*" =~ runs/([0-9]+)/artifacts ]] && response="$STUB_DIR/artifacts/\${BASH_REMATCH[1]}/list.json"
 	[[ -f "$response" ]] || { echo "HTTP 502" >&2; exit 1; }
-	if [[ $response == */runs.json && "$*" != *--paginate* ]]; then
+	if [[ $response == */runs.json ]]; then
+		[[ "$*" =~ event=([a-z_]+) ]] && event=\${BASH_REMATCH[1]}
 		[[ "$*" =~ per_page=([0-9]+) ]] && per_page=\${BASH_REMATCH[1]}
-		jq ".workflow_runs |= .[0:\${per_page:-30}]" "$response" > "$STUB_DIR/page.json"
+		[[ "$*" == *--paginate* ]] && per_page=1000
+		[[ -n "\${event:-}" && "$event" == "\${FAIL_EVENT:-}" ]] && { echo "HTTP 502" >&2; exit 1; }
+		jq --arg event "\${event:-}" --argjson per_page "\${per_page:-30}" \\
+			'.workflow_runs |= ( map( select( $event == "" or .event == $event ) ) | .[:$per_page] )' "$response" > "$STUB_DIR/page.json"
 		response="$STUB_DIR/page.json"
 	fi
 	exec jq -r "\${@: -1}" "$response"
@@ -54,14 +59,17 @@ afterEach( () => {
 
 const artifactsPath = ( id ) => path.join( workPath, `artifacts/${ id }` );
 
-// Each run is [ id, conclusion of its latest attempt, number of its latest attempt, when that attempt started ].
+// Each run is [ id, conclusion of its latest attempt, number of its latest attempt, when that attempt started, event ].
 const listRuns = ( ...runs ) => {
 	const workflowRuns = runs.map(
-		( [ id, conclusion, attempt, startedAt ] ) => ( {
+		( [ id, conclusion, attempt, startedAt, event = 'schedule' ] ) => ( {
 			id,
 			conclusion,
 			run_attempt: attempt,
 			run_started_at: startedAt,
+			event,
+			// GitHub gives this repository even for a review of a fork's pull request, so it can't tell the fork's runs apart.
+			head_repository: { full_name: 'woocommerce/woocommerce' },
 		} )
 	);
 	writeFileSync(
@@ -102,7 +110,7 @@ const recordCommit = ( id, attempt, commit, createdAt ) => {
 	}
 };
 
-const nightlyCommit = ( ...args ) =>
+const runNightlyCommit = ( args, env = {} ) =>
 	spawnSync( 'bash', [ NIGHTLY_COMMIT, ...args ], {
 		encoding: 'utf-8',
 		env: {
@@ -110,8 +118,11 @@ const nightlyCommit = ( ...args ) =>
 			PATH: `${ path.join( workPath, 'bin' ) }:${ process.env.PATH }`,
 			STUB_DIR: workPath,
 			GITHUB_REPOSITORY: 'woocommerce/woocommerce',
+			...env,
 		},
 	} );
+
+const nightlyCommit = ( ...args ) => runNightlyCommit( args );
 
 const assertFails = ( result, message ) => {
 	assert.equal( result.status, 1 );
@@ -181,6 +192,34 @@ test( 'counts a re-run of an older nightly as the latest, since it builds trunk 
 	assert.equal( nightlyCommit().stdout, `${ MONDAY }\n` );
 } );
 
+test( "ignores the records of a fork's pull request from its own trunk", () => {
+	for ( const event of [
+		'pull_request',
+		'pull_request_review',
+		'pull_request_review_comment',
+	] ) {
+		listRuns(
+			[ 3, 'success', 1, '2026-12-22T09:00:00Z', event ],
+			TUESDAY_RUN
+		);
+		recordCommit( 2, 1, TUESDAY, '2026-12-22T00:07:00Z' );
+		recordCommit( 3, 1, FORK, '2026-12-22T09:04:00Z' );
+
+		assert.equal( nightlyCommit().stdout, `${ TUESDAY }\n` );
+	}
+} );
+
+test( 'counts a nightly started by hand', () => {
+	listRuns(
+		[ 2, 'success', 1, '2026-12-22T09:00:00Z', 'workflow_dispatch' ],
+		MONDAY_RUN
+	);
+	recordCommit( 1, 1, MONDAY, '2026-12-21T00:07:00Z' );
+	recordCommit( 2, 1, TUESDAY, '2026-12-22T09:04:00Z' );
+
+	assert.equal( nightlyCommit().stdout, `${ TUESDAY }\n` );
+} );
+
 test( 'finds the newest record when its run is past the first page', () => {
 	const newerRuns = Array.from( { length: 100 }, ( _, index ) => [
 		200 - index,
@@ -220,6 +259,25 @@ test( 'fails when the latest nightly cannot be identified', () => {
 	assertFails( nightlyCommit(), /HTTP 502/ );
 	listRuns( TUESDAY_RUN, MONDAY_RUN );
 	assertFails( nightlyCommit(), /no Nightly builds run on trunk/ );
+} );
+
+test( 'fails when the scheduled or the manual runs cannot be listed, instead of using only the others', () => {
+	listRuns( MONDAY_RUN, [
+		2,
+		'success',
+		1,
+		'2026-12-22T09:00:00Z',
+		'workflow_dispatch',
+	] );
+	recordCommit( 1, 1, MONDAY, '2026-12-21T00:07:00Z' );
+	recordCommit( 2, 1, TUESDAY, '2026-12-22T09:04:00Z' );
+
+	for ( const event of [ 'schedule', 'workflow_dispatch' ] ) {
+		assertFails(
+			runNightlyCommit( [], { FAIL_EVENT: event } ),
+			/HTTP 502/
+		);
+	}
 } );
 
 test( "fails when one run's artifacts cannot be read, instead of using an older record", () => {

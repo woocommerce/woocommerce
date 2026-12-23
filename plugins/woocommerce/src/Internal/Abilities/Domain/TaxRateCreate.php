@@ -107,7 +107,7 @@ class TaxRateCreate extends AbstractDomainAbility implements AbilityDefinition {
 
 		$rate_id = (int) \WC_Tax::_insert_tax_rate( $columns );
 		if ( ! $rate_id ) {
-			return new \WP_Error( 'woocommerce_ability_tax_rate_create_failed', __( 'The tax rate could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_tax_rate_create_failed', __( 'The tax rate could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		$locations_error = self::write_rate_locations( $rate_id, $locations );
