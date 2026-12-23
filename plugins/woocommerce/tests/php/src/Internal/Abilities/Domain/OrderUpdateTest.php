@@ -1315,6 +1315,175 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should store each new line once when an extension saves the order while a line is added.
+	 */
+	public function test_stores_each_new_line_once_when_a_callback_saves_the_order(): void {
+		$this->set_feature( true );
+		$order    = wc_create_order();
+		$products = array( WC_Helper_Product::create_simple_product(), WC_Helper_Product::create_simple_product() );
+		add_action(
+			'woocommerce_new_order_item',
+			static function ( $item_id, $item ) {
+				if ( $item instanceof \WC_Order_Item_Product ) {
+					$item->get_order()->save();
+				}
+			},
+			10,
+			2
+		);
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array_map( static fn( $product ) => array( 'product_id' => $product->get_id() ), $products ),
+			)
+		);
+
+		$this->assertSame(
+			array( $products[0]->get_id(), $products[1]->get_id() ),
+			array_values( array_map( static fn( $item ) => $item->get_product_id(), wc_get_order( $order->get_id() )->get_items() ) )
+		);
+	}
+
+	/**
+	 * @testdox Should refuse a coupon line that a field changes directly, and accept apply_coupon() and remove_coupon() after the save.
+	 *
+	 * @testWith [""]
+	 *           ["tenoff"]
+	 * @param string $applied Coupon that the order has before the call. The fields toggle it.
+	 */
+	public function test_changes_coupons_only_after_the_save( string $applied ): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				$field = array(
+					'resource'     => 'order',
+					'namespace'    => 'test-ext',
+					'input_schema' => array( 'type' => 'boolean' ),
+				);
+				ExtensibleAbilities::register_field(
+					$field + array(
+						'field'          => 'toggle_line',
+						'stage_callback' => static function ( \WC_Order $order ) {
+							$lines = $order->get_items( 'coupon' );
+							if ( ! empty( $lines ) ) {
+								$order->remove_item( array_key_first( $lines ) );
+								return;
+							}
+							$line = new \WC_Order_Item_Coupon();
+							$line->set_code( 'tenoff' );
+							$order->add_item( $line );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					$field + array(
+						'field'               => 'toggle_coupon',
+						'after_save_callback' => static function ( \WC_Order $order ) {
+							if ( empty( $order->get_items( 'coupon' ) ) ) {
+								$order->apply_coupon( 'tenoff' );
+							} else {
+								$order->remove_coupon( 'tenoff' );
+							}
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		\WC_Helper_Coupon::create_coupon(
+			'tenoff',
+			'publish',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+		$order = wc_create_order();
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) ), 1 );
+		$order->calculate_totals();
+		if ( '' !== $applied ) {
+			$order->apply_coupon( $applied );
+		}
+		$state  = static fn() => array( (float) wc_get_order( $order->get_id() )->get_total(), ( new \WC_Coupon( 'tenoff' ) )->get_usage_count() );
+		$toggle = static fn( string $field ) => array(
+			'id'         => $order->get_id(),
+			'extensions' => array( 'test-ext' => array( $field => true ) ),
+		);
+		$with   = array( 9.0, 1 );
+		$out    = array( 10.0, 0 );
+
+		$error = $this->execute_error( $toggle( 'toggle_line' ) );
+		$this->assertSame( 'woocommerce_ability_coupon_line_changed', $error->get_error_code() );
+		$this->assertSame( '' === $applied ? $out : $with, $state() );
+
+		$this->execute( $toggle( 'toggle_coupon' ) );
+		$this->assertSame( '' === $applied ? $with : $out, $state() );
+	}
+
+	/**
+	 * @testdox Should change the note of an order that is not editable when a filter gives its lines other keys.
+	 *
+	 * @dataProvider feature_states
+	 * @param bool $enabled Whether the extensible abilities feature is on.
+	 */
+	public function test_changes_the_note_when_a_filter_changes_the_keys_of_the_lines( bool $enabled ): void {
+		$this->set_feature( $enabled );
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		add_filter( 'woocommerce_order_get_items', 'array_values' );
+
+		$this->execute(
+			array(
+				'id'            => $order->get_id(),
+				'customer_note' => 'Ring the bell',
+			)
+		);
+
+		$this->assertSame( 'Ring the bell', wc_get_order( $order->get_id() )->get_customer_note() );
+	}
+
+	/**
+	 * @testdox Should keep the total of an order when a field sets a line to the price it has.
+	 */
+	public function test_keeps_the_total_when_a_field_sets_the_same_price(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'price',
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static function ( \WC_Order $order, string $price ) {
+							foreach ( $order->get_items() as $item ) {
+								$item->set_subtotal( $price );
+								$item->set_total( $price );
+							}
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$order = wc_create_order();
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) ), 1 );
+		$order->set_total( '99' );
+		$order->save();
+		$input = array(
+			'id'         => $order->get_id(),
+			'extensions' => array( 'test-ext' => array( 'price' => '10.00' ) ),
+		);
+
+		$this->execute( $input );
+		$this->assertEquals( 99, wc_get_order( $order->get_id() )->get_total() );
+
+		$input['extensions']['test-ext']['price'] = '10.01';
+		$this->execute( $input );
+		$this->assertEquals( 10.01, wc_get_order( $order->get_id() )->get_total() );
+	}
+
+	/**
 	 * Register an order field that sets the status of the order.
 	 */
 	private static function register_status_field(): void {

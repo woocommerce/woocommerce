@@ -110,7 +110,7 @@ trait OrderEditTrait {
 		$this->products_to_add        = array();
 		$this->line_objects           = array();
 		$this->lines_sent             = false;
-		$this->lines_at_start         = $order->get_id() ? $order->get_items( self::line_types() ) : array();
+		$this->lines_at_start         = $order->get_id() ? self::lines_by_id( $order->get_items( self::line_types() ) ) : array();
 		$this->removal_labels         = array();
 		$this->removed_lines          = array();
 		$this->deleted_lines          = array();
@@ -157,8 +157,9 @@ trait OrderEditTrait {
 				if ( $is_product ) {
 					$this->changed_product_lines[] = $item;
 				}
-			} elseif ( ! empty( $item->get_changes() ) ) {
-				$changed = true;
+			} elseif ( self::has_new_values( $item ) ) {
+				$changed         = true;
+				$coupons_changed = $coupons_changed || $is_coupon;
 				if ( $is_product && array_key_exists( 'quantity', $item->get_changes() ) && ! in_array( $item, $this->changed_product_lines, true ) ) {
 					$this->changed_product_lines[] = $item;
 				}
@@ -301,6 +302,20 @@ trait OrderEditTrait {
 	 */
 	private static function line_label( \WC_Order_Item $item ): string {
 		return $item->get_id() ? 'line ' . $item->get_id() : 'new line "' . $item->get_name() . '"';
+	}
+
+	/**
+	 * The refusal of a coupon line that a field added, removed or changed, because the line alone does not update the
+	 * usage of the coupon or check its limits. WC_Order::apply_coupon() and WC_Order::remove_coupon() do.
+	 *
+	 * @return \WP_Error
+	 */
+	private static function coupon_line_changed(): \WP_Error {
+		return new \WP_Error(
+			'woocommerce_ability_coupon_line_changed',
+			__( 'An extension field changed a coupon line of the order directly, so nothing was saved. The extension must call apply_coupon() or remove_coupon() on the order in its after_save_callback, which also update the coupon usage.', 'woocommerce' ),
+			array( 'status' => 500 )
+		);
 	}
 
 	/**
