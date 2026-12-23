@@ -19,6 +19,11 @@ defined( 'ABSPATH' ) || exit;
  */
 class FilterData {
 	/**
+	 * The most price ranges counted in one call. Each range adds a column to the count query.
+	 */
+	private const MAX_PRICE_RANGES = 10;
+
+	/**
 	 * Instance of QueryClauses.
 	 *
 	 * @var QueryClausesGenerator
@@ -132,7 +137,7 @@ class FilterData {
 	 * Count the products in each price range.
 	 *
 	 * A product counts in a range when selecting that range would show it.
-	 * A range end of 0 means no limit on that side.
+	 * A range end of 0 means no limit on that side. Only the first 10 ranges are counted.
 	 *
 	 * @since 11.5.0
 	 *
@@ -144,6 +149,8 @@ class FilterData {
 		if ( empty( $ranges ) ) {
 			return array();
 		}
+
+		$ranges = array_slice( $ranges, 0, self::MAX_PRICE_RANGES );
 
 		$query_vars = $this->get_query_vars_with_default_post_status( $query_vars );
 		$extra      = array( 'ranges' => $ranges );
