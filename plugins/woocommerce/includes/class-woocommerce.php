@@ -479,6 +479,7 @@ final class WooCommerce {
 		$container->get( ProductUtil::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\Locations\LocationsController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\MultiLocationInventory\ProductStockAdmin::class )->register();
 
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\MainQueryController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\CacheController::class )->register();
