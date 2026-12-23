@@ -214,7 +214,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_returns_error_when_filter_returns_no_list(): void {
 		add_filter( 'woocommerce_marketing_channels', '__return_false' );
-		$this->expect_logged_error( 'type array' );
+		$this->expect_logged_error( 'array_values()' );
 
 		$result = $this->sut->execute();
 
