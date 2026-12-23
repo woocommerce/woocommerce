@@ -65,7 +65,7 @@ if ( $image_id > 0 ) {
     in_array( $extension, $allowed, true )
 ) {
 				$thumbnail = sprintf(
-					'<a href="%1$s" class="thickbox wc-order-item-image-preview">%2$s</a>',
+					'<a href="%1$s" class="wc-order-item-image-preview">%2$s</a>',
 					esc_url( $full_image ),
 					$thumbnail
 				);
