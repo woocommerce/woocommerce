@@ -287,6 +287,36 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An id given as text is read as its number, with and without a record.
+	 */
+	public function test_text_id_is_read_as_its_number(): void {
+		$this->seed_records(
+			array(
+				'typed' => array(
+					'draftCartItem' => array(
+						'id'       => 22,
+						'quantity' => 2,
+					),
+				),
+			)
+		);
+		$with_record    = $this->scope( 22, $this->blue_m(), 'typed' );
+		$without_record = $this->scope( 22, $this->blue_m(), 'other' );
+
+		$with_record['productId']    = '22';
+		$without_record['productId'] = '22';
+
+		$this->render( $this->declare( $with_record ) . $this->declare( $without_record ) );
+		$find   = wp_interactivity_state( 'woocommerce' )['findProductScope'];
+		$scopes = array( ...$this->read, $find( $with_record ), $find( $without_record ) );
+
+		$this->assertSame( array( 22, 22, 22, 22 ), array_column( $scopes, 'productId' ) );
+		$this->assertSame( array( 22, 22, 22, 22 ), array_column( array_column( $scopes, 'draftCartItem' ), 'id' ) );
+		$this->assertSame( array( 2, 1, 2, 1 ), array_column( array_column( $scopes, 'draftCartItem' ), 'quantity' ) );
+		$this->assertSame( array( 101, 101, 101, 101 ), array_column( array_column( $scopes, 'product' ), 'id' ) );
+	}
+
+	/**
 	 * @testdox Use case 4: a tile without a selector shows the product, and a tile with one the selected variation.
 	 */
 	public function test_collection_tiles_resolve_their_product(): void {

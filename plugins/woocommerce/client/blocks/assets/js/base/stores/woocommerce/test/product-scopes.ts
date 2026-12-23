@@ -410,6 +410,35 @@ describe( 'woocommerce store – product scopes', () => {
 		}
 	);
 
+	it.each( [
+		[ 'an element', () => state.productScope ],
+		[
+			'findProductScope',
+			( ref: ProductScopeDeclaration ) => state.findProductScope( ref ),
+		],
+	] )(
+		'reads an id given as text as its number for %s, with and without a record',
+		( _, read ) => {
+			const ref = scope( '22' as unknown as number, blueM, 'typed' );
+			declare( ref );
+
+			expect( read( ref ).productId ).toBe( 22 );
+			expect( read( ref ).draftCartItem ).toEqual( {
+				id: 22,
+				variation: blueM,
+				quantity: 1,
+			} );
+
+			state.productScopes.typed = {
+				draftCartItem: { id: 22, quantity: 2 },
+			};
+
+			expect( read( ref ).productId ).toBe( 22 );
+			expect( read( ref ).product?.name ).toBe( 'T-shirt - Blue, M' );
+			expect( draftOf( read( ref ) ).quantity ).toBe( 2 );
+		}
+	);
+
 	describe( 'a scope kept in a variable', () => {
 		const members = ( {
 			productId,

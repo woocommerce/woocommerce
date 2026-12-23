@@ -23,10 +23,10 @@ if ( ! isset( $_COOKIE['woocommerce-blocks-test-product-scopes'] ) ) {
 /**
  * A declaration with every key.
  *
- * @param int|null    $product_id    The product.
- * @param array|null  $variation     The selection, as attribute label => term slug.
- * @param string|null $scope_name    The scope name.
- * @param string|null $cart_item_key The cart item key.
+ * @param int|string|null $product_id    The product.
+ * @param array|null      $variation     The selection, as attribute label => term slug.
+ * @param string|null     $scope_name    The scope name.
+ * @param string|null     $cart_item_key The cart item key.
  * @return array
  */
 function product_scopes_test_scope( $product_id, $variation = null, $scope_name = null, $cart_item_key = null ) {
@@ -154,8 +154,16 @@ function product_scopes_test_page( $page ) {
 			wp_interactivity_state(
 				'woocommerce',
 				array(
-					'cart'     => array( 'items' => $fixture['cartItems'] ),
-					'template' => product_scopes_test_scope( 22, array( 'Color' => 'blue', 'Size' => 's' ), 't-shirt-page' ),
+					'cart'          => array( 'items' => $fixture['cartItems'] ),
+					'productScopes' => array(
+						'typed' => array(
+							'draftCartItem' => array(
+								'id'       => 22,
+								'quantity' => 2,
+							),
+						),
+					),
+					'template'      => product_scopes_test_scope( 22, array( 'Color' => 'blue', 'Size' => 's' ), 't-shirt-page' ),
 				)
 			);
 			$rows = '<ul data-testid="rows" data-wp-context=\'{"productScope":null}\'><template data-wp-each--product-scope="state.cartItemScopes" data-wp-each-key="context.productScope.cartItemKey"><li>' . $readout . '</li></template></ul>';
@@ -169,7 +177,8 @@ function product_scopes_test_page( $page ) {
 				'tshirt'
 			)
 				. '<div data-testid="template">' . $readout . '</div>'
-				. product_scopes_test_declare( product_scopes_test_scope( null, null, null, 'removed' ), $readout, 'missing-row' );
+				. product_scopes_test_declare( product_scopes_test_scope( null, null, null, 'removed' ), $readout, 'missing-row' )
+				. product_scopes_test_declare( product_scopes_test_scope( '22', array( 'Color' => 'blue', 'Size' => 'm' ), 'typed' ), $readout, 'text-id' );
 
 		case 'tshirt':
 		case 'tshirt-green':

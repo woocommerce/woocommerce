@@ -162,6 +162,11 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 			'scope-name': 't-shirt-page',
 			product: 'T-shirt - Blue, S',
 		} );
+		expect( byTestId( 'text-id' )[ 0 ] ).toMatchObject( {
+			'product-id': '22',
+			product: 'T-shirt - Blue, M',
+			quantity: '2',
+		} );
 		expect( byTestId( 'missing-row' )[ 0 ] ).toMatchObject( {
 			'product-id': '',
 			product: '',

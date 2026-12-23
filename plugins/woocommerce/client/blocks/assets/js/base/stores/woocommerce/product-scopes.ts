@@ -121,7 +121,9 @@ const { state: productsState } = store< ProductsStore >(
 const toDeclaration = (
 	ref: Partial< ProductScopeDeclaration > | null | undefined
 ): ProductScopeDeclaration => ( {
-	productId: ref?.productId ?? null,
+	// Untyped code can give the id as text, such as one from a data attribute.
+	productId:
+		( ref?.productId ?? null ) === null ? null : Number( ref?.productId ),
 	variation: ref?.variation ?? null,
 	scopeName: ref?.scopeName ?? null,
 	cartItemKey: ref?.cartItemKey ?? null,
