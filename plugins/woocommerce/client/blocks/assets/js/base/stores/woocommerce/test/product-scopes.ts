@@ -439,6 +439,38 @@ describe( 'woocommerce store – product scopes', () => {
 		}
 	);
 
+	it.each( [
+		[
+			'productId',
+			( target: ProductScope, id: number ) => ( target.productId = id ),
+		],
+		[
+			"the draft's id",
+			( target: ProductScope, id: number ) =>
+				( draftOf( target ).id = id ),
+		],
+	] )(
+		'stores an id written as text to %s as its number, which keeps the selection of the product the scope has',
+		( _, write ) => {
+			declare( scope( 22, blueM, 'typed' ) );
+
+			write( state.productScope, '22' as unknown as number );
+
+			expect( state.productScopes.typed ).toEqual( {
+				draftCartItem: { id: 22 },
+			} );
+			expect( state.productScope.product?.name ).toBe(
+				'T-shirt - Blue, M'
+			);
+
+			write( state.productScope, '25' as unknown as number );
+
+			expect( state.productScopes.typed ).toEqual( {
+				draftCartItem: { id: 25, variation: null },
+			} );
+		}
+	);
+
 	describe( 'a selection that is not a list of entries', () => {
 		const [ blue, m ] = blueM;
 		// Gives a selection from one place, and returns the scope that reads it.

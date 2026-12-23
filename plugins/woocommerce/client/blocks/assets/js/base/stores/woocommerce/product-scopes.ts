@@ -118,12 +118,15 @@ const { state: productsState } = store< ProductsStore >(
 	{ lock: universalLock }
 );
 
+// Untyped code can give an id as text, such as one from a data attribute or a
+// `<select>`.
+const toProductId = ( id: number | null | undefined ): number | null =>
+	( id ?? null ) === null ? null : Number( id );
+
 const toDeclaration = (
 	ref: Partial< ProductScopeDeclaration > | null | undefined
 ): ProductScopeDeclaration => ( {
-	// Untyped code can give the id as text, such as one from a data attribute.
-	productId:
-		( ref?.productId ?? null ) === null ? null : Number( ref?.productId ),
+	productId: toProductId( ref?.productId ),
 	variation: ref?.variation ?? null,
 	scopeName: ref?.scopeName ?? null,
 	cartItemKey: ref?.cartItemKey ?? null,
@@ -317,12 +320,15 @@ const createDraft = (
 			const recordDraft = getWritableRecordDraft();
 			if ( key === 'variation' ) {
 				recordDraft.variation = readSelection( value );
-			} else {
+			} else if ( key === 'id' ) {
+				const id = toProductId( value );
 				// An explicit `null`, so that writing the declared product
 				// back later does not bring its declared selection back.
-				if ( key === 'id' && value !== recordDraft.id ) {
+				if ( id !== recordDraft.id ) {
 					recordDraft.variation = null;
 				}
+				recordDraft.id = id;
+			} else {
 				recordDraft[ String( key ) ] = value;
 			}
 			return true;

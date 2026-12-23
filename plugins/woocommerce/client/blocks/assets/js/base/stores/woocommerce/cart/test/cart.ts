@@ -1178,6 +1178,41 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			}
 		);
 
+		it( 'raises the line of a product written to the scope as text, with no second line and no notice', async () => {
+			mockBatchFetchReturning(
+				makeServerCart( [
+					makeKeyedLine( { key: 'K', id: 25, quantity: 3 } ),
+				] )
+			);
+			const { actions, state } = await loadDraft();
+			const notices = spyOnUpdateNotices();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ) ] );
+			let shownWhileSending: unknown;
+			const batchFetch = global.fetch;
+			global.fetch = jest.fn(
+				async ( ...args: Parameters< typeof fetch > ) => {
+					shownWhileSending = state.cart.items.map(
+						( { key, quantity } ) => [ key, quantity ]
+					);
+					return batchFetch( ...args );
+				}
+			);
+			const productScope = state.findProductScope( {
+				productId: 22,
+				scopeName: 'gift',
+			} );
+
+			productScope.productId = '25' as unknown as number;
+			await runAction(
+				actions.addCartItem(
+					productScope.draftCartItem as AddCartItemPayload
+				)
+			);
+
+			expect( shownWhileSending ).toEqual( [ [ 'K', 3 ] ] );
+			expect( notices ).toEqual( [] );
+		} );
+
 		it.each( [
 			[ 'null', null ],
 			[ 'a single payload', { id: 25 } ],

@@ -352,6 +352,7 @@ if ( productScope.draftCartItem ) {
 ```
 
 -   The first write creates the record with the scope's product and what was written. Until a selection is written, the record says nothing about it, so scopes that share a name each keep the selection they declare for that product. The store keeps its own copy of an assigned selection.
+-   An id written as text, such as the value of a `<select>`, is stored as its number.
 -   Writing a different `productId` leaves the scope with no selection until one is written, whatever it declares, and keeps the record's quantity and extension props.
 -   Deleting an extension prop from `draftCartItem` removes it from the record, and deleting `quantity` returns it to 1. Deleting `id` or `variation` throws; write them instead.
 -   To return a scope to its declaration or the template, delete its record: `delete state.productScopes[ scopeName ]`.
