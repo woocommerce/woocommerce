@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ExtensionsQuery;
 use WC_Helper;
+use WC_Helper_API_Backoff;
 
 /**
  * Tests for the extensions-query ability, with WooCommerce.com stubbed.
@@ -70,6 +71,7 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		try {
+			WC_Helper_API_Backoff::clear( WC_Helper_API_Backoff::REQUEST_TYPE_MARKETPLACE_SEARCH );
 			wp_cache_delete( 'plugins', 'plugins' );
 			WC_Helper::flush_local_woo_products_cache();
 		} finally {
@@ -387,6 +389,11 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'woocommerce_marketplace_rate_limited', $result->get_error_code() );
 		$this->assertStringContainsString( '3 seconds', $result->get_error_message() );
 		$this->assertSame( 429, $result->get_error_data()['status'] );
+
+		$this->bodies['*'] = $this->search_body( array( $this->product() ) );
+
+		$this->assertSame( 'woocommerce_marketplace_rate_limited', $this->sut->execute( array( 'term' => 'other' ) )->get_error_code() );
+		$this->assertCount( 1, $this->requests, 'No request should go out until the wait has passed.' );
 	}
 
 	/**
