@@ -282,6 +282,15 @@ const toWritableDraft = (
 		return state.productScopes[ scopeName ].draftCartItem;
 	};
 
+	// Takes what the record says, and drops the keys it no longer has.
+	const sync = ( target: DraftCartItem, recordDraft: RecordDraft ) => {
+		const next = refresh( recordDraft );
+		Object.keys( target )
+			.filter( ( key ) => ! ( key in next ) )
+			.forEach( ( key ) => delete target[ key ] );
+		Object.assign( target, next );
+	};
+
 	return new Proxy( draft, {
 		set( target, key, value ) {
 			const recordDraft = getRecordDraft();
@@ -294,7 +303,7 @@ const toWritableDraft = (
 				}
 				recordDraft[ String( key ) ] = value;
 			}
-			Object.assign( target, refresh( recordDraft ) );
+			sync( target, recordDraft );
 			return true;
 		},
 		// Removes an extension prop, or returns `quantity` to 1. The product and
@@ -307,8 +316,7 @@ const toWritableDraft = (
 			}
 			const recordDraft = getRecordDraft();
 			delete recordDraft[ String( key ) ];
-			delete target[ String( key ) ];
-			Object.assign( target, refresh( recordDraft ) );
+			sync( target, recordDraft );
 			return true;
 		},
 	} );

@@ -1009,6 +1009,18 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( state.cart.items[ 0 ].quantity ).toBe( 3 );
 		} );
 
+		it( 'posts no gift message from a held draft written after its record is deleted', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state, draft } = await loadDraft();
+			seedCart( [] );
+
+			delete state.productScopes.gift;
+			draft.quantity = 3;
+			await runAction( actions.addCartItem( draft ) );
+
+			expect( captured[ 0 ].body ).toEqual( { id: 22, quantity: 3 } );
+		} );
+
 		it( 'batchAddCartItems posts each draft with its extension props', async () => {
 			const captured = mockBatchFetch();
 			const { actions, draft } = await loadDraft();

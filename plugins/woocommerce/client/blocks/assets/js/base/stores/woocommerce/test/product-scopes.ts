@@ -442,12 +442,22 @@ describe( 'woocommerce store – product scopes', () => {
 				draftCartItem: { id: 23, variation: red, quantity: 2 },
 			} );
 
+			draftOf( held ).gift_message = 'Happy birthday';
 			delete state.productScopes.held;
 			draftOf( held ).quantity = 4;
 			expect( members( held ) ).toEqual( {
 				productId: 22,
 				variation: blueM,
 				draftCartItem: { id: 22, variation: blueM, quantity: 4 },
+			} );
+
+			draftOf( held ).gift_message = 'Happy birthday';
+			delete draftOf( state.productScope ).gift_message;
+			draftOf( held ).quantity = 5;
+			expect( held.draftCartItem ).toEqual( {
+				id: 22,
+				variation: blueM,
+				quantity: 5,
 			} );
 		} );
 	} );
