@@ -52,7 +52,7 @@ trait ScheduledActionAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_scheduled_action_unavailable',
+			'woocommerce_ability_action_scheduler_unavailable',
 			__( 'Scheduled actions are not available right now.', 'woocommerce' ),
 			array( 'status' => 503 )
 		);
@@ -109,7 +109,7 @@ trait ScheduledActionAbilityTrait {
 		}
 
 		return self::load_scheduled_action( $id ) ?? new \WP_Error(
-			'woocommerce_ability_scheduled_action_not_found',
+			'woocommerce_scheduled_action_not_found',
 			__( 'Scheduled action not found. Finished actions are deleted after a while.', 'woocommerce' ),
 			array( 'status' => 404 )
 		);
@@ -127,7 +127,7 @@ trait ScheduledActionAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_scheduled_action_invalid_status',
+			'woocommerce_scheduled_action_invalid_status',
 			__( 'The queue already picked up this scheduled action and is about to run it.', 'woocommerce' ),
 			array( 'status' => 409 )
 		);
@@ -142,7 +142,7 @@ trait ScheduledActionAbilityTrait {
 	 */
 	private static function get_confirmation_error( \ActionScheduler_Action $action, string $effect ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_scheduled_action_confirmation_required',
+			'woocommerce_ability_unconfirmed',
 			sprintf(
 				/* translators: 1: action hook, 2: action group, 3: a sentence that says what the call does. */
 				__( 'Scheduled action %1$s (group: %2$s). %3$s', 'woocommerce' ),

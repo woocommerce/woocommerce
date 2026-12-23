@@ -90,7 +90,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 		$action = $loaded['action'];
 		if ( ! in_array( $action->get_hook(), self::CANCELABLE_HOOKS, true ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_scheduled_action_not_allowed',
+				'woocommerce_scheduled_action_not_allowed',
 				__( 'This scheduled action cannot be canceled here, because the store or an extension may depend on it.', 'woocommerce' ),
 				array( 'status' => 403 )
 			);
@@ -99,7 +99,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 		// The store cancels an action in any status, even one that completed.
 		if ( ! self::is_cancelable( $action, $loaded['status'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_scheduled_action_invalid_status',
+				'woocommerce_scheduled_action_invalid_status',
 				/* translators: %s: action status, such as complete. */
 				sprintf( __( 'Only a pending scheduled action can be canceled. This one has the status %s.', 'woocommerce' ), $loaded['status'] ),
 				array( 'status' => 409 )
@@ -127,7 +127,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 
 		if ( null === $canceled || \ActionScheduler_Store::STATUS_CANCELED !== $canceled['status'] ) {
 			return new \WP_Error(
-				'woocommerce_ability_scheduled_action_failed',
+				'woocommerce_scheduled_action_failed',
 				__( 'The scheduled action could not be canceled.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

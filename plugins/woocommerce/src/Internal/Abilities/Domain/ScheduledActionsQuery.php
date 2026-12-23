@@ -162,7 +162,7 @@ class ScheduledActionsQuery extends AbstractDomainAbility implements AbilityDefi
 
 		if ( $include && $filters ) {
 			return new \WP_Error(
-				'woocommerce_ability_scheduled_action_invalid_filters',
+				'woocommerce_ability_filters_with_include',
 				__( 'Send either include or the other filters, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

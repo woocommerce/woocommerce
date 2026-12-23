@@ -110,7 +110,7 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 		$action = $loaded['action'];
 		if ( ! self::is_runnable_job( $action ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_scheduled_action_not_allowed',
+				'woocommerce_scheduled_action_not_allowed',
 				__( 'This scheduled action cannot be run here, because running it again could have side effects.', 'woocommerce' ),
 				array( 'status' => 403 )
 			);
@@ -118,7 +118,7 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 
 		if ( ! self::is_runnable( $action, $loaded['status'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_scheduled_action_invalid_status',
+				'woocommerce_scheduled_action_invalid_status',
 				/* translators: %s: action status, such as complete. */
 				sprintf( __( 'Only a pending or failed scheduled action can be run. This one has the status %s.', 'woocommerce' ), $loaded['status'] ),
 				array( 'status' => 409 )
@@ -180,7 +180,7 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 		$loaded = self::load_scheduled_action( $id );
 		if ( null === $loaded || \ActionScheduler_Store::STATUS_COMPLETE !== $loaded['status'] ) {
 			return new \WP_Error(
-				'woocommerce_ability_scheduled_action_failed',
+				'woocommerce_scheduled_action_failed',
 				__( 'The scheduled action ran but did not complete.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
@@ -210,7 +210,7 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 		$loaded = $id > 0 ? self::load_scheduled_action( $id ) : null;
 		if ( null === $loaded ) {
 			return new \WP_Error(
-				'woocommerce_ability_scheduled_action_failed',
+				'woocommerce_scheduled_action_failed',
 				__( 'The scheduled action could not be added to the queue.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
