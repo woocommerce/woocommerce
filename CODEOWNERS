@@ -333,8 +333,13 @@
 /plugins/woocommerce/src/Internal/EmailEditor/ @woocommerce/ballade
 /plugins/woocommerce/client/admin/client/wp-admin-scripts/email-editor-integration/ @woocommerce/ballade
 
-# Subscriptions Engine packages
-/packages/php/woocommerce-subscriptions-engine/ @woocommerce/chronos
+# Subscriptions Engine package - only the paths that can change its build, dependencies or CI
+/packages/php/woocommerce-subscriptions-engine/.npmrc @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/.wp-env*.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/composer.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/composer.lock @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/package.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/tasks/ @woocommerce/chronos
 
 # Themes.
 /themes/ @woocommerce/kirigami
