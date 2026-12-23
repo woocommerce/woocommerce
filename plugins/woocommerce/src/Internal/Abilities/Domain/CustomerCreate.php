@@ -267,7 +267,7 @@ class CustomerCreate extends ActionableAbility {
 	private static function email_exists_error(): \WP_Error {
 		return new \WP_Error(
 			'woocommerce_customer_email_exists',
-			__( 'An account with this email already exists, so no customer was created. Search for the email with the woocommerce/customers-query ability, with type set to registered, and offer the existing customer. An empty result means that the account is not a customer, or that Analytics has not recorded it yet.', 'woocommerce' ),
+			__( 'An account with this email already exists, so no customer was created. Search for the email with the woocommerce/customers-query ability, with search_by set to email and type set to registered, and offer the existing customer. An empty result means that the account is not a customer, or that Analytics has not recorded it yet.', 'woocommerce' ),
 			array( 'status' => 409 )
 		);
 	}
