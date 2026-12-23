@@ -2204,7 +2204,7 @@ trait ProductAbilityTrait {
 			'shipping_class'     => $product->get_shipping_class(),
 			'shipping_class_id'  => $product->get_shipping_class_id(),
 			'tax_status'         => $product->get_tax_status(),
-			'tax_class'          => $product->get_tax_class(),
+			'tax_class'          => $product instanceof \WC_Product_Variation ? $product->get_tax_class( 'edit' ) : $product->get_tax_class(),
 			'backorders'         => $product->get_backorders(),
 			'parent_id'          => (int) $product->get_parent_id(),
 			'attributes'         => array_values( $attributes ),
@@ -2634,7 +2634,7 @@ trait ProductAbilityTrait {
 				),
 				'tax_class'          => array(
 					'type'        => 'string',
-					'description' => __( 'Tax class slug, or empty for the standard rate.', 'woocommerce' ),
+					'description' => __( 'Tax class slug, an empty string for standard rates, or "parent" when a variation inherits its parent’s tax class.', 'woocommerce' ),
 				),
 				'backorders'         => array(
 					'type' => 'string',
