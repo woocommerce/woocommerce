@@ -12,7 +12,7 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
  */
 class Utils {
 	/**
-	 * UCP specification version every route serves, and the one a request that names none is served under.
+	 * Default UCP specification version.
 	 */
 	const VERSION = '2026-04-08';
 
@@ -20,11 +20,6 @@ class Utils {
 	 * Feature id gating the UCP routes, stored as `woocommerce_feature_ucp_enabled`.
 	 */
 	const FEATURE_ID = 'ucp';
-
-	/**
-	 * Feature id gating the versions in later_versions(). Temporary: removed once they are served by default.
-	 */
-	const FEATURE_MULTI_VERSION = 'ucp_multi_version';
 
 	/**
 	 * Version the current request is served under.
@@ -314,7 +309,8 @@ class Utils {
 	public static function served_versions( string $capability ): array {
 		$versions = array( self::VERSION );
 
-		if ( FeaturesUtil::feature_is_enabled( self::FEATURE_MULTI_VERSION ) ) {
+		// Temporary: removed once they are served by default.
+		if ( FeaturesUtil::feature_is_enabled( 'ucp_multi_version' ) ) {
 			foreach ( self::later_versions() as $version => $capabilities ) {
 				if ( in_array( $capability, $capabilities, true ) ) {
 					$versions[] = $version;
