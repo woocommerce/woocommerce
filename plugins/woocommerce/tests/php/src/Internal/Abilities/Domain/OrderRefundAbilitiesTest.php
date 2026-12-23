@@ -987,9 +987,18 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should delete the refund and fail when the gateway refuses.
+	 * @testdox Should delete the refund and fail when the gateway refuses, and warn about the payment only when an extension listens.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $listens Whether an extension listens on woocommerce_create_refund.
 	 */
-	public function test_gateway_refusal_leaves_no_refund(): void {
+	public function test_gateway_refusal_leaves_no_refund( bool $listens ): void {
+		remove_all_actions( 'woocommerce_create_refund' );
+		if ( $listens ) {
+			add_action( 'woocommerce_create_refund', '__return_null' );
+		}
 		$order                        = $this->create_order_without_lines();
 		$this->gateway->refund_result = new \WP_Error( 'declined', 'Card issuer declined the refund.' );
 
@@ -1004,6 +1013,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_order_refund_gateway_failed', $result->get_error_code() );
 		$this->assertStringContainsString( 'Card issuer declined the refund.', $result->get_error_message() );
+		$this->assertSame( $listens, str_contains( $result->get_error_message(), 'an extension may already have refunded the payment' ) );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 		$this->assertNotContains( 'woocommerce_order_refunded', $this->fired );
 	}
