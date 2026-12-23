@@ -323,6 +323,10 @@ class OrderRefundCreate extends ActionableAbility {
 			$refund->set_reason( $reason );
 		}
 
+		if ( empty( $line_items ) ) {
+			return $refund;
+		}
+
 		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item_id => $item ) {
 			$line = $line_items[ $item_id ] ?? null;
 			if ( null === $line || ! ( $item instanceof \WC_Order_Item_Product || $item instanceof \WC_Order_Item_Fee || $item instanceof \WC_Order_Item_Shipping ) ) {
