@@ -226,6 +226,65 @@ class ProductStockAdminTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox POS fields are ignored for a downloadable product, which POS does not sell.
+	 */
+	public function test_ignores_downloadable_product(): void {
+		$product = $this->create_product();
+		$product->set_downloadable( true );
+		$_POST = array(
+			'_pos_stock'          => '12',
+			'_original_pos_stock' => '0',
+		);
+
+		$this->sut->handle_woocommerce_admin_process_product_object( $product );
+
+		$this->assertSame( 0.0, $this->pos_stock( $product ) );
+	}
+
+	/**
+	 * @testdox A variation shows and saves POS fields only when POS supports its type.
+	 * @testWith ["variation", true]
+	 *           ["custom_variation", false]
+	 *
+	 * @param string $type      Variation type.
+	 * @param bool   $supported Whether POS fields should be shown and saved.
+	 */
+	public function test_variation_shows_and_saves_the_same_types( string $type, bool $supported ): void {
+		$parent    = WC_Helper_Product::create_variation_product();
+		$variation = new class( $parent->get_children()[0] ) extends \WC_Product_Variation {
+			/**
+			 * Type to report. Set after construction, because the data store is chosen by type.
+			 *
+			 * @var string
+			 */
+			public $test_type = 'variation';
+
+			/**
+			 * Get the type.
+			 */
+			public function get_type() {
+				return $this->test_type;
+			}
+		};
+		$variation->set_manage_stock( true );
+		$variation->save();
+		$variation->test_type = $type;
+		$_POST                = array(
+			'variable_pos_stock'          => array( '4' ),
+			'variable_original_pos_stock' => array( '0' ),
+		);
+
+		ob_start();
+		$this->sut->render_variation_table( $variation, $parent, 0 );
+		$html = (string) ob_get_clean();
+		$this->sut->handle_woocommerce_admin_process_variation_object( $variation, 0 );
+
+		$this->assertStringContainsString( 'name="variable_stock[0]"', $html );
+		$this->assertSame( $supported ? 1 : 0, substr_count( $html, 'name="variable_pos_stock[0]"' ) );
+		$this->assertSame( $supported ? 4.0 : 0.0, $this->pos_stock( $variation ) );
+	}
+
+	/**
 	 * @testdox Quick Edit saves an edited POS quantity and the POS backorder setting.
 	 */
 	public function test_quick_edit(): void {

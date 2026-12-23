@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Internal\MultiLocationInventory;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Locations\LocationCapability;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
+use Automattic\WooCommerce\Internal\ProductFeed\Integrations\POSCatalog\POSProductVisibilitySync;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -55,6 +56,13 @@ class ProductStockAdmin {
 	private $pos_backorders;
 
 	/**
+	 * POS product visibility, which defines the products that POS supports.
+	 *
+	 * @var POSProductVisibilitySync
+	 */
+	private $pos_visibility;
+
+	/**
 	 * The default POS location id, or null when not looked up yet.
 	 *
 	 * @var int|null
@@ -77,12 +85,14 @@ class ProductStockAdmin {
 	 * @param ProductInventoryController $inventory_controller Inventory controller.
 	 * @param ProductInventoryService    $inventory_service    Inventory service.
 	 * @param PosBackorderSetting        $pos_backorders       POS backorder setting.
+	 * @param POSProductVisibilitySync   $pos_visibility       POS product visibility.
 	 */
-	final public function init( LocationsController $locations_controller, ProductInventoryController $inventory_controller, ProductInventoryService $inventory_service, PosBackorderSetting $pos_backorders ): void {
+	final public function init( LocationsController $locations_controller, ProductInventoryController $inventory_controller, ProductInventoryService $inventory_service, PosBackorderSetting $pos_backorders, POSProductVisibilitySync $pos_visibility ): void {
 		$this->locations_controller = $locations_controller;
 		$this->inventory_controller = $inventory_controller;
 		$this->inventory_service    = $inventory_service;
 		$this->pos_backorders       = $pos_backorders;
+		$this->pos_visibility       = $pos_visibility;
 	}
 
 	/**
@@ -340,12 +350,15 @@ class ProductStockAdmin {
 	// phpcs:enable WordPress.Security.NonceVerification
 
 	/**
-	 * Whether POS stock applies to this type of product.
+	 * Whether POS can sell a product. A variation follows its parent.
 	 *
-	 * @param \WC_Product $product Product to check.
+	 * @param \WC_Product $product Product or variation to check.
 	 */
 	private function supports_product( \WC_Product $product ): bool {
-		return $product->is_type( array( ProductType::SIMPLE, ProductType::VARIABLE, ProductType::VARIATION ) );
+		if ( $product->is_type( ProductType::VARIATION ) ) {
+			$product = wc_get_product( $product->get_parent_id() );
+		}
+		return $product instanceof \WC_Product && $this->pos_visibility->is_product_supported( $product );
 	}
 
 	/**
@@ -478,8 +491,9 @@ class ProductStockAdmin {
 	private function render_edit_table( \WC_Product $product, array $fields, string $loop, $web_quantity, string $low_stock_placeholder, string $quantity_tip, string $low_stock_tip ): void {
 		$index        = '' === $loop ? '' : "[{$loop}]";
 		$pos_quantity = wc_stock_amount( $this->inventory_service->get_stock( $product->get_id(), $this->get_pos_location_id() ) );
-		// The product type script shows this row for the supported types only. A variation always supports it.
-		$pos_row_class = '' === $loop ? 'show_if_simple show_if_variable' : '';
+		// The product type can change while the screen is open, so the product type script shows or hides this row.
+		$show_pos_row  = '' === $loop || $this->supports_product( $product );
+		$pos_row_class = '' === $loop ? 'pos_stock_row' : '';
 		?>
 		<div class="wc-stock-table wc-stock-table--low-stock" role="table" aria-label="<?php esc_attr_e( 'Stock', 'woocommerce' ); ?>">
 			<?php $this->render_table_head( $quantity_tip, $low_stock_tip ); ?>
@@ -496,17 +510,19 @@ class ProductStockAdmin {
 					<input type="number" step="any" id="<?php echo esc_attr( $fields['low_stock'] . $loop ); ?>" name="<?php echo esc_attr( $fields['low_stock'] . $index ); ?>" value="<?php echo esc_attr( (string) $product->get_low_stock_amount( 'edit' ) ); ?>" placeholder="<?php echo esc_attr( $low_stock_placeholder ); ?>" title="<?php echo esc_attr( $low_stock_placeholder ); ?>" aria-label="<?php esc_attr_e( 'Web low stock threshold', 'woocommerce' ); ?>">
 				</div>
 			</div>
-			<div class="wc-stock-table__row <?php echo esc_attr( $pos_row_class ); ?>" role="row">
-				<div class="wc-stock-table__name" role="rowheader"><?php esc_html_e( 'POS', 'woocommerce' ); ?></div>
-				<div role="cell" data-label="<?php esc_attr_e( 'Quantity', 'woocommerce' ); ?>">
-					<input type="number" class="wc_input_stock" step="any" id="<?php echo esc_attr( $fields['pos_quantity'] . $loop ); ?>" name="<?php echo esc_attr( $fields['pos_quantity'] . $index ); ?>" value="<?php echo esc_attr( (string) $pos_quantity ); ?>" aria-label="<?php esc_attr_e( 'POS quantity', 'woocommerce' ); ?>">
-					<input type="hidden" name="<?php echo esc_attr( $fields['pos_original_quantity'] . $index ); ?>" value="<?php echo esc_attr( (string) $pos_quantity ); ?>">
+			<?php if ( $show_pos_row ) : ?>
+				<div class="wc-stock-table__row <?php echo esc_attr( $pos_row_class ); ?>" role="row">
+					<div class="wc-stock-table__name" role="rowheader"><?php esc_html_e( 'POS', 'woocommerce' ); ?></div>
+					<div role="cell" data-label="<?php esc_attr_e( 'Quantity', 'woocommerce' ); ?>">
+						<input type="number" class="wc_input_stock" step="any" id="<?php echo esc_attr( $fields['pos_quantity'] . $loop ); ?>" name="<?php echo esc_attr( $fields['pos_quantity'] . $index ); ?>" value="<?php echo esc_attr( (string) $pos_quantity ); ?>" aria-label="<?php esc_attr_e( 'POS quantity', 'woocommerce' ); ?>">
+						<input type="hidden" name="<?php echo esc_attr( $fields['pos_original_quantity'] . $index ); ?>" value="<?php echo esc_attr( (string) $pos_quantity ); ?>">
+					</div>
+					<div role="cell" data-label="<?php esc_attr_e( 'Backorders', 'woocommerce' ); ?>">
+						<?php $this->render_pos_backorders_switch( $fields['pos_backorders'] . $index, $this->pos_backorders->is_allowed( $product ) ); ?>
+					</div>
+					<div class="wc-stock-table__empty" role="cell"></div>
 				</div>
-				<div role="cell" data-label="<?php esc_attr_e( 'Backorders', 'woocommerce' ); ?>">
-					<?php $this->render_pos_backorders_switch( $fields['pos_backorders'] . $index, $this->pos_backorders->is_allowed( $product ) ); ?>
-				</div>
-				<div class="wc-stock-table__empty" role="cell"></div>
-			</div>
+			<?php endif; ?>
 		</div>
 		<?php
 	}
