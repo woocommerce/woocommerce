@@ -4512,6 +4512,339 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should accept a minimum-spend coupon when a split line is repriced by a move to a location without a tax rate.
+	 */
+	public function test_update_order_split_line_minimum_spend_uses_recalculated_subtotal_after_location_change(): void {
+		$this->set_up_location_tax( false );
+		$product = $this->create_priced_product( 10 );
+		$order   = $this->create_order_for_location( $product, 3, 'CA' );
+		$items   = $order->get_items();
+		$item    = reset( $items );
+		$this->assertEquals( '25.00', $item->get_subtotal(), 'The line split at the 20 percent location should store a net subtotal of 25.' );
+		$this->assertEquals( '5', $order->get_total_tax(), 'The stored order should carry 5 of tax at the 20 percent location.' );
+		CouponHelper::create_coupon(
+			'split-move-min',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '30.00',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'shipping'     => array(
+					'country' => 'US',
+					'state'   => 'TX',
+				),
+				'coupon_lines' => array( array( 'code' => 'split-move-min' ) ),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'Moving to a location without a rate reprices the line to a gross subtotal of 30 (net 30 plus no tax), which reaches the 30 minimum and must be accepted.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertEquals( 'TX', $reloaded->get_shipping_state(), 'The accepted location change should be persisted.' );
+		$this->assertCount( 1, $reloaded->get_items( 'coupon' ), 'The coupon should be applied to the accepted order.' );
+	}
+
+	/**
+	 * @testdox Should reject a maximum-spend coupon before persisting a location change that reprices a split line above the maximum.
+	 */
+	public function test_update_order_split_line_maximum_spend_rejects_location_change_before_persistence(): void {
+		$this->set_up_location_tax( false );
+		$product = $this->create_priced_product( 10 );
+		$order   = $this->create_order_for_location( $product, 3, 'CA' );
+		CouponHelper::create_coupon(
+			'split-move-max',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'maximum_amount' => '27.50',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'shipping'     => array(
+					'country' => 'US',
+					'state'   => 'TX',
+				),
+				'coupon_lines' => array( array( 'code' => 'split-move-max' ) ),
+			)
+		);
+
+		$this->assertEquals( 400, $response->get_status(), 'Moving to a location without a rate reprices the line to a gross subtotal of 30, which exceeds the 27.50 maximum and must be rejected.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'], 'The rejection should be the coupon validation error.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$items    = $reloaded->get_items();
+		$item     = reset( $items );
+		$this->assertEquals( 'CA', $reloaded->get_shipping_state(), 'The rejected location change must not be persisted.' );
+		$this->assertEquals( '25.00', $item->get_subtotal(), 'The rejected update must leave the stored net subtotal at 25.' );
+		$this->assertEquals( '30.00', $reloaded->get_total(), 'The rejected update must leave the order total unchanged.' );
+		$this->assertCount( 0, $reloaded->get_items( 'coupon' ), 'The rejected coupon must not be applied.' );
+	}
+
+	/**
+	 * @testdox Should accept a minimum-spend coupon on a split line moved to a rate-free location when non-base prices are adjusted.
+	 */
+	public function test_update_order_split_line_minimum_spend_with_adjusted_non_base_prices_after_location_change(): void {
+		$this->set_up_location_tax( true );
+		$product = $this->create_priced_product( 10 );
+		$order   = $this->create_order_for_location( $product, 3, 'CA' );
+		CouponHelper::create_coupon(
+			'split-move-adjusted-min',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '25.00',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'shipping'     => array(
+					'country' => 'US',
+					'state'   => 'TX',
+				),
+				'coupon_lines' => array( array( 'code' => 'split-move-adjusted-min' ) ),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'With non-base prices adjusted, the line keeps its base net of 25 and carries no tax at the new location, so the gross subtotal of 25 reaches the 25 minimum and must be accepted.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 1, $reloaded->get_items( 'coupon' ), 'The coupon should be applied to the accepted order.' );
+	}
+
+	/**
+	 * @testdox Should accept a minimum-spend coupon when a negative fee in the same update is capped at the order total.
+	 */
+	public function test_update_order_minimum_spend_uses_capped_negative_fee_tax(): void {
+		$this->set_up_inclusive_tax();
+		$product = $this->create_priced_product( 120 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		CouponHelper::create_coupon(
+			'fee-cap-min',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '100.00',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'fee_lines'    => array(
+					array(
+						'name'       => 'Adjustment',
+						'total'      => '-200',
+						'tax_status' => 'taxable',
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'fee-cap-min' ) ),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'The fee is capped at -100, so its tax is -20 and the judged gross subtotal stays at 100, which reaches the 100 minimum and must be accepted.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$fees     = $reloaded->get_fees();
+		$fee      = reset( $fees );
+		$this->assertEquals( '-90', $fee->get_total(), 'The accepted fee should be stored at -90: capped at -100, then reduced by the 10 percent coupon.' );
+		$this->assertCount( 1, $reloaded->get_items( 'coupon' ), 'The coupon should be applied to the accepted order.' );
+	}
+
+	/**
+	 * @testdox Should reject a maximum-spend coupon before persisting a negative fee whose capped tax keeps the gross subtotal above the maximum.
+	 */
+	public function test_update_order_maximum_spend_rejects_capped_negative_fee_before_persistence(): void {
+		$this->set_up_inclusive_tax();
+		$product = $this->create_priced_product( 120 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		CouponHelper::create_coupon(
+			'fee-cap-max',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'maximum_amount' => '90.00',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'fee_lines'    => array(
+					array(
+						'name'       => 'Adjustment',
+						'total'      => '-200',
+						'tax_status' => 'taxable',
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'fee-cap-max' ) ),
+			)
+		);
+
+		$this->assertEquals( 400, $response->get_status(), 'The fee is capped at -100, so the judged gross subtotal is 100, which exceeds the 90 maximum and must be rejected.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_coupon', $response->get_data()['code'], 'The rejection should be the coupon validation error.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 0, $reloaded->get_fees(), 'The rejected update must not persist the proposed fee.' );
+		$this->assertEquals( '120.00', $reloaded->get_total(), 'The rejected update must leave the order total unchanged.' );
+		$this->assertEquals( '20', $reloaded->get_total_tax(), 'The rejected update must leave the order tax unchanged.' );
+		$this->assertCount( 0, $reloaded->get_items( 'coupon' ), 'The rejected coupon must not be applied.' );
+	}
+
+	/**
+	 * @testdox Should accept a minimum-spend coupon when a non-taxable negative fee in the same update is capped at the order total.
+	 */
+	public function test_update_order_minimum_spend_uses_capped_tax_for_non_taxable_negative_fee(): void {
+		$this->set_up_inclusive_tax();
+		$product = $this->create_priced_product( 120 );
+		$order   = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		CouponHelper::create_coupon(
+			'fee-nontaxable-min',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '100.00',
+			)
+		);
+		$response = $this->update_order_via_rest(
+			$order->get_id(),
+			array(
+				'fee_lines'    => array(
+					array(
+						'name'       => 'Adjustment',
+						'total'      => '-200',
+						'tax_status' => 'none',
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'fee-nontaxable-min' ) ),
+			)
+		);
+
+		$this->assertEquals( 200, $response->get_status(), 'The fee is capped at -100, so its tax is -20 and the judged gross subtotal stays at 100, which reaches the 100 minimum; the update must be accepted.' );
+		$reloaded = $this->reload_order( $order->get_id() );
+		$this->assertCount( 1, $reloaded->get_items( 'coupon' ), 'The coupon should be applied to the accepted order.' );
+	}
+
+	/**
+	 * @testdox Should judge minimum spend the same for negative fees at and below the cap boundary.
+	 */
+	public function test_update_order_minimum_spend_with_negative_fee_at_and_below_cap_boundary(): void {
+		$this->set_up_inclusive_tax();
+		$product = $this->create_priced_product( 120 );
+
+		$below_order = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		CouponHelper::create_coupon(
+			'fee-below-cap-min',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '110.00',
+			)
+		);
+		$below_response = $this->update_order_via_rest(
+			$below_order->get_id(),
+			array(
+				'fee_lines'    => array(
+					array(
+						'name'       => 'Adjustment',
+						'total'      => '-50',
+						'tax_status' => 'taxable',
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'fee-below-cap-min' ) ),
+			)
+		);
+		$this->assertEquals( 200, $below_response->get_status(), 'A fee of -50 is not capped; its tax of -10 leaves a judged gross subtotal of 110, which reaches the 110 minimum and must be accepted.' );
+
+		$boundary_order = $this->create_order_with_products( array( array( $product, 1 ) ) );
+		CouponHelper::create_coupon(
+			'fee-at-cap-min',
+			'publish',
+			array(
+				'discount_type'  => 'percent',
+				'coupon_amount'  => '10',
+				'minimum_amount' => '100.00',
+			)
+		);
+		$boundary_response = $this->update_order_via_rest(
+			$boundary_order->get_id(),
+			array(
+				'fee_lines'    => array(
+					array(
+						'name'       => 'Adjustment',
+						'total'      => '-100',
+						'tax_status' => 'taxable',
+					),
+				),
+				'coupon_lines' => array( array( 'code' => 'fee-at-cap-min' ) ),
+			)
+		);
+		$this->assertEquals( 200, $boundary_response->get_status(), 'A fee of -100 sits exactly at the cap; its tax of -20 leaves a judged gross subtotal of 100, which reaches the 100 minimum and must be accepted.' );
+	}
+
+	/**
+	 * Set up tax-inclusive pricing with location rates: 20 percent in CA and 10 percent in NY, with no rate in TX.
+	 *
+	 * @param bool $adjust_non_base Whether prices at non-base locations are adjusted to the base location net.
+	 */
+	private function set_up_location_tax( bool $adjust_non_base ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_based_on', 'shipping' );
+		update_option( 'woocommerce_default_country', 'US:CA' );
+
+		if ( ! $adjust_non_base ) {
+			add_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
+		}
+
+		foreach ( array(
+			'CA' => '20.0000',
+			'NY' => '10.0000',
+		) as $state => $rate ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => 'US',
+					'tax_rate_state'    => $state,
+					'tax_rate'          => $rate,
+					'tax_rate_name'     => "Test {$state} rate",
+					'tax_rate_priority' => 1,
+					'tax_rate_compound' => 0,
+					'tax_rate_shipping' => 1,
+					'tax_rate_order'    => 0,
+					'tax_rate_class'    => '',
+				)
+			);
+		}
+	}
+
+	/**
+	 * Create an order for a product at a US state, calculated and saved at that location.
+	 *
+	 * @param WC_Product $product Product to add.
+	 * @param int        $qty     Quantity to add.
+	 * @param string     $state   US state code for the billing and shipping addresses.
+	 * @return WC_Order
+	 */
+	private function create_order_for_location( $product, $qty, $state ) {
+		$_SERVER['REMOTE_ADDR'] = '127.0.0.1'; // Required, else wc_create_order throws an exception.
+		$order                  = wc_create_order();
+		$order->set_billing_country( 'US' );
+		$order->set_billing_state( $state );
+		$order->set_shipping_country( 'US' );
+		$order->set_shipping_state( $state );
+		$order->add_product( $product, $qty );
+		$order->calculate_totals();
+		$order->save();
+		return $order;
+	}
+
+	/**
 	 * @testdox Should restore stock only once when the same item is removed twice in one request.
 	 */
 	public function test_update_order_duplicate_removal_restores_stock_once(): void {
