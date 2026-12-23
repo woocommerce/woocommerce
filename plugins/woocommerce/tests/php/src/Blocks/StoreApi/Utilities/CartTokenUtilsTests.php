@@ -158,6 +158,23 @@ class CartTokenUtilsTests extends TestCase {
 	}
 
 	/**
+	 * The warning exists only on PHP 8.5 and newer, where casting a float outside the integer range to int raises it.
+	 *
+	 * @testdox An unsigned token with a very large expiry is not accepted as a cart token and causes no PHP warning.
+	 * @testWith ["1e30"]
+	 *           ["1e400"]
+	 *           ["99999999999999999999"]
+	 *
+	 * @param string $expiry Raw JSON number for the `exp` claim.
+	 */
+	public function test_unsigned_token_with_very_large_expiry_is_rejected( string $expiry ): void {
+		$token = $this->get_unsigned_token( '{"exp":' . $expiry . '}' );
+
+		$this->assertTrue( JsonWebToken::shallow_validate( $token ), 'The token should pass the structure check because its expiry is in the future.' );
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $token ), 'The token should not validate as a cart token because its signature is wrong.' );
+	}
+
+	/**
 	 * Build a token with a valid header, the given raw payload and a signature that does not match.
 	 *
 	 * @param string $payload Raw payload, before base64url encoding.
