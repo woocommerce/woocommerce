@@ -146,7 +146,7 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		}
 
 		$coupon_ids = array_map( static fn( $post ) => $post instanceof \WP_Post ? $post->ID : (int) $post, $query->posts );
-		self::prime_post_meta( $coupon_ids, 'coupons' );
+		self::prime_post_meta( array_fill_keys( $coupon_ids, \WC_Data_Store::load( 'coupon' )->get_current_class_name() ), 'coupons' );
 		$coupons = array_map( static fn( $coupon_id ) => new \WC_Coupon( $coupon_id ), $coupon_ids );
 		ExtensibleAbilitiesRuntime::prime( 'coupon', $coupons );
 		$formatted = array();

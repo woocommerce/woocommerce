@@ -2017,7 +2017,11 @@ trait ProductAbilityTrait {
 	protected static function format_products_for_response( array $products ) {
 		// Only extension fields read the meta of a product.
 		if ( ExtensibleAbilitiesRuntime::is_enabled() && ! empty( ExtensibleAbilitiesRuntime::get_fields( 'product' ) ) ) {
-			self::prime_post_meta( array_map( static fn( $product ) => $product->get_id(), $products ), 'products' );
+			$data_stores = array();
+			foreach ( $products as $product ) {
+				$data_stores[ $product->get_id() ] = $product->get_data_store()->get_current_class_name();
+			}
+			self::prime_post_meta( $data_stores, 'products' );
 		}
 		ExtensibleAbilitiesRuntime::prime( 'product', $products );
 		$formatted = array();
