@@ -606,7 +606,7 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 				wp_localize_script( 'wc-admin-variation-meta-boxes', 'woocommerce_admin_meta_boxes_variations', $params );
 			}
 			/* phpcs: enable */
-						if ( $this->is_order_meta_box_screen( $screen_id ) ) {
+			if ( $this->is_order_meta_box_screen( $screen_id ) ) {
 				add_thickbox();
 
 				$default_location = wc_get_customer_default_location();
@@ -671,7 +671,6 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 					'remove_shipping_notice'                          => $remove_shipping_notice,
 					'i18n_select_items'                               => __( 'Please select some items.', 'woocommerce' ),
 					'i18n_do_refund'                                  => __( 'Are you sure you wish to process this refund? This action cannot be undone.', 'woocommerce' ),
-					'i18n_do_refund_without_quantity'                 => __( 'Some items have a refund amount but no quantity. If any were returned, click Cancel and enter the quantity. Click OK to refund without restocking them.', 'woocommerce' ),
 					'i18n_restock_enter_quantity'                     => __( 'Enter a quantity above to return items to stock', 'woocommerce' ),
 					'i18n_restock_none'                               => __( 'No items will be restocked', 'woocommerce' ),
 					'i18n_restock_items_not_reduced'                  => __( 'Stock was not reduced for these items', 'woocommerce' ),
@@ -694,7 +693,6 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 					'load_shipping'                                   => __( "Load the customer's shipping information? This will remove any currently entered shipping information.", 'woocommerce' ),
 					'featured_label'                                  => __( 'Featured', 'woocommerce' ),
 					'prices_include_tax'                              => esc_attr( get_option( 'woocommerce_prices_include_tax' ) ),
-					'order_prices_include_tax'                        => wc_bool_to_string( $theorder instanceof WC_Order ? $theorder->get_prices_include_tax() : wc_prices_include_tax() ),
 					'tax_based_on'                                    => esc_attr( get_option( 'woocommerce_tax_based_on' ) ),
 					'round_at_subtotal'                               => esc_attr( get_option( 'woocommerce_tax_round_at_subtotal' ) ),
 					'no_customer_selected'                            => __( 'No customer selected', 'woocommerce' ),
