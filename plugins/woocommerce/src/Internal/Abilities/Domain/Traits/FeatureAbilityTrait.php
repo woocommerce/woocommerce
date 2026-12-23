@@ -47,8 +47,7 @@ trait FeatureAbilityTrait {
 
 		// This feature only collects plugin compatibility. Its state says nothing about the blocks, which are always available.
 		if ( 'cart_checkout_blocks' !== $id ) {
-			// A fixed "no" means the feature cannot work now, whatever is stored, such as remote logging without usage tracking.
-			$item['enabled'] = $feature['is_enabled'] && 'no' !== ( $feature['setting']['value'] ?? null );
+			$item['enabled'] = $feature['is_enabled'] && ! self::is_fixed_off( $feature );
 		}
 
 		$description = self::to_plain_text( $feature['description'] ?? '' );
@@ -56,7 +55,7 @@ trait FeatureAbilityTrait {
 			$item['description'] = $description;
 		}
 
-		$lost_while_off = self::to_plain_text( $feature['abilities']['lost_while_off'] ?? '' );
+		$lost_while_off = is_array( $feature['abilities'] ?? null ) ? self::to_plain_text( $feature['abilities']['lost_while_off'] ?? '' ) : '';
 		if ( '' !== $lost_while_off ) {
 			$item['lost_while_off'] = $lost_while_off;
 		}
@@ -76,7 +75,19 @@ trait FeatureAbilityTrait {
 	 * @return bool
 	 */
 	private static function is_updatable( array $feature ): bool {
-		return is_array( $feature['abilities'] ?? null ) && true === ( $feature['abilities']['write'] ?? false );
+		return is_array( $feature['abilities'] ?? null )
+			&& true === ( $feature['abilities']['write'] ?? false )
+			&& ! self::is_fixed_off( $feature );
+	}
+
+	/**
+	 * A fixed "no" means the feature cannot work now, whatever is stored, such as remote logging without usage tracking.
+	 *
+	 * @param array $feature Feature definition.
+	 * @return bool
+	 */
+	private static function is_fixed_off( array $feature ): bool {
+		return 'no' === ( $feature['setting']['value'] ?? null );
 	}
 
 	/**
