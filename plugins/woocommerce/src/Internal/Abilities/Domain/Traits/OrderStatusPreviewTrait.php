@@ -1,0 +1,44 @@
+<?php
+/**
+ * OrderStatusPreviewTrait trait file.
+ */
+
+declare( strict_types=1 );
+
+namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Shows the extension fields and the validators the status that an order will have, before its status changes.
+ */
+trait OrderStatusPreviewTrait {
+
+	/**
+	 * Show a status in memory, as a change that is not saved. The old status stays in `get_base_data()`, so a rule can check
+	 * both. Unlike WC_Order::set_status(), it sets no completion or payment date and records no transition for the status hooks.
+	 *
+	 * @param \WC_Order $order  Order.
+	 * @param string    $status Status.
+	 */
+	private static function preview_status( \WC_Order $order, string $status ): void {
+		( function () use ( $status ) {
+			$this->changes['status'] = $status;
+		} )->call( $order );
+	}
+
+	/**
+	 * Drop the preview, and the transition that a `stage_callback` recorded on the order, so the order has its old status again.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return string The status that the validators saw, for the real change.
+	 */
+	private static function end_status_preview( \WC_Order $order ): string {
+		$seen = $order->get_status( 'edit' );
+		( function () {
+			unset( $this->changes['status'] );
+			$this->status_transition = false;
+		} )->call( $order );
+		return $seen;
+	}
+}

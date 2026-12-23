@@ -3616,9 +3616,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should accept extension fields in product create, and none in the order write abilities.
+	 * @testdox Should accept extension fields in product create and order-update-status, and none in order-create and order-update.
 	 */
-	public function test_product_create_writes_fields_and_order_abilities_do_not(): void {
+	public function test_product_create_and_order_update_status_accept_extension_fields(): void {
 		$created = $this->run_ability(
 			'woocommerce/product-create',
 			array(
@@ -3628,23 +3628,26 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 
 		$this->assertSame( 'blue', wc_get_product( $created['product']['id'] )->get_meta( '_test_color' ) );
-		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update', 'woocommerce/order-update-status' ) as $name ) {
+		$this->assertArrayHasKey( 'extensions', $this->get_ability( 'woocommerce/order-update-status' )['input_schema']['properties'] );
+		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update' ) as $name ) {
 			$this->assertArrayNotHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
 		}
 	}
 
 	/**
-	 * @testdox Should run no order validator, after-save callback or after-complete callback in order-create, order-update and order-update-status.
+	 * @testdox Should run the order validator, after-save callback and after-complete callback once in order-update-status, and not in order-create and order-update.
 	 */
-	public function test_order_write_abilities_run_no_extension_callbacks(): void {
-		$calls = 0;
-		$count = static function () use ( &$calls ) {
-			++$calls;
-			return null;
+	public function test_order_update_status_runs_extension_callbacks(): void {
+		$calls = array();
+		$count = static function ( string $kind ) use ( &$calls ) {
+			return static function () use ( &$calls, $kind ) {
+				$calls[] = $kind;
+				return null;
+			};
 		};
-		$this->register_validator( 'order', 'test-ext', $count );
-		$this->register_after_save( 'order', 'test-ext', $count );
-		$this->register_after_complete( 'order', 'test-ext', $count );
+		$this->register_validator( 'order', 'test-ext', $count( 'validator' ) );
+		$this->register_after_save( 'order', 'test-ext', $count( 'after_save' ) );
+		$this->register_after_complete( 'order', 'test-ext', $count( 'after_complete' ) );
 		$this->reset_registries();
 		ExtensibleAbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
@@ -3661,7 +3664,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'shipping' => array( 'city' => 'Lisbon' ),
 			)
 		);
-		$status  = $this->run_ability_response(
+		$this->assertSame( array(), $calls, 'order-create and order-update should run none.' );
+		$status = $this->run_ability_response(
 			'woocommerce/order-update-status',
 			array(
 				'id'     => $order->get_id(),
@@ -3672,7 +3676,106 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 200, $created->get_status() );
 		$this->assertSame( 200, $updated->get_status() );
 		$this->assertSame( 200, $status->get_status() );
-		$this->assertSame( 0, $calls );
+		$this->assertSame( array( 'validator', 'after_save', 'after_complete' ), $calls );
+	}
+
+	/**
+	 * @testdox Should show the validators the old and the new status before any status hook runs, and change nothing when one refuses it.
+	 */
+	public function test_order_update_status_validates_before_the_status_hooks(): void {
+		$log = array();
+		$this->register_validator(
+			'order',
+			'test-ext',
+			static function ( ValidationContext $context ) use ( &$log ) {
+				$order = $context->object();
+				$log[] = 'validator:' . $order->get_base_data()['status'] . ':' . ( $order->get_changes()['status'] ?? 'no change' );
+				return OrderStatus::CANCELLED === $context->object()->get_status() ? new \WP_Error( 'test_no_cancel', 'No.' ) : null;
+			}
+		);
+		$this->add_test_action(
+			'woocommerce_order_status_changed',
+			static function ( $id, $from, $to ) use ( &$log ) {
+				unset( $id );
+				$log[] = "hook:$from:$to";
+			},
+			10,
+			3
+		);
+		$order = wc_create_order();
+		$run   = fn( string $status ) => $this->run_ability_response(
+			'woocommerce/order-update-status',
+			array(
+				'id'     => $order->get_id(),
+				'status' => $status,
+			)
+		);
+
+		$refused  = $run( OrderStatus::CANCELLED );
+		$stored   = wc_get_order( $order->get_id() )->get_status();
+		$accepted = $run( OrderStatus::PROCESSING );
+
+		$this->assertSame( 'test-ext:test_no_cancel', $refused->get_data()['code'] );
+		$this->assertSame( OrderStatus::PENDING, $stored );
+		$this->assertSame( 200, $accepted->get_status() );
+		$this->assertSame( array( 'validator:pending:cancelled', 'validator:pending:processing', 'hook:pending:processing' ), $log );
+	}
+
+	/**
+	 * @testdox Should save the status that the validators saw when a field changes it, not a filtered one, and keep the completion date of a completed order.
+	 */
+	public function test_order_update_status_saves_the_status_that_the_validators_saw(): void {
+		$seen = array();
+		$this->register_status_field();
+		$this->register_validator(
+			'order',
+			'test-ext',
+			static function ( ValidationContext $context ) use ( &$seen ) {
+				$seen[] = $context->object()->get_status( 'edit' );
+				return null;
+			}
+		);
+		$this->add_test_filter( 'woocommerce_order_get_status', static fn( $status ) => OrderStatus::ON_HOLD === $status ? OrderStatus::PROCESSING : $status );
+		$order = wc_create_order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->set_date_completed( '2020-01-02T00:00:00' );
+		$order->save();
+		$before = $order->get_date_completed()->getTimestamp();
+
+		$response = $this->run_ability_response(
+			'woocommerce/order-update-status',
+			array(
+				'id'         => $order->get_id(),
+				'status'     => OrderStatus::CANCELLED,
+				'extensions' => array( 'test-ext' => array( 'status' => OrderStatus::ON_HOLD ) ),
+			)
+		);
+		$stored   = wc_get_order( $order->get_id() );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( array( OrderStatus::ON_HOLD ), $seen );
+		$this->assertSame( OrderStatus::ON_HOLD, $stored->get_status( 'edit' ) );
+		$this->assertSame( $before, $stored->get_date_completed()->getTimestamp() );
+	}
+
+	/**
+	 * Register an order field that sets the status of the order.
+	 */
+	private function register_status_field(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'status',
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static fn( \WC_Order $order, string $status ) => $order->set_status( $status ),
+					)
+				);
+			}
+		);
 	}
 
 	/**

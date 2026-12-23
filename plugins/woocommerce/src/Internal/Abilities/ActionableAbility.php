@@ -204,6 +204,15 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
+	 * Undo a value that only the validators needed to see, after they ran and before the save or the refusal.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The object.
+	 */
+	protected function after_validators( $subject ): void {}
+
+	/**
 	 * Run the change. This is the execute callback of the ability.
 	 *
 	 * @internal
@@ -286,6 +295,7 @@ abstract class ActionableAbility extends Ability {
 		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name ) ) {
 			$this->validate( $object, $resource_name, $subject, $saving, $removing, $sent, $refused );
 		}
+		$this->after_validators( $subject );
 		if ( $core_refused || $refused->has_errors() ) {
 			return self::join_refusals( $refused );
 		}
