@@ -212,9 +212,9 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Old email links and theme forms are handled only on stores that moved from the extension, without a query on other stores.
+	 * @testdox Old email links and theme forms are handled only on stores that have had the extension, without a query on other stores.
 	 */
-	public function test_frontend_hooks_need_a_completed_migration(): void {
+	public function test_frontend_hooks_need_the_extension_to_have_been_installed(): void {
 		global $wpdb;
 
 		wp_load_alloptions();
@@ -225,7 +225,7 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 		$this->assertFalse( has_action( 'template_redirect', array( $this->sut, 'handle_template_redirect' ) ) );
 		$this->assertFalse( has_filter( 'wc_get_template', array( $this->sut, 'handle_wc_get_template' ) ) );
 
-		update_option( 'wc_bis_core_migration_completed', time() );
+		update_option( 'wc_bis_version', '3.4.0' );
 		$this->sut->register();
 
 		$this->assertSame( 9, has_action( 'template_redirect', array( $this->sut, 'handle_template_redirect' ) ) );
@@ -234,11 +234,16 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox WooCommerce's own form replaces a theme's copy of the extension's form, which can't run without the extension.
+	 *
+	 * @testWith ["<div id='wc_bis_product_form' data-bis-product-id='<?php echo $product->get_id(); ?>'></div>"]
+	 *           ["<?php include __DIR__ . '/parts/extension-form.php';"]
+	 *
+	 * @param string $contents Template contents.
 	 */
-	public function test_extension_form_override_is_replaced(): void {
-		update_option( 'wc_bis_core_migration_completed', time() );
+	public function test_extension_form_override_is_replaced( string $contents ): void {
+		update_option( 'wc_bis_version', '3.4.0' );
 		$this->sut->register();
-		$this->override_form( '<div id="wc_bis_product_form" data-bis-product-id="<?php echo $product->get_id(); ?>"></div>' );
+		$this->override_form( $contents );
 
 		$html = wc_get_template_html(
 			self::FORM_TEMPLATE,
@@ -258,7 +263,6 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith ["<form class='wc_bis_form'><button name='wc_bis_register'>Custom</button></form>"]
 	 *           ["<?php if ( ! isset( $product_id ) ) { echo '<div id=\"wc_bis_product_form\"></div>'; return; } ?><button name='wc_bis_register'>Custom</button>"]
-	 *           [""]
 	 *
 	 * @param string $contents Template contents.
 	 */

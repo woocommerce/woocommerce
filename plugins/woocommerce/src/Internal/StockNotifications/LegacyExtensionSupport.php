@@ -33,9 +33,9 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 	private const LEGACY_ID_META_KEY_PREFIX = '_wc_bis_core_migration_legacy_id_';
 
 	/**
-	 * Option the extension saves once it has moved its sign-ups.
+	 * Option the extension saves when it's installed. It stays after the extension is deactivated or deleted.
 	 */
-	private const MIGRATION_COMPLETED_OPTION = 'wc_bis_core_migration_completed';
+	private const EXTENSION_VERSION_OPTION = 'wc_bis_version';
 
 	/**
 	 * Register the hooks.
@@ -47,8 +47,8 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 		add_action( 'admin_notices', array( $this, 'handle_admin_notices' ) );
 		add_filter( 'woocommerce_admin_shared_settings', array( $this, 'handle_admin_shared_settings' ), 20 );
 
-		// Only stores that moved from the extension need these. The option is autoloaded, and get_option() would query for it on every request where it's missing.
-		if ( ! isset( wp_load_alloptions()[ self::MIGRATION_COMPLETED_OPTION ] ) ) {
+		// Only stores that have had the extension need these. The option is autoloaded, and get_option() would query for it on every request where it's missing.
+		if ( ! isset( wp_load_alloptions()[ self::EXTENSION_VERSION_OPTION ] ) ) {
 			return;
 		}
 
@@ -187,6 +187,7 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 	 * Use WooCommerce's sign-up form when the theme still has the extension's copy of the template.
 	 *
 	 * Both use the same override path, and the extension's copy can't run without the extension.
+	 * WooCommerce's form can't work without the wc_bis_register field, so a file without it is treated as the extension's.
 	 * A caller with its own default path, such as the extension or the system status report, is left alone.
 	 *
 	 * @internal
@@ -209,10 +210,7 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 		}
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local template file.
-		$contents = (string) file_get_contents( $template );
-
-		// WooCommerce's form can't work without the wc_bis_register field, so a file that has it was made for WooCommerce.
-		return false === strpos( $contents, 'wc_bis_register' ) && preg_match( '/wc_bis_(product|send)_form|woocommerce_bis_/', $contents ) ? $default : $template;
+		return false === strpos( (string) file_get_contents( $template ), 'wc_bis_register' ) ? $default : $template;
 	}
 
 	/**
