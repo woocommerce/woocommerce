@@ -301,6 +301,8 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		foreach ( array( 3, 2, 1 ) as $hours ) {
 			as_schedule_single_action( time() - $hours * HOUR_IN_SECONDS, 'woocommerce_test_backlog_job', array( $hours ), 'test-backlog' );
 		}
+		// A leftover default-priority action older than the backlog would be claimed first.
+		as_unschedule_all_actions( 'action_scheduler/migration_hook' );
 
 		try {
 			$this->sut->queue();
@@ -351,7 +353,20 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 			$this->assertSame( ScheduledScan::NEXT_HOOK, $claim_next(), 'and so is a retry once it is due' );
 
 			as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
-			as_schedule_single_action( time() - MINUTE_IN_SECONDS, ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP );
+			$daily_ids = $this->pending( ScheduledScan::DAILY_HOOK );
+			$this->assertNotEmpty( $daily_ids, 'The scan queued the next daily run' );
+			foreach ( $daily_ids as $daily_id ) {
+				$wpdb->update(
+					$wpdb->prefix . 'actionscheduler_actions',
+					array(
+						'scheduled_date_gmt'   => $due_gmt,
+						'scheduled_date_local' => get_date_from_gmt( $due_gmt ),
+					),
+					array( 'action_id' => (int) $daily_id ),
+					array( '%s', '%s' ),
+					array( '%d' )
+				);
+			}
 			$this->assertSame( 'woocommerce_test_backlog_job', $claim_next(), 'The daily scan keeps the default priority, so older actions go first' );
 		} finally {
 			as_unschedule_all_actions( 'woocommerce_test_backlog_job' );
