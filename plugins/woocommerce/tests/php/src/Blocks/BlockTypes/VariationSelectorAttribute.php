@@ -315,14 +315,14 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 				'm-slug',
 				'blue-slug',
 			),
-			'default S/Blue, link Size L and Color Blue, keeps both' => array(
+			'default S/Blue, link Size L and Color Blue, selects L and no Color' => array(
 				$default_blue,
 				array(
 					'attribute_pa_size'  => 'l-slug',
 					'attribute_pa_color' => 'blue-slug',
 				),
 				'l-slug',
-				'blue-slug',
+				'',
 			),
 			'default S/Red, no link, selects S and no Color' => array(
 				array(
@@ -477,6 +477,72 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'l-slug', $values['attribute_pa_size'], 'Link size L should be selected.' );
 		$this->assertSame( '', $values['attribute_pa_color'], 'Color default should be skipped because L and Blue is not an available variation.' );
+		$this->assertSame( 'slim-slug', $values['attribute_pa_fit'], 'Fit default should remain because L, any color and Slim is available.' );
+	}
+
+	/**
+	 * Tests that an unavailable link value is skipped while the other link values and fitting defaults stay.
+	 *
+	 * @testdox Initial selection skips a link value that does not form an available variation for a three attribute product.
+	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\AddToCartWithOptions\VariationSelectorAttribute::render
+	 */
+	public function test_initial_selection_skips_unavailable_link_value_with_three_attributes(): void {
+		$fixtures = new FixtureData();
+		$size     = $fixtures->get_product_attribute( 'size', array( 's', 'l' ) );
+		$color    = $fixtures->get_product_attribute( 'color', array( 'blue', 'red' ) );
+		$fit      = $fixtures->get_product_attribute( 'fit', array( 'slim' ) );
+
+		$product    = $fixtures->get_variable_product( array(), array( $size, $color, $fit ) );
+		$product_id = $product->get_id();
+
+		$fixtures->get_variation_product(
+			$product_id,
+			array(
+				'pa_size'  => 'l-slug',
+				'pa_color' => 'red-slug',
+				'pa_fit'   => 'slim-slug',
+			),
+			array(
+				'regular_price' => 10,
+				'stock_status'  => ProductStockStatus::IN_STOCK,
+			)
+		);
+		$fixtures->get_variation_product(
+			$product_id,
+			array(
+				'pa_size'  => 's-slug',
+				'pa_color' => 'blue-slug',
+				'pa_fit'   => 'slim-slug',
+			),
+			array(
+				'regular_price' => 10,
+				'stock_status'  => ProductStockStatus::IN_STOCK,
+			)
+		);
+
+		$product->set_default_attributes(
+			array(
+				'pa_size'  => 's-slug',
+				'pa_color' => 'blue-slug',
+				'pa_fit'   => 'slim-slug',
+			)
+		);
+		$product->save();
+		\WC_Product_Variable::sync( $product_id );
+
+		$variable_product = wc_get_product( $product_id );
+		$this->assertInstanceOf( \WC_Product_Variable::class, $variable_product );
+
+		$values = $this->get_rendered_hidden_attribute_values(
+			$variable_product,
+			array(
+				'attribute_pa_size'  => 'l-slug',
+				'attribute_pa_color' => 'blue-slug',
+			)
+		);
+
+		$this->assertSame( 'l-slug', $values['attribute_pa_size'], 'Link size L should be selected.' );
+		$this->assertSame( '', $values['attribute_pa_color'], 'Link color Blue should be skipped because L and Blue is not an available variation.' );
 		$this->assertSame( 'slim-slug', $values['attribute_pa_fit'], 'Fit default should remain because L, any color and Slim is available.' );
 	}
 

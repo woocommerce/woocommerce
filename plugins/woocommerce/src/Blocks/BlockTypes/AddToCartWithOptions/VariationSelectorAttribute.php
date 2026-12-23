@@ -253,9 +253,11 @@ class VariationSelectorAttribute extends AbstractBlock {
 	/**
 	 * Resolve the starting value of every attribute row together.
 	 *
-	 * Link values always win. A product default is kept only when at least one
-	 * available variation matches it together with the values chosen so far, so
-	 * the block never starts on a combination that does not exist.
+	 * Link values are considered before product defaults. Any value, from the
+	 * link or a default, is kept only when at least one available variation
+	 * matches it together with the values already kept, so the block never
+	 * starts on a combination that does not exist. An attribute with a link
+	 * value never falls back to its default.
 	 *
 	 * @param array $rows                 Rows with their slug and filtered terms.
 	 * @param array $available_variations Available variation objects.
@@ -264,38 +266,40 @@ class VariationSelectorAttribute extends AbstractBlock {
 	private function get_initial_selected_values( array $rows, array $available_variations ): array {
 		$variation_maps = $this->get_variation_attribute_maps( $available_variations );
 
-		$selected = array();
-		$chosen   = array();
-		$defaults = array();
+		$selected       = array();
+		$link_values    = array();
+		$default_values = array();
 
 		foreach ( $rows as $row ) {
-			$slug  = $row['slug'];
-			$value = $this->get_default_selected_attribute( $slug, $row['terms'] );
+			$slug              = $row['slug'];
+			$selected[ $slug ] = null;
+			$value             = $this->get_default_selected_attribute( $slug, $row['terms'] );
 
-			// A present query argument is a link value and always wins, even when
-			// it is unknown and leaves the row empty.
+			// A present query argument is a link value; its attribute never falls
+			// back to the product default, even when the link value is unknown.
 			if ( isset( $_GET[ $slug ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				$selected[ $slug ] = $value;
-				if ( null !== $value ) {
-					$chosen[ $slug ] = (string) $value;
-				}
+				$link_values[ $slug ] = $value;
 			} else {
-				$selected[ $slug ] = null;
-				$defaults[ $slug ] = $value;
+				$default_values[ $slug ] = $value;
 			}
 		}
 
-		foreach ( $defaults as $slug => $value ) {
-			if ( null === $value ) {
-				continue;
-			}
+		// Link values come before defaults. A value is kept only when an
+		// available variation matches it together with the values already kept.
+		$chosen = array();
+		foreach ( array( $link_values, $default_values ) as $candidate_values ) {
+			foreach ( $candidate_values as $slug => $value ) {
+				if ( null === $value ) {
+					continue;
+				}
 
-			$candidate          = $chosen;
-			$candidate[ $slug ] = (string) $value;
+				$candidate          = $chosen;
+				$candidate[ $slug ] = (string) $value;
 
-			if ( $this->variation_exists_for_values( $variation_maps, $candidate ) ) {
-				$selected[ $slug ] = $value;
-				$chosen[ $slug ]   = (string) $value;
+				if ( $this->variation_exists_for_values( $variation_maps, $candidate ) ) {
+					$selected[ $slug ] = $value;
+					$chosen[ $slug ]   = (string) $value;
+				}
 			}
 		}
 
