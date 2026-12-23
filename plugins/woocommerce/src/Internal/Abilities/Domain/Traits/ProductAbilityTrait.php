@@ -360,7 +360,7 @@ trait ProductAbilityTrait {
 					),
 					array( 'type' => 'null' ),
 				),
-				'description' => __( 'Low stock notification threshold. Requires manage_stock. Use null to clear the product threshold.', 'woocommerce' ),
+				'description' => __( 'Setting a low stock threshold requires manage_stock. Use null to clear the threshold even when stock tracking is off.', 'woocommerce' ),
 			),
 			'stock_quantity'     => array(
 				'type'        => self::get_product_stock_quantity_schema_type(),
@@ -1788,6 +1788,10 @@ trait ProductAbilityTrait {
 			return self::prepare_default_attributes( $product, $value );
 		}
 
+		if ( 'low_stock_amount' === $field && null === $value ) {
+			return '';
+		}
+
 		if ( 'backorders' === $field || 'low_stock_amount' === $field ) {
 			// A variation can use its parent's stock without tracking its own.
 			if ( ! $product->get_manage_stock( 'edit' ) || ! $product->managing_stock() ) {
@@ -1802,7 +1806,7 @@ trait ProductAbilityTrait {
 				);
 			}
 
-			return $value ?? '';
+			return $value;
 		}
 
 		if ( 'tax_class' === $field ) {
