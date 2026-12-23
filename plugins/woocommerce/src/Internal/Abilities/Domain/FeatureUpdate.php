@@ -108,7 +108,7 @@ class FeatureUpdate extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( null === $feature ) {
 			return new \WP_Error(
-				'woocommerce_ability_feature_not_found',
+				'woocommerce_feature_not_found',
 				/* translators: %s: feature ID. */
 				sprintf( __( 'There is no feature %s.', 'woocommerce' ), $id ),
 				array( 'status' => 404 )
@@ -158,7 +158,7 @@ class FeatureUpdate extends AbstractDomainAbility implements AbilityDefinition {
 			$message .= ' ' . self::get_features_screen_hint();
 		}
 
-		return new \WP_Error( 'woocommerce_ability_feature_not_allowed', $message, array( 'status' => 403 ) );
+		return new \WP_Error( 'woocommerce_feature_not_allowed', $message, array( 'status' => 403 ) );
 	}
 
 	/**
@@ -177,7 +177,7 @@ class FeatureUpdate extends AbstractDomainAbility implements AbilityDefinition {
 		);
 
 		return new \WP_Error(
-			'woocommerce_ability_feature_incompatible_plugins',
+			'woocommerce_feature_incompatible_plugins',
 			$message . ' ' . self::get_features_screen_hint(),
 			array( 'status' => 409 )
 		);
