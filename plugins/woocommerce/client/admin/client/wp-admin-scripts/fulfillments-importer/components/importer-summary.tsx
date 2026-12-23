@@ -76,8 +76,36 @@ function orderCell( row: ImporterRowResult ): React.ReactNode {
 	);
 }
 
+/**
+ * Why rows were skipped, in the order a merchant should care about: the first
+ * means their file is wrong, the other two mean there is nothing to do.
+ */
+const SKIP_REASONS: Array< {
+	key: 'skipped_duplicate' | 'skipped_existing' | 'skipped_unchanged';
+	label: string;
+} > = [
+	{
+		key: 'skipped_duplicate',
+		label: __( 'Duplicate in this file', 'woocommerce' ),
+	},
+	{
+		key: 'skipped_existing',
+		label: __( 'Tracking number already used', 'woocommerce' ),
+	},
+	{
+		key: 'skipped_unchanged',
+		label: __( 'Nothing to change', 'woocommerce' ),
+	},
+];
+
 const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 	const { created, updated, skipped, failed, notified, rows } = summary;
+	// A session that started before these counters existed reports a skipped total
+	// with no reasons, and a breakdown of zeros under it would read as wrong.
+	const countedSkips = SKIP_REASONS.reduce(
+		( total, reason ) => total + ( summary[ reason.key ] ?? 0 ),
+		0
+	);
 	const [ visibleCount, setVisibleCount ] = useState( ROWS_PER_PAGE );
 
 	const visibleRows = useMemo(
@@ -183,6 +211,29 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 			<ImporterCounters
 				counts={ { created, updated, skipped, failed, notified } }
 			/>
+
+			{ countedSkips > 0 && (
+				<div className="woocommerce-fulfillment-importer-summary__skips">
+					<h3 className="woocommerce-fulfillment-importer-summary__skip-heading">
+						{ __( 'Why rows were skipped', 'woocommerce' ) }
+					</h3>
+					<dl className="woocommerce-fulfillment-importer-summary__skip-reasons">
+						{ SKIP_REASONS.map( ( reason ) => (
+							<div
+								key={ reason.key }
+								className="woocommerce-fulfillment-importer-summary__skip-reason"
+							>
+								<dt>{ reason.label }</dt>
+								<dd>
+									{ (
+										summary[ reason.key ] ?? 0
+									).toLocaleString() }
+								</dd>
+							</div>
+						) ) }
+					</dl>
+				</div>
+			) }
 
 			{ resultsBlock }
 		</Stack>

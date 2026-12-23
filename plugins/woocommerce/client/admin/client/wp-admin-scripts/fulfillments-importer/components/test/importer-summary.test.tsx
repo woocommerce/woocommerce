@@ -12,20 +12,40 @@ jest.mock( '@woocommerce/components', () => ( {} ) );
  * Internal dependencies
  */
 import ImporterSummaryPanel from '../importer-summary';
-import type { ImporterRowResult } from '../../data/types';
+import type { ImporterRowResult, ImporterSummary } from '../../data/types';
 
-function renderRows( rows: ImporterRowResult[] ) {
+function renderSummary( summary: Partial< ImporterSummary > ) {
 	render(
 		<ImporterSummaryPanel
 			summary={ {
-				created: rows.length,
+				created: 0,
 				updated: 0,
 				skipped: 0,
 				failed: 0,
 				notified: 0,
-				rows,
+				rows: [],
+				...summary,
 			} }
 		/>
+	);
+}
+
+function renderRows( rows: ImporterRowResult[] ) {
+	renderSummary( { created: rows.length, rows } );
+}
+
+function skipReasons() {
+	const breakdown = document.querySelector(
+		'.woocommerce-fulfillment-importer-summary__skip-reasons'
+	);
+	if ( ! breakdown ) {
+		return null;
+	}
+	return Object.fromEntries(
+		Array.from( breakdown.querySelectorAll( 'dt' ) ).map( ( term ) => [
+			term.textContent,
+			term.nextElementSibling?.textContent,
+		] )
 	);
 }
 
@@ -216,5 +236,45 @@ describe( 'ImporterSummaryPanel', () => {
 			screen.queryByRole( 'button', { name: /show more/i } )
 		).not.toBeInTheDocument();
 		expect( screen.getByText( '1100' ).closest( 'tr' ) ).toHaveFocus();
+	} );
+
+	it( 'breaks the skipped total down by reason, under a heading', () => {
+		renderSummary( {
+			skipped: 4,
+			skipped_duplicate: 1,
+			skipped_existing: 2,
+			skipped_unchanged: 1,
+		} );
+
+		expect(
+			screen.getByRole( 'heading', { name: 'Why rows were skipped' } )
+		).toBeInTheDocument();
+		expect( skipReasons() ).toEqual( {
+			'Duplicate in this file': '1',
+			'Tracking number already used': '2',
+			'Nothing to change': '1',
+		} );
+	} );
+
+	it( 'shows zero for a reason the response left out', () => {
+		renderSummary( { skipped: 3, skipped_duplicate: 3 } );
+
+		expect( skipReasons() ).toEqual( {
+			'Duplicate in this file': '3',
+			'Tracking number already used': '0',
+			'Nothing to change': '0',
+		} );
+	} );
+
+	it.each( [
+		[ 'nothing was skipped', { created: 2 } ],
+		[ 'no reason was counted', { skipped: 2 } ],
+	] )( 'leaves the breakdown out when %s', ( _label, summary ) => {
+		renderSummary( summary );
+
+		expect( skipReasons() ).toBeNull();
+		expect(
+			screen.queryByRole( 'heading', { name: 'Why rows were skipped' } )
+		).not.toBeInTheDocument();
 	} );
 } );
