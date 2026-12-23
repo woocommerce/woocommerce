@@ -94,7 +94,7 @@ trait CheckoutTrait {
 	 * @param \WP_REST_Request $request Request object.
 	 * @param PaymentResult    $payment_result Payment result object.
 	 */
-	private function process_without_payment( \WP_REST_Request $request, PaymentResult $payment_result ) {
+	private function process_without_payment( \WP_REST_Request $request, PaymentResult $payment_result ): void {
 		$order = $this->get_order_or_throw();
 
 		// A cancelled order can reach this path after a stale cache read; never revive it without payment.
@@ -123,7 +123,7 @@ trait CheckoutTrait {
 	 * @param \WP_REST_Request $request Request object.
 	 * @param PaymentResult    $payment_result Payment result object.
 	 */
-	private function process_payment( \WP_REST_Request $request, PaymentResult $payment_result ) {
+	private function process_payment( \WP_REST_Request $request, PaymentResult $payment_result ): void {
 		$order = $this->get_order_or_throw();
 
 		$session = WC()->session;
@@ -279,7 +279,7 @@ trait CheckoutTrait {
 	 * @param bool             $persist Whether to persist the changes right away (defaults to true).
 	 * @throws RouteException If the order is missing, or if the order requires a payment method on POST and none was supplied.
 	 */
-	private function update_order_from_request( \WP_REST_Request $request, bool $persist = true ) {
+	private function update_order_from_request( \WP_REST_Request $request, bool $persist = true ): void {
 		$order = $this->get_order_or_throw();
 
 		$order->set_customer_note( wc_sanitize_textarea( $request['customer_note'] ) ?? '' );
@@ -377,7 +377,7 @@ trait CheckoutTrait {
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
 	 */
-	private function persist_additional_fields_for_order( \WP_REST_Request $request ) {
+	private function persist_additional_fields_for_order( \WP_REST_Request $request ): void {
 		// Local alias so the closure and downstream calls keep a non-null `WC_Order`.
 		$order = $this->get_order_or_throw();
 

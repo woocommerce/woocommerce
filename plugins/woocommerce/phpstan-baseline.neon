@@ -37750,12 +37750,6 @@ parameters:
 			path: src/Admin/API/Reports/PerformanceIndicators/Controller.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\API\\Reports\\PerformanceIndicators\\Controller\:\:get_jetpack_modules_data\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/API/Reports/PerformanceIndicators/Controller.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Admin\\API\\Reports\\PerformanceIndicators\\Controller\:\:get_stats_data\(\) has invalid return type Automattic\\WooCommerce\\Admin\\API\\Reports\\PerformanceIndicators\\WP_Error\.$#'
 			identifier: class.notFound
 			count: 1
@@ -39442,12 +39436,6 @@ parameters:
 			path: src/Admin/Features/Features.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Features\:\:register_internal_class_aliases\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Features.php
-
-		-
 			message: '#^Static property Automattic\\WooCommerce\\Admin\\Features\\Features\:\:\$instance \(Automattic\\WooCommerce\\Internal\\Admin\\Loader\) does not accept Automattic\\WooCommerce\\Admin\\Features\\Features\.$#'
 			identifier: assign.propertyType
 			count: 1
@@ -39514,12 +39502,6 @@ parameters:
 			path: src/Admin/Features/Fulfillments/FulfillmentUtils.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsController\:\:delete_legacy_order_fulfillment_meta\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/FulfillmentsController.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsController\:\:initialize_fulfillments\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -39550,25 +39532,7 @@ parameters:
 			path: src/Admin/Features/Fulfillments/FulfillmentsManager.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsManager\:\:init_fulfillment_status_hooks\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/FulfillmentsManager.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsManager\:\:init_refund_hooks\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/FulfillmentsManager.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsManager\:\:register\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/FulfillmentsManager.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsManager\:\:update_fulfillment_status\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Admin/Features/Fulfillments/FulfillmentsManager.php
@@ -39664,30 +39628,6 @@ parameters:
 			path: src/Admin/Features/Fulfillments/FulfillmentsRenderer.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsRenderer\:\:render_order_fulfillment_status_badge\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/FulfillmentsRenderer.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsRenderer\:\:render_order_fulfillment_status_column_row_data\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/FulfillmentsRenderer.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsRenderer\:\:render_shipment_provider_column_row_data\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/FulfillmentsRenderer.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsRenderer\:\:render_shipment_tracking_column_row_data\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/FulfillmentsRenderer.php
-
-		-
 			message: '#^Parameter \#1 \$order of method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\FulfillmentsRenderer\:\:maybe_read_fulfillments\(\) expects WC_Order, WC_Order\|WC_Order_Refund given\.$#'
 			identifier: argument.type
 			count: 1
@@ -39737,12 +39677,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\OrderFulfillmentsRestController\:\:register_routes\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Fulfillments/OrderFulfillmentsRestController.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Fulfillments\\OrderFulfillmentsRestController\:\:validate_fulfillment\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Admin/Features/Fulfillments/OrderFulfillmentsRestController.php
@@ -39911,12 +39845,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Navigation\\RemovedDeprecated\:\:__callStatic\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Features/Navigation/RemovedDeprecated.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Features\\Navigation\\RemovedDeprecated\:\:handle_deprecated_method_call\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Admin/Features/Navigation/RemovedDeprecated.php
@@ -40756,12 +40684,6 @@ parameters:
 			path: src/Admin/Notes/DataStore.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Notes\\DataStore\:\:read_actions\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Notes/DataStore.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Admin\\Notes\\DataStore\:\:update\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -41063,12 +40985,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Admin\\Notes\\Notes\:\:record_tracks_event_with_user\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/Notes/Notes.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\Notes\\Notes\:\:record_tracks_event_without_cookies\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Admin/Notes/Notes.php
@@ -42400,12 +42316,6 @@ parameters:
 			path: src/Admin/RemoteSpecs/RuleProcessors/StoredStateSetupForProducts.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Admin\\RemoteSpecs\\RuleProcessors\\StoredStateSetupForProducts\:\:update_stored_state_and_possibly_run_remote_notifications\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Admin/RemoteSpecs/RuleProcessors/StoredStateSetupForProducts.php
-
-		-
 			message: '#^Parameter \$post of method Automattic\\WooCommerce\\Admin\\RemoteSpecs\\RuleProcessors\\StoredStateSetupForProducts\:\:run_on_transition_post_status\(\) has invalid type Automattic\\WooCommerce\\Admin\\RemoteSpecs\\RuleProcessors\\Post\.$#'
 			identifier: class.notFound
 			count: 1
@@ -43066,12 +42976,6 @@ parameters:
 			path: src/Blocks/AssetsController.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\AssetsController\:\:set_block_asset_resource_hints_cache\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/AssetsController.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\AssetsController\:\:update_block_settings_dependencies\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -43094,12 +42998,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: src/Blocks/AssetsController.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockPatterns\:\:set_pattern_cache\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/BlockPatterns.php
 
 		-
 			message: '#^Access to property \$meta_input on an unknown class Automattic\\WooCommerce\\Blocks\\stdClass\.$#'
@@ -44033,12 +43931,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\CheckoutExpressPaymentBlock\:\:sync_express_payment_attrs\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/BlockTypes/CheckoutExpressPaymentBlock.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\CheckoutExpressPaymentBlock\:\:update_other_page_with_express_payment_attrs\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Blocks/BlockTypes/CheckoutExpressPaymentBlock.php
@@ -45130,26 +45022,8 @@ parameters:
 			path: src/Blocks/BlockTypes/ProductCollection/Renderer.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer\:\:handle_block_dimensions\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/BlockTypes/ProductCollection/Renderer.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer\:\:render_interactivity_notices_region\(\) should return string but returns string\|false\.$#'
 			identifier: return.type
-			count: 1
-			path: src/Blocks/BlockTypes/ProductCollection/Renderer.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer\:\:reset_render_state\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/BlockTypes/ProductCollection/Renderer.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer\:\:set_fixed_width_style\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Blocks/BlockTypes/ProductCollection/Renderer.php
 
@@ -45497,12 +45371,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductFilterTaxonomy\:\:enqueue_data\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/BlockTypes/ProductFilterTaxonomy.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductFilterTaxonomy\:\:flatten_terms_list\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Blocks/BlockTypes/ProductFilterTaxonomy.php
@@ -46750,19 +46618,7 @@ parameters:
 			path: src/Blocks/Domain/Services/DraftOrders.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\Domain\\Services\\DraftOrders\:\:assert_order_results\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/Domain/Services/DraftOrders.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\Domain\\Services\\DraftOrders\:\:delete_expired_draft_orders\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/Domain/Services/DraftOrders.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\Domain\\Services\\DraftOrders\:\:ensure_draft_status_registered\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Blocks/Domain/Services/DraftOrders.php
@@ -47266,20 +47122,8 @@ parameters:
 			path: src/Blocks/Templates/AbstractTemplateWithFallback.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ArchiveProductTemplatesCompatibility\:\:inject_attribute\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/Templates/ArchiveProductTemplatesCompatibility.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ArchiveProductTemplatesCompatibility\:\:inject_hooks\(\) should return string but returns array\|float\|int\|string\|false\|null\.$#'
 			identifier: return.type
-			count: 1
-			path: src/Blocks/Templates/ArchiveProductTemplatesCompatibility.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ArchiveProductTemplatesCompatibility\:\:inner_blocks_walker\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Blocks/Templates/ArchiveProductTemplatesCompatibility.php
 
@@ -47333,12 +47177,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ArchiveProductTemplatesCompatibility\:\:is_products_block_with_inherit_query\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Blocks/Templates/ArchiveProductTemplatesCompatibility.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\Templates\\ArchiveProductTemplatesCompatibility\:\:restore_default_hooks\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Blocks/Templates/ArchiveProductTemplatesCompatibility.php
@@ -47914,12 +47752,6 @@ parameters:
 			path: src/Checkout/Helpers/ReserveStock.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Checkout\\Helpers\\ReserveStock\:\:reserve_stock_for_product\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Checkout/Helpers/ReserveStock.php
-
-		-
 			message: '#^Parameter \#2 \$stock_quantity of method Automattic\\WooCommerce\\Checkout\\Helpers\\ReserveStock\:\:reserve_stock_for_product\(\) expects int, float\|int given\.$#'
 			identifier: argument.type
 			count: 1
@@ -48016,12 +47848,6 @@ parameters:
 			path: src/Database/Migrations/CustomOrderTable/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Database\\Migrations\\CustomOrderTable\\CLIRunner\:\:free_in_memory_usage\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Database/Migrations/CustomOrderTable/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Database\\Migrations\\CustomOrderTable\\CLIRunner\:\:init\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -48030,12 +47856,6 @@ parameters:
 		-
 			message: '#^Method Automattic\\WooCommerce\\Database\\Migrations\\CustomOrderTable\\CLIRunner\:\:is_enabled\(\) is unused\.$#'
 			identifier: method.unused
-			count: 1
-			path: src/Database/Migrations/CustomOrderTable/CLIRunner.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Database\\Migrations\\CustomOrderTable\\CLIRunner\:\:log\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Database/Migrations/CustomOrderTable/CLIRunner.php
 
@@ -48170,12 +47990,6 @@ parameters:
 			identifier: return.type
 			count: 1
 			path: src/Database/Migrations/CustomOrderTable/PostToOrderTableMigrator.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Database\\Migrations\\CustomOrderTable\\PostsToOrdersMigrationController\:\:handle_migration_error\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Database/Migrations/CustomOrderTable/PostsToOrdersMigrationController.php
 
 		-
 			message: '#^Property Automattic\\WooCommerce\\Database\\Migrations\\CustomOrderTable\\PostsToOrdersMigrationController\:\:\$error_logger \(WC_Logger\) does not accept WC_Logger_Interface\.$#'
@@ -48658,49 +48472,13 @@ parameters:
 			path: src/Internal/Admin/CustomerEffortScoreTracks.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\CustomerEffortScoreTracks\:\:enable_survey_enqueing_if_tracking_is_enabled\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/CustomerEffortScoreTracks.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\CustomerEffortScoreTracks\:\:enqueue_ces_survey_for_edited_product\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/CustomerEffortScoreTracks.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\CustomerEffortScoreTracks\:\:enqueue_ces_survey_for_edited_shop_order\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/CustomerEffortScoreTracks.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\CustomerEffortScoreTracks\:\:enqueue_ces_survey_for_new_product\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/CustomerEffortScoreTracks.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\CustomerEffortScoreTracks\:\:enqueue_ces_survey_for_search\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/CustomerEffortScoreTracks.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\CustomerEffortScoreTracks\:\:enqueue_to_ces_tracks\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/CustomerEffortScoreTracks.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\CustomerEffortScoreTracks\:\:maybe_clear_ces_tracks_queue\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/CustomerEffortScoreTracks.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\CustomerEffortScoreTracks\:\:maybe_enqueue_ces_survey_for_product\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/CustomerEffortScoreTracks.php
@@ -48862,12 +48640,6 @@ parameters:
 			path: src/Internal/Admin/EmailPreview/EmailPreview.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\EmailPreview\\EmailPreview\:\:restore_locale\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/EmailPreview/EmailPreview.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\EmailPreview\\EmailPreview\:\:set_email_type\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -48875,12 +48647,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\EmailPreview\\EmailPreview\:\:set_up_filters\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/EmailPreview/EmailPreview.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\EmailPreview\\EmailPreview\:\:switch_to_site_locale\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/EmailPreview/EmailPreview.php
@@ -49193,12 +48959,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Loader\:\:inject_before_notices\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Loader.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Loader\:\:output_heading\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/Loader.php
@@ -49709,12 +49469,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Notes\\InstallJPAndWCSPlugins\:\:action_note\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Notes/InstallJPAndWCSPlugins.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Notes\\InstallJPAndWCSPlugins\:\:install_and_activate_plugin\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/Notes/InstallJPAndWCSPlugins.php
@@ -50752,49 +50506,13 @@ parameters:
 			path: src/Internal/Admin/Orders/Edit.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\Edit\:\:add_order_specific_meta_box\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/Edit.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\Edit\:\:display\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/Orders/Edit.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\Edit\:\:enqueue_scripts\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/Edit.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\Edit\:\:redirect_order\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/Edit.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\Edit\:\:render_custom_meta_box\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/Edit.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\Edit\:\:render_meta_boxes\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/Edit.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\Edit\:\:render_wrapper_end\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/Edit.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\Edit\:\:render_wrapper_start\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/Orders/Edit.php
@@ -51034,30 +50752,6 @@ parameters:
 			path: src/Internal/Admin/Orders/ListTable.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\ListTable\:\:set_customer_args\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/ListTable.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\ListTable\:\:set_date_args\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/ListTable.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\ListTable\:\:set_order_args\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/ListTable.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\ListTable\:\:set_status_args\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/ListTable.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\ListTable\:\:single_row\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -51179,12 +50873,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\MetaBoxes\\CustomMetaBox\:\:output\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Orders/MetaBoxes/CustomMetaBox.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Orders\\MetaBoxes\\CustomMetaBox\:\:render_custom_meta_form\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/Orders/MetaBoxes/CustomMetaBox.php
@@ -51988,12 +51676,6 @@ parameters:
 			path: src/Internal/Admin/Schedulers/MailchimpScheduler.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Schedulers\\MailchimpScheduler\:\:handle_request_error\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Schedulers/MailchimpScheduler.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Schedulers\\MailchimpScheduler\:\:reset\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -52492,19 +52174,7 @@ parameters:
 			path: src/Internal/Admin/SystemStatusReport.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Translations\:\:build_and_save_translations\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Translations.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Translations\:\:combine_translation_chunk_files\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/Translations.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\Translations\:\:generate_translation_strings\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/Translations.php
@@ -52576,26 +52246,8 @@ parameters:
 			path: src/Internal/Admin/WCAdminAssets.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\WCAdminAssets\:\:maybe_output_preload_link_tag\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/WCAdminAssets.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\WCAdminAssets\:\:modify_script_dependencies\(\) invoked with 3 parameters, 2 required\.$#'
 			identifier: arguments.count
-			count: 1
-			path: src/Internal/Admin/WCAdminAssets.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\WCAdminAssets\:\:output_header_preload_tags\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Admin/WCAdminAssets.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Admin\\WCAdminAssets\:\:output_header_preload_tags_for_type\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Internal/Admin/WCAdminAssets.php
 
@@ -53758,19 +53410,7 @@ parameters:
 			path: src/Internal/DataStores/Orders/CustomOrdersTableController.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\DataStores\\Orders\\CustomOrdersTableController\:\:delete_custom_orders_tables\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/DataStores/Orders/CustomOrdersTableController.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\DataStores\\Orders\\CustomOrdersTableController\:\:init\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/DataStores/Orders/CustomOrdersTableController.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\DataStores\\Orders\\CustomOrdersTableController\:\:init_hooks\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/DataStores/Orders/CustomOrdersTableController.php
@@ -54196,12 +53836,6 @@ parameters:
 			path: src/Internal/DataStores/Orders/OrdersTableDataStore.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\DataStores\\Orders\\OrdersTableDataStore\:\:read_cogs_data\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/DataStores/Orders/OrdersTableDataStore.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\DataStores\\Orders\\OrdersTableDataStore\:\:read_multiple\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -54579,12 +54213,6 @@ parameters:
 		-
 			message: '#^Call to function in_array\(\) with arguments ''\.\.\.''\|''\<''\|''\<\=''\|''\>''\|''\>\='', array\{''\>'', ''\>\='', ''\='', ''\<\='', ''\<'', ''\.\.\.''\} and true will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
-			count: 1
-			path: src/Internal/DataStores/Orders/OrdersTableQuery.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\DataStores\\Orders\\OrdersTableQuery\:\:build_count_query\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Internal/DataStores/Orders/OrdersTableQuery.php
 
@@ -55177,12 +54805,6 @@ parameters:
 			path: src/Internal/Logging/OrderLogsDeletionProcessor.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Logging\\OrderLogsDeletionProcessor\:\:throw_doing_it_wrong\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Logging/OrderLogsDeletionProcessor.php
-
-		-
 			message: '#^@param string \$default_whitelist does not accept actual type of parameter\: array\{''path'', ''page'', ''step'', ''task'', ''tab'', ''section'', ''status'', ''post_type'', \.\.\.\}\.$#'
 			identifier: parameter.phpDocType
 			count: 1
@@ -55453,25 +55075,7 @@ parameters:
 			path: src/Internal/Orders/OrderAttributionController.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Orders\\OrderAttributionController\:\:enqueue_scripts_and_styles\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Orders/OrderAttributionController.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Orders\\OrderAttributionController\:\:init\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Orders/OrderAttributionController.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Orders\\OrderAttributionController\:\:log\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Orders/OrderAttributionController.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Orders\\OrderAttributionController\:\:maybe_set_admin_source\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/Orders/OrderAttributionController.php
@@ -55603,31 +55207,13 @@ parameters:
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:abort_regeneration_core\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:abort_regeneration_core\(\) is unused\.$#'
 			identifier: method.unused
 			count: 1
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:check_can_use_db_optimization\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:cleanup_regeneration_progress\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:cleanup_regeneration_progress_core\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
@@ -55645,12 +55231,6 @@ parameters:
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:disable_core\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:disable_core\(\) is unused\.$#'
 			identifier: method.unused
 			count: 1
@@ -55663,31 +55243,13 @@ parameters:
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:enable_core\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:enable_core\(\) is unused\.$#'
 			identifier: method.unused
 			count: 1
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:error\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:info\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:info_core\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
@@ -55705,20 +55267,8 @@ parameters:
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:initiate_regeneration_core\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:initiate_regeneration_core\(\) is unused\.$#'
 			identifier: method.unused
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:log\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
@@ -55747,12 +55297,6 @@ parameters:
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:regenerate_for_product_core\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:regenerate_for_product_core\(\) is unused\.$#'
 			identifier: method.unused
 			count: 1
@@ -55765,26 +55309,8 @@ parameters:
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:resume_regeneration_core\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:resume_regeneration_core\(\) is unused\.$#'
 			identifier: method.unused
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:success\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/CLIRunner.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\CLIRunner\:\:warning\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductAttributesLookup/CLIRunner.php
 
@@ -55843,24 +55369,6 @@ parameters:
 			path: src/Internal/ProductAttributesLookup/DataRegenerator.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\DataRegenerator\:\:delete_all_attributes_lookup_data\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/DataRegenerator.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\DataRegenerator\:\:enable_or_disable_lookup_table_usage\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/DataRegenerator.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\DataRegenerator\:\:enqueue_regeneration_step_run\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/DataRegenerator.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\DataRegenerator\:\:finalize_regeneration\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -55868,12 +55376,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\DataRegenerator\:\:init\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/DataRegenerator.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\DataRegenerator\:\:initiate_regeneration_from_tools_page\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductAttributesLookup/DataRegenerator.php
@@ -55898,12 +55400,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\DataRegenerator\:\:truncate_lookup_table\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/DataRegenerator.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\DataRegenerator\:\:verify_tool_execution_nonce\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductAttributesLookup/DataRegenerator.php
@@ -55987,67 +55483,7 @@ parameters:
 			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:create_data_for\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:create_data_for_product\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:create_data_for_product_cpt\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:create_data_for_simple_product\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:create_data_for_variable_product\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:create_data_for_variation\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:delete_data_for\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:init_hooks\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:insert_lookup_table_data\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:insert_lookup_table_data_for_variation\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:maybe_schedule_update\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
@@ -56090,12 +55526,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:unset_regeneration_in_progress_flag\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductAttributesLookup\\LookupDataStore\:\:update_stock_status_for\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductAttributesLookup/LookupDataStore.php
@@ -56155,22 +55585,10 @@ parameters:
 			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/SyncUI.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\SyncUI\:\:security_check\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/SyncUI.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\SyncUI\:\:trigger_sync\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/SyncUI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\Table\:\:items_per_page\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/Table.php
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\Table\:\:no_items\(\) has no return type specified\.$#'
@@ -56209,30 +55627,6 @@ parameters:
 			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/Table.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:admin_notices\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:display_title\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:edit_screen\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:handle_search\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:init\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -56245,43 +55639,7 @@ parameters:
 			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:process_actions\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:process_all_actions\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:process_bulk_actions\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:process_edits\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:process_on_off\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:render\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Admin\\UI\:\:security_check\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductDownloads/ApprovedDirectories/Admin/UI.php
@@ -56342,12 +55700,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Synchronize\:\:init_hooks\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductDownloads/ApprovedDirectories/Synchronize.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductDownloads\\ApprovedDirectories\\Synchronize\:\:process_product\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/ProductDownloads/ApprovedDirectories/Synchronize.php
@@ -56453,18 +55805,6 @@ parameters:
 			identifier: empty.variable
 			count: 1
 			path: src/Internal/ProductFilters/QueryClauses.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductFilters\\TaxonomyHierarchyData\:\:build_term_tree\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductFilters/TaxonomyHierarchyData.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\ProductImage\\MatchImageBySKU\:\:init_hooks\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/ProductImage/MatchImageBySKU.php
 
 		-
 			message: '#^@param string \$css does not accept actual type of parameter\: string\|false\.$#'
@@ -58693,18 +58033,6 @@ parameters:
 			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationEmail.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\StockNotifications\\Emails\\CustomerStockNotificationEmail\:\:maybe_restore_notification_locale\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationEmail.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\StockNotifications\\Emails\\CustomerStockNotificationEmail\:\:maybe_setup_notification_locale\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationEmail.php
-
-		-
 			message: '#^Parameter \#1 \$object_or_string of function is_a expects object, WP_User\|false given\.$#'
 			identifier: argument.type
 			count: 1
@@ -58731,18 +58059,6 @@ parameters:
 		-
 			message: '#^Cannot call method get_unsubscribe_key\(\) on bool\|object\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationVerifiedEmail.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\StockNotifications\\Emails\\CustomerStockNotificationVerifiedEmail\:\:maybe_restore_notification_locale\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationVerifiedEmail.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\StockNotifications\\Emails\\CustomerStockNotificationVerifiedEmail\:\:maybe_setup_notification_locale\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationVerifiedEmail.php
 
@@ -58785,18 +58101,6 @@ parameters:
 		-
 			message: '#^Cannot call method get_verification_key\(\) on bool\|object\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationVerifyEmail.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\StockNotifications\\Emails\\CustomerStockNotificationVerifyEmail\:\:maybe_restore_notification_locale\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationVerifyEmail.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\StockNotifications\\Emails\\CustomerStockNotificationVerifyEmail\:\:maybe_setup_notification_locale\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationVerifyEmail.php
 
@@ -59149,12 +58453,6 @@ parameters:
 			path: src/Internal/TransientFiles/TransientFilesEngine.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\TransientFiles\\TransientFilesEngine\:\:delete_directory_if_not_empty\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/TransientFiles/TransientFilesEngine.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\TransientFiles\\TransientFilesEngine\:\:handle_parse_request\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -59162,12 +58460,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\TransientFiles\\TransientFilesEngine\:\:init\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/TransientFiles/TransientFilesEngine.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\TransientFiles\\TransientFilesEngine\:\:serve_file_contents\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/TransientFiles/TransientFilesEngine.php
@@ -59305,12 +58597,6 @@ parameters:
 			path: src/Internal/Utilities/LegacyRestApiStub.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Utilities\\LegacyRestApiStub\:\:maybe_process_wc_api_query_var\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Utilities/LegacyRestApiStub.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Utilities\\LegacyRestApiStub\:\:parse_legacy_rest_api_request\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -59367,18 +58653,6 @@ parameters:
 		-
 			message: '#^Method Automattic\\WooCommerce\\Internal\\Utilities\\URL\:\:get_all_parent_urls\(\) should return array\<string\> but returns list\<string\|false\>\.$#'
 			identifier: return.type
-			count: 1
-			path: src/Internal/Utilities/URL.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Utilities\\URL\:\:preprocess\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Internal/Utilities/URL.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Internal\\Utilities\\URL\:\:process_path\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Internal/Utilities/URL.php
 
@@ -60061,12 +59335,6 @@ parameters:
 			path: src/StoreApi/Routes/V1/CheckoutOrder.php
 
 		-
-			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Routes\\V1\\CheckoutOrder\:\:process_customer\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/StoreApi/Routes/V1/CheckoutOrder.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Routes\\V1\\CheckoutOrder\:\:process_payment\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -60074,12 +59342,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Routes\\V1\\CheckoutOrder\:\:process_without_payment\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/StoreApi/Routes/V1/CheckoutOrder.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Routes\\V1\\CheckoutOrder\:\:update_billing_address\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/StoreApi/Routes/V1/CheckoutOrder.php
@@ -60260,12 +59522,6 @@ parameters:
 
 		-
 			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Schemas\\ExtendSchema\:\:register_update_callback\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/StoreApi/Schemas/ExtendSchema.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Schemas\\ExtendSchema\:\:throw_exception\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: src/StoreApi/Schemas/ExtendSchema.php

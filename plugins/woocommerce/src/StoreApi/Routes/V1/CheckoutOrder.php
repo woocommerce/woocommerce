@@ -247,7 +247,7 @@ class CheckoutOrder extends AbstractCartRoute {
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
 	 */
-	private function update_billing_address( \WP_REST_Request $request ) {
+	private function update_billing_address( \WP_REST_Request $request ): void {
 		$customer = wc()->customer;
 
 		// Billing address is a required field.
@@ -329,7 +329,7 @@ class CheckoutOrder extends AbstractCartRoute {
 	 * @throws RouteException API error object with error details.
 	 * @param \WP_REST_Request $request Request object.
 	 */
-	private function process_customer( \WP_REST_Request $request ) {
+	private function process_customer( \WP_REST_Request $request ): void {
 		$this->order_controller->sync_customer_data_with_order( $this->order );
 	}
 }

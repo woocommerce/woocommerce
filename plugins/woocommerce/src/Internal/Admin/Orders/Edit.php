@@ -110,7 +110,7 @@ class Edit {
 	/**
 	 * Enqueue necessary scripts for order edit page.
 	 */
-	private function enqueue_scripts() {
+	private function enqueue_scripts(): void {
 		if ( wp_is_mobile() ) {
 			wp_enqueue_script( 'jquery-touch-punch' );
 		}
@@ -194,7 +194,7 @@ class Edit {
 	/**
 	 * Hooks meta box for order specific meta.
 	 */
-	private function add_order_specific_meta_box() {
+	private function add_order_specific_meta_box(): void {
 		add_meta_box(
 			'order_custom',
 			__( 'Custom Fields', 'woocommerce' ),
@@ -209,7 +209,7 @@ class Edit {
 	 *
 	 * @return void
 	 */
-	private function add_order_taxonomies_meta_box() {
+	private function add_order_taxonomies_meta_box(): void {
 		$this->taxonomies_meta_box->add_taxonomies_meta_boxes( $this->screen_id, $this->order->get_type() );
 	}
 
@@ -223,7 +223,7 @@ class Edit {
 	 *
 	 * @return void
 	 */
-	private static function maybe_register_order_attribution( string $screen_id, string $title ) {
+	private static function maybe_register_order_attribution( string $screen_id, string $title ): void {
 		/**
 		 * Features controller.
 		 *
@@ -373,7 +373,7 @@ class Edit {
 	 *
 	 * @param \WC_Order $order Order object.
 	 */
-	private function redirect_order( \WC_Order $order ) {
+	private function redirect_order( \WC_Order $order ): void {
 		$redirect_to = $this->get_page_controller()->get_edit_url( $order->get_id() );
 		if ( isset( $this->message ) ) {
 			$redirect_to = add_query_arg( 'message', $this->message, $redirect_to );
@@ -454,7 +454,7 @@ class Edit {
 	 * @param string $notice Notice to display, if any.
 	 * @param string $message Message to display, if any.
 	 */
-	private function render_wrapper_start( $notice = '', $message = '' ) {
+	private function render_wrapper_start( $notice = '', $message = '' ): void {
 		$post_type = get_post_type_object( $this->order->get_type() );
 
 		$edit_page_url = $this->get_page_controller()->get_edit_url( $this->order->get_id() );
@@ -533,7 +533,7 @@ class Edit {
 	/**
 	 * Helper function to render meta boxes.
 	 */
-	private function render_meta_boxes() {
+	private function render_meta_boxes(): void {
 		?>
 		<div id="postbox-container-1" class="postbox-container">
 			<?php do_meta_boxes( $this->screen_id, 'side', $this->order ); ?>
@@ -550,7 +550,7 @@ class Edit {
 	/**
 	 * Helper function to render wrapper end.
 	 */
-	private function render_wrapper_end() {
+	private function render_wrapper_end(): void {
 		?>
 		</div> <!-- /post-body -->
 		</div> <!-- /poststuff  -->

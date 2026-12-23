@@ -24,7 +24,7 @@ class SafeGlobalFunctionProxy {
 	 * @return void
 	 * @throws \Exception If the function is missing and could not be loaded.
 	 */
-	private static function maybe_load_missing_function( $name ) {
+	private static function maybe_load_missing_function( $name ): void {
 		$function_map = array(
 			'wp_parse_url'            => ABSPATH . WPINC . '/http.php',
 			'home_url'                => ABSPATH . WPINC . '/link-template.php',

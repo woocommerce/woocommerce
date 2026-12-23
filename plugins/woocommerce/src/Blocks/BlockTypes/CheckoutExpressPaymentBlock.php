@@ -107,7 +107,7 @@ class CheckoutExpressPaymentBlock extends AbstractInnerBlock {
 	 * @param string $cart_or_checkout The page to update.
 	 * @param array  $updated_attrs     The updated attributes.
 	 */
-	private function update_other_page_with_express_payment_attrs( $cart_or_checkout, $updated_attrs ) {
+	private function update_other_page_with_express_payment_attrs( $cart_or_checkout, $updated_attrs ): void {
 		$page_id = 'cart' === $cart_or_checkout ? wc_get_page_id( 'cart' ) : wc_get_page_id( 'checkout' );
 
 		if ( -1 === $page_id ) {

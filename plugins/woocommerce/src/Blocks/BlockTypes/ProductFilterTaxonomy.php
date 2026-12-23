@@ -473,7 +473,7 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 	 * @param array $visited_ids Reference to array tracking visited term IDs to prevent circular references.
 	 * @param int   $depth Current recursion depth for bounds checking.
 	 */
-	private function flatten_terms_list( $terms, &$result, &$visited_ids = array(), $depth = 0 ) {
+	private function flatten_terms_list( $terms, &$result, &$visited_ids = array(), $depth = 0 ): void {
 		/**
 		 * This is the safeguard to prevent the memory limit issue. We choose 10 as it
 		 * should cover most of the cases. Typical e-commerce stores have two or three

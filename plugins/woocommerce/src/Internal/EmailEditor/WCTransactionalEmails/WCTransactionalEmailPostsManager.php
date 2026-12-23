@@ -320,7 +320,7 @@ class WCTransactionalEmailPostsManager {
 	 * @param string     $type The type of value to invalidate cache for. Can be 'post_id' or 'email_type'.
 	 * @return void
 	 */
-	private function invalidate_cache_for_template( $value, $type = 'post_id' ) {
+	private function invalidate_cache_for_template( $value, $type = 'post_id' ): void {
 		$post_id_array = array();
 		if ( 'post_id' === $type ) {
 			$post_id_array[] = (int) $value;

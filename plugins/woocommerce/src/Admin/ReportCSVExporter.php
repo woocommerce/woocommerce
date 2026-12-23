@@ -405,7 +405,7 @@ class ReportCSVExporter extends \WC_CSV_Batch_Exporter {
 	 *
 	 * @return void
 	 */
-	private function delete_headers_row_file() {
+	private function delete_headers_row_file(): void {
 		$headers_path = $this->get_headers_row_file_path();
 
 		if ( file_exists( $headers_path ) ) {

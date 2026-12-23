@@ -285,7 +285,7 @@ class Synchronize {
 	 *
 	 * @param WC_Product $product The product we wish to examine for downloadable file paths.
 	 */
-	private function process_product( WC_Product $product ) {
+	private function process_product( WC_Product $product ): void {
 		$downloads = $product->get_downloads();
 
 		foreach ( $downloads as $downloadable ) {

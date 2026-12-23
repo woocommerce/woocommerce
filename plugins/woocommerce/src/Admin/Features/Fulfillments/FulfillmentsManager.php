@@ -56,7 +56,7 @@ class FulfillmentsManager {
 	 * This method hooks into the fulfillment status events to update the order fulfillment status
 	 * when a fulfillment is created, updated, or deleted.
 	 */
-	private function init_fulfillment_status_hooks() {
+	private function init_fulfillment_status_hooks(): void {
 		// Update order fulfillment status when a fulfillment is created, updated, or deleted.
 		add_action( 'woocommerce_fulfillment_after_create', array( $this, 'update_order_fulfillment_status_on_fulfillment_update' ), 10, 1 );
 		add_action( 'woocommerce_fulfillment_after_update', array( $this, 'update_order_fulfillment_status_on_fulfillment_update' ), 10, 1 );
@@ -68,7 +68,7 @@ class FulfillmentsManager {
 	 *
 	 * This method initializes the hooks related to refunds, such as updating fulfillments after a refund is created
 	 */
-	private function init_refund_hooks() {
+	private function init_refund_hooks(): void {
 		add_action( 'woocommerce_refund_created', array( $this, 'update_fulfillments_after_refund' ), 10, 1 );
 		add_action( 'woocommerce_delete_order_refund', array( $this, 'update_fulfillment_status_after_refund_deleted' ), 10, 1 );
 	}
@@ -546,7 +546,7 @@ class FulfillmentsManager {
 	 *
 	 * This method updates the fulfillment status for the order based on the fulfillments data store.
 	 */
-	private function update_fulfillment_status( $order, $fulfillments = array() ) {
+	private function update_fulfillment_status( $order, $fulfillments = array() ): void {
 		$old_status = FulfillmentUtils::get_order_fulfillment_status( $order );
 		$new_status = FulfillmentUtils::calculate_order_fulfillment_status( $order, $fulfillments );
 

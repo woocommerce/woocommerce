@@ -337,7 +337,7 @@ final class AssetsController {
 	 * @param string $filename File name.
 	 * @param array  $data Array of resource hints.
 	 */
-	private function set_block_asset_resource_hints_cache( $filename, $data ) {
+	private function set_block_asset_resource_hints_cache( $filename, $data ): void {
 		$cache   = $this->get_block_asset_resource_hints_cache();
 		$updated = array(
 			'files'   => $cache ?? array(),
@@ -429,7 +429,7 @@ final class AssetsController {
 	 *
 	 * @return void
 	 */
-	private function gather_script_dependency_handles( array $dependencies, \WP_Scripts $wp_scripts, &$found_dependencies = array() ) {
+	private function gather_script_dependency_handles( array $dependencies, \WP_Scripts $wp_scripts, &$found_dependencies = array() ): void {
 		foreach ( $dependencies as $handle ) {
 			if ( isset( $wp_scripts->registered[ $handle ] ) && ! isset( $found_dependencies[ $handle ] ) ) {
 				$found_dependencies[ $handle ] = true;

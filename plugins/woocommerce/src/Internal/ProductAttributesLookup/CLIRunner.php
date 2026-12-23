@@ -56,7 +56,7 @@ class CLIRunner {
 	 * @param array $args Positional arguments passed to the command.
 	 * @param array $assoc_args Associative arguments (options) passed to the command.
 	 */
-	private function enable_core( array $args, array $assoc_args ) {
+	private function enable_core( array $args, array $assoc_args ): void {
 		$table_name = $this->lookup_data_store->get_lookup_table_name();
 		if ( 'yes' === get_option( 'woocommerce_attribute_lookup_enabled' ) ) {
 			$this->warning( "The usage of the of the %W{$table_name}%n table is already enabled." );
@@ -101,7 +101,7 @@ class CLIRunner {
 	 * @param array $args Positional arguments passed to the command.
 	 * @param array $assoc_args Associative arguments (options) passed to the command.
 	 */
-	private function disable_core( array $args, array $assoc_args ) {
+	private function disable_core( array $args, array $assoc_args ): void {
 		if ( 'yes' !== get_option( 'woocommerce_attribute_lookup_enabled' ) ) {
 			$table_name = $this->lookup_data_store->get_lookup_table_name();
 			$this->warning( "The usage of the of the %W{$table_name}%n table is already disabled." );
@@ -140,7 +140,7 @@ class CLIRunner {
 	 * @param array $args Positional arguments passed to the command.
 	 * @param array $assoc_args Associative arguments (options) passed to the command.
 	 */
-	private function regenerate_for_product_core( array $args = array(), array $assoc_args = array() ) {
+	private function regenerate_for_product_core( array $args = array(), array $assoc_args = array() ): void {
 		$product_id = current( $args );
 		$this->data_regenerator->check_can_do_lookup_table_regeneration( $product_id );
 		$use_db_optimization = ! array_key_exists( 'disable-db-optimization', $assoc_args );
@@ -161,7 +161,7 @@ class CLIRunner {
 	 *
 	 * @param bool $use_db_optimization True if database access optimization is requested.
 	 */
-	private function check_can_use_db_optimization( bool $use_db_optimization ) {
+	private function check_can_use_db_optimization( bool $use_db_optimization ): void {
 		if ( $use_db_optimization && ! $this->lookup_data_store->can_use_optimized_db_access() ) {
 			$this->warning( "Optimized database access can't be used (products aren't stored as custom post types)." );
 		}
@@ -183,7 +183,7 @@ class CLIRunner {
 	 * @param array $args Positional arguments passed to the command.
 	 * @param array $assoc_args Associative arguments (options) passed to the command.
 	 */
-	private function info_core( array $args, array $assoc_args ) {
+	private function info_core( array $args, array $assoc_args ): void {
 		global $wpdb;
 
 		$enabled = 'yes' === get_option( 'woocommerce_attribute_lookup_enabled' );
@@ -242,7 +242,7 @@ class CLIRunner {
 	 * @param array $args Positional arguments passed to the command.
 	 * @param array $assoc_args Associative arguments (options) passed to the command.
 	 */
-	private function abort_regeneration_core( array $args, array $assoc_args ) {
+	private function abort_regeneration_core( array $args, array $assoc_args ): void {
 		$this->data_regenerator->abort_regeneration( false );
 		$table_name = $this->lookup_data_store->get_lookup_table_name();
 		$this->success( "The regeneration of the data in the %W{$table_name}%n table has been aborted." );
@@ -267,7 +267,7 @@ class CLIRunner {
 	 * @param array $args Positional arguments passed to the command.
 	 * @param array $assoc_args Associative arguments (options) passed to the command.
 	 */
-	private function resume_regeneration_core( array $args, array $assoc_args ) {
+	private function resume_regeneration_core( array $args, array $assoc_args ): void {
 		$this->data_regenerator->resume_regeneration( false );
 		$table_name = $this->lookup_data_store->get_lookup_table_name();
 		$this->success( "The regeneration of the data in the %W{$table_name}%n table has been resumed." );
@@ -289,7 +289,7 @@ class CLIRunner {
 	 * @param array $args Positional arguments passed to the command.
 	 * @param array $assoc_args Associative arguments (options) passed to the command.
 	 */
-	private function cleanup_regeneration_progress_core( array $args, array $assoc_args ) {
+	private function cleanup_regeneration_progress_core( array $args, array $assoc_args ): void {
 		$this->data_regenerator->finalize_regeneration( false );
 		$table_name = $this->lookup_data_store->get_lookup_table_name();
 		$this->success( "The temporary data used for regeneration of the data in the %W{$table_name}%n table has been deleted." );
@@ -320,7 +320,7 @@ class CLIRunner {
 	 * @param array $args Positional arguments passed to the command.
 	 * @param array $assoc_args Associative arguments (options) passed to the command.
 	 */
-	private function initiate_regeneration_core( array $args, array $assoc_args ) {
+	private function initiate_regeneration_core( array $args, array $assoc_args ): void {
 		$this->data_regenerator->check_can_do_lookup_table_regeneration();
 		$info = $this->get_lookup_table_info();
 		if ( $info['total_rows'] > 0 && ! array_key_exists( 'force', $assoc_args ) ) {
@@ -483,7 +483,7 @@ class CLIRunner {
 	 *
 	 * @param string $text Text to show.
 	 */
-	private function log( string $text ) {
+	private function log( string $text ): void {
 		WP_CLI::log( WP_CLI::colorize( $text ) );
 	}
 
@@ -492,7 +492,7 @@ class CLIRunner {
 	 *
 	 * @param string $text Text to show.
 	 */
-	private function warning( string $text ) {
+	private function warning( string $text ): void {
 		WP_CLI::warning( WP_CLI::colorize( $text ) );
 	}
 
@@ -501,7 +501,7 @@ class CLIRunner {
 	 *
 	 * @param string $text Text to show.
 	 */
-	private function success( string $text ) {
+	private function success( string $text ): void {
 		WP_CLI::success( WP_CLI::colorize( $text ) );
 	}
 
@@ -510,7 +510,7 @@ class CLIRunner {
 	 *
 	 * @param string $text Text to show.
 	 */
-	private function error( string $text ) {
+	private function error( string $text ): void {
 		WP_CLI::error( WP_CLI::colorize( $text ) );
 	}
 }

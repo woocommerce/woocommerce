@@ -215,7 +215,7 @@ class Controller extends GenericController {
 	/**
 	 * Get active Jetpack modules and endpoints.
 	 */
-	private function get_jetpack_modules_data() {
+	private function get_jetpack_modules_data(): void {
 		$active_modules = $this->get_active_jetpack_modules();
 
 		if ( empty( $active_modules ) ) {
