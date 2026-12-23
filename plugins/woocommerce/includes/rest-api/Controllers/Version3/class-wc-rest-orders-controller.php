@@ -98,7 +98,31 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		$previous_shipping_tax = $order->get_shipping_tax( 'edit' );
 		$projected_taxes       = $this->get_projected_tax_totals( $order );
 
+		// The spend basis also reads the line subtotals, which for lines
+		// split from an entered price change with the proposed tax
+		// location. Snapshot the stored amounts of every line the
+		// projection recalculated, in the edit context and for the same
+		// reason as the tax snapshot above, so they can be put back
+		// exactly after validation.
+		$previous_split_amounts = array();
+
+		foreach ( $projected_taxes['split_amounts'] as $split_amount ) {
+			$split_item               = $split_amount['item'];
+			$split_taxes              = $split_item->get_taxes( 'edit' );
+			$previous_split_amounts[] = array(
+				'item'           => $split_item,
+				'subtotal'       => $split_item->get_subtotal( 'edit' ),
+				'total'          => $split_item->get_total( 'edit' ),
+				'subtotal_taxes' => (array) ( $split_taxes['subtotal'] ?? array() ),
+				'total_taxes'    => (array) ( $split_taxes['total'] ?? array() ),
+			);
+		}
+
 		try {
+			foreach ( $projected_taxes['split_amounts'] as $split_amount ) {
+				$split_amount['item']->set_split_amounts( $split_amount['subtotal'], $split_amount['subtotal_taxes'], $split_amount['total'], $split_amount['total_taxes'] );
+			}
+
 			$order->set_cart_tax( (string) $projected_taxes['cart_tax'] );
 			$order->set_shipping_tax( (string) $projected_taxes['shipping_tax'] );
 
@@ -106,6 +130,10 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		} finally {
 			$order->set_cart_tax( (string) $previous_cart_tax );
 			$order->set_shipping_tax( (string) $previous_shipping_tax );
+
+			foreach ( $previous_split_amounts as $previous_split ) {
+				$previous_split['item']->set_split_amounts( $previous_split['subtotal'], $previous_split['subtotal_taxes'], $previous_split['total'], $previous_split['total_taxes'] );
+			}
 		}
 	}
 
@@ -132,7 +160,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 * validation still decides accepted requests.
 	 *
 	 * @param WC_Order $order Order data, in its proposed (unsaved) state.
-	 * @return array{cart_tax: float, shipping_tax: float} Projected tax totals.
+	 * @return array{cart_tax: float, shipping_tax: float, split_amounts: array<int, array<string, mixed>>} Projected tax totals, and the split lines' projected amounts.
 	 */
 	protected function get_projected_tax_totals( $order ) {
 		$calculate_tax_for = $order->get_taxable_location();
@@ -158,15 +186,42 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		$round_at_subtotal = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' );
 		$cart_taxes        = array();
 		$shipping_taxes    = array();
+		$split_amounts     = array();
 
 		if ( ! $is_vat_exempt ) {
 			/**
 			 * Item being taxed.
 			 *
-			 * @var WC_Order_Item_Product|WC_Order_Item_Fee $item
+			 * @var WC_Order_Item_Product $item
 			 */
-			foreach ( $order->get_items( array( 'line_item', 'fee' ) ) as $item ) {
-				foreach ( $this->get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt, $round_at_subtotal ) as $tax_rate_id => $tax ) {
+			foreach ( $order->get_items( 'line_item' ) as $item ) {
+				$split_amount = null;
+
+				foreach ( $this->get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt, $round_at_subtotal, $split_amount ) as $tax_rate_id => $tax ) {
+					$tax_amount = (float) $tax;
+
+					if ( ! $round_at_subtotal ) {
+						$tax_amount = (float) wc_round_tax_total( $tax_amount );
+					}
+
+					$cart_taxes[ $tax_rate_id ] = isset( $cart_taxes[ $tax_rate_id ] ) ? (float) $cart_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
+				}
+
+				if ( null !== $split_amount ) {
+					$split_amount['item'] = $item;
+					$split_amounts[]      = $split_amount;
+				}
+			}
+
+			/**
+			 * Item being taxed.
+			 *
+			 * @var WC_Order_Item_Fee $item
+			 */
+			foreach ( $order->get_items( 'fee' ) as $item ) {
+				$fee_split_amount = null;
+
+				foreach ( $this->get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt, $round_at_subtotal, $fee_split_amount ) as $tax_rate_id => $tax ) {
 					$tax_amount = (float) $tax;
 
 					if ( ! $round_at_subtotal ) {
@@ -198,8 +253,9 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		}
 
 		return array(
-			'cart_tax'     => array_sum( $cart_taxes ),
-			'shipping_tax' => array_sum( $shipping_taxes ),
+			'cart_tax'      => array_sum( $cart_taxes ),
+			'shipping_tax'  => array_sum( $shipping_taxes ),
+			'split_amounts' => $split_amounts,
 		);
 	}
 
@@ -214,9 +270,10 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 * @param WC_Order                                $order             Order the item belongs to.
 	 * @param bool                                    $is_vat_exempt   Whether the customer is VAT exempt.
 	 * @param bool                                    $round_at_subtotal Whether tax is rounded at subtotal level.
+	 * @param array<string,mixed>|null                $split_amounts   Set to the line's projected split amounts when the line is split from its entered price.
 	 * @return array<int, float> Tax amounts keyed by tax rate ID.
 	 */
-	protected function get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt = false, $round_at_subtotal = false ) {
+	protected function get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt = false, $round_at_subtotal = false, &$split_amounts = null ) {
 		if ( ! wc_tax_enabled() ) {
 			return array();
 		}
@@ -237,9 +294,16 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			$clone = clone $item;
 
 			if ( wc_get_container()->get( EnteredLinePrice::class )->calculate_taxes( $clone, $calculate_tax_for, $is_vat_exempt ) ) {
-				$split_taxes = array();
+				$split_taxes   = array();
+				$clone_taxes   = $clone->get_taxes();
+				$split_amounts = array(
+					'subtotal'       => $clone->get_subtotal( 'edit' ),
+					'total'          => $clone->get_total( 'edit' ),
+					'subtotal_taxes' => (array) ( $clone_taxes['subtotal'] ?? array() ),
+					'total_taxes'    => (array) ( $clone_taxes['total'] ?? array() ),
+				);
 
-				foreach ( (array) ( $clone->get_taxes()['total'] ?? array() ) as $tax_rate_id => $tax ) {
+				foreach ( (array) ( $clone_taxes['total'] ?? array() ) as $tax_rate_id => $tax ) {
 					$split_taxes[ $tax_rate_id ] = (float) $tax;
 				}
 
