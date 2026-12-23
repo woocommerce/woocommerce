@@ -111,7 +111,12 @@ class BlocksSharedState {
 				self::$blocks_shared_cart_state = array();
 			}
 
-			if ( $cart_has_contents ) {
+			// The cart response holds the session customer's data, such as their addresses, even when the cart is empty.
+			// Session handlers that can't report whether the visitor has a session are treated as if they had one.
+			$session     = WC()->session;
+			$has_session = $session instanceof \WC_Session_Handler ? $session->has_session() : null !== $session;
+
+			if ( $cart_has_contents || $has_session ) {
 				self::prevent_cache();
 			}
 

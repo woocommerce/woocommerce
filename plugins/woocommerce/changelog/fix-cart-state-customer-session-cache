@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Mark store pages as non-cacheable for shoppers with a session.
