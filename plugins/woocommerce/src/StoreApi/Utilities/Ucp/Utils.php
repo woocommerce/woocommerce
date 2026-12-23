@@ -306,6 +306,8 @@ class Utils {
 	/**
 	 * Versions a capability's routes serve, VERSION first.
 	 *
+	 * @since 11.5.0
+	 *
 	 * @param string $capability One of the CAPABILITY_* constants.
 	 * @return array<int, string>
 	 */
@@ -325,6 +327,8 @@ class Utils {
 
 	/**
 	 * Version the current request is served under, as settled by refuse_unsupported_version().
+	 *
+	 * @since 11.5.0
 	 *
 	 * @return string
 	 */
