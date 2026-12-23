@@ -489,6 +489,31 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a product as active when any plugin file in its folder is active.
+	 */
+	public function test_reports_active_when_any_file_in_the_folder_is_active(): void {
+		$this->set_installed_plugins(
+			array(
+				'google-listings-and-ads/a.php' => array(
+					'Name' => 'Google for WooCommerce',
+					'Woo'  => '',
+				),
+				'google-listings-and-ads/z.php' => array(
+					'Name' => 'Google for WooCommerce add-on',
+					'Woo'  => '',
+				),
+			)
+		);
+		update_option( 'active_plugins', array( 'google-listings-and-ads/a.php' ) );
+		$this->bodies['*'] = $this->search_body( array( $this->free_product() ) );
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertTrue( $extension['installed'] );
+		$this->assertTrue( $extension['active'] );
+	}
+
+	/**
 	 * @testdox Should report installed themes by folder name, and whether they are the active theme.
 	 */
 	public function test_reports_installed_and_active_themes(): void {
