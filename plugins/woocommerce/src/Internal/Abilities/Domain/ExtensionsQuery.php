@@ -152,7 +152,8 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 						'term'     => $input['term'] ?? null,
 						'category' => $input['category'] ?? null,
 						'page'     => $input['page'] ?? 1,
-					)
+					),
+					static fn( $value ): bool => null !== $value
 				)
 			);
 		}

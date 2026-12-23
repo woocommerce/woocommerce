@@ -257,6 +257,19 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should pass a search term of "0" to the Marketplace.
+	 */
+	public function test_passes_a_zero_term(): void {
+		$this->bodies['*'] = $this->search_body( array() );
+
+		$this->sut->execute( array( 'term' => '0' ) );
+
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( $this->requests[0], PHP_URL_QUERY ), $query );
+		$this->assertSame( '0', $query['term'] ?? null );
+	}
+
+	/**
 	 * @testdox Should return no results when the Marketplace finds no match but still sends promoted products.
 	 */
 	public function test_drops_promoted_products_without_a_match(): void {
