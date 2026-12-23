@@ -13,7 +13,7 @@ import type { Notice } from '@woocommerce/stores/store-notices';
 /**
  * Internal dependencies
  */
-import type { SelectedAttributes } from '../types';
+import type { Selection } from '../types';
 
 export type OptimisticCartItem = {
 	key?: string | undefined;
@@ -31,7 +31,7 @@ export type AddCartItemPayload = {
 	/** The amount to add to the cart. Defaults to 1 when omitted. */
 	quantity?: number;
 	/** The selected attributes, when the product is a variation. */
-	variation?: SelectedAttributes[] | null;
+	variation?: Selection | null;
 	/** Other `cart/add-item` props, such as those an extension accepts. */
 	[ extensionProp: string ]: unknown;
 };
@@ -70,7 +70,7 @@ export type Store = {
 		findItemInCart: ( args: {
 			id: number;
 			key?: string | undefined;
-			variation?: SelectedAttributes[] | undefined;
+			variation?: Selection | undefined;
 		} ) => CartItem | OptimisticCartItem | undefined;
 		cart: Omit< Cart, 'items' > & {
 			items: ( OptimisticCartItem | CartItem )[];

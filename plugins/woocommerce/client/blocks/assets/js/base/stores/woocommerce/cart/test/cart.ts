@@ -15,7 +15,8 @@ import type {
 	CartItemOutcome,
 	AddCartItemPayload,
 } from '../types';
-import type { ProductScopesState } from '../../product-scopes';
+import type { DraftCartItem, ProductScopesState } from '../../product-scopes';
+import type { SelectedAttributes } from '../../types';
 import { triggerAddedToCartEvent } from '../legacy-events';
 
 type MockStore = { state: Store[ 'state' ]; actions: Store[ 'actions' ] };
@@ -1063,7 +1064,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				);
 				draft.quantity = 9;
 				engraving.lines.push( 'birthday' );
-				( draft.variation ?? [] )[ 0 ].value = 'green';
+				draft.variation = [ { attribute: 'Color', value: 'green' } ];
 				delete state.productScopes.gift;
 				await add;
 
@@ -1177,6 +1178,26 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				expect( shownWhileSending ).toEqual( [ [ 'V', 221, 3 ] ] );
 			}
 		);
+
+		it( 'posts the declared selection when the list read from the draft was changed in place', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state } = await loadDraft();
+			seedCart( [] );
+			const draft = state.findProductScope( {
+				productId: 22,
+				variation: selection,
+				scopeName: 'picker',
+			} ).draftCartItem as DraftCartItem;
+
+			( draft.variation as SelectedAttributes[] )[ 1 ].value = 's';
+			await runAction( actions.addCartItem( draft ) );
+
+			expect( captured[ 0 ].body ).toEqual( {
+				id: 22,
+				quantity: 1,
+				variation: selection,
+			} );
+		} );
 
 		it( 'raises the line of a product written to the scope as text, with no second line and no notice', async () => {
 			mockBatchFetchReturning(

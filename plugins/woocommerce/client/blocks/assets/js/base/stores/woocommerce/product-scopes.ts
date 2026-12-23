@@ -9,7 +9,7 @@ import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
 /**
  * Internal dependencies
  */
-import type { SelectedAttributes } from './types';
+import type { Selection } from './types';
 import type { ProductDataState } from './products';
 import type { OptimisticCartItem, Store as CartStore } from './cart/types';
 import { isCartItem } from './cart/utils';
@@ -23,8 +23,7 @@ import { attributeNamesMatch } from '../../utils/variations/attribute-matching';
 export type ProductScopeDeclaration = {
 	/** The product, or `null` to take it from `state.template`. */
 	productId: number | null;
-	/** The selected attributes, by label, with term slugs as values. */
-	variation: SelectedAttributes[] | null;
+	variation: Selection | null;
 	/** The name of the scope's record in `state.productScopes`. */
 	scopeName: string | null;
 	/** The key of a cart line. With a `null` `productId`, a cart row. */
@@ -37,7 +36,7 @@ export type ProductScopeDeclaration = {
  */
 export type DraftCartItem = {
 	id: number | null;
-	variation: SelectedAttributes[] | null;
+	variation: Selection | null;
 	quantity: number;
 	[ extensionProp: string ]: unknown;
 };
@@ -59,8 +58,8 @@ export type ProductScope = {
 	readonly scopeName: string | null;
 	/** Writable when the scope has a name. */
 	productId: number | null;
-	/** Writable when the scope has a name. */
-	variation: SelectedAttributes[] | null;
+	/** A copy on each read. Writable, as a whole, when the scope has a name. */
+	variation: Selection | null;
 	/** `null` in a cart row. Its keys are writable when the scope has a name. */
 	readonly draftCartItem: DraftCartItem | null;
 	readonly isCartRow: boolean;
@@ -77,7 +76,7 @@ export type ProductScope = {
  */
 export type ProductScopeTemplate = {
 	productId: number | null;
-	variation: SelectedAttributes[] | null;
+	variation: Selection | null;
 	scopeName: string | null;
 };
 
@@ -140,7 +139,7 @@ const toDeclaration = (
  * @param selection The selection, wherever it comes from.
  * @return The list, or `null` when it is neither a list nor an object.
  */
-const readSelection = ( selection: unknown ): SelectedAttributes[] | null =>
+const readSelection = ( selection: unknown ): Selection | null =>
 	selection && typeof selection === 'object'
 		? Object.values( selection )
 				.filter(
@@ -168,7 +167,7 @@ const getCountedLines = (
 	lines: CartLine[],
 	baseProduct: ProductResponseItem | null,
 	productVariation: ProductResponseItem | null,
-	variation: SelectedAttributes[] | null
+	variation: Selection | null
 ): CartLine[] => {
 	if ( ! baseProduct ) {
 		return [];
@@ -215,7 +214,7 @@ const getLineProductId = ( state: State, line: CartLine ): number | null => {
 const getLineSelection = (
 	line: CartLine,
 	parent: ProductResponseItem | null
-): SelectedAttributes[] | null => {
+): Selection | null => {
 	if ( ! isVariationLine( line ) || ! parent ) {
 		return null;
 	}
@@ -261,7 +260,7 @@ const getProduct = ( id: number | null ): ProductResponseItem | null =>
 const createDraft = (
 	scopeName: string | null,
 	declaredProductId: number | null,
-	declaredVariation: SelectedAttributes[] | null
+	declaredVariation: Selection | null
 ): DraftCartItem => {
 	const getRecordDraft = () =>
 		scopeName !== null
@@ -282,7 +281,7 @@ const createDraft = (
 				return readSelection( recordVariation );
 			}
 			return coreProps.id === declaredProductId
-				? declaredVariation
+				? readSelection( declaredVariation )
 				: null;
 		},
 		get quantity() {

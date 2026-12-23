@@ -1,7 +1,7 @@
 /**
  * Actions and readouts for the product scopes test pages.
  */
-import { store, getElement } from '@wordpress/interactivity';
+import { store, getContext, getElement } from '@wordpress/interactivity';
 import '@woocommerce/stores/woocommerce';
 
 const lock =
@@ -38,6 +38,7 @@ window.productScopesTest = {
 
 const { state } = store( 'product-scopes-test', {
 	state: {
+		picked: null,
 		results: [
 			{
 				productId: 22,
@@ -62,6 +63,13 @@ const { state } = store( 'product-scopes-test', {
 				{ attribute: 'Color', value: 'blue' },
 				{ attribute: 'Size', value: 's' },
 			];
+		},
+		// Changes the list it read, then keeps lists it read in both places.
+		changeInPlace() {
+			const { variation } = wooState.productScope;
+			variation[ 1 ].value = 's';
+			getContext().picked = variation;
+			state.picked = wooState.productScope.variation;
 		},
 		addOne() {
 			wooState.productScope.draftCartItem.quantity += 1;

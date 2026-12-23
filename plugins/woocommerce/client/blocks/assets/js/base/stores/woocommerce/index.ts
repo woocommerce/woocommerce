@@ -12,7 +12,7 @@ import './cart/actions';
 import './products';
 import './product-scopes';
 
-export type { WooCommerceConfig, SelectedAttributes } from './types';
+export type { WooCommerceConfig, SelectedAttributes, Selection } from './types';
 export type { ProductDataState } from './products';
 export type {
 	ProductScopeDeclaration,

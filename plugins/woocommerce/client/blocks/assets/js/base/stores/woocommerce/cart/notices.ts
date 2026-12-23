@@ -3,11 +3,7 @@
  */
 import { getConfig, store } from '@wordpress/interactivity';
 import type { AsyncAction } from '@wordpress/interactivity';
-import type {
-	Cart,
-	CartVariationItem,
-	ApiErrorResponse,
-} from '@woocommerce/types';
+import type { Cart, ApiErrorResponse } from '@woocommerce/types';
 import type {
 	Store as StoreNotices,
 	Notice,
@@ -16,7 +12,7 @@ import type {
 /**
  * Internal dependencies
  */
-import type { SelectedAttributes, WooCommerceConfig } from '../types';
+import type { Selection, WooCommerceConfig } from '../types';
 import type { Store } from './types';
 import { isCartItem, lineMatchesProduct } from './utils';
 
@@ -76,7 +72,7 @@ export function computeAddSuppressKeys(
 		/** The product id used for matching. */
 		id: number;
 		/** The variation attributes used for matching, if any. */
-		variation?: CartVariationItem[] | SelectedAttributes[] | undefined;
+		variation?: Selection | undefined;
 		/** Sum of all pre-add quantities across matching lines, captured before the optimistic bump. */
 		preAddTotal: number;
 		/** Sum of all posted deltas for this product in this add cycle. */

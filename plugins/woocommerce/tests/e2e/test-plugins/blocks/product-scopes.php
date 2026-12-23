@@ -212,8 +212,14 @@ function product_scopes_test_page( $page ) {
 				array( 'template' => product_scopes_test_scope( $declarations[ $page ]['productId'], null, $page . '-template' ) )
 			);
 
+			$picker = '<div data-wp-context=\'product-scopes-test::{"picked":null}\'>'
+				. '<button data-action="change-in-place" data-wp-on--click="product-scopes-test::actions.changeInPlace">Change the selection read</button>'
+				. '<span data-testid="picked-in-context" data-wp-text="product-scopes-test::context.picked.1.value"></span>'
+				. '<span data-testid="picked-in-state" data-wp-text="product-scopes-test::state.picked.1.value"></span>'
+				. '</div>';
+
 			return $links . '<main data-wp-interactive="woocommerce" data-wp-router-region="product-scopes-test">'
-				. product_scopes_test_declare( $declarations[ $page ], $readout . $buttons, 'product' )
+				. product_scopes_test_declare( $declarations[ $page ], $readout . $buttons . $picker, 'product' )
 				. '<div data-testid="template">' . $readout . '</div>'
 				. '</main>';
 

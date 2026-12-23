@@ -4,7 +4,7 @@
 import { store } from '@wordpress/interactivity';
 import type {
 	OptimisticCartItem,
-	SelectedAttributes,
+	Selection,
 } from '@woocommerce/stores/woocommerce';
 import '@woocommerce/stores/woocommerce/products';
 import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
@@ -26,7 +26,7 @@ const { state: productsState } = store< ProductsStore >(
 
 export const doesCartItemMatchAttributes = (
 	cartItem: OptimisticCartItem,
-	selectedAttributes: SelectedAttributes[]
+	selectedAttributes: Selection
 ) => {
 	if (
 		! Array.isArray( cartItem.variation ) ||
@@ -45,7 +45,7 @@ export const doesCartItemMatchAttributes = (
 		productsState.products[ parentProductId ]?.attributes ?? [];
 
 	return cartItem.variation.every( ( { attribute, value: termName } ) =>
-		selectedAttributes.some( ( selectedAttr: SelectedAttributes ) => {
+		selectedAttributes.some( ( selectedAttr ) => {
 			// Find the term matching the cart item's value label.
 			const terms = productAttributes.find( ( attr ) =>
 				attributeNamesMatch( attribute, attr.name )

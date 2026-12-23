@@ -238,6 +238,25 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 		);
 	} );
 
+	test( 'a selection read from a scope can be kept in a context or a state, and changing it changes no scope', async ( {
+		page,
+	} ) => {
+		await page.goto( pageUrl( 'tshirt' ) );
+		await readHydrated( page );
+		const product = page.getByTestId( 'product' );
+
+		await product.locator( '[data-action="change-in-place"]' ).click();
+
+		await expect( page.getByTestId( 'picked-in-context' ) ).toHaveText(
+			's'
+		);
+		await expect( page.getByTestId( 'picked-in-state' ) ).toHaveText( 'm' );
+		await expect( field( product, 'product' ) ).toHaveText(
+			'T-shirt - Blue, M'
+		);
+		await expect( field( product, 'variation-1' ) ).toHaveText( 'm' );
+	} );
+
 	test( 'tile drafts survive paging away and back (use case 4)', async ( {
 		page,
 	} ) => {

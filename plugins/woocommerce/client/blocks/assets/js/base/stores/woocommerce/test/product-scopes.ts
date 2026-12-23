@@ -14,7 +14,7 @@ import type {
 	ProductScopesState,
 } from '../product-scopes';
 import type { ProductDataState } from '../products';
-import type { SelectedAttributes } from '../types';
+import type { SelectedAttributes, Selection } from '../types';
 import type { getInCartQuantity as GetInCartQuantity } from '../../../../blocks/product-elements-blocks/button/utils';
 import fixture from '../../../../../../../../tests/e2e/test-plugins/blocks/product-scopes.json';
 
@@ -125,7 +125,7 @@ function declare(
 
 const scope = (
 	productId: number | null,
-	variation: SelectedAttributes[] | null = null,
+	variation: Selection | null = null,
 	scopeName: string | null = null,
 	cartItemKey: string | null = null
 ): ProductScopeDeclaration => ( {
@@ -471,6 +471,42 @@ describe( 'woocommerce store – product scopes', () => {
 		}
 	);
 
+	it.each( [
+		[ 'declared', scope( 22, blueM, 'picker' ), null ],
+		[ 'template', scope( null, null, 'picker' ), null ],
+		[ 'written', scope( 22, null, 'picker' ), blueM ],
+	] )(
+		'changes no scope and no record when the list read from a %s selection is changed in place',
+		( _, declaration, written ) => {
+			publishTemplate( {
+				productId: 22,
+				variation: blueM,
+				scopeName: 'template',
+			} );
+			declare( declaration );
+			const picker = state.productScope;
+			if ( written ) {
+				picker.variation = written;
+			}
+			const records = JSON.parse( JSON.stringify( state.productScopes ) );
+
+			for ( const read of [
+				picker.variation,
+				draftOf( picker ).variation,
+			] ) {
+				( read as SelectedAttributes[] )[ 1 ].value = 's';
+				( read as SelectedAttributes[] ).pop();
+			}
+
+			for ( const other of [ picker, state.productScope ] ) {
+				expect( other.variation ).toEqual( blueM );
+				expect( draftOf( other ).variation ).toEqual( blueM );
+				expect( other.product?.name ).toBe( 'T-shirt - Blue, M' );
+			}
+			expect( state.productScopes ).toEqual( records );
+		}
+	);
+
 	describe( 'a selection that is not a list of entries', () => {
 		const [ blue, m ] = blueM;
 		// Gives a selection from one place, and returns the scope that reads it.
@@ -691,8 +727,8 @@ describe( 'woocommerce store – product scopes', () => {
 			const kept = state.productScope;
 
 			(
-				context.productScope as ProductScopeDeclaration
-			 ).variation?.pop();
+				context.productScope as { variation: SelectedAttributes[] }
+			 ).variation.pop();
 			expect( kept.variation ).toEqual( blueM );
 
 			context.productScope = scope( 23, null, 'switcher/23' );

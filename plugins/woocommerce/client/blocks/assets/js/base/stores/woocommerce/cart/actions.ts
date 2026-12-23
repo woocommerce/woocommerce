@@ -3,11 +3,7 @@
  */
 import { getConfig, store } from '@wordpress/interactivity';
 import type { AsyncAction, TypeYield } from '@wordpress/interactivity';
-import type {
-	Cart,
-	CartVariationItem,
-	ApiErrorResponse,
-} from '@woocommerce/types';
+import type { Cart, ApiErrorResponse } from '@woocommerce/types';
 import '@woocommerce/stores/woocommerce/products';
 import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
 
@@ -28,7 +24,7 @@ import {
 	getInfoNoticesFromCartUpdates,
 } from './notices';
 import { isCartItem, lineMatchesProduct } from './utils';
-import type { SelectedAttributes, WooCommerceConfig } from '../types';
+import type { Selection, WooCommerceConfig } from '../types';
 import type {
 	CartItemOutcome,
 	AddCartItemPayload,
@@ -109,10 +105,7 @@ function getFailureOutcome( error: unknown ): CartItemOutcome {
  * @param variation The variation attributes, if any.
  * @return A canonical string token that uniquely identifies this product.
  */
-function productToken(
-	id: number,
-	variation?: CartVariationItem[] | SelectedAttributes[]
-): string {
+function productToken( id: number, variation?: Selection ): string {
 	if ( ! variation || variation.length === 0 ) {
 		return String( id );
 	}
@@ -427,7 +420,7 @@ const { state: productsState } = store< ProductsStore >(
  */
 function getLineProductId(
 	id: number,
-	variation: SelectedAttributes[] | undefined
+	variation: Selection | undefined
 ): number {
 	const product = productsState.products[ id ];
 	if ( product?.type !== 'variable' || ! variation?.length ) {
@@ -457,7 +450,7 @@ const { actions } = store< Store >(
 			}: {
 				id: number;
 				key?: string | undefined;
-				variation?: SelectedAttributes[] | undefined;
+				variation?: Selection | undefined;
 			} ) {
 				return state.cart.items.find( ( cartItem ) => {
 					if ( key ) {
@@ -848,10 +841,7 @@ const { actions } = store< Store >(
 					// pre-add cart).
 					type BatchProductCapture = {
 						id: number;
-						variation?:
-							| CartVariationItem[]
-							| SelectedAttributes[]
-							| undefined;
+						variation?: Selection | undefined;
 						preAddTotal: number;
 						deltaTotal: number;
 						preExistingKeys: string[];
