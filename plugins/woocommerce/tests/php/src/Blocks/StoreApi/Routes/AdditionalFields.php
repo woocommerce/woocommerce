@@ -3204,7 +3204,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		}
 	}
 	/**
-	 * Plugins can filter the address an order returns, which must not affect the rules.
+	 * @testdox Plugins can filter the address an order returns, which must not affect the rules.
 	 */
 	public function test_address_rules_ignore_order_address_filters(): void {
 		$this->unregister_fields();
