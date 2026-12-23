@@ -34,6 +34,15 @@ final class ExtensibleAbilitiesResource {
 	public const CUSTOMER = 'customer';
 
 	/**
+	 * Marketing channels that an extension registers with MarketingChannels. A channel has no ID, so prime callbacks
+	 * do not run, and the type is the channel slug, such as `google-listings-and-ads`. Abilities only read channels.
+	 * No list ability runs query filters on it.
+	 *
+	 * @var string
+	 */
+	public const MARKETING_CHANNEL = 'marketing_channel';
+
+	/**
 	 * Orders, including other order types such as subscriptions. The ID is the order ID, and the type is the
 	 * order type, such as `shop_order` or `shop_subscription`. The list ability runs `meta_query`, `include_ids`
 	 * and `exclude_ids`.
