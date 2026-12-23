@@ -315,6 +315,9 @@ class ExtensibleAbilities {
 	 * When a WooCommerce hook loads its own copy of an object during the save and saves it, the object that the callback
 	 * gets does not have that change. Load the object again by its ID to read it.
 	 *
+	 * On a refund, it runs before the payment gateway. When the gateway then refuses the refund, Core deletes it, and the
+	 * extension removes what the callback wrote, such as in a `woocommerce_delete_order_refund` listener.
+	 *
 	 * Example that keeps a lookup table of the extension in step with the products of the call, and refuses the
 	 * change when the table cannot be written, so the products are not saved without it:
 	 *

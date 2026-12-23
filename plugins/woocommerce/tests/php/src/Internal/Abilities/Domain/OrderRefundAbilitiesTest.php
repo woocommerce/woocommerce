@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderRefundCreate;
@@ -19,6 +20,8 @@ use WC_Unit_Test_Case;
 class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * Hooks of a refund, in the order they fire.
@@ -1325,6 +1328,42 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
 		$this->assertStringNotContainsString( 'manually', $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should name the refund that is still on the order when an after-save callback refuses it and an extension stops its deletion.
+	 */
+	public function test_names_the_kept_refund_when_an_after_save_callback_refuses(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order_refund',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'test_no', 'Refunds need a manager.' ),
+					)
+				);
+			}
+		);
+
+		$order = $this->create_order_without_lines();
+		add_filter( 'woocommerce_pre_delete_order_refund', '__return_false' );
+
+		$result = $this->refund(
+			array(
+				'id'             => $order->get_id(),
+				'amount'         => '10',
+				'refund_payment' => true,
+			)
+		);
+
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_order_refund_incomplete', $result->get_error_code() );
+		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['refund_id'] );
+		$this->assertStringContainsString( 'Refunds need a manager.', $result->get_error_message() );
+		$this->assertSame( array(), $this->gateway->refunded );
 	}
 
 	/**

@@ -53,6 +53,10 @@ final class ExtensibleAbilitiesResource {
 	 * A field that sets the price of a line item sets its subtotal and its total. When the coupons of the order are applied
 	 * again, such as after a product is added, WooCommerce calculates the total from the subtotal.
 	 *
+	 * The lines of a refund only return the values of the fields. Validators and save callbacks do not run for them, and
+	 * `get_order()` returns the refund, a `WC_Order_Refund`, so a `get_callback` cannot expect a `WC_Order`.
+	 * In a validator of a new refund, `get_order()` returns false, because the refund has no ID yet. Use the refund from the context.
+	 *
 	 * @var string
 	 */
 	public const ORDER_ITEM = 'order_item';

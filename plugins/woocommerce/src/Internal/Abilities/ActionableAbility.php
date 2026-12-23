@@ -223,6 +223,25 @@ abstract class ActionableAbility extends Ability {
 	protected function after_commit(): void {}
 
 	/**
+	 * Save the object and run the after-save callbacks in one transaction. An ability whose object is created by a function that also
+	 * does work that cannot be rolled back, such as a refund, overrides this to run the callbacks before that work.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object   $subject    The changed object.
+	 * @param callable $replace    Takes the object that is really saved in place of $subject, and sets the fields on it. Returns a WP_Error or null.
+	 * @param callable $after_save Runs the after-save callbacks on the saved objects. Returns a WP_Error or null.
+	 * @return \WP_Error|null
+	 */
+	protected function commit( $subject, callable $replace, callable $after_save ): ?\WP_Error {
+		return DatabaseTransaction::run(
+			function () use ( $subject, $after_save ) {
+				return $this->save( $subject ) ?? $after_save();
+			}
+		);
+	}
+
+	/**
 	 * Run the change. This is the execute callback of the ability.
 	 *
 	 * @internal
@@ -333,13 +352,18 @@ abstract class ActionableAbility extends Ability {
 
 		$id_before = ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() );
 		try {
-			$saved = DatabaseTransaction::run(
-				function () use ( $subject, $objects, $sent, $enabled ) {
-					$saved = $this->save( $subject );
-					if ( is_wp_error( $saved ) || ! $enabled ) {
-						return $saved;
-					}
-					return $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent );
+			$saved = $this->commit(
+				$subject,
+				function ( $replacement ) use ( &$subject, &$objects, &$sent ): ?\WP_Error {
+					$failed        = new \WP_Error();
+					$sent          = array();
+					$subject       = $replacement;
+					$objects[0][0] = $replacement;
+					$this->apply_fields( $replacement, $objects[0][1], $sent, $failed, '' );
+					return $failed->has_errors() ? self::join_refusals( $failed ) : null;
+				},
+				function () use ( &$objects, &$sent, $enabled ): ?\WP_Error {
+					return $enabled ? $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent ) : null;
 				}
 			);
 		} catch ( \Throwable $e ) {
