@@ -10,7 +10,9 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Admin\Marketing\MarketingChannelInterface;
 use Automattic\WooCommerce\Admin\Marketing\MarketingChannels;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Enums\MarketingChannelSection;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Admin\Marketing\MarketingChannelMetadata;
 
 defined( 'ABSPATH' ) || exit;
@@ -83,7 +85,7 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 					),
 					'unreadable_channels' => array(
 						'type'        => 'array',
-						'description' => __( 'Slugs of registered channels left out because their extension failed. Their status is unknown: do not report them as missing or as working. Missing when no channel failed.', 'woocommerce' ),
+						'description' => __( 'Slugs of registered channels left out because an extension failed. Their status is unknown: do not report them as missing or as working. Missing when no channel failed.', 'woocommerce' ),
 						'items'       => array( 'type' => 'string' ),
 					),
 				),
@@ -179,6 +181,7 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 	 *
 	 * @param MarketingChannelInterface $channel Registered channel.
 	 * @return array
+	 * @throws \RuntimeException When an extension field cannot be read.
 	 */
 	private static function prepare_channel( MarketingChannelInterface $channel ): array {
 		$item = array(
@@ -198,6 +201,11 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 		$status = $channel->get_product_listings_status();
 		if ( in_array( $status, self::PRODUCT_LISTINGS_STATUSES, true ) ) {
 			$item['product_listings_status'] = $status;
+		}
+
+		$item = ExtensibleAbilitiesRuntime::add_fields_to_object( $item, ExtensibleAbilitiesResource::MARKETING_CHANNEL, $channel );
+		if ( is_wp_error( $item ) ) {
+			throw new \RuntimeException( $item->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- execute() logs the message and never prints it.
 		}
 
 		return $item;
@@ -225,7 +233,7 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 	 * @return array
 	 */
 	private static function get_channel_output_schema(): array {
-		return array(
+		$schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
 				'slug'                    => array(
@@ -261,5 +269,7 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 			),
 			'additionalProperties' => false,
 		);
+
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, ExtensibleAbilitiesResource::MARKETING_CHANNEL );
 	}
 }

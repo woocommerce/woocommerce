@@ -7,15 +7,19 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Admin\Marketing\MarketingChannelInterface;
 use Automattic\WooCommerce\Admin\Marketing\MarketingChannels;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\MarketingChannelsQuery;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests for the marketing-channels-query ability.
  */
 class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * The System Under Test.
@@ -220,6 +224,45 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return an extension field only on the channel it applies to, and only while the feature is on.
+	 */
+	public function test_returns_extension_field_of_its_channel(): void {
+		$this->register_issues_field( static fn( MarketingChannelInterface $channel ) => array( $channel->get_slug() . ' is disconnected.' ) );
+		$this->registry->register( $this->create_channel( 'google' ) );
+		$this->registry->register( $this->create_channel( 'tiktok' ) );
+
+		$result = $this->sut->execute();
+		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
+		$without_feature = $this->sut->execute();
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( array( 'my_extension' => array( 'issues' => array( 'google is disconnected.' ) ) ), $result['channels'][0]['extensions'] );
+		$this->assertArrayNotHasKey( 'extensions', $result['channels'][1] );
+		$this->assertArrayNotHasKey( 'extensions', $without_feature['channels'][0] );
+	}
+
+	/**
+	 * @testdox Should return a channel as unreadable when an extension field fails, and still list the others.
+	 */
+	public function test_reports_channel_as_unreadable_when_its_field_fails(): void {
+		$this->register_issues_field(
+			static function () {
+				throw new \RuntimeException( 'API down.' );
+			}
+		);
+		$this->registry->register( $this->create_channel( 'google' ) );
+		$this->registry->register( $this->create_channel( 'tiktok' ) );
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
+		$this->expect_logged_error( '"issues" field' );
+
+		$result = $this->sut->execute();
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( array( 'tiktok' ), array_column( $result['channels'], 'slug' ) );
+		$this->assertSame( array( 'google' ), $result['unreadable_channels'] );
+	}
+
+	/**
 	 * @testdox Should refuse a customer.
 	 */
 	public function test_refuses_customer(): void {
@@ -258,6 +301,32 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 		}
 
 		return $channel;
+	}
+
+	/**
+	 * Turn extensible abilities on with an `issues` field on the google channel, and build the ability again with its schema.
+	 *
+	 * @param callable $get_callback Returns the issues of a channel.
+	 */
+	private function register_issues_field( callable $get_callback ): void {
+		$this->enable_extensible_abilities(
+			static function () use ( $get_callback ) {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => ExtensibleAbilitiesResource::MARKETING_CHANNEL,
+						'namespace'     => 'my_extension',
+						'field'         => 'issues',
+						'object_types'  => array( 'include' => array( 'google' ) ),
+						'get_callback'  => $get_callback,
+						'output_schema' => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'string' ),
+						),
+					)
+				);
+			}
+		);
+		$this->sut = new Ability( MarketingChannelsQuery::get_name(), MarketingChannelsQuery::get_registration_args() );
 	}
 
 	/**
