@@ -849,7 +849,8 @@ const { actions } = store< Store >(
 			 * an error notice and never rejects.
 			 *
 			 * @param items                          The products to add. Anything that
-			 *                                       is not a list adds nothing.
+			 *                                       is not a list adds nothing and
+			 *                                       logs an error.
 			 * @param options                        The call options.
 			 * @param options.showCartUpdatesNotices Whether to show the notices for
 			 *                                       the cart update. Defaults to true.
@@ -882,7 +883,14 @@ const { actions } = store< Store >(
 						BatchProductCapture
 					>();
 					// Directives and extensions call the action untyped.
-					const payloads = Array.isArray( items ) ? items : [];
+					const isList = Array.isArray( items );
+					if ( ! isList ) {
+						// eslint-disable-next-line no-console -- The shopper sees nothing, so the block's author gets a trace.
+						console.error(
+							'batchAddCartItems: a list of products is required.'
+						);
+					}
+					const payloads = isList ? items : [];
 					const promises = payloads.map( ( payload ) => {
 						let add: ReturnType< typeof prepareAdd >;
 						try {

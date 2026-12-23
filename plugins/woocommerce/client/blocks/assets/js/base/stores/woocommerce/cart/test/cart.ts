@@ -1238,7 +1238,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			[ 'null', null ],
 			[ 'a single payload', { id: 25 } ],
 		] )(
-			'batchAddCartItems adds nothing and shows no notice for %s in place of a list',
+			'batchAddCartItems adds nothing, shows no notice and logs an error for %s in place of a list',
 			async ( _, items ) => {
 				const captured = mockBatchFetch();
 				const { actions, state } = await loadDraft();
@@ -1259,6 +1259,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				expect( state.cart ).toEqual( cart );
 				expect( errors ).toEqual( [] );
 				expect( notices ).toEqual( [] );
+				expect( console ).toHaveErroredWith(
+					'batchAddCartItems: a list of products is required.'
+				);
 			}
 		);
 
