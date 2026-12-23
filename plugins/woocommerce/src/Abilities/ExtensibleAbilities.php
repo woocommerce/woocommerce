@@ -304,7 +304,11 @@ class ExtensibleAbilities {
 	 *
 	 * The saved objects have their final values, so a rule on a calculated value, such as a limit on the total of an
 	 * order, goes here. Put every other rule in a validator, because a refusal here cannot undo the side effects of
-	 * the WooCommerce hooks that ran during the save.
+	 * the WooCommerce hooks that ran during the save. The caches of other objects that those hooks changed can also keep
+	 * the refused data, such as the stock of a product when an order changes status.
+	 *
+	 * When a WooCommerce hook loads its own copy of an object during the save and saves it, the object that the callback
+	 * gets does not have that change. Load the object again by its ID to read it.
 	 *
 	 * Example that keeps a lookup table of the extension in step with the products of the call, and refuses the
 	 * change when the table cannot be written, so the products are not saved without it:
