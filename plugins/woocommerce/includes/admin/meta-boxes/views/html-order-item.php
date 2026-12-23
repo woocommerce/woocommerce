@@ -15,16 +15,25 @@ use Automattic\WooCommerce\Utilities\NumberUtil;
 
 $product      = $item->get_product();
 $product_link = $product ? admin_url( 'post.php?post=' . $item->get_product_id() . '&action=edit' ) : '';
-$thumbnail    = $product ? apply_filters( 'woocommerce_admin_order_item_thumbnail', $product->get_image( 'thumbnail', array( 'title' => '' ), false ), $item_id, $item ) : '';
+$original_thumbnail = $product ? $product->get_image( 'thumbnail', array( 'title' => '' ), false ) : '';
+
+$thumbnail = $product ? apply_filters(
+    'woocommerce_admin_order_item_thumbnail',
+    $original_thumbnail,
+    $item_id,
+    $item
+) : '';
 
 if ( $product && $thumbnail && is_string( $thumbnail ) ) {
-	$image_id = (int) $product->get_image_id();
+ $image_id = (int) $product->get_image_id();
 
-	if ( $image_id > 0 ) {
-		$full_image = wp_get_attachment_image_url( $image_id, 'full' );
+if ( $image_id > 0 ) {
+    $expected_thumbnail_url = wp_get_attachment_image_url( $image_id, 'thumbnail' );
 
-		if ( is_string( $full_image ) && '' !== $full_image ) {
-			$full_image = explode( '#', $full_image, 2 )[0];
+    $full_image = wp_get_attachment_image_url( $image_id, 'full' );
+
+    if ( is_string( $full_image ) && '' !== $full_image ) {
+        $full_image = explode( '#', $full_image, 2 )[0];
 			$image_path = wp_parse_url( $full_image, PHP_URL_PATH );
 			$extension  = is_string( $image_path ) ? strtolower( pathinfo( $image_path, PATHINFO_EXTENSION ) ) : '';
 			$allowed    = array( 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'avif' );
@@ -47,7 +56,14 @@ if ( $product && $thumbnail && is_string( $thumbnail ) ) {
 				}
 			}
 
-			if ( ! $has_link && '' !== $img_src && in_array( $extension, $allowed, true ) ) {
+			if (
+    ! $has_link &&
+    '' !== $img_src &&
+    is_string( $expected_thumbnail_url ) &&
+    $img_src === $expected_thumbnail_url &&
+    $thumbnail === $original_thumbnail &&
+    in_array( $extension, $allowed, true )
+) {
 				$thumbnail = sprintf(
 					'<a href="%1$s" class="thickbox wc-order-item-image-preview">%2$s</a>',
 					esc_url( $full_image ),
