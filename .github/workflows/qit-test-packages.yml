@@ -339,7 +339,6 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions:
-            actions: read
             contents: read
         steps:
             - name: 'Checkout'
@@ -360,29 +359,18 @@ jobs:
                       <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View the run>
               run: node tools/monorepo-utils/bin/run slack "$MESSAGE"
 
-            # The artifact's name is the record: `close-alerts.mjs` reads the alert's kind and Slack timestamp from it.
+            # The artifact's name is the record. `close-alerts.mjs` reads the nightly attempt that led to this run from it, or
+            # `manual`, and works out later what fixes the alert, because it can try again if GitHub doesn't answer.
             - name: 'Record the trunk alert'
               id: record
               if: ${{ github.ref == 'refs/heads/trunk' && steps.slack.outputs.ts }}
               continue-on-error: true
               env:
-                  GH_TOKEN: ${{ github.token }}
-                  NIGHTLY_RUN: ${{ github.event.workflow_run.id }}
-                  NIGHTLY_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-                  NIGHTLY_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+                  NIGHTLY: ${{ github.event_name == 'workflow_run' && format( '{0}-{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt ) || 'manual' }}
                   TS: ${{ steps.slack.outputs.ts }}
               run: |
-                  kind=publish
-                  if [ -n "$NIGHTLY_RUN" ]; then
-                      if [ "$NIGHTLY_CONCLUSION" != 'success' ]; then
-                          kind=nightly
-                      # A nightly that succeeded but recorded no commit can't be published either: only a new one fixes it.
-                      elif [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$NIGHTLY_RUN/artifacts?name=nightly-commit-$NIGHTLY_ATTEMPT" --jq .total_count)" = 0 ]; then
-                          kind=nightly
-                      fi
-                  fi
-                  echo "$kind $TS" > "$RUNNER_TEMP/alert.txt"
-                  echo "name=qit-nightly-alert-$kind-$TS" >> "$GITHUB_OUTPUT"
+                  echo "$NIGHTLY $TS" > "$RUNNER_TEMP/alert.txt"
+                  echo "name=qit-nightly-alert-$NIGHTLY-$TS" >> "$GITHUB_OUTPUT"
 
             - name: 'Upload the alert record'
               if: ${{ steps.record.outputs.name }}

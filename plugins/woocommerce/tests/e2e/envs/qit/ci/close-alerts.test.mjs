@@ -19,6 +19,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 const CLOSE_ALERTS = path.join( import.meta.dirname, 'close-alerts.mjs' );
 const COMMIT = 'c'.repeat( 40 );
 const OTHER_COMMIT = 'd'.repeat( 40 );
+const UNRECORDED_NIGHTLY = '60-1';
 const RUN_ID = 90;
 const RUN_URL = `https://github.com/woocommerce/woocommerce/actions/runs/${ RUN_ID }`;
 const CHECKED_AT = '2026-12-23T07:49:00Z';
@@ -158,10 +159,11 @@ const addNightly = ( id, attempts, event = 'schedule' ) => {
 	);
 };
 
-const addAlert = ( runId, kind, time ) => {
+// The nightly attempt that led to the alert, or `manual`.
+const addAlert = ( runId, nightly, time ) => {
 	const ts = slackTs( time );
 	github.artifacts[ runId ].push( {
-		name: `qit-nightly-alert-${ kind }-${ ts }`,
+		name: `qit-nightly-alert-${ nightly }-${ ts }`,
 	} );
 	return ts;
 };
@@ -236,9 +238,13 @@ test( 'replies in the thread of every alert of several failed nights, and record
 	addNightly( 71, [
 		[ 'recorded', '2026-12-23T07:43:00Z', '2026-12-23T07:47:00Z' ],
 	] );
-	const nightly = addAlert( 80, 'nightly', '2026-12-22T00:09:00Z' );
-	const nextNightly = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
-	const publish = addAlert( 81, 'publish', '2026-12-22T18:00:00Z' );
+	const nightly = addAlert( 80, UNRECORDED_NIGHTLY, '2026-12-22T00:09:00Z' );
+	const nextNightly = addAlert(
+		80,
+		UNRECORDED_NIGHTLY,
+		'2026-12-23T00:09:00Z'
+	);
+	const publish = addAlert( 81, 'manual', '2026-12-22T18:00:00Z' );
 
 	const result = closeAlerts();
 
@@ -256,7 +262,7 @@ test( 'replies in the thread of every alert of several failed nights, and record
 } );
 
 test( 'closes the alert of an earlier attempt of the same run, which is still in progress', () => {
-	const alert = addAlert( RUN_ID, 'publish', '2026-12-23T07:30:00Z' );
+	const alert = addAlert( RUN_ID, 'manual', '2026-12-23T07:30:00Z' );
 
 	assert.deepEqual( closeAlerts().threads, [ alert ] );
 } );
@@ -270,10 +276,10 @@ test( 'posts and records nothing when no alert is open', () => {
 test( 'never answers an alert again', () => {
 	addPublishRun( 80 );
 	addPublishRun( 81 );
-	const first = addAlert( 80, 'publish', '2026-12-21T00:09:00Z' );
-	const second = addAlert( 80, 'publish', '2026-12-21T09:00:00Z' );
+	const first = addAlert( 80, 'manual', '2026-12-21T00:09:00Z' );
+	const second = addAlert( 80, 'manual', '2026-12-21T09:00:00Z' );
 	addClosingRecord( 81, `${ first }\n${ second }\n` );
-	const open = addAlert( 81, 'publish', '2026-12-22T00:09:00Z' );
+	const open = addAlert( 81, 'manual', '2026-12-22T00:09:00Z' );
 
 	const result = closeAlerts();
 
@@ -284,7 +290,7 @@ test( 'never answers an alert again', () => {
 test( 'never answers an alert again a month later, when the run that recorded the answer is older than the alert', () => {
 	addPublishRun( 80, { createdAt: '2026-11-21T12:00:00Z' } );
 	addPublishRun( 81, { createdAt: '2026-11-23T12:00:00Z' } );
-	const answered = addAlert( 81, 'publish', '2026-11-23T12:10:00Z' );
+	const answered = addAlert( 81, 'manual', '2026-11-23T12:10:00Z' );
 	addClosingRecord( 80, `${ answered }\n` );
 
 	assertClosesNothing( closeAlerts() );
@@ -292,8 +298,8 @@ test( 'never answers an alert again a month later, when the run that recorded th
 
 test( 'answers alerts of the last 31 days only, also from a re-run of an older run', () => {
 	addPublishRun( 80, { createdAt: '2026-10-25T00:00:00Z' } );
-	addAlert( 80, 'publish', '2026-11-22T07:48:00Z' );
-	const recent = addAlert( 80, 'publish', '2026-11-22T07:50:00Z' );
+	addAlert( 80, 'manual', '2026-11-22T07:48:00Z' );
+	const recent = addAlert( 80, 'manual', '2026-11-22T07:50:00Z' );
 
 	assert.deepEqual( closeAlerts().threads, [ recent ] );
 } );
@@ -303,8 +309,8 @@ test( 'leaves open an alert sent after the run checked which nightly to publish'
 	addNightly( 71, [
 		[ 'recorded', '2026-12-23T08:00:00Z', '2026-12-23T08:04:00Z' ],
 	] );
-	const publish = addAlert( 80, 'publish', '2026-12-23T07:49:01Z' );
-	const nightly = addAlert( 80, 'nightly', '2026-12-23T07:49:02Z' );
+	const publish = addAlert( 80, 'manual', '2026-12-23T07:49:01Z' );
+	const nightly = addAlert( 80, UNRECORDED_NIGHTLY, '2026-12-23T07:49:02Z' );
 
 	const result = closeAlerts();
 
@@ -350,7 +356,11 @@ const nightlyNotFixed = [
 for ( const [ situation, attempts ] of nightlyNotFixed ) {
 	test( `leaves open a nightly alert when ${ situation }`, () => {
 		addPublishRun( 80 );
-		const alert = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
+		const alert = addAlert(
+			80,
+			UNRECORDED_NIGHTLY,
+			'2026-12-23T00:09:00Z'
+		);
 		addNightly( 71, attempts );
 
 		const result = closeAlerts();
@@ -393,17 +403,71 @@ const nightlyFixed = [
 for ( const [ situation, attempts, event ] of nightlyFixed ) {
 	test( `closes a nightly alert when ${ situation }`, () => {
 		addPublishRun( 80 );
-		const alert = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
+		const alert = addAlert(
+			80,
+			UNRECORDED_NIGHTLY,
+			'2026-12-23T00:09:00Z'
+		);
 		addNightly( 71, attempts, event );
 
 		assert.deepEqual( closeAlerts().threads, [ alert ] );
 	} );
 }
 
+test( 'closes the alert of a nightly that left its record once that nightly is published', () => {
+	addPublishRun( 80 );
+	const alert = addAlert( 80, '71-1', '2026-12-23T00:09:00Z' );
+	addNightly( 71, [
+		[ 'recorded', '2026-12-23T00:04:00Z', '2026-12-23T00:08:00Z' ],
+	] );
+
+	assert.deepEqual( closeAlerts().threads, [ alert ] );
+} );
+
+test( 'leaves open the alert of a nightly when only another attempt of it left a record', () => {
+	addPublishRun( 80 );
+	const alert = addAlert( 80, '71-1', '2026-12-23T00:09:00Z' );
+	addNightly( 70, [
+		[ 'recorded', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ],
+	] );
+	addNightly( 71, [
+		[ 'unrecorded', '2026-12-23T00:04:00Z' ],
+		[
+			'recorded',
+			'2026-12-23T07:45:00Z',
+			'2026-12-23T07:49:30Z',
+			OTHER_COMMIT,
+		],
+	] );
+
+	const result = closeAlerts();
+
+	assertClosesNothing( result );
+	assertLeftOpen( result, alert );
+} );
+
+test( 'posts nothing when it cannot be read whether the nightly left its record, and answers on the next publish', () => {
+	addPublishRun( 80 );
+	const alert = addAlert( 80, '71-1', '2026-12-23T00:09:00Z' );
+	addNightly( 71, [
+		[ 'recorded', '2026-12-23T00:04:00Z', '2026-12-23T00:08:00Z' ],
+	] );
+	const nightlyArtifacts = github.artifacts[ 71 ];
+	github.artifacts[ 71 ] = undefined;
+
+	const result = closeAlerts();
+
+	assertClosesNothing( result, 1 );
+	assert.match( result.output, /HTTP 502/ );
+
+	github.artifacts[ 71 ] = nightlyArtifacts;
+	assert.deepEqual( closeAlerts().threads, [ alert ] );
+} );
+
 test( 'closes only the nightly alerts sent before the published nightly started', () => {
 	addPublishRun( 80 );
-	const fixed = addAlert( 80, 'nightly', '2026-12-21T00:09:00Z' );
-	const open = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
+	const fixed = addAlert( 80, UNRECORDED_NIGHTLY, '2026-12-21T00:09:00Z' );
+	const open = addAlert( 80, UNRECORDED_NIGHTLY, '2026-12-23T00:09:00Z' );
 	addNightly( 70, [
 		[ 'recorded', '2026-12-20T00:04:00Z', '2026-12-20T00:08:00Z' ],
 	] );
@@ -420,7 +484,7 @@ test( 'closes only the nightly alerts sent before the published nightly started'
 
 test( 'takes the nightly recorded last, not the one of the last run', () => {
 	addPublishRun( 80 );
-	const alert = addAlert( 80, 'nightly', '2026-12-22T12:00:00Z' );
+	const alert = addAlert( 80, UNRECORDED_NIGHTLY, '2026-12-22T12:00:00Z' );
 	addNightly( 70, [
 		[ 'unrecorded', '2026-12-21T00:04:00Z' ],
 		[ 'recorded', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
@@ -434,9 +498,9 @@ test( 'takes the nightly recorded last, not the one of the last run', () => {
 
 test( 'when Slack fails on one alert, records the others and retries that one on the next publish', () => {
 	addPublishRun( 80 );
-	const first = addAlert( 80, 'publish', '2026-12-21T00:09:00Z' );
-	const failing = addAlert( 80, 'publish', '2026-12-22T00:09:00Z' );
-	const last = addAlert( 80, 'publish', '2026-12-23T00:09:00Z' );
+	const first = addAlert( 80, 'manual', '2026-12-21T00:09:00Z' );
+	const failing = addAlert( 80, 'manual', '2026-12-22T00:09:00Z' );
+	const last = addAlert( 80, 'manual', '2026-12-23T00:09:00Z' );
 
 	const result = closeAlerts( { failThreads: [ failing ] } );
 
@@ -450,7 +514,7 @@ test( 'when Slack fails on one alert, records the others and retries that one on
 
 test( 'posts nothing when a closing record cannot be read', () => {
 	addPublishRun( 80 );
-	addAlert( 80, 'publish', '2026-12-22T00:09:00Z' );
+	addAlert( 80, 'manual', '2026-12-22T00:09:00Z' );
 	addClosingRecord( 80, undefined );
 
 	const result = closeAlerts();
@@ -462,7 +526,7 @@ test( 'posts nothing when a closing record cannot be read', () => {
 test( "posts nothing when a run's artifacts cannot be read", () => {
 	addPublishRun( 80 );
 	addPublishRun( 81 );
-	addAlert( 80, 'publish', '2026-12-22T00:09:00Z' );
+	addAlert( 80, 'manual', '2026-12-22T00:09:00Z' );
 	github.artifacts[ 81 ] = undefined;
 
 	const result = closeAlerts();
@@ -475,9 +539,9 @@ test( "ignores the alerts and closing records of a fork's pull request from its 
 	addPublishRun( 80 );
 	addPublishRun( 81, { event: 'pull_request' } );
 	addPublishRun( 82, { event: 'pull_request_review' } );
-	const alert = addAlert( 80, 'publish', '2026-12-22T00:09:00Z' );
-	addAlert( 81, 'publish', '2026-12-22T00:10:00Z' );
-	addAlert( 82, 'publish', '2026-12-22T00:11:00Z' );
+	const alert = addAlert( 80, 'manual', '2026-12-22T00:09:00Z' );
+	addAlert( 81, 'manual', '2026-12-22T00:10:00Z' );
+	addAlert( 82, 'manual', '2026-12-22T00:11:00Z' );
 	addClosingRecord( 81, `${ alert }\n` );
 	addClosingRecord( 82, `${ alert }\n` );
 
@@ -486,14 +550,14 @@ test( "ignores the alerts and closing records of a fork's pull request from its 
 
 test( 'ignores the alerts of other branches', () => {
 	addPublishRun( 80, { event: 'workflow_dispatch', branch: 'release/11.5' } );
-	addAlert( 80, 'publish', '2026-12-22T00:09:00Z' );
+	addAlert( 80, 'manual', '2026-12-22T00:09:00Z' );
 
 	assertClosesNothing( closeAlerts() );
 } );
 
 test( "ignores a success of a fork's own Nightly builds", () => {
 	addPublishRun( 80 );
-	const alert = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
+	const alert = addAlert( 80, UNRECORDED_NIGHTLY, '2026-12-23T00:09:00Z' );
 	addNightly(
 		71,
 		[ [ 'recorded', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ] ],
@@ -506,17 +570,18 @@ test( "ignores a success of a fork's own Nightly builds", () => {
 	assertLeftOpen( result, alert );
 } );
 
-test( 'skips an alert whose kind or Slack timestamp is not valid, and says so', () => {
+test( 'skips an alert whose nightly or Slack timestamp is not valid, and says so', () => {
 	const invalidNames = [
 		'qit-nightly-alert-release-1766448540.000100',
-		'qit-nightly-alert-publish-',
-		'qit-nightly-alert-publish-1766448540',
-		'qit-nightly-alert-publish-1766448540.000100-2',
+		'qit-nightly-alert-71-1766448540.000100',
+		'qit-nightly-alert-manual-',
+		'qit-nightly-alert-manual-1766448540',
+		'qit-nightly-alert-manual-1766448540.000100-2',
 	];
 	for ( const name of invalidNames ) {
 		github.artifacts[ RUN_ID ].push( { name } );
 	}
-	const valid = addAlert( RUN_ID, 'publish', '2026-12-23T00:09:00Z' );
+	const valid = addAlert( RUN_ID, 'manual', '2026-12-23T00:09:00Z' );
 
 	const result = closeAlerts();
 
@@ -531,7 +596,7 @@ test( 'reads the runs past the first page', () => {
 	for ( let id = 200; id < 301; id++ ) {
 		addPublishRun( id );
 	}
-	const alert = addAlert( 300, 'publish', '2026-12-22T00:09:00Z' );
+	const alert = addAlert( 300, 'manual', '2026-12-22T00:09:00Z' );
 
 	assert.deepEqual( closeAlerts().threads, [ alert ] );
 } );
