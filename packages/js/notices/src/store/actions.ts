@@ -2,14 +2,12 @@
  * External dependencies
  */
 import { uniqueId } from 'lodash';
-import type { NoticeOptions } from '@wordpress/notices/build-types/store/types';
 
 /**
  * Internal dependencies
  */
 import { DEFAULT_CONTEXT, DEFAULT_STATUS } from './constants';
-
-export type WPNoticeAction = NonNullable< NoticeOptions[ 'actions' ] >;
+import type { NoticeAction } from './types';
 
 export type Options = {
 	id: string;
@@ -17,7 +15,7 @@ export type Options = {
 	isDismissible: boolean;
 	type: string;
 	speak: boolean;
-	actions: WPNoticeAction;
+	actions: NoticeAction[];
 	icon: null | JSX.Element;
 	explicitDismiss: boolean;
 	onDismiss: ( () => void ) | null;
@@ -43,7 +41,7 @@ export type Options = {
  *                                                      content should be
  *                                                      announced to screen
  *                                                      readers.
- * @param {WPNoticeAction} [options.actions]            User actions to be
+ * @param {NoticeAction[]} [options.actions]            User actions to be
  *                                                      presented with notice.
  * @param {Object}         [options.icon]               An icon displayed with the notice.
  * @param {boolean}        [options.explicitDismiss]    Whether the notice includes
@@ -53,7 +51,7 @@ export type Options = {
  * @param {Function}       [options.onDismiss]          Called when the notice is dismissed.
  * @param {boolean}        [options.__unstableHTML]     Notice message as raw HTML.
  *
- * @return {Object} WPNoticeAction object.
+ * @return {Object} Action object.
  */
 export function createNotice(
 	status: string = DEFAULT_STATUS,

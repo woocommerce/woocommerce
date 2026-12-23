@@ -3,11 +3,11 @@
  */
 import { __, sprintf, _n } from '@wordpress/i18n';
 import { recordEvent } from '@woocommerce/tracks';
+import type { NoticeAction } from '@woocommerce/notices';
 
 /**
  * Internal dependencies
  */
-import type { NoticeAction } from '../../contexts/types';
 import {
 	MARKETPLACE_RENEW_SUBSCRIPTION_PATH,
 	MARKETPLACE_SUPPORT_PATH,

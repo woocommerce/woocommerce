@@ -4,7 +4,7 @@
 import { DEFAULT_CONTEXT } from './constants';
 import { State } from './reducer';
 
-/** @typedef {import('./actions').WPNoticeAction} WPNoticeAction */
+/** @typedef {import('./types').NoticeAction} NoticeAction */
 
 /**
  * The default empty set of notices to return when there are no notices
@@ -39,7 +39,7 @@ const DEFAULT_NOTICES: [] = [];
  * @property {boolean}        speak          Whether the notice content should be
  *                                           announced to screen readers. Defaults to
  *                                           `true`.
- * @property {WPNoticeAction} actions        User actions to present with notice.
+ * @property {NoticeAction[]} actions        User actions to present with notice.
  */
 
 /**
