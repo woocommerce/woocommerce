@@ -15,22 +15,93 @@ use Automattic\WooCommerce\Utilities\NumberUtil;
 
 $product      = $item->get_product();
 $product_link = $product ? admin_url( 'post.php?post=' . $item->get_product_id() . '&action=edit' ) : '';
-$original_thumbnail = $product ? $product->get_image( 'thumbnail', array( 'title' => '' ), false ) : '';
 
-$thumbnail = $product ? apply_filters(
-    'woocommerce_admin_order_item_thumbnail',
-    $original_thumbnail,
-    $item_id,
-    $item
-) : '';
+$original_thumbnail = $product
+	? $product->get_image( 'thumbnail', array( 'title' => '' ), false )
+	: '';
 
-if ( $product && $thumbnail && is_string( $thumbnail ) ) {
- $image_id = (int) $product->get_image_id();
+$thumbnail = $product
+	? apply_filters(
+		'woocommerce_admin_order_item_thumbnail',
+		$original_thumbnail,
+		$item_id,
+		$item
+	)
+	: '';
 
-if ( $image_id > 0 ) {
-    $expected_thumbnail_url = wp_get_attachment_image_url( $image_id, 'thumbnail' );
+if (
+	$product &&
+	is_string( $thumbnail ) &&
+	'' !== $thumbnail &&
+	$thumbnail === $original_thumbnail
+) {
+	$image_id = (int) $product->get_image_id();
 
-    $full_image = wp_get_attachment_image_url( $image_id, 'full' );
+	if ( $image_id > 0 ) {
+		$expected_thumbnail_url = wp_get_attachment_image_url(
+			$image_id,
+			'thumbnail'
+		);
+
+		$full_image = wp_get_attachment_image_url(
+			$image_id,
+			'full'
+		);
+
+		if ( is_string( $full_image ) && '' !== $full_image ) {
+			$image_path = wp_parse_url( $full_image, PHP_URL_PATH );
+
+			$extension = is_string( $image_path )
+				? strtolower( pathinfo( $image_path, PATHINFO_EXTENSION ) )
+				: '';
+
+			$allowed = array(
+				'jpg',
+				'jpeg',
+				'png',
+				'gif',
+				'bmp',
+				'webp',
+				'avif',
+			);
+
+			$processor = new WP_HTML_Tag_Processor( $thumbnail );
+
+			$has_link = false;
+			$img_src  = '';
+
+			while ( $processor->next_tag() ) {
+				if ( 'A' === $processor->get_tag() ) {
+					$has_link = true;
+					break;
+				}
+
+				if ( 'IMG' === $processor->get_tag() && '' === $img_src ) {
+					$src = $processor->get_attribute( 'src' );
+
+					if ( is_string( $src ) && '' !== $src ) {
+						$img_src = $src;
+					}
+				}
+			}
+
+			if (
+				! $has_link &&
+				'' !== $img_src &&
+				is_string( $expected_thumbnail_url ) &&
+				$img_src === $expected_thumbnail_url &&
+				in_array( $extension, $allowed, true )
+			) {
+				$thumbnail = sprintf(
+					'<a href="%1$s" class="thickbox wc-order-item-image-preview" title="%2$s">%3$s</a>',
+					esc_url( $full_image ),
+					esc_attr( $item->get_name() ),
+					$thumbnail
+				);
+			}
+		}
+	}
+}
 
     if ( is_string( $full_image ) && '' !== $full_image ) {
         $full_image = explode( '#', $full_image, 2 )[0];
