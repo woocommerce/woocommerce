@@ -128,28 +128,38 @@ class ProductInventoryServiceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox decrease_stock() returns null and leaves the row unchanged when insufficient.
+	 * @testdox decrease_stock() goes below zero when there is not enough stock.
 	 */
-	public function test_decrease_stock_insufficient_returns_null_unchanged(): void {
+	public function test_decrease_stock_goes_negative_when_insufficient(): void {
 		$this->sut->set_stock( 10, 1, 2.0 );
-		$this->assertNull( $this->sut->decrease_stock( 10, 1, 5.0 ) );
-		$this->assertEquals( 2.0, $this->sut->get_stock( 10, 1 ), 'Row must be unchanged after a failed decrement.' );
+		$this->assertEquals( -3.0, $this->sut->decrease_stock( 10, 1, 5.0 ) );
+		$this->assertEquals( -3.0, $this->sut->get_stock( 10, 1 ) );
 	}
 
 	/**
-	 * @testdox decrease_stock() returns null for a product with no row.
+	 * @testdox decrease_stock() inserts a negative row when the product has none at the location.
 	 */
-	public function test_decrease_stock_unknown_returns_null(): void {
-		$this->assertNull( $this->sut->decrease_stock( 999, 1, 1.0 ) );
+	public function test_decrease_stock_inserts_new_row(): void {
+		$this->assertEquals( -2.0, $this->sut->decrease_stock( 10, 1, 2.0 ) );
+		$this->assertEquals( -2.0, $this->sut->get_stock( 10, 1 ) );
 	}
 
 	/**
-	 * @testdox Repeated decrements can never drive stock negative.
+	 * @testdox decrease_stock() keeps the low stock amount of an existing row.
 	 */
-	public function test_decrease_never_negative(): void {
-		$this->sut->set_stock( 10, 1, 3.0 );
-		$this->assertEquals( 0.0, $this->sut->decrease_stock( 10, 1, 3.0 ) );
-		$this->assertNull( $this->sut->decrease_stock( 10, 1, 1.0 ) );
-		$this->assertEquals( 0.0, $this->sut->get_stock( 10, 1 ) );
+	public function test_decrease_stock_keeps_low_stock_amount(): void {
+		$this->sut->set_stock( 10, 1, 5.0 );
+		$this->sut->set_low_stock_amount( 10, 1, 2.0 );
+		$this->sut->decrease_stock( 10, 1, 1.0 );
+		$this->assertEquals( 2.0, $this->sut->get_low_stock_amount( 10, 1 ) );
+	}
+
+	/**
+	 * @testdox decrease_stock() ignores a zero or negative amount.
+	 */
+	public function test_decrease_stock_ignores_non_positive_amount(): void {
+		$this->sut->set_stock( 10, 1, 5.0 );
+		$this->assertEquals( 5.0, $this->sut->decrease_stock( 10, 1, 0.0 ) );
+		$this->assertEquals( 5.0, $this->sut->decrease_stock( 10, 1, -2.0 ) );
 	}
 }

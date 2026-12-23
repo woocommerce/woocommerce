@@ -124,19 +124,18 @@ class ProductInventoryService {
 	}
 
 	/**
-	 * Decrease stock atomically for a product at a location.
+	 * Decrease stock for a product at a location. Upserts, and can go below zero.
 	 *
-	 * The single UPDATE with `quantity >= n` in the WHERE clause guarantees the quantity
-	 * can never go negative under concurrent writes: the row is only touched when enough
-	 * stock is present, and success is detected via the affected-row count.
+	 * Like core's web stock, this always applies: a paid order must reduce stock even when
+	 * the count is wrong. Callers check availability before the order is created, not here.
 	 *
 	 * @param int   $product_id  Id of the product or variation that manages the stock.
 	 * @param int   $location_id Location id.
 	 * @param float $quantity    Amount to remove.
-	 * @return float|null The new quantity, or null when the row is missing or stock is insufficient.
-	 * @throws \Exception When the update fails.
+	 * @return float The new quantity.
+	 * @throws \Exception When the upsert fails.
 	 */
-	public function decrease_stock( int $product_id, int $location_id, float $quantity ): ?float {
+	public function decrease_stock( int $product_id, int $location_id, float $quantity ): float {
 		global $wpdb;
 
 		$quantity = (float) wc_stock_amount( $quantity );
@@ -145,26 +144,23 @@ class ProductInventoryService {
 		}
 
 		$table_name = $this->get_table_name();
+
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
-		$updated = $wpdb->query(
+		$result = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$table_name}
-				SET quantity = quantity - %f
-				WHERE product_id = %d AND location_id = %d AND quantity >= %f",
-				$quantity,
+				"INSERT INTO {$table_name} ( product_id, location_id, quantity )
+				VALUES ( %d, %d, %f )
+				ON DUPLICATE KEY UPDATE quantity = quantity - %f",
 				$product_id,
 				$location_id,
+				-$quantity,
 				$quantity
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-		if ( false === $updated ) {
-			throw new \Exception( esc_html__( 'Failed to update product inventory.', 'woocommerce' ) );
-		}
-
-		if ( 1 !== $updated ) {
-			return null;
+		if ( false === $result ) {
+			throw new \Exception( esc_html__( 'Failed to decrease product inventory.', 'woocommerce' ) );
 		}
 
 		return $this->get_stock( $product_id, $location_id );
