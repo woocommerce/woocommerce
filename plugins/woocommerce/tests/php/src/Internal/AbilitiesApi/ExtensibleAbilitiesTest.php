@@ -3853,7 +3853,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'output_schema'     => array( 'type' => 'string' ),
 						'get_callback'      => static fn( \WC_Order_Refund $refund ) => $refund->get_meta( '_test_note' ) ? $refund->get_meta( '_test_note' ) : null,
 						'validate_callback' => static fn( $refund, $value ) => 'bad' === $value ? new \WP_Error( 'test_bad_note', 'Bad note.' ) : null,
-						'stage_callback'    => static fn( \WC_Order_Refund $refund, $value ) => $refund->update_meta_data( '_test_note', $value ),
+						'stage_callback'    => static function ( \WC_Order_Refund $refund, $value ) {
+							$refund->update_meta_data( '_test_note', $value );
+							return 'unwritten' === $value && $refund->get_id() ? new \WP_Error( 'test_unwritten', 'Not written.' ) : null;
+						},
 					)
 				);
 			}
@@ -3937,6 +3940,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$failed = $refund( 'throws', '3' );
 			$this->add_test_action( 'woocommerce_create_refund', static function () {} );
 			$warned = $refund( 'late', '2' );
+			$this->add_test_action( 'woocommerce_create_refund', static fn( $refund ) => $refund->set_refunded_payment( true ) );
+			$paid = array( $refund( 'late', '1' ), $refund( 'unwritten', '1' ) );
 		} finally {
 			$gateways->payment_gateways = $original_gateways;
 		}
@@ -3954,6 +3959,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'Refused after the save.', $late->get_error_message() );
 		$this->assertSame( 'test_late', $warned->get_error_code() );
 		$this->assertStringContainsString( 'may already have refunded the payment', $warned->get_error_message(), 'A listener of the refund hook may have moved the money.' );
+		foreach ( $paid as $error ) {
+			$this->assertStringContainsString( 'The payment was refunded, but no refund was recorded.', $error->get_error_message() );
+			$this->assertTrue( $error->get_error_data()['refunded_payment'] );
+		}
 	}
 
 	/**

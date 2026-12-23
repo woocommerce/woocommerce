@@ -55,6 +55,7 @@ final class ExtensibleAbilitiesResource {
 	 *
 	 * The lines of a refund only return the values of the fields. Validators and save callbacks do not run for them, and
 	 * `get_order()` returns the refund, a `WC_Order_Refund`, so a `get_callback` cannot expect a `WC_Order`.
+	 * In a validator of a new refund, `get_order()` returns false, because the refund has no ID yet. Use the refund from the context.
 	 *
 	 * @var string
 	 */

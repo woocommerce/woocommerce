@@ -439,10 +439,12 @@ class OrderRefundCreate extends ActionableAbility {
 			$paid = $paid || ( null !== $tagged && $refund === $tagged && $refund->get_refunded_payment( 'edit' ) );
 		};
 		// Last, so the callbacks see what the other listeners of the hook changed. An exception makes wc_create_refund() delete the refund.
-		$check      = static function ( $refund ) use ( &$tagged, &$refused, $replace, $after_save ): void {
+		$check      = static function ( $refund ) use ( &$tagged, &$refused, &$paid, $replace, $after_save ): void {
 			if ( null === $tagged || $refund !== $tagged || ! ExtensibleAbilitiesRuntime::is_enabled() ) {
 				return;
 			}
+			// A listener may have refunded the payment and marked the refund. A field write can fail before a save shows it.
+			$paid    = $paid || $refund->get_refunded_payment( 'edit' );
 			$refused = DatabaseTransaction::run(
 				static function () use ( $refund, $replace, $after_save ) {
 					$failed = $replace( $refund );
@@ -542,6 +544,15 @@ class OrderRefundCreate extends ActionableAbility {
 		}
 
 		if ( null !== $refused ) {
+			if ( $paid ) {
+				$data = $refused->get_error_data();
+				return new \WP_Error(
+					$refused->get_error_code(),
+					/* translators: %s: error message. */
+					sprintf( __( '%s The payment was refunded, but no refund was recorded. Do not refund again. Record the refund manually.', 'woocommerce' ), $refused->get_error_message() ),
+					array_merge( is_array( $data ) ? $data : array(), array( 'refunded_payment' => true ) )
+				);
+			}
 			// The other listeners of the hook ran before the refusal, and some gateways refund the payment there.
 			return ! $has_listeners ? $refused : new \WP_Error(
 				$refused->get_error_code(),
