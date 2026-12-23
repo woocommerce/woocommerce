@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve how Analytics builds REST API requests from page URLs.
