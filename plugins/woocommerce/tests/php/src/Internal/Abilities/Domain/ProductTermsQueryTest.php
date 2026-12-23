@@ -718,7 +718,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 		$result = $ability->execute( array( 'taxonomy' => 'pa_missing' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_taxonomy_unknown', $result->get_error_code() );
 	}
 
 	/**
@@ -737,7 +737,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 
 		foreach ( $results as $result ) {
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_ability_taxonomy_unknown', $result->get_error_code() );
 		}
 	}
 

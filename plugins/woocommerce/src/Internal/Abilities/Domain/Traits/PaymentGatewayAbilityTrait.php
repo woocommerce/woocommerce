@@ -81,12 +81,11 @@ trait PaymentGatewayAbilityTrait {
 	/**
 	 * Unknown-gateway error shared by the gateway abilities.
 	 *
-	 * @param string $code Error code.
 	 * @return \WP_Error
 	 */
-	protected static function payment_gateway_not_found( string $code ): \WP_Error {
+	protected static function payment_gateway_not_found(): \WP_Error {
 		return new \WP_Error(
-			$code,
+			'woocommerce_payment_gateway_not_found',
 			__( 'Payment gateway not found. Use the woocommerce/payment-gateways-query ability to list gateway IDs.', 'woocommerce' ),
 			array( 'status' => 404 )
 		);

@@ -120,7 +120,7 @@ class CouponDelete extends ActionableAbility {
 		// The permission check may have passed for a missing ID that has since become a coupon.
 		if ( ! wc_rest_check_post_permissions( 'shop_coupon', 'delete', $coupon->get_id() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_coupon_forbidden',
+				'woocommerce_coupon_forbidden',
 				__( 'You are not allowed to delete this coupon.', 'woocommerce' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
@@ -139,7 +139,7 @@ class CouponDelete extends ActionableAbility {
 
 		if ( ! $this->force && ! $supports_trash ) {
 			return new \WP_Error(
-				'woocommerce_ability_coupon_trash_not_supported',
+				'woocommerce_coupon_trash_not_supported',
 				__( 'Trash is disabled on this site. Pass force: true to permanently delete.', 'woocommerce' ),
 				array( 'status' => 501 )
 			);
@@ -147,7 +147,7 @@ class CouponDelete extends ActionableAbility {
 
 		if ( ! $this->force && 'trash' === $coupon->get_status( 'edit' ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_coupon_already_trashed',
+				'woocommerce_coupon_already_trashed',
 				/* translators: %d: coupon ID. */
 				sprintf( __( 'Coupon %d is already in the trash. Pass force: true to delete it permanently.', 'woocommerce' ), $coupon->get_id() ),
 				array( 'status' => 409 )
@@ -190,7 +190,7 @@ class CouponDelete extends ActionableAbility {
 			|| ( ! $this->force && 'trash' !== get_post_status( $coupon_id ) )
 		) {
 			return new \WP_Error(
-				'woocommerce_ability_coupon_delete_failed',
+				'woocommerce_coupon_delete_failed',
 				__( 'Failed to delete coupon.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

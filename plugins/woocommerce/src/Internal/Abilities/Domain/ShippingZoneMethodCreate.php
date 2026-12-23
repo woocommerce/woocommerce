@@ -186,7 +186,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 			if ( $instance_id ) {
 				$this->zone->delete_shipping_method( $instance_id );
 			}
-			return new \WP_Error( 'woocommerce_ability_shipping_method_create_failed', __( 'The shipping method could not be added to the zone.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_shipping_method_create_failed', __( 'The shipping method could not be added to the zone.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		$subject->instance_id = $instance_id;
