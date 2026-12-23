@@ -120,14 +120,14 @@ class OrderAttributionController implements RegisterHooksInterface {
 
 		add_action(
 			'wp_enqueue_scripts',
-			function () {
+			function (): void {
 				$this->enqueue_scripts_and_styles();
 			}
 		);
 
 		add_action(
 			'admin_enqueue_scripts',
-			function () {
+			function (): void {
 				$this->enqueue_admin_scripts_and_styles();
 			}
 		);
@@ -158,7 +158,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 		// Update order based on submitted fields.
 		add_action(
 			'woocommerce_checkout_order_created',
-			function ( $order ) {
+			function ( $order ): void {
 
 				// Check if this order already has any attribution data to prevent duplicates attribution data.
 				if ( $this->has_attribution( $order ) ) {
@@ -182,7 +182,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 
 		add_action(
 			'woocommerce_order_save_attribution_data',
-			function ( $order, $data ) {
+			function ( $order, $data ): void {
 				$source_data = $this->get_source_values( $data );
 				$this->send_order_tracks( $source_data, $order );
 				$this->set_order_source_data( $source_data, $order );
@@ -193,7 +193,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 
 		add_action(
 			'user_register',
-			function ( $customer_id ) {
+			function ( $customer_id ): void {
 				try {
 					$customer = new WC_Customer( $customer_id );
 					$this->set_customer_source_data( $customer );
@@ -206,14 +206,14 @@ class OrderAttributionController implements RegisterHooksInterface {
 		// Add origin data to the order table.
 		add_action(
 			'admin_init',
-			function () {
+			function (): void {
 				$this->register_order_origin_column();
 			}
 		);
 
 		add_action(
 			'woocommerce_new_order',
-			function ( $order_id, $order ) {
+			function ( $order_id, $order ): void {
 				$this->maybe_set_admin_source( $order );
 			},
 			2,
@@ -586,7 +586,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 		add_filter( "manage_{$screen_id}_columns", $add_column );
 		add_filter( "manage_edit-{$screen_id}_columns", $add_column );
 
-		$display_column = function ( $column_name, $order_id ) {
+		$display_column = function ( $column_name, $order_id ): void {
 			if ( 'origin' !== $column_name ) {
 				return;
 			}

@@ -29,7 +29,7 @@ trait CogsAwareUnitTestSuiteTrait {
 	private function expect_doing_it_wrong_cogs_disabled( string $method_name ) {
 		$this->register_legacy_proxy_function_mocks(
 			array(
-				'wc_doing_it_wrong' => function ( $function_name, $message ) {
+				'wc_doing_it_wrong' => function ( $function_name, $message ): void {
 					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 					throw new \Exception( "Doing it wrong, function: '$function_name', message: '$message'" );
 				},

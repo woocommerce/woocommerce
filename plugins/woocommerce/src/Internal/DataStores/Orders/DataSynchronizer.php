@@ -121,7 +121,7 @@ class DataSynchronizer implements BatchProcessorInterface {
 		if ( defined( 'WC_PLUGIN_BASENAME' ) ) {
 			add_action(
 				'deactivate_' . WC_PLUGIN_BASENAME,
-				function () {
+				function (): void {
 					$this->unschedule_background_sync();
 				}
 			);

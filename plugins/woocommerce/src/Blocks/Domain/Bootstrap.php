@@ -94,7 +94,7 @@ class Bootstrap {
 		// so themes had the opportunity to declare support for template parts.
 		add_action(
 			'after_setup_theme',
-			function () {
+			function (): void {
 				$is_store_api_request = wc()->is_store_api_request();
 
 				if ( ! $is_store_api_request && ( wp_is_block_theme() || current_theme_supports( 'block-template-parts' ) ) ) {
@@ -225,7 +225,7 @@ class Bootstrap {
 		}
 		add_action(
 			'admin_notices',
-			function () {
+			function (): void {
 				echo '<div class="error"><p>';
 				printf(
 					/* translators: %1$s is the install command, %2$s is the build command, %3$s is the watch command. */

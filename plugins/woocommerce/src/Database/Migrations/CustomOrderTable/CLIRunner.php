@@ -492,7 +492,7 @@ class CLIRunner {
 						} else {
 							array_walk(
 								$errors_in_remigrate_batch,
-								function ( &$errors_for_order ) {
+								function ( &$errors_for_order ): void {
 									$errors_for_order[] = array( 'remigrate_failed' => true );
 								}
 							);

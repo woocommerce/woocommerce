@@ -76,7 +76,7 @@ class WCAdminSharedSettings {
 
 			add_action(
 				'admin_enqueue_scripts',
-				function () {
+				function (): void {
 					if ( ! PageController::is_admin_or_embed_page() ) {
 						return;
 					}

@@ -158,7 +158,7 @@ class PluginInstaller implements RegisterHooksInterface {
 				update_site_option( 'woocommerce_history_of_autoinstalled_plugins', $auto_installed_plugins_history );
 			}
 
-			$post_install = function () use ( $plugin_name, $plugin_version, $installed_by, $plugin_url, $plugin_data ) {
+			$post_install = function () use ( $plugin_name, $plugin_version, $installed_by, $plugin_url, $plugin_data ): void {
 				$log_context = array(
 					'source'        => 'plugin_auto_installs',
 					'recorded_data' => $plugin_data,
@@ -168,7 +168,7 @@ class PluginInstaller implements RegisterHooksInterface {
 			};
 		} else {
 			$messages     = $skin->get_upgrade_messages();
-			$post_install = function () use ( $plugin_url, $installed_by, $messages ) {
+			$post_install = function () use ( $plugin_url, $installed_by, $messages ): void {
 				$log_context = array(
 					'source'             => 'plugin_auto_installs',
 					'installer_messages' => $messages,

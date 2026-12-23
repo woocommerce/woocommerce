@@ -2073,7 +2073,7 @@ class FeaturesController {
 			set_transient( 'wc_settings_email_improvements_reverted', 'yes', 15 );
 			add_action(
 				'admin_notices',
-				function () {
+				function (): void {
 					echo '<div id="wc_settings_features_email_feedback_slotfill"></div>';
 				}
 			);

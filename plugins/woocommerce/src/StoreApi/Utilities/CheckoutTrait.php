@@ -383,7 +383,7 @@ trait CheckoutTrait {
 
 		$this->resolve_and_persist_additional_fields(
 			$request,
-			function ( string $key, $value ) use ( $order ) {
+			function ( string $key, $value ) use ( $order ): void {
 				$this->additional_fields_controller->persist_field_for_order( $key, $value, $order, 'other', false );
 			}
 		);
@@ -408,7 +408,7 @@ trait CheckoutTrait {
 
 		$this->resolve_and_persist_additional_fields(
 			$request,
-			function ( string $key, $value ) use ( $customer ) {
+			function ( string $key, $value ) use ( $customer ): void {
 				$this->additional_fields_controller->persist_field_for_customer( $key, $value, $customer, 'other' );
 			}
 		);

@@ -473,7 +473,7 @@ trait OrderEditTrait {
 	 * @param \WC_Order_Item_Product $line  Line.
 	 */
 	private static function drop_preview( \WC_Order $order, \WC_Order_Item_Product $line ): void {
-		( function () use ( $line ) {
+		( function () use ( $line ): void {
 			foreach ( $this->items as $key => $items ) {
 				$this->items[ $key ] = array_filter( (array) $items, static fn( $item ) => $item !== $line );
 			}

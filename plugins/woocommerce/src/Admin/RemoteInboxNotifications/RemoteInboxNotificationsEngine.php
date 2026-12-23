@@ -59,7 +59,7 @@ class RemoteInboxNotificationsEngine extends RemoteSpecsEngine {
 		);
 		add_action(
 			'woocommerce_updated',
-			function () {
+			function (): void {
 				$queue = WC()->queue();
 				// Custom queues, including subclasses, must retain their search overrides.
 				if ( \WC_Action_Queue::class === get_class( $queue ) ) {

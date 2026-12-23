@@ -52,7 +52,7 @@ class ComingSoonRequestHandler {
 		// Hook into plugins_loaded to ensure features are initialized to determine coming soon status.
 		add_action(
 			'plugins_loaded',
-			function () {
+			function (): void {
 				// Skip if the site is live.
 				if ( $this->coming_soon_helper->is_site_live() ) {
 					return;
@@ -192,7 +192,7 @@ class ComingSoonRequestHandler {
 	private function add_coming_soon_meta(): void {
 		add_action(
 			'wp_head',
-			function () {
+			function (): void {
 				echo "<meta name='woo-coming-soon-page' content='yes'>";
 			}
 		);

@@ -18,7 +18,7 @@ if ( ! function_exists( 'woocommerce_register_additional_checkout_field' ) ) {
 		if ( ! $woocommerce_blocks_loaded_ran ) {
 			add_action(
 				'woocommerce_blocks_loaded',
-				function () use ( $options ) {
+				function () use ( $options ): void {
 					woocommerce_register_additional_checkout_field( $options );
 				}
 			);
