@@ -12,7 +12,7 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
  */
 class Utils {
 	/**
-	 * UCP specification version these routes implement.
+	 * UCP specification version every route serves, and the one a request that names none is served under.
 	 */
 	const VERSION = '2026-04-08';
 
@@ -20,6 +20,18 @@ class Utils {
 	 * Feature id gating the UCP routes, stored as `woocommerce_feature_ucp_enabled`.
 	 */
 	const FEATURE_ID = 'ucp';
+
+	/**
+	 * Feature id gating the versions in later_versions(). Temporary: removed once they are served by default.
+	 */
+	const FEATURE_MULTI_VERSION = 'ucp_multi_version';
+
+	/**
+	 * Version the current request is served under.
+	 *
+	 * @var string
+	 */
+	private static $negotiated_version = self::VERSION;
 
 	/**
 	 * Order line meta holding the catalog id the line was bought under, which later catalog edits must not change.
@@ -156,8 +168,8 @@ class Utils {
 	 * @return array
 	 */
 	public static function response_metadata( string $capability, string $status ): array {
-		$declarations = self::capability_declarations();
-		$capabilities = array( $capability => array( $declarations[ $capability ] ?? array( 'version' => self::VERSION ) ) );
+		$declarations = self::capability_declarations( self::$negotiated_version );
+		$capabilities = array( $capability => array( $declarations[ $capability ] ?? array( 'version' => self::$negotiated_version ) ) );
 
 		foreach ( $declarations as $name => $declaration ) {
 			if ( in_array( $capability, $declaration['extends'] ?? array(), true ) ) {
@@ -166,7 +178,7 @@ class Utils {
 		}
 
 		return array(
-			'version'      => self::VERSION,
+			'version'      => self::$negotiated_version,
 			'status'       => $status,
 			'capabilities' => $capabilities,
 		);
@@ -175,29 +187,30 @@ class Utils {
 	/**
 	 * Spec and schema references for every capability the store serves, keyed by capability name.
 	 *
+	 * @param string $version UCP version the references are for.
 	 * @return array
 	 */
-	public static function capability_declarations(): array {
+	public static function capability_declarations( string $version = self::VERSION ): array {
 		$declarations = array(
 			self::CAPABILITY_CATALOG_SEARCH => array(
-				'version' => self::VERSION,
-				'spec'    => 'https://ucp.dev/' . self::VERSION . '/specification/catalog/search',
-				'schema'  => 'https://ucp.dev/' . self::VERSION . '/schemas/shopping/catalog_search.json',
+				'version' => $version,
+				'spec'    => 'https://ucp.dev/' . $version . '/specification/catalog/search',
+				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/catalog_search.json',
 			),
 			self::CAPABILITY_CATALOG_LOOKUP => array(
-				'version' => self::VERSION,
-				'spec'    => 'https://ucp.dev/' . self::VERSION . '/specification/catalog/lookup',
-				'schema'  => 'https://ucp.dev/' . self::VERSION . '/schemas/shopping/catalog_lookup.json',
+				'version' => $version,
+				'spec'    => 'https://ucp.dev/' . $version . '/specification/catalog/lookup',
+				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/catalog_lookup.json',
 			),
 			self::CAPABILITY_CART           => array(
-				'version' => self::VERSION,
-				'spec'    => 'https://ucp.dev/' . self::VERSION . '/specification/cart',
-				'schema'  => 'https://ucp.dev/' . self::VERSION . '/schemas/shopping/cart.json',
+				'version' => $version,
+				'spec'    => 'https://ucp.dev/' . $version . '/specification/cart',
+				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/cart.json',
 			),
 			self::CAPABILITY_CHECKOUT       => array(
-				'version' => self::VERSION,
-				'spec'    => 'https://ucp.dev/' . self::VERSION . '/specification/checkout',
-				'schema'  => 'https://ucp.dev/' . self::VERSION . '/schemas/shopping/checkout.json',
+				'version' => $version,
+				'spec'    => 'https://ucp.dev/' . $version . '/specification/checkout',
+				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/checkout.json',
 			),
 		);
 
@@ -208,10 +221,10 @@ class Utils {
 		// A store with coupons turned off has no code to apply.
 		if ( wc_coupons_enabled() ) {
 			$declarations[ self::CAPABILITY_DISCOUNT ] = array(
-				'version' => self::VERSION,
+				'version' => $version,
 				'extends' => array_values( array_intersect( array( self::CAPABILITY_CART, self::CAPABILITY_CHECKOUT ), array_keys( $declarations ) ) ),
-				'spec'    => 'https://ucp.dev/' . self::VERSION . '/specification/discount',
-				'schema'  => 'https://ucp.dev/' . self::VERSION . '/schemas/shopping/discount.json',
+				'spec'    => 'https://ucp.dev/' . $version . '/specification/discount',
+				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/discount.json',
 			);
 		}
 
@@ -278,9 +291,51 @@ class Utils {
 	}
 
 	/**
-	 * Refuse a request whose `UCP-Agent` header names a protocol version other than VERSION.
+	 * Capabilities each version after VERSION is served for, by version.
 	 *
-	 * No `supported_versions` are published, so only an exact match is served. A header without a version is not refused.
+	 * A capability joins a version's list as its routes learn that version; until then the version is refused.
+	 *
+	 * @return array<string, array<int, string>>
+	 */
+	private static function later_versions(): array {
+		return array(
+			'2026-08-25' => array(),
+		);
+	}
+
+	/**
+	 * Versions a capability's routes serve, VERSION first.
+	 *
+	 * @param string $capability One of the CAPABILITY_* constants.
+	 * @return array<int, string>
+	 */
+	public static function served_versions( string $capability ): array {
+		$versions = array( self::VERSION );
+
+		if ( FeaturesUtil::feature_is_enabled( self::FEATURE_MULTI_VERSION ) ) {
+			foreach ( self::later_versions() as $version => $capabilities ) {
+				if ( in_array( $capability, $capabilities, true ) ) {
+					$versions[] = $version;
+				}
+			}
+		}
+
+		return $versions;
+	}
+
+	/**
+	 * Version the current request is served under, as settled by refuse_unsupported_version().
+	 *
+	 * @return string
+	 */
+	public static function negotiated_version(): string {
+		return self::$negotiated_version;
+	}
+
+	/**
+	 * Settle the version a request is served under, refusing one the capability's routes do not serve.
+	 *
+	 * The version is the one the `UCP-Agent` header names, and VERSION when it names none.
 	 * https://ucp.dev/2026-04-08/specification/overview/#request-time-validation
 	 *
 	 * @param \WP_REST_Request $request Request object.
@@ -291,17 +346,31 @@ class Utils {
 	 * @return \WP_REST_Response|null The 422 refusal, or null when the version is served.
 	 */
 	public static function refuse_unsupported_version( \WP_REST_Request $request, string $capability ): ?\WP_REST_Response {
-		$version = self::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' );
+		// Reset first: the slot is per-process, and the refusal below must not carry an earlier request's version.
+		self::$negotiated_version = self::VERSION;
 
-		if ( '' === $version || self::VERSION === $version ) {
+		$version = self::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' );
+		$served  = self::served_versions( $capability );
+
+		if ( '' === $version || in_array( $version, $served, true ) ) {
+			self::$negotiated_version = '' === $version ? self::VERSION : $version;
 			return null;
 		}
 
 		return self::error_response(
 			$capability,
 			'version_unsupported',
-			/* translators: 1: protocol version the agent asked for, 2: protocol version the store implements. */
-			sprintf( __( 'UCP version %1$s is not supported. This store implements version %2$s.', 'woocommerce' ), $version, self::VERSION ),
+			sprintf(
+				/* translators: 1: protocol version the agent asked for, 2: protocol versions the store implements, comma separated. */
+				_n(
+					'UCP version %1$s is not supported. This store implements version %2$s.',
+					'UCP version %1$s is not supported. This store implements versions %2$s.',
+					count( $served ),
+					'woocommerce'
+				),
+				$version,
+				implode( ', ', $served )
+			),
 			'unrecoverable',
 			422
 		);

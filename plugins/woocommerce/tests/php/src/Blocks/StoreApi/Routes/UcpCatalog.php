@@ -436,6 +436,29 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * With `ucp_multi_version` on, 2026-04-08 is served when named and 2026-08-25 is still refused.
+	 *
+	 * @testWith ["2026-04-08", 200]
+	 *           ["2026-08-25", 422]
+	 *
+	 * @param string $version Version the agent names.
+	 * @param int    $status  Expected HTTP status.
+	 */
+	public function test_versions_served_with_multi_version_on( string $version, int $status ): void {
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+
+		$request = new \WP_REST_Request( 'POST', '/wc/ucp/v1/catalog/lookup' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_header( 'UCP-Agent', 'profile="https://agent.example/profile.json"; version="' . $version . '"' );
+		$request->set_body( wp_json_encode( array( 'ids' => array( (string) self::$product_ids[0] ) ) ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( $status, $response->get_status() );
+		$this->assertSame( '2026-04-08', $response->get_data()['ucp']['version'] );
+	}
+
+	/**
 	 * Product detail answers with `ucp.status`, and reports a miss as 200 + `not_found`.
 	 */
 	public function test_product_detail_reports_status_in_the_envelope(): void {
