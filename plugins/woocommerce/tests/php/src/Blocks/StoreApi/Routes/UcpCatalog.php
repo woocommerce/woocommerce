@@ -115,7 +115,7 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * Search returns published products in the UCP shape, with amounts in minor units.
+	 * @testdox Search returns published products in the UCP shape, with amounts in minor units.
 	 */
 	public function test_search_returns_published_products_in_minor_units(): void {
 		$response = $this->post( '/catalog/search', array( 'query' => 'Nebula Mug' ) );
