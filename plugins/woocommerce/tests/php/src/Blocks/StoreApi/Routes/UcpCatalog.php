@@ -69,6 +69,11 @@ class UcpCatalog extends ControllerTestCase {
 	private const FEATURE_OPTION = 'woocommerce_feature_ucp_enabled';
 
 	/**
+	 * Protocol version the suite runs under.
+	 */
+	protected const VERSION = '2026-04-08';
+
+	/**
 	 * Enable the UCP routes before the REST server is built.
 	 */
 	protected function setUp(): void {
@@ -84,10 +89,15 @@ class UcpCatalog extends ControllerTestCase {
 	 * @param array  $body Request body.
 	 * @return \WP_REST_Response
 	 */
-	private function post( string $path, array $body = array() ) {
+	protected function post( string $path, array $body = array() ) {
 		$request = new \WP_REST_Request( 'POST', '/wc/ucp/v1' . $path );
 		$request->set_header( 'content-type', 'application/json' );
 		$request->set_body( wp_json_encode( $body ) );
+
+		// This class names no version, as an agent of the default one may; a subclass names its own.
+		if ( self::VERSION !== static::VERSION ) {
+			$request->set_header( 'UCP-Agent', 'profile="https://agent.example/profile.json"; version="' . static::VERSION . '"' );
+		}
 
 		return rest_get_server()->dispatch( $request );
 	}
@@ -112,7 +122,7 @@ class UcpCatalog extends ControllerTestCase {
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( '2026-04-08', $data['ucp']['version'] );
+		$this->assertSame( static::VERSION, $data['ucp']['version'] );
 		$this->assertSame( 'success', $data['ucp']['status'] );
 		// The envelope names only the capability relevant to the operation answered.
 		$this->assertSame( array( 'dev.ucp.shopping.catalog.search' ), array_keys( $data['ucp']['capabilities'] ) );
@@ -465,16 +475,21 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox Enabling multi-version support still serves only the implemented protocol version.
+	 * @testdox The catalog serves a later protocol version only with multi-version support enabled, under that version's spec URL.
 	 *
-	 * @testWith ["2026-04-08", 200]
-	 *           ["2026-08-25", 422]
+	 * @testWith ["2026-04-08", "no",  200, "2026-04-08", "https://ucp.dev/2026-04-08/specification/catalog/lookup"]
+	 *           ["2026-04-08", "yes", 200, "2026-04-08", "https://ucp.dev/2026-04-08/specification/catalog/lookup"]
+	 *           ["2026-08-25", "no",  422, "2026-04-08", "https://ucp.dev/2026-04-08/specification/catalog/lookup"]
+	 *           ["2026-08-25", "yes", 200, "2026-08-25", "https://ucp.dev/2026-08-25/specification/shopping/catalog/lookup"]
 	 *
-	 * @param string $version Version the agent names.
-	 * @param int    $status  Expected HTTP status.
+	 * @param string $version       Version the agent names.
+	 * @param string $multi_version Value of the multi-version feature option.
+	 * @param int    $status        Expected HTTP status.
+	 * @param string $answered      Version the response must carry.
+	 * @param string $spec          Spec URL the response must declare.
 	 */
-	public function test_versions_served_with_multi_version_on( string $version, int $status ): void {
-		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+	public function test_versions_served_by_the_catalog( string $version, string $multi_version, int $status, string $answered, string $spec ): void {
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', $multi_version );
 
 		$request = new \WP_REST_Request( 'POST', '/wc/ucp/v1/catalog/lookup' );
 		$request->set_header( 'content-type', 'application/json' );
@@ -482,9 +497,11 @@ class UcpCatalog extends ControllerTestCase {
 		$request->set_body( wp_json_encode( array( 'ids' => array( (string) self::$product_ids[0] ) ) ) );
 
 		$response = rest_get_server()->dispatch( $request );
+		$ucp      = $response->get_data()['ucp'];
 
 		$this->assertSame( $status, $response->get_status() );
-		$this->assertSame( '2026-04-08', $response->get_data()['ucp']['version'] );
+		$this->assertSame( $answered, $ucp['version'] );
+		$this->assertSame( $spec, $ucp['capabilities']['dev.ucp.shopping.catalog.lookup'][0]['spec'] );
 	}
 
 	/**
