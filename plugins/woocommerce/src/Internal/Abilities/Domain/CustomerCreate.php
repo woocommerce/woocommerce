@@ -217,7 +217,7 @@ class CustomerCreate extends ActionableAbility {
 				return self::email_exists_error();
 			}
 			if ( '' !== $code && 'db_insert_error' !== $code ) {
-				return new \WP_Error( 'woocommerce_ability_customer_registration_refused', wp_strip_all_tags( $e->getMessage() ), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_customer_registration_refused', wp_strip_all_tags( $e->getMessage() ), array( 'status' => 400 ) );
 			}
 
 			wc_get_logger()->error(
@@ -266,7 +266,7 @@ class CustomerCreate extends ActionableAbility {
 	 */
 	private static function email_exists_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_customer_email_exists',
+			'woocommerce_customer_email_exists',
 			__( 'An account with this email already exists, so no customer was created. Search for the email with the woocommerce/customers-query ability, with type set to registered, and offer the existing customer. An empty result means that the account is not a customer, or that Analytics has not recorded it yet.', 'woocommerce' ),
 			array( 'status' => 409 )
 		);

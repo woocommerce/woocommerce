@@ -162,7 +162,7 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame(
 			array(
-				'woocommerce_ability_customer_email_exists',
+				'woocommerce_customer_email_exists',
 				'woocommerce_ability_customer_billing_country_invalid',
 				'woocommerce_ability_customer_shipping_state_invalid',
 			),
@@ -192,7 +192,7 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $raced );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_customer_email_exists', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_email_exists', $result->get_error_code() );
 	}
 
 	/**
@@ -204,7 +204,7 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 		$result = $this->execute( array( 'email' => self::EMAIL ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_customer_registration_refused', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_registration_refused', $result->get_error_code() );
 		$this->assertSame( 'Error: Domain blocked.', $result->get_error_message() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertFalse( email_exists( self::EMAIL ) );
