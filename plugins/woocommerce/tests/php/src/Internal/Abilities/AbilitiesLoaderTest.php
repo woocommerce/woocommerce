@@ -74,6 +74,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-reviews-query',
 		'woocommerce/shipping-zones-query',
 		'woocommerce/shipping-zone-create',
+		'woocommerce/shipping-zone-update',
+		'woocommerce/shipping-zone-delete',
 		'woocommerce/shipping-zone-method-create',
 		'woocommerce/shipping-zone-method-update',
 		'woocommerce/shipping-zone-method-delete',
@@ -474,6 +476,16 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => false,
 				'destructive' => false,
 			),
+			'woocommerce/shipping-zone-update'        => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/shipping-zone-delete'        => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
 			'woocommerce/shipping-zone-method-create' => array(
 				'readonly'    => false,
 				'idempotent'  => false,
@@ -601,8 +613,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			}
 			$description = $schema['properties']['type']['description'];
 			$this->assertStringContainsString( 'Fields each type takes.', $description );
-			$this->assertStringContainsString( 'external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
-			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products', $description );
+			$this->assertStringContainsString( 'external: name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
+			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products', $description );
 			$this->assertStringEndsWith( 'Applies to: grouped.', $schema['properties']['grouped_products']['description'] );
 			$this->assertStringContainsString( 'Applies to: ', $schema['properties']['regular_price']['description'] );
 			$this->assertStringNotContainsString( 'Applies to: ', $schema['properties']['sku']['description'] ?? '' );
@@ -847,9 +859,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should check the permission against the actual type of the order ID.
+	 * @testdox Should check the permission against the actual type of the order ID: a refund ID against the order it belongs to, which the error names.
 	 */
-	public function test_orders_query_refuses_id_of_unsupported_order_type(): void {
+	public function test_orders_query_checks_id_of_refund_against_its_order(): void {
 		$order  = \WC_Helper_Order::create_order();
 		$refund = wc_create_refund(
 			array(
@@ -866,7 +878,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 	}
 
 	/**
@@ -1334,6 +1347,17 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					),
 				),
 			),
+			'shipping-zone-update'        => array(
+				'woocommerce/shipping-zone-update',
+				array(
+					'id'   => 1,
+					'name' => 'Germany',
+				),
+			),
+			'shipping-zone-delete'        => array(
+				'woocommerce/shipping-zone-delete',
+				array( 'id' => 1 ),
+			),
 			'shipping-zone-method-create' => array(
 				'woocommerce/shipping-zone-method-create',
 				array(
@@ -1716,10 +1740,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse permission when an order mutation receives the ID of a refund.
+	 * @testdox Should answer an order mutation that receives the ID of a refund with not found, naming the refund's order, and change nothing.
 	 */
-	public function test_order_mutations_refuse_id_of_refund(): void {
+	public function test_order_mutations_name_the_order_of_a_refund_id(): void {
 		$order  = \WC_Helper_Order::create_order();
+		$status = $order->get_status();
 		$refund = wc_create_refund(
 			array(
 				'order_id' => $order->get_id(),
@@ -1730,9 +1755,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		foreach ( $this->get_order_mutation_inputs( $refund->get_id() ) as $ability_id => $input ) {
 			$result = wp_get_ability( $ability_id )->execute( $input );
 
-			$this->assertWPError( $result, "{$ability_id} should refuse a refund ID." );
-			$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+			$this->assertWPError( $result, "{$ability_id} should not act on a refund ID." );
+			$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code(), $ability_id );
+			$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message(), $ability_id );
 		}
+
+		$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $refund->get_id() ) );
+		$this->assertSame( $status, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_shipping_city() );
 	}
 
 	/**
@@ -2781,7 +2811,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( '9.00', $subscription['product']['regular_price'] );
 		$this->assertWPError( $bundle_price );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $bundle_price->get_error_code() );
-		$this->assertStringStartsWith( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class. No product changes were saved.', $bundle_price->get_error_message() );
+		$this->assertStringStartsWith( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class. No product changes were saved.', $bundle_price->get_error_message() );
 	}
 
 	/**
@@ -4151,7 +4181,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
-		$this->assertStringStartsWith( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products. No product changes were saved.', $result->get_error_message() );
+		$this->assertStringStartsWith( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products. No product changes were saved.', $result->get_error_message() );
 	}
 
 	/**
@@ -5777,9 +5807,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should check the order-notes-query permission against the actual type of the order ID.
+	 * @testdox Should check the order-notes-query permission against the actual type of the order ID: a refund ID against the order it belongs to, which the error names.
 	 */
-	public function test_order_notes_query_refuses_id_of_unsupported_order_type(): void {
+	public function test_order_notes_query_checks_id_of_refund_against_its_order(): void {
 		$order  = \WC_Helper_Order::create_order();
 		$refund = wc_create_refund(
 			array(
@@ -5791,7 +5821,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/order-notes-query' )->execute( array( 'id' => $refund->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 	}
 
 	/**

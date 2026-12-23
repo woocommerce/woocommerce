@@ -1,3 +1,20 @@
+# Code ownership, build and release tooling
+/CODEOWNERS @woocommerce/monorepo
+/package.json @woocommerce/monorepo
+/.pnpmfile.cjs @woocommerce/monorepo
+/.npmrc @woocommerce/monorepo
+/pnpm-workspace.yaml @woocommerce/monorepo
+/tools/package-release/ @woocommerce/monorepo
+/tools/monorepo-utils/ @woocommerce/monorepo
+/packages/js/internal-build/ @woocommerce/monorepo
+/packages/php/monorepo-plugin/ @woocommerce/monorepo
+/packages/php/remote-specs-validation/src/ @woocommerce/monorepo
+/plugins/woocommerce/bin/build-*.sh @woocommerce/monorepo
+/plugins/woocommerce/bin/composer/ @woocommerce/monorepo
+/plugins/woocommerce/composer.json @woocommerce/monorepo
+/plugins/woocommerce/composer.lock @woocommerce/monorepo
+/plugins/woocommerce/package.json @woocommerce/monorepo
+
 # Monorepo CI.
 /.github/ @woocommerce/monorepo
 
@@ -16,6 +33,68 @@
 # Optimistic cart updates - model of predictable cart values and the checks that keep it complete
 /plugins/woocommerce/src/Internal/StoreApi/Predictability/ @woocommerce/billow
 /plugins/woocommerce/tests/php/src/Internal/StoreApi/Predictability/ @woocommerce/billow
+
+# Authentication, accounts and sessions
+/plugins/woocommerce/includes/class-wc-auth.php @woocommerce/rubik
+/plugins/woocommerce/includes/class-wc-rest-authentication.php @woocommerce/rubik
+/plugins/woocommerce/includes/class-wc-ajax.php @woocommerce/rubik
+/plugins/woocommerce/includes/class-wc-form-handler.php @woocommerce/rubik
+/plugins/woocommerce/includes/wc-user-functions.php @woocommerce/rubik
+/plugins/woocommerce/includes/wc-account-functions.php @woocommerce/rubik
+/plugins/woocommerce/includes/abstracts/abstract-wc-session.php @woocommerce/rubik
+/plugins/woocommerce/includes/admin/class-wc-admin-api-keys*.php @woocommerce/rubik
+/plugins/woocommerce/includes/admin/class-wc-admin-profile.php @woocommerce/rubik
+/plugins/woocommerce/src/Internal/Session/ @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/MobileApp*.php @woocommerce/rubik
+/plugins/woocommerce/src/Internal/MCP/ @woocommerce/rubik
+/plugins/woocommerce/src/Internal/PushNotifications/Traits/AuthorizesPushNotificationRequests.php @woocommerce/rubik
+
+# Customer and download access
+/plugins/woocommerce/includes/class-wc-customer*.php @woocommerce/kirigami
+/plugins/woocommerce/includes/class-wc-download-handler.php @woocommerce/kirigami
+/plugins/woocommerce/includes/class-wc-product-download.php @woocommerce/kirigami
+/plugins/woocommerce/includes/data-stores/class-wc-customer*.php @woocommerce/kirigami
+/plugins/woocommerce/includes/interfaces/class-wc-customer-download*.php @woocommerce/kirigami
+/plugins/woocommerce/includes/admin/class-wc-admin-upload-downloadable-product.php @woocommerce/kirigami
+/plugins/woocommerce/src/Internal/ProductDownloads/ @woocommerce/kirigami
+/plugins/woocommerce/src/Internal/DownloadPermissionsAdjuster.php @woocommerce/kirigami
+/plugins/woocommerce/src/Internal/Customers/ @woocommerce/kirigami
+/plugins/woocommerce/templates/auth/ @woocommerce/kirigami
+/plugins/woocommerce/templates/myaccount/form-login.php @woocommerce/kirigami
+/plugins/woocommerce/templates/myaccount/form-lost-password.php @woocommerce/kirigami
+/plugins/woocommerce/templates/myaccount/form-reset-password.php @woocommerce/kirigami
+
+# Privacy and webhooks
+/plugins/woocommerce/includes/class-wc-privacy*.php @woocommerce/rubik
+/plugins/woocommerce/includes/abstracts/abstract-wc-privacy.php @woocommerce/rubik
+/plugins/woocommerce/includes/class-wc-webhook.php @woocommerce/rubik
+/plugins/woocommerce/includes/wc-webhook-functions.php @woocommerce/rubik
+/plugins/woocommerce/includes/data-stores/class-wc-webhook*.php @woocommerce/rubik
+/plugins/woocommerce/includes/admin/class-wc-admin-webhooks*.php @woocommerce/rubik
+/plugins/woocommerce/src/Internal/Webhooks/ @woocommerce/rubik
+/plugins/woocommerce/src/Internal/Utilities/WebhookUtil.php @woocommerce/rubik
+
+# Payment processing and tokens
+/plugins/woocommerce/includes/gateways/ @woocommerce/moltres
+/plugins/woocommerce/includes/payment-tokens/ @woocommerce/moltres
+/plugins/woocommerce/includes/class-wc-payment*.php @woocommerce/moltres
+/plugins/woocommerce/includes/abstracts/abstract-wc-payment*.php @woocommerce/moltres
+/plugins/woocommerce/includes/data-stores/class-wc-payment*.php @woocommerce/moltres
+/plugins/woocommerce/includes/interfaces/class-wc-payment*.php @woocommerce/moltres
+/plugins/woocommerce/includes/legacy/abstract-wc-legacy-payment-token.php @woocommerce/moltres
+/plugins/woocommerce/includes/admin/settings/class-wc-settings-payment-gateways.php @woocommerce/moltres
+/plugins/woocommerce/src/Gateways/ @woocommerce/moltres
+/plugins/woocommerce/src/Internal/Admin/Settings/Payments*.php @woocommerce/moltres
+/plugins/woocommerce/src/Internal/Admin/Settings/PaymentsProviders/ @woocommerce/moltres
+/plugins/woocommerce/src/Internal/Settings/OptionSanitizer.php @woocommerce/moltres
+/plugins/woocommerce/client/legacy/js/frontend/add-payment-method.js @woocommerce/moltres
+/plugins/woocommerce/client/legacy/js/frontend/tokenization-form.js @woocommerce/moltres
+
+# Payment block integrations
+/plugins/woocommerce/src/Blocks/Payments/ @woocommerce/kirigami
+/plugins/woocommerce/client/blocks/assets/js/extensions/payment-methods/ @woocommerce/kirigami
+/plugins/woocommerce/client/blocks/assets/js/base/context/hooks/payment-methods/ @woocommerce/kirigami
+/plugins/woocommerce/client/blocks/packages/public-api/blocks-registry/payment-methods/ @woocommerce/kirigami
 
 # Core cart and checkout related files
 /plugins/woocommerce/includes/class-wc-cart*.php @woocommerce/rubik
@@ -58,15 +137,38 @@
 /plugins/woocommerce/src/StoreApi/Utilities/Ucp/ @woocommerce/big-ocean
 /plugins/woocommerce/src/StoreApi/Utilities/UcpUtils.php @woocommerce/big-ocean
 
+# Agent Readiness
+/plugins/woocommerce/src/Internal/AgentReadiness/ @woocommerce/big-ocean
+
 # UCP and Abilities
 /plugins/woocommerce/src/Internal/Ucp/ @woocommerce/big-ocean
 /plugins/woocommerce/src/Abilities/ @woocommerce/big-ocean
 /plugins/woocommerce/src/Internal/Abilities/ @woocommerce/big-ocean
 /plugins/woocommerce/src/Internal/AbilitiesApi/ @woocommerce/big-ocean
 
+# Legacy REST API and admin operations
+/plugins/woocommerce/includes/wc-rest-functions.php @woocommerce/rubik
+/plugins/woocommerce/includes/rest-api/ @woocommerce/rubik
+/plugins/woocommerce/src/Internal/RestApi*.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/Init.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/Options.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/Setting*.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/Plugins.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/Themes.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/Customers.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/Orders.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/DataDownloadIPs.php @woocommerce/rubik
+/plugins/woocommerce/src/Admin/API/OnboardingPlugins.php @woocommerce/rubik
+
 # Legacy REST API order controllers
 /plugins/woocommerce/includes/rest-api/Controllers/Version*/class-wc-rest-order*.php @woocommerce/rubik
 /plugins/woocommerce/includes/rest-api/Controllers/Version*/class-wc-rest-network-orders*.php @woocommerce/rubik
+
+# Order access, refunds and stock
+/plugins/woocommerce/src/Internal/Orders/ @woocommerce/rubik
+/plugins/woocommerce/src/Checkout/ @woocommerce/rubik
+/plugins/woocommerce/src/Internal/RestockRefundedItemsAdjuster.php @woocommerce/rubik
+/plugins/woocommerce/client/legacy/js/admin/meta-boxes-order.js @woocommerce/rubik
 
 # Core order objects, items, and data stores
 /plugins/woocommerce/includes/class-wc-order*.php @woocommerce/rubik
@@ -154,6 +256,75 @@
 # Customer email verification
 /plugins/woocommerce/src/Internal/CustomerEmailVerification/ @woocommerce/rubik
 
+# Imports, exports and Blueprint
+/packages/php/blueprint/src/ @woocommerce/somewherewarm
+/plugins/woocommerce/src/Admin/Features/Blueprint/ @woocommerce/somewherewarm
+/plugins/woocommerce/src/Internal/Admin/ImportExport/ @woocommerce/somewherewarm
+/plugins/woocommerce/includes/import/ @woocommerce/somewherewarm
+/plugins/woocommerce/includes/export/ @woocommerce/somewherewarm
+/plugins/woocommerce/includes/admin/importers/ @woocommerce/somewherewarm
+/plugins/woocommerce/includes/admin/class-wc-admin-importers.php @woocommerce/somewherewarm
+/plugins/woocommerce/includes/admin/class-wc-admin-exporters.php @woocommerce/somewherewarm
+
+# Shipping calculations
+/plugins/woocommerce/includes/class-wc-shipping*.php @woocommerce/escargot
+/plugins/woocommerce/includes/abstracts/abstract-wc-shipping-method.php @woocommerce/escargot
+/plugins/woocommerce/includes/shipping/ @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Shipping/ @woocommerce/escargot
+
+# Shipping label banner, partner suggestions and onboarding
+/plugins/woocommerce/src/Internal/Admin/ShippingLabelBanner*.php @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/wp-admin-scripts/print-shipping-label-banner/ @woocommerce/escargot
+/plugins/woocommerce/src/Admin/API/ShippingPartnerSuggestions.php @woocommerce/escargot
+/plugins/woocommerce/src/Admin/Features/ShippingPartnerSuggestions/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/task-lists/fills/shipping/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/task-lists/fills/shipping-recommendation/ @woocommerce/escargot
+
+# Fulfillment CSV imports
+/plugins/woocommerce/src/Admin/Features/Fulfillments/Importer/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/wp-admin-scripts/fulfillments-importer/ @woocommerce/escargot
+
+# Tax calculation
+/plugins/woocommerce/includes/class-wc-tax.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Tax/ @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Caches/TaxRateVersionStringInvalidator.php @woocommerce/escargot
+/plugins/woocommerce/src/Enums/*Tax*.php @woocommerce/escargot
+
+# Tax on orders
+/plugins/woocommerce/includes/class-wc-order-item-tax.php @woocommerce/escargot
+/plugins/woocommerce/includes/data-stores/class-wc-order-item-tax-data-store.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Orders/TaxesController.php @woocommerce/escargot
+
+# Tax rate import
+/plugins/woocommerce/includes/admin/importers/class-wc-tax-rate-importer.php @woocommerce/escargot
+
+# Tax REST API and abilities
+/plugins/woocommerce/includes/rest-api/Controllers/Version*/class-wc-rest-tax*.php @woocommerce/escargot
+/plugins/woocommerce/src/Admin/API/Taxes.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Abilities/Domain/TaxRate*.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Abilities/Domain/Traits/TaxRateAbilityTrait.php @woocommerce/escargot
+
+# Tax onboarding
+/plugins/woocommerce/src/Admin/Features/OnboardingTasks/Tasks/Tax.php @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/task-lists/fills/tax/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/wp-admin-scripts/onboarding-tax-notice/ @woocommerce/escargot
+
+# Extension installation and updates
+/plugins/woocommerce/includes/wccom-site/ @woocommerce/desire
+/plugins/woocommerce/src/Internal/WCCom/ @woocommerce/desire
+/plugins/woocommerce/src/Admin/PluginsProvider/ @woocommerce/desire
+/plugins/woocommerce/includes/admin/plugin-updates/ @woocommerce/desire
+
+# Tracking and consent
+/packages/php/woocommerce-analytics/src/ @woocommerce/ventures
+
+# Logging and temporary files
+/plugins/woocommerce/src/Internal/Admin/Logging/ @woocommerce/rubik
+/plugins/woocommerce/src/Internal/Logging/ @woocommerce/rubik
+/plugins/woocommerce/src/Internal/TransientFiles/ @woocommerce/rubik
+/plugins/woocommerce/includes/log-handlers/ @woocommerce/rubik
+/plugins/woocommerce/includes/class-wc-logger.php @woocommerce/rubik
+
 # Email Editor packages
 /packages/js/email-editor/ @woocommerce/ballade
 /packages/php/email-editor/ @woocommerce/ballade
@@ -162,8 +333,13 @@
 /plugins/woocommerce/src/Internal/EmailEditor/ @woocommerce/ballade
 /plugins/woocommerce/client/admin/client/wp-admin-scripts/email-editor-integration/ @woocommerce/ballade
 
-# Subscriptions Engine packages
-/packages/php/woocommerce-subscriptions-engine/ @woocommerce/chronos
+# Subscriptions Engine package - only the paths that can change its build, dependencies or CI
+/packages/php/woocommerce-subscriptions-engine/.npmrc @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/.wp-env*.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/composer.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/composer.lock @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/package.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/tasks/ @woocommerce/chronos
 
 # Themes.
 /themes/ @woocommerce/kirigami

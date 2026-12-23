@@ -289,6 +289,91 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox A requested scan, its batches and a retry are claimed before older actions of other plugins, so a long queue doesn't hold the scan back; the daily scan waits its turn.
+	 */
+	public function test_scan_runs_ahead_of_a_queue_of_other_actions(): void {
+		$claim_next = static function (): string {
+			$claim = \ActionScheduler::store()->stake_claim( 1 );
+			$ids   = $claim->get_actions();
+			\ActionScheduler::store()->release_claim( $claim );
+			return array() === $ids ? '' : \ActionScheduler::store()->fetch_action( (int) $ids[0] )->get_hook();
+		};
+		foreach ( array( 3, 2, 1 ) as $hours ) {
+			as_schedule_single_action( time() - $hours * HOUR_IN_SECONDS, 'woocommerce_test_backlog_job', array( $hours ), 'test-backlog' );
+		}
+		// A leftover default-priority action older than the backlog would be claimed first.
+		as_unschedule_all_actions( 'action_scheduler/migration_hook' );
+
+		try {
+			$this->sut->queue();
+			$this->assertSame( ScheduledScan::RUN_NOW_HOOK, $claim_next(), 'The requested scan is claimed first' );
+
+			as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+			WC_Helper_Product::create_simple_product();
+			$this->sut->run();
+			$this->assertSame( ScheduledScan::NEXT_HOOK, $claim_next(), 'and so are its batches' );
+
+			$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
+			$crash = static function (): void {
+				throw new \RuntimeException( 'Timed out' );
+			};
+			add_action( 'woocommerce_agent_readiness_scan_batch', $crash );
+			as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
+			try {
+				$this->sut->run_batch( $chain );
+				$this->fail( 'The batch should have stopped' );
+			} catch ( \RuntimeException $e ) {
+				unset( $e );
+			} finally {
+				remove_action( 'woocommerce_agent_readiness_scan_batch', $crash );
+			}
+			$retry_ids = as_get_scheduled_actions(
+				array(
+					'hook'   => ScheduledScan::NEXT_HOOK,
+					'status' => \ActionScheduler_Store::STATUS_PENDING,
+					'group'  => ScheduledScan::GROUP,
+				),
+				'ids'
+			);
+			$this->assertNotEmpty( $retry_ids, 'A retry is queued' );
+			global $wpdb;
+			$due_gmt = gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS );
+			foreach ( $retry_ids as $retry_id ) {
+				$wpdb->update(
+					$wpdb->prefix . 'actionscheduler_actions',
+					array(
+						'scheduled_date_gmt'   => $due_gmt,
+						'scheduled_date_local' => get_date_from_gmt( $due_gmt ),
+					),
+					array( 'action_id' => (int) $retry_id ),
+					array( '%s', '%s' ),
+					array( '%d' )
+				);
+			}
+			$this->assertSame( ScheduledScan::NEXT_HOOK, $claim_next(), 'and so is a retry once it is due' );
+
+			as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
+			$daily_ids = $this->pending( ScheduledScan::DAILY_HOOK );
+			$this->assertNotEmpty( $daily_ids, 'The scan queued the next daily run' );
+			foreach ( $daily_ids as $daily_id ) {
+				$wpdb->update(
+					$wpdb->prefix . 'actionscheduler_actions',
+					array(
+						'scheduled_date_gmt'   => $due_gmt,
+						'scheduled_date_local' => get_date_from_gmt( $due_gmt ),
+					),
+					array( 'action_id' => (int) $daily_id ),
+					array( '%s', '%s' ),
+					array( '%d' )
+				);
+			}
+			$this->assertSame( 'woocommerce_test_backlog_job', $claim_next(), 'The daily scan keeps the default priority, so older actions go first' );
+		} finally {
+			as_unschedule_all_actions( 'woocommerce_test_backlog_job' );
+		}
+	}
+
+	/**
 	 * @testdox Two requests that both see no pending scan, as when they run at the same time, still queue one scan.
 	 */
 	public function test_racing_requests_queue_once(): void {

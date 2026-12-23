@@ -69,8 +69,11 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | --- | --- | --- |
 | `woocommerce/shipping-zones-query` | Lists shipping zones with their regions and methods. | Read |
 | `woocommerce/shipping-zone-create` | Creates a shipping zone for a set of regions. | Write |
+| `woocommerce/shipping-zone-update` | Renames a shipping zone, changes its regions, or moves it in the matching order. | Write |
+| `woocommerce/shipping-zone-delete` | Permanently deletes a shipping zone and its methods. | Write |
 | `woocommerce/shipping-zone-method-create` | Adds a supported shipping method to a zone. | Write |
 | `woocommerce/shipping-zone-method-update` | Changes a shipping method's settings or position in a zone. | Write |
+| `woocommerce/shipping-zone-method-delete` | Permanently removes a shipping method from its zone. | Write |
 
 ## Taxes
 
