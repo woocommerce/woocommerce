@@ -707,7 +707,9 @@ class WC_REST_Customers_V1_Controller extends WC_REST_Controller {
 		if ( isset( $request['billing'] ) ) {
 			foreach ( array_keys( $schema['properties']['billing']['properties'] ) as $field ) {
 				if ( isset( $request['billing'][ $field ] ) && is_callable( array( $customer, "set_billing_{$field}" ) ) ) {
-					$customer->{"set_billing_{$field}"}( $request['billing'][ $field ] );
+					// The email setter runs sanitize_email(). wc_clean() would remove a "%" followed by two hex digits from the address.
+					$value = $request['billing'][ $field ];
+					$customer->{"set_billing_{$field}"}( 'email' === $field ? $value : wc_clean( $value ) );
 				}
 			}
 		}
@@ -716,7 +718,7 @@ class WC_REST_Customers_V1_Controller extends WC_REST_Controller {
 		if ( isset( $request['shipping'] ) ) {
 			foreach ( array_keys( $schema['properties']['shipping']['properties'] ) as $field ) {
 				if ( isset( $request['shipping'][ $field ] ) && is_callable( array( $customer, "set_shipping_{$field}" ) ) ) {
-					$customer->{"set_shipping_{$field}"}( $request['shipping'][ $field ] );
+					$customer->{"set_shipping_{$field}"}( wc_clean( $request['shipping'][ $field ] ) );
 				}
 			}
 		}
