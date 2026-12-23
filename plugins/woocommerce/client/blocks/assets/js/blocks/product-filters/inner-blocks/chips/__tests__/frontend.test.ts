@@ -156,6 +156,76 @@ describe( 'product filter chips interactivity store', () => {
 		expect( mockParentToggle ).not.toHaveBeenCalled();
 	} );
 
+	describe( 'item tooltip', () => {
+		const getState = ( item?: Record< string, unknown > ) => {
+			if ( ! mockRegisteredStore ) {
+				throw new Error( 'Chips store was not registered.' );
+			}
+			mockGetContext.mockReturnValue( { item } );
+			return mockRegisteredStore.state;
+		};
+
+		const textItem = { id: 'size-s', label: 'S', value: 's' };
+		const swatchItem = {
+			id: 'color-blue',
+			label: 'Blue',
+			value: 'blue',
+			visual: { color: '#0000ff' },
+		};
+
+		it( 'uses the aria label as the tooltip for text chips that look disabled', () => {
+			const state = getState( {
+				...textItem,
+				ariaLabel: 'S, out of stock',
+				looksDisabled: true,
+			} );
+
+			expect( state.itemTitle ).toBe( 'S, out of stock' );
+		} );
+
+		it( 'uses the aria label as the tooltip for swatches that look disabled', () => {
+			const state = getState( {
+				...swatchItem,
+				ariaLabel: 'Blue, out of stock',
+				looksDisabled: true,
+			} );
+
+			expect( state.itemTitle ).toBe( 'Blue, out of stock' );
+		} );
+
+		it( 'leaves text chips without a tooltip by default', () => {
+			expect(
+				getState( { ...textItem, ariaLabel: 'S' } ).itemTitle
+			).toBeUndefined();
+		} );
+
+		it( 'keeps the label tooltip on swatches by default', () => {
+			expect(
+				getState( { ...swatchItem, ariaLabel: 'Blue (3 products)' } )
+					.itemTitle
+			).toBe( 'Blue' );
+		} );
+
+		it( 'keeps the label tooltip on swatches without a colour or image', () => {
+			expect(
+				getState( {
+					...swatchItem,
+					visual: { type: 'none', value: '' },
+				} ).itemTitle
+			).toBe( 'Blue' );
+		} );
+
+		it( 'uses the aria label as swatch tooltip when the label is not text', () => {
+			const state = getState( {
+				...swatchItem,
+				label: { type: 'span' },
+				ariaLabel: 'Blue',
+			} );
+
+			expect( state.itemTitle ).toBe( 'Blue' );
+		} );
+	} );
+
 	it( 'sets chip CSS variables when not already defined', () => {
 		if ( ! mockRegisteredStore ) {
 			throw new Error( 'Chips store was not registered.' );

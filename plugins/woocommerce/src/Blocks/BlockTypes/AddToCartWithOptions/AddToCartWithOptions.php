@@ -264,7 +264,7 @@ class AddToCartWithOptions extends AbstractBlock {
 			wp_interactivity_config(
 				'woocommerce/add-to-cart-with-options',
 				array(
-					'errorMessages' => array(
+					'errorMessages'         => array(
 						'invalidQuantities'                => esc_html__(
 							'Please select a valid quantity to add to the cart.',
 							'woocommerce'
@@ -283,8 +283,12 @@ class AddToCartWithOptions extends AbstractBlock {
 								'You cannot add &quot;%s&quot; to the cart because the product is out of stock.',
 								'woocommerce'
 							),
-							$product->get_name()
+							esc_html( $product->get_name() )
 						),
+					),
+					'variationOptionLabels' => array(
+						/* translators: %s: variation option name, e.g. "Blue" or "Small". */
+						'outOfStock' => __( '%s, out of stock', 'woocommerce' ),
 					),
 				)
 			);

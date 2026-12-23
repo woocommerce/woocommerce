@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\StoreApi\Utilities\Ucp;
 
+use Automattic\WooCommerce\Internal\ProductVariations\VariationMatcher;
+use Automattic\WooCommerce\StoreApi\Utilities\JsonWebToken;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 /**
@@ -18,6 +20,11 @@ class Utils {
 	 * Feature id gating the UCP routes, stored as `woocommerce_feature_ucp_enabled`.
 	 */
 	const FEATURE_ID = 'ucp';
+
+	/**
+	 * Order line meta holding the catalog id the line was bought under, which later catalog edits must not change.
+	 */
+	const ITEM_ID_META_KEY = '_ucp_item_id';
 
 	/**
 	 * Capability served by `POST /catalog/search`.
@@ -43,6 +50,80 @@ class Utils {
 	 * Extension of the cart and checkout capabilities that takes discount codes.
 	 */
 	const CAPABILITY_DISCOUNT = 'dev.ucp.shopping.discount';
+
+	/**
+	 * How long a cart or checkout id lasts from creation, in seconds.
+	 *
+	 * @return int
+	 */
+	public static function session_lifetime(): int {
+		/**
+		 * Filters how long a UCP cart or checkout id lasts from creation, in seconds.
+		 *
+		 * Keep it at or below the lifetime of the `continue_url` link, which is 48 hours from the response
+		 * that carried it unless `wc_session_expiration` changes it. Above that, a link the buyer was given
+		 * earlier stops opening the cart while the id still works.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param int $seconds Lifetime, raised to one minute if shorter. Default three hours.
+		 */
+		$lifetime = (int) apply_filters( 'woocommerce_ucp_session_lifetime', 3 * HOUR_IN_SECONDS );
+
+		// The floor keeps a token from expiring within the request that minted it.
+		return $lifetime > 0 ? max( MINUTE_IN_SECONDS, $lifetime ) : 3 * HOUR_IN_SECONDS;
+	}
+
+	/**
+	 * Mint the id of a cart or checkout session.
+	 *
+	 * Signed with a secret of its own, so it is no Store API `Cart-Token` and no `session` link token.
+	 *
+	 * @param string $customer_id Key of the WooCommerce session the id addresses.
+	 * @param int    $expiration Unix time the id stops working.
+	 * @return string
+	 */
+	public static function session_id( string $customer_id, int $expiration ): string {
+		return JsonWebToken::create(
+			array(
+				'user_id' => $customer_id,
+				'exp'     => $expiration,
+				'iss'     => 'ucp',
+			),
+			self::session_id_secret()
+		);
+	}
+
+	/**
+	 * Read the session key and expiry out of a cart or checkout id.
+	 *
+	 * @param string $id Cart or checkout id.
+	 * @return array{user_id: string, exp: int} Both empty unless the id is signed here and has not expired.
+	 */
+	public static function session_id_payload( string $id ): array {
+		$payload = JsonWebToken::validate( $id, self::session_id_secret() ) ? ( JsonWebToken::get_parts( $id )->payload ?? null ) : null;
+
+		if ( 'ucp' !== ( $payload->iss ?? '' ) ) {
+			return array(
+				'user_id' => '',
+				'exp'     => 0,
+			);
+		}
+
+		return array(
+			'user_id' => (string) ( $payload->user_id ?? '' ),
+			'exp'     => (int) ( $payload->exp ?? 0 ),
+		);
+	}
+
+	/**
+	 * Secret the cart and checkout ids are signed with.
+	 *
+	 * @return string
+	 */
+	private static function session_id_secret(): string {
+		return 'ucp@' . wp_salt();
+	}
 
 	/**
 	 * Whether the UCP routes are registered.
@@ -280,6 +361,97 @@ class Utils {
 		$params = $request->get_json_params();
 
 		return is_array( $params ) && array_key_exists( $name, $params ) ? $params[ $name ] : null;
+	}
+
+	/**
+	 * Name a variation as the catalog does: its id, then the values chosen for the attributes
+	 * it leaves as "Any", e.g. `123:pa_size=large&pa_color=red`.
+	 *
+	 * @param int   $variation_id Variation id.
+	 * @param array $attributes Attribute values by `attribute_` key; only "Any" attributes are read.
+	 * @return string
+	 */
+	public static function variant_id( int $variation_id, array $attributes ): string {
+		$chosen = array();
+
+		foreach ( wc_get_product_variation_attributes( $variation_id ) as $key => $own ) {
+			if ( '' === $own && '' !== (string) ( $attributes[ $key ] ?? '' ) ) {
+				$chosen[ substr( $key, strlen( 'attribute_' ) ) ] = (string) $attributes[ $key ];
+			}
+		}
+
+		return $variation_id . ( $chosen ? ':' . http_build_query( $chosen, '', '&', PHP_QUERY_RFC3986 ) : '' );
+	}
+
+	/**
+	 * Split a variant id into its product id and the attribute values it carries.
+	 *
+	 * @param string $id Product or variant id.
+	 * @return array{0: int, 1: array<string, string>} Product id, 0 when malformed, and values by `attribute_` key.
+	 */
+	public static function parse_variant_id( string $id ): array {
+		$parts = explode( ':', $id, 2 );
+		$query = $parts[1] ?? '';
+
+		// parse_str() warns past max_input_vars; no product has this many attributes.
+		if ( substr_count( $query, '&' ) >= 100 ) {
+			return array( 0, array() );
+		}
+
+		parse_str( $query, $values );
+
+		$attributes = array();
+		foreach ( $values as $key => $value ) {
+			if ( is_string( $value ) ) {
+				$attributes[ 'attribute_' . $key ] = $value;
+			}
+		}
+
+		return array( ctype_digit( $parts[0] ) ? (int) $parts[0] : 0, $attributes );
+	}
+
+	/**
+	 * Resolve a catalog id to the product it identifies.
+	 *
+	 * A variant id must meet the cart's rules: canonical form, an offered value for every
+	 * "Any" attribute or for none, and no earlier variation matching the same values.
+	 *
+	 * @param string $id Product or variant id.
+	 * @return array{product: \WC_Product, id: string}|null The product and its canonical id, or null when nothing matched.
+	 */
+	public static function resolve_variant_id( string $id ): ?array {
+		list( $product_id, $values ) = self::parse_variant_id( $id );
+
+		$product   = wc_get_product( $product_id );
+		$canonical = self::variant_id( $product_id, $values );
+
+		// Leading zeros aside, only the id the catalog hands out resolves.
+		if ( ! $product instanceof \WC_Product || $product_id . (string) strstr( $id, ':' ) !== $canonical ) {
+			return null;
+		}
+
+		if ( $product instanceof \WC_Product_Variation && $values ) {
+			$variation = array_merge( wc_get_product_variation_attributes( $product_id ), $values );
+			$parent    = wc_get_product( $product->get_parent_id() );
+			$offered   = $parent instanceof \WC_Product ? $parent->get_attributes() : array();
+
+			foreach ( $values as $key => $value ) {
+				$attribute = $offered[ substr( $key, strlen( 'attribute_' ) ) ] ?? null;
+
+				if ( ! $attribute instanceof \WC_Product_Attribute || ! in_array( $value, array_map( 'strval', $attribute->get_slugs() ), true ) ) {
+					return null;
+				}
+			}
+
+			if ( in_array( '', $variation, true ) || wc_get_container()->get( VariationMatcher::class )->has_earlier_match( $product, $variation ) ) {
+				return null;
+			}
+		}
+
+		return array(
+			'product' => $product,
+			'id'      => $canonical,
+		);
 	}
 
 	/**

@@ -737,11 +737,16 @@ class WC_AJAX {
 			$status = sanitize_text_field( wp_unslash( $_GET['status'] ) );
 			$order  = wc_get_order( absint( wp_unslash( $_GET['order_id'] ) ) );
 
-			if ( wc_is_order_status( 'wc-' . $status ) && $order ) {
+			if ( wc_is_order_status( 'wc-' . $status ) && $order instanceof WC_Order ) {
 				// Initialize payment gateways in case order has hooked status transition actions.
 				WC()->payment_gateways();
 
 				$order->update_status( $status, '', true );
+				/**
+				 * This action is documented in includes/class-wc-order.php.
+				 *
+				 * @since 3.0.0
+				 */
 				do_action( 'woocommerce_order_edit_status', $order->get_id(), $status );
 			}
 		}
@@ -901,7 +906,6 @@ class WC_AJAX {
 			$variation_ids = array_map( 'absint', (array) wp_unslash( $_POST['variation_ids'] ) );
 
 			if ( ! self::can_edit_variations( $variation_ids ) ) {
-				// @phpstan-ignore argument.type (WordPress accepts integer -1 for AJAX responses, as used by other WooCommerce handlers.)
 				wp_die( -1 );
 			}
 
@@ -3079,6 +3083,17 @@ class WC_AJAX {
 				$response['status'] = 'fully_refunded';
 			}
 		} catch ( Exception $e ) {
+			if ( isset( $refund ) && is_wp_error( $refund ) && 'woocommerce_refund_post_payment_error' === $refund->get_error_code() ) {
+				wp_send_json_error(
+					array_merge(
+						array(
+							'error' => $refund->get_error_message(),
+							'code'  => $refund->get_error_code(),
+						),
+						$refund->get_error_data()
+					)
+				);
+			}
 			wp_send_json_error( array( 'error' => $e->getMessage() ) );
 		}
 
@@ -3300,13 +3315,11 @@ class WC_AJAX {
 
 		$product_id = absint( wp_unslash( $_POST['product_id'] ) );
 		if ( ! current_user_can( 'edit_product', $product_id ) ) {
-			// @phpstan-ignore argument.type (WordPress accepts integer -1 for AJAX responses, as used by other WooCommerce handlers.)
 			wp_die( -1 );
 		}
 
 		$variation_ids = isset( $_POST['variable_post_id'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['variable_post_id'] ) ) : array();
 		if ( ! self::can_edit_variations( $variation_ids, $product_id ) ) {
-			// @phpstan-ignore argument.type (WordPress accepts integer -1 for AJAX responses, as used by other WooCommerce handlers.)
 			wp_die( -1 );
 		}
 

@@ -693,6 +693,26 @@ class AgentReadiness {
 	}
 
 	/**
+	 * How far the scan in progress is: products tested so far and products to test. Once every
+	 * product is tested, the last action checks the store's pages and stores the report.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return array{done:int,total:int}|null Null when no scan has started.
+	 */
+	public function scan_progress(): ?array {
+		$state = get_option( self::SCAN_OPTION );
+		if ( ! is_array( $state ) || ! isset( $state['position'], $state['ids'] ) ) {
+			return null;
+		}
+		$total = count( (array) $state['ids'] );
+		return array(
+			'done'  => min( (int) $state['position'], $total ),
+			'total' => $total,
+		);
+	}
+
+	/**
 	 * End a scan without storing a report. Removes failure rows it wrote for products the
 	 * previous report never covered, so the Products list stays aligned with that report.
 	 * Rows a save wrote while the scan ran stay, as when a scan finishes.
@@ -736,11 +756,19 @@ class AgentReadiness {
 	 * as the scan counts it; other products the scan leaves out (other types,
 	 * set to Hidden, unpublished) have no issues.
 	 *
+	 * If the shared-barcode lookup fails, no barcode counts as shared, so a feed export keeps running.
+	 *
 	 * @param \WC_Product $product Product or variation.
 	 * @return array<int, string>
 	 */
 	public function get_failing_check_ids( \WC_Product $product ): array {
-		$result = $this->check_product( $product );
+		try {
+			$result = $this->check_product( $product );
+		} catch ( \RuntimeException $exception ) {
+			$scan = new ProductScan();
+			$scan->use_shared_gtins( array() );
+			$result = $this->judge_product( $product, $scan );
+		}
 		return null === $result ? array() : array_map( 'strval', array_keys( $result['checks'] ) );
 	}
 
@@ -760,8 +788,30 @@ class AgentReadiness {
 	 *
 	 * @param \WC_Product $product Product or variation.
 	 * @return array{product_id:int,checks:array<string, array<string, array{field:string,effect:string}>>,statuses:array<string, string>}|null
+	 *
+	 * @throws \RuntimeException When the shared-barcode lookup fails.
 	 */
 	public function check_product( \WC_Product $product ): ?array {
+		if ( null === $this->product_scan ) {
+			$this->product_scan = new ProductScan();
+			$stored             = get_option( self::REPORT_OPTION );
+			if ( is_array( $stored ) && is_array( $stored['shared_gtins'] ?? null ) ) {
+				$this->product_scan->use_shared_gtins( $stored['shared_gtins'] );
+			}
+		}
+		return $this->judge_product( $product, $this->product_scan );
+	}
+
+	/**
+	 * One product as the given scan judges it. See check_product().
+	 *
+	 * @param \WC_Product $product Product or variation.
+	 * @param ProductScan $scan    Scan to judge with.
+	 * @return array{product_id:int,checks:array<string, array<string, array{field:string,effect:string}>>,statuses:array<string, string>}|null
+	 *
+	 * @throws \RuntimeException When the shared-barcode lookup fails.
+	 */
+	private function judge_product( \WC_Product $product, ProductScan $scan ): ?array {
 		if ( $product instanceof \WC_Product_Variation ) {
 			$parent = wc_get_product( $product->get_parent_id() );
 			if ( ! $parent instanceof \WC_Product ) {
@@ -772,15 +822,8 @@ class AgentReadiness {
 		if ( ! ProductScan::covers( $product ) ) {
 			return null;
 		}
-		if ( null === $this->product_scan ) {
-			$this->product_scan = new ProductScan();
-			$stored             = get_option( self::REPORT_OPTION );
-			if ( is_array( $stored ) && is_array( $stored['shared_gtins'] ?? null ) ) {
-				$this->product_scan->use_shared_gtins( $stored['shared_gtins'] );
-			}
-		}
 		$active = $this->get_active_rules();
-		$checks = $this->product_scan->failures( $product, $active['rules'], $active['channel_rules'] );
+		$checks = $scan->failures( $product, $active['rules'], $active['channel_rules'] );
 		return array(
 			'product_id' => $product->get_id(),
 			'checks'     => $checks,

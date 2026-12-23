@@ -144,15 +144,15 @@ function writeE2ESiteConfig( {
 	delete developmentMappings?.[ debugLogMount ];
 	config.mappings[ debugLogMount ] = './tests/_output/e2e-debug.log';
 
-	const cliConfigVariable = 'WOO_EXTENSION_TOOLING_WP_ENV_CONFIG';
+	const testConfigArgument =
+		'"${WOO_EXTENSION_TOOLING_WP_ENV_CONFIG:-.wp-env.test.json}"';
 	for ( const hook of [ 'afterStart', 'afterReset' ] ) {
 		const script = config.lifecycleScripts?.[ hook ];
-		if (
-			typeof script === 'string' &&
-			script.includes( cliConfigVariable )
-		) {
-			config.lifecycleScripts[ hook ] =
-				`export ${ cliConfigVariable }=.wp-env.e2e.json\n${ script }`;
+		if ( typeof script === 'string' ) {
+			config.lifecycleScripts[ hook ] = script.replaceAll(
+				testConfigArgument,
+				'".wp-env.e2e.json"'
+			);
 		}
 	}
 

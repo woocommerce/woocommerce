@@ -15,7 +15,9 @@ use Automattic\WooCommerce\Internal\TransientFiles\TransientFilesEngine;
 use Automattic\WooCommerce\Internal\DataStores\Orders\{ CustomOrdersTableController, DataSynchronizer, OrdersTableDataStore };
 use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\ProductAttributesLookup\DataRegenerator;
+use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Synchronize as Download_Directories_Sync;
 use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
@@ -385,6 +387,10 @@ class WC_Install {
 			// Run again for stores whose database was already at 11.3.0 or later, as they skip the 11.2.2 key.
 			'wc_update_1122_remove_objects_from_default_attributes',
 		),
+		'11.5.0'   => array(
+			'wc_update_1150_remove_ptk_patterns',
+			'wc_update_1150_set_stock_notification_defaults',
+		),
 	);
 
 	/**
@@ -427,6 +433,7 @@ class WC_Install {
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_analytics_scheduled_import' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_product_instance_caching_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'disable_legacy_variation_price_hash_for_newly_installed' ), 20 );
+		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_ai_shopping_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_updated', array( __CLASS__, 'enable_email_improvements_for_existing_merchants' ), 20 );
 		add_action( 'woocommerce_run_update_callback', array( __CLASS__, 'run_update_callback' ) );
 		add_action( 'woocommerce_update_db_to_current_version', array( __CLASS__, 'update_db_version' ) );
@@ -1365,14 +1372,19 @@ class WC_Install {
 	}
 
 	/**
-	 * Enable customer stock notifications signups by default for new shops.
+	 * Enable back in stock notifications for new shops, with sign-ups and double opt-in.
 	 *
-	 * @since 0.0.0
+	 * Login is not required, since account creation is off by default and guests would have no way to sign up.
+	 * Values a host already set are kept.
+	 *
+	 * @since 10.2.0
 	 *
 	 * @return void
 	 */
 	public static function enable_customer_stock_notifications_signups() {
-		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		add_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		add_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'yes' );
+		add_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
 	}
 
 	/**
@@ -1414,6 +1426,23 @@ class WC_Install {
 	 */
 	public static function disable_legacy_variation_price_hash_for_newly_installed(): void {
 		add_option( 'woocommerce_use_legacy_get_variations_price_hash', 'no', '', true );
+	}
+
+	/**
+	 * Turn on AI shopping (the UCP feature) for new stores, whether or not its required steps pass.
+	 * Existing stores keep their setting, and a value set before this runs is kept.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @return void
+	 */
+	public static function enable_ai_shopping_for_newly_installed(): void {
+		$feature_controller = wc_get_container()->get( FeaturesController::class );
+		if ( false === get_option( $feature_controller->feature_enable_option_name( 'ucp' ) ) ) {
+			$feature_controller->change_feature_enable( 'ucp', true );
+			// As when the switch turns it on: plain permalinks are served from the static file, which this request would not write.
+			wc_get_container()->get( UcpDiscovery::class )->maybe_sync_file();
+		}
 	}
 
 	/**

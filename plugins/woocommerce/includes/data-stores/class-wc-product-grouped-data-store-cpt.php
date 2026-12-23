@@ -83,7 +83,10 @@ class WC_Product_Grouped_Data_Store_CPT extends WC_Product_Data_Store_CPT implem
 					$child_prices[] = $child->get_price( 'edit' );
 				}
 			}
-			$child_prices = array_filter( $child_prices );
+			$child_prices = array_filter(
+				$child_prices,
+				static fn( $price ) => '' !== $price && null !== $price && false !== $price
+			);
 		}
 
 		// Performance note: prefilter with metadata_exists, to avoid unnecessary meta cache invalidations and SQLs.

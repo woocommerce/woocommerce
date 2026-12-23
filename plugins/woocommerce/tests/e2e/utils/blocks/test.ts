@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto';
 import { test as base, expect, ConsoleMessage } from '@playwright/test';
 import {
 	STORAGE_STATE_PATH,
+	BLOCK_THEME_SLUG,
 	DB_EXPORT_FILE,
 	wpCLI,
 	Admin,
@@ -109,7 +110,11 @@ function observeConsoleLogging( message: ConsoleMessage ) {
 	console[ logFunction ]( text );
 }
 
-export type ProductTemplate = { template: WPTemplate; productUrl: string };
+export type ProductTemplate = {
+	template: WPTemplate;
+	productUrl: string;
+	product: { id: number; name: string; slug: string };
+};
 
 type WCProduct = {
 	id: number;
@@ -120,6 +125,7 @@ type WCProduct = {
 	attributes: unknown[];
 	default_attributes: unknown[];
 	images: { id: number }[];
+	grouped_products: number[];
 	image?: { id: number } | null;
 };
 
@@ -140,6 +146,10 @@ const test = base.extend<
 			sourceProductSlug: string,
 			options?: { content?: string }
 		) => Promise< ProductTemplate >;
+		createCategoryTemplate: (
+			categorySlug: string,
+			content?: string
+		) => Promise< WPTemplate >;
 		createHiddenProduct: (
 			data: Record< string, unknown >
 		) => Promise< { id: number } >;
@@ -312,6 +322,7 @@ const test = base.extend<
 					attributes: source.attributes,
 					default_attributes: source.default_attributes,
 					images: source.images.map( ( { id } ) => ( { id } ) ),
+					grouped_products: source.grouped_products,
 					catalog_visibility: 'hidden',
 				},
 			} );
@@ -348,7 +359,7 @@ const test = base.extend<
 			) ) as WPTemplate;
 			templateIds.push( template.id );
 
-			return { template, productUrl: product.permalink };
+			return { template, productUrl: product.permalink, product };
 		} );
 
 		await Promise.allSettled(
@@ -365,6 +376,38 @@ const test = base.extend<
 				} )
 			)
 		);
+	},
+	// Creates a template for one product category, so no other page changes, and
+	// deletes it after the test. Tests that use the same category need a lock.
+	createCategoryTemplate: async ( { requestUtils, cleanup }, use ) => {
+		await use( async ( categorySlug, content = '' ) => {
+			const slug = `taxonomy-product_cat-${ categorySlug }`;
+			// A stopped run can leave the template, and a second one gets a
+			// different slug, which the category page does not use.
+			await requestUtils
+				.rest( {
+					method: 'DELETE',
+					path: `/wp/v2/templates/${ BLOCK_THEME_SLUG }//${ slug }`,
+					params: { force: true },
+				} )
+				.catch( ( error ) => {
+					if ( error?.code !== 'rest_template_not_found' ) {
+						throw error;
+					}
+				} );
+			const template = ( await requestUtils.createTemplate(
+				'wp_template',
+				{
+					slug,
+					title: `Products by Category: ${ categorySlug }`,
+					content,
+				}
+			) ) as WPTemplate;
+			cleanup( () =>
+				requestUtils.revertTemplate( 'wp_template', template.id )
+			);
+			return template;
+		} );
 	},
 	// Creates a product for a test that places orders. Hidden from the catalog
 	// and dated in the past, it stays out of Best Sellers, New Arrivals and
@@ -387,38 +430,37 @@ const test = base.extend<
 			return product;
 		} );
 
-		const results = await Promise.allSettled(
+		// One order can contain several of these products.
+		const orderIds = new Set< number >();
+		const orderResults = await Promise.allSettled(
 			productIds.map( async ( productId ) => {
-				try {
-					// `any` leaves out checkout drafts.
-					const orders = await requestUtils.rest< { id: number }[] >(
-						{
-							path: 'wc/v3/orders',
-							params: {
-								product: productId,
-								status: 'pending,processing,on-hold,completed,cancelled,refunded,failed,checkout-draft',
-								per_page: 100,
-							},
-						}
-					);
-					await Promise.all(
-						orders.map( ( { id } ) =>
-							requestUtils.rest( {
-								method: 'DELETE',
-								path: `wc/v3/orders/${ id }`,
-								params: { force: true },
-							} )
-						)
-					);
-				} finally {
-					await requestUtils.rest( {
-						method: 'DELETE',
-						path: `wc/v3/products/${ productId }`,
-						params: { force: true },
-					} );
-				}
+				// `any` leaves out checkout drafts.
+				const orders = await requestUtils.rest< { id: number }[] >( {
+					path: 'wc/v3/orders',
+					params: {
+						product: productId,
+						status: 'pending,processing,on-hold,completed,cancelled,refunded,failed,checkout-draft',
+						per_page: 100,
+					},
+				} );
+				orders.forEach( ( { id } ) => orderIds.add( id ) );
 			} )
 		);
+		const deleteAll = ( route: string, ids: Iterable< number > ) =>
+			Promise.allSettled(
+				Array.from( ids, ( id ) =>
+					requestUtils.rest( {
+						method: 'DELETE',
+						path: `wc/v3/${ route }/${ id }`,
+						params: { force: true },
+					} )
+				)
+			);
+		const results = [
+			...orderResults,
+			...( await deleteAll( 'orders', orderIds ) ),
+			...( await deleteAll( 'products', productIds ) ),
+		];
 		for ( const result of results ) {
 			if ( result.status === 'rejected' ) {
 				// eslint-disable-next-line no-console

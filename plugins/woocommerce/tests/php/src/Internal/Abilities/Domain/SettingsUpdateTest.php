@@ -20,13 +20,29 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	private $sut;
 
 	/**
+	 * A shop manager, who may change the settings.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'shop_manager' ) );
+	}
+
+	/**
 	 * Register abilities and authenticate a manager.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		add_action( 'wp_abilities_api_init', array( AbilitiesLoader::class, 'register_abilities' ) );
 		do_action( 'wp_abilities_api_init' );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$this->sut = wp_get_ability( 'woocommerce/settings-update' );
 	}
 
@@ -745,9 +761,34 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should recount product terms when out of stock visibility changes, and only then.
+	 * @testdox Should refuse to change out of stock visibility.
+	 */
+	public function test_out_of_stock_visibility_is_refused(): void {
+		update_option( 'woocommerce_hide_out_of_stock_items', 'no' );
+
+		$result = $this->sut->execute( $this->input( 'products', array( 'woocommerce_hide_out_of_stock_items' => true ) ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'no', get_option( 'woocommerce_hide_out_of_stock_items' ) );
+	}
+
+	/**
+	 * @testdox Should recount product terms when a site makes out of stock visibility writable and it changes, and only then.
 	 */
 	public function test_out_of_stock_visibility_change_recounts_terms(): void {
+		add_filter(
+			'woocommerce_settings-products',
+			static function ( array $settings ): array {
+				foreach ( $settings as &$setting ) {
+					if ( 'woocommerce_hide_out_of_stock_items' === ( $setting['id'] ?? null ) ) {
+						$setting['abilities']['write'] = true;
+					}
+				}
+				return $settings;
+			},
+			20
+		);
 		update_option( 'woocommerce_hide_out_of_stock_items', 'no' );
 		$term_id = (int) wp_insert_term( 'Recount category', 'product_cat' )['term_id'];
 		$product = \WC_Helper_Product::create_simple_product();

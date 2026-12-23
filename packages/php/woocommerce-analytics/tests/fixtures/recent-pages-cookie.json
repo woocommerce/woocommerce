@@ -1,0 +1,45 @@
+{
+	"name": "woocommerceanalytics_pages",
+	"cases": [
+		{
+			"site": "https://shop.example.com/",
+			"url": "https://shop.example.com/product-category/shoes/?orderby=price",
+			"page": "term:45",
+			"fromPage": "front",
+			"cookie": "hddqvh~term:45~front"
+		},
+		{
+			"site": "https://bücher.example/",
+			"url": "https://shop.example.com/shop/",
+			"page": "shop",
+			"fromPage": "",
+			"cookie": "y76y6e~shop~"
+		}
+	],
+	"pageNames": {
+		"valid": [
+			"front",
+			"shop",
+			"search",
+			"other",
+			"product:1",
+			"post:42",
+			"term:12345",
+			"product:1234567890123456789"
+		],
+		"invalid": [
+			"",
+			"cart",
+			"my-account",
+			"post:0",
+			"term:01",
+			"product:",
+			"post:-1",
+			"Product:1",
+			"shop ",
+			"front\n",
+			"<b>",
+			"product:12345678901234567890"
+		]
+	}
+}

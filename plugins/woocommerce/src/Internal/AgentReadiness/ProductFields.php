@@ -19,6 +19,17 @@ class ProductFields {
 	public const GTIN_SEPARATORS = array( '-', ' ', "\t", "\n", "\r", "\x0B", "\x0C", "\u{00A0}", "\u{2007}", "\u{202F}", "\u{FEFF}" );
 
 	/**
+	 * Meta keys of barcode plugins that keep a GTIN outside WooCommerce's GTIN field, in the
+	 * order gtin() reads them: EAN for WooCommerce, Germanized, Google for WooCommerce.
+	 */
+	public const GTIN_PLUGIN_META_KEYS = array( '_alg_ean', '_ts_gtin', '_wc_gla_gtin' );
+
+	/**
+	 * Brand taxonomies brand() reads, in order: WooCommerce, Perfect Brands, YITH.
+	 */
+	public const BRAND_TAXONOMIES = array( 'product_brand', 'pwb-brand', 'yith_product_brand' );
+
+	/**
 	 * Plain-text description, falling back to the short description, as feeds do.
 	 *
 	 * @param \WC_Product $product Product.
@@ -29,6 +40,16 @@ class ProductFields {
 			$text = self::plain_text( $product->get_short_description() );
 		}
 		return $text;
+	}
+
+	/**
+	 * A name to compare: entities decoded, spaces collapsed, lower case. Shortcode-like text stays, as it is part of the name.
+	 *
+	 * @param string $name Store or brand name.
+	 */
+	private static function comparable_name( string $name ): string {
+		$name = html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		return wc_strtolower( trim( (string) preg_replace( '/[\s\x{00A0}\x{2007}\x{202F}\x{FEFF}]+/u', ' ', $name ) ) );
 	}
 
 	/**
@@ -49,17 +70,43 @@ class ProductFields {
 	 * @param \WC_Product $product Product, not a variation.
 	 */
 	public static function brand( \WC_Product $product ): string {
-		foreach ( array( 'product_brand', 'pwb-brand', 'yith_product_brand' ) as $taxonomy ) {
+		return implode( ', ', self::brand_names( $product ) );
+	}
+
+	/**
+	 * Brand names brand() joins, in that order. One entry per term, so two
+	 * brands are not one name that happens to contain a comma.
+	 *
+	 * @param \WC_Product $product Product, not a variation.
+	 * @return array<int, string>
+	 */
+	private static function brand_names( \WC_Product $product ): array {
+		foreach ( self::BRAND_TAXONOMIES as $taxonomy ) {
 			if ( ! taxonomy_exists( $taxonomy ) ) {
 				continue;
 			}
 			$terms = get_the_terms( $product->get_id(), $taxonomy );
 			if ( is_array( $terms ) && ! empty( $terms ) ) {
-				return implode( ', ', wp_list_pluck( $terms, 'name' ) );
+				return array_map( 'strval', wp_list_pluck( $terms, 'name' ) );
 			}
 		}
 		$values = array_map( 'trim', self::attribute_values( $product, array( 'brand' ) ) );
-		return implode( ', ', array_diff( $values, array( '' ) ) );
+		return array_values( array_diff( $values, array( '' ) ) );
+	}
+
+	/**
+	 * Whether the product's brand is the store's name, as for goods the store makes itself.
+	 * Case, extra spaces and HTML entities don't matter; a product with several brands doesn't match.
+	 *
+	 * @param \WC_Product $product Product, not a variation.
+	 */
+	public static function is_store_brand( \WC_Product $product ): bool {
+		$names = self::brand_names( $product );
+		if ( 1 !== count( $names ) ) {
+			return false;
+		}
+		$store = self::comparable_name( (string) get_bloginfo( 'name' ) );
+		return '' !== $store && self::comparable_name( $names[0] ) === $store;
 	}
 
 	/**
@@ -187,15 +234,16 @@ class ProductFields {
 	}
 
 	/**
-	 * Normalised GTINs on the product and its published variations.
+	 * Normalised GTINs of the product and its published variations, as gtin() reads them.
 	 *
 	 * @param \WC_Product $product Product.
+	 * @param string      $context 'view' applies the GTIN field's filters; 'edit' reads the stored value, as the shared-GTIN scan does.
 	 * @return array<int, string>
 	 */
-	public static function gtins( \WC_Product $product ): array {
+	public static function gtins( \WC_Product $product, string $context = 'view' ): array {
 		$gtins = array();
 		foreach ( array_merge( array( $product ), self::variations( $product ) ) as $item ) {
-			$gtin = self::normalise_gtin( (string) $item->get_global_unique_id() );
+			$gtin = self::gtin( $item, $context );
 			if ( '' !== $gtin ) {
 				$gtins[] = $gtin;
 			}
@@ -204,9 +252,30 @@ class ProductFields {
 	}
 
 	/**
+	 * The normalised GTIN of a product or variation, or '': WooCommerce's GTIN field, else the
+	 * first barcode plugin field that has one. The missing, invalid and duplicate checks and the
+	 * UCP catalog read it here. The product page check does not: structured data prints only
+	 * WooCommerce's GTIN field.
+	 *
+	 * @param \WC_Product $item    Product or variation.
+	 * @param string      $context 'view' applies the GTIN field's filters; 'edit' reads the stored value.
+	 */
+	public static function gtin( \WC_Product $item, string $context = 'view' ): string {
+		$gtin = self::normalise_gtin( (string) $item->get_global_unique_id( $context ) );
+		foreach ( self::GTIN_PLUGIN_META_KEYS as $key ) {
+			if ( '' !== $gtin ) {
+				break;
+			}
+			$value = $item->get_meta( $key, true, $context );
+			$gtin  = self::normalise_gtin( is_scalar( $value ) ? (string) $value : '' );
+		}
+		return $gtin;
+	}
+
+	/**
 	 * Remove the hyphens and spaces, including non-breaking ones, that core
-	 * allows inside a GTIN and that imports leave around it. The duplicate
-	 * GTIN query strips the same characters.
+	 * allows inside a GTIN and that imports leave around it. Shared GTINs
+	 * are compared after the same stripping, in PHP.
 	 *
 	 * @param string $gtin Stored GTIN.
 	 */

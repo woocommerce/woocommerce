@@ -58,9 +58,10 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 					'public' => true,
 					'type'   => 'tool',
 				),
+				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -106,16 +107,13 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			$gateway->update_option( 'enabled', $input['enabled'] ? 'yes' : 'no' );
 		}
 
-		if ( isset( $input['title'] ) || isset( $input['enabled'] ) ) {
-			self::reload_saved_settings( $gateway );
-		}
-
 		$ids   = self::get_checkout_order( array_map( 'strval', array_keys( $gateways ) ) );
 		$order = (int) array_search( $id, $ids, true );
 
 		if ( isset( $input['order'] ) ) {
 			$order = self::move_in_checkout_order( $providers, $ids, $id, min( $input['order'], count( $ids ) - 1 ) );
 		}
+		self::reload_saved_settings( $gateway );
 
 		return array( 'payment_gateway' => self::format_payment_gateway_for_response( $gateway, $order ) );
 	}
@@ -263,24 +261,35 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 
 	/**
 	 * Mirrors how WC_Payment_Gateways::init() sorts gateways: by their saved
-	 * order, with unordered gateways after them. The loaded gateways keep the
-	 * order they had when they loaded, even after a move in the same request.
+	 * order, with unordered gateways numbered from 999 in load order. The loaded
+	 * gateways keep the order they had when they loaded, even after a move in the same request.
+	 * Tied saved gateways follow the option key order, ahead of unordered ones.
 	 *
 	 * @param array<int, string> $ids Gateway IDs.
 	 * @return array<int, string>
 	 */
 	private static function get_checkout_order( array $ids ): array {
-		$saved     = (array) get_option( PaymentsProviders::PROVIDERS_ORDER_OPTION );
-		$positions = array();
-		$end       = PHP_INT_MAX - count( $ids );
+		$saved       = (array) get_option( PaymentsProviders::PROVIDERS_ORDER_OPTION );
+		$key_indexes = array_flip( array_keys( $saved ) );
+		$end         = 999;
+		$sortable    = array();
 
 		foreach ( $ids as $gateway_id ) {
-			$positions[ $gateway_id ] = isset( $saved[ $gateway_id ] ) && is_numeric( $saved[ $gateway_id ] ) ? (int) $saved[ $gateway_id ] : $end++;
+			if ( isset( $saved[ $gateway_id ] ) && is_numeric( $saved[ $gateway_id ] ) ) {
+				$sortable[] = array( $saved[ $gateway_id ] + 0, $key_indexes[ $gateway_id ], $gateway_id );
+			} else {
+				$sortable[] = array( $end++, PHP_INT_MAX, $gateway_id );
+			}
 		}
 
-		asort( $positions );
+		usort(
+			$sortable,
+			static function ( $a, $b ) {
+				return array( $a[0], $a[1] ) <=> array( $b[0], $b[1] );
+			}
+		);
 
-		return array_map( 'strval', array_keys( $positions ) );
+		return array_column( $sortable, 2 );
 	}
 
 	/**

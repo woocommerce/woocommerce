@@ -1957,6 +1957,10 @@ class WC_Order extends WC_Abstract_Order {
 								$needs_processing = 1;
 								break;
 							}
+						} else {
+							// A line whose product was never set or was deleted can't be shown to be virtual and downloadable.
+							// The scan continues so the filter above still runs for the lines that have a product.
+							$needs_processing = 1;
 						}
 					}
 				}

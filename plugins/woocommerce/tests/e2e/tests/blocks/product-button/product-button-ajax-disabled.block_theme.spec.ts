@@ -1,21 +1,29 @@
 /**
  * External dependencies
  */
-import { expect, test } from '@woocommerce/e2e-utils';
+import {
+	expect,
+	guestFile,
+	overrideOptions,
+	test,
+} from '@woocommerce/e2e-utils';
 
 /**
  * Internal dependencies
  */
-import { blockData, handleAddToCartAjaxSetting } from './utils';
+import { blockData } from './utils';
 
 test.describe( `${ blockData.name } Block with AJAX add to cart disabled`, () => {
+	// A guest cart, because all workers share the admin cart.
+	test.use( { storageState: guestFile } );
+
 	test( 'should add product to the cart - with ajax disabled', async ( {
 		frontendUtils,
 		page,
-		admin,
+		context,
 	} ) => {
-		await handleAddToCartAjaxSetting( admin, page, {
-			isChecked: true,
+		await overrideOptions( context, {
+			woocommerce_enable_ajax_add_to_cart: 'no',
 		} );
 		await frontendUtils.goToShop();
 
@@ -33,8 +41,9 @@ test.describe( `${ blockData.name } Block with AJAX add to cart disabled`, () =>
 
 		await block.click();
 
+		// Without AJAX, the button links to the product page, which adds the product.
 		await expect(
-			page.locator( `a[href*="cart=${ productId }"]` )
+			page.getByText( `“${ productName }” has been added to your cart.` )
 		).toBeVisible();
 
 		await frontendUtils.goToCheckout();

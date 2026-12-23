@@ -3,8 +3,9 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Helper_Order;
 use WC_Helper_Product;
@@ -18,12 +19,29 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
 	/**
-	 * Log in as an administrator, who may edit orders.
+	 * An administrator, who may edit orders.
+	 *
+	 * @var int
+	 */
+	private static $administrator_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$administrator_id = $factory->user->create( array( 'role' => 'administrator' ) );
+	}
+
+	/**
+	 * Log in as the administrator.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->isolate_extensible_abilities();
+		wp_set_current_user( self::$administrator_id );
 	}
 
 	/**
@@ -53,7 +71,9 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 * @testdox Should set only the sent address fields and format the postcode for its country.
 	 */
 	public function test_sets_only_sent_address_fields(): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
+		$order->set_billing_last_name( 'Sormani' );
+		$order->save();
 
 		$this->execute(
 			array(
@@ -83,7 +103,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 * @testdox Should change other address fields while the saved state no longer matches the saved country.
 	 */
 	public function test_outdated_saved_state_does_not_block_other_fields(): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 		$order->set_billing_country( 'US' );
 		$order->set_billing_state( 'XX' );
 		$order->save();
@@ -103,7 +123,11 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 * @testdox Should refuse every bad address field in one error, check the state against the saved country, and save nothing.
 	 */
 	public function test_refuses_every_bad_address_field_and_saves_nothing(): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
+		$order->set_billing_email( 'admin@example.org' );
+		$order->set_billing_country( 'US' );
+		$order->set_billing_state( 'NY' );
+		$order->save();
 
 		$error = $this->execute_error(
 			array(
@@ -142,7 +166,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 * @testdox Should strip tags from the customer note.
 	 */
 	public function test_sanitizes_customer_note(): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$this->execute(
 			array(
@@ -264,7 +288,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		$this->set_feature( $enabled );
 		$order     = WC_Helper_Order::create_order();
 		$simple    = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '7' ) );
-		$variation = wc_get_product( WC_Helper_Product::create_variation_product()->get_children()[0] );
+		$variation = $this->create_variable_product()[1];
 
 		$result = $this->execute(
 			array(
@@ -319,11 +343,57 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should split a line priced including tax again at a new quantity, so the customer pays the price × quantity.
+	 */
+	public function test_splits_a_tax_inclusive_line_at_a_new_quantity(): void {
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_tax_based_on', 'billing' );
+		\WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'GB',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
+		$order   = wc_create_order();
+		$order->set_billing_country( 'GB' );
+		$order->save();
+		$order->add_product( $product, 1, array( 'order' => $order ) );
+		$order->calculate_totals( true );
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'       => array_key_first( $order->get_items() ),
+						'quantity' => 3,
+					),
+				),
+			)
+		);
+
+		$updated = wc_get_order( $order->get_id() );
+		$item    = current( $updated->get_items() );
+
+		$this->assertSame( '29.97', $updated->get_total() );
+		$this->assertIsArray( $item->get_meta( EnteredLinePrice::META_KEY ), 'Snapshot kept' );
+		$this->assertSame( round( (float) $item->get_total(), 2 ), (float) $item->get_total(), 'Whole-penny price before tax' );
+	}
+
+	/**
 	 * @testdox Should refuse every bad product line in one error and save nothing.
 	 */
 	public function test_refuses_bad_product_lines(): void {
 		$order    = WC_Helper_Order::create_order();
-		$variable = WC_Helper_Product::create_variation_product();
+		$variable = $this->create_variable_product()[0];
 		$simple   = WC_Helper_Product::create_simple_product();
 		add_filter( 'woocommerce_quantity_input_min_admin', static fn() => 5 );
 
@@ -402,7 +472,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	public function test_sets_the_payment_method_without_paying_the_order( bool $enabled ): void {
 		$this->set_feature( $enabled );
 		$this->enable_gateway( 'cheque', 'Purchase order' );
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$result = $this->execute(
 			array(
@@ -424,7 +494,9 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 */
 	public function test_refuses_a_payment_method_that_is_not_enabled(): void {
 		$this->enable_gateway( 'bacs', 'Bank transfer' );
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
+		$order->set_payment_method( 'bacs' );
+		$order->save();
 
 		$error = $this->execute_error(
 			array(
@@ -445,7 +517,8 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 * @testdox Should keep the payment method title when the call sends the gateway the order already has, even a disabled one.
 	 */
 	public function test_keeps_the_payment_method_title_when_the_gateway_does_not_change(): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
+		$order->set_payment_method( 'bacs' );
 		$order->set_payment_method_title( 'Bank transfer (ref 123)' );
 		$order->save();
 
@@ -497,7 +570,20 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 			$this->enable_extensible_abilities();
 			return;
 		}
-		update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', 'no' );
+		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'no' );
+	}
+
+	/**
+	 * Create a variable product with one variation priced at 10.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: \WC_Product_Variation}
+	 */
+	private function create_variable_product(): array {
+		return WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Variable product',
+			array( 'pa_size' => 'small' ),
+			array( 'size' => array( 'small' ) )
+		);
 	}
 
 	/**
