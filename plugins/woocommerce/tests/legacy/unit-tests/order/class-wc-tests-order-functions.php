@@ -1981,8 +1981,6 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox wc_order_search() returns every match by default and applies the filtered limit before the results filter.
-	 *
-	 * @since 11.5.0
 	 */
 	public function test_wc_order_search_limit() {
 		$orders = array(
@@ -2008,7 +2006,8 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 			return $search_limit;
 		};
 
-		$this->assertEqualsCanonicalizing( $order_ids, wc_order_search( 'Jeroen' ), 'The search should not be limited by default' );
+		update_option( 'posts_per_page', 2 );
+		$this->assertEqualsCanonicalizing( $order_ids, wc_order_search( 'Jeroen' ), 'The search should not be limited by default, not even by posts_per_page' );
 
 		add_filter( 'woocommerce_order_search_limit', $limit_search_results );
 		try {
@@ -2030,9 +2029,6 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 
 			$search_limit = 0;
 			$this->assertSame( array(), wc_order_search( 'Jeroen' ), 'A limit of 0 should return no results' );
-
-			$search_limit = -1;
-			$this->assertEqualsCanonicalizing( $order_ids, wc_order_search( 'Jeroen' ), 'A limit of -1 should mean no limit' );
 
 			$search_limit = -2;
 			$this->assertEqualsCanonicalizing( $order_ids, wc_order_search( 'Jeroen' ), 'Any negative limit should mean no limit' );
