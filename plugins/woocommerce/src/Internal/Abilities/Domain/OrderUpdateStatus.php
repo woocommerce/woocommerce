@@ -123,7 +123,7 @@ class OrderUpdateStatus extends ActionableAbility {
 		}
 
 		if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
-			return self::update_status( $subject, $status, self::get_note( $input ) );
+			return self::update_status( $subject, $status, self::get_note( $input ), true );
 		}
 
 		$this->pending_status = array( $status, self::get_note( $input ) );
@@ -149,38 +149,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		return null === $this->pending_status ? null : self::update_status( $subject, $this->pending_status[0], $this->pending_status[1] );
-	}
-
-	/**
-	 * Change the status with WC_Order::update_status(), as a manual change. The
-	 * order's own rules run, and the order is saved.
-	 *
-	 * @param \WC_Order $order  Order.
-	 * @param string    $status New status, without the wc- prefix.
-	 * @param string    $note   Status change note.
-	 * @return null|\WP_Error
-	 */
-	private static function update_status( \WC_Order $order, string $status, string $note ): ?\WP_Error {
-		try {
-			$updated = $order->update_status( $status, $note, true );
-		} catch ( \Exception $e ) {
-			return new \WP_Error(
-				'woocommerce_order_status_update_failed',
-				$e->getMessage(),
-				array( 'status' => 400 )
-			);
-		}
-
-		if ( ! $updated ) {
-			return new \WP_Error(
-				'woocommerce_order_status_update_failed',
-				__( 'Failed to update order status.', 'woocommerce' ),
-				array( 'status' => 500 )
-			);
-		}
-
-		return null;
+		return null === $this->pending_status ? null : self::update_status( $subject, $this->pending_status[0], $this->pending_status[1], true );
 	}
 
 	/**

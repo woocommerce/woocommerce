@@ -25,7 +25,7 @@ trait OrderEditTrait {
 	use PaymentGatewayAbilityTrait;
 
 	/**
-	 * Product lines that are new or have a new quantity, for a stock change after the save.
+	 * Product lines that are new, or whose quantity the input or a field sets, for a stock change after the save.
 	 *
 	 * @var array<int, \WC_Order_Item_Product>
 	 */
@@ -55,6 +55,13 @@ trait OrderEditTrait {
 	private bool $lines_sent = false;
 
 	/**
+	 * Whether the lines of the order can change, by the status that it has before the call.
+	 *
+	 * @var bool
+	 */
+	private bool $editable = true;
+
+	/**
 	 * The lines of the order before change(), keyed by ID, to find the lines that the call removed.
 	 *
 	 * @var array<int, \WC_Order_Item>
@@ -81,6 +88,7 @@ trait OrderEditTrait {
 		$this->lines_sent             = false;
 		$this->lines_at_start         = $order->get_id() ? $order->get_items( self::line_types() ) : array();
 		$this->removed_lines          = array();
+		$this->editable               = 0 === $order->get_id() || $order->is_editable();
 	}
 
 	/**
@@ -97,6 +105,8 @@ trait OrderEditTrait {
 		$lines = $order->get_items( self::line_types() );
 		// The lines of the order decide what is saved, so a new line that a field removed is not added.
 		$this->products_to_add = array_values( array_filter( $this->products_to_add, static fn( $entry ) => ! isset( $entry[2] ) || in_array( $entry[2], $lines, true ) ) );
+
+		$this->changed_product_lines = array_values( array_filter( $this->changed_product_lines, static fn( $item ) => in_array( $item, $lines, true ) ) );
 
 		$previews = array_column( $this->products_to_add, 2 );
 		$changed  = ! empty( $this->products_to_add );
@@ -115,7 +125,7 @@ trait OrderEditTrait {
 				}
 			} elseif ( ! empty( $item->get_changes() ) ) {
 				$changed = true;
-				if ( $is_product && array_key_exists( 'quantity', $item->get_changes() ) ) {
+				if ( $is_product && array_key_exists( 'quantity', $item->get_changes() ) && ! in_array( $item, $this->changed_product_lines, true ) ) {
 					$this->changed_product_lines[] = $item;
 				}
 			}
@@ -123,7 +133,7 @@ trait OrderEditTrait {
 		$this->removed_lines = array_diff_key( $this->lines_at_start, $lines );
 		$changed             = $changed || ! empty( $this->removed_lines );
 
-		if ( $order->get_id() && ! $order->is_editable() ) {
+		if ( ! $this->editable ) {
 			return $changed ? self::order_not_editable( $order ) : null;
 		}
 		if ( $changed || $this->lines_sent ) {
@@ -171,7 +181,7 @@ trait OrderEditTrait {
 			sprintf(
 				/* translators: %s: order status slug. */
 				__( 'The lines of an order with the "%s" status cannot change. Move the order to an editable status, such as on-hold, with the woocommerce/order-update-status ability, then send the change again.', 'woocommerce' ),
-				$order->get_status()
+				$order->get_base_data()['status']
 			),
 			array( 'status' => 400 )
 		);
