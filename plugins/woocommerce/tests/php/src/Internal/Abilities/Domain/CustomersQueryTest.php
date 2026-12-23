@@ -414,6 +414,47 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should load the meta of the listed customers with one query, and not keep it for later reads.
+	 */
+	public function test_loads_customer_meta_in_one_query(): void {
+		$expected = array();
+		foreach ( array( 'one', 'two', 'three' ) as $value ) {
+			list( , $user_id ) = $this->registered_customer();
+			update_user_meta( $user_id, 'test_ext_note', $value );
+			$expected[ $user_id ] = $value;
+		}
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'customer',
+						'namespace'     => 'test-ext',
+						'field'         => 'note',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( $customer ) => $customer->get_meta( 'test_ext_note' ),
+					)
+				);
+			}
+		);
+
+		$meta_queries = 0;
+		$count        = static function ( $query ) use ( &$meta_queries ) {
+			$meta_queries += preg_match( '/^\s*SELECT .*\bumeta_id as meta_id\b/s', $query );
+			return $query;
+		};
+		add_filter( 'query', $count );
+		$result = CustomersQuery::execute( array() );
+		remove_filter( 'query', $count );
+
+		$notes = array_map( static fn( $extensions ) => $extensions['test-ext']['note'], array_column( $result['customers'], 'extensions', 'user_id' ) );
+		$this->assertEquals( $expected, $notes );
+		$this->assertSame( 1, $meta_queries );
+
+		update_user_meta( $user_id, 'test_ext_note', 'changed' );
+		$this->assertSame( 'changed', ( new \WC_Customer( $user_id ) )->get_meta( 'test_ext_note' ) );
+	}
+
+	/**
 	 * @testdox Should add extension fields and filters to registered customers only, and only while the extensible abilities feature is on.
 	 */
 	public function test_extension_fields_and_filters(): void {
