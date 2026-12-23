@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Show only the compare options that fit the selected date range in DateRangeFilterPicker. SegmentedSelection now centers its labels, and an odd last option spans the full row.
