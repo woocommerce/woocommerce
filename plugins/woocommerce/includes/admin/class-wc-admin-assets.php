@@ -611,120 +611,279 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 
 				$inline_script = <<<'JS'
 jQuery( function( $ ) {
-	var activeTrigger = null;
-	var trapActive    = false;
+    'use strict';
 
-	function getFocusableElements( container ) {
-		if ( ! container ) {
-			return [];
-		}
+    var activeTrigger = null;
+    var activeImage = null;
+    var previewOpen = false;
+    var previewId = 'wc-order-image-preview-inline';
 
-		return Array.prototype.slice.call(
-			container.querySelectorAll(
-				'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
-			)
-		).filter( function( el ) {
-			return el.offsetParent !== null;
-		} );
-	}
+    function getFocusableElements( modal ) {
+        return Array.prototype.slice.call(
+            modal.querySelectorAll(
+                'a[href], button:not([disabled]), ' +
+                'input:not([disabled]), select:not([disabled]), ' +
+                'textarea:not([disabled]), ' +
+                '[tabindex\]:not([tabindex="-1"])'
+            )
+        ).filter( function( element ) {
+            return element.getClientRects().length > 0;
+        } );
+    }
 
-	function handleKeydown( event ) {
-		if ( ! trapActive || 'Tab' !== event.key ) {
-			return;
-		}
+    function handleKeydown( event ) {
+        if ( ! previewOpen ) {
+            return;
+        }
 
-		var modal = document.getElementById( 'TB_window' );
-		if ( ! modal ) {
-			return;
-		}
+        var modal = document.getElementById( 'TB_window' );
 
-		var focusables = getFocusableElements( modal );
-		if ( ! focusables.length ) {
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			return;
-		}
+        if ( ! modal ) {
+            return;
+        }
 
-		var first = focusables[ 0 ];
-		var last  = focusables[ focusables.length - 1 ];
+        if ( event.key === 'Escape' ) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
 
-		event.preventDefault();
-		event.stopImmediatePropagation();
+            if ( typeof tb_remove === 'function' ) {
+                tb_remove();
+            }
 
-		if ( event.shiftKey ) {
-			if ( document.activeElement === first || ! modal.contains( document.activeElement ) ) {
-				last.focus( { preventScroll: true } );
-			} else {
-				var prevIndex = focusables.indexOf( document.activeElement ) - 1;
-				focusables[ Math.max( 0, prevIndex ) ].focus( { preventScroll: true } );
-			}
-		} else {
-			if ( document.activeElement === last || ! modal.contains( document.activeElement ) ) {
-				first.focus( { preventScroll: true } );
-			} else {
-				var nextIndex = focusables.indexOf( document.activeElement ) + 1;
-				focusables[ Math.min( focusables.length - 1, nextIndex ) ].focus( { preventScroll: true } );
-			}
-		}
-	}
+            return;
+        }
 
-	function attachTrap() {
-		if ( trapActive ) {
-			return;
-		}
+        if ( event.key !== 'Tab' ) {
+            return;
+        }
 
-		trapActive = true;
-		document.addEventListener( 'keydown', handleKeydown, true );
-	}
+        var focusables = getFocusableElements( modal );
 
-	function detachTrap() {
-		if ( ! trapActive ) {
-			return;
-		}
+        if ( ! focusables.length ) {
+            event.preventDefault();
+            modal.focus();
+            return;
+        }
 
-		trapActive = false;
-		document.removeEventListener( 'keydown', handleKeydown, true );
-	}
+        var first = focusables[ 0 ];
+        var last = focusables[ focusables.length - 1 ];
+        var current = document.activeElement;
 
-	function setupModal() {
-		var modal = document.getElementById( 'TB_window' );
-		if ( ! modal ) {
-			return;
-		}
+        if ( event.shiftKey ) {
+            if (
+                current === first ||
+                ! modal.contains( current )
+            ) {
+                event.preventDefault();
+                last.focus();
+            }
+        } else if (
+            current === last ||
+            ! modal.contains( current )
+        ) {
+            event.preventDefault();
+            first.focus();
+        }
+    }
 
-		modal.setAttribute( 'role', 'dialog' );
-		modal.setAttribute( 'aria-modal', 'true' );
-		modal.setAttribute( 'aria-label', %s );
+    function closePreviewState() {
+        if ( ! previewOpen ) {
+            return;
+        }
 
-		attachTrap();
+        previewOpen = false;
 
-		var focusables = getFocusableElements( modal );
-		if ( focusables.length ) {
-			focusables[ 0 ].focus( { preventScroll: true } );
-		} else {
-			modal.setAttribute( 'tabindex', '-1' );
-			modal.focus( { preventScroll: true } );
-		}
-	}
+        document.removeEventListener(
+            'keydown',
+            handleKeydown,
+            true
+        );
 
-	$( document.body ).on( 'click', 'a.wc-order-item-image-preview', function() {
-		activeTrigger = this;
-		window.setTimeout( setupModal, 50 );
-	} );
+        if ( activeImage ) {
+            activeImage.onerror = null;
+            activeImage = null;
+        }
 
-	$( document.body ).on( 'thickbox:removed', function() {
-		detachTrap();
+        var trigger = activeTrigger;
+        activeTrigger = null;
 
-		if ( activeTrigger && document.body.contains( activeTrigger ) ) {
-			activeTrigger.focus( { preventScroll: true } );
-		}
+        if (
+            trigger &&
+            document.body.contains( trigger )
+        ) {
+            trigger.focus( {
+                preventScroll: true
+            } );
+        }
+    }
 
-		activeTrigger = null;
-	} );
+    function openPreview( trigger ) {
+        if (
+            previewOpen ||
+            typeof tb_show !== 'function' ||
+            document.getElementById( 'TB_window' )
+        ) {
+            return;
+        }
+
+        var imageUrl = trigger.getAttribute( 'href' );
+
+        if ( ! imageUrl ) {
+            return;
+        }
+
+        var container = document.getElementById( previewId );
+
+        if ( ! container ) {
+            container = document.createElement( 'div' );
+            container.id = previewId;
+            container.style.display = 'none';
+            document.body.appendChild( container );
+        }
+
+        container.replaceChildren();
+
+        var wrapper = document.createElement( 'div' );
+
+        wrapper.className = 'wc-order-image-preview-content';
+        wrapper.style.textAlign = 'center';
+
+        var image = document.createElement( 'img' );
+        var thumbnail = trigger.querySelector( 'img' );
+
+        image.alt = thumbnail ? thumbnail.alt : '';
+
+        image.style.maxWidth = '100%';
+        image.style.maxHeight =
+            Math.max( 120, window.innerHeight - 180 ) + 'px';
+        image.style.width = 'auto';
+        image.style.height = 'auto';
+        image.style.objectFit = 'contain';
+
+        wrapper.appendChild( image );
+        container.appendChild( wrapper );
+
+        activeTrigger = trigger;
+        activeImage = image;
+        previewOpen = true;
+
+        tb_show(
+            '',
+            '#TB_inline?width=800&height=600&inlineId=' +
+                previewId
+        );
+
+        var modal = document.getElementById( 'TB_window' );
+
+        if ( ! modal ) {
+            closePreviewState();
+            return;
+        }
+
+        modal.setAttribute( 'role', 'dialog' );
+        modal.setAttribute( 'aria-modal', 'true' );
+        modal.setAttribute( 'aria-label', %s );
+        modal.setAttribute( 'tabindex', '-1' );
+
+        var displayedImage = modal.querySelector(
+            '.wc-order-image-preview-content img'
+        );
+
+        if ( displayedImage ) {
+            displayedImage.onerror = function() {
+                if (
+                    ! previewOpen ||
+                    activeImage !== displayedImage
+                ) {
+                    return;
+                }
+
+                displayedImage.onerror = null;
+
+                var fallback = document.createElement( 'a' );
+
+                fallback.href = imageUrl;
+                fallback.target = '_blank';
+                fallback.rel = 'noopener noreferrer';
+                fallback.textContent = modal.getAttribute(
+                    'aria-label'
+                );
+
+                displayedImage.replaceWith( fallback );
+            };
+
+            displayedImage.src = imageUrl;
+        }
+
+        document.addEventListener(
+            'keydown',
+            handleKeydown,
+            true
+        );
+
+        var focusables = getFocusableElements( modal );
+
+        if ( focusables.length ) {
+            focusables[ 0 ].focus( {
+                preventScroll: true
+            } );
+        } else {
+            modal.focus( {
+                preventScroll: true
+            } );
+        }
+    }
+
+    document.addEventListener(
+        'click',
+        function( event ) {
+            if (
+                event.button !== 0 ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                event.altKey
+            ) {
+                return;
+            }
+
+            var target = event.target;
+
+            if ( ! target || ! target.closest ) {
+                return;
+            }
+
+            var trigger = target.closest(
+                'a.wc-order-item-image-preview'
+            );
+
+            if (
+                ! trigger ||
+                event.defaultPrevented ||
+                ! trigger.getAttribute( 'href' ) ||
+                typeof tb_show !== 'function'
+            ) {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopImmediatePropagation();
+
+            openPreview( trigger );
+        },
+        true
+    );
+
+    $( document.body ).on(
+        'thickbox:removed.wcOrderImagePreview',
+        function() {
+            closePreviewState();
+        }
+    );
 } );
 JS;
 
-				$aria_label = wp_json_encode( __( 'Product image preview', 'woocommerce' ) );
+$aria_label = wp_json_encode( __( 'Product image preview', 'woocommerce' ) );
 				if ( false === $aria_label ) {
 					$aria_label = '"Product image preview"';
 				}
