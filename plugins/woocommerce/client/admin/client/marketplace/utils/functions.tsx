@@ -529,10 +529,17 @@ function addNotice(
 			options
 		);
 	} else {
-		void dispatch( coreNoticesStore ).createSuccessNotice( message, {
-			...options,
-			icon: ( <Icon icon="saved" /> ) as unknown as string,
-		} );
+		if ( ! options?.icon ) {
+			options = {
+				...options,
+				icon: ( <Icon icon="saved" /> ) as unknown as string,
+			};
+		}
+
+		void dispatch( coreNoticesStore ).createSuccessNotice(
+			message,
+			options
+		);
 	}
 }
 

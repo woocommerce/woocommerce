@@ -1,17 +1,28 @@
 /**
+ * External dependencies
+ */
+import type { store as coreNoticesStore } from '@wordpress/notices';
+
+/**
  * Internal dependencies
  */
-import type {
-	NoticeAction as BaseNoticeAction,
-	NoticeOptions as BaseNoticeOptions,
-} from '~/lib/notices/types';
 import { Subscription } from '../components/my-subscriptions/types';
 
-/** Notice can't set a link target, so `openInNewTab` actions are rendered separately as external links. */
-export type NoticeAction = BaseNoticeAction & { openInNewTab?: boolean };
+type CoreNoticeActions = ReturnType<
+	ReturnType< typeof coreNoticesStore.instantiate >[ 'getActions' ]
+>;
+export type CoreNoticeOptions = NonNullable<
+	Parameters< CoreNoticeActions[ 'createSuccessNotice' ] >[ 1 ]
+>;
 
-export type NoticeOptions = Omit< BaseNoticeOptions, 'actions' > & {
+/** Notice can't set a link target, so `openInNewTab` actions are rendered separately as external links. */
+export type NoticeAction = NonNullable<
+	CoreNoticeOptions[ 'actions' ]
+>[ number ] & { openInNewTab?: boolean };
+
+export type NoticeOptions = Omit< CoreNoticeOptions, 'actions' | 'icon' > & {
 	actions?: NoticeAction[];
+	icon?: CoreNoticeOptions[ 'icon' ];
 };
 
 /**

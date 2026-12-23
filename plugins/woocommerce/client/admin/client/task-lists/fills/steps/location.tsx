@@ -16,15 +16,10 @@ import {
 	getStoreAddressValidator,
 	FormValues,
 } from '~/dashboard/components/settings/general/store-address';
-import type { NoticeOptions, NoticeStatus } from '~/lib/notices/types';
 
 type StoreLocationProps = {
 	onComplete: ( values: FormValues ) => void;
-	createNotice: (
-		status: NoticeStatus | undefined,
-		content: string,
-		options?: Partial< NoticeOptions >
-	) => void;
+	createNotice: ( status: 'error', content: string ) => void;
 	isSettingsRequesting: boolean;
 	buttonText?: string;
 	updateAndPersistSettingsForGroup: (
