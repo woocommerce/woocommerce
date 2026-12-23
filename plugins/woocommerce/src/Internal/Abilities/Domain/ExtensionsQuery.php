@@ -258,6 +258,11 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			return $cached;
 		}
 
+		self::load_helper();
+		if ( \WC_Helper_API_Backoff::is_rate_limited( \WC_Helper_API_Backoff::REQUEST_TYPE_MARKETPLACE_SEARCH ) ) {
+			return self::rate_limited_error();
+		}
+
 		$response = \WC_Admin_Addons::fetch(
 			$url,
 			array(
@@ -266,19 +271,9 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			)
 		);
 		if ( ! is_wp_error( $response ) && 429 === wp_remote_retrieve_response_code( $response ) ) {
-			$retry_after = wp_remote_retrieve_header( $response, 'retry-after' );
+			\WC_Helper_API_Backoff::record_from_response( \WC_Helper_API_Backoff::REQUEST_TYPE_MARKETPLACE_SEARCH, $response );
 
-			return new \WP_Error(
-				'woocommerce_marketplace_rate_limited',
-				is_numeric( $retry_after )
-					? sprintf(
-						/* translators: %d: number of seconds. */
-						__( 'The WooCommerce Marketplace is receiving too many requests and accepts more in %d seconds.', 'woocommerce' ),
-						max( 1, (int) $retry_after )
-					)
-					: __( 'The WooCommerce Marketplace is receiving too many requests.', 'woocommerce' ),
-				array( 'status' => 429 )
-			);
+			return self::rate_limited_error();
 		}
 
 		$body = is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response )
@@ -296,6 +291,27 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 		set_transient( $cache_key, $body, HOUR_IN_SECONDS );
 
 		return $body;
+	}
+
+	/**
+	 * Report the rate limit with the wait the backoff observes.
+	 *
+	 * @return \WP_Error
+	 */
+	private static function rate_limited_error(): \WP_Error {
+		$retry_after = \WC_Helper_API_Backoff::get_retry_after( \WC_Helper_API_Backoff::REQUEST_TYPE_MARKETPLACE_SEARCH );
+
+		return new \WP_Error(
+			'woocommerce_marketplace_rate_limited',
+			null === $retry_after
+				? __( 'The WooCommerce Marketplace is receiving too many requests.', 'woocommerce' )
+				: sprintf(
+					/* translators: %d: number of seconds. */
+					__( 'The WooCommerce Marketplace is receiving too many requests and accepts more in %d seconds.', 'woocommerce' ),
+					$retry_after
+				),
+			array( 'status' => 429 )
+		);
 	}
 
 	/**
@@ -429,9 +445,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 	 * @return array{plugins_by_product_id: array<int, string[]>, plugins_by_slug: array<string, string[]>, themes_by_product_id: array<int, string>, themes_by_slug: array<string, string>}
 	 */
 	private static function get_local_products(): array {
-		if ( ! class_exists( 'WC_Helper' ) ) {
-			include_once WC_ABSPATH . 'includes/admin/helper/class-wc-helper.php';
-		}
+		self::load_helper();
 
 		$plugins_by_product_id = array();
 		foreach ( \WC_Helper::get_local_woo_plugins() as $file => $data ) {
@@ -459,6 +473,15 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			'themes_by_product_id'  => $themes_by_product_id,
 			'themes_by_slug'        => $themes_by_slug,
 		);
+	}
+
+	/**
+	 * Load WC_Helper, which also loads WC_Helper_API_Backoff, outside wp-admin too.
+	 */
+	private static function load_helper(): void {
+		if ( ! class_exists( 'WC_Helper' ) ) {
+			include_once WC_ABSPATH . 'includes/admin/helper/class-wc-helper.php';
+		}
 	}
 
 	/**
