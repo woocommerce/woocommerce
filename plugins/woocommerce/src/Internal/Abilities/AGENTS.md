@@ -20,7 +20,8 @@ Use the same check as the matching REST route, usually one of the `wc_rest_check
 
 - Write through the `WC_Data` objects and WooCommerce functions that REST uses, so the `woocommerce_new_*`, `woocommerce_update_*` and status change actions fire. Do not write post meta, options or tables directly when an object or function owns the data.
 - Fire the hooks and apply the filters REST does, under the same conditions and with the same arguments. For example, fire a status change hook only when the status changes, and apply `woocommerce_*_object_trashable` before a delete.
-- Build a write ability on `ActionableAbility`, add its resource as a subclass of `Resources/AbstractResource` if it has none yet, and let `save()` write the object. `ActionableAbility` then runs the fields, validators and after-save callbacks that extensions register.
+- Build a write ability on `ActionableAbility` when its object has a resource, and let `save()` write the object. `ActionableAbility` then runs the fields, validators and after-save callbacks that extensions register.
+- When the object has no resource yet, add one as a subclass of `Resources/AbstractResource` only if the object can store extension fields, an extension needs to validate the write or react to it and no hook covers that, or a delete also removes objects of another resource. Otherwise extend `AbstractDomainAbility`, as `TaxRateDelete` does. A resource can be added later, but its `ExtensibleAbilitiesResource` constant cannot be removed.
 
 ## Trust the input schema
 
