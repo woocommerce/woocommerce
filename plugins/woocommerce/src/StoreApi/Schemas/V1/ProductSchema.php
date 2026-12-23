@@ -584,13 +584,13 @@ class ProductSchema extends AbstractSchema {
 				],
 			],
 			'is_virtual'            => [
-				'description' => __( 'Whether this product is marked virtual, so it is not shipped. A variable product returns its own value, not the value of its variations.', 'woocommerce' ),
+				'description' => __( 'Whether this product is marked virtual, so it is not shipped. Variable products always return false, so check each variation.', 'woocommerce' ),
 				'type'        => 'boolean',
 				'context'     => [ 'view', 'edit', 'embed' ],
 				'readonly'    => true,
 			],
 			'is_downloadable'       => [
-				'description' => __( 'Whether this product is marked downloadable. A variable product returns its own value, not the value of its variations.', 'woocommerce' ),
+				'description' => __( 'Whether this product is marked downloadable. Variable products always return false, so check each variation.', 'woocommerce' ),
 				'type'        => 'boolean',
 				'context'     => [ 'view', 'edit', 'embed' ],
 				'readonly'    => true,
