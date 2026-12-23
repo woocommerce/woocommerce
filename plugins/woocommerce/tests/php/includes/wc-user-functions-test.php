@@ -216,7 +216,7 @@ class WC_User_Functions_Tests extends WC_Unit_Test_Case {
 		wc_create_refund( $args );
 
 		$downloads = wc_get_customer_available_downloads( $customer_id );
-		$this->assertEquals( 1, count( $downloads ) );
+		$this->assertCount( 1, $downloads );
 
 		$download = current( $downloads );
 		$this->assertEquals( $prod_download2->get_id(), $download['download_id'] );

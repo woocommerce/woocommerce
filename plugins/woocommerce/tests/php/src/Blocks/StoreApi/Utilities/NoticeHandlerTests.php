@@ -28,7 +28,7 @@ class NoticeHandlerTests extends \WC_Unit_Test_Case {
 		wc_add_notice( '<strong>This is an error message with <a href="#">Some HTML in it</a>.', 'error' );
 		$errors = NoticeHandler::convert_notices_to_wp_errors( 'test_error' );
 		$this->assertTrue( is_wp_error( $errors ) );
-		$this->assertEquals( 1, count( $errors->get_error_codes() ) );
+		$this->assertCount( 1, $errors->get_error_codes() );
 		$this->assertEquals( 'This is an error message with Some HTML in it.', $errors->get_error_message() );
 		$this->assertEquals( 'test_error', $errors->get_error_code() );
 	}

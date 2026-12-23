@@ -63,7 +63,7 @@ class WC_Tests_API_Reports_Products_Totals extends WC_REST_Unit_Test_Case {
 		}
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( count( $types ), count( $report ) );
+		$this->assertCount( count( $types ), $report );
 		$this->assertEquals( $data, $report );
 	}
 
@@ -91,7 +91,7 @@ class WC_Tests_API_Reports_Products_Totals extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 3, count( $properties ) );
+		$this->assertCount( 3, $properties );
 		$this->assertArrayHasKey( 'slug', $properties );
 		$this->assertArrayHasKey( 'name', $properties );
 		$this->assertArrayHasKey( 'total', $properties );

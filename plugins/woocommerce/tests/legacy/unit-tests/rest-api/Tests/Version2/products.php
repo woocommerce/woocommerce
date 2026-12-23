@@ -62,7 +62,7 @@ class Products_API_V2 extends WC_REST_Unit_Test_Case {
 
 		$this->assertEquals( 200, $response->get_status() );
 
-		$this->assertEquals( 2, count( $products ) );
+		$this->assertCount( 2, $products );
 		$this->assertEquals( 'Dummy Product', $products[0]['name'] );
 		$this->assertMatchesRegularExpression( '/^DUMMY SKU\d+$/', $products[0]['sku'] );
 		$this->assertEquals( 'Dummy External Product', $products[1]['name'] );
@@ -135,7 +135,7 @@ class Products_API_V2 extends WC_REST_Unit_Test_Case {
 
 		$response   = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v2/products' ) );
 		$variations = $response->get_data();
-		$this->assertEquals( 0, count( $variations ) );
+		$this->assertCount( 0, $variations );
 	}
 
 	/**
@@ -405,7 +405,7 @@ class Products_API_V2 extends WC_REST_Unit_Test_Case {
 
 		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v2/products' ) );
 		$products = $response->get_data();
-		$this->assertEquals( 3, count( $products ) );
+		$this->assertCount( 3, $products );
 	}
 
 	/**
@@ -478,7 +478,7 @@ class Products_API_V2 extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$data     = $response->get_data();
 
-		$this->assertEquals( 3, count( $data ) );
+		$this->assertCount( 3, $data );
 	}
 
 	/**
@@ -507,7 +507,7 @@ class Products_API_V2 extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$products = $response->get_data();
 
-		$this->assertEquals( 4, count( $products ) );
+		$this->assertCount( 4, $products );
 		foreach ( $products as $product ) {
 			$this->assertEquals( ProductStatus::PUBLISH, $product['status'] );
 		}
@@ -518,7 +518,7 @@ class Products_API_V2 extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$products = $response->get_data();
 
-		$this->assertEquals( 4, count( $products ) );
+		$this->assertCount( 4, $products );
 		foreach ( $products as $product ) {
 			$this->assertEquals( ProductStatus::DRAFT, $product['status'] );
 		}
@@ -528,7 +528,7 @@ class Products_API_V2 extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$products = $response->get_data();
 
-		$this->assertEquals( 8, count( $products ) );
+		$this->assertCount( 8, $products );
 	}
 
 	/**
@@ -543,7 +543,7 @@ class Products_API_V2 extends WC_REST_Unit_Test_Case {
 		$response   = $this->server->dispatch( $request );
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
-		$this->assertEquals( 66, count( $properties ) );
+		$this->assertCount( 66, $properties );
 		$this->assertArrayHasKey( 'mpn', $properties );
 	}
 }

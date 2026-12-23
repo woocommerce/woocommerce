@@ -262,7 +262,7 @@ class WC_REST_Variations_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		// Then.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $variations ) );
+		$this->assertCount( 1, $variations );
 		$this->assertEquals( $variation_1->get_id(), $variations[0]['id'] );
 
 		// When searching for the "global" attribute key.
@@ -273,7 +273,7 @@ class WC_REST_Variations_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		// Then.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 6, count( $variations ) );
+		$this->assertCount( 6, $variations );
 		$this->assertContains( $variation_1->get_id(), array_column( $variations, 'id' ) );
 
 		// When searching for the "local" attribute value.
@@ -284,7 +284,7 @@ class WC_REST_Variations_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		// Then.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $variations ) );
+		$this->assertCount( 1, $variations );
 		$this->assertEquals( $variation_2->get_id(), $variations[0]['id'] );
 
 		// When searching for the "local" attribute key.
@@ -295,7 +295,7 @@ class WC_REST_Variations_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		// Then.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $variations ) );
+		$this->assertCount( 1, $variations );
 		$this->assertEquals( $variation_2->get_id(), $variations[0]['id'] );
 	}
 

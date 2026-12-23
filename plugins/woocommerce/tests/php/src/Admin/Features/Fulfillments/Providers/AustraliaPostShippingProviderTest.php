@@ -61,7 +61,7 @@ class AustraliaPostShippingProviderTest extends \WP_UnitTestCase {
 		}
 
 		// Test that we have the expected number of countries (only Australia).
-		$this->assertSame( 1, count( $countries ), 'Should have exactly 1 country (Australia)' );
+		$this->assertCount( 1, $countries, 'Should have exactly 1 country (Australia)' );
 	}
 
 	/**

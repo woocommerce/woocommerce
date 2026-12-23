@@ -109,7 +109,7 @@ class WC_Admin_Tests_API_Reports_Taxes_Stats extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		$tax_report = reset( $reports );
 
@@ -146,7 +146,7 @@ class WC_Admin_Tests_API_Reports_Taxes_Stats extends WC_REST_Unit_Test_Case {
 
 		$totals = $properties['totals']['properties'];
 
-		$this->assertEquals( 6, count( $totals ) );
+		$this->assertCount( 6, $totals );
 		$this->assertArrayHasKey( 'order_tax', $totals );
 		$this->assertArrayHasKey( 'orders_count', $totals );
 		$this->assertArrayHasKey( 'shipping_tax', $totals );
@@ -155,7 +155,7 @@ class WC_Admin_Tests_API_Reports_Taxes_Stats extends WC_REST_Unit_Test_Case {
 		$this->assertArrayHasKey( 'segments', $totals );
 
 		$intervals = $properties['intervals']['items']['properties'];
-		$this->assertEquals( 6, count( $intervals ) );
+		$this->assertCount( 6, $intervals );
 		$this->assertArrayHasKey( 'interval', $intervals );
 		$this->assertArrayHasKey( 'date_start', $intervals );
 		$this->assertArrayHasKey( 'date_start_gmt', $intervals );
@@ -164,7 +164,7 @@ class WC_Admin_Tests_API_Reports_Taxes_Stats extends WC_REST_Unit_Test_Case {
 		$this->assertArrayHasKey( 'subtotals', $intervals );
 
 		$subtotals = $properties['intervals']['items']['properties']['subtotals']['properties'];
-		$this->assertEquals( 6, count( $subtotals ) );
+		$this->assertCount( 6, $subtotals );
 		$this->assertArrayHasKey( 'order_tax', $subtotals );
 		$this->assertArrayHasKey( 'orders_count', $subtotals );
 		$this->assertArrayHasKey( 'shipping_tax', $subtotals );

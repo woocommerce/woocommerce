@@ -382,7 +382,7 @@ class WebflowMapperTest extends \WC_Unit_Test_Case {
 		$this->assertContains( 'https://cdn.webflow.test/gallery.jpg', $urls );
 		$this->assertContains( 'https://cdn.webflow.test/red.jpg', $urls );
 		$this->assertContains( 'https://cdn.webflow.test/blue.jpg', $urls );
-		$this->assertSame( count( $urls ), count( array_unique( $urls ) ), 'Image URLs should be deduplicated.' );
+		$this->assertCount( count( $urls ), array_unique( $urls ), 'Image URLs should be deduplicated.' );
 	}
 
 	/**

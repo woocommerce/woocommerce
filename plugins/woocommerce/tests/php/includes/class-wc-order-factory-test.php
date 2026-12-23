@@ -64,7 +64,7 @@ class WC_Order_Factory_Test extends WC_Unit_Test_Case {
 		$order_ids = array( $order1, $order2, $refund1->get_id(), $refund2->get_id() );
 
 		$orders_with_diff_types = WC_Order_Factory::get_orders( $order_ids );
-		$this->assertEquals( 4, count( $orders_with_diff_types ) );
+		$this->assertCount( 4, $orders_with_diff_types );
 
 		// Assert IDs.
 		$this->assertEquals( $order1, $orders_with_diff_types[0]->get_id() );
@@ -92,7 +92,7 @@ class WC_Order_Factory_Test extends WC_Unit_Test_Case {
 		$cache->set( $order2, $order2->get_id() );
 
 		$orders = WC_Order_Factory::get_orders( array( $order1->get_id(), $order2->get_id() ) );
-		$this->assertEquals( 2, count( $orders ) );
+		$this->assertCount( 2, $orders );
 		$this->assertEquals( $order1->get_id(), $orders[0]->get_id() );
 		$this->assertEquals( $order2->get_id(), $orders[1]->get_id() );
 	}

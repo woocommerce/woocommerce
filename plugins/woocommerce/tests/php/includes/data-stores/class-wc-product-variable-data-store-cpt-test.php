@@ -2454,7 +2454,7 @@ class WC_Product_Variable_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		set_transient( 'wc_var_prices_' . $product_id, $stored, DAY_IN_SECONDS * 30 );
 
 		// Before pruning: 40 buckets, exceeds 8KB, current hash is near the head (position 2).
-		$this->assertSame( 40, count( $unbound ), 'Seeded transient should contain 40 hash buckets before pruning.' );
+		$this->assertCount( 40, $unbound, 'Seeded transient should contain 40 hash buckets before pruning.' );
 		$this->assertGreaterThan( 8192, strlen( $stored ), 'Seeded transient JSON should exceed 8KB before pruning.' );
 
 		// Enable taxes so the missing opposite hash triggers recalculation + pruning.

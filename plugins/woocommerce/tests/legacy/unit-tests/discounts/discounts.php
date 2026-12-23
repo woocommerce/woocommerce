@@ -103,12 +103,12 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 		// Test setting items to the cart.
 		$discounts = new WC_Discounts();
 		$discounts->set_items_from_cart( WC()->cart );
-		$this->assertEquals( 1, count( $discounts->get_items() ) );
+		$this->assertCount( 1, $discounts->get_items() );
 
 		// Test setting items to an order.
 		$discounts = new WC_Discounts();
 		$discounts->set_items_from_cart( WC()->cart );
-		$this->assertEquals( 1, count( $discounts->get_items() ) );
+		$this->assertCount( 1, $discounts->get_items() );
 
 		// Empty array of items.
 		$discounts = new WC_Discounts();
@@ -142,7 +142,7 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 		// 'sort_by_price' is called when setting items from the cart.
 		$discounts->set_items_from_cart( WC()->cart );
 		$items = $discounts->get_items();
-		$this->assertEquals( 2, count( $items ) );
+		$this->assertCount( 2, $items );
 
 		// Get sorted items.
 		$first_item  = array_values( $items )[0];
@@ -163,7 +163,7 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 		// 'sort_by_price' is called when setting items from the cart.
 		$discounts->set_items_from_cart( WC()->cart );
 		$items = $discounts->get_items();
-		$this->assertEquals( 2, count( $items ) );
+		$this->assertCount( 2, $items );
 
 		// Get sorted items.
 		$first_item  = array_values( $items )[0];
@@ -185,7 +185,7 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 		$discounts->set_items_from_order( $order );
 
 		$items = $discounts->get_items();
-		$this->assertEquals( 2, count( $items ) );
+		$this->assertCount( 2, $items );
 
 		// Get sorted items.
 		$first_item  = array_values( $items )[0];
@@ -207,7 +207,7 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 		$discounts->set_items_from_order( $order );
 
 		$items = $discounts->get_items();
-		$this->assertEquals( 2, count( $items ) );
+		$this->assertCount( 2, $items );
 
 		// Get sorted items.
 		$first_item  = array_values( $items )[0];
@@ -1457,7 +1457,7 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 		$discounts->apply_coupon( $coupon );
 
 		$all_discounts = $discounts->get_discounts();
-		$this->assertEquals( 0, count( $all_discounts['freeshipping'] ), 'Free shipping coupon should not have any discounts.' );
+		$this->assertCount( 0, $all_discounts['freeshipping'], 'Free shipping coupon should not have any discounts.' );
 	}
 
 	/**

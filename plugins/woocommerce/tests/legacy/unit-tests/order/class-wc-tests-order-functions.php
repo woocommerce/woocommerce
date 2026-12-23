@@ -615,7 +615,7 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 		$order2->save();
 
 		$orders = wc_get_orders( array( 'limit' => 1 ) );
-		$this->assertEquals( 1, count( $orders ) );
+		$this->assertCount( 1, $orders );
 	}
 
 	/**
@@ -690,7 +690,7 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 
 		$orders = wc_get_orders( array( 'paginate' => true ) );
 		$this->assertEquals( 2, $orders->total );
-		$this->assertEquals( 2, count( $orders->orders ) );
+		$this->assertCount( 2, $orders->orders );
 		$this->assertInstanceOf( 'WC_Order', $orders->orders[0] );
 		$this->assertEquals( 1, $orders->max_num_pages );
 	}
@@ -1917,7 +1917,7 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 		$order->add_order_note( 'Another internal note' );
 
 		$notes = wc_get_order_notes( array( 'order_id' => $order->get_id() ) );
-		$this->assertEquals( 3, count( $notes ) );
+		$this->assertCount( 3, $notes );
 
 		$notes = wc_get_order_notes(
 			array(
@@ -1925,7 +1925,7 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 				'type'     => 'customer',
 			)
 		);
-		$this->assertEquals( 1, count( $notes ) );
+		$this->assertCount( 1, $notes );
 
 		$notes = wc_get_order_notes(
 			array(
@@ -1933,7 +1933,7 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 				'type'     => 'internal',
 			)
 		);
-		$this->assertEquals( 2, count( $notes ) );
+		$this->assertCount( 2, $notes );
 	}
 
 	/**

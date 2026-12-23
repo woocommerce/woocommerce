@@ -129,7 +129,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 
 		$items = OrdersScheduler::get_items( 100, 1, false, true );
 		$ids   = array_map( 'intval', $items->ids );
-		$this->assertSame( $items->total, count( $ids ), 'The count and the page must agree.' );
+		$this->assertCount( $items->total, $ids, 'The count and the page must agree.' );
 		$this->assertNotContains( $child_refund_id, $ids, 'get_items() must leave out the refund of an excluded order.' );
 		$this->assertContains( $refund_id, $ids, 'A refund of a kept order is still imported.' );
 		$this->assertTrue( OrdersScheduler::is_excluded_from_import( $child_refund_id ), 'The per-record check must exclude the refund too.' );
@@ -382,7 +382,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		$items = OrdersScheduler::get_items( 100, 1, false, true );
 
 		$ids = array_map( 'intval', $items->ids );
-		$this->assertSame( $items->total, count( $ids ), 'The count and the page must agree.' );
+		$this->assertCount( $items->total, $ids, 'The count and the page must agree.' );
 		$this->assertContains( $parent_id, $ids );
 		$this->assertContains( $child_id, $ids );
 		$this->assertNotContains( $refund_id, $ids, 'The LIKE condition excludes refunds in the prepared page query.' );

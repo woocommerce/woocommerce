@@ -277,10 +277,10 @@ class WC_Customer_Download_Data_Store_Test extends WC_Unit_Test_Case {
 					'order_id' => $order_id,
 				)
 			);
-			$this->assertEquals( count( $download_permissions ), count( $dp_for_order ) );
+			$this->assertCount( count( $download_permissions ), $dp_for_order );
 
 			foreach ( $download_permissions as $download_permission ) {
-				$this->assertEquals( $logs_per_permission, count( $log_data_store->get_download_logs_for_permission( $download_permission->get_id() ) ) );
+				$this->assertCount( $logs_per_permission, $log_data_store->get_download_logs_for_permission( $download_permission->get_id() ) );
 			}
 		}
 
@@ -347,10 +347,10 @@ class WC_Customer_Download_Data_Store_Test extends WC_Unit_Test_Case {
 					'download_id' => $download_id,
 				)
 			);
-			$this->assertEquals( count( $download_permissions ), count( $dp_for_download_id ) );
+			$this->assertCount( count( $download_permissions ), $dp_for_download_id );
 
 			foreach ( $download_permissions as $download_permission ) {
-				$this->assertEquals( $logs_per_permission, count( $log_data_store->get_download_logs_for_permission( $download_permission->get_id() ) ) );
+				$this->assertCount( $logs_per_permission, $log_data_store->get_download_logs_for_permission( $download_permission->get_id() ) );
 			}
 		}
 
@@ -417,10 +417,10 @@ class WC_Customer_Download_Data_Store_Test extends WC_Unit_Test_Case {
 					'user_id' => $user_id,
 				)
 			);
-			$this->assertEquals( count( $download_permissions ), count( $dp_for_user ) );
+			$this->assertCount( count( $download_permissions ), $dp_for_user );
 
 			foreach ( $download_permissions as $download_permission ) {
-				$this->assertEquals( $logs_per_permission, count( $log_data_store->get_download_logs_for_permission( $download_permission->get_id() ) ) );
+				$this->assertCount( $logs_per_permission, $log_data_store->get_download_logs_for_permission( $download_permission->get_id() ) );
 			}
 		}
 
@@ -488,10 +488,10 @@ class WC_Customer_Download_Data_Store_Test extends WC_Unit_Test_Case {
 					'user_email' => $user_email,
 				)
 			);
-			$this->assertEquals( count( $download_permissions ), count( $dp_for_user ) );
+			$this->assertCount( count( $download_permissions ), $dp_for_user );
 
 			foreach ( $download_permissions as $download_permission ) {
-				$this->assertEquals( $logs_per_permission, count( $log_data_store->get_download_logs_for_permission( $download_permission->get_id() ) ) );
+				$this->assertCount( $logs_per_permission, $log_data_store->get_download_logs_for_permission( $download_permission->get_id() ) );
 			}
 		}
 

@@ -85,7 +85,7 @@ class Batch extends ControllerTestCase {
 		$response_data = $response->get_data();
 
 		// Assert that there were 2 successful results from the batch.
-		$this->assertEquals( 2, count( $response_data['responses'] ) );
+		$this->assertCount( 2, $response_data['responses'] );
 		$this->assertEquals( 201, $response_data['responses'][0]['status'] );
 		$this->assertEquals( 201, $response_data['responses'][1]['status'] );
 	}
@@ -127,7 +127,7 @@ class Batch extends ControllerTestCase {
 		$response      = rest_get_server()->dispatch( $request );
 		$response_data = $response->get_data();
 
-		$this->assertEquals( 2, count( $response_data['responses'] ) );
+		$this->assertCount( 2, $response_data['responses'] );
 		$this->assertEquals( 400, $response_data['responses'][0]['status'], $response_data['responses'][0]['status'] );
 		$this->assertEquals( 201, $response_data['responses'][1]['status'], $response_data['responses'][1]['status'] );
 	}
@@ -299,7 +299,7 @@ class Batch extends ControllerTestCase {
 		$response      = rest_get_server()->dispatch( $request );
 		$response_data = $response->get_data();
 
-		$this->assertEquals( 2, count( $response_data['responses'] ) );
+		$this->assertCount( 2, $response_data['responses'] );
 		$this->assertEquals( 200, $response_data['responses'][0]['status'] );
 	}
 

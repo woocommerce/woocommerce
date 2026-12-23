@@ -62,7 +62,7 @@ class WC_Tests_API_Coupons_V2 extends WC_REST_Unit_Test_Case {
 		$coupons  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $coupons ) );
+		$this->assertCount( 2, $coupons );
 
 		$matching_coupon_data = current(
 			array_filter(
@@ -454,7 +454,7 @@ class WC_Tests_API_Coupons_V2 extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$data     = $response->get_data();
 
-		$this->assertEquals( 3, count( $data ) );
+		$this->assertCount( 3, $data );
 	}
 
 	/**
@@ -468,7 +468,7 @@ class WC_Tests_API_Coupons_V2 extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 28, count( $properties ) );
+		$this->assertCount( 28, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertArrayHasKey( 'code', $properties );
 		$this->assertArrayHasKey( 'status', $properties );

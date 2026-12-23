@@ -188,7 +188,7 @@ abstract class AbstractRestApiTest extends WC_REST_Unit_Test_Case {
 	 */
 	protected function assertMetaData( $expected_meta_data, $actual_meta_data ) {
 		$this->assertTrue( is_array( $actual_meta_data ) );
-		$this->assertEquals( count( $expected_meta_data ), count( $actual_meta_data ) );
+		$this->assertCount( count( $expected_meta_data ), $actual_meta_data );
 
 		foreach ( $actual_meta_data as $key => $meta ) {
 			$this->assertArrayHasKey( 'id', $meta );

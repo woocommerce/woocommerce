@@ -80,7 +80,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 
 		$order_report = reset( $reports );
 
@@ -135,7 +135,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		$refund_report = $reports[0];
 		$order_report  = $reports[1];
@@ -168,7 +168,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 12, count( $properties ) );
+		$this->assertCount( 12, $properties );
 		$this->assertArrayHasKey( 'date_created_gmt', $properties );
 		$this->assertArrayHasKey( 'order_id', $properties );
 		$this->assertArrayHasKey( 'order_number', $properties );
@@ -253,7 +253,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 
 		// Sanity check before filtering by attribute.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 3 + $unattributed_order_count, count( $response_orders ) );
+		$this->assertCount( 3 + $unattributed_order_count, $response_orders );
 
 		// To filter by later.
 		$size_attr_id = wc_attribute_taxonomy_id_by_name( 'pa_size' );
@@ -279,7 +279,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 
 			$this->assertEquals( 200, $response->get_status() );
 			// We expect all results since the attribute param is malformed.
-			$this->assertEquals( 3 + $unattributed_order_count, count( $response_orders ) );
+			$this->assertCount( 3 + $unattributed_order_count, $response_orders );
 		}
 
 		// Filter by the "size" attribute, with value "small".
@@ -295,7 +295,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 		$response_orders = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $response_orders ) );
+		$this->assertCount( 2, $response_orders );
 		$order_ids = array_map(
 			function ( $order ) {
 				return $order['order_id'];
@@ -319,7 +319,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 		$response_orders = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1 + $unattributed_order_count, count( $response_orders ) );
+		$this->assertCount( 1 + $unattributed_order_count, $response_orders );
 	}
 
 	/**
@@ -380,7 +380,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 
 		// Sanity check before filtering by attribute.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 3, count( $response_orders ) );
+		$this->assertCount( 3, $response_orders );
 
 		// Filter by the "Numeric Size" custom attribute, with value "1".
 		$request = new WP_REST_Request( 'GET', $this->endpoint );
@@ -395,7 +395,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 		$response_orders = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $response_orders ) );
+		$this->assertCount( 1, $response_orders );
 		$this->assertEquals( $response_orders[0]['order_id'], $variation_order_2->get_id() );
 	}
 
@@ -454,7 +454,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 
 		// Verify only the second order is in the response.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $response_orders ) );
+		$this->assertCount( 1, $response_orders );
 		$this->assertEquals( $response_orders[0]['order_id'], $order_to_be_included->get_id() );
 
 		// Test variation exclusion.
@@ -469,7 +469,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 
 		// Verify only the second order is in the response.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $response_orders ) );
+		$this->assertCount( 1, $response_orders );
 		$this->assertEquals( $response_orders[0]['order_id'], $order_to_be_included->get_id() );
 
 		// Sanity check - test the opposite.
@@ -484,7 +484,7 @@ class WC_Admin_Tests_API_Reports_Orders extends WC_REST_Unit_Test_Case {
 
 		// Verify only the first order is in the response.
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $response_orders ) );
+		$this->assertCount( 1, $response_orders );
 		$this->assertEquals( $response_orders[0]['order_id'], $order_to_be_excluded->get_id() );
 	}
 

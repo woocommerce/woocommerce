@@ -156,9 +156,9 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$results = $this->get_importer()->import();
 
-		$this->assertEquals( 0, count( $results['failed'] ) );
-		$this->assertEquals( 0, count( $results['updated'] ) );
-		$this->assertEquals( 0, count( $results['skipped'] ) );
+		$this->assertCount( 0, $results['failed'] );
+		$this->assertCount( 0, $results['updated'] );
+		$this->assertCount( 0, $results['skipped'] );
 		$this->assertEquals(
 			2,
 			count( $results['imported'] ) + count( $results['imported_variations'] ),
@@ -177,12 +177,12 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
 		$results = $this->get_importer()->import();
 
-		$this->assertEquals( 0, count( $results['updated'] ) );
-		$this->assertEquals( 0, count( $results['skipped'] ) );
+		$this->assertCount( 0, $results['updated'] );
+		$this->assertCount( 0, $results['skipped'] );
 		$this->assertEquals( 1, count( $results['imported'] ) + count( $results['imported_variations'] ) );
-		$this->assertEquals(
+		$this->assertCount(
 			1,
-			count( $results['failed'] ),
+			$results['failed'],
 			'One import item references a downloadable file stored in an unapproved location: if the import is triggered by a non-admin, that item cannot be imported.'
 		);
 		$this->assertFalse(
@@ -211,10 +211,10 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		$importer = new WC_Product_CSV_Importer( $csv_file, $args );
 		$results  = $importer->import();
 
-		$this->assertEquals( 0, count( $results['imported'] ) );
-		$this->assertEquals( 0, count( $results['failed'] ) );
-		$this->assertEquals( 1, count( $results['updated'] ) );
-		$this->assertEquals( 2, count( $results['skipped'] ) );
+		$this->assertCount( 0, $results['imported'] );
+		$this->assertCount( 0, $results['failed'] );
+		$this->assertCount( 1, $results['updated'] );
+		$this->assertCount( 2, $results['skipped'] );
 
 		$updated_product = wc_get_product( $product->get_id() );
 		$this->assertEquals( 20, $updated_product->get_price() );

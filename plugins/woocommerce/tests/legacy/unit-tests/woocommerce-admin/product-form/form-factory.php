@@ -85,7 +85,7 @@ class WC_Admin_Tests_ProductForm_Form_Factory extends WC_Unit_Test_Case {
 		);
 
 		$fields = Form::get_fields();
-		$this->assertEquals( 2, count( $fields ) );
+		$this->assertCount( 2, $fields );
 		$this->assertEquals( 'text', $fields[0]->get_additional_args()['type'] );
 		$this->assertEquals( 'textarea', $fields[1]->get_additional_args()['type'] );
 	}
@@ -135,7 +135,7 @@ class WC_Admin_Tests_ProductForm_Form_Factory extends WC_Unit_Test_Case {
 		);
 
 		$fields = Form::get_fields();
-		$this->assertEquals( 3, count( $fields ) );
+		$this->assertCount( 3, $fields );
 		$this->assertEquals( 'first', $fields[0]->get_id() );
 		$this->assertEquals( 'id', $fields[1]->get_id() );
 		$this->assertEquals( 'id2', $fields[2]->get_id() );
@@ -164,7 +164,7 @@ class WC_Admin_Tests_ProductForm_Form_Factory extends WC_Unit_Test_Case {
 		);
 
 		$subsections = Form::get_subsections();
-		$this->assertEquals( 3, count( $subsections ) );
+		$this->assertCount( 3, $subsections );
 		$this->assertEquals( 'first', $subsections[0]->get_id() );
 		$this->assertEquals( 'id', $subsections[1]->get_id() );
 		$this->assertEquals( 'id2', $subsections[2]->get_id() );
@@ -198,7 +198,7 @@ class WC_Admin_Tests_ProductForm_Form_Factory extends WC_Unit_Test_Case {
 		);
 
 		$sections = Form::get_sections();
-		$this->assertEquals( 2, count( $sections ) );
+		$this->assertCount( 2, $sections );
 		$this->assertEquals( 'first', $sections[0]->get_id() );
 		$this->assertEquals( 'id2', $sections[1]->get_id() );
 	}
@@ -225,7 +225,7 @@ class WC_Admin_Tests_ProductForm_Form_Factory extends WC_Unit_Test_Case {
 		);
 
 		$sections = Form::get_tabs();
-		$this->assertEquals( 2, count( $sections ) );
+		$this->assertCount( 2, $sections );
 	}
 }
 

@@ -75,7 +75,7 @@ class WC_Tests_API_Orders_V2 extends WC_REST_Unit_Test_Case {
 		$orders   = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 10, count( $orders ) );
+		$this->assertCount( 10, $orders );
 	}
 
 	/**
@@ -278,8 +278,8 @@ class WC_Tests_API_Orders_V2 extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( $order->get_shipping_state(), $data['shipping']['state'] );
 		$this->assertEquals( $order->get_shipping_postcode(), $data['shipping']['postcode'] );
 		$this->assertEquals( $order->get_shipping_country(), $data['shipping']['country'] );
-		$this->assertEquals( 1, count( $data['line_items'] ) );
-		$this->assertEquals( 1, count( $data['shipping_lines'] ) );
+		$this->assertCount( 1, $data['line_items'] );
+		$this->assertCount( 1, $data['shipping_lines'] );
 		$shipping = current( $order->get_items( 'shipping' ) );
 		$expected = array(
 			'id'           => $shipping->get_id(),
@@ -778,7 +778,7 @@ class WC_Tests_API_Orders_V2 extends WC_REST_Unit_Test_Case {
 		$request  = new WP_REST_Request( 'GET', '/wc/v2/orders' );
 		$response = $this->server->dispatch( $request );
 		$data     = $response->get_data();
-		$this->assertEquals( 1, count( $data ) );
+		$this->assertCount( 1, $data );
 	}
 
 	/**
@@ -793,7 +793,7 @@ class WC_Tests_API_Orders_V2 extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 46, count( $properties ) );
+		$this->assertCount( 46, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 	}
 
@@ -809,14 +809,14 @@ class WC_Tests_API_Orders_V2 extends WC_REST_Unit_Test_Case {
 		$data = $response->get_data();
 
 		$line_item_properties = $data['schema']['properties']['line_items']['items']['properties'];
-		$this->assertEquals( 17, count( $line_item_properties ) );
+		$this->assertCount( 17, $line_item_properties );
 		$this->assertArrayHasKey( 'id', $line_item_properties );
 		$this->assertArrayHasKey( 'meta_data', $line_item_properties );
 		$this->assertArrayHasKey( 'parent_name', $line_item_properties );
 		$this->assertSame( array( 'string', 'null' ), $line_item_properties['parent_name']['type'] );
 
 		$meta_data_item_properties = $line_item_properties['meta_data']['items']['properties'];
-		$this->assertEquals( 5, count( $meta_data_item_properties ) );
+		$this->assertCount( 5, $meta_data_item_properties );
 		$this->assertEquals( array( 'id', 'key', 'value', 'display_key', 'display_value' ), array_keys( $meta_data_item_properties ) );
 	}
 }

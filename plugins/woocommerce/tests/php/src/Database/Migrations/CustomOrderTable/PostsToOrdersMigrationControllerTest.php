@@ -409,7 +409,7 @@ WHERE order_id = {$order_id} AND meta_key = 'non_unique_key_1' AND meta_value in
 			}
 		);
 
-		$this->assertEquals( 1, count( $unique_row ) );
+		$this->assertCount( 1, $unique_row );
 		$this->assertEquals( 'unique_value_1', array_values( $unique_row )[0]->meta_value );
 
 		$non_unique_rows = array_filter(
@@ -418,7 +418,7 @@ WHERE order_id = {$order_id} AND meta_key = 'non_unique_key_1' AND meta_value in
 				return 'non_unique_key_1' === $meta_row->meta_key;
 			}
 		);
-		$this->assertEquals( 2, count( $non_unique_rows ) );
+		$this->assertCount( 2, $non_unique_rows );
 		$this->assertEquals(
 			array(
 				'non_unique_value_1',

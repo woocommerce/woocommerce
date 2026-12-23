@@ -460,7 +460,7 @@ class LookupDataStoreTest extends \WC_Unit_Test_Case {
 
 		$queue_calls = WC()->get_instance_of( \WC_Queue::class )->get_methods_called();
 
-		$this->assertEquals( 1, count( $queue_calls ) );
+		$this->assertCount( 1, $queue_calls );
 
 		$expected = array(
 			'method'    => 'schedule_single',
@@ -556,7 +556,7 @@ class LookupDataStoreTest extends \WC_Unit_Test_Case {
 
 		$queue_calls = WC()->get_instance_of( \WC_Queue::class )->get_methods_called();
 
-		$this->assertEquals( 1, count( $queue_calls ) );
+		$this->assertCount( 1, $queue_calls );
 
 		$expected = array(
 			'method'    => 'schedule_single',
@@ -625,7 +625,7 @@ class LookupDataStoreTest extends \WC_Unit_Test_Case {
 
 		$queue_calls = WC()->get_instance_of( \WC_Queue::class )->get_methods_called();
 
-		$this->assertEquals( 1, count( $queue_calls ) );
+		$this->assertCount( 1, $queue_calls );
 
 		$expected = array(
 			'method'    => 'schedule_single',
@@ -662,7 +662,7 @@ class LookupDataStoreTest extends \WC_Unit_Test_Case {
 
 		$queue_calls = WC()->get_instance_of( \WC_Queue::class )->get_methods_called();
 
-		$this->assertEquals( 2, count( $queue_calls ) );
+		$this->assertCount( 2, $queue_calls );
 
 		$expected = array(
 			array(
@@ -770,7 +770,7 @@ class LookupDataStoreTest extends \WC_Unit_Test_Case {
 
 		$queue_calls = WC()->get_instance_of( \WC_Queue::class )->get_methods_called();
 
-		$this->assertEquals( 1, count( $queue_calls ) );
+		$this->assertCount( 1, $queue_calls );
 
 		$expected = array(
 			'method'    => 'schedule_single',
@@ -833,7 +833,7 @@ class LookupDataStoreTest extends \WC_Unit_Test_Case {
 
 		$queue_calls = WC()->get_instance_of( \WC_Queue::class )->get_methods_called();
 
-		$this->assertEquals( 1, count( $queue_calls ) );
+		$this->assertCount( 1, $queue_calls );
 
 		$expected = array(
 			'method'    => 'schedule_single',

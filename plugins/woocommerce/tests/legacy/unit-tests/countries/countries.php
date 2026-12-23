@@ -66,7 +66,7 @@ class WC_Tests_Countries extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_allowed_countries', 'all_except' );
 		update_option( 'woocommerce_all_except_countries', array( 'RO', 'SI' ) );
 		$allowed_countries = $countries->get_allowed_countries();
-		$this->assertEquals( count( $countries->get_countries() ) - 2, count( $allowed_countries ) );
+		$this->assertCount( count( $countries->get_countries() ) - 2, $allowed_countries );
 		$this->assertFalse( isset( $allowed_countries['RO'], $allowed_countries['SI'] ) );
 	}
 
