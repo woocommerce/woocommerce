@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesCategories;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
@@ -37,15 +37,21 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/coupons-query',
 		'woocommerce/coupon-create',
 		'woocommerce/coupon-update',
+		'woocommerce/coupon-delete',
 		'woocommerce/store-settings-get',
 		'woocommerce/settings-groups-query',
 		'woocommerce/settings-query',
 		'woocommerce/settings-update',
+		'woocommerce/setup-tasks-query',
+		'woocommerce/setup-task-dismiss',
 		'woocommerce/product-terms-query',
 		'woocommerce/product-term-create',
 		'woocommerce/product-term-update',
+		'woocommerce/product-term-delete',
 		'woocommerce/product-attributes-query',
 		'woocommerce/product-attribute-create',
+		'woocommerce/product-attribute-update',
+		'woocommerce/product-attribute-delete',
 		'woocommerce/products-query',
 		'woocommerce/product-create',
 		'woocommerce/product-update',
@@ -68,8 +74,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-reviews-query',
 		'woocommerce/shipping-zones-query',
 		'woocommerce/shipping-zone-create',
+		'woocommerce/shipping-zone-update',
+		'woocommerce/shipping-zone-delete',
 		'woocommerce/shipping-zone-method-create',
 		'woocommerce/shipping-zone-method-update',
+		'woocommerce/shipping-zone-method-delete',
 		'woocommerce/system-status-get',
 		'woocommerce/tax-rates-query',
 		'woocommerce/tax-rate-create',
@@ -299,7 +308,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/tax-rate-update'             => array(
 				'readonly'    => false,
-				'idempotent'  => true,
+				'idempotent'  => false,
 				'destructive' => true,
 			),
 			'woocommerce/tax-rate-delete'             => array(
@@ -317,6 +326,16 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => false,
 				'destructive' => false,
 			),
+			'woocommerce/product-attribute-update'    => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/product-attribute-delete'    => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
 			'woocommerce/product-term-create'         => array(
 				'readonly'    => false,
 				'idempotent'  => false,
@@ -325,6 +344,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'woocommerce/product-term-update'         => array(
 				'readonly'    => false,
 				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/product-term-delete'         => array(
+				'readonly'    => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/product-create'              => array(
@@ -339,7 +363,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/product-delete'              => array(
 				'readonly'    => false,
-				'idempotent'  => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/orders-query'                => array(
@@ -359,7 +383,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/order-delete'                => array(
 				'readonly'    => false,
-				'idempotent'  => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/order-update'                => array(
@@ -427,6 +451,16 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => true,
 				'destructive' => false,
 			),
+			'woocommerce/setup-tasks-query'           => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/setup-task-dismiss'          => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
 			'woocommerce/system-status-tool-run'      => array(
 				'readonly'    => false,
 				'idempotent'  => true,
@@ -434,13 +468,23 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/payment-gateway-update'      => array(
 				'readonly'    => false,
-				'idempotent'  => true,
+				'idempotent'  => false,
 				'destructive' => true,
 			),
 			'woocommerce/shipping-zone-create'        => array(
 				'readonly'    => false,
 				'idempotent'  => false,
 				'destructive' => false,
+			),
+			'woocommerce/shipping-zone-update'        => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/shipping-zone-delete'        => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
 			),
 			'woocommerce/shipping-zone-method-create' => array(
 				'readonly'    => false,
@@ -449,12 +493,17 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/shipping-zone-method-update' => array(
 				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/shipping-zone-method-delete' => array(
+				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/settings-update'             => array(
 				'readonly'    => false,
-				'idempotent'  => true,
+				'idempotent'  => false,
 				'destructive' => true,
 			),
 		);
@@ -564,8 +613,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			}
 			$description = $schema['properties']['type']['description'];
 			$this->assertStringContainsString( 'Fields each type takes.', $description );
-			$this->assertStringContainsString( 'external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
-			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products', $description );
+			$this->assertStringContainsString( 'external: name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
+			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products', $description );
 			$this->assertStringEndsWith( 'Applies to: grouped.', $schema['properties']['grouped_products']['description'] );
 			$this->assertStringContainsString( 'Applies to: ', $schema['properties']['regular_price']['description'] );
 			$this->assertStringNotContainsString( 'Applies to: ', $schema['properties']['sku']['description'] ?? '' );
@@ -1101,6 +1150,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'amount' => '10',
 				),
 			),
+			'coupon-delete'               => array( 'woocommerce/coupon-delete', array( 'id' => 1 ) ),
 			'store-settings-get'          => array( 'woocommerce/store-settings-get', array() ),
 			'settings-groups-query'       => array( 'woocommerce/settings-groups-query', array() ),
 			'settings-query'              => array( 'woocommerce/settings-query', array( 'group' => 'general' ) ),
@@ -1137,6 +1187,13 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'name'     => 'Forbidden',
 				),
 			),
+			'product-term-delete'         => array(
+				'woocommerce/product-term-delete',
+				array(
+					'taxonomy' => 'product_cat',
+					'id'       => 1,
+				),
+			),
 			'product-attributes-query'    => array(
 				'woocommerce/product-attributes-query',
 				array(),
@@ -1147,6 +1204,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'name' => 'Forbidden',
 				),
 			),
+			'product-attribute-update'    => array(
+				'woocommerce/product-attribute-update',
+				array(
+					'id'   => 1,
+					'name' => 'Forbidden',
+				),
+			),
+			'product-attribute-delete'    => array( 'woocommerce/product-attribute-delete', array( 'id' => 1 ) ),
 			'products-query'              => array(
 				'woocommerce/products-query',
 				array(
@@ -1281,6 +1346,17 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					),
 				),
 			),
+			'shipping-zone-update'        => array(
+				'woocommerce/shipping-zone-update',
+				array(
+					'id'   => 1,
+					'name' => 'Germany',
+				),
+			),
+			'shipping-zone-delete'        => array(
+				'woocommerce/shipping-zone-delete',
+				array( 'id' => 1 ),
+			),
 			'shipping-zone-method-create' => array(
 				'woocommerce/shipping-zone-method-create',
 				array(
@@ -1294,6 +1370,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'instance_id' => 1,
 					'enabled'     => false,
 				),
+			),
+			'shipping-zone-method-delete' => array(
+				'woocommerce/shipping-zone-method-delete',
+				array( 'instance_id' => 1 ),
 			),
 			'tax-rates-query'             => array(
 				'woocommerce/tax-rates-query',
@@ -1317,6 +1397,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'status-tools-query'          => array(
 				'woocommerce/system-status-tools-query',
 				array(),
+			),
+			'setup-tasks-query'           => array(
+				'woocommerce/setup-tasks-query',
+				array(),
+			),
+			'setup-task-dismiss'          => array(
+				'woocommerce/setup-task-dismiss',
+				array( 'id' => 'marketing' ),
 			),
 			'status-tool-run'             => array(
 				'woocommerce/system-status-tool-run',
@@ -1377,6 +1465,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'orders-query by type'           => array( 'woocommerce/orders-query', array() ),
 			'orders-query by missing order'  => array( 'woocommerce/orders-query', $missing_id ),
 			'order-delete by missing order'  => array( 'woocommerce/order-delete', $missing_id ),
+			'coupon-delete missing coupon'   => array( 'woocommerce/coupon-delete', $missing_id ),
 			'payment-gateways-query'         => array( 'woocommerce/payment-gateways-query', array() ),
 			'payment-gateway-update'         => array(
 				'woocommerce/payment-gateway-update',
@@ -1395,6 +1484,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'enabled'     => false,
 				),
 			),
+			'shipping-zone-method-delete'    => array( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => 1 ) ),
 			'tax-rates-query'                => array( 'woocommerce/tax-rates-query', array() ),
 			'settings-update'                => array(
 				'woocommerce/settings-update',
@@ -1413,6 +1503,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'tax-rate-delete of missing'     => array( 'woocommerce/tax-rate-delete', $missing_id ),
 			'product-attributes-query'       => array( 'woocommerce/product-attributes-query', array() ),
 			'product-attribute-create'       => array( 'woocommerce/product-attribute-create', array( 'name' => 'Size' ) ),
+			'product-attribute-update'       => array( 'woocommerce/product-attribute-update', $missing_id + array( 'name' => 'Size' ) ),
+			'product-attribute-delete'       => array( 'woocommerce/product-attribute-delete', $missing_id ),
 			'product-terms-query'            => array( 'woocommerce/product-terms-query', array( 'taxonomy' => 'product_cat' ) ),
 			'product-terms-query of unknown' => array( 'woocommerce/product-terms-query', array( 'taxonomy' => 'pa_missing' ) ),
 			'product-term-create'            => array(
@@ -1424,6 +1516,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'product-term-update'            => array(
 				'woocommerce/product-term-update',
+				$missing_id + array( 'taxonomy' => 'product_cat' ),
+			),
+			'product-term-delete'            => array(
+				'woocommerce/product-term-delete',
 				$missing_id + array( 'taxonomy' => 'product_cat' ),
 			),
 			'product-reviews-query'          => array( 'woocommerce/product-reviews-query', array() ),
@@ -2708,7 +2804,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( '9.00', $subscription['product']['regular_price'] );
 		$this->assertWPError( $bundle_price );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $bundle_price->get_error_code() );
-		$this->assertStringStartsWith( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class. No product changes were saved.', $bundle_price->get_error_message() );
+		$this->assertStringStartsWith( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class. No product changes were saved.', $bundle_price->get_error_message() );
 	}
 
 	/**
@@ -4078,7 +4174,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
-		$this->assertStringStartsWith( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products. No product changes were saved.', $result->get_error_message() );
+		$this->assertStringStartsWith( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products. No product changes were saved.', $result->get_error_message() );
 	}
 
 	/**
@@ -4347,9 +4443,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should retain the saved product response when reloading fails.
+	 * @testdox Should return an error, not the product in memory, when the saved product cannot be read back.
 	 */
-	public function test_saved_product_response_falls_back_when_reload_fails(): void {
+	public function test_saved_product_response_errors_when_reload_fails(): void {
 		$product = \WC_Helper_Product::create_simple_product();
 		$id      = $product->get_id();
 		wp_delete_post( $id, true );
@@ -4363,15 +4459,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		};
 		$result    = $formatter::format( $product );
 
-		$this->assertSame( $id, $result['id'] );
-		$this->assertSame( $product->get_name(), $result['name'] );
-		$this->assertTrue( rest_validate_value_from_schema( $result, wp_get_ability( 'woocommerce/product-create' )->get_output_schema()['properties']['product'] ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_not_read_back', $result->get_error_code() );
 	}
 
 	/**
-	 * @testdox Should retain the saved order response when reloading fails.
+	 * @testdox Should return an error, not the order in memory, when the saved order cannot be read back.
 	 */
-	public function test_saved_order_response_falls_back_when_reload_fails(): void {
+	public function test_saved_order_response_errors_when_reload_fails(): void {
 		$order = \WC_Helper_Order::create_order();
 		$id    = $order->get_id();
 		wc_get_order( $id )->delete( true );
@@ -4385,9 +4480,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		};
 		$result    = $formatter::format( $order );
 
-		$this->assertSame( $id, $result['id'] );
-		$this->assertSame( $order->get_status(), $result['status'] );
-		$this->assertTrue( rest_validate_value_from_schema( $result, wp_get_ability( 'woocommerce/order-add-note' )->get_output_schema()['properties']['order'] ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_order_not_read_back', $result->get_error_code() );
 	}
 
 	/**

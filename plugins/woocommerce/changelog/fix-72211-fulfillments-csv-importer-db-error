@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Include the database error and order ID in the fulfillment CSV import log when a fulfillment cannot be read.

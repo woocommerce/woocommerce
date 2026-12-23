@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingMethodWriteTrait;
 
@@ -58,9 +58,10 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 					'public' => true,
 					'type'   => 'tool',
 				),
+				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),

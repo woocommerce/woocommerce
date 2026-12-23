@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductTermAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductTermWriteTrait;
@@ -15,7 +15,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductTermWriteTrai
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Renames, re-slugs, moves or redescribes a product category, tag, brand or global attribute term.
+ * Renames, re-slugs, moves or redescribes a term of a product taxonomy.
  */
 class ProductTermUpdate extends ActionableAbility {
 
@@ -35,7 +35,7 @@ class ProductTermUpdate extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Update product term', 'woocommerce' ),
-			'description'         => __( 'Change the name, slug, parent or description of a product category, tag, brand or global attribute term. Fields left out keep their value.', 'woocommerce' ),
+			'description'         => __( 'Change the name, slug, parent or description of a term of a product taxonomy, such as a category, tag, brand, shipping class or global attribute term. Fields left out keep their value.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_entity_output_schema( 'term', self::get_written_term_output_schema() ),
@@ -75,8 +75,8 @@ class ProductTermUpdate extends ActionableAbility {
 	protected function load( array $input ) {
 		$this->changed_by_input = false;
 		$taxonomy               = $input['taxonomy'];
-		if ( ! self::is_writable_product_taxonomy( $taxonomy ) ) {
-			return self::get_unknown_taxonomy_error( $taxonomy );
+		if ( ! self::is_available_product_taxonomy( $taxonomy ) ) {
+			return self::get_unavailable_taxonomy_error( $taxonomy );
 		}
 
 		$term = get_term( $input['id'], $taxonomy );
@@ -144,7 +144,7 @@ class ProductTermUpdate extends ActionableAbility {
 			'type'                 => 'object',
 			'properties'           => array_merge(
 				array(
-					'taxonomy' => self::get_taxonomy_input_schema( __( 'Product taxonomy of the term: product_cat, product_tag, product_brand, or the slug of a global attribute.', 'woocommerce' ) ),
+					'taxonomy' => self::get_taxonomy_input_schema(),
 					'id'       => array(
 						'type'    => 'integer',
 						'minimum' => 1,

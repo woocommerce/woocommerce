@@ -65,9 +65,10 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 					'public' => true,
 					'type'   => 'tool',
 				),
+				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -219,14 +220,12 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 
 		$hide_out_of_stock = get_option( 'woocommerce_hide_out_of_stock_items' );
 		$autoload          = self::get_declared_autoload( $input['group'] );
-		foreach ( $changes as $index => $change ) {
+		foreach ( $changes as $change ) {
 			list( $setting, $value ) = $change;
 			if ( isset( $autoload[ $setting['id'] ] ) ) {
 				$setting['autoload'] = $autoload[ $setting['id'] ];
 			}
 			self::save( $setting, $value );
-			$saved                      = SettingsQuery::get_value( $setting );
-			$results[ $index ]['value'] = true === rest_validate_value_from_schema( $saved, $value_schema ) ? $saved : $value;
 		}
 		// Endpoint slugs and the shop page feed rewrite rules, so like the admin save, queue a flush after every save.
 		update_option( 'woocommerce_queue_flush_rewrite_rules', 'yes' );
@@ -237,6 +236,13 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 		// Cart sessions keep calculated shipping rates until this version changes, which the shipping and tax admin saves bump.
 		if ( in_array( $input['group'], array( 'shipping', 'tax' ), true ) ) {
 			\WC_Cache_Helper::get_transient_version( 'shipping', true );
+		}
+
+		foreach ( $changes as $index => $change ) {
+			$saved = SettingsQuery::get_value( $change[0] );
+			if ( true === rest_validate_value_from_schema( $saved, $value_schema ) ) {
+				$results[ $index ]['value'] = $saved;
+			}
 		}
 
 		return array( 'settings' => $results );
@@ -543,7 +549,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 	}
 
 	/**
-	 * `previous` is omitted when the stored value has a shape the settings read would not return.
+	 * `previous` and `value` are omitted when the stored value has a shape the settings read would not return.
 	 *
 	 * @return array
 	 */
@@ -560,7 +566,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 							'previous' => SettingsQuery::get_value_schema(),
 							'value'    => SettingsQuery::get_value_schema(),
 						),
-						'required'             => array( 'id', 'value' ),
+						'required'             => array( 'id' ),
 						'additionalProperties' => false,
 					),
 				),

@@ -58,9 +58,10 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 					'public' => true,
 					'type'   => 'tool',
 				),
+				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -106,16 +107,13 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			$gateway->update_option( 'enabled', $input['enabled'] ? 'yes' : 'no' );
 		}
 
-		if ( isset( $input['title'] ) || isset( $input['enabled'] ) ) {
-			self::reload_saved_settings( $gateway );
-		}
-
 		$ids   = self::get_checkout_order( array_map( 'strval', array_keys( $gateways ) ) );
 		$order = (int) array_search( $id, $ids, true );
 
 		if ( isset( $input['order'] ) ) {
 			$order = self::move_in_checkout_order( $providers, $ids, $id, min( $input['order'], count( $ids ) - 1 ) );
 		}
+		self::reload_saved_settings( $gateway );
 
 		return array( 'payment_gateway' => self::format_payment_gateway_for_response( $gateway, $order ) );
 	}

@@ -112,12 +112,14 @@ class UnexpectedErrorResponseTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( '378282246310005', $error->getTraceAsString(), 'The fixture must capture payment arguments.' );
 		$this->assertSame( $customer, $error->getTrace()[0]['args'][3], 'The fixture must capture multilingual customer data.' );
 		UnexpectedErrorResponse::create( $error, self::class );
+		// The store ID is a random UUID that can contain a fixture value such as the CVC by chance.
+		update_option( \WC_Install::STORE_ID_OPTION, 'fixture-store-id' );
 
 		$logged = $this->captured_logs[0];
 		$record = wc_get_container()->get( RemoteLogger::class )->get_formatted_log( 'critical', $logged['message'], $logged['context'] );
 		foreach ( array( '378282246310005', '12 / 30', '2440', $customer ) as $secret ) {
-			$this->assertStringNotContainsString( $secret, wp_json_encode( $logged, JSON_UNESCAPED_UNICODE ), 'Local logs must omit call arguments.' );
-			$this->assertStringNotContainsString( $secret, wp_json_encode( $record, JSON_UNESCAPED_UNICODE ), 'Remote logs must omit call arguments.' );
+			$this->assertStringNotContainsString( $secret, wp_json_encode( $logged, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 'Local logs must omit call arguments.' );
+			$this->assertStringNotContainsString( $secret, wp_json_encode( $record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 'Remote logs must omit call arguments.' );
 		}
 		$this->assertStringContainsString( basename( __FILE__ ), $logged['context']['backtrace'][0], 'The trace must retain the call site.' );
 		$this->assertStringStartsWith( '#0 ', $record['trace'], 'Remote logs must retain their existing trace format.' );
