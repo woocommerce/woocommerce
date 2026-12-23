@@ -868,12 +868,17 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a line field on an order that is not editable when no line cost changes.
+	 * @testdox Should write a line field that changes no line cost without a new total, on an order with the status $status.
+	 *
+	 * @testWith ["processing"]
+	 *           ["pending"]
+	 * @param string $status Order status. The lines of a processing order cannot change.
 	 */
-	public function test_writes_a_line_field_on_an_order_that_is_not_editable(): void {
+	public function test_writes_a_line_field_without_a_new_total( string $status ): void {
 		$this->enable_line_field( array(), false );
 		$order = WC_Helper_Order::create_order();
-		$order->set_status( OrderStatus::PROCESSING );
+		$order->set_total( '99' );
+		$order->set_status( $status );
 		$order->save();
 		$item  = current( $order->get_items() );
 		$total = $order->get_total();
@@ -892,7 +897,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( '5', $order->get_item( $item->get_id() )->get_meta( '_test_surcharge' ) );
-		$this->assertSame( $total, $order->get_total(), 'The totals of an order that is not editable should stay.' );
+		$this->assertSame( $total, $order->get_total(), 'A total set by hand should stay.' );
 	}
 
 	/**
@@ -903,7 +908,9 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	public function line_changes(): array {
 		return array(
 			'new quantity'                      => array( 'quantity' ),
+			'same quantity'                     => array( 'same_quantity' ),
 			'removed line'                      => array( 'remove' ),
+			'new quantity with an editable status from a field' => array( 'editable_status' ),
 			'new product line'                  => array( 'product' ),
 			'new shipping line'                 => array( 'shipping' ),
 			'line field that changes the price' => array( 'line_field' ),
@@ -984,7 +991,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 					),
 				),
 			),
-			'line_field'  => array(
+			'line_field'      => array(
 				'line_items' => array(
 					array(
 						'id'         => $item->get_id(),
@@ -992,7 +999,16 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 					),
 				),
 			),
-			'order_field' => array( 'extensions' => array( 'test-ext' => array( 'add_extra' => true ) ) ),
+			'order_field'     => array( 'extensions' => array( 'test-ext' => array( 'add_extra' => true ) ) ),
+			'editable_status' => array(
+				'line_items' => array(
+					array(
+						'id'       => $item->get_id(),
+						'quantity' => 1,
+					),
+				),
+				'extensions' => array( 'test-ext' => array( 'status' => OrderStatus::ON_HOLD ) ),
+			),
 		);
 
 		$error = $this->execute_error( array( 'id' => $order->get_id() ) + $inputs[ $change ] );
@@ -1216,5 +1232,102 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		);
 		WC()->payment_gateways()->payment_gateways = array();
 		WC()->payment_gateways()->init();
+	}
+
+	/**
+	 * @testdox Should apply a status that a field sets once the lines are saved and totalled, and reduce the stock once.
+	 */
+	public function test_applies_the_status_of_a_field_after_the_lines(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				self::register_status_field();
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price'  => 7,
+				'price'          => 7,
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+		$order   = wc_create_order();
+		$seen    = array();
+		$hook    = static function ( $order_id, $changed ) use ( &$seen ) {
+			$seen[] = (float) $changed->get_total();
+		};
+		add_action( 'woocommerce_order_status_on-hold', $hook, 10, 2 );
+
+		$result = $this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'product_id' => $product->get_id(),
+						'quantity'   => 2,
+					),
+				),
+				'extensions' => array( 'test-ext' => array( 'status' => OrderStatus::ON_HOLD ) ),
+			)
+		);
+
+		$this->assertSame( OrderStatus::ON_HOLD, $result['order']['status'] );
+		$this->assertSame( array( 14.0 ), $seen, 'The status hook runs once and sees the final total.' );
+		$this->assertSame( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * @testdox Should reduce the stock of a line sent with the quantity it has, when its stock was not reduced yet.
+	 *
+	 * @dataProvider feature_states
+	 * @param bool $enabled Whether the extensible abilities feature is on.
+	 */
+	public function test_same_quantity_reduces_stock_that_was_not_reduced( bool $enabled ): void {
+		$this->set_feature( $enabled );
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+		$order   = wc_create_order();
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		$item_id = $order->add_product( $product, 2 );
+		$order->save();
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 2,
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 8, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * Register an order field that sets the status of the order.
+	 */
+	private static function register_status_field(): void {
+		ExtensibleAbilities::register_field(
+			array(
+				'resource'       => 'order',
+				'namespace'      => 'test-ext',
+				'field'          => 'status',
+				'input_schema'   => array( 'type' => 'string' ),
+				'stage_callback' => static function ( \WC_Order $order, string $status ) {
+					$order->set_status( $status );
+				},
+			)
+		);
 	}
 }

@@ -57,7 +57,7 @@ trait OrderEditTrait {
 	private array $line_objects = array();
 
 	/**
-	 * Whether the input sent lines, so the totals are recalculated as the REST API does.
+	 * Whether the input adds, removes or changes lines, so the totals are recalculated as the REST API does.
 	 *
 	 * @var bool
 	 */
@@ -114,6 +114,7 @@ trait OrderEditTrait {
 		$this->removal_labels         = array();
 		$this->removed_lines          = array();
 		$this->deleted_lines          = array();
+		$this->editable               = 0 === $order->get_id() || $order->is_editable();
 	}
 
 	/**
@@ -133,6 +134,8 @@ trait OrderEditTrait {
 		$this->products_to_add = array_values( array_filter( $this->products_to_add, static fn( $entry ) => ! isset( $entry[2] ) || in_array( $entry[2], $lines, true ) ) );
 
 		$this->line_objects = array_values( array_filter( $this->line_objects, static fn( $entry ) => in_array( $entry[0], $lines, true ) ) );
+
+		$this->changed_product_lines = array_values( array_filter( $this->changed_product_lines, static fn( $item ) => in_array( $item, $lines, true ) ) );
 
 		$named    = array_column( $this->line_objects, 0 );
 		$previews = array_column( $this->products_to_add, 2 );
@@ -172,7 +175,7 @@ trait OrderEditTrait {
 			$coupons_changed = $coupons_changed || $item instanceof \WC_Order_Item_Coupon;
 		}
 
-		if ( $order->get_id() && ! $order->is_editable() ) {
+		if ( ! $this->editable ) {
 			return $changed ? self::order_not_editable( $order ) : $saving;
 		}
 		if ( $coupons_changed ) {

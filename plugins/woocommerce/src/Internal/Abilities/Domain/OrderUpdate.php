@@ -140,7 +140,7 @@ class OrderUpdate extends ActionableAbility {
 		}
 
 		if ( ! empty( $input['remove_items'] ) || ! empty( $input['shipping_lines'] ) || ! empty( $input['line_items'] ) ) {
-			$error = $this->editable ? $this->change_lines( $subject, $input ) : self::order_not_editable( $subject );
+			$error = $this->editable || ! self::sends_line_changes( $input ) ? $this->change_lines( $subject, $input ) : self::order_not_editable( $subject );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
@@ -303,9 +303,27 @@ class OrderUpdate extends ActionableAbility {
 			return $refused;
 		}
 
-		$this->lines_sent = true;
+		$this->lines_sent = self::sends_line_changes( $input );
 
 		return null;
+	}
+
+	/**
+	 * Whether the input adds, removes or changes a line. An entry with only the `extensions` of a stored line does not.
+	 *
+	 * @param array $input Ability input.
+	 * @return bool
+	 */
+	private static function sends_line_changes( array $input ): bool {
+		if ( ! empty( $input['remove_items'] ) ) {
+			return true;
+		}
+		foreach ( array_merge( $input['line_items'] ?? array(), $input['shipping_lines'] ?? array() ) as $line ) {
+			if ( ! isset( $line['id'], $line['extensions'] ) || ! empty( array_diff_key( $line, array_flip( array( 'id', 'extensions' ) ) ) ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

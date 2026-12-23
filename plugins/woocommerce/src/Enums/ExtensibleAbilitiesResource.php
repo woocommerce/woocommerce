@@ -50,6 +50,9 @@ final class ExtensibleAbilitiesResource {
 	 * The lines of an order: line items, shipping, fee, tax and coupon lines. The ID is the item ID, and the type
 	 * is the item type, such as `line_item` or `shipping`. No list ability runs query filters on it.
 	 *
+	 * A field that sets the price of a line item sets its subtotal and its total. When the coupons of the order are applied
+	 * again, such as after a product is added, WooCommerce calculates the total from the subtotal.
+	 *
 	 * @var string
 	 */
 	public const ORDER_ITEM = 'order_item';
