@@ -118,7 +118,7 @@ class WC_Admin_Tests_API_Reports_Performance_Indicators extends WC_REST_Unit_Tes
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 3, count( $reports ) );
+		$this->assertCount( 3, $reports );
 
 		$this->assertEquals( 'orders/orders_count', $reports[0]['stat'] );
 		$this->assertEquals( 'Orders', $reports[0]['label'] );
@@ -180,7 +180,7 @@ class WC_Admin_Tests_API_Reports_Performance_Indicators extends WC_REST_Unit_Tes
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 5, count( $properties ) );
+		$this->assertCount( 5, $properties );
 		$this->assertArrayHasKey( 'stat', $properties );
 		$this->assertArrayHasKey( 'chart', $properties );
 		$this->assertArrayHasKey( 'label', $properties );
@@ -199,7 +199,7 @@ class WC_Admin_Tests_API_Reports_Performance_Indicators extends WC_REST_Unit_Tes
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 3, count( $properties ) );
+		$this->assertCount( 3, $properties );
 		$this->assertArrayHasKey( 'stat', $properties );
 		$this->assertArrayHasKey( 'chart', $properties );
 		$this->assertArrayHasKey( 'label', $properties );
@@ -223,7 +223,7 @@ class WC_Admin_Tests_API_Reports_Performance_Indicators extends WC_REST_Unit_Tes
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 
 		$this->assertEquals( 'jetpack/stats/views', $reports[0]['stat'] );
 		$this->assertEquals( 'Views', $reports[0]['label'] );
@@ -243,7 +243,7 @@ class WC_Admin_Tests_API_Reports_Performance_Indicators extends WC_REST_Unit_Tes
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 
 		$this->assertEquals( 'jetpack/stats/views', $reports[0]['stat'] );
 		$this->assertEquals( 'Views', $reports[0]['label'] );
@@ -268,7 +268,7 @@ class WC_Admin_Tests_API_Reports_Performance_Indicators extends WC_REST_Unit_Tes
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 
 		$this->assertEquals( 'jetpack/stats/views', $reports[0]['stat'] );
 		$this->assertEquals( 'Views', $reports[0]['label'] );

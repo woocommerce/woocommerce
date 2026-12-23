@@ -66,7 +66,7 @@ class WC_Admin_Tests_API_Reports_Revenue_Stats extends WC_REST_Unit_Test_Case {
 		$data     = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $data ) ); // @todo Update results after implement report interface.
+		$this->assertCount( 2, $data ); // @todo Update results after implement report interface.
 		// $this->assertEquals( array(), $reports ); // @todo Update results after implement report interface.
 	}
 
@@ -94,12 +94,12 @@ class WC_Admin_Tests_API_Reports_Revenue_Stats extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 2, count( $properties ) );
+		$this->assertCount( 2, $properties );
 		$this->assertArrayHasKey( 'totals', $properties );
 		$this->assertArrayHasKey( 'intervals', $properties );
 
 		$totals = $properties['totals']['properties'];
-		$this->assertEquals( 12, count( $totals ) );
+		$this->assertCount( 12, $totals );
 		$this->assertArrayHasKey( 'gross_sales', $totals );
 		$this->assertArrayHasKey( 'total_sales', $totals );
 		$this->assertArrayHasKey( 'net_revenue', $totals );
@@ -114,7 +114,7 @@ class WC_Admin_Tests_API_Reports_Revenue_Stats extends WC_REST_Unit_Test_Case {
 		$this->assertArrayHasKey( 'segments', $totals );
 
 		$intervals = $properties['intervals']['items']['properties'];
-		$this->assertEquals( 6, count( $intervals ) );
+		$this->assertCount( 6, $intervals );
 		$this->assertArrayHasKey( 'interval', $intervals );
 		$this->assertArrayHasKey( 'date_start', $intervals );
 		$this->assertArrayHasKey( 'date_start_gmt', $intervals );
@@ -123,7 +123,7 @@ class WC_Admin_Tests_API_Reports_Revenue_Stats extends WC_REST_Unit_Test_Case {
 		$this->assertArrayHasKey( 'subtotals', $intervals );
 
 		$subtotals = $properties['intervals']['items']['properties']['subtotals']['properties'];
-		$this->assertEquals( 11, count( $subtotals ) );
+		$this->assertCount( 11, $subtotals );
 		$this->assertArrayHasKey( 'gross_sales', $subtotals );
 		$this->assertArrayHasKey( 'total_sales', $subtotals );
 		$this->assertArrayHasKey( 'net_revenue', $subtotals );
@@ -179,7 +179,7 @@ class WC_Admin_Tests_API_Reports_Revenue_Stats extends WC_REST_Unit_Test_Case {
 
 			// Then.
 			$this->assertEquals( 200, $response->get_status() );
-			$this->assertEquals( 2, count( $data ) );
+			$this->assertCount( 2, $data );
 		}
 	}
 }

@@ -166,7 +166,7 @@ class WC_Tests_Product_Data_Store extends WC_Unit_Test_Case {
 		$product      = WC_Helper_Product::create_grouped_product();
 		$read_product = new WC_Product_Grouped( $product->get_id() );
 		$this->assertEquals( 'Dummy Grouped Product', $read_product->get_name() );
-		$this->assertEquals( 2, count( $read_product->get_children() ) );
+		$this->assertCount( 2, $read_product->get_children() );
 	}
 
 	/**
@@ -178,7 +178,7 @@ class WC_Tests_Product_Data_Store extends WC_Unit_Test_Case {
 		$product        = WC_Helper_Product::create_grouped_product();
 		$simple_product = WC_Helper_Product::create_simple_product();
 		$this->assertEquals( 'Dummy Grouped Product', $product->get_name() );
-		$this->assertEquals( 2, count( $product->get_children() ) );
+		$this->assertCount( 2, $product->get_children() );
 		$children   = $product->get_children();
 		$children[] = $simple_product->get_id();
 		$product->set_children( $children );
@@ -186,7 +186,7 @@ class WC_Tests_Product_Data_Store extends WC_Unit_Test_Case {
 		$product->save();
 		// Reread from database.
 		$product = new WC_Product_Grouped( $product->get_id() );
-		$this->assertEquals( 3, count( $product->get_children() ) );
+		$this->assertCount( 3, $product->get_children() );
 		$this->assertEquals( 'Dummy Grouped Product 2', $product->get_name() );
 	}
 
@@ -264,7 +264,7 @@ class WC_Tests_Product_Data_Store extends WC_Unit_Test_Case {
 
 		$product = new WC_Product_Variable( $product->get_id() );
 
-		$this->assertEquals( 6, count( $product->get_children() ) );
+		$this->assertCount( 6, $product->get_children() );
 
 		$expected_prices['price'][ $children[0] ] = 8.00;
 		$expected_prices['price'][ $children[1] ] = 15.00;
@@ -356,7 +356,7 @@ class WC_Tests_Product_Data_Store extends WC_Unit_Test_Case {
 		$product  = new WC_Product_Variable( $product->get_id() );
 		$children = $product->get_children();
 		$this->assertEquals( $variation_2->get_id(), $children[1] );
-		$this->assertEquals( 2, count( $children ) );
+		$this->assertCount( 2, $children );
 
 		$expected_attributes = array( 'pa_color' => array( 'green', 'red' ) );
 		$this->assertEquals( $expected_attributes, $product->get_variation_attributes() );
@@ -875,7 +875,7 @@ class WC_Tests_Product_Data_Store extends WC_Unit_Test_Case {
 		$this->assertNotContains( $product4->get_id(), $results );
 
 		$results = $data_store->search_products( 'green', '', true, true, 1 );
-		$this->assertEquals( 1, count( array_diff( $results, array( 0 ) ) ) );
+		$this->assertCount( 1, array_diff( $results, array( 0 ) ) );
 
 		$results = $data_store->search_products( 'green', '', true, true, null, array( $product3->get_id() ) );
 		$this->assertNotContains( $product->get_id(), $results );

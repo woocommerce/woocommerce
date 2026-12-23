@@ -188,7 +188,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 		$fulfillments = $response->get_data();
 		$this->assertIsArray( $fulfillments );
 		$this->assertCount( 10, $fulfillments );
-		$this->assertEquals( 10, count( $fulfillments ) );
+		$this->assertCount( 10, $fulfillments );
 
 		foreach ( $fulfillments as $fulfillment ) {
 			$this->assertEquals( WC_Order::class, $fulfillment['entity_type'] );

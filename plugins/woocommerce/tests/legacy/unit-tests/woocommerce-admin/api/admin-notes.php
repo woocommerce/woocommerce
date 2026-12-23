@@ -224,7 +224,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 4, count( $notes ) );
+		$this->assertCount( 4, $notes );
 	}
 
 	/**
@@ -241,7 +241,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $notes ) );
+		$this->assertCount( 1, $notes );
 		$this->assertEquals( $notes[0]['title'], 'PHPUNIT_TEST_NOTE_2_TITLE' );
 		$this->assertEquals( $notes[0]['is_snoozable'], true );
 	}
@@ -259,7 +259,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $notes ) );
+		$this->assertCount( 1, $notes );
 		$this->assertEquals( $notes[0]['title'], 'PHPUNIT_TEST_NOTE_2_TITLE' );
 
 		$request = new WP_REST_Request( 'GET', $this->endpoint );
@@ -268,7 +268,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		// get_notes returns all results since 'status' is not one of actioned or unactioned.
-		$this->assertEquals( 3, count( $notes ) );
+		$this->assertCount( 3, $notes );
 	}
 
 	/**
@@ -283,7 +283,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $notes ) );
+		$this->assertCount( 1, $notes );
 		$this->assertEquals( $notes[0]['title'], 'PHPUNIT_TEST_NOTE_3_TITLE' );
 
 		// The test snoozed note's reminder date is an hour ago.
@@ -315,7 +315,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $notes ) );
+		$this->assertCount( 1, $notes );
 		$this->assertEquals( $notes[0]['title'], 'note from a-source' );
 	}
 
@@ -350,7 +350,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $notes ) );
+		$this->assertCount( 2, $notes );
 		$this->assertEquals( $notes[0]['title'], 'note from source-1' );
 		$this->assertEquals( $notes[1]['title'], 'note from source-2' );
 	}
@@ -372,7 +372,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 4, count( $notes ) );
+		$this->assertCount( 4, $notes );
 		$this->assertEquals( $notes[0]['title'], 'PHPUNIT_TEST_NOTE_1_TITLE' );
 		$this->assertEquals( $notes[0]['is_snoozable'], false );
 		$this->assertEquals( $notes[1]['title'], 'PHPUNIT_TEST_NOTE_2_TITLE' );
@@ -388,7 +388,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$notes    = $response->get_data();
 
-		$this->assertEquals( 4, count( $notes ) );
+		$this->assertCount( 4, $notes );
 		$this->assertEquals( $notes[0]['status'], Note::E_WC_ADMIN_NOTE_UNACTIONED );
 		$this->assertEquals( $notes[1]['status'], Note::E_WC_ADMIN_NOTE_UNACTIONED );
 		$this->assertEquals( $notes[2]['status'], Note::E_WC_ADMIN_NOTE_SNOOZED );
@@ -418,7 +418,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 19, count( $properties ) );
+		$this->assertCount( 19, $properties );
 
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertArrayHasKey( 'name', $properties );
@@ -506,7 +506,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 4, count( $notes ) );
+		$this->assertCount( 4, $notes );
 	}
 
 	/**
@@ -526,7 +526,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $notes ) );
+		$this->assertCount( 2, $notes );
 	}
 
 	/**
@@ -547,7 +547,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 
 		$response = $this->server->dispatch( new WP_REST_Request( 'DELETE', $this->endpoint . '/delete/all' ) );
 		$notes    = $response->get_data();
-		$this->assertEquals( 4, count( $notes ) );
+		$this->assertCount( 4, $notes );
 
 		$request = new WP_REST_Request( 'PUT', $this->endpoint . '/update' );
 		$request->set_body_params(
@@ -561,7 +561,7 @@ class WC_Admin_Tests_API_Admin_Notes extends WC_REST_Unit_Test_Case {
 		$notes    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $notes ) );
+		$this->assertCount( 2, $notes );
 		foreach ( $notes as $note ) {
 			$this->assertFalse( $note['is_deleted'] );
 		}

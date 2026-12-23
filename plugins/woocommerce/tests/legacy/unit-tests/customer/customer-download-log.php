@@ -143,7 +143,7 @@ class WC_Tests_Customer_Download_Log extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertEquals( 1, count( $download_logs ), 'After single download, permission should have one download log in database.' );
+		$this->assertCount( 1, $download_logs, 'After single download, permission should have one download log in database.' );
 
 		$download_log = current( $download_logs );
 

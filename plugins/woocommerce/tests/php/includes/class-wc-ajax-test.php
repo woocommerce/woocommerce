@@ -1895,7 +1895,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->assertSame( $expected_total, $response['pagination']['total'] );
 			$this->assertContains( $first_rate_id, $rate_ids );
 			$this->assertContains( $second_rate_id, $rate_ids );
-			$this->assertSame( count( $rate_ids ), count( array_unique( $rate_ids ) ) );
+			$this->assertCount( count( $rate_ids ), array_unique( $rate_ids ) );
 		} finally {
 			unset( $_GET['security'], $_GET['term'], $_GET['page'], $_GET['per_page'] );
 			$wpdb->delete( $wpdb->prefix . 'woocommerce_tax_rate_locations', array( 'tax_rate_id' => $first_rate_id ) );

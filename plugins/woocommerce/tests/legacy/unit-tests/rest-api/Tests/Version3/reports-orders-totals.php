@@ -65,7 +65,7 @@ class WC_Tests_API_Reports_Orders_Totals extends WC_REST_Unit_Test_Case {
 		}
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( count( wc_get_order_statuses() ), count( $report ) );
+		$this->assertCount( count( wc_get_order_statuses() ), $report );
 		$this->assertEquals( $data, $report );
 	}
 
@@ -98,7 +98,7 @@ class WC_Tests_API_Reports_Orders_Totals extends WC_REST_Unit_Test_Case {
 		$report   = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( count( wc_get_order_statuses() ), count( $report ) );
+		$this->assertCount( count( wc_get_order_statuses() ), $report );
 		foreach ( $report as $data ) {
 			if ( array_key_exists( 'wc-' . $data['slug'], $order_counts ) ) {
 				$this->assertEquals( $order_counts[ 'wc-' . $data['slug'] ], $data['total'], 'Status: ' . $data['slug'] );
@@ -132,7 +132,7 @@ class WC_Tests_API_Reports_Orders_Totals extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 3, count( $properties ) );
+		$this->assertCount( 3, $properties );
 		$this->assertArrayHasKey( 'slug', $properties );
 		$this->assertArrayHasKey( 'name', $properties );
 		$this->assertArrayHasKey( 'total', $properties );

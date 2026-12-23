@@ -269,7 +269,7 @@ class Products extends ControllerTestCase {
 		$data     = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $data ) );
+		$this->assertCount( 1, $data );
 		$this->assertArrayHasKey( 'sku', $data[0] );
 		$this->assertEquals( 'search-for-this-value', $data[0]['sku'] );
 	}

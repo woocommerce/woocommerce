@@ -177,7 +177,7 @@ class WC_Tests_Customer_Functions extends WC_Unit_Test_Case {
 		$order3->save();
 
 		$downloads = wc_get_customer_available_downloads( $customer_id );
-		$this->assertEquals( 0, count( $downloads ) );
+		$this->assertCount( 0, $downloads );
 
 		// Link orders that haven't been linked.
 		$linked = wc_update_new_customer_past_orders( $customer_id );
@@ -189,7 +189,7 @@ class WC_Tests_Customer_Functions extends WC_Unit_Test_Case {
 
 		// Test download permissions.
 		$downloads = wc_get_customer_available_downloads( $customer_id );
-		$this->assertEquals( 1, count( $downloads ) );
+		$this->assertCount( 1, $downloads );
 
 		// Don't link linked orders again.
 		$linked = wc_update_new_customer_past_orders( $customer_id );
@@ -473,11 +473,11 @@ class WC_Tests_Customer_Functions extends WC_Unit_Test_Case {
 		$download_2->save();
 
 		$permissions = wc_get_customer_download_permissions( $customer_id_1 );
-		$this->assertEquals( 1, count( $permissions ) );
+		$this->assertCount( 1, $permissions );
 		$this->assertEquals( $download_1->get_id(), $permissions[0]->permission_id );
 
 		$permissions = wc_get_customer_download_permissions( $customer_id_2 );
-		$this->assertEquals( 1, count( $permissions ) );
+		$this->assertCount( 1, $permissions );
 		$this->assertEquals( $download_2->get_id(), $permissions[0]->permission_id );
 	}
 
@@ -513,7 +513,7 @@ class WC_Tests_Customer_Functions extends WC_Unit_Test_Case {
 		$cust_download->save();
 
 		$downloads = wc_get_customer_available_downloads( $customer_id );
-		$this->assertEquals( 1, count( $downloads ) );
+		$this->assertCount( 1, $downloads );
 
 		$download = current( $downloads );
 		$this->assertEquals( $prod_download->get_id(), $download['download_id'] );

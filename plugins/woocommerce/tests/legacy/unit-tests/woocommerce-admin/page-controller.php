@@ -43,9 +43,9 @@ class WC_Admin_Tests_Page_Controller extends WP_UnitTestCase {
 
 		$breadcrumbs = $controller->get_breadcrumbs();
 
-		$this->assertEquals(
+		$this->assertCount(
 			2,
-			count( $breadcrumbs ),
+			$breadcrumbs,
 			'Orders page should have 2 breadcrumbs items.'
 		);
 
@@ -107,9 +107,9 @@ class WC_Admin_Tests_Page_Controller extends WP_UnitTestCase {
 
 		$breadcrumbs = $controller->get_breadcrumbs();
 
-		$this->assertEquals(
+		$this->assertCount(
 			3,
-			count( $breadcrumbs ),
+			$breadcrumbs,
 			'Coupons page should have 3 breadcrumbs items.'
 		);
 

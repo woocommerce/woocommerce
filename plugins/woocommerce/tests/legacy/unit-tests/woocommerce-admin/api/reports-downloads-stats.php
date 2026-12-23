@@ -112,7 +112,7 @@ class WC_Admin_Tests_API_Reports_Downloads_Stats extends WC_REST_Unit_Test_Case 
 		);
 		$this->assertEquals( $today_interval, $reports['intervals'][0] );
 
-		$this->assertEquals( 8, count( $reports['intervals'] ) );
+		$this->assertCount( 8, $reports['intervals'] );
 		$this->assertEquals( 0, $reports['intervals'][1]['subtotals']->download_count );
 
 		// Test sorting by download_count.
@@ -347,16 +347,16 @@ class WC_Admin_Tests_API_Reports_Downloads_Stats extends WC_REST_Unit_Test_Case 
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 2, count( $properties ) );
+		$this->assertCount( 2, $properties );
 		$this->assertArrayHasKey( 'totals', $properties );
 		$this->assertArrayHasKey( 'intervals', $properties );
 
 		$totals = $properties['totals']['properties'];
-		$this->assertEquals( 1, count( $totals ) );
+		$this->assertCount( 1, $totals );
 		$this->assertArrayHasKey( 'download_count', $totals );
 
 		$intervals = $properties['intervals']['items']['properties'];
-		$this->assertEquals( 6, count( $intervals ) );
+		$this->assertCount( 6, $intervals );
 		$this->assertArrayHasKey( 'interval', $intervals );
 		$this->assertArrayHasKey( 'date_start', $intervals );
 		$this->assertArrayHasKey( 'date_start_gmt', $intervals );
@@ -365,7 +365,7 @@ class WC_Admin_Tests_API_Reports_Downloads_Stats extends WC_REST_Unit_Test_Case 
 		$this->assertArrayHasKey( 'subtotals', $intervals );
 
 		$subtotals = $properties['intervals']['items']['properties']['subtotals']['properties'];
-		$this->assertEquals( 1, count( $subtotals ) );
+		$this->assertCount( 1, $subtotals );
 		$this->assertArrayHasKey( 'download_count', $subtotals );
 	}
 }

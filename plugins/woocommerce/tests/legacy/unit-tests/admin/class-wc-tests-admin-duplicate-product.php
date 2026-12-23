@@ -50,7 +50,7 @@ class WC_Tests_Admin_Duplicate_Product extends WC_Unit_Test_Case {
 		$product_children   = $product->get_children();
 		$duplicate_children = $duplicate->get_children();
 		$child_count        = count( $product_children );
-		$this->assertEquals( $child_count, count( $duplicate_children ) );
+		$this->assertCount( $child_count, $duplicate_children );
 
 		for ( $i = 0; $i < $child_count; $i++ ) {
 			$product_child   = wc_get_product( $product_children[ $i ] );
@@ -119,7 +119,7 @@ class WC_Tests_Admin_Duplicate_Product extends WC_Unit_Test_Case {
 
 			$duplicate_children = $duplicate->get_children();
 
-			$this->assertEquals( 6, count( $duplicate_children ) );
+			$this->assertCount( 6, $duplicate_children );
 			foreach ( $slug_match as $key => $slug ) {
 				$child = wc_get_product( $duplicate_children[ $key ] );
 				$this->assertEquals( $slug, $child->get_slug() );

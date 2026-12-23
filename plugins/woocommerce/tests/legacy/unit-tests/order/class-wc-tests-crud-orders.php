@@ -774,7 +774,7 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 		$order->calculate_taxes();
 
 		$tax = $order->get_taxes();
-		$this->assertEquals( 1, count( $tax ) );
+		$this->assertCount( 1, $tax );
 		$this->assertEquals( 'US-TAX-1', current( $tax )->get_name() );
 	}
 
@@ -2018,10 +2018,10 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 		$order2->set_billing_email( 'coupontest@example.com' );
 
 		$order1->apply_coupon( 'usage-limit-coupon' );
-		$this->assertEquals( 1, count( $order1->get_coupons() ) );
+		$this->assertCount( 1, $order1->get_coupons() );
 
 		$order2->apply_coupon( 'usage-limit-coupon' );
-		$this->assertEquals( 0, count( $order2->get_coupons() ) );
+		$this->assertCount( 0, $order2->get_coupons() );
 	}
 
 	/**

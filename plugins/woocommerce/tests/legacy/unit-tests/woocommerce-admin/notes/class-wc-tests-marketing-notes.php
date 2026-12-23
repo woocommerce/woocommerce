@@ -36,7 +36,7 @@ class WC_Admin_Tests_Marketing_Notes extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertEquals( 1, count( $notes ) );
+		$this->assertCount( 1, $notes );
 
 		// Opt out of WooCommerce marketing.
 		update_option( 'woocommerce_show_marketplace_suggestions', 'no' );
@@ -48,7 +48,7 @@ class WC_Admin_Tests_Marketing_Notes extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertEquals( 0, count( $notes ) );
+		$this->assertCount( 0, $notes );
 	}
 
 	/**
@@ -71,6 +71,6 @@ class WC_Admin_Tests_Marketing_Notes extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertEquals( 0, count( $notes ) );
+		$this->assertCount( 0, $notes );
 	}
 }

@@ -177,7 +177,7 @@ class WC_Admin_Tests_API_Product_Attributes extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 6, count( $properties ) );
+		$this->assertCount( 6, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertEquals( array( 'integer', 'string' ), $properties['id']['type'] );
 		$this->assertArrayHasKey( 'name', $properties );
@@ -198,7 +198,7 @@ class WC_Admin_Tests_API_Product_Attributes extends WC_REST_Unit_Test_Case {
 		$attributes = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 3, count( $attributes ) );
+		$this->assertCount( 3, $attributes );
 
 		// Ensure our custom attribute is not in the results (proof of core endpoint).
 		$names = wp_list_pluck( $attributes, 'name' );
@@ -221,7 +221,7 @@ class WC_Admin_Tests_API_Product_Attributes extends WC_REST_Unit_Test_Case {
 		$attributes = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $attributes ) );
+		$this->assertCount( 2, $attributes );
 
 		// Results should include "number" and "Numeric Size".
 		$names = wp_list_pluck( $attributes, 'name' );
@@ -332,7 +332,7 @@ class WC_Admin_Tests_API_Product_Attributes extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 6, count( $properties ) );
+		$this->assertCount( 6, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertEquals( array( 'integer', 'string' ), $properties['id']['type'] );
 		$this->assertArrayHasKey( 'name', $properties );
@@ -364,7 +364,7 @@ class WC_Admin_Tests_API_Product_Attributes extends WC_REST_Unit_Test_Case {
 		$terms    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 3, count( $terms ) );
+		$this->assertCount( 3, $terms );
 
 		$slugs = wp_list_pluck( $terms, 'slug' );
 		$this->assertContains( 'small', $slugs );
@@ -383,7 +383,7 @@ class WC_Admin_Tests_API_Product_Attributes extends WC_REST_Unit_Test_Case {
 		$terms    = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 10, count( $terms ) );
+		$this->assertCount( 10, $terms );
 		$this->assertEquals( '1', $terms[0]['slug'] );
 		$this->assertEquals( 1, $terms[0]['count'] );
 		$this->assertEquals( 0, $terms[1]['count'] );
