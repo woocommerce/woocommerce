@@ -128,7 +128,9 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 * Set up all the hooks for maintaining and populating table data.
 	 */
 	public static function init() {
-		add_action( 'user_register', array( __CLASS__, 'handle_user_added' ), 10, 2 );
+		if ( ! is_multisite() ) {
+			add_action( 'user_register', array( __CLASS__, 'handle_user_added' ), 10, 2 );
+		}
 		add_action( 'add_user_to_blog', array( __CLASS__, 'handle_user_added' ) );
 		add_action( 'woocommerce_new_customer', array( __CLASS__, 'update_registered_customer' ) );
 
@@ -1073,6 +1075,9 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 *
 	 * Skips the accounts that wc_create_new_customer() creates, which always carry a source. They start with the
 	 * customer role and can get their final role later, so the other customer hooks record them.
+	 *
+	 * On multisite only add_user_to_blog runs this, because wpmu_create_user() gives a new user the default role and
+	 * removes it after user_register.
 	 *
 	 * @internal
 	 *
