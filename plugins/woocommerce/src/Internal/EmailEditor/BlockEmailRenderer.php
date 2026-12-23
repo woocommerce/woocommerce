@@ -157,7 +157,15 @@ class BlockEmailRenderer {
 			// before sending, and an \Error (e.g. a TypeError from an
 			// unresolvable template) must also fall back to the classic
 			// pipeline instead of fataling the request that triggered the email.
-			wc_caught_exception( $e, __METHOD__, array( $email_post, $woo_content, $wc_email ) );
+			// Log IDs only: the email object and content can hold private data.
+			wc_caught_exception(
+				$e,
+				__METHOD__,
+				array(
+					'email_id' => $wc_email->id,
+					'post_id'  => $email_post ? $email_post->ID : null,
+				)
+			);
 			// Remove the filter in case of exception.
 			if ( isset( $filter_callback ) ) {
 				remove_filter( 'woocommerce_email_editor_rendering_email_context', $filter_callback );

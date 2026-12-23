@@ -572,6 +572,33 @@ class BlockEmailRendererTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Logs only the email and post IDs when rendering fails, not the email object or its content.
+	 */
+	public function testItLogsOnlyIdsWhenRenderingFails(): void {
+		$this->skip_if_unsupported_environment();
+		$throw = function () {
+			throw new \RuntimeException( 'Render failed.' );
+		};
+		add_filter( 'woocommerce_email_editor_rendering_email_context', $throw, 20 );
+		$logged_args = null;
+		$capture     = function ( $exception, $method, $args ) use ( &$logged_args ) {
+			unset( $exception, $method ); // Avoid parameter not used PHPCS errors.
+			$logged_args = $args;
+		};
+		add_action( 'woocommerce_caught_exception', $capture, 10, 3 );
+
+		$this->block_email_renderer->maybe_render_block_email( $this->create_test_email_mock( 'customer@test.com' ) );
+
+		$this->assertSame(
+			array(
+				'email_id' => 'test_email',
+				'post_id'  => $this->email_post->ID,
+			),
+			$logged_args
+		);
+	}
+
+	/**
 	 * Mock of the test email with the given recipient.
 	 *
 	 * @param string $recipient Recipient list.
