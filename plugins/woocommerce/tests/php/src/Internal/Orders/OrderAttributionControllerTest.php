@@ -494,6 +494,29 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Test that is_tracking_allowed() normalizes string filter values.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_is_tracking_allowed_normalizes_string_filter_values(): void {
+		foreach ( array( 'no', 'false', '0' ) as $value ) {
+			$callback = static function () use ( $value ) {
+				return $value;
+			};
+			add_filter( 'wc_order_attribution_allow_tracking', $callback );
+			$this->assertFalse( $this->attribution_class->is_tracking_allowed(), "String '{$value}' should not allow tracking." );
+			remove_filter( 'wc_order_attribution_allow_tracking', $callback );
+		}
+
+		$callback = static function () {
+			return 'yes';
+		};
+		add_filter( 'wc_order_attribution_allow_tracking', $callback );
+		$this->assertTrue( $this->attribution_class->is_tracking_allowed() );
+		remove_filter( 'wc_order_attribution_allow_tracking', $callback );
+	}
+
+	/**
 	 * Test that is_tracking_allowed() rechecks the allow-tracking filter.
 	 *
 	 * @since x.x.x

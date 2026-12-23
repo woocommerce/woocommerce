@@ -378,7 +378,11 @@ class OrderAttributionController implements RegisterHooksInterface {
 		 *
 		 * @param bool $allow_tracking True to allow tracking, false to disable.
 		 */
-		return (bool) apply_filters( 'wc_order_attribution_allow_tracking', true );
+		$allow_tracking = apply_filters( 'wc_order_attribution_allow_tracking', true );
+
+		// Normalize string values such as 'no'/'false' returned by consent
+		// plugins; a plain (bool) cast would treat them as true.
+		return is_string( $allow_tracking ) ? wc_string_to_bool( $allow_tracking ) : (bool) $allow_tracking;
 	}
 
 	/**
