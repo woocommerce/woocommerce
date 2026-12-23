@@ -109,8 +109,8 @@ const parseAlert = ( name ) => {
 	return [ { kind, ts } ];
 };
 
-const readClosedAlerts = ( { runId, name } ) => {
-	const downloadPath = mkdtempSync( path.join( tmpdir(), 'closed-alerts-' ) );
+const readArtifact = ( { runId, name }, fileName ) => {
+	const downloadPath = mkdtempSync( path.join( tmpdir(), 'close-alerts-' ) );
 	runGh( [
 		'run',
 		'download',
@@ -122,13 +122,18 @@ const readClosedAlerts = ( { runId, name } ) => {
 		'--dir',
 		downloadPath,
 	] );
-	const closed = readFileSync(
-		path.join( downloadPath, path.basename( closedAlertsPath ) ),
+	const content = readFileSync(
+		path.join( downloadPath, fileName ),
 		'utf-8'
 	);
 	rmSync( downloadPath, { recursive: true } );
-	return closed.split( '\n' ).filter( Boolean );
+	return content;
 };
+
+const readClosedAlerts = ( artifact ) =>
+	readArtifact( artifact, path.basename( closedAlertsPath ) )
+		.split( '\n' )
+		.filter( Boolean );
 
 const listOpenAlerts = () => {
 	const oldestAlert = checkedAt - ALERT_MAX_AGE;
@@ -150,19 +155,21 @@ const listOpenAlerts = () => {
 		);
 };
 
-// The start of the nightly this publish took, found like `nightly-commit.sh` does: by its commit record, not by its
-// result, because a nightly that succeeds without a record leaves the one before as the newest.
+// The start of the last nightly that recorded the published commit. By record, not by result, because a nightly that
+// succeeds without one leaves the one before as the newest. By commit, not by time, because another nightly can leave
+// its record while the publish reads which one is the newest.
 const publishedNightlyStart = () => {
-	const [ published ] = listTrunkArtifacts(
+	const published = listTrunkArtifacts(
 		'nightly-builds.yml',
 		[ 'schedule', 'workflow_dispatch' ],
 		checkedAt - RERUN_MAX_AGE
 	)
-		.filter(
-			( { name, createdAt } ) =>
-				NIGHTLY_RECORD_NAME.test( name ) && createdAt < checkedAt
-		)
-		.sort( ( a, b ) => b.createdAt - a.createdAt );
+		.filter( ( { name } ) => NIGHTLY_RECORD_NAME.test( name ) )
+		.sort( ( a, b ) => b.createdAt - a.createdAt )
+		.find(
+			( record ) =>
+				readArtifact( record, 'nightly-commit.txt' ).trim() === commit
+		);
 	if ( ! published ) {
 		return 0;
 	}

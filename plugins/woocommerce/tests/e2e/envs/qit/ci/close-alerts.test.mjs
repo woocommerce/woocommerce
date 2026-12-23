@@ -18,6 +18,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 
 const CLOSE_ALERTS = path.join( import.meta.dirname, 'close-alerts.mjs' );
 const COMMIT = 'c'.repeat( 40 );
+const OTHER_COMMIT = 'd'.repeat( 40 );
 const RUN_ID = 90;
 const RUN_URL = `https://github.com/woocommerce/woocommerce/actions/runs/${ RUN_ID }`;
 const CHECKED_AT = '2026-12-23T07:49:00Z';
@@ -43,7 +44,8 @@ if ( args[ 0 ] === 'run' ) {
 	if ( artifact?.content === undefined ) {
 		fail( 'no artifact matches' );
 	}
-	writeFileSync( value( '--dir' ) + '/closed-alerts.txt', artifact.content );
+	const file = artifact.name.startsWith( 'nightly-commit-' ) ? 'nightly-commit.txt' : 'closed-alerts.txt';
+	writeFileSync( value( '--dir' ) + '/' + file, artifact.content );
 	process.exit( 0 );
 }
 const param = ( name ) => command.match( new RegExp( '\\\\b' + name + '=(\\\\w+)' ) )?.[ 1 ];
@@ -130,7 +132,8 @@ afterEach( () => {
 
 const slackTs = ( time ) => `${ Date.parse( time ) / 1000 }.000100`;
 
-// Each attempt is [ result, when it started, when it ended ], and only a `recorded` one left the record of its commit.
+// Each attempt is [ result, when it started, when it ended, commit ], and only a `recorded` one left the record of its
+// commit, by default the published one.
 const addNightly = ( id, attempts, event = 'schedule' ) => {
 	github.workflows[ 'nightly-builds.yml' ].push( {
 		id,
@@ -142,12 +145,13 @@ const addNightly = ( id, attempts, event = 'schedule' ) => {
 		run_started_at: startedAt,
 	} ) );
 	github.artifacts[ id ] = attempts.flatMap(
-		( [ result, , endedAt ], index ) =>
+		( [ result, , endedAt, commit = COMMIT ], index ) =>
 			result === 'recorded'
 				? [
 						{
 							name: `nightly-commit-${ index + 1 }`,
 							created_at: endedAt,
+							content: `${ commit }\n`,
 						},
 					]
 				: []
@@ -329,7 +333,12 @@ const nightlyNotFixed = [
 		'the nightly after the alert was recorded too late for this publish',
 		[
 			[ 'recorded', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ],
-			[ 'recorded', '2026-12-23T07:45:00Z', '2026-12-23T07:49:30Z' ],
+			[
+				'recorded',
+				'2026-12-23T07:45:00Z',
+				'2026-12-23T07:49:30Z',
+				OTHER_COMMIT,
+			],
 		],
 	],
 	[
@@ -365,6 +374,13 @@ const nightlyFixed = [
 			[ 'unrecorded', '2026-12-23T00:03:00Z' ],
 			[ 'recorded', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
 			[ 'unrecorded', '2026-12-23T07:30:00Z' ],
+		],
+	],
+	[
+		'a nightly recorded the published commit again while this publish was checking which one is the newest',
+		[
+			[ 'recorded', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ],
+			[ 'recorded', '2026-12-23T07:45:00Z', '2026-12-23T07:49:01Z' ],
 		],
 	],
 	[
