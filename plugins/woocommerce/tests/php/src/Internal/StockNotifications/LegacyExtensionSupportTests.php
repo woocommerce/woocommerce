@@ -246,7 +246,8 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	 */
 	public function test_extension_form_override_is_replaced( string $contents, bool $was_installed ): void {
 		if ( $was_installed ) {
-			update_option( 'wc_bis_version', '3.3.6', true );
+			// Not autoloaded, as an options cleanup can leave it.
+			update_option( 'wc_bis_version', '3.3.6', false );
 		}
 		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
 		$this->init_stock_notifications_services();

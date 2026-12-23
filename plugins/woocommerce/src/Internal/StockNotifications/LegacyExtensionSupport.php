@@ -207,8 +207,8 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 			return $template;
 		}
 
-		// The extension autoloads this option. get_option() would run a query on stores that don't have it.
-		$was_installed = isset( wp_load_alloptions()['wc_bis_version'] );
+		// The extension saves this option when it's installed, and it stays after the extension is removed.
+		$was_installed = false !== get_option( 'wc_bis_version' );
 
 		return $was_installed || preg_match( '/wc_bis_(product|send)_form|woocommerce_bis_/', $contents ) ? $default : $template;
 	}
