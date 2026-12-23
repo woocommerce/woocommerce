@@ -252,7 +252,7 @@ class ProductStockAdmin {
 		</div>';
 	}
 
-	// phpcs:disable WordPress.Security.NonceVerification -- Core checks the nonce and the capability before it fires each of these hooks.
+	// phpcs:disable WordPress.Security.NonceVerification -- Core checks the nonce before these hooks.
 
 	/**
 	 * Save the POS fields of the Inventory tab. Core saves the product after this hook.

@@ -67,7 +67,7 @@ class ProductInventoryService {
 		$table_name   = $this->get_table_name();
 		$placeholders = implode( ', ', array_fill( 0, count( $product_ids ), '%d' ) );
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in. $placeholders has one %d for each id.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Trusted table name and generated placeholders.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT product_id, quantity FROM {$table_name} WHERE location_id = %d AND product_id IN ( {$placeholders} )",

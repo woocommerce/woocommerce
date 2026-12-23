@@ -96,7 +96,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 			$product_stock_admin = wc_get_container()->get( ProductStockAdmin::class );
 			if ( $product_stock_admin->is_active() ) {
-				$product_stock_admin->render_product_table( $product_object, $default_stock_amount ); // @phpstan-ignore variable.undefined (The including meta box supplies $product_object.)
+				$product_stock_admin->render_product_table( $product_object, $default_stock_amount ); // @phpstan-ignore variable.undefined (Set by the meta box.)
 			} else {
 				woocommerce_wp_text_input(
 					array(

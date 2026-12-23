@@ -277,7 +277,7 @@ defined( 'ABSPATH' ) || exit;
 					<?php
 					$product_stock_admin = wc_get_container()->get( ProductStockAdmin::class );
 					if ( $product_stock_admin->is_active() ) {
-						$product_stock_admin->render_variation_table( $variation_object, $product_object, (int) $loop ); // @phpstan-ignore variable.undefined, variable.undefined (The including meta box supplies these variables.)
+						$product_stock_admin->render_variation_table( $variation_object, $product_object, (int) $loop ); // @phpstan-ignore variable.undefined, variable.undefined (Set by the meta box.)
 					} else {
 						woocommerce_wp_text_input(
 							array(
