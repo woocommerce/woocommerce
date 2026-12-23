@@ -21,6 +21,8 @@ class UcpSwitchAbility implements AbilityDefinition {
 	/**
 	 * Ability name.
 	 *
+	 * @since 11.5.0
+	 *
 	 * @return string
 	 */
 	public static function get_name(): string {
@@ -29,6 +31,8 @@ class UcpSwitchAbility implements AbilityDefinition {
 
 	/**
 	 * Registration arguments.
+	 *
+	 * @since 11.5.0
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -74,8 +78,8 @@ class UcpSwitchAbility implements AbilityDefinition {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
-					'destructive' => false,
+					'idempotent'  => false,
+					'destructive' => true,
 				),
 			),
 		);
@@ -83,6 +87,8 @@ class UcpSwitchAbility implements AbilityDefinition {
 
 	/**
 	 * Turn AI shopping on or off.
+	 *
+	 * @since 11.5.0
 	 *
 	 * @param array<string, mixed> $input Ability input.
 	 * @return array<string, mixed>|\WP_Error

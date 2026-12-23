@@ -105,6 +105,9 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $meta['mcp']['public'] );
 		$this->assertTrue( $meta['annotations']['readonly'] );
 		$this->assertFalse( wp_get_ability( RunCheckAbility::NAME )->get_meta()['annotations']['idempotent'] );
+		$switch_annotations = wp_get_ability( UcpSwitchAbility::NAME )->get_meta()['annotations'];
+		$this->assertTrue( $switch_annotations['destructive'], 'Turning AI shopping off overwrites a setting the merchant chose' );
+		$this->assertFalse( $switch_annotations['idempotent'], 'A destructive update stays non-idempotent so the run endpoint keeps POST' );
 	}
 
 	/**
@@ -132,14 +135,11 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
 		$ability = wp_get_ability( UcpSwitchAbility::NAME );
 
-		$this->assertSame(
-			array(
-				'enabled'        => true,
-				'status'         => UcpSwitch::STATUS_ACTIVE,
-				'failing_checks' => array(),
-			),
-			$ability->execute( array( 'enabled' => true ) )
-		);
+		$result = $ability->execute( array( 'enabled' => true ) );
+
+		$this->assertTrue( $result['enabled'] );
+		$this->assertSame( UcpSwitch::STATUS_ACTIVE, $result['status'] );
+		$this->assertSame( array(), $result['failing_checks'] );
 		$this->assertTrue( UcpUtils::is_enabled() );
 
 		$this->assertSame( UcpSwitch::STATUS_OFF, $ability->execute( array( 'enabled' => false ) )['status'] );
