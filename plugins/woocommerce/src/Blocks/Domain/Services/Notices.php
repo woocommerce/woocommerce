@@ -43,7 +43,7 @@ class Notices {
 	public function init() {
 		add_action(
 			'after_setup_theme',
-			function () {
+			function (): void {
 				/**
 				 * Allow classic theme developers to opt-in to using block notices.
 				 *

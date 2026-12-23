@@ -104,14 +104,14 @@ class BatchProcessingController {
 	public function __construct() {
 		add_action(
 			self::WATCHDOG_ACTION_NAME,
-			function () {
+			function (): void {
 				$this->handle_watchdog_action();
 			}
 		);
 
 		add_action(
 			self::PROCESS_SINGLE_BATCH_ACTION_NAME,
-			function ( $batch_process ) {
+			function ( $batch_process ): void {
 				$this->process_next_batch_for_single_processor( $batch_process );
 			},
 			10,
@@ -120,7 +120,7 @@ class BatchProcessingController {
 
 		add_action(
 			'shutdown',
-			function () {
+			function (): void {
 				$this->remove_or_retry_failed_processors();
 			}
 		);

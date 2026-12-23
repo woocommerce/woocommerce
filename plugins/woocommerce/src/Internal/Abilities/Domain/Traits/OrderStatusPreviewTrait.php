@@ -22,7 +22,7 @@ trait OrderStatusPreviewTrait {
 	 * @param string    $status Status.
 	 */
 	private static function preview_status( \WC_Order $order, string $status ): void {
-		( function () use ( $status ) {
+		( function () use ( $status ): void {
 			$this->changes['status'] = $status;
 		} )->call( $order );
 	}
@@ -35,7 +35,7 @@ trait OrderStatusPreviewTrait {
 	 */
 	private static function end_status_preview( \WC_Order $order ): string {
 		$seen = $order->get_status( 'edit' );
-		( function () {
+		( function (): void {
 			unset( $this->changes['status'] );
 			$this->status_transition = false;
 		} )->call( $order );

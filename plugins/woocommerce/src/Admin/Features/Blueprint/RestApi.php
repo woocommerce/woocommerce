@@ -186,7 +186,7 @@ class RestApi {
 		if ( isset( $payload['plugins'] ) ) {
 			$exporter->on_before_export(
 				'installPlugin',
-				function ( ExportInstallPluginSteps $exporter ) use ( $payload ) {
+				function ( ExportInstallPluginSteps $exporter ) use ( $payload ): void {
 					$exporter->filter(
 						function ( array $plugins ) use ( $payload ) {
 							return array_intersect_key( $plugins, array_flip( $payload['plugins'] ) );
@@ -199,7 +199,7 @@ class RestApi {
 		if ( isset( $payload['themes'] ) ) {
 			$exporter->on_before_export(
 				'installTheme',
-				function ( ExportInstallThemeSteps $exporter ) use ( $payload ) {
+				function ( ExportInstallThemeSteps $exporter ) use ( $payload ): void {
 					$exporter->filter(
 						function ( array $plugins ) use ( $payload ) {
 							return array_intersect_key( $plugins, array_flip( $payload['themes'] ) );

@@ -608,7 +608,7 @@ class OrdersTableQuery {
 
 		array_walk(
 			$query,
-			function ( &$sub_query ) {
+			function ( &$sub_query ): void {
 				$sub_query = $this->map_gmt_and_post_keys_to_hpos_keys( $sub_query );
 			}
 		);
@@ -668,7 +668,7 @@ class OrdersTableQuery {
 
 		array_walk_recursive(
 			$this->args['date_query'],
-			function ( &$value, $key ) use ( $legacy_columns, $table_mapping, $wpdb ) {
+			function ( &$value, $key ) use ( $legacy_columns, $table_mapping, $wpdb ): void {
 				if ( 'column' !== $key ) {
 					return;
 				}

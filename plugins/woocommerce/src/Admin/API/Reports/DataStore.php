@@ -373,7 +373,7 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 		// instability caused by microsecond-level differences in serialization.
 		array_walk(
 			$params,
-			function ( &$value ) {
+			function ( &$value ): void {
 				if ( $value instanceof \DateTimeInterface ) {
 					$value = $value->format( DATE_ATOM );
 				}

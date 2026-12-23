@@ -59,7 +59,7 @@ trait ProductTermWriteTrait {
 			unset( $args['name'] );
 			$marker                             = wp_generate_uuid4();
 			$args['woocommerce_ability_insert'] = $marker;
-			$track                              = static function ( $term_id, $tt_id, $taxonomy, $insert_args ) use ( $subject, $marker, &$track ) {
+			$track                              = static function ( $term_id, $tt_id, $taxonomy, $insert_args ) use ( $subject, $marker, &$track ): void {
 				if ( ( $insert_args['woocommerce_ability_insert'] ?? null ) === $marker ) {
 					$subject->term_id = (int) $term_id;
 					remove_action( 'create_term', $track, PHP_INT_MIN );

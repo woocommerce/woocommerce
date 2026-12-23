@@ -118,7 +118,7 @@ final class FulfillmentOrderLock {
 			// A fatal error, a timeout or an exit() in a hook skips the caller's finally block.
 			// Without this the order would stay locked until the lock expires.
 			register_shutdown_function(
-				static function () {
+				static function (): void {
 					foreach ( self::$held as $held ) {
 						self::release( $held );
 					}

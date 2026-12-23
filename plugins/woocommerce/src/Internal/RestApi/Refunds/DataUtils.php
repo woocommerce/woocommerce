@@ -1595,7 +1595,7 @@ class DataUtils {
 		// Accumulate the already-refunded tax per original item, keyed by tax rate
 		// id, as a positive amount. Refund line items store taxes as negatives, so
 		// flip the sign. Lets the per-tax-id cap subtract prior refunds.
-		$add_refunded_taxes = function ( $refunded_item, int $original_id ) use ( &$tax_totals ) {
+		$add_refunded_taxes = function ( $refunded_item, int $original_id ) use ( &$tax_totals ): void {
 			$taxes = $refunded_item->get_taxes();
 			foreach ( (array) ( $taxes['total'] ?? array() ) as $tax_id => $amount ) {
 				$tax_totals[ $original_id ][ $tax_id ] = ( $tax_totals[ $original_id ][ $tax_id ] ?? 0.0 ) + abs( (float) $amount );

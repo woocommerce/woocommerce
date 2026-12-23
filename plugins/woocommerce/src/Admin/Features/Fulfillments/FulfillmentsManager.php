@@ -89,7 +89,7 @@ class FulfillmentsManager {
 		foreach ( $fulfillment_email_ids as $email_id ) {
 			add_action(
 				'woocommerce_update_options_email_' . $email_id,
-				function () use ( $email_id ) {
+				function () use ( $email_id ): void {
 					FulfillmentsTracker::track_fulfillment_email_template_customized( $email_id );
 				}
 			);

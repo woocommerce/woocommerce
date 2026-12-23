@@ -116,7 +116,7 @@ class PageController {
 
 		add_action(
 			'admin_footer',
-			function() use ( $edit_lock ) {
+			function () use ( $edit_lock ): void {
 				$edit_lock->render_dialog( $this->order );
 			}
 		);
@@ -275,7 +275,7 @@ class PageController {
 		// need an extra step to remove the menu entry for the menu post type.
 		add_action(
 			'admin_init',
-			function() use ( $order_types ) {
+			function () use ( $order_types ): void {
 				foreach ( $order_types as $order_type ) {
 					remove_submenu_page( 'woocommerce', 'edit.php?post_type=' . $order_type );
 				}
