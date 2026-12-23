@@ -115,7 +115,7 @@ class TaxClassCreate extends ActionableAbility {
 		$reserved = array_merge( self::RESERVED_SLUGS, array( sanitize_title( __( 'Standard rate', 'woocommerce' ) ) ) );
 		if ( in_array( $subject->slug, $reserved, true ) ) {
 			return new \WP_Error(
-				'woocommerce_tax_class_reserved_name',
+				'woocommerce_tax_class_name_reserved',
 				/* translators: %s: tax class name. */
 				sprintf( __( 'WooCommerce uses the name %s itself, so a tax class cannot have it.', 'woocommerce' ), $subject->name ),
 				array( 'status' => 400 )
@@ -179,7 +179,7 @@ class TaxClassCreate extends ActionableAbility {
 				return new \WP_Error( 'woocommerce_tax_class_exists', $error->get_error_message(), array( 'status' => 400 ) );
 			case 'tax_class_invalid_name':
 			case 'tax_class_slug_invalid':
-				return new \WP_Error( 'woocommerce_tax_class_invalid_name', $error->get_error_message(), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_tax_class_name_invalid', $error->get_error_message(), array( 'status' => 400 ) );
 			default:
 				return new \WP_Error( 'woocommerce_tax_class_create_failed', $error->get_error_message(), array( 'status' => 500 ) );
 		}

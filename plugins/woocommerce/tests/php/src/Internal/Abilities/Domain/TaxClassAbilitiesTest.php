@@ -213,12 +213,12 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith ["Reduced rate", "woocommerce_tax_class_exists"]
 	 *           ["reduced RATE", "woocommerce_tax_class_exists"]
-	 *           ["!!!", "woocommerce_tax_class_invalid_name"]
-	 *           ["<b></b>", "woocommerce_tax_class_invalid_name"]
-	 *           ["Standard", "woocommerce_tax_class_reserved_name"]
-	 *           ["STANDARD rate", "woocommerce_tax_class_reserved_name"]
-	 *           [" parent ", "woocommerce_tax_class_reserved_name"]
-	 *           ["Inherit", "woocommerce_tax_class_reserved_name"]
+	 *           ["!!!", "woocommerce_tax_class_name_invalid"]
+	 *           ["<b></b>", "woocommerce_tax_class_name_invalid"]
+	 *           ["Standard", "woocommerce_tax_class_name_reserved"]
+	 *           ["STANDARD rate", "woocommerce_tax_class_name_reserved"]
+	 *           [" parent ", "woocommerce_tax_class_name_reserved"]
+	 *           ["Inherit", "woocommerce_tax_class_name_reserved"]
 	 *
 	 * @param string $name Class name.
 	 * @param string $code Expected error code.
@@ -241,7 +241,7 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'standardsatz' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_tax_class_reserved_name', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_class_name_reserved', $result->get_error_code() );
 		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
 	}
 
