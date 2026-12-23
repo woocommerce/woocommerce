@@ -606,8 +606,8 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 				wp_localize_script( 'wc-admin-variation-meta-boxes', 'woocommerce_admin_meta_boxes_variations', $params );
 			}
 			/* phpcs: enable */
-			if ( $this->is_order_meta_box_screen( $screen_id ) ) {
-   				 add_thickbox();
+						if ( $this->is_order_meta_box_screen( $screen_id ) ) {
+				add_thickbox();
 
 				$default_location = wc_get_customer_default_location();
 
