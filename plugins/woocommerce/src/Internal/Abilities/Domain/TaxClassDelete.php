@@ -142,11 +142,11 @@ class TaxClassDelete extends ActionableAbility {
 		}
 
 		if ( 'standard' === $slug ) {
-			return new \WP_Error( 'woocommerce_ability_tax_class_standard', __( 'The standard tax class cannot be deleted.', 'woocommerce' ), array( 'status' => 409 ) );
+			return new \WP_Error( 'woocommerce_tax_class_standard', __( 'The standard tax class cannot be deleted.', 'woocommerce' ), array( 'status' => 409 ) );
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_tax_class_not_found',
+			'woocommerce_tax_class_not_found',
 			/* translators: %s: tax class slug. */
 			sprintf( __( 'There is no tax class %s.', 'woocommerce' ), $input['slug'] ),
 			array( 'status' => 404 )
@@ -166,7 +166,7 @@ class TaxClassDelete extends ActionableAbility {
 		// The setting would keep the slug, and shipping would then be charged no tax.
 		if ( get_option( 'woocommerce_shipping_tax_class' ) === $subject->slug ) {
 			return new \WP_Error(
-				'woocommerce_ability_tax_class_used_for_shipping',
+				'woocommerce_tax_class_used_for_shipping',
 				/* translators: %s: tax class name. */
 				sprintf( __( 'The tax class %s is set as the shipping tax class, so it cannot be deleted.', 'woocommerce' ), $subject->name ),
 				array( 'status' => 409 )
@@ -196,7 +196,7 @@ class TaxClassDelete extends ActionableAbility {
 		// By ID, since WC_Tax compares slugs loosely and would delete the rates of the class 07 for 7.
 		$deleted = \WC_Tax::delete_tax_class_by( 'id', $subject->tax_rate_class_id );
 		if ( true !== $deleted || self::count_rates( $subject->slug ) > 0 ) {
-			return new \WP_Error( 'woocommerce_ability_tax_class_delete_failed', __( 'The tax class could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_tax_class_delete_failed', __( 'The tax class could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		// Saved cart shipping rates carry their taxes.

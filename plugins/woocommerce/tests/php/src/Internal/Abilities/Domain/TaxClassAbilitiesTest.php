@@ -211,13 +211,13 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox Should refuse a name the store cannot take and leave the classes unchanged.
 	 *
-	 * @testWith ["Reduced rate", "woocommerce_ability_tax_class_exists"]
-	 *           ["reduced RATE", "woocommerce_ability_tax_class_exists"]
-	 *           ["!!!", "woocommerce_ability_tax_class_invalid_name"]
-	 *           ["<b></b>", "woocommerce_ability_tax_class_invalid_name"]
-	 *           ["Standard", "woocommerce_ability_tax_class_reserved_name"]
-	 *           [" parent ", "woocommerce_ability_tax_class_reserved_name"]
-	 *           ["Inherit", "woocommerce_ability_tax_class_reserved_name"]
+	 * @testWith ["Reduced rate", "woocommerce_tax_class_exists"]
+	 *           ["reduced RATE", "woocommerce_tax_class_exists"]
+	 *           ["!!!", "woocommerce_tax_class_invalid_name"]
+	 *           ["<b></b>", "woocommerce_tax_class_invalid_name"]
+	 *           ["Standard", "woocommerce_tax_class_reserved_name"]
+	 *           [" parent ", "woocommerce_tax_class_reserved_name"]
+	 *           ["Inherit", "woocommerce_tax_class_reserved_name"]
 	 *
 	 * @param string $name Class name.
 	 * @param string $code Expected error code.
@@ -257,7 +257,7 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_class_create_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_class_create_failed', $result->get_error_code() );
 		$this->assertSame( array( 'status' => 500 ), $result->get_error_data() );
 	}
 
@@ -301,7 +301,7 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => '7' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_class_create_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_class_create_failed', $result->get_error_code() );
 	}
 
 	/**
@@ -493,9 +493,9 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox Should refuse the standard class, an unknown class and the shipping tax class, and delete nothing.
 	 *
-	 * @testWith ["standard", "woocommerce_ability_tax_class_standard", 409]
-	 *           ["missing", "woocommerce_ability_tax_class_not_found", 404]
-	 *           ["reduced-rate", "woocommerce_ability_tax_class_used_for_shipping", 409]
+	 * @testWith ["standard", "woocommerce_tax_class_standard", 409]
+	 *           ["missing", "woocommerce_tax_class_not_found", 404]
+	 *           ["reduced-rate", "woocommerce_tax_class_used_for_shipping", 409]
 	 *
 	 * @param string $slug   Class slug.
 	 * @param string $code   Expected error code.
@@ -540,7 +540,7 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'reduced-rate' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_class_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_class_delete_failed', $result->get_error_code() );
 		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
 		$this->assertSame( array( 5.0 ), $this->get_stored_rates( 'reduced-rate' ) );
 	}
