@@ -581,6 +581,47 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return a 500 and keep the class when a count fails, even with confirm_in_use.
+	 *
+	 * @testWith ["SELECT COUNT( DISTINCT posts.ID )", 1, "woocommerce_tax_class_usage_failed"]
+	 *           ["SELECT COUNT(*) FROM {rates}", 1, "woocommerce_tax_class_usage_failed"]
+	 *           ["SELECT COUNT(*) FROM {rates}", 2, "woocommerce_tax_class_delete_failed"]
+	 *
+	 * @param string $failing Start of the query that fails.
+	 * @param int    $nth     Which run of the query fails. The second count of the rates follows the delete.
+	 * @param string $code    Expected error code.
+	 */
+	public function test_delete_reports_failed_count( string $failing, int $nth, string $code ): void {
+		global $wpdb;
+
+		\WC_Helper_Product::create_simple_product( true, array( 'tax_class' => 'reduced-rate' ) );
+		$this->add_rate( 'reduced-rate', '5' );
+		$failing = str_replace( '{rates}', $wpdb->prefix . 'woocommerce_tax_rates', $failing );
+		$runs    = 0;
+		$fail    = static function ( $query ) use ( $failing, $nth, &$runs ) {
+			return 0 === strpos( $query, $failing ) && ++$runs === $nth ? 'SELECT missing_column' : $query;
+		};
+		add_filter( 'query', $fail );
+		$suppress = $wpdb->suppress_errors();
+
+		$result = $this->run_ability(
+			'woocommerce/tax-class-delete',
+			array(
+				'slug'           => 'reduced-rate',
+				'confirm_in_use' => true,
+			)
+		);
+
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $fail );
+		$this->assertWPError( $result );
+		$this->assertSame( $code, $result->get_error_code() );
+		$this->assertSame( array( 'status' => 500 ), $result->get_error_data() );
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+		$this->assertSame( array( 5.0 ), $this->get_stored_rates( 'reduced-rate' ) );
+	}
+
+	/**
 	 * @testdox Should pass the deleted class to a validator and an after-save callback, and restore it when either refuses.
 	 *
 	 * @testWith ["validator"]
