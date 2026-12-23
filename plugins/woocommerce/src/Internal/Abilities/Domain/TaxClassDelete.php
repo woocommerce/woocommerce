@@ -7,56 +7,29 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
-use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\TaxClassAbilityTrait;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Deletes a tax class and its rates. Tax classes have no trash, so the delete is permanent.
+ * Registers the ability that deletes a tax class and its rates. Tax classes have no trash, so the delete is permanent.
  */
-class TaxClassDelete extends ActionableAbility {
+class TaxClassDelete extends AbstractDomainAbility implements AbilityDefinition {
 
 	use TaxClassAbilityTrait;
 
-	/** Ability name. */
-	public const ABILITY_NAME = 'woocommerce/tax-class-delete';
-
 	/**
-	 * The class as formatted before the delete.
+	 * Get the ability name.
 	 *
-	 * @var array
-	 */
-	private array $snapshot = array();
-
-	/**
-	 * The class the call will delete, for the validators.
+	 * @return string
 	 *
-	 * @var \stdClass[]
+	 * @since 11.5.0
 	 */
-	private array $deleting = array();
-
-	/**
-	 * The class the call deleted, for the save callbacks.
-	 *
-	 * @var \stdClass[]
-	 */
-	private array $deleted = array();
-
-	/**
-	 * Number of rates deleted with the class.
-	 *
-	 * @var int
-	 */
-	private int $deleted_rates = 0;
-
-	/**
-	 * Number of products and variations that have the class.
-	 *
-	 * @var int
-	 */
-	private int $product_count = 0;
+	public static function get_name(): string {
+		return 'woocommerce/tax-class-delete';
+	}
 
 	/**
 	 * Get the ability registration arguments.
@@ -99,6 +72,7 @@ class TaxClassDelete extends ActionableAbility {
 				),
 				'additionalProperties' => false,
 			),
+			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_delete_tax_classes' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -116,81 +90,43 @@ class TaxClassDelete extends ActionableAbility {
 	}
 
 	/**
-	 * Resource being changed.
+	 * Delete the class with its rates. Refuse the class of the shipping tax setting, and a class that products use
+	 * unless the call confirms it.
 	 *
-	 * @return string
+	 * @param array $input Ability input.
+	 * @return array|\WP_Error
 	 *
 	 * @since 11.5.0
 	 */
-	public function get_resource(): string {
-		return ExtensibleAbilitiesResource::TAX_CLASS;
-	}
-
-	/**
-	 * A delete writes no extension fields.
-	 *
-	 * @return bool
-	 */
-	protected function writes_extension_fields(): bool {
-		return false;
-	}
-
-	/**
-	 * Find the stored class. The standard class has no row, so there is nothing to delete.
-	 *
-	 * @param array $input Ability input.
-	 * @return \stdClass|\WP_Error
-	 */
-	protected function load( array $input ) {
-		$this->snapshot      = array();
-		$this->deleting      = array();
-		$this->deleted       = array();
-		$this->deleted_rates = 0;
-		$this->product_count = 0;
-
-		$slug   = \WC_Tax::resolve_tax_class( $input['slug'] );
-		$stored = array_column( \WC_Tax::get_tax_rate_classes(), null, 'slug' )[ (string) $slug ] ?? null;
-		if ( $stored instanceof \stdClass ) {
-			return clone $stored;
+	public static function execute( array $input ) {
+		$slug      = (string) \WC_Tax::resolve_tax_class( $input['slug'] );
+		$tax_class = self::get_stored_class( $slug );
+		if ( ! $tax_class ) {
+			return 'standard' === $slug
+				? new \WP_Error( 'woocommerce_tax_class_standard', __( 'The standard tax class cannot be deleted.', 'woocommerce' ), array( 'status' => 409 ) )
+				: new \WP_Error(
+					'woocommerce_tax_class_not_found',
+					/* translators: %s: tax class slug. */
+					sprintf( __( 'There is no tax class %s.', 'woocommerce' ), $input['slug'] ),
+					array( 'status' => 404 )
+				);
 		}
 
-		if ( 'standard' === $slug ) {
-			return new \WP_Error( 'woocommerce_tax_class_standard', __( 'The standard tax class cannot be deleted.', 'woocommerce' ), array( 'status' => 409 ) );
-		}
-
-		return new \WP_Error(
-			'woocommerce_tax_class_not_found',
-			/* translators: %s: tax class slug. */
-			sprintf( __( 'There is no tax class %s.', 'woocommerce' ), $input['slug'] ),
-			array( 'status' => 404 )
-		);
-	}
-
-	/**
-	 * Refuse the class of the shipping tax setting, and a class that products use unless the call confirms it.
-	 *
-	 * @param \stdClass $subject Tax class to delete.
-	 * @param array     $input   Ability input.
-	 * @return null|\WP_Error
-	 */
-	protected function change( $subject, array $input ) {
 		// The setting would keep the slug, and shipping would then be charged no tax.
-		if ( get_option( 'woocommerce_shipping_tax_class' ) === $subject->slug ) {
+		if ( get_option( 'woocommerce_shipping_tax_class' ) === $slug ) {
 			return new \WP_Error(
 				'woocommerce_tax_class_used_for_shipping',
 				/* translators: %s: tax class name. */
-				sprintf( __( 'The tax class %s is set as the shipping tax class, so it cannot be deleted.', 'woocommerce' ), $subject->name ),
+				sprintf( __( 'The tax class %s is set as the shipping tax class, so it cannot be deleted.', 'woocommerce' ), $tax_class->name ),
 				array( 'status' => 409 )
 			);
 		}
 
-		$product_count = self::count_products( $subject->slug );
-		$rate_count    = self::count_rates( $subject->slug );
+		$product_count = self::count_products( $slug );
+		$rate_count    = self::count_rates( $slug );
 		if ( null === $product_count || null === $rate_count ) {
 			return new \WP_Error( 'woocommerce_tax_class_usage_failed', __( 'The products and tax rates of the tax class could not be counted, so it was not deleted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
-		$this->product_count = $product_count;
-		$this->deleted_rates = $rate_count;
 
 		if ( $product_count > 0 && ! ( $input['confirm_in_use'] ?? false ) ) {
 			return new \WP_Error(
@@ -198,7 +134,7 @@ class TaxClassDelete extends ActionableAbility {
 				sprintf(
 					/* translators: 1: tax class name, 2: number of products and variations, such as "3 products and variations", 3: number of tax rates, such as "2 tax rates". */
 					__( 'The tax class %1$s is used by %2$s and has %3$s. Deleting it removes its rates, and the products are then taxed at the standard rates, with the variations that take the class from their product.', 'woocommerce' ),
-					$subject->name,
+					$tax_class->name,
 					/* translators: %d: number of products and variations. */
 					sprintf( _n( '%d product or variation', '%d products and variations', $product_count, 'woocommerce' ), $product_count ),
 					/* translators: %d: number of tax rates. */
@@ -212,69 +148,39 @@ class TaxClassDelete extends ActionableAbility {
 			);
 		}
 
-		$snapshot = self::format_class( $subject );
-		if ( is_wp_error( $snapshot ) ) {
-			return $snapshot;
-		}
-		$this->snapshot = $snapshot;
-		$this->deleting = array( $subject );
+		$deleted = DatabaseTransaction::run( static fn() => self::delete_class( $tax_class ) );
 
-		return null;
-	}
-
-	/**
-	 * Delete the class with its rates, and fail when either is still there afterwards.
-	 *
-	 * @param \stdClass $subject Tax class to delete.
-	 * @return null|\WP_Error
-	 */
-	protected function save( $subject ) {
-		$this->deleted = array( clone $subject );
-
-		// By ID, since WC_Tax compares slugs loosely and would delete the rates of the class 07 for 7.
-		$deleted = \WC_Tax::delete_tax_class_by( 'id', $subject->tax_rate_class_id );
-		if ( true !== $deleted || 0 !== self::count_rates( $subject->slug ) ) {
-			return new \WP_Error( 'woocommerce_tax_class_delete_failed', __( 'The tax class could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
+		// Another request can cache the class again before the delete is committed.
+		wp_cache_delete( 'tax-rate-classes', 'taxes' );
+		\WC_Cache_Helper::invalidate_cache_group( 'taxes' );
+		if ( is_wp_error( $deleted ) ) {
+			return $deleted;
 		}
 
 		// Saved cart shipping rates carry their taxes.
 		\WC_Cache_Helper::get_transient_version( 'shipping', true );
 
-		return null;
-	}
-
-	/**
-	 * The class, for the validators.
-	 *
-	 * @return \stdClass[]
-	 */
-	protected function get_objects_to_delete(): array {
-		return $this->deleting;
-	}
-
-	/**
-	 * The class as it was before the delete.
-	 *
-	 * @return \stdClass[]
-	 */
-	protected function get_deleted_objects(): array {
-		return $this->deleted;
-	}
-
-	/**
-	 * Return the class as it was before the delete, and what the delete affected.
-	 *
-	 * @param \stdClass $subject Deleted tax class.
-	 * @return array
-	 */
-	protected function prepare_response( $subject ): array {
-		unset( $subject );
-
 		return array(
-			'class'         => $this->snapshot,
-			'deleted_rates' => $this->deleted_rates,
-			'product_count' => $this->product_count,
+			'class'         => self::format_class( $tax_class ),
+			'deleted_rates' => $rate_count,
+			'product_count' => $product_count,
 		);
+	}
+
+	/**
+	 * Delete the class with its rates, and fail when either is still there afterwards.
+	 *
+	 * @param \stdClass $tax_class Stored tax class.
+	 * @return null|\WP_Error
+	 */
+	private static function delete_class( \stdClass $tax_class ): ?\WP_Error {
+		// By ID, since WC_Tax compares slugs loosely and would delete the rates of the class 07 for 7.
+		$deleted = \WC_Tax::delete_tax_class_by( 'id', $tax_class->tax_rate_class_id );
+		if ( true !== $deleted || 0 !== self::count_rates( $tax_class->slug ) ) {
+			return new \WP_Error( 'woocommerce_tax_class_delete_failed', __( 'The tax class could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
+
+		return null;
 	}
 
 	/**

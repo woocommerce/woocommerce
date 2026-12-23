@@ -8,9 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\TaxClassAbilityTrait;
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -95,38 +93,25 @@ class TaxClassesQuery extends AbstractDomainAbility implements AbilityDefinition
 	 * List tax classes.
 	 *
 	 * @param array $input Ability input.
-	 * @return array|\WP_Error
+	 * @return array
 	 *
 	 * @since 11.5.0
 	 */
-	public static function execute( array $input ) {
+	public static function execute( array $input ): array {
 		$classes = self::get_classes();
 		$include = array_map( array( \WC_Tax::class, 'resolve_tax_class' ), $input['include'] ?? array() );
 		if ( $include ) {
 			$classes = array_values(
 				array_filter(
 					$classes,
-					static fn ( \stdClass $tax_class ): bool => in_array( $tax_class->slug, $include, true )
+					static fn ( array $tax_class ): bool => in_array( $tax_class['slug'], $include, true )
 				)
 			);
 		}
 
-		ExtensibleAbilitiesRuntime::prime(
-			ExtensibleAbilitiesResource::TAX_CLASS,
-			array_filter( $classes, static fn ( \stdClass $tax_class ): bool => (int) $tax_class->tax_rate_class_id > 0 )
-		);
-		$formatted = array();
-		foreach ( $classes as $tax_class ) {
-			$data = self::format_class( $tax_class );
-			if ( is_wp_error( $data ) ) {
-				return $data;
-			}
-			$formatted[] = $data;
-		}
-
 		return array(
-			'classes' => $formatted,
-			'total'   => count( $formatted ),
+			'classes' => $classes,
+			'total'   => count( $classes ),
 		);
 	}
 

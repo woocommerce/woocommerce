@@ -7,9 +7,6 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
-
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -18,35 +15,40 @@ defined( 'ABSPATH' ) || exit;
 trait TaxClassAbilityTrait {
 
 	/**
-	 * Get every tax class. The standard class has no row in the classes table, so it is added first, with the ID 0.
+	 * Get every tax class. The standard class has no row in the classes table, so it is added first.
 	 *
-	 * @return \stdClass[]
+	 * @return array<int, array{slug: string, name: string}>
 	 */
 	private static function get_classes(): array {
-		$standard = (object) array(
-			'tax_rate_class_id' => 0,
-			'name'              => __( 'Standard rate', 'woocommerce' ),
-			'slug'              => 'standard',
+		$standard = array(
+			'slug' => 'standard',
+			'name' => __( 'Standard rate', 'woocommerce' ),
 		);
 
-		return array_merge( array( $standard ), \WC_Tax::get_tax_rate_classes() );
+		return array_merge( array( $standard ), array_map( array( self::class, 'format_class' ), \WC_Tax::get_tax_rate_classes() ) );
 	}
 
 	/**
-	 * Format a tax class for a response, with its extension fields when it is stored.
+	 * Get a stored tax class by its exact slug. WC_Tax::get_tax_class_by() compares loosely and would take the class 07 for 7.
 	 *
-	 * @param \stdClass $tax_class Tax class from get_classes().
-	 * @return array|\WP_Error The error of an extension field that failed.
+	 * @param string $slug Tax class slug.
+	 * @return \stdClass|null
 	 */
-	private static function format_class( \stdClass $tax_class ) {
-		$output = array(
+	private static function get_stored_class( string $slug ): ?\stdClass {
+		return array_column( \WC_Tax::get_tax_rate_classes(), null, 'slug' )[ $slug ] ?? null;
+	}
+
+	/**
+	 * Format a stored tax class for a response.
+	 *
+	 * @param \stdClass $tax_class Tax class from WC_Tax::get_tax_rate_classes().
+	 * @return array{slug: string, name: string}
+	 */
+	private static function format_class( \stdClass $tax_class ): array {
+		return array(
 			'slug' => (string) $tax_class->slug,
 			'name' => (string) $tax_class->name,
 		);
-
-		return 0 === (int) $tax_class->tax_rate_class_id
-			? $output
-			: ExtensibleAbilitiesRuntime::add_fields_to_object( $output, ExtensibleAbilitiesResource::TAX_CLASS, $tax_class );
 	}
 
 	/**
@@ -55,19 +57,16 @@ trait TaxClassAbilityTrait {
 	 * @return array
 	 */
 	private static function get_class_output_schema(): array {
-		return ExtensibleAbilitiesRuntime::add_fields_schema(
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'slug' => array(
-						'type'        => 'string',
-						'description' => __( 'Send as class to the tax rate abilities.', 'woocommerce' ),
-					),
-					'name' => array( 'type' => 'string' ),
+		return array(
+			'type'                 => 'object',
+			'properties'           => array(
+				'slug' => array(
+					'type'        => 'string',
+					'description' => __( 'Send as class to the tax rate abilities.', 'woocommerce' ),
 				),
-				'additionalProperties' => false,
+				'name' => array( 'type' => 'string' ),
 			),
-			ExtensibleAbilitiesResource::TAX_CLASS
+			'additionalProperties' => false,
 		);
 	}
 }
