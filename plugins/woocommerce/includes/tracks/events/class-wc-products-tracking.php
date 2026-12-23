@@ -242,7 +242,7 @@ class WC_Products_Tracking {
 							product_image:			     $( '#_thumbnail_id' ).val() > 0 ? 'Yes' : 'No',
 							product_type:			     $( '#product-type' ).val(),
 							product_type_options_string: productTypeOptionsString,
-							purchase_note:			     ( $( '#_purchase_note' ).val() || '' ).length ? 'yes' : 'no',
+							purchase_note:			     $( '#_purchase_note' ).val() ? 'yes' : 'no',
 							sale_price:				     $( '#_sale_price' ).val() ? 'yes' : 'no',
 							short_description:		     $( '#excerpt' ).val() ? 'yes' : 'no',
 							stock_quantity_update:	     ( initialStockValue != currentStockValue ) ? 'Yes' : 'No',
