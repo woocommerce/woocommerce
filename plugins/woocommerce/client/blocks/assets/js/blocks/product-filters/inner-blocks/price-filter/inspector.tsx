@@ -40,6 +40,7 @@ import {
 	formatWholePrice,
 	getPriceRanges,
 	isPricePoint,
+	MAX_PRICE_RANGES,
 	nextSplitPoint,
 	suggestSplitPoints,
 } from './utils';
@@ -50,8 +51,6 @@ const DISPLAY_STYLE_CONTEXT_KEYS = [
 	'woocommerce/rangeInput',
 	'woocommerce/selectableItems',
 ];
-
-const MAX_PRICE_RANGES = 10;
 
 type InspectorProps = EditProps & {
 	catalogMin: number;
