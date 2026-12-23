@@ -23,6 +23,7 @@ import {
 	getPriceRanges,
 	getPriceRangeValue,
 	getPriceRangeLabel,
+	MAX_PRICE_RANGES,
 } from './utils';
 import { InitialDisabled } from '../../components/initial-disabled';
 import { Inspector } from './inspector';
@@ -53,21 +54,30 @@ const Edit = ( props: EditProps ) => {
 		let current = true;
 		const unit = 10 ** getCurrency().minorUnit;
 		Promise.all(
-			getPriceRanges( priceRanges ).map( async ( range ) => {
-				const response = ( await apiFetch( {
-					path: addQueryArgs( '/wc/store/v1/products', {
-						per_page: 1,
-						_fields: 'id',
-						...( range.min ? { min_price: range.min * unit } : {} ),
-						...( range.max ? { max_price: range.max * unit } : {} ),
-					} ),
-					parse: false,
-				} ) ) as Response;
-				return [
-					getPriceRangeValue( range ),
-					parseInt( response.headers.get( 'X-WP-Total' ) || '0', 10 ),
-				] as const;
-			} )
+			getPriceRanges( priceRanges, MAX_PRICE_RANGES ).map(
+				async ( range ) => {
+					const response = ( await apiFetch( {
+						path: addQueryArgs( '/wc/store/v1/products', {
+							per_page: 1,
+							_fields: 'id',
+							...( range.min
+								? { min_price: range.min * unit }
+								: {} ),
+							...( range.max
+								? { max_price: range.max * unit }
+								: {} ),
+						} ),
+						parse: false,
+					} ) ) as Response;
+					return [
+						getPriceRangeValue( range ),
+						parseInt(
+							response.headers.get( 'X-WP-Total' ) || '0',
+							10
+						),
+					] as const;
+				}
+			)
 		)
 			.then( ( entries ) => {
 				if ( current ) {
@@ -82,21 +92,23 @@ const Edit = ( props: EditProps ) => {
 
 	const items = useMemo(
 		() =>
-			getPriceRanges( priceRanges ).map( ( range, index ) => {
-				const label = getPriceRangeLabel( range );
-				const value = getPriceRangeValue( range );
-				return {
-					id: `price-${ value.replace( '|', '-' ) }`,
-					label,
-					ariaLabel: label,
-					value,
-					selected: index === 0,
-					type: 'price',
-					...( showCounts && value in counts
-						? { count: counts[ value ] }
-						: {} ),
-				};
-			} ),
+			getPriceRanges( priceRanges, MAX_PRICE_RANGES ).map(
+				( range, index ) => {
+					const label = getPriceRangeLabel( range );
+					const value = getPriceRangeValue( range );
+					return {
+						id: `price-${ value.replace( '|', '-' ) }`,
+						label,
+						ariaLabel: label,
+						value,
+						selected: index === 0,
+						type: 'price',
+						...( showCounts && value in counts
+							? { count: counts[ value ] }
+							: {} ),
+					};
+				}
+			),
 		[ priceRanges, showCounts, counts ]
 	);
 

@@ -272,8 +272,42 @@
 /plugins/woocommerce/includes/shipping/ @woocommerce/escargot
 /plugins/woocommerce/src/Internal/Shipping/ @woocommerce/escargot
 
+# Shipping label banner, partner suggestions and onboarding
+/plugins/woocommerce/src/Internal/Admin/ShippingLabelBanner*.php @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/wp-admin-scripts/print-shipping-label-banner/ @woocommerce/escargot
+/plugins/woocommerce/src/Admin/API/ShippingPartnerSuggestions.php @woocommerce/escargot
+/plugins/woocommerce/src/Admin/Features/ShippingPartnerSuggestions/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/task-lists/fills/shipping/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/task-lists/fills/shipping-recommendation/ @woocommerce/escargot
+
 # Fulfillment CSV imports
 /plugins/woocommerce/src/Admin/Features/Fulfillments/Importer/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/wp-admin-scripts/fulfillments-importer/ @woocommerce/escargot
+
+# Tax calculation
+/plugins/woocommerce/includes/class-wc-tax.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Tax/ @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Caches/TaxRateVersionStringInvalidator.php @woocommerce/escargot
+/plugins/woocommerce/src/Enums/*Tax*.php @woocommerce/escargot
+
+# Tax on orders
+/plugins/woocommerce/includes/class-wc-order-item-tax.php @woocommerce/escargot
+/plugins/woocommerce/includes/data-stores/class-wc-order-item-tax-data-store.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Orders/TaxesController.php @woocommerce/escargot
+
+# Tax rate import
+/plugins/woocommerce/includes/admin/importers/class-wc-tax-rate-importer.php @woocommerce/escargot
+
+# Tax REST API and abilities
+/plugins/woocommerce/includes/rest-api/Controllers/Version*/class-wc-rest-tax*.php @woocommerce/escargot
+/plugins/woocommerce/src/Admin/API/Taxes.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Abilities/Domain/TaxRate*.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Abilities/Domain/Traits/TaxRateAbilityTrait.php @woocommerce/escargot
+
+# Tax onboarding
+/plugins/woocommerce/src/Admin/Features/OnboardingTasks/Tasks/Tax.php @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/task-lists/fills/tax/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/wp-admin-scripts/onboarding-tax-notice/ @woocommerce/escargot
 
 # Extension installation and updates
 /plugins/woocommerce/includes/wccom-site/ @woocommerce/desire
@@ -299,8 +333,13 @@
 /plugins/woocommerce/src/Internal/EmailEditor/ @woocommerce/ballade
 /plugins/woocommerce/client/admin/client/wp-admin-scripts/email-editor-integration/ @woocommerce/ballade
 
-# Subscriptions Engine packages
-/packages/php/woocommerce-subscriptions-engine/ @woocommerce/chronos
+# Subscriptions Engine package - only the paths that can change its build, dependencies or CI
+/packages/php/woocommerce-subscriptions-engine/.npmrc @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/.wp-env*.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/composer.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/composer.lock @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/package.json @woocommerce/chronos
+/packages/php/woocommerce-subscriptions-engine/tasks/ @woocommerce/chronos
 
 # Themes.
 /themes/ @woocommerce/kirigami

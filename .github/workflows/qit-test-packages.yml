@@ -46,8 +46,10 @@ env:
 jobs:
     build:
         name: 'Build and check the packages'
-        # Only a successful `Nightly builds` run of this repository's trunk starts a nightly publish.
-        if: ${{ github.event_name != 'workflow_run' || ( github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository ) }}
+        # Only a successful scheduled or manual `Nightly builds` run of this repository's trunk starts a nightly publish.
+        # The event is what rules out a fork's pull request, which can add its own trigger to that workflow: a review of
+        # one runs with this repository as its head.
+        if: ${{ github.event_name != 'workflow_run' || ( github.event.workflow_run.conclusion == 'success' && contains( fromJSON( '["schedule","workflow_dispatch"]' ), github.event.workflow_run.event ) && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository ) }}
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
@@ -160,6 +162,9 @@ jobs:
         permissions:
             actions: read
             contents: read
+        outputs:
+            checked-at: ${{ steps.newest.outputs.checked-at }}
+            published: ${{ steps.publish.outputs.published }}
         env:
             NO_COLOR: 1
             QIT_DISABLE_ONBOARDING: 'yes'
@@ -212,6 +217,7 @@ jobs:
                   SHA: ${{ github.sha }}
               run: |
                   if [[ $REF == refs/heads/trunk ]]; then
+                      echo "checked-at=$(date +%s)" >> "$GITHUB_OUTPUT"
                       nightly=$(bash plugins/woocommerce/tests/e2e/envs/qit/ci/nightly-commit.sh)
                       if [ "$nightly" != "$BUILT" ]; then
                           echo "::notice::The latest successful nightly is ${nightly:0:7}, so this run of ${BUILT:0:7} publishes nothing."
@@ -266,8 +272,7 @@ jobs:
               run: |
                   stable=""
                   if [[ $REF == refs/tags/* ]]; then
-                      stable=$(curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 \
-                          https://api.wordpress.org/plugins/info/1.0/woocommerce.json | jq -r '.version')
+                      stable=$(bash plugins/woocommerce/tests/e2e/envs/qit/ci/stable-version.sh)
                   fi
                   labels=$(node plugins/woocommerce/tests/e2e/envs/qit/ci/labels.mjs "$REF" "$SHA" "$stable" "$NEWEST")
                   echo "WordPress.org stable version: ${stable:-only read for release tags}"
@@ -302,6 +307,7 @@ jobs:
                   php qit-cli/qit partner:add --user="$QIT_USER" --qit_token="$QIT_TOKEN"
 
             - name: 'Publish and confirm each label'
+              id: publish
               if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
                   REF: ${{ github.ref }}
@@ -310,6 +316,7 @@ jobs:
               run: |
                   read -ra labels <<< "$LABELS"
                   node plugins/woocommerce/tests/e2e/envs/qit/ci/publish.mjs qit-cli/qit "$RUNNER_TEMP/qit-packages" "${labels[@]}"
+                  echo "published=true" >> "$GITHUB_OUTPUT"
                   {
                       echo "### QIT test packages published"
                       for label in "${labels[@]}"; do
@@ -320,5 +327,104 @@ jobs:
                   stable_line=$(cut -d. -f1-2 <<< "$STABLE")
                   if [[ $REF == refs/tags/* && $LABELS != *latest* \
                       && $(printf '%s\n' "${tag%.*}" "$stable_line" | sort -V | tail -n 1) == "${tag%.*}" ]]; then
-                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. If the stable tag already moved to $tag, run this workflow from $tag once WordPress.org shows it; otherwise Release: Update stable tag starts that run when it moves the tag."
+                      echo "::notice::WordPress.org's stable version is $STABLE, so \`latest\` stays where it is. Release: Update stable tag starts the run that moves it when the stable tag moves to a published ${tag%.*} release."
                   fi
+
+    notify:
+        name: 'Alert Slack that the packages were not published'
+        needs: [build, publish]
+        # A nightly that didn't succeed skips both jobs, so their results alone would miss it. `github.ref` is always
+        # trunk on `workflow_run`, so the nightly's own branch comes from the event.
+        # Keep the refs the same as the publish job's, or a failure from a missing one alerts nobody.
+        if: ${{ always() && github.repository == 'woocommerce/woocommerce' && github.event_name != 'pull_request' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) || startsWith( github.ref, 'refs/tags/' ) ) && ( contains( needs.*.result, 'failure' ) || contains( needs.*.result, 'cancelled' ) || ( github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'success' ) ) }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+        steps:
+            - name: 'Checkout'
+              uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  persist-credentials: false
+                  sparse-checkout: tools/monorepo-utils
+
+            # This is `pnpm utils slack` without pnpm, so the Node or pnpm setup that broke the build can't stop its alert too.
+            - name: 'Notify Slack'
+              id: slack
+              env:
+                  SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
+                  SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
+                  MESSAGE: |
+                      :warning: *QIT test packages did not finish publishing from `${{ github.ref_name }}`*, so QIT may keep testing with the previous ones.
+                      Build: ${{ needs.build.result }}. Publish: ${{ needs.publish.result }}.${{ github.event_name == 'workflow_run' && format( '\nNightly builds: <{0}|{1}>.', github.event.workflow_run.html_url, github.event.workflow_run.conclusion ) || '' }}
+                      <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View the run>
+              run: node tools/monorepo-utils/bin/run slack "$MESSAGE"
+
+            # The artifact's name is the record. `close-alerts.mjs` reads the nightly attempt that led to this run from it, or
+            # `manual`, and works out later what fixes the alert, because it can try again if GitHub doesn't answer.
+            - name: 'Record the trunk alert'
+              id: record
+              if: ${{ github.ref == 'refs/heads/trunk' && steps.slack.outputs.ts }}
+              continue-on-error: true
+              env:
+                  NIGHTLY: ${{ github.event_name == 'workflow_run' && format( '{0}-{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt ) || 'manual' }}
+                  TS: ${{ steps.slack.outputs.ts }}
+              run: |
+                  echo "$NIGHTLY $TS" > "$RUNNER_TEMP/alert.txt"
+                  echo "name=qit-nightly-alert-$NIGHTLY-$TS" >> "$GITHUB_OUTPUT"
+
+            - name: 'Upload the alert record'
+              if: ${{ steps.record.outputs.name }}
+              continue-on-error: true
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+              with:
+                  name: ${{ steps.record.outputs.name }}
+                  path: ${{ runner.temp }}/alert.txt
+                  if-no-files-found: error
+                  retention-days: 90
+
+    # Keep it out of the notify job's `needs`: a failure here must not alert that nothing was published.
+    close-alerts:
+        name: 'Say in Slack that the trunk alerts are fixed'
+        needs: [build, publish]
+        if: ${{ github.ref == 'refs/heads/trunk' && needs.publish.outputs.published == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        continue-on-error: true
+        # One at a time, so two runs can't answer the same alert.
+        concurrency:
+            group: qit-close-alerts
+            cancel-in-progress: false
+            queue: max
+        permissions:
+            actions: read
+            contents: read
+        steps:
+            - name: 'Checkout'
+              uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  persist-credentials: false
+                  sparse-checkout: |
+                      plugins/woocommerce/tests/e2e/envs/qit/ci
+                      tools/monorepo-utils
+
+            - name: 'Reply to the alerts this publish fixes'
+              # Shorter than the job's, so there is always time left to record the answered alerts.
+              timeout-minutes: 8
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
+                  SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
+                  CHECKED_AT: ${{ needs.publish.outputs.checked-at }}
+                  COMMIT: ${{ needs.build.outputs.commit }}
+              run: node plugins/woocommerce/tests/e2e/envs/qit/ci/close-alerts.mjs tools/monorepo-utils/bin/run "$CHECKED_AT" "$COMMIT" "$RUNNER_TEMP/closed-alerts.txt"
+
+            # Also after a failed reply, so the alerts already answered aren't answered again. No file means none was.
+            - name: 'Record the answered alerts'
+              if: ${{ always() }}
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+              with:
+                  name: qit-nightly-closed-alerts-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/closed-alerts.txt
+                  if-no-files-found: ignore
+                  retention-days: 90
