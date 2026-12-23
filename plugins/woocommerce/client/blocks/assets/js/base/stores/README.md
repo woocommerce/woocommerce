@@ -299,7 +299,7 @@ An element declares a scope with one `productScope` object in its `woocommerce` 
 The first `data-wp-context` resets the enclosing scope, which [WordPress versions that merge nested contexts recursively](#declaring-scopes-on-wordpress-versions-that-merge-nested-contexts-recursively) need.
 
 -   `productId` is the product. An id given as text, such as one from a data attribute, is read as its number. With `null`, the scope takes its product, selection and (unless it declares its own) name from `state.template`, which the server seeds for the page.
--   `variation` is the selection, a list of `{ attribute, value }`: the attribute's label, as the product's record names it (`Color`, `Tamaño`), and the term's slug. A name such as `attribute_pa_tamano` matches nothing when the label isn't the slug.
+-   `variation` is the selection, a list of `{ attribute, value }`: the attribute's label, as the product's record names it (`Color`, `Tamaño`), and the term's slug. A name such as `attribute_pa_tamano` matches nothing when the label isn't the slug. A list filtered in PHP needs no `array_values()`: the object JSON makes of it is read as the list of its entries, and empty entries are left out.
 -   `scopeName` names the scope's record in `state.productScopes` (see below). A scope without a name is read-only. Use a name for one product only, above all in `state.template`: a record keeps its product, so with one name for every product page, the page reached by client-side navigation shows the product written on the previous one.
 -   `cartItemKey` is a cart line's key. With a `null` `productId`, it makes the element a cart row.
 

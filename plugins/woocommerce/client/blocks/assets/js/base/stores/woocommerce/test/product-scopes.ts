@@ -439,6 +439,87 @@ describe( 'woocommerce store – product scopes', () => {
 		}
 	);
 
+	describe( 'a selection that is not a list of entries', () => {
+		const [ blue, m ] = blueM;
+		// Gives a selection from one place, and returns the scope that reads it.
+		const places: [ string, ( selection: unknown ) => ProductScope ][] = [
+			[
+				'an element declares',
+				( selection ) => {
+					declare( scope( 22, selection as typeof blueM, 'odd' ) );
+					return state.productScope;
+				},
+			],
+			[
+				'a findProductScope ref gives',
+				( selection ) =>
+					state.findProductScope(
+						scope( 22, selection as typeof blueM, 'odd' )
+					),
+			],
+			[
+				'the template gives',
+				( selection ) => {
+					publishTemplate( {
+						productId: 22,
+						variation: selection,
+						scopeName: 'odd',
+					} );
+					declare();
+					return state.productScope;
+				},
+			],
+			[
+				'the server seeds in a record',
+				( selection ) => {
+					state.productScopes.odd = {
+						draftCartItem: {
+							id: 22,
+							variation: selection as typeof blueM,
+						},
+					};
+					declare( scope( 22, null, 'odd' ) );
+					return state.productScope;
+				},
+			],
+		];
+
+		it.each( places )(
+			'reads the entries of an object with a gap in its keys, or of a list with an empty entry, that %s',
+			( _, give ) => {
+				for ( const selection of [
+					{ 0: blue, 2: m },
+					[ blue, null, m ],
+				] ) {
+					const given = give( selection );
+
+					expect( given.variation ).toEqual( blueM );
+					expect( given.product?.name ).toBe( 'T-shirt - Blue, M' );
+					expect( given.cartItems.map( ( { key } ) => key ) ).toEqual(
+						[ 'tshirt-blue-m', 'tshirt-blue-m-gift' ]
+					);
+
+					draftOf( given ).quantity = 2;
+					expect( given.draftCartItem ).toEqual( {
+						id: 22,
+						variation: blueM,
+						quantity: 2,
+					} );
+				}
+			}
+		);
+
+		it.each( places )(
+			'reads no selection in a text that %s',
+			( _, give ) => {
+				const given = give( 'blue' );
+
+				expect( given.variation ).toBeNull();
+				expect( given.product?.name ).toBe( 'T-shirt' );
+			}
+		);
+	} );
+
 	describe( 'a scope kept in a variable', () => {
 		const members = ( {
 			productId,

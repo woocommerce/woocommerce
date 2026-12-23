@@ -317,6 +317,39 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A selection printed as an object, or with an empty entry, reads as the list of its entries wherever it comes from.
+	 *
+	 * @testWith [{"0":{"attribute":"Color","value":"blue"},"2":{"attribute":"Size","value":"m"}}]
+	 *           [[{"attribute":"Color","value":"blue"},null,{"attribute":"Size","value":"m"}]]
+	 *
+	 * @param array $selection The selection, as the page gives it.
+	 */
+	public function test_selection_that_is_not_a_plain_list_reads_as_its_entries( array $selection ): void {
+		$scopes = $this->read_selection_from_every_place( $selection );
+
+		$this->assertCount( 4, $scopes );
+		foreach ( $scopes as $scope ) {
+			$this->assertSame( $this->blue_m(), $scope['variation'] );
+			$this->assertSame( $this->blue_m(), $scope['draftCartItem']['variation'] );
+			$this->assertSame( 101, $scope['product']['id'] );
+			$this->assertSame( array( 'tshirt-blue-m', 'tshirt-blue-m-gift' ), array_column( $scope['cartItems'], 'key' ) );
+		}
+	}
+
+	/**
+	 * @testdox A text in place of a selection is no selection wherever it comes from.
+	 */
+	public function test_text_in_place_of_a_selection_is_no_selection(): void {
+		$scopes = $this->read_selection_from_every_place( 'blue' );
+
+		$this->assertCount( 4, $scopes );
+		foreach ( $scopes as $scope ) {
+			$this->assertNull( $scope['variation'] );
+			$this->assertSame( 22, $scope['product']['id'] );
+		}
+	}
+
+	/**
 	 * @testdox Use case 4: a tile without a selector shows the product, and a tile with one the selected variation.
 	 */
 	public function test_collection_tiles_resolve_their_product(): void {
@@ -723,6 +756,41 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	 */
 	private function seed_records( array $records ): void {
 		wp_interactivity_state( 'woocommerce', array( 'productScopes' => $records ) );
+	}
+
+	/**
+	 * Resolve scopes of the T-shirt that take a selection from an element's declaration, the template, a record and a ref.
+	 *
+	 * @param mixed $selection The selection.
+	 * @return array The scopes.
+	 */
+	private function read_selection_from_every_place( $selection ): array {
+		wp_interactivity_state(
+			'woocommerce',
+			array(
+				'template' => array(
+					'productId' => 22,
+					'variation' => $selection,
+					'scopeName' => 'template',
+				),
+			)
+		);
+		$this->seed_records(
+			array(
+				'seeded' => array(
+					'draftCartItem' => array(
+						'id'        => 22,
+						'variation' => $selection,
+					),
+				),
+			)
+		);
+		$declaration              = $this->scope( 22 );
+		$declaration['variation'] = $selection;
+
+		$this->render( $this->declare( $declaration ) . $this->declare( null ) . $this->declare( $this->scope( 22, null, 'seeded' ) ) );
+
+		return array( ...$this->read, wp_interactivity_state( 'woocommerce' )['findProductScope']( $declaration ) );
 	}
 
 	/**

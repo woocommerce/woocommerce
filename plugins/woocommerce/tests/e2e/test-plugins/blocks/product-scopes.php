@@ -166,6 +166,22 @@ function product_scopes_test_page( $page ) {
 					'template'      => product_scopes_test_scope( 22, array( 'Color' => 'blue', 'Size' => 's' ), 't-shirt-page' ),
 				)
 			);
+			$filtered = product_scopes_test_scope( 22, null, 'filtered' );
+			// The gap that array_filter() leaves makes JSON print the selection as an object.
+			$filtered['variation'] = array_filter(
+				array(
+					array(
+						'attribute' => 'Color',
+						'value'     => 'blue',
+					),
+					null,
+					array(
+						'attribute' => 'Size',
+						'value'     => 'm',
+					),
+				)
+			);
+
 			$rows = '<ul data-testid="rows" data-wp-context=\'{"productScope":null}\'><template data-wp-each--product-scope="state.cartItemScopes" data-wp-each-key="context.productScope.cartItemKey"><li>' . $readout . '</li></template></ul>';
 
 			return product_scopes_test_declare(
@@ -178,7 +194,8 @@ function product_scopes_test_page( $page ) {
 			)
 				. '<div data-testid="template">' . $readout . '</div>'
 				. product_scopes_test_declare( product_scopes_test_scope( null, null, null, 'removed' ), $readout, 'missing-row' )
-				. product_scopes_test_declare( product_scopes_test_scope( '22', array( 'Color' => 'blue', 'Size' => 'm' ), 'typed' ), $readout, 'text-id' );
+				. product_scopes_test_declare( product_scopes_test_scope( '22', array( 'Color' => 'blue', 'Size' => 'm' ), 'typed' ), $readout, 'text-id' )
+				. product_scopes_test_declare( $filtered, $readout, 'filtered-selection' );
 
 		case 'tshirt':
 		case 'tshirt-green':

@@ -67,10 +67,37 @@ final class ProductScopes {
 
 		return array(
 			'productId'   => isset( $ref['productId'] ) ? (int) $ref['productId'] : null,
-			'variation'   => isset( $ref['variation'] ) && is_array( $ref['variation'] ) ? $ref['variation'] : null,
+			'variation'   => self::read_selection( $ref['variation'] ?? null ),
 			'scopeName'   => isset( $ref['scopeName'] ) ? (string) $ref['scopeName'] : null,
 			'cartItemKey' => isset( $ref['cartItemKey'] ) ? (string) $ref['cartItemKey'] : null,
 		);
+	}
+
+	/**
+	 * Read a selection as a list, as `readSelection()` does in the browser: the entries of an array or
+	 * object, whatever its keys, without those that name no attribute, such as `null`.
+	 *
+	 * @param mixed $selection The selection, wherever it comes from.
+	 * @return array|null The list, or null when it is neither an array nor an object.
+	 */
+	private static function read_selection( $selection ): ?array {
+		if ( ! is_array( $selection ) && ! is_object( $selection ) ) {
+			return null;
+		}
+
+		$entries = array();
+		foreach ( (array) $selection as $entry ) {
+			$entry     = (array) $entry;
+			$attribute = $entry['attribute'] ?? null;
+			if ( is_string( $attribute ) && '' !== $attribute ) {
+				$entries[] = array(
+					'attribute' => $attribute,
+					'value'     => $entry['value'] ?? null,
+				);
+			}
+		}
+
+		return $entries;
 	}
 
 	/**
@@ -91,7 +118,7 @@ final class ProductScopes {
 		$template      = is_array( $state['template'] ?? null ) ? $state['template'] : array();
 		$scope_name    = $declaration['scopeName'] ?? ( $from_template ? ( $template['scopeName'] ?? null ) : null );
 		$declared_id   = $from_template ? ( $template['productId'] ?? null ) : $declaration['productId'];
-		$declared_sel  = $from_template ? ( $template['variation'] ?? null ) : $declaration['variation'];
+		$declared_sel  = $from_template ? self::read_selection( $template['variation'] ?? null ) : $declaration['variation'];
 		$records       = is_array( $state['productScopes'] ?? null ) ? $state['productScopes'] : array();
 
 		$record     = null !== $scope_name ? ( $records[ $scope_name ] ?? null ) : null;
@@ -99,7 +126,7 @@ final class ProductScopes {
 		$product_id = $draft['id'] ?? $declared_id;
 
 		if ( null !== $draft && array_key_exists( 'variation', $draft ) ) {
-			$variation = $draft['variation'];
+			$variation = self::read_selection( $draft['variation'] );
 		} else {
 			// The declared selection is the declared product's, so a record of another product never takes it.
 			$variation = $product_id === $declared_id ? $declared_sel : null;

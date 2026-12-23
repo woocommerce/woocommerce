@@ -167,6 +167,11 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 			product: 'T-shirt - Blue, M',
 			quantity: '2',
 		} );
+		expect( byTestId( 'filtered-selection' )[ 0 ] ).toMatchObject( {
+			product: 'T-shirt - Blue, M',
+			'variation-length': '2',
+			'variation-1': 'm',
+		} );
 		expect( byTestId( 'missing-row' )[ 0 ] ).toMatchObject( {
 			'product-id': '',
 			product: '',

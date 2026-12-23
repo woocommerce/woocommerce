@@ -129,11 +129,25 @@ const toDeclaration = (
 	cartItemKey: ref?.cartItemKey ?? null,
 } );
 
-const copySelection = (
-	selection: SelectedAttributes[] | null | undefined
-): SelectedAttributes[] | null =>
-	selection
-		? selection.map( ( { attribute, value } ) => ( { attribute, value } ) )
+/**
+ * Reads a selection as a new list, as `ProductScopes::read_selection()` does on
+ * the server. PHP prints a list with a gap in its keys, such as the result of
+ * `array_filter()`, as an object. An entry that names no attribute is left out.
+ *
+ * @param selection The selection, wherever it comes from.
+ * @return The list, or `null` when it is neither a list nor an object.
+ */
+const readSelection = ( selection: unknown ): SelectedAttributes[] | null =>
+	selection && typeof selection === 'object'
+		? Object.values( selection )
+				.filter(
+					( entry ) =>
+						entry?.attribute && typeof entry.attribute === 'string'
+				)
+				.map( ( { attribute, value = null } ) => ( {
+					attribute,
+					value,
+				} ) )
 		: null;
 
 const isChildLine = ( line: CartLine ): boolean =>
@@ -262,7 +276,7 @@ const createDraft = (
 		get variation() {
 			const recordVariation = getRecordDraft()?.variation;
 			if ( recordVariation !== undefined ) {
-				return recordVariation;
+				return readSelection( recordVariation );
 			}
 			return coreProps.id === declaredProductId
 				? declaredVariation
@@ -302,7 +316,7 @@ const createDraft = (
 		set( _target, key, value ) {
 			const recordDraft = getWritableRecordDraft();
 			if ( key === 'variation' ) {
-				recordDraft.variation = copySelection( value );
+				recordDraft.variation = readSelection( value );
 			} else {
 				// An explicit `null`, so that writing the declared product
 				// back later does not bring its declared selection back.
@@ -400,7 +414,7 @@ function createScope( declaration: ProductScopeDeclaration ): ProductScope {
 	const draftCartItem = createDraft(
 		scopeName,
 		declared.productId,
-		copySelection( declared.variation )
+		readSelection( declared.variation )
 	);
 
 	const scope: ProductScope = {
