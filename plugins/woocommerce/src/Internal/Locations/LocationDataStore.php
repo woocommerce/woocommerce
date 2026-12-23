@@ -19,11 +19,6 @@ defined( 'ABSPATH' ) || exit;
 class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Store_Interface {
 
 	/**
-	 * Action fired after a location row is deleted. Matches core's woocommerce_delete_{object} actions.
-	 */
-	public const DELETED_ACTION = 'woocommerce_delete_location';
-
-	/**
 	 * Props stored as string columns of the same name.
 	 */
 	private const STRING_COLUMNS = array( 'name', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country' );
@@ -214,7 +209,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 				 *
 				 * @since 11.5.0
 				 */
-				do_action( self::DELETED_ACTION, $id );
+				do_action( 'woocommerce_delete_location', $id );
 
 				return true;
 			}

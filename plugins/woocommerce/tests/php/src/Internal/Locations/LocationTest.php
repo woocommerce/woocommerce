@@ -121,9 +121,9 @@ class LocationTest extends WC_Unit_Test_Case {
 		$listener    = function ( $deleted_id ) use ( &$deleted_ids ) {
 			$deleted_ids[] = $deleted_id;
 		};
-		add_action( LocationDataStore::DELETED_ACTION, $listener );
+		add_action( 'woocommerce_delete_location', $listener );
 		$location->delete();
-		remove_action( LocationDataStore::DELETED_ACTION, $listener );
+		remove_action( 'woocommerce_delete_location', $listener );
 
 		$this->assertSame( array( $id ), $deleted_ids, 'The action must fire once with the deleted id.' );
 		$this->assertSame( 0, $location->get_id(), 'The object must have no id after delete.' );
