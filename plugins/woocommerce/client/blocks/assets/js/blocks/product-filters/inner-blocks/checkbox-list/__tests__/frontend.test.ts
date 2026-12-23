@@ -146,34 +146,6 @@ describe( 'product filter checkbox list interactivity store', () => {
 		);
 	} );
 
-	it( "uses the parent's selected items, even a value with no option", () => {
-		if ( ! mockRegisteredStore ) {
-			throw new Error( 'Checkbox list store was not registered.' );
-		}
-
-		const green = {
-			id: 'attribute-green',
-			label: 'Green',
-			value: 'green',
-			selected: true,
-		};
-		mockGetContext.mockReturnValue( {
-			storeNamespace: 'woocommerce/product-filters',
-		} );
-		Object.assign( mockParentStore.state, { selectedItems: [ green ] } );
-
-		try {
-			expect( mockRegisteredStore.state.hasNoSelection ).toBe( false );
-
-			mockRegisteredStore.actions.clearSelection();
-
-			expect( mockParentToggle ).toHaveBeenCalledTimes( 1 );
-			expect( mockParentToggle ).toHaveBeenCalledWith( green );
-		} finally {
-			Reflect.deleteProperty( mockParentStore.state, 'selectedItems' );
-		}
-	} );
-
 	it( 'returns empty items when parent store data is missing', () => {
 		if ( ! mockRegisteredStore ) {
 			throw new Error( 'Checkbox list store was not registered.' );

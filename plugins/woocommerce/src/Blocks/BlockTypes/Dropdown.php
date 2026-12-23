@@ -210,9 +210,8 @@ final class Dropdown extends AbstractBlock {
 	 * @return string
 	 */
 	private function render_multiple( array $selectable_items, array $field_props ): string {
-		$items          = $selectable_items['items'];
-		$selected_items = is_array( $selectable_items['selectedItems'] ?? null ) ? $selectable_items['selectedItems'] : null;
-		$id             = wp_unique_id( 'wc-block-dropdown-' );
+		$items = $selectable_items['items'];
+		$id    = wp_unique_id( 'wc-block-dropdown-' );
 
 		wp_interactivity_state(
 			'woocommerce/dropdown',
@@ -225,8 +224,7 @@ final class Dropdown extends AbstractBlock {
 					return wp_interactivity_get_context()['items'];
 				},
 				'selectionSummary'   => function () {
-					$context = wp_interactivity_get_context();
-					return $this->get_selection_summary( $context['selectedItems'] ?? $context['items'] );
+					return $this->get_selection_summary( wp_interactivity_get_context()['items'] );
 				},
 				'colorSwatchStyle'   => static function () {
 					return VisualAttributeTermMeta::get_swatch_style( wp_interactivity_get_context()['item']['visual'] ?? array() );
@@ -249,7 +247,6 @@ final class Dropdown extends AbstractBlock {
 					'storeNamespace' => $selectable_items['storeNamespace'],
 					'placeholder'    => __( 'Choose options', 'woocommerce' ),
 					'items'          => $items,
-					'selectedItems'  => $selected_items,
 					'isOpen'         => false,
 					'fieldStyle'     => $field_props['css'],
 				),
@@ -264,7 +261,7 @@ final class Dropdown extends AbstractBlock {
 		<div <?php echo get_block_wrapper_attributes( $wrapper_attributes ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
 			<button type="button" class="<?php echo esc_attr( trim( 'wc-block-dropdown__trigger ' . $field_props['classnames'] ) ); ?>" style="<?php echo esc_attr( $field_props['css'] ); ?>" data-wp-bind--style="state.triggerStyle" id="<?php echo esc_attr( $id ); ?>" aria-expanded="false" data-wp-bind--aria-expanded="context.isOpen" aria-controls="<?php echo esc_attr( $id . '-options' ); ?>" data-wp-on--click="actions.togglePanel">
 				<span class="screen-reader-text"><?php echo esc_html( ( $selectable_items['groupLabel'] ?? __( 'Filter options', 'woocommerce' ) ) . ': ' ); ?></span>
-				<span class="wc-block-dropdown__summary" data-wp-text="state.selectionSummary"><?php echo esc_html( $this->get_selection_summary( $selected_items ?? $items ) ); ?></span>
+				<span class="wc-block-dropdown__summary" data-wp-text="state.selectionSummary"><?php echo esc_html( $this->get_selection_summary( $items ) ); ?></span>
 				<span class="wc-block-dropdown__chevron" aria-hidden="true"></span>
 			</button>
 			<div class="<?php echo esc_attr( trim( 'wc-block-dropdown__panel wc-block-product-filter-checkbox-list ' . $field_props['classnames'] ) ); ?>" style="<?php echo esc_attr( $field_props['css'] . 'border-top-width:0;border-top-left-radius:0;border-top-right-radius:0;' ); ?>" id="<?php echo esc_attr( $id . '-options' ); ?>" hidden data-wp-bind--hidden="!context.isOpen">

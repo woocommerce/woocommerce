@@ -196,7 +196,6 @@ final class ProductFilterAttribute extends AbstractBlock {
 			'selectionMode'  => $block_attributes['selectType'] ?? 'multiple',
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => $product_attribute->name,
-			'selectedItems'  => $this->get_selected_items( $filter_params, 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug ) ),
 		);
 
 		if ( ! empty( $attribute_counts ) ) {
@@ -241,6 +240,9 @@ final class ProductFilterAttribute extends AbstractBlock {
 			$filter_context['items'] = array_values( $attribute_options );
 		}//end if
 
+		$is_empty                = empty( $filter_context['items'] );
+		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $filter_params, 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug ) );
+
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filters',
 			'data-wp-key'         => wp_unique_prefixed_id( $this->get_full_block_name() ),
@@ -255,7 +257,6 @@ final class ProductFilterAttribute extends AbstractBlock {
 			),
 		);
 
-		$is_empty            = empty( $filter_context['items'] );
 		$product_filters_key = $block->context['productFiltersKey'] ?? '';
 		if ( is_string( $product_filters_key ) && '' !== $product_filters_key ) {
 			$state = wp_interactivity_state( 'woocommerce/product-filters' );

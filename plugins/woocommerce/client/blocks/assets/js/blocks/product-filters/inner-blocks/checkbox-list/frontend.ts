@@ -61,15 +61,6 @@ function normalizeDisplayLimit( displayLimit: number ): number {
 	return Math.floor( limit );
 }
 
-// The parent's selected items, which can include active values with no option in the list.
-function getSelectedItems(): readonly SelectableItem[] {
-	const { storeNamespace } = getContext< CheckboxListContext >();
-	return (
-		getParentStore( storeNamespace )?.state?.selectedItems ??
-		state.items.filter( ( item ) => item.selected )
-	);
-}
-
 function getCurrentItem(): CheckboxListItem | undefined {
 	const context = getContext< { item?: CheckboxListItem } >();
 	return context.item;
@@ -115,7 +106,7 @@ const { state }: CheckboxListStore = store< CheckboxListStore >(
 				return isVisualAttributeTermEmpty( item?.visual );
 			},
 			get hasNoSelection(): boolean {
-				return getSelectedItems().length === 0;
+				return ! state.items.some( ( item ) => item.selected );
 			},
 		},
 		actions: {
@@ -130,9 +121,13 @@ const { state }: CheckboxListStore = store< CheckboxListStore >(
 			// The "All" option: unselect the selected option through the parent store.
 			clearSelection() {
 				const { storeNamespace } = getContext< CheckboxListContext >();
-				getSelectedItems().forEach( ( item ) =>
-					getParentStore( storeNamespace )?.actions?.toggle?.( item )
-				);
+				state.items
+					.filter( ( item ) => item.selected )
+					.forEach( ( item ) =>
+						getParentStore( storeNamespace )?.actions?.toggle?.(
+							item
+						)
+					);
 			},
 			showAll() {
 				const context = getContext< CheckboxListContext >();

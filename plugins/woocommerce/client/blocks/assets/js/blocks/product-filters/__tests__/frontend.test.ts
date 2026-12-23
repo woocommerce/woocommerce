@@ -266,11 +266,20 @@ describe( 'product filters interactivity store', () => {
 				{ type: 'attribute/color', value: 'blue', label: 'Blue' },
 			],
 		} );
-		expect(
-			mockRegisteredStore.state.selectedItems.map(
-				( item ) => item.label
-			)
-		).toEqual( [ 'Blue', 'Yellow' ] );
+		const consoleWarnSpy = jest
+			.spyOn( console, 'warn' )
+			.mockImplementation( () => {} );
+
+		try {
+			expect(
+				mockRegisteredStore.state.selectedItems.map(
+					( item ) => item.label
+				)
+			).toEqual( [ 'Blue', 'Yellow' ] );
+			expect( consoleWarnSpy ).toHaveBeenCalledTimes( 1 );
+		} finally {
+			consoleWarnSpy.mockRestore();
+		}
 	} );
 
 	it( 'returns no selectable items when server context items are not an array', () => {

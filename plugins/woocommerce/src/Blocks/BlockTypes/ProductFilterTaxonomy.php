@@ -220,7 +220,6 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			'selectionMode'  => 'multiple',
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => $taxonomy_object->labels->singular_name,
-			'selectedItems'  => $this->get_selected_items( $block->context['filterParams'] ?? array(), 'taxonomy/' . $taxonomy ),
 		);
 		$taxonomy_counts = $this->get_taxonomy_term_counts( $block, $taxonomy );
 
@@ -283,6 +282,9 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			$filter_context['items'] = array_values( $taxonomy_options );
 		}//end if
 
+		$is_empty                = empty( $filter_context['items'] );
+		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $block->context['filterParams'] ?? array(), 'taxonomy/' . $taxonomy );
+
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filters',
 			'data-wp-key'         => wp_unique_prefixed_id( $this->get_full_block_name() ),
@@ -296,7 +298,6 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			),
 		);
 
-		$is_empty            = empty( $filter_context['items'] );
 		$product_filters_key = $block->context['productFiltersKey'] ?? '';
 		if ( is_string( $product_filters_key ) && '' !== $product_filters_key ) {
 			$state = wp_interactivity_state( 'woocommerce/product-filters' );

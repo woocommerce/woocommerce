@@ -41,9 +41,6 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 
 		$block_context   = $block->context['woocommerce/selectableItems'];
 		$items           = is_array( $block_context['items'] ?? null ) ? $block_context['items'] : array();
-		$selected_items  = is_array( $block_context['selectedItems'] ?? null )
-			? $block_context['selectedItems']
-			: array_filter( $items, fn( $item ) => is_array( $item ) && ! empty( $item['selected'] ) );
 		$store_namespace = $block_context['storeNamespace'] ?? 'woocommerce/product-filters';
 		$filter_type     = $block_context['filterType'] ?? '';
 		$display_limit   = self::DISPLAY_LIMIT;
@@ -64,7 +61,7 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 					'storeNamespace' => $store_namespace,
 					'displayLimit'   => $display_limit,
 					'isExpanded'     => false,
-					'hasSelection'   => ! empty( $selected_items ),
+					'hasSelection'   => in_array( true, array_column( $items, 'selected' ), true ),
 				),
 				JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 			),
@@ -147,6 +144,7 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 							class="wc-block-product-filter-checkbox-list__item"
 							data-wp-each-child
 							<?php echo wp_interactivity_data_wp_context( array( 'item' => $item ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							<?php echo ! empty( $item['hidden'] ) ? 'hidden' : ''; ?>
 							data-wp-bind--hidden="context.item.hidden"
 						>
 							<label
