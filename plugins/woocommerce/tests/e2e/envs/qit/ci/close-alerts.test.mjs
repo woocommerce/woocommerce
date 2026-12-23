@@ -125,6 +125,7 @@ beforeEach( () => {
 		attempts: {},
 	};
 	addPublishRun( RUN_ID );
+	github.artifacts[ UNRECORDED_NIGHTLY.split( '-' )[ 0 ] ] = [];
 } );
 
 afterEach( () => {
@@ -419,6 +420,19 @@ test( 'closes the alert of a nightly that left its record once that nightly is p
 	const alert = addAlert( 80, '71-1', '2026-12-23T00:09:00Z' );
 	addNightly( 71, [
 		[ 'recorded', '2026-12-23T00:04:00Z', '2026-12-23T00:08:00Z' ],
+	] );
+
+	assert.deepEqual( closeAlerts().threads, [ alert ] );
+} );
+
+test( 'closes the alert of a re-run whose nightly left its record over 31 days ago', () => {
+	addPublishRun( 80, { createdAt: '2026-11-20T00:10:00Z' } );
+	const alert = addAlert( 80, '61-1', '2026-12-20T00:09:00Z' );
+	addNightly( 61, [
+		[ 'recorded', '2026-11-20T00:04:00Z', '2026-11-20T00:08:00Z' ],
+	] );
+	addNightly( 71, [
+		[ 'recorded', '2026-12-18T00:04:00Z', '2026-12-18T00:08:00Z' ],
 	] );
 
 	assert.deepEqual( closeAlerts().threads, [ alert ] );

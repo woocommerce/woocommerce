@@ -17,10 +17,11 @@ import path from 'node:path';
 // The workflow names its artifacts with these prefixes.
 const ALERT_PREFIX = 'qit-nightly-alert-';
 const CLOSED_PREFIX = 'qit-nightly-closed-alerts-';
+// `Nightly builds` names the record of each attempt's commit with this one.
+const RECORD_PREFIX = 'nightly-commit-';
 const ALERT_NAME = new RegExp(
 	`^${ ALERT_PREFIX }(manual|\\d+-\\d+)-(\\d{10}\\.\\d{6})$`
 );
-const NIGHTLY_RECORD_NAME = /^nightly-commit-(\d+)$/;
 // Bounds each GitHub and Slack call; the workflow step's own timeout bounds the run.
 const CALL_TIMEOUT_MS = 60 * 1000;
 const DAY = 86400;
@@ -77,6 +78,16 @@ const readFromGitHub = ( endpoint, filter ) =>
 		.filter( Boolean )
 		.map( ( line ) => JSON.parse( line ) );
 
+const listArtifacts = ( runId ) =>
+	readFromGitHub(
+		`runs/${ runId }/artifacts`,
+		'.artifacts[] | { name, created_at }'
+	).map( ( { name, created_at: createdAt } ) => ( {
+		runId,
+		name,
+		createdAt: toUnixTime( createdAt ),
+	} ) );
+
 // By event: a fork's pull request from a branch called trunk is listed here too, and GitHub can give this repository
 // as its head.
 const listTrunkArtifacts = ( workflow, events, createdSince ) => {
@@ -88,16 +99,7 @@ const listTrunkArtifacts = ( workflow, events, createdSince ) => {
 				'.workflow_runs[].id'
 			)
 		)
-		.flatMap( ( runId ) =>
-			readFromGitHub(
-				`runs/${ runId }/artifacts`,
-				'.artifacts[] | { name, created_at }'
-			).map( ( { name, created_at: createdAt } ) => ( {
-				runId,
-				name,
-				createdAt: toUnixTime( createdAt ),
-			} ) )
-		);
+		.flatMap( ( runId ) => listArtifacts( runId ) );
 };
 
 const parseAlert = ( name ) => {
@@ -155,21 +157,16 @@ const listOpenAlerts = () => {
 		);
 };
 
-const listNightlyRecords = () =>
-	listTrunkArtifacts(
-		'nightly-builds.yml',
-		[ 'schedule', 'workflow_dispatch' ],
-		checkedAt - RERUN_MAX_AGE
-	).flatMap( ( artifact ) => {
-		const [ , attempt ] = artifact.name.match( NIGHTLY_RECORD_NAME ) ?? [];
-		return attempt ? [ { ...artifact, attempt } ] : [];
-	} );
-
 // The start of the last nightly that recorded the published commit. By record, not by result, because a nightly that
 // succeeds without one leaves the one before as the newest. By commit, not by time, because another nightly can leave
 // its record while the publish reads which one is the newest.
-const publishedNightlyStart = ( nightlyRecords ) => {
-	const published = nightlyRecords
+const publishedNightlyStart = () => {
+	const published = listTrunkArtifacts(
+		'nightly-builds.yml',
+		[ 'schedule', 'workflow_dispatch' ],
+		checkedAt - RERUN_MAX_AGE
+	)
+		.filter( ( { name } ) => name.startsWith( RECORD_PREFIX ) )
 		.sort( ( a, b ) => b.createdAt - a.createdAt )
 		.find(
 			( record ) =>
@@ -178,8 +175,9 @@ const publishedNightlyStart = ( nightlyRecords ) => {
 	if ( ! published ) {
 		return 0;
 	}
+	const attempt = published.name.slice( RECORD_PREFIX.length );
 	const [ { run_started_at: startedAt } ] = readFromGitHub(
-		`runs/${ published.runId }/attempts/${ published.attempt }`,
+		`runs/${ published.runId }/attempts/${ attempt }`,
 		'{ run_started_at }'
 	);
 	return toUnixTime( startedAt );
@@ -194,32 +192,23 @@ const reply = ( ts, message ) => {
 	return status === 0;
 };
 
-// Any later publish fixes the alert of a manual run, or of a nightly that recorded its commit. Without that record the
-// nightly can't be published, so only one that started after the alert fixes it.
-const addKinds = ( alerts, nightlyRecords ) => {
-	const recordedNightlies = new Set(
-		nightlyRecords.map(
-			( { runId, attempt } ) => `${ runId }-${ attempt }`
-		)
+// Reads the nightly's own run instead of searching the latest ones, because a re-run can send the alert of a nightly
+// that is over a month old.
+const leftRecord = ( nightly ) => {
+	const [ runId, attempt ] = nightly.split( '-' );
+	return listArtifacts( runId ).some(
+		( { name } ) => name === RECORD_PREFIX + attempt
 	);
-	return alerts.map( ( { nightly, ts } ) => ( {
-		ts,
-		kind:
-			nightly === 'manual' || recordedNightlies.has( nightly )
-				? 'publish'
-				: 'nightly',
-	} ) );
 };
 
-const unclassifiedAlerts = listOpenAlerts();
-const nightlyRecords = unclassifiedAlerts.some(
-	( { nightly } ) => nightly !== 'manual'
-)
-	? listNightlyRecords()
-	: [];
-const openAlerts = addKinds( unclassifiedAlerts, nightlyRecords );
+// Any later publish fixes the alert of a manual run, or of a nightly that recorded its commit. Without that record the
+// nightly can't be published, so only one that started after the alert fixes it.
+const openAlerts = listOpenAlerts().map( ( { nightly, ts } ) => ( {
+	ts,
+	kind: nightly === 'manual' || leftRecord( nightly ) ? 'publish' : 'nightly',
+} ) );
 const nightlyStart = openAlerts.some( ( { kind } ) => kind === 'nightly' )
-	? publishedNightlyStart( nightlyRecords )
+	? publishedNightlyStart()
 	: 0;
 
 const repositoryUrl = `${ GITHUB_SERVER_URL }/${ GITHUB_REPOSITORY }`;
