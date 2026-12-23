@@ -258,8 +258,9 @@ class ExtensibleAbilities {
 	 * the save, such as the active price of a product or the total of an order, still has its old value. Check a
 	 * rule on a calculated value in a register_after_save() callback, which can still refuse the change.
 	 *
-	 * A validator only reads. It must not change the object, save, or cause side effects, such as sending email
-	 * or making HTTP requests, because the call can still be refused.
+	 * A validator only reads. It can read from an outside service, such as to check a VAT number, but it must not
+	 * change the object, save, or cause side effects, such as sending email or changing data in that service, because
+	 * the call can still be refused.
 	 *
 	 * Example:
 	 *
