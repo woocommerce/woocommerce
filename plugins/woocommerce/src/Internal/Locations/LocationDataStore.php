@@ -102,13 +102,17 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		$capabilities = array_filter( $this->get_stored_capabilities( (int) $location->get_id() ), array( LocationCapability::class, 'is_valid' ) );
 
 		$location->set_props(
-			array_merge(
-				array_intersect_key( $row, array_flip( self::STRING_COLUMNS ) ),
-				array(
-					'capabilities'  => $capabilities,
-					'date_created'  => $this->to_utc_timestamp( $row['date_created_gmt'] ),
-					'date_modified' => $this->to_utc_timestamp( $row['date_modified_gmt'] ),
-				)
+			array(
+				'name'          => $row['name'],
+				'capabilities'  => $capabilities,
+				'address_1'     => $row['address_1'],
+				'address_2'     => $row['address_2'],
+				'city'          => $row['city'],
+				'state'         => $row['state'],
+				'postcode'      => $row['postcode'],
+				'country'       => $row['country'],
+				'date_created'  => $this->to_utc_timestamp( $row['date_created_gmt'] ),
+				'date_modified' => $this->to_utc_timestamp( $row['date_modified_gmt'] ),
 			)
 		);
 		$location->set_object_read( true );
