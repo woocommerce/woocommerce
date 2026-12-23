@@ -242,6 +242,16 @@ describe( 'Marketplace task experiment', () => {
 		}
 	);
 
+	it( 'still requests an assignment right before the end date', async () => {
+		jest.spyOn( Date, 'now' ).mockReturnValue( Date.UTC( 2027, 4, 1 ) - 1 );
+		mockAssignment( 'first_position' );
+		render( <TaskLists query={ {} } /> );
+
+		await screen.findAllByRole( 'listitem' );
+		expect( titles() ).toEqual( FIRST_ORDER );
+		expect( loadExperimentAssignment ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'does not request an assignment on a task screen', () => {
 		mockAssignment( 'first_position' );
 		render( <TaskLists query={ { task: 'extend-store' } } /> );

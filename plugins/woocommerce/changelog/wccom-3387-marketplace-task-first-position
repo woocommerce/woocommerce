@@ -1,4 +1,4 @@
 Significance: patch
 Type: tweak
 
-Rename the Marketplace task in "Things to do next" to "Add payments, shipping and marketing extensions", and show it first for some stores in a test.
+Rename the Marketplace task to "Add payments, shipping and marketing extensions" and test showing it first.
