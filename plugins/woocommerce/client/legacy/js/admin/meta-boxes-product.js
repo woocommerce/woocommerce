@@ -366,6 +366,7 @@ jQuery( function ( $ ) {
 		var is_pos_supported =
 			( product_type === 'simple' || product_type === 'variable' ) &&
 			! is_downloadable;
+		$( '.pos_stock_row', context ).toggle( is_pos_supported );
 		if ( is_pos_supported ) {
 			$( '#pos_visibility_supported', context ).show();
 			$( '#pos_visibility_unsupported', context ).hide();
