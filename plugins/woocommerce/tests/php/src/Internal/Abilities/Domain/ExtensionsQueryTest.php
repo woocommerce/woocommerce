@@ -416,7 +416,7 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should look up each included slug by exact match and leave out slugs the Marketplace cannot find.
+	 * @testdox Should look up each included slug by exact match and list the slugs the Marketplace cannot find.
 	 */
 	public function test_include_looks_up_slugs(): void {
 		$this->bodies['woocommerce-product-bundles'] = $this->search_body(
@@ -432,14 +432,43 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$this->assertSame( array( 'woocommerce-product-bundles' ), array_column( $result['extensions'], 'slug' ) );
 		$this->assertSame( 1, $result['total'] );
+		$this->assertSame( array( 'missing-extension' ), $result['not_found'] );
 		$this->assertCount( 2, $this->requests, 'A repeated slug should be looked up once.' );
+	}
+
+	/**
+	 * @testdox Should look up included slugs within the given category, as themes are found only there.
+	 */
+	public function test_include_looks_up_slugs_within_a_category(): void {
+		$this->bodies['tsubaki'] = $this->search_body(
+			array(
+				$this->product(
+					array(
+						'slug' => 'tsubaki',
+						'type' => 'theme',
+					)
+				),
+			)
+		);
+
+		$result = $this->sut->execute(
+			array(
+				'include'  => array( 'tsubaki' ),
+				'category' => 'themes',
+			)
+		);
+
+		$this->assertSame( array( 'tsubaki' ), array_column( $result['extensions'], 'slug' ) );
+		$this->assertArrayNotHasKey( 'not_found', $result );
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( $this->requests[0], PHP_URL_QUERY ), $query );
+		$this->assertSame( 'themes', $query['category'] ?? null );
 	}
 
 	/**
 	 * @testdox Should refuse include combined with a search $field.
 	 *
 	 * @testWith ["term", "bundles"]
-	 *           ["category", "themes"]
 	 *           ["page", 2]
 	 *
 	 * @param string     $field Search field sent with include.

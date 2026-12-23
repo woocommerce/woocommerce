@@ -67,7 +67,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 					),
 					'category' => array(
 						'type'        => 'string',
-						'description' => __( 'Marketplace category slug, such as themes or business-services.', 'woocommerce' ),
+						'description' => __( 'Marketplace category slug, such as themes or business-services. Without one, term and include find only extensions.', 'woocommerce' ),
 						'pattern'     => self::SLUG_PATTERN,
 						'maxLength'   => 100,
 					),
@@ -79,7 +79,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 					),
 					'include'  => array(
 						'type'        => 'array',
-						'description' => __( 'Look up these products by slug, up to 10, instead of searching. Unknown slugs are left out. Do not combine with term, category or page. An empty list applies no filter.', 'woocommerce' ),
+						'description' => __( 'Look up these products by slug, up to 10, instead of searching, within category if given. Do not combine with term or page. An empty list applies no filter.', 'woocommerce' ),
 						'maxItems'    => self::MAX_INCLUDE,
 						'items'       => array(
 							'type'      => 'string',
@@ -103,6 +103,11 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 						'description' => __( 'Number of matching products across all pages.', 'woocommerce' ),
 					),
 					'total_pages' => array( 'type' => 'integer' ),
+					'not_found'   => array(
+						'type'        => 'array',
+						'description' => __( 'Slugs from include that the Marketplace search did not return, though a product can still exist under another category or title.', 'woocommerce' ),
+						'items'       => array( 'type' => 'string' ),
+					),
 				),
 				'additionalProperties' => false,
 			),
@@ -158,15 +163,15 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			);
 		}
 
-		if ( isset( $input['term'] ) || isset( $input['category'] ) || 1 !== ( $input['page'] ?? 1 ) ) {
+		if ( isset( $input['term'] ) || 1 !== ( $input['page'] ?? 1 ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_include_with_search',
-				__( 'Send include to look up products by slug, or term, category and page to search, not both.', 'woocommerce' ),
+				__( 'Send include to look up products by slug, or term and page to search, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
 		}
 
-		return self::lookup( array_values( array_unique( $include ) ) );
+		return self::lookup( array_values( array_unique( $include ) ), $input['category'] ?? null );
 	}
 
 	/**
@@ -194,14 +199,23 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 	/**
 	 * Find each slug by searching for it, since the Marketplace has no lookup by slug.
 	 *
-	 * @param string[] $slugs Product slugs.
+	 * @param string[]    $slugs    Product slugs.
+	 * @param string|null $category Marketplace category to search in.
 	 * @return array|\WP_Error
 	 */
-	private static function lookup( array $slugs ) {
+	private static function lookup( array $slugs, ?string $category ) {
 		$found = array();
 
 		foreach ( $slugs as $slug ) {
-			$response = self::fetch_search( array( 'term' => $slug ) );
+			$response = self::fetch_search(
+				array_filter(
+					array(
+						'term'     => $slug,
+						'category' => $category,
+					),
+					static fn( $value ): bool => null !== $value
+				)
+			);
 			if ( is_wp_error( $response ) ) {
 				return $response;
 			}
@@ -215,12 +229,18 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 		}
 
 		$extensions = self::prepare_extensions( $found );
-
-		return array(
+		$result     = array(
 			'extensions'  => $extensions,
 			'total'       => count( $extensions ),
 			'total_pages' => 1,
 		);
+
+		$not_found = array_values( array_diff( $slugs, array_column( $extensions, 'slug' ) ) );
+		if ( array() !== $not_found ) {
+			$result['not_found'] = $not_found;
+		}
+
+		return $result;
 	}
 
 	/**
