@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 use Automattic\WooCommerce\Blocks\SharedStores\ProductDataView;
 use Automattic\WooCommerce\Blocks\SharedStores\ProductScopes;
+use Automattic\WooCommerce\Blocks\SharedStores\ProductsStore;
 use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
 
 // Only requests from specs that enable this plugin send the cookie.
@@ -100,7 +101,8 @@ function product_scopes_test_readout() {
  * @return string
  */
 function product_scopes_test_buttons() {
-	return '<button data-action="pick" data-wp-on--click="product-scopes-test::actions.pickBlueS">Pick Blue/S</button>'
+	return '<button data-action="keep" data-wp-on--click="product-scopes-test::actions.keep">Keep scope</button>'
+		. '<button data-action="pick" data-wp-on--click="product-scopes-test::actions.pickBlueS">Pick Blue/S</button>'
 		. '<button data-action="more" data-wp-on--click="product-scopes-test::actions.addOne">One more</button>'
 		. '<button data-action="add" data-wp-on--click="product-scopes-test::actions.addDraft">Add to cart</button>'
 		. '<button data-action="increment-line" data-wp-on--click="product-scopes-test::actions.incrementLine">Increment line</button>';
@@ -212,6 +214,20 @@ function product_scopes_test_page( $page ) {
 
 			return '<button data-action="narrow" data-wp-on--click="product-scopes-test::actions.narrow">Narrow</button>'
 				. '<ul data-testid="results" data-wp-context=\'{"productScope":null}\'><template data-wp-each--product-scope="state.productScopesTestResults" data-wp-each-key="context.productScope.scopeName"><li data-wp-bind--data-testid="context.productScope.scopeName">' . $readout . $buttons . '</li></template></ul>';
+
+		case 'beanie-with-logo':
+		case 'belt':
+			$product_id = get_page_by_path( $page, OBJECT, 'product' )->ID;
+			ProductsStore::load_product( 'I acknowledge that using experimental APIs means my theme or plugin will inevitably break in the next version of WooCommerce', $product_id );
+			BlocksSharedState::load_cart_state( 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce' );
+			wp_interactivity_state(
+				'woocommerce',
+				array( 'template' => product_scopes_test_scope( $product_id, null, $page ) )
+			);
+
+			return $nav_link( 'beanie-with-logo' ) . $nav_link( 'belt' ) . '<main data-wp-interactive="woocommerce" data-wp-router-region="product-scopes-test">'
+				. '<div data-testid="template">' . $readout . $buttons . '</div>'
+				. '</main>';
 
 		case 'cart':
 			BlocksSharedState::load_cart_state( 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce' );

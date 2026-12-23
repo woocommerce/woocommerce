@@ -146,6 +146,17 @@ const getPayloadProductId = (
 ): number | null => payload?.id ?? null;
 
 /**
+ * Copies a payload as it is when an add is called. A scope's draft is a live
+ * view of its record, so a change made while the add is pending would otherwise
+ * reach the request.
+ *
+ * @param payload The payload of an add.
+ * @return A plain copy that shares no object with it.
+ */
+const copyPayload = ( payload: AddCartItemPayload ): AddCartItemPayload =>
+	JSON.parse( JSON.stringify( payload ) );
+
+/**
  * Builds the `add-item` request body and the pending line of an add.
  *
  * The body carries the payload's `id` and extension props, and the selection
@@ -657,8 +668,8 @@ const { actions } = store< Store >(
 
 				preloadA11y();
 
-				const { quantity } = payload;
-				const variation = payload.variation ?? undefined;
+				const item = copyPayload( payload );
+				const variation = item.variation ?? undefined;
 				// Lines are matched, counted and pushed under the id they carry,
 				// while the request posts the payload's own id.
 				const id = getLineProductId( productId, variation );
@@ -670,7 +681,7 @@ const { actions } = store< Store >(
 				// function of the matched line. The rendered quantity is the
 				// current one (which includes optimistic updates from previous
 				// clicks) plus that delta, so rapid clicks compound.
-				const delta = Number( quantity ?? 1 );
+				const delta = Number( payload.quantity ?? 1 );
 				const targetQuantity = ( existingItem?.quantity ?? 0 ) + delta;
 
 				// Track what changes we're making for notice comparison.
@@ -681,7 +692,7 @@ const { actions } = store< Store >(
 				// A fresh payload for the add-item endpoint. It never copies the
 				// matched line's key, so the server owns cart-line identity.
 				const { body: itemToSend, line: pendingLine } = toAddItem(
-					payload,
+					item,
 					id,
 					delta
 				);
@@ -848,12 +859,13 @@ const { actions } = store< Store >(
 						string,
 						BatchProductCapture
 					>();
-					const promises = items.map( ( item ) => {
-						const productId = getPayloadProductId( item );
+					const promises = items.map( ( payload ) => {
+						const productId = getPayloadProductId( payload );
 						if ( productId === null ) {
 							return Promise.reject( noProductError() );
 						}
 
+						const item = copyPayload( payload );
 						const variation = item.variation ?? undefined;
 						const id = getLineProductId( productId, variation );
 						const existingItem = state.findItemInCart( {
@@ -863,7 +875,7 @@ const { actions } = store< Store >(
 
 						// As in `addCartItem`, the amount posted is the item's
 						// delta, never a function of the matched line.
-						const delta = Number( item.quantity ?? 1 );
+						const delta = Number( payload.quantity ?? 1 );
 						const targetQuantity =
 							( existingItem?.quantity ?? 0 ) + delta;
 

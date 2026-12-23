@@ -32,7 +32,8 @@ export type ProductScopeDeclaration = {
 };
 
 /**
- * The shopper's unsaved input of a scope, shaped as `cart/add-item` takes it.
+ * The shopper's unsaved input of a scope, shaped as `cart/add-item` takes it. A
+ * live view of the scope's record, also when it is kept in a variable.
  */
 export type DraftCartItem = {
 	id: number | null;
@@ -51,7 +52,8 @@ export type ProductScopeRecord = {
 /**
  * The product, selection, unsaved input and cart lines of a product scope.
  * `product`, `baseProduct` and `productVariation` are catalog records;
- * `cartItem` and `cartItems` are cart lines.
+ * `cartItem` and `cartItems` are cart lines. Which scope it is stays fixed;
+ * each property gives what it resolves to when it is read.
  */
 export type ProductScope = {
 	readonly scopeName: string | null;
@@ -219,73 +221,84 @@ const { state } = store< { state: State } >(
 	{ lock: universalLock }
 );
 
-type RecordDraft = ProductScopeRecord[ 'draftCartItem' ];
+const getLines = (): CartLine[] => state.cart?.items ?? [];
+
+const findLine = ( cartItemKey: string ): CartLine | null =>
+	getLines().find( ( { key } ) => key === cartItemKey ) ?? null;
+
+const getProduct = ( id: number | null ): ProductResponseItem | null =>
+	id !== null ? ( state.products[ id ] ?? null ) : null;
 
 /**
- * The draft of a scope: its record's, with the declared product and selection
- * for what the record doesn't say. A record says nothing about the selection
- * until it has a `variation`, and `null` there is an empty selection. The
- * declared selection is the declared product's, so a record of another product
- * never takes it.
+ * Gives the draft of a scope as a live view: every read resolves the scope's
+ * record as it is then, with the declared product and selection for what the
+ * record doesn't say, and every write goes to the record, which the first one
+ * creates.
+ *
+ * @param scopeName         The scope's name. Without one, every write throws.
+ * @param declaredProductId The product the scope declares.
+ * @param declaredVariation The selection the scope declares.
  */
-const toDraft = (
-	recordDraft: RecordDraft | undefined,
+const createDraft = (
+	scopeName: string | null,
 	declaredProductId: number | null,
 	declaredVariation: SelectedAttributes[] | null
 ): DraftCartItem => {
-	const recordVariation = recordDraft?.variation;
-	const id = recordDraft?.id ?? declaredProductId;
-	const impliedVariation =
-		id === declaredProductId ? declaredVariation : null;
-	return {
-		...recordDraft,
-		id,
-		variation:
-			recordDraft &&
-			( recordVariation !== undefined || 'variation' in recordDraft )
-				? ( recordVariation ?? null )
-				: impliedVariation,
-		quantity: recordDraft?.quantity ?? 1,
-	};
-};
+	const getRecordDraft = () =>
+		scopeName !== null
+			? state.productScopes[ scopeName ]?.draftCartItem
+			: undefined;
 
-/**
- * Makes the draft of a scope writable: each write goes to the scope's record,
- * which the first one creates, and the draft then takes what the record says.
- *
- * @param scopeName The scope's name. Without one, every write throws.
- * @param draft     The scope's draft.
- * @param refresh   Gives the draft for the record as it is, or for no record.
- */
-const toWritableDraft = (
-	scopeName: string | null,
-	draft: DraftCartItem,
-	refresh: ( recordDraft?: RecordDraft ) => DraftCartItem
-): DraftCartItem => {
-	const getRecordDraft = () => {
+	// The keys every draft has. A record says nothing about the selection until
+	// it has a `variation`, and `null` there is an empty selection. The declared
+	// selection is the declared product's, so a record of another product never
+	// takes it.
+	const coreProps = {
+		get id() {
+			return getRecordDraft()?.id ?? declaredProductId;
+		},
+		get variation() {
+			const recordVariation = getRecordDraft()?.variation;
+			if ( recordVariation !== undefined ) {
+				return recordVariation;
+			}
+			return coreProps.id === declaredProductId
+				? declaredVariation
+				: null;
+		},
+		get quantity() {
+			return getRecordDraft()?.quantity ?? 1;
+		},
+	};
+	const readDraft = (): DraftCartItem => ( {
+		...getRecordDraft(),
+		...coreProps,
+	} );
+
+	const getWritableRecordDraft = () => {
 		if ( scopeName === null ) {
 			throw new Error(
 				'This product scope has no scopeName, so it is read-only.'
 			);
 		}
 		state.productScopes[ scopeName ] ??= {
-			draftCartItem: { id: refresh().id },
+			draftCartItem: { id: coreProps.id },
 		};
 		return state.productScopes[ scopeName ].draftCartItem;
 	};
 
-	// Takes what the record says, and drops the keys it no longer has.
-	const sync = ( target: DraftCartItem, recordDraft: RecordDraft ) => {
-		const next = refresh( recordDraft );
-		Object.keys( target )
-			.filter( ( key ) => ! ( key in next ) )
-			.forEach( ( key ) => delete target[ key ] );
-		Object.assign( target, next );
-	};
-
-	return new Proxy( draft, {
-		set( target, key, value ) {
-			const recordDraft = getRecordDraft();
+	return new Proxy( {} as DraftCartItem, {
+		// Reads only the key, so what reads it follows no other key.
+		get: ( _target, key ) =>
+			key in coreProps
+				? Reflect.get( coreProps, key )
+				: getRecordDraft()?.[ String( key ) ],
+		has: ( _target, key ) => key in readDraft(),
+		ownKeys: () => Reflect.ownKeys( readDraft() ),
+		getOwnPropertyDescriptor: ( _target, key ) =>
+			Reflect.getOwnPropertyDescriptor( readDraft(), key ),
+		set( _target, key, value ) {
+			const recordDraft = getWritableRecordDraft();
 			if ( key === 'variation' ) {
 				recordDraft.variation = copySelection( value );
 			} else {
@@ -296,70 +309,85 @@ const toWritableDraft = (
 				}
 				recordDraft[ String( key ) ] = value;
 			}
-			sync( target, recordDraft );
 			return true;
 		},
 		// Removes an extension prop, or returns `quantity` to 1. The product and
 		// selection are cleared by writing them, or by deleting the record.
-		deleteProperty( target, key ) {
+		deleteProperty( _target, key ) {
 			if ( key === 'id' || key === 'variation' ) {
 				throw new Error(
 					`A draft's ${ key } cannot be deleted; write it, or delete the scope's record.`
 				);
 			}
-			const recordDraft = getRecordDraft();
-			delete recordDraft[ String( key ) ];
-			sync( target, recordDraft );
+			delete getWritableRecordDraft()[ String( key ) ];
 			return true;
 		},
 	} );
 };
 
+const refuseRowWrite = () => {
+	throw new Error( 'A cart row is read-only.' );
+};
+
 /**
- * Resolves the scope a declaration gives.
+ * Gives the scope of a cart row, a live view of the line with a key.
+ *
+ * @param cartItemKey The key of the line.
+ */
+const createCartRow = ( cartItemKey: string ): ProductScope => {
+	const row: ProductScope = {
+		scopeName: null,
+		get productId() {
+			const line = findLine( cartItemKey );
+			return line ? getLineProductId( state, line ) : null;
+		},
+		set productId( _value ) {
+			refuseRowWrite();
+		},
+		get variation() {
+			const line = findLine( cartItemKey );
+			return line ? getLineSelection( line, row.baseProduct ) : null;
+		},
+		set variation( _value ) {
+			refuseRowWrite();
+		},
+		draftCartItem: null,
+		isCartRow: true,
+		get baseProduct() {
+			return getProduct( row.productId );
+		},
+		get productVariation() {
+			const line = findLine( cartItemKey );
+			return line && isVariationLine( line )
+				? ( state.productVariations[ line.id ] ?? null )
+				: null;
+		},
+		get product() {
+			return row.productVariation ?? row.baseProduct;
+		},
+		get cartItem() {
+			return findLine( cartItemKey );
+		},
+		get cartItems() {
+			const line = findLine( cartItemKey );
+			return line ? [ line ] : [];
+		},
+	};
+	return row;
+};
+
+/**
+ * Gives the scope of a declaration. Which scope it is stays as it is now, with
+ * its own copy of the selection, even if the declaration or the page's template
+ * changes. Everything else is resolved each time a property is read, so the
+ * scope can be kept in a variable, also by code that runs without its element.
  *
  * @param declaration The declaration, every key present.
  */
-function resolveScope( declaration: ProductScopeDeclaration ): ProductScope {
-	const lines: CartLine[] = state.cart?.items ?? [];
-
-	if ( declaration.productId === null && declaration.cartItemKey !== null ) {
-		const line =
-			lines.find( ( { key } ) => key === declaration.cartItemKey ) ??
-			null;
-		const productId = line ? getLineProductId( state, line ) : null;
-		const baseProduct =
-			productId !== null ? ( state.products[ productId ] ?? null ) : null;
-		const productVariation =
-			line && isVariationLine( line )
-				? ( state.productVariations[ line.id ] ?? null )
-				: null;
-		const refuseWrite = () => {
-			throw new Error( 'A cart row is read-only.' );
-		};
-		const variation = line ? getLineSelection( line, baseProduct ) : null;
-		return {
-			scopeName: null,
-			get productId() {
-				return productId;
-			},
-			set productId( _value ) {
-				refuseWrite();
-			},
-			get variation() {
-				return variation;
-			},
-			set variation( _value ) {
-				refuseWrite();
-			},
-			draftCartItem: null,
-			isCartRow: true,
-			baseProduct,
-			productVariation,
-			product: productVariation ?? baseProduct,
-			cartItem: line,
-			cartItems: line ? [ line ] : [],
-		};
+function createScope( declaration: ProductScopeDeclaration ): ProductScope {
+	const { cartItemKey } = declaration;
+	if ( declaration.productId === null && cartItemKey !== null ) {
+		return createCartRow( cartItemKey );
 	}
 
 	// Reading the template copies the page's server state, so only a scope that
@@ -367,46 +395,13 @@ function resolveScope( declaration: ProductScopeDeclaration ): ProductScope {
 	const declared =
 		declaration.productId === null ? state.template : declaration;
 	const scopeName = declaration.scopeName ?? declared.scopeName;
-	const { productId: declaredProductId, variation: declaredVariation } =
-		declared;
-
-	const record =
-		scopeName !== null ? state.productScopes[ scopeName ] : undefined;
-
-	const refresh = ( recordDraft?: RecordDraft ) =>
-		toDraft( recordDraft, declaredProductId, declaredVariation );
-	const draftCartItem = toWritableDraft(
+	const draftCartItem = createDraft(
 		scopeName,
-		refresh( record?.draftCartItem ),
-		refresh
+		declared.productId,
+		copySelection( declared.variation )
 	);
-	const { id: productId, variation } = draftCartItem;
 
-	const baseProduct =
-		productId !== null ? ( state.products[ productId ] ?? null ) : null;
-	const productVariation =
-		baseProduct?.type === 'variable' && variation?.length
-			? productsState.findProduct( {
-					id: baseProduct.id,
-					selectedAttributes: variation,
-				} )
-			: null;
-	const cartItems = getCountedLines(
-		lines,
-		baseProduct,
-		productVariation,
-		variation
-	);
-	let cartItem: CartLine | null;
-	if ( declaration.cartItemKey !== null ) {
-		cartItem =
-			lines.find( ( { key } ) => key === declaration.cartItemKey ) ??
-			null;
-	} else {
-		cartItem = cartItems.length === 1 ? cartItems[ 0 ] : null;
-	}
-
-	return {
+	const scope: ProductScope = {
 		scopeName,
 		get productId() {
 			return draftCartItem.id;
@@ -422,12 +417,38 @@ function resolveScope( declaration: ProductScopeDeclaration ): ProductScope {
 		},
 		draftCartItem,
 		isCartRow: false,
-		baseProduct,
-		productVariation,
-		product: productVariation ?? baseProduct,
-		cartItem,
-		cartItems,
+		get baseProduct() {
+			return getProduct( scope.productId );
+		},
+		get productVariation() {
+			const { baseProduct, variation } = scope;
+			return baseProduct?.type === 'variable' && variation?.length
+				? productsState.findProduct( {
+						id: baseProduct.id,
+						selectedAttributes: variation,
+					} )
+				: null;
+		},
+		get product() {
+			return scope.productVariation ?? scope.baseProduct;
+		},
+		get cartItem() {
+			if ( cartItemKey !== null ) {
+				return findLine( cartItemKey );
+			}
+			const { cartItems } = scope;
+			return cartItems.length === 1 ? cartItems[ 0 ] : null;
+		},
+		get cartItems() {
+			return getCountedLines(
+				getLines(),
+				scope.baseProduct,
+				scope.productVariation,
+				scope.variation
+			);
+		},
 	};
+	return scope;
 }
 
 store< { state: State } >(
@@ -453,13 +474,13 @@ store< { state: State } >(
 				const context = getContext< {
 					productScope?: Partial< ProductScopeDeclaration > | null;
 				} >( 'woocommerce' );
-				return resolveScope( toDeclaration( context?.productScope ) );
+				return createScope( toDeclaration( context?.productScope ) );
 			},
 
 			findProductScope(
 				ref: Partial< ProductScopeDeclaration >
 			): ProductScope {
-				return resolveScope( toDeclaration( ref ) );
+				return createScope( toDeclaration( ref ) );
 			},
 
 			get cartItemScopes(): ProductScopeDeclaration[] {

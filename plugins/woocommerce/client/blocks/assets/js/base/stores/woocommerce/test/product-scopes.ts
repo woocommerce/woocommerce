@@ -410,66 +410,186 @@ describe( 'woocommerce store – product scopes', () => {
 		}
 	);
 
-	describe( 'a scope object held in a variable', () => {
+	describe( 'a scope kept in a variable', () => {
 		const members = ( {
 			productId,
 			variation,
 			draftCartItem,
+			product,
+			productVariation,
+			cartItem,
+			cartItems,
 		}: ProductScope ) => ( {
 			productId,
 			variation,
 			draftCartItem,
+			product: product?.id,
+			productVariation: productVariation?.id,
+			cartItem: cartItem?.key,
+			cartItems: cartItems.map( ( { key } ) => key ),
 		} );
 
-		it( 'agrees with its own writes through productId, variation or the draft', () => {
-			declare( scope( 22, blueM, 'held' ) );
-			const held = state.productScope;
+		it( 'follows its own writes through productId, variation or the draft', () => {
+			declare( scope( 22, blueM, 'kept' ) );
+			const kept = state.productScope;
 
-			draftOf( held ).quantity = 2;
-			expect( members( held ) ).toEqual( {
+			draftOf( kept ).quantity = 2;
+			expect( members( kept ) ).toEqual( {
 				productId: 22,
 				variation: blueM,
 				draftCartItem: { id: 22, variation: blueM, quantity: 2 },
+				product: 101,
+				productVariation: 101,
+				cartItem: undefined,
+				cartItems: [ 'tshirt-blue-m', 'tshirt-blue-m-gift' ],
 			} );
 
-			held.variation = blueS;
-			expect( members( held ) ).toEqual( {
+			kept.variation = blueS;
+			expect( members( kept ) ).toEqual( {
 				productId: 22,
 				variation: blueS,
 				draftCartItem: { id: 22, variation: blueS, quantity: 2 },
+				product: 104,
+				productVariation: 104,
+				cartItem: undefined,
+				cartItems: [],
 			} );
 
-			held.productId = 23;
-			expect( members( held ) ).toEqual( {
-				productId: 23,
+			kept.productId = 24;
+			expect( members( kept ) ).toEqual( {
+				productId: 24,
 				variation: null,
-				draftCartItem: { id: 23, variation: null, quantity: 2 },
+				draftCartItem: { id: 24, variation: null, quantity: 2 },
+				product: 24,
+				productVariation: undefined,
+				cartItem: undefined,
+				cartItems: [],
 			} );
 
-			draftOf( held ).variation = red;
-			expect( members( held ) ).toEqual( {
-				productId: 23,
+			draftOf( kept ).variation = red;
+			expect( members( kept ) ).toEqual( {
+				productId: 24,
 				variation: red,
-				draftCartItem: { id: 23, variation: red, quantity: 2 },
+				draftCartItem: { id: 24, variation: red, quantity: 2 },
+				product: 121,
+				productVariation: 121,
+				cartItem: 'beanie-red',
+				cartItems: [ 'beanie-red' ],
 			} );
+		} );
 
-			draftOf( held ).gift_message = 'Happy birthday';
-			delete state.productScopes.held;
-			draftOf( held ).quantity = 4;
-			expect( members( held ) ).toEqual( {
-				productId: 22,
-				variation: blueM,
-				draftCartItem: { id: 22, variation: blueM, quantity: 4 },
-			} );
+		it( 'loses what its record loses, with no write in between, and a later write brings nothing back', () => {
+			declare( scope( 22, blueM, 'kept' ) );
+			const kept = state.productScope;
+			const draft = draftOf( kept );
+			draft.quantity = 4;
+			draft.gift_message = 'Happy birthday';
 
-			draftOf( held ).gift_message = 'Happy birthday';
 			delete draftOf( state.productScope ).gift_message;
-			draftOf( held ).quantity = 5;
-			expect( held.draftCartItem ).toEqual( {
+			expect( draft ).toEqual( {
 				id: 22,
 				variation: blueM,
-				quantity: 5,
+				quantity: 4,
 			} );
+			expect( 'gift_message' in draft ).toBe( false );
+
+			draft.gift_message = 'Happy birthday';
+			delete state.productScopes.kept;
+			const declared = { id: 22, variation: blueM, quantity: 1 };
+			expect( kept.draftCartItem ).toEqual( declared );
+			expect( draft ).toEqual( declared );
+			expect( { ...draft } ).toEqual( declared );
+			expect( JSON.parse( JSON.stringify( draft ) ) ).toEqual( declared );
+
+			draft.quantity = 5;
+			expect( draft ).toEqual( { ...declared, quantity: 5 } );
+		} );
+
+		it( "follows another scope's writes and the cart", () => {
+			loadStore( [] );
+			declare( scope( 22, null, 'kept' ) );
+			const kept = state.productScope;
+
+			state.productScope.variation = blueM;
+			draftOf( state.productScope ).quantity = 5;
+			state.cart.items.push( { ...lineByKey( 'tshirt-blue-m' ) } );
+
+			expect( members( kept ) ).toEqual( {
+				productId: 22,
+				variation: blueM,
+				draftCartItem: { id: 22, variation: blueM, quantity: 5 },
+				product: 101,
+				productVariation: 101,
+				cartItem: 'tshirt-blue-m',
+				cartItems: [ 'tshirt-blue-m' ],
+			} );
+
+			state.cart.items[ 0 ].quantity = 7;
+			expect( kept.cartItem?.quantity ).toBe( 7 );
+		} );
+
+		it( 'reads nothing in a cart row once its line leaves the cart', () => {
+			declare( scope( null, null, null, 'cap' ) );
+			const kept = state.productScope;
+			expect( kept.product?.id ).toBe( 25 );
+
+			state.cart.items = [];
+
+			expect( kept ).toMatchObject( {
+				productId: null,
+				product: null,
+				cartItem: null,
+				cartItems: [],
+				isCartRow: true,
+			} );
+		} );
+
+		it( 'stays the scope it was when its element declares another product or another selection', () => {
+			const context = declare( scope( 22, [ ...blueM ], 'switcher/22' ) );
+			const kept = state.productScope;
+
+			(
+				context.productScope as ProductScopeDeclaration
+			 ).variation?.pop();
+			expect( kept.variation ).toEqual( blueM );
+
+			context.productScope = scope( 23, null, 'switcher/23' );
+			draftOf( kept ).quantity = 2;
+
+			expect( kept.product?.id ).toBe( 101 );
+			expect( state.productScope.product?.id ).toBe( 23 );
+			expect( state.productScopes ).toEqual( {
+				'switcher/22': { draftCartItem: { id: 22, quantity: 2 } },
+			} );
+		} );
+
+		it( "stays the template's product of the page it was read on after client-side navigation", () => {
+			publishTemplate( {
+				productId: 22,
+				variation: blueM,
+				scopeName: 't-shirt-page',
+			} );
+			declare();
+			const kept = state.productScope;
+
+			publishTemplate( {
+				productId: 23,
+				variation: null,
+				scopeName: 'hoodie-page',
+			} );
+			draftOf( kept ).quantity = 2;
+
+			expect( kept.scopeName ).toBe( 't-shirt-page' );
+			expect( kept.product?.id ).toBe( 101 );
+			expect( kept.draftCartItem ).toEqual( {
+				id: 22,
+				variation: blueM,
+				quantity: 2,
+			} );
+			expect( state.productScope.product?.id ).toBe( 23 );
+			expect( Object.keys( state.productScopes ) ).toEqual( [
+				't-shirt-page',
+			] );
 		} );
 	} );
 

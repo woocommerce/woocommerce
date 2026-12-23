@@ -90,6 +90,20 @@ const readHydrated = async ( page: Page ) => {
 	);
 };
 
+/** What the test plugin's module does with a kept scope, outside any element. */
+type KeptScope = {
+	read: () => Record< string, unknown >;
+	setQuantity: ( quantity: number ) => void;
+	addThenSetQuantity: ( quantity: number ) => Promise< unknown >;
+	deleteRecord: () => void;
+};
+
+declare global {
+	interface Window {
+		productScopesTest: KeptScope;
+	}
+}
+
 const field = ( scope: Locator, name: string ) =>
 	scope.locator( `:scope > [data-field="${ name }"]` ).first();
 
@@ -233,6 +247,72 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 		await expect(
 			field( page.getByTestId( 'tile-25' ), 'quantity' )
 		).toHaveText( '1' );
+	} );
+
+	test( 'code that runs without its element reads, writes and adds the scope it kept, also after client-side navigation', async ( {
+		page,
+	} ) => {
+		const template = page.getByTestId( 'template' );
+		const readKept = () =>
+			page.evaluate( () => window.productScopesTest.read() );
+		const addThenSetQuantity = async ( quantity: number ) => {
+			const request = page.waitForRequest(
+				( sent ) =>
+					sent.method() === 'POST' &&
+					sent.url().includes( '/wc/store/v1/batch' )
+			);
+			const outcome = await page.evaluate(
+				( value ) =>
+					window.productScopesTest.addThenSetQuantity( value ),
+				quantity
+			);
+			expect( outcome ).toEqual( { success: true } );
+			return ( await request ).postDataJSON().requests[ 0 ].body;
+		};
+
+		await page.goto( pageUrl( 'beanie-with-logo' ) );
+		await readHydrated( page );
+		await template.locator( '[data-action="keep"]' ).click();
+
+		await page.evaluate( () => window.productScopesTest.setQuantity( 2 ) );
+		await expect( field( template, 'quantity' ) ).toHaveText( '2' );
+		await template.locator( '[data-action="more"]' ).click();
+		expect( await readKept() ).toEqual( {
+			product: 'Beanie with Logo',
+			quantity: 3,
+			lineQuantity: null,
+		} );
+
+		const posted = await addThenSetQuantity( 9 );
+		expect( posted ).toEqual( { id: expect.any( Number ), quantity: 3 } );
+		await expect( field( template, 'line-quantity' ) ).toHaveText( '3' );
+		await expect( field( template, 'quantity' ) ).toHaveText( '9' );
+		await template.locator( '[data-action="increment-line"]' ).click();
+		await expect
+			.poll( readKept )
+			.toMatchObject( { quantity: 9, lineQuantity: 4 } );
+
+		await page.evaluate( () => window.productScopesTest.deleteRecord() );
+		await expect( field( template, 'quantity' ) ).toHaveText( '1' );
+		expect( await readKept() ).toMatchObject( { quantity: 1 } );
+
+		await page.getByTestId( 'to-belt' ).click();
+		await expect( field( template, 'product' ) ).toHaveText( 'Belt' );
+		expect( await readKept() ).toEqual( {
+			product: 'Beanie with Logo',
+			quantity: 1,
+			lineQuantity: 4,
+		} );
+		expect( await addThenSetQuantity( 2 ) ).toEqual( {
+			id: posted.id,
+			quantity: 1,
+		} );
+		expect( await readKept() ).toEqual( {
+			product: 'Beanie with Logo',
+			quantity: 2,
+			lineQuantity: 5,
+		} );
+		await expect( field( template, 'quantity' ) ).toHaveText( '1' );
 	} );
 
 	test( "a third party's client-rendered list writes and posts each row's own draft (use case 7)", async ( {

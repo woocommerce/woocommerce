@@ -1034,17 +1034,60 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( state.cart.items[ 0 ].quantity ).toBe( 3 );
 		} );
 
-		it( 'posts no gift message from a held draft written after its record is deleted', async () => {
+		it( 'posts what a kept draft has after its record is deleted, with no write in between', async () => {
 			const captured = mockBatchFetch();
 			const { actions, state, draft } = await loadDraft();
 			seedCart( [] );
 
 			delete state.productScopes.gift;
-			draft.quantity = 3;
 			await runAction( actions.addCartItem( draft ) );
 
-			expect( captured[ 0 ].body ).toEqual( { id: 22, quantity: 3 } );
+			expect( captured[ 0 ].body ).toEqual( { id: 22, quantity: 1 } );
 		} );
+
+		it.each( [ 'addCartItem', 'batchAddCartItems' ] as const )(
+			'%s posts and shows what a kept draft has when it is called, whatever changes while the add is pending',
+			async ( action ) => {
+				const captured = mockBatchFetch();
+				const { actions, state, draft } = await loadDraft();
+				const engraving = { lines: [ 'Happy' ] };
+				draft.engraving = engraving;
+				seedCart( [
+					makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ),
+				] );
+
+				const add = runAction(
+					action === 'addCartItem'
+						? actions.addCartItem( draft )
+						: actions.batchAddCartItems( [ draft ] )
+				);
+				draft.quantity = 9;
+				engraving.lines.push( 'birthday' );
+				( draft.variation ?? [] )[ 0 ].value = 'green';
+				delete state.productScopes.gift;
+				await add;
+
+				expect( captured.map( ( { body } ) => body ) ).toEqual( [
+					{
+						id: 22,
+						quantity: 2,
+						variation: selection,
+						gift_message: 'Happy birthday',
+						engraving: { lines: [ 'Happy' ] },
+					},
+				] );
+				expect( state.cart.items[ 1 ] ).toEqual( {
+					id: 22,
+					quantity: 2,
+					variation: selection,
+				} );
+
+				await runAction(
+					actions.updateCartItem( { key: 'K', quantity: 3 } )
+				);
+				expect( state.cart.items[ 0 ].quantity ).toBe( 3 );
+			}
+		);
 
 		it( 'batchAddCartItems posts each draft with its extension props', async () => {
 			const captured = mockBatchFetch();

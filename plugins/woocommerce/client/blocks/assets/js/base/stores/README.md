@@ -353,12 +353,11 @@ if ( productScope.draftCartItem ) {
 
 -   The first write creates the record with the scope's product and what was written. Until a selection is written, the record says nothing about it, so scopes that share a name each keep the selection they declare for that product. The store keeps its own copy of an assigned selection.
 -   Writing a different `productId` leaves the scope with no selection until one is written, whatever it declares, and keeps the record's quantity and extension props.
--   A scope held in a variable follows its own writes: its `productId`, `variation` and `draftCartItem` give what the scope now has, so its draft can be posted right away. Read `state.productScope` again for the other members (`product`, `cartItem` and the rest) and for what another scope wrote.
 -   Deleting an extension prop from `draftCartItem` removes it from the record, and deleting `quantity` returns it to 1. Deleting `id` or `variation` throws; write them instead.
 -   To return a scope to its declaration or the template, delete its record: `delete state.productScopes[ scopeName ]`.
 -   A scope without a name, every cart row included, is read-only: each assignment throws and changes nothing.
 
-To add the draft to the cart, pass it to `addCartItem` (or to `batchAddCartItems` with other items); every extension prop is posted with it, and the record stays as it was. Clearing the record after an add is the block's choice.
+To add the draft to the cart, pass it to `addCartItem` (or to `batchAddCartItems` with other items); every extension prop is posted with it, and the record stays as it was. The add takes the draft as it is when the action is called, so the block can change it or delete its record at once. Clearing the record after an add is the block's choice.
 
 ```ts
 const { draftCartItem } = state.productScope;
@@ -368,6 +367,23 @@ if ( draftCartItem ) {
 ```
 
 A tile's "+" adds through `addCartItem` too, rather than updating `cartItem`: when the product is in the cart in two lines, `cartItem` is `null`, and an add lands where the server puts it.
+
+#### Keeping a scope
+
+A scope kept in a variable, or its `draftCartItem` kept on its own, shows the current state in the browser: each property gives what it resolves to when it is read, whoever changed the record, the cart or the loaded products. What a property returned, such as a `product` or a `cartItem` kept in its own variable, isn't live: read it from the scope again.
+
+Which scope it is stays fixed. After its element's declaration changes, as with a product switcher, or after client-side navigation to a page with another template, a kept scope still reads, writes and adds the product it had; read `state.productScope` again for the new one.
+
+`state.productScope` is the scope of the element whose directive or action is running, so reading it in a timer or a promise callback throws, unless the callback is wrapped in `withScope()`. Keep the scope before waiting:
+
+```ts
+const { productScope } = state;
+setTimeout( () => {
+	if ( productScope.draftCartItem ) {
+		productScope.draftCartItem.quantity = 1;
+	}
+}, 1000 );
+```
 
 #### Cart rows
 

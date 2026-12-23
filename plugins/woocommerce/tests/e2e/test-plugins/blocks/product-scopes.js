@@ -13,6 +13,29 @@ const { state: wooState, actions: wooActions } = store(
 	{ lock }
 );
 
+// The scope an element kept, for code that runs without that element, as a timer
+// or a promise callback does. A spec calls it with `page.evaluate()`.
+let kept = null;
+window.productScopesTest = {
+	read: () => ( {
+		product: kept.product?.name ?? null,
+		quantity: kept.draftCartItem.quantity,
+		lineQuantity: kept.cartItem?.quantity ?? null,
+	} ),
+	setQuantity: ( quantity ) => {
+		kept.draftCartItem.quantity = quantity;
+	},
+	// Adds the kept draft, then changes it while the add is pending.
+	addThenSetQuantity: async ( quantity ) => {
+		const add = wooActions.addCartItem( kept.draftCartItem );
+		kept.draftCartItem.quantity = quantity;
+		return add;
+	},
+	deleteRecord: () => {
+		delete wooState.productScopes[ kept.scopeName ];
+	},
+};
+
 const { state } = store( 'product-scopes-test', {
 	state: {
 		results: [
@@ -31,6 +54,9 @@ const { state } = store( 'product-scopes-test', {
 		],
 	},
 	actions: {
+		keep() {
+			kept = wooState.productScope;
+		},
 		pickBlueS() {
 			wooState.productScope.variation = [
 				{ attribute: 'Color', value: 'blue' },
