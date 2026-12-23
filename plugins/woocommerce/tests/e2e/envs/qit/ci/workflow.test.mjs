@@ -5,7 +5,15 @@ import { data, Evaluator, Lexer, Parser } from '@actions/expressions';
 import { truthy } from '@actions/expressions/result';
 import { load } from 'js-yaml';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -147,4 +155,61 @@ test( "checks that a nightly is still the newest with the workflow's commit, and
 		steps.findLastIndex( isCheckout ) <
 			steps.findIndex( ( step ) => scriptsOf( step ).length )
 	);
+} );
+
+const BUILT = 'a'.repeat( 40 );
+const NEWER = 'b'.repeat( 40 );
+
+// Runs the step on trunk with the options GitHub gives `shell: bash`. The built commit's own copy of the script always approves it.
+const checkStillNewest = ( t, workflowScript ) => {
+	const workPath = mkdtempSync( path.join( tmpdir(), 'still-newest-' ) );
+	t.after( () => rmSync( workPath, { recursive: true } ) );
+	const outputPath = path.join( workPath, 'output' );
+	writeFileSync( outputPath, '' );
+	for ( const [ checkout, script ] of [
+		[ '', `echo ${ BUILT }` ],
+		[ 'nightly-commit', workflowScript ],
+	] ) {
+		const folder = path.join( workPath, checkout, SCRIPTS_FOLDER );
+		mkdirSync( folder, { recursive: true } );
+		writeFileSync( path.join( folder, 'nightly-commit.sh' ), script );
+	}
+
+	const { run } = jobs.publish.steps.find( ( { id } ) => id === 'newest' );
+	const { status } = spawnSync( 'bash', [ '-eo', 'pipefail', '-c', run ], {
+		cwd: workPath,
+		env: {
+			PATH: process.env.PATH,
+			REF: 'refs/heads/trunk',
+			BUILT,
+			GITHUB_OUTPUT: outputPath,
+		},
+	} );
+	return {
+		status,
+		publishes: /^publish=true$/m.test(
+			readFileSync( outputPath, 'utf-8' )
+		),
+	};
+};
+
+test( 'publishes a nightly that is still the newest', ( t ) => {
+	assert.deepEqual( checkStillNewest( t, `echo ${ BUILT }` ), {
+		status: 0,
+		publishes: true,
+	} );
+} );
+
+test( 'publishes nothing, without failing, once there is a newer nightly', ( t ) => {
+	assert.deepEqual( checkStillNewest( t, `echo ${ NEWER }` ), {
+		status: 0,
+		publishes: false,
+	} );
+} );
+
+test( "fails and publishes nothing when the newest nightly can't be read", ( t ) => {
+	assert.deepEqual( checkStillNewest( t, 'exit 3' ), {
+		status: 3,
+		publishes: false,
+	} );
 } );
