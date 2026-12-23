@@ -167,7 +167,7 @@ class OrderDelete extends ActionableAbility {
 
 		if ( ! $this->force && ! $supports_trash ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_trash_not_supported',
+				'woocommerce_order_trash_not_supported',
 				__( 'Trash is disabled on this site. Pass force: true to permanently delete.', 'woocommerce' ),
 				array( 'status' => 501 )
 			);
@@ -175,7 +175,7 @@ class OrderDelete extends ActionableAbility {
 
 		if ( ! $this->force && OrderStatus::TRASH === $order->get_status( 'edit' ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_already_trashed',
+				'woocommerce_order_already_trashed',
 				/* translators: %d: order ID. */
 				sprintf( __( 'Order %d is already in the trash. Pass force: true to delete it permanently.', 'woocommerce' ), $order->get_id() ),
 				array( 'status' => 409 )
@@ -224,7 +224,7 @@ class OrderDelete extends ActionableAbility {
 		// Loading items runs a filter, which can add a child order.
 		if ( $this->force && self::get_child_ids( $subject ) !== $this->child_ids ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_children_changed',
+				'woocommerce_order_children_changed',
 				__( 'The refunds or child orders of this order changed during the delete. Try again.', 'woocommerce' ),
 				array( 'status' => 409 )
 			);
@@ -244,7 +244,7 @@ class OrderDelete extends ActionableAbility {
 			|| array_filter( $this->child_ids, static fn( int $child_id ) => false !== wc_get_order( $child_id ) )
 		) {
 			return new \WP_Error(
-				'woocommerce_ability_order_delete_failed',
+				'woocommerce_order_delete_failed',
 				__( 'Failed to delete order.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

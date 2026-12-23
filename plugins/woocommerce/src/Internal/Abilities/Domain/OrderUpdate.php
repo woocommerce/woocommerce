@@ -106,7 +106,7 @@ class OrderUpdate extends ActionableAbility {
 
 		if ( empty( array_diff( array_keys( $input ), array( 'id' ) ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'No change was sent. Send at least one order field to change, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -150,7 +150,7 @@ class OrderUpdate extends ActionableAbility {
 
 		if ( ! $subject->is_editable() ) {
 			$refused->add(
-				'woocommerce_ability_order_not_editable',
+				'woocommerce_order_not_editable',
 				sprintf(
 					/* translators: %s: order status slug. */
 					__( 'The lines of an order with the "%s" status cannot change. Move the order to an editable status, such as on-hold, with the woocommerce/order-update-status ability, then send the change again.', 'woocommerce' ),
@@ -282,7 +282,7 @@ class OrderUpdate extends ActionableAbility {
 		foreach ( $input['line_items'] ?? array() as $line ) {
 			if ( empty( $line['id'] ) === empty( $line['product_id'] ) ) {
 				$refused->add(
-					'woocommerce_ability_order_line_item_target_invalid',
+					'woocommerce_ability_line_item_target_invalid',
 					__( 'Each entry in line_items needs exactly one target. Send id to change a line, or product_id to add a line.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
@@ -324,7 +324,7 @@ class OrderUpdate extends ActionableAbility {
 
 		if ( ! isset( $line['quantity'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_line_item_quantity_required',
+				'woocommerce_ability_line_item_quantity_required',
 				/* translators: %d: order item ID. */
 				sprintf( __( 'Nothing to change on line %d. Send quantity to change the line, or send its ID in remove_items to remove it.', 'woocommerce' ), $line['id'] ),
 				array( 'status' => 400 )
