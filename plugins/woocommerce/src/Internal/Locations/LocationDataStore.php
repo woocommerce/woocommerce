@@ -60,8 +60,22 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 
 		$id = $this->run_in_transaction(
 			function () use ( $wpdb, $location ): int {
-				$row = $this->get_row_data( $location, array_keys( $location->get_data() ) );
-				if ( false === $wpdb->insert( $this->get_table_name(), $row, '%s' ) ) {
+				$inserted = $wpdb->insert(
+					$this->get_table_name(),
+					array(
+						'name'              => $location->get_name( 'edit' ),
+						'address_1'         => $location->get_address_1( 'edit' ),
+						'address_2'         => $location->get_address_2( 'edit' ),
+						'city'              => $location->get_city( 'edit' ),
+						'state'             => $location->get_state( 'edit' ),
+						'postcode'          => $location->get_postcode( 'edit' ),
+						'country'           => $location->get_country( 'edit' ),
+						'date_created_gmt'  => $this->to_gmt_string( $location->get_date_created( 'edit' ) ),
+						'date_modified_gmt' => $this->to_gmt_string( $location->get_date_modified( 'edit' ) ),
+					),
+					'%s'
+				);
+				if ( false === $inserted ) {
 					throw new \Exception( esc_html__( 'Failed to create location.', 'woocommerce' ) );
 				}
 				$id = (int) $wpdb->insert_id;
@@ -136,12 +150,22 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 
 		$this->run_in_transaction(
 			function () use ( $wpdb, $location ): void {
-				$changed = array_keys( $location->get_changes() );
-				$row     = $this->get_row_data( $location, $changed );
-				if ( false === $wpdb->update( $this->get_table_name(), $row, array( 'id' => $location->get_id() ), '%s', '%d' ) ) {
+				$changes = $location->get_changes();
+				$row     = array( 'date_modified_gmt' => $this->to_gmt_string( $location->get_date_modified( 'edit' ) ) );
+				foreach ( self::STRING_COLUMNS as $column ) {
+					if ( array_key_exists( $column, $changes ) ) {
+						$row[ $column ] = $changes[ $column ];
+					}
+				}
+				if ( array_key_exists( 'date_created', $changes ) ) {
+					$row['date_created_gmt'] = $this->to_gmt_string( $location->get_date_created( 'edit' ) );
+				}
+
+				$updated = $wpdb->update( $this->get_table_name(), $row, array( 'id' => $location->get_id() ), '%s', '%d' );
+				if ( false === $updated ) {
 					throw new \Exception( esc_html__( 'Failed to update location.', 'woocommerce' ) );
 				}
-				if ( in_array( 'capabilities', $changed, true ) ) {
+				if ( array_key_exists( 'capabilities', $changes ) ) {
 					$this->write_capabilities( $location->get_id(), $location->get_capabilities( 'edit' ) );
 				}
 			}
@@ -290,21 +314,24 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 */
 	private function write_capabilities( int $id, array $capabilities ): void {
 		global $wpdb;
-		$table   = $this->get_capabilities_table_name();
-		$stored  = $this->get_stored_capabilities( $id );
-		$results = array();
+		$table  = $this->get_capabilities_table_name();
+		$stored = $this->get_stored_capabilities( $id );
 
 		foreach ( array_diff( $capabilities, $stored ) as $capability ) {
-			$results[] = $wpdb->query(
+			$inserted = $wpdb->query(
 				$wpdb->prepare(
 					"INSERT IGNORE INTO {$table} ( location_id, capability ) VALUES ( %d, %s )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
 					$id,
 					$capability
 				)
 			);
+			if ( false === $inserted ) {
+				throw new \Exception( esc_html__( 'Failed to save location capabilities.', 'woocommerce' ) );
+			}
 		}
+
 		foreach ( array_diff( $stored, $capabilities ) as $capability ) {
-			$results[] = $wpdb->delete(
+			$deleted = $wpdb->delete(
 				$table,
 				array(
 					'location_id' => $id,
@@ -312,29 +339,10 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 				),
 				array( '%d', '%s' )
 			);
+			if ( false === $deleted ) {
+				throw new \Exception( esc_html__( 'Failed to save location capabilities.', 'woocommerce' ) );
+			}
 		}
-
-		if ( in_array( false, $results, true ) ) {
-			throw new \Exception( esc_html__( 'Failed to save location capabilities.', 'woocommerce' ) );
-		}
-	}
-
-	/**
-	 * Get the wc_locations column values for some props of a location.
-	 *
-	 * @param Location $location Location object.
-	 * @param string[] $props    Props to include. Props that are not columns of the table are skipped.
-	 * @return array<string, string|null>
-	 */
-	private function get_row_data( Location $location, array $props ): array {
-		$row = array();
-		foreach ( array_intersect( self::STRING_COLUMNS, $props ) as $prop ) {
-			$row[ $prop ] = $location->{"get_{$prop}"}( 'edit' );
-		}
-		foreach ( array_intersect( array( 'date_created', 'date_modified' ), $props ) as $prop ) {
-			$row[ "{$prop}_gmt" ] = $this->to_gmt_string( $location->{"get_{$prop}"}( 'edit' ) );
-		}
-		return $row;
 	}
 
 	/**

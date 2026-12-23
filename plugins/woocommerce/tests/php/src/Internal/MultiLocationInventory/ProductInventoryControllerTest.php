@@ -100,23 +100,31 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox When seeding fails with a PHP error, or a table is missing, the option is not set, so a later call tries again.
-	 * @testWith ["seed"]
-	 *           ["table"]
-	 *
-	 * @param string $failure What fails.
+	 * @testdox When seeding fails with a PHP error, the option is not set, so a later call tries again.
 	 */
-	public function test_failed_install_is_retried( string $failure ): void {
+	public function test_failed_seed_is_retried(): void {
 		update_option( self::FEATURE_OPTION, 'yes' );
 		delete_option( ProductInventoryController::TABLES_CREATED_OPTION );
-		$seeder    = $this->createMock( PosLocationSeeder::class );
+		$seeder = $this->createMock( PosLocationSeeder::class );
+		$seeder->method( 'maybe_seed' )->willThrowException( new \TypeError( 'Broken callback.' ) );
+		$sut = new ProductInventoryController();
+		$sut->init( wc_get_container()->get( LocationsController::class ), $seeder );
+
+		$sut->maybe_install();
+
+		$this->assertFalse( get_option( ProductInventoryController::TABLES_CREATED_OPTION ) );
+	}
+
+	/**
+	 * @testdox When a table is not created, nothing is seeded and the option is not set, so a later call tries again.
+	 */
+	public function test_failed_table_creation_is_retried(): void {
+		update_option( self::FEATURE_OPTION, 'yes' );
+		delete_option( ProductInventoryController::TABLES_CREATED_OPTION );
 		$locations = $this->createMock( LocationsController::class );
-		$locations->method( 'get_table_names' )->willReturn( 'table' === $failure ? array( 'missing_table_for_test' ) : array() );
-		if ( 'seed' === $failure ) {
-			$seeder->method( 'maybe_seed' )->willThrowException( new \TypeError( 'Broken callback.' ) );
-		} else {
-			$seeder->expects( $this->never() )->method( 'maybe_seed' );
-		}
+		$locations->method( 'get_table_names' )->willReturn( array( 'missing_table_for_test' ) );
+		$seeder = $this->createMock( PosLocationSeeder::class );
+		$seeder->expects( $this->never() )->method( 'maybe_seed' );
 		$sut = new ProductInventoryController();
 		$sut->init( $locations, $seeder, wc_get_container()->get( DatabaseUtil::class ) );
 
