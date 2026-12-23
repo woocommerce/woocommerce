@@ -237,12 +237,17 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox WooCommerce's own form replaces a theme's copy of the extension's form, which can't run without the extension.
 	 *
-	 * @testWith ["<div id='wc_bis_product_form' data-bis-product-id='<?php echo $product->get_id(); ?>'></div>"]
-	 *           ["<?php include __DIR__ . '/parts/extension-form.php';"]
+	 * @testWith ["<div id='wc_bis_product_form' data-bis-product-id='<?php echo $product->get_id(); ?>'></div>", false]
+	 *           ["<?php include __DIR__ . '/parts/form.php';", true]
+	 *           ["", true]
 	 *
-	 * @param string $contents Template contents.
+	 * @param string $contents      Template contents.
+	 * @param bool   $was_installed Whether the extension was ever installed.
 	 */
-	public function test_extension_form_override_is_replaced( string $contents ): void {
+	public function test_extension_form_override_is_replaced( string $contents, bool $was_installed ): void {
+		if ( $was_installed ) {
+			update_option( 'wc_bis_version', '3.3.6', true );
+		}
 		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
 		$this->init_stock_notifications_services();
 		$this->override_form( $contents );
@@ -259,10 +264,12 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A theme's override of WooCommerce's form is kept.
+	 * @testdox A theme's override of WooCommerce's form is kept, including one without the form's field on a store that never had the extension.
 	 *
 	 * @testWith ["<form class='wc_bis_form'><button name='wc_bis_register'>Custom</button></form>"]
 	 *           ["<?php if ( ! isset( $product_id ) ) { echo '<div id=\"wc_bis_product_form\"></div>'; return; } ?><button name='wc_bis_register'>Custom</button>"]
+	 *           ["<?php include __DIR__ . '/parts/form.php';"]
+	 *           [""]
 	 *
 	 * @param string $contents Template contents.
 	 */

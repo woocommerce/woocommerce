@@ -179,7 +179,7 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 	 * Use WooCommerce's sign-up form when the theme still has the extension's copy of the template.
 	 *
 	 * Both use the same override path, and the extension's copy can't run without the extension.
-	 * WooCommerce's form can't work without the wc_bis_register field, so a file without it is treated as the extension's.
+	 * A file without WooCommerce's wc_bis_register field is replaced only if the extension was ever installed, or the file uses the extension's names.
 	 * A caller with its own default path, such as the extension or the system status report, is left alone.
 	 *
 	 * @internal
@@ -202,7 +202,15 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 		}
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local template file.
-		return false === strpos( (string) file_get_contents( $template ), 'wc_bis_register' ) ? $default : $template;
+		$contents = (string) file_get_contents( $template );
+		if ( false !== strpos( $contents, 'wc_bis_register' ) ) {
+			return $template;
+		}
+
+		// The extension autoloads this option. get_option() would run a query on stores that don't have it.
+		$was_installed = isset( wp_load_alloptions()['wc_bis_version'] );
+
+		return $was_installed || preg_match( '/wc_bis_(product|send)_form|woocommerce_bis_/', $contents ) ? $default : $template;
 	}
 
 	/**
