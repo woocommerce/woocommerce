@@ -123,6 +123,7 @@ class BlocksSharedState {
 					// Error notices of the `woocommerce` store, by error code.
 					'errorMessages'           => array(
 						'missing_product' => esc_html__( 'This product cannot be added to the cart.', 'woocommerce' ),
+						'invalid_payload' => esc_html__( 'This product cannot be added to the cart.', 'woocommerce' ),
 					),
 				)
 			);

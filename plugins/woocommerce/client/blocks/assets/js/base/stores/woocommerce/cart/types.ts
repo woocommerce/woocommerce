@@ -93,7 +93,8 @@ export type Store = {
 		) => Promise< CartItemOutcome >;
 		/**
 		 * Adds `quantity` units (1 when omitted) of a product to the cart.
-		 * Resolves the outcome and never rejects on a request failure.
+		 * Resolves the outcome and never rejects on a request failure or
+		 * because of what the payload holds.
 		 */
 		addCartItem: (
 			args: AddCartItemPayload,

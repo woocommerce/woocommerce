@@ -196,7 +196,10 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
 		remove_filter( 'gettext', $translate, 10 );
 
 		$this->assertSame(
-			array( 'missing_product' => 'Este producto no se puede añadir al carrito.' ),
+			array(
+				'missing_product' => 'Este producto no se puede añadir al carrito.',
+				'invalid_payload' => 'Este producto no se puede añadir al carrito.',
+			),
 			wp_interactivity_config( 'woocommerce' )['errorMessages'] ?? null
 		);
 	}

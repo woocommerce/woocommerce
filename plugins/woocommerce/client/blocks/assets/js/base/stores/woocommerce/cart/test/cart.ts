@@ -1334,6 +1334,92 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				] );
 			} );
 		} );
+
+		describe( 'with a payload that cannot be sent', () => {
+			const invalidPayload =
+				'Dieses Produkt kann nicht hinzugefügt werden.';
+			const circular: AddCartItemPayload = { id: 22 };
+			circular.engraving = { of: circular };
+			const payloads: [ string, AddCartItemPayload ][] = [
+				[ 'a prop that refers back to its payload', circular ],
+				[ 'a BigInt', { id: 22, serial: BigInt( 1 ) } ],
+				[
+					'an empty entry in its selection',
+					{
+						id: 22,
+						variation: [ null ] as unknown as SelectedAttributes[],
+					},
+				],
+			];
+
+			beforeEach( () => {
+				( getConfig as jest.Mock ).mockReturnValue( {
+					errorMessages: { invalid_payload: invalidPayload },
+				} );
+			} );
+
+			it.each( payloads )(
+				'addCartItem refuses %s with the configured notice, before anything is posted or shown',
+				async ( _, payload ) => {
+					const captured = mockBatchFetch();
+					const { actions, state } = await loadDraft();
+					const shown = recordShownNotices( actions );
+					seedCart( [] );
+
+					const outcome = await runAction(
+						actions.addCartItem( payload )
+					);
+
+					expect( outcome ).toEqual( {
+						success: false,
+						error: {
+							code: 'invalid_payload',
+							message:
+								'This product cannot be added to the cart.',
+						},
+					} );
+					expect( captured ).toHaveLength( 0 );
+					expect( state.cart.items ).toHaveLength( 0 );
+					expect( await shown() ).toEqual( [ invalidPayload ] );
+					// The refusal, and the raw error for the block's author.
+					expect( console ).toHaveErrored();
+				}
+			);
+
+			it.each( payloads )(
+				'batchAddCartItems shows the configured notice for %s and adds the items before and after it',
+				async ( _, payload ) => {
+					const captured = mockBatchFetch();
+					const { actions, state } = await loadDraft();
+					const notices = spyOnUpdateNotices();
+					seedCart( [] );
+
+					await runAction(
+						actions.batchAddCartItems( [
+							{ id: 25 },
+							payload,
+							{ id: 23 },
+						] )
+					);
+
+					expect( captured.map( ( { body } ) => body ) ).toEqual( [
+						{ id: 25, quantity: 1 },
+						{ id: 23, quantity: 1 },
+					] );
+					expect( state.cart.items.map( ( { id } ) => id ) ).toEqual(
+						[ 25, 23 ]
+					);
+					expect( notices ).toEqual( [
+						{
+							notice: invalidPayload,
+							type: 'error',
+							dismissible: true,
+						},
+					] );
+					expect( console ).toHaveErrored();
+				}
+			);
+		} );
 	} );
 
 	describe( 'numeric-string amounts to add', () => {
