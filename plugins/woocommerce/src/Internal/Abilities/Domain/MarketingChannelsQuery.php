@@ -128,7 +128,7 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 			self::log_failure( 'Listing the marketing channels failed.', $e );
 
 			return new \WP_Error(
-				'woocommerce_ability_marketing_channel_unavailable',
+				'woocommerce_marketing_channel_unavailable',
 				__( 'The marketing channels could not be read because an extension failed.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

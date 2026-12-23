@@ -184,7 +184,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute();
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_marketing_channel_unavailable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_marketing_channel_unavailable', $result->get_error_code() );
 		$this->assertSame( 500, $result->get_error_data()['status'] );
 	}
 
