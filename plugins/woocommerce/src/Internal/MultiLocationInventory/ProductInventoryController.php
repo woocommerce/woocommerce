@@ -7,7 +7,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\MultiLocationInventory;
 
-use Automattic\WooCommerce\Internal\Locations\LocationDataStore;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
@@ -71,7 +70,7 @@ class ProductInventoryController {
 		add_action( 'woocommerce_feature_enabled_changed', array( $this, 'on_feature_enabled_changed' ), 10, 2 );
 		// Fires after every WooCommerce install and update.
 		add_action( 'woocommerce_installed', array( $this, 'maybe_install' ) );
-		add_action( LocationDataStore::DELETED_ACTION, array( $this, 'delete_stock_for_location' ) );
+		add_action( 'woocommerce_delete_location', array( $this, 'delete_stock_for_location' ) );
 		add_action( 'delete_post', array( $this, 'handle_delete_post' ), 10, 2 );
 	}
 
