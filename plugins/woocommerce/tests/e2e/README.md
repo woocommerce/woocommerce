@@ -201,7 +201,7 @@ When a later run publishes `nightly` from `trunk`, it replies in the thread of e
 
 CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
 
-Run the packaging tests from `plugins/woocommerce`, after `pnpm install`. `ci/workflow.test.mjs` reads the workflow file, evaluates the condition that starts a build with GitHub's expression library, and pins the checkouts of the publish job. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
+Run the packaging tests from `plugins/woocommerce`, after `pnpm install`. `ci/workflow.test.mjs` reads the workflow file, evaluates the condition that starts a build with GitHub's expression library, pins the checkouts of the publish job, and runs its check that a nightly is still the newest. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
 
 ```bash
 QIT_CLI_SRC=/path/to/qit-cli/src node --test tests/e2e/envs/qit/ci/*.test.mjs

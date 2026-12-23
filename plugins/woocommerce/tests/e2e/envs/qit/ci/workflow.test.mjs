@@ -160,7 +160,8 @@ test( "checks that a nightly is still the newest with the workflow's commit, and
 const BUILT = 'a'.repeat( 40 );
 const NEWER = 'b'.repeat( 40 );
 
-// Runs the step on trunk with the options GitHub gives `shell: bash`. The built commit's own copy of the script always approves it.
+// Runs the step on trunk with the options GitHub gives `shell: bash`. The built commit's own copy of the script always
+// approves it. The step's own `env` decides which variable gets which value.
 const checkStillNewest = ( t, workflowScript ) => {
 	const workPath = mkdtempSync( path.join( tmpdir(), 'still-newest-' ) );
 	t.after( () => rmSync( workPath, { recursive: true } ) );
@@ -175,13 +176,23 @@ const checkStillNewest = ( t, workflowScript ) => {
 		writeFileSync( path.join( folder, 'nightly-commit.sh' ), script );
 	}
 
-	const { run } = jobs.publish.steps.find( ( { id } ) => id === 'newest' );
+	const { run, env } = jobs.publish.steps.find(
+		( { id } ) => id === 'newest'
+	);
+	const values = {
+		'${{ needs.build.outputs.commit }}': BUILT,
+		'${{ github.ref }}': 'refs/heads/trunk',
+	};
 	const { status } = spawnSync( 'bash', [ '-eo', 'pipefail', '-c', run ], {
 		cwd: workPath,
 		env: {
+			...Object.fromEntries(
+				Object.entries( env ).map( ( [ name, expression ] ) => [
+					name,
+					values[ expression ] ?? '',
+				] )
+			),
 			PATH: process.env.PATH,
-			REF: 'refs/heads/trunk',
-			BUILT,
 			GITHUB_OUTPUT: outputPath,
 		},
 	} );
