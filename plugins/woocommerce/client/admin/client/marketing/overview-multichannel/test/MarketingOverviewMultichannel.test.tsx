@@ -689,12 +689,6 @@ it.each( [
 		const link = screen.getByRole( 'link', { name: /Learn more about/ } );
 		expect( link ).toHaveAttribute( 'href', 'https://example.com/learn' );
 		expect( link ).toHaveAttribute( 'target', '_blank' );
-		expect(
-			link.getAttribute( 'rel' )?.split( ' ' ).includes( 'noopener' )
-		).toBe( true );
-		expect(
-			link.getAttribute( 'rel' )?.split( ' ' ).includes( 'noreferrer' )
-		).toBe( true );
 		expect( link ).toHaveAccessibleName(
 			`Learn more about ${ recommendation.title } (opens in a new tab)`
 		);

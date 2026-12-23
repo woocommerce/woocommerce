@@ -2,11 +2,7 @@
  * External dependencies
  */
 import { InspectorControls } from '@wordpress/block-editor';
-import type {
-	Block,
-	BlockConfiguration,
-	InnerBlockTemplate,
-} from '@wordpress/blocks';
+import type { BlockEditProps } from '@wordpress/blocks';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -52,43 +48,43 @@ function unregisterBlockVariations() {
 	// Remove unsupported social links
 	updateBlockSettings( 'core/social-link', ( current ) => ( {
 		...current,
-		variations:
-			// @ts-expect-error Type BlockConfiguration is missing variations.
-			( ( current as BlockConfiguration ).variations || [] ).filter(
-				( variation: { name: string } ) =>
-					supportedVariations.includes( variation.name )
-			),
+		variations: ( current.variations ?? [] ).filter( ( variation ) =>
+			supportedVariations.includes( variation.name )
+		),
 	} ) );
 }
 
 function registerCustomSocialLinksBlockVariation() {
 	// Register a custom variation for the social links block
 	// This variation is used to display the social links in the email editor by automatically adding some preset social links
-	const socialLinksVariations: InnerBlockTemplate[] = [
-		{
-			// @ts-expect-error Type not complete.
-			name: 'core/social-link',
-			attributes: {
-				service: 'wordpress',
-				url: 'https://wordpress.org',
+	const socialLinksVariations = [
+		[
+			{
+				name: 'core/social-link',
+				attributes: {
+					service: 'wordpress',
+					url: 'https://wordpress.org',
+				},
 			},
-		},
-		{
-			// @ts-expect-error Type not complete.
-			name: 'core/social-link',
-			attributes: {
-				service: 'facebook',
-				url: 'https://www.facebook.com/WordPress/',
+		],
+		[
+			{
+				name: 'core/social-link',
+				attributes: {
+					service: 'facebook',
+					url: 'https://www.facebook.com/WordPress/',
+				},
 			},
-		},
-		{
-			// @ts-expect-error Type not complete.
-			name: 'core/social-link',
-			attributes: {
-				service: 'x',
-				url: 'https://x.com/WordPress',
+		],
+		[
+			{
+				name: 'core/social-link',
+				attributes: {
+					service: 'x',
+					url: 'https://x.com/WordPress',
+				},
 			},
-		},
+		],
 	];
 
 	registerBlockVariationForEmail( 'core/social-links', {
@@ -106,7 +102,8 @@ function registerCustomSocialLinksBlockVariation() {
 }
 
 const disableIconColor =
-	( BlockEdit: React.ElementType ) => ( props: Block< unknown > ) => {
+	( BlockEdit: React.ElementType ) =>
+	( props: BlockEditProps & { name: string } ) => {
 		if ( props.name !== 'core/social-links' ) {
 			return <BlockEdit { ...props } />;
 		}

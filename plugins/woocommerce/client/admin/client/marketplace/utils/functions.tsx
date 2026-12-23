@@ -532,7 +532,7 @@ function addNotice(
 		if ( ! options?.icon ) {
 			options = {
 				...options,
-				icon: <Icon icon="saved" />,
+				icon: ( <Icon icon="saved" /> ) as unknown as string,
 			};
 		}
 
@@ -672,7 +672,7 @@ const getUpdateErrorNotice = (
 
 	const { message: wpMessage } = getWpAjaxErrorData( error );
 
-	let message = sprintf(
+	let message: string = sprintf(
 		// translators: %s is the product name.
 		__( '%s couldn’t be updated.', 'woocommerce' ),
 		productName

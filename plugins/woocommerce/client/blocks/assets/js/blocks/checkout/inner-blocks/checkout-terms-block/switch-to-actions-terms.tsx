@@ -56,7 +56,7 @@ export const SwitchToActionsTermsNotice = ( {
 	const switchTerms = () => {
 		const { getBlockRootClientId, getBlocks } =
 			registry.select( blockEditorStore );
-		const rootClientId = getBlockRootClientId( termsClientId );
+		const rootClientId = getBlockRootClientId( termsClientId ) ?? '';
 		const blocks = getBlocks( rootClientId ) as BlockInstance[];
 		const termsAttributes = blocks.find(
 			( block ) => block.clientId === termsClientId
@@ -77,8 +77,8 @@ export const SwitchToActionsTermsNotice = ( {
 					: block
 			);
 
-		replaceInnerBlocks( rootClientId, innerBlocks, false );
-		selectBlock( actionsClientId );
+		void replaceInnerBlocks( rootClientId, innerBlocks, false );
+		void selectBlock( actionsClientId );
 		recordEvent( 'blocks_checkout_terms_migration', {
 			transform_to: 'actions_block',
 		} );

@@ -84,7 +84,7 @@ const StockStatusControl = ( props: QueryControlProps ) => {
 					) || []
 				}
 				__experimentalExpandOnFocus={ true }
-				__experimentalShowHowTo={ false }
+				help=""
 			/>
 		</ToolsPanelItem>
 	);

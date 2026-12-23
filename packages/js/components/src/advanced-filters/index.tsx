@@ -358,8 +358,6 @@ class AdvancedFilters extends Component< Props, AdvancedFiltersState > {
 		const isEnglish = this.isEnglish();
 		return (
 			<Card className="woocommerce-filters-advanced" size="small">
-				{ /* CardHeader forwards unknown props to Flex, so `justify` works but isn't typed. */ }
-				{ /* @ts-expect-error: justify is not a declared CardHeader prop. */ }
 				<CardHeader justify="flex-start">
 					<Text
 						variant="subtitle.small"
@@ -373,8 +371,6 @@ class AdvancedFilters extends Component< Props, AdvancedFiltersState > {
 					</Text>
 				</CardHeader>
 				{ !! activeFilters.length && (
-					// An unknown size maps to no padding class, which is what the list relies on.
-					// @ts-expect-error: size must be one of small, medium, large, xSmall, extraSmall.
 					<CardBody size="none">
 						<ul
 							className="woocommerce-filters-advanced__list"
@@ -444,8 +440,6 @@ class AdvancedFilters extends Component< Props, AdvancedFiltersState > {
 						</div>
 					</CardBody>
 				) }
-				{ /* CardFooter forwards unknown props to Flex, so `align` works but isn't typed. */ }
-				{ /* @ts-expect-error: align is not a declared CardFooter prop. */ }
 				<CardFooter align="center">
 					<div className="woocommerce-filters-advanced__controls">
 						{ updateDisabled && (

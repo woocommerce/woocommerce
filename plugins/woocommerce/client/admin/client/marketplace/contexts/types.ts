@@ -1,16 +1,22 @@
 /**
- * Internal dependencies
+ * External dependencies
  */
 import type {
-	NoticeAction as BaseNoticeAction,
-	NoticeOptions as BaseNoticeOptions,
-} from '~/lib/notices/types';
+	CoreNoticeOptions,
+	NoticeAction as CoreNoticeAction,
+} from '@woocommerce/notices';
+
+/**
+ * Internal dependencies
+ */
 import { Subscription } from '../components/my-subscriptions/types';
 
-/** Notice can't set a link target, so `openInNewTab` actions are rendered separately as external links. */
-export type NoticeAction = BaseNoticeAction & { openInNewTab?: boolean };
+export type NoticeAction = CoreNoticeAction & {
+	/** Render the action as an external link that opens in a new tab. */
+	openInNewTab?: boolean;
+};
 
-export type NoticeOptions = Omit< BaseNoticeOptions, 'actions' > & {
+export type NoticeOptions = Omit< CoreNoticeOptions, 'actions' > & {
 	actions?: NoticeAction[];
 };
 

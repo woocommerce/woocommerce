@@ -68,7 +68,7 @@ const FormTokenField = ( {
 				<WPFormTokenField
 					label={ label }
 					__experimentalExpandOnFocus={ true }
-					__experimentalShowHowTo={ false }
+					help=""
 					__experimentalValidateInput={ validateInput }
 					saveTransform={ saveTransform }
 					{ ...( multiple ? {} : { maxLength: 1 } ) }

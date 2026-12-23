@@ -151,7 +151,6 @@
 		"@types/jest": "catalog:types",
 		"@types/lodash": "catalog:types",
 		"@types/prop-types": "catalog:types",
-		"@types/wordpress__viewport": "catalog:wp-min",
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",

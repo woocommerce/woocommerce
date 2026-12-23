@@ -371,7 +371,7 @@ export const SearchListControl = < T extends object = object >(
 										value: token.name,
 									} ) )
 						}
-						__experimentalShowHowTo={ false }
+						help=""
 					/>
 				) }
 			</div>

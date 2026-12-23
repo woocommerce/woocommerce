@@ -10,7 +10,10 @@ import { ApiErrorResponse } from '@woocommerce/types';
  */
 import { updateCartErrorNotices } from '../notify-errors';
 
-jest.mock( '@wordpress/data' );
+jest.mock( '@wordpress/data', () => ( {
+	...jest.requireActual( '@wordpress/data' ),
+	dispatch: jest.fn(),
+} ) );
 jest.mock( '@woocommerce/base-utils', () => ( {
 	...jest.requireActual( '@woocommerce/base-utils' ),
 	createNotice: jest.fn(),

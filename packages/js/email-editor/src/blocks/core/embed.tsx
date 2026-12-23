@@ -5,7 +5,7 @@ import { Notice } from '@wordpress/components';
 import { createHigherOrderComponent } from '@wordpress/compose';
 import { useDispatch } from '@wordpress/data';
 import { useEffect } from '@wordpress/element';
-import type { BlockConfiguration, BlockEditProps } from '@wordpress/blocks';
+import type { BlockEditProps } from '@wordpress/blocks';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -110,24 +110,18 @@ const keptVariations = [
 function removeUnsupportedVariations() {
 	updateBlockSettings( 'core/embed', ( current ) => ( {
 		...current,
-		variations:
-			// @ts-expect-error Type BlockConfiguration is missing variations.
-			( ( current as BlockConfiguration ).variations || [] )
-				.filter( ( variation: { name: string } ) =>
-					keptVariations.includes( variation.name )
-				)
-				// Drop the responsive attribute: responsive iframe sizing has
-				// no effect in emails, and a truthy value would only surface a
-				// "Media settings" panel with a resize toggle that does nothing.
-				.map(
-					( variation: {
-						attributes?: Record< string, unknown >;
-					} ) => {
-						const { responsive, ...attributes } =
-							variation.attributes || {};
-						return { ...variation, attributes };
-					}
-				),
+		variations: ( current.variations ?? [] )
+			.filter( ( variation ) =>
+				keptVariations.includes( variation.name )
+			)
+			// Drop the responsive attribute: responsive iframe sizing has
+			// no effect in emails, and a truthy value would only surface a
+			// "Media settings" panel with a resize toggle that does nothing.
+			.map( ( variation ) => {
+				const { responsive, ...attributes } =
+					variation.attributes || {};
+				return { ...variation, attributes };
+			} ),
 	} ) );
 }
 
