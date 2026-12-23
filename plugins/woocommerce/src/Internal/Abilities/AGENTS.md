@@ -49,8 +49,10 @@ Core ability output types are never nullable. Omit an unavailable field instead 
 
 Some existing abilities do not follow these rules yet. Follow them in new code, but change an existing ability's error codes, input or annotations only when the task asks for it, because clients may depend on them.
 
-- Name error codes `woocommerce_ability_<resource>_<reason>`, also for not-found errors.
-- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress function refuses the input, return its message under an ability error code.
+- Name the error code after what failed:
+    - `woocommerce_<resource>_<reason>` for a failure of the resource itself, such as `woocommerce_product_not_found` or `woocommerce_order_trash_not_supported`. REST or CLI can return the same code when the check moves below the ability.
+    - `woocommerce_ability_<reason>` for an error about the ability's own input or run, such as `woocommerce_ability_filters_with_id` or `woocommerce_ability_after_complete_failed`.
+- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress function refuses the input, return its message under a code that follows the naming rule above.
 - Accept in a write every value the matching query returns, in the same format, so an agent can send back what it read.
 - Give every list a `maxItems` and every free-text string a `maxLength`, and state the limit in the field description. Use the limit that similar fields in other abilities use.
 - Give a query that returns a list `include` and a `total`, and paging when the list can grow large. An empty `include` means no filter.
