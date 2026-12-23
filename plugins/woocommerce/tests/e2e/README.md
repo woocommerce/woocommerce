@@ -187,11 +187,11 @@ The build fails before copying anything if a list has a blank, repeated or missi
 
 The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages, checks their manifests with the QIT CLI's parser and zips them on every pull request that touches the files they are built from. In `woocommerce/woocommerce` it also publishes them: both zips under each label in turn, then `package:show` must return each zip's checksum, and the run stops at the first failure.
 
-- Each time the `Nightly builds` workflow succeeds, `trunk` publishes `nightly` from the commit that run built, which it records in its `nightly-commit-<attempt>` artifact. When it fails or doesn't run, `nightly` stays where it is.
+- Each time the `Nightly builds` workflow succeeds, `trunk` publishes `nightly` from the commit that run built, which it records in its `nightly-commit-<attempt>` artifact. When it fails or doesn't run, `nightly` stays where it is. A recorded commit that isn't in the history of `trunk`, or that GitHub can't compare to it, fails the run and isn't published.
 - A push to `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, and `x.y` too until the line has its first final tag `x.y.0`: QIT resolves a beta or RC store to `x.y`, and falls back to `nightly` while no `x.y` exists. A push that is no longer the branch head when its publish starts skips its label.
 - Publishing a GitHub release for the tag `x.y.z` moves `x.y`, and `latest` too when x.y is the line of the stable version on WordPress.org. Beta and RC releases publish nothing themselves.
 
-A manual run on `trunk`, a release branch or a release tag publishes the same labels; on `trunk` it builds the commit `Nightly builds` recorded last. Publishes from release branches and tags wait for each other in one queue, and `nightly` publishes in another. The publish job works out the labels when it starts. A commit that is no longer the latest successful nightly's, a tag that is no longer the newest of its line, or a release branch commit that is no longer the branch head publishes nothing, so a re-run never moves a label back.
+A manual run on `trunk`, a release branch or a release tag publishes the same labels; on `trunk` it builds the commit `Nightly builds` recorded last. Publishes from release branches and tags wait for each other in one queue, and `nightly` publishes in another. The publish job works out the labels when it starts. A commit that is no longer the latest successful nightly's, a tag that is no longer the newest of its line, or a release branch commit that is no longer the branch head publishes nothing, so a re-run never moves a label back. On `trunk`, that check runs `ci/nightly-commit.sh` from the workflow's commit, so the build it checks can't change it.
 
 QIT runs a store on 11.5.2 against the `11.5` tests, so once the line has a final tag they follow its last release tag, not fixes still on the release branch. When a release of a new line is published before the stable tag moves to that line, `latest` stays on the previous line and the run says so. When `Release: Update stable tag` moves the stable tag to a new line whose release is already published, it starts a run from that line's newest release tag, which moves `latest`. A release published after the stable tag moves `latest` from its own run.
 
@@ -199,7 +199,7 @@ The workflow alerts Slack #qit when a build or publish from `trunk`, a release b
 
 CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
 
-Run the packaging tests from `plugins/woocommerce`. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
+Run the packaging tests from `plugins/woocommerce`, after `pnpm install`. `ci/workflow.test.mjs` reads the workflow file and evaluates the condition that starts a build with GitHub's expression library. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
 
 ```bash
 QIT_CLI_SRC=/path/to/qit-cli/src node --test tests/e2e/envs/qit/ci/*.test.mjs
