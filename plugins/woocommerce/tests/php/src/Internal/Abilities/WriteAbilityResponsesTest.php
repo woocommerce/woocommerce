@@ -598,6 +598,28 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Arrange feature-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_feature_update(): array {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'no' );
+
+		return array(
+			'input'    => array(
+				'id'      => 'rate_limit_checkout',
+				'enabled' => true,
+			),
+			'hook'     => 'update_option_woocommerce_feature_rate_limit_checkout_enabled',
+			'write'    => static function (): void {
+				update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'no' );
+			},
+			'path'     => array( 'feature', 'enabled' ),
+			'expected' => false,
+		);
+	}
+
+	/**
 	 * Arrange setup-task-dismiss. Marketing counts as complete once actioned, and complete wins over dismissed.
 	 *
 	 * @return array
