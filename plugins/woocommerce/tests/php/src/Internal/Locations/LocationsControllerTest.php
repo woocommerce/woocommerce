@@ -47,14 +47,14 @@ class LocationsControllerTest extends WC_Unit_Test_Case {
 		global $wpdb;
 
 		$table      = $this->sut->get_table_name();
-		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 		$this->assertStringNotContainsString( '`is_default`', $create_sql, 'is_default column must not exist.' );
 		$this->assertStringNotContainsString( '`type`', $create_sql, 'The scalar type column must not exist.' );
 		$this->assertStringNotContainsString( '`date_deleted_gmt`', $create_sql, 'Locations are deleted permanently, so there is no soft-delete column.' );
 		$this->assertStringContainsString( '`date_modified_gmt`', $create_sql, 'Modified column must exist.' );
 
 		$capabilities_table = $this->sut->get_capabilities_table_name();
-		$capabilities_sql   = $wpdb->get_var( "SHOW CREATE TABLE {$capabilities_table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$capabilities_sql   = $wpdb->get_var( "SHOW CREATE TABLE {$capabilities_table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 		$this->assertStringContainsString( 'PRIMARY KEY (`location_id`,`capability`)', $capabilities_sql );
 		$this->assertStringContainsString( 'KEY `capability` (`capability`,`location_id`)', $capabilities_sql );
 		$this->assertStringContainsString( '`capability` varchar(191)', $capabilities_sql, 'Capability values need room for names from extensions.' );

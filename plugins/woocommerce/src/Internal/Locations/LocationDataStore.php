@@ -101,7 +101,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		$table = $this->get_table_name();
 		$row   = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+				"SELECT * FROM {$table} WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 				$location->get_id()
 			),
 			ARRAY_A
@@ -231,7 +231,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		$table = $this->get_table_name();
 		return (bool) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT 1 FROM {$table} WHERE id = %d LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+				"SELECT 1 FROM {$table} WHERE id = %d LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 				$id
 			)
 		);
@@ -245,7 +245,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	public function get_location_ids(): array {
 		global $wpdb;
 		$table = $this->get_table_name();
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 		$ids = $wpdb->get_col( "SELECT id FROM {$table} ORDER BY id ASC" );
 		return array_map( 'intval', $ids );
 	}
@@ -262,7 +262,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		$capabilities = $this->get_capabilities_table_name();
 		$ids          = $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT l.id FROM {$locations} l INNER JOIN {$capabilities} c ON c.location_id = l.id WHERE c.capability = %s ORDER BY l.id ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table names; interpolated because %i is not supported by every $wpdb drop-in.
+				"SELECT l.id FROM {$locations} l INNER JOIN {$capabilities} c ON c.location_id = l.id WHERE c.capability = %s ORDER BY l.id ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table names.
 				$capability
 			)
 		);
@@ -281,7 +281,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		$capabilities = $this->get_capabilities_table_name();
 		return (bool) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT 1 FROM {$locations} l INNER JOIN {$capabilities} c ON c.location_id = l.id WHERE l.id = %d AND c.capability = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table names; interpolated because %i is not supported by every $wpdb drop-in.
+				"SELECT 1 FROM {$locations} l INNER JOIN {$capabilities} c ON c.location_id = l.id WHERE l.id = %d AND c.capability = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table names.
 				$id,
 				$capability
 			)
@@ -299,7 +299,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		$table = $this->get_capabilities_table_name();
 		return $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT capability FROM {$table} WHERE location_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+				"SELECT capability FROM {$table} WHERE location_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 				$id
 			)
 		);
@@ -320,7 +320,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		foreach ( array_diff( $capabilities, $stored ) as $capability ) {
 			$inserted = $wpdb->query(
 				$wpdb->prepare(
-					"INSERT IGNORE INTO {$table} ( location_id, capability ) VALUES ( %d, %s )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+					"INSERT IGNORE INTO {$table} ( location_id, capability ) VALUES ( %d, %s )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 					$id,
 					$capability
 				)
