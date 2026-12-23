@@ -23,7 +23,8 @@ const RUN_URL = `https://github.com/woocommerce/woocommerce/actions/runs/${ RUN_
 const CHECKED_AT = '2026-12-23T07:49:00Z';
 
 // Answers from $STUB_DIR/github.json through the script's own jq filters. As on GitHub, a listing is limited to the
-// branch, event and status asked for, and the runs past the first page are listed only with --paginate.
+// branch, event and creation date asked for, newest first, and the runs past the first page are listed only with
+// --paginate.
 const GH_STUB = `#!/usr/bin/env node
 const { spawnSync } = require( 'node:child_process' );
 const { appendFileSync, readFileSync, writeFileSync } = require( 'node:fs' );
@@ -51,11 +52,12 @@ const [ , workflow ] = command.match( /workflows\\/([\\w.-]+)\\/runs/ ) ?? [];
 const [ , artifactsRun ] = command.match( /runs\\/(\\d+)\\/artifacts/ ) ?? [];
 const [ , attemptsRun, attempt ] = command.match( /runs\\/(\\d+)\\/attempts\\/(\\d+)/ ) ?? [];
 if ( workflow ) {
-	const runs = workflows[ workflow ].filter( ( run ) =>
-		[ [ 'branch', run.head_branch ], [ 'event', run.event ], [ 'status', run.status ] ].every(
-			( [ name, value ] ) => ! param( name ) || param( name ) === value
+	const [ , since ] = command.match( /created=%3E%3D([\\d-]+)/ );
+	const runs = workflows[ workflow ]
+		.filter( ( run ) =>
+			run.head_branch === param( 'branch' ) && run.event === param( 'event' ) && run.created_at >= since
 		)
-	);
+		.sort( ( a, b ) => b.created_at.localeCompare( a.created_at ) );
 	response = {
 		workflow_runs: args.includes( '--paginate' ) ? runs : runs.slice( 0, Number( param( 'per_page' ) ?? 30 ) ),
 	};
@@ -67,10 +69,13 @@ if ( workflow ) {
 if ( ! response ) {
 	fail( 'HTTP 502' );
 }
-const { stdout } = spawnSync( 'jq', [ '-rc', args[ args.indexOf( '--jq' ) + 1 ] ], {
+const { status, stdout, stderr } = spawnSync( 'jq', [ '-rc', args[ args.indexOf( '--jq' ) + 1 ] ], {
 	input: JSON.stringify( response ),
 	encoding: 'utf-8',
 } );
+if ( status !== 0 ) {
+	fail( 'jq: ' + stderr );
+}
 process.stdout.write( stdout );
 `;
 
@@ -88,14 +93,19 @@ appendFileSync( process.env.STUB_DIR + '/replies', JSON.stringify( { thread, tex
 let workPath;
 let github;
 
-const addPublishRun = ( id, event = 'workflow_run' ) => {
+const addPublishRun = (
+	id,
+	{
+		event = 'workflow_run',
+		branch = 'trunk',
+		createdAt = '2026-12-20T00:10:00Z',
+	} = {}
+) => {
 	github.workflows[ 'qit-test-packages.yml' ].push( {
 		id,
 		event,
-		head_branch: 'trunk',
-		status: id === RUN_ID ? 'in_progress' : 'completed',
-		run_attempt: 1,
-		run_started_at: '2026-12-22T00:10:00Z',
+		head_branch: branch,
+		created_at: createdAt,
 	} );
 	github.artifacts[ id ] = [];
 };
@@ -120,22 +130,28 @@ afterEach( () => {
 
 const slackTs = ( time ) => `${ Date.parse( time ) / 1000 }.000100`;
 
-// Each attempt is [ conclusion, when it started, when it finished ]. GitHub lists a run with its latest attempt's data.
-const addNightly = ( id, ...attempts ) => {
-	github.attempts[ id ] = attempts.map(
-		( [ conclusion, startedAt, finishedAt ] ) => ( {
-			conclusion,
-			run_started_at: startedAt,
-			updated_at: finishedAt,
-		} )
-	);
+// Each attempt is [ result, when it started, when it ended ], and only a `recorded` one left the record of its commit.
+const addNightly = ( id, attempts, event = 'schedule' ) => {
 	github.workflows[ 'nightly-builds.yml' ].push( {
-		...github.attempts[ id ].at( -1 ),
 		id,
-		event: 'schedule',
+		event,
 		head_branch: 'trunk',
-		run_attempt: attempts.length,
+		created_at: attempts[ 0 ][ 1 ],
 	} );
+	github.attempts[ id ] = attempts.map( ( [ , startedAt ] ) => ( {
+		run_started_at: startedAt,
+	} ) );
+	github.artifacts[ id ] = attempts.flatMap(
+		( [ result, , endedAt ], index ) =>
+			result === 'recorded'
+				? [
+						{
+							name: `nightly-commit-${ index + 1 }`,
+							created_at: endedAt,
+						},
+					]
+				: []
+	);
 };
 
 const addAlert = ( runId, kind, time ) => {
@@ -212,25 +228,22 @@ const assertLeftOpen = ( { output }, alert ) =>
 
 test( 'replies in the thread of every alert of several failed nights, and records them', () => {
 	addPublishRun( 80 );
-	addPublishRun( 81, 'workflow_dispatch' );
-	addNightly( 70, [
-		'failure',
-		'2026-12-22T00:04:00Z',
-		'2026-12-22T00:08:00Z',
-	] );
+	addPublishRun( 81, { event: 'workflow_dispatch' } );
 	addNightly( 71, [
-		'success',
-		'2026-12-23T07:43:00Z',
-		'2026-12-23T07:47:00Z',
+		[ 'recorded', '2026-12-23T07:43:00Z', '2026-12-23T07:47:00Z' ],
 	] );
 	const nightly = addAlert( 80, 'nightly', '2026-12-22T00:09:00Z' );
+	const nextNightly = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
 	const publish = addAlert( 81, 'publish', '2026-12-22T18:00:00Z' );
 
 	const result = closeAlerts();
 
 	assert.equal( result.status, 0, result.output );
-	assert.deepEqual( result.threads, [ nightly, publish ] );
-	assert.equal( result.closed, `${ nightly }\n${ publish }\n` );
+	assert.deepEqual( result.threads, [ nightly, nextNightly, publish ] );
+	assert.equal(
+		result.closed,
+		`${ nightly }\n${ nextNightly }\n${ publish }\n`
+	);
 	for ( const { text } of result.replies ) {
 		assert.match( text, /^:done-2: .*`nightly` is published to QIT again/ );
 		assert.ok( text.includes( `/commit/${ COMMIT }|` ), text );
@@ -264,12 +277,27 @@ test( 'never answers an alert again', () => {
 	assert.equal( result.closed, `${ open }\n` );
 } );
 
+test( 'never answers an alert again a month later, when the run that recorded the answer is older than the alert', () => {
+	addPublishRun( 80, { createdAt: '2026-11-21T12:00:00Z' } );
+	addPublishRun( 81, { createdAt: '2026-11-23T12:00:00Z' } );
+	const answered = addAlert( 81, 'publish', '2026-11-23T12:10:00Z' );
+	addClosingRecord( 80, `${ answered }\n` );
+
+	assertClosesNothing( closeAlerts() );
+} );
+
+test( 'answers alerts of the last 31 days only, also from a re-run of an older run', () => {
+	addPublishRun( 80, { createdAt: '2026-10-25T00:00:00Z' } );
+	addAlert( 80, 'publish', '2026-11-22T07:48:00Z' );
+	const recent = addAlert( 80, 'publish', '2026-11-22T07:50:00Z' );
+
+	assert.deepEqual( closeAlerts().threads, [ recent ] );
+} );
+
 test( 'leaves open an alert sent after the run checked which nightly to publish', () => {
 	addPublishRun( 80 );
 	addNightly( 71, [
-		'success',
-		'2026-12-23T08:00:00Z',
-		'2026-12-23T08:04:00Z',
+		[ 'recorded', '2026-12-23T08:00:00Z', '2026-12-23T08:04:00Z' ],
 	] );
 	const publish = addAlert( 80, 'publish', '2026-12-23T07:49:01Z' );
 	const nightly = addAlert( 80, 'nightly', '2026-12-23T07:49:02Z' );
@@ -284,30 +312,29 @@ test( 'leaves open an alert sent after the run checked which nightly to publish'
 const nightlyNotFixed = [
 	[
 		'only the nightly before the alert succeeded',
-		[ [ 'success', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ] ],
+		[ [ 'recorded', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ] ],
 	],
 	[
 		'the nightly that succeeded was already running',
-		[ [ 'success', '2026-12-23T00:08:30Z', '2026-12-23T00:12:00Z' ] ],
+		[ [ 'recorded', '2026-12-23T00:08:30Z', '2026-12-23T00:12:00Z' ] ],
 	],
 	[
-		'the nightly after the alert failed',
-		[ [ 'failure', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ] ],
-	],
-	[
-		'the nightly after the alert is still running',
-		[ [ null, '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ] ],
-	],
-	[
-		'the nightly after the alert succeeded too late for this publish',
-		[ [ 'success', '2026-12-23T07:45:00Z', '2026-12-23T07:49:30Z' ] ],
-	],
-	[
-		'a re-run failed after the nightly had succeeded before the alert',
+		'the nightly after the alert left no record, so the one before was published',
 		[
-			[ 'success', '2026-12-23T00:01:00Z', '2026-12-23T00:05:00Z' ],
-			[ 'failure', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
+			[ 'recorded', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ],
+			[ 'unrecorded', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
 		],
+	],
+	[
+		'the nightly after the alert was recorded too late for this publish',
+		[
+			[ 'recorded', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ],
+			[ 'recorded', '2026-12-23T07:45:00Z', '2026-12-23T07:49:30Z' ],
+		],
+	],
+	[
+		'no nightly left a record',
+		[ [ 'unrecorded', '2026-12-23T07:22:00Z' ] ],
 	],
 ];
 
@@ -315,7 +342,7 @@ for ( const [ situation, attempts ] of nightlyNotFixed ) {
 	test( `leaves open a nightly alert when ${ situation }`, () => {
 		addPublishRun( 80 );
 		const alert = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
-		addNightly( 71, ...attempts );
+		addNightly( 71, attempts );
 
 		const result = closeAlerts();
 
@@ -328,29 +355,66 @@ const nightlyFixed = [
 	[
 		'a re-run of the failed nightly succeeded',
 		[
-			[ 'failure', '2026-12-23T00:03:00Z', '2026-12-23T00:08:00Z' ],
-			[ 'success', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
+			[ 'unrecorded', '2026-12-23T00:03:00Z' ],
+			[ 'recorded', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
 		],
 	],
 	[
 		'a re-run succeeded and another one failed',
 		[
-			[ 'failure', '2026-12-23T00:03:00Z', '2026-12-23T00:08:00Z' ],
-			[ 'success', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
-			[ 'failure', '2026-12-23T07:30:00Z', '2026-12-23T07:35:00Z' ],
+			[ 'unrecorded', '2026-12-23T00:03:00Z' ],
+			[ 'recorded', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
+			[ 'unrecorded', '2026-12-23T07:30:00Z' ],
 		],
+	],
+	[
+		'a manual nightly succeeded',
+		[ [ 'recorded', '2026-12-23T07:43:00Z', '2026-12-23T07:47:00Z' ] ],
+		'workflow_dispatch',
 	],
 ];
 
-for ( const [ situation, attempts ] of nightlyFixed ) {
+for ( const [ situation, attempts, event ] of nightlyFixed ) {
 	test( `closes a nightly alert when ${ situation }`, () => {
 		addPublishRun( 80 );
 		const alert = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
-		addNightly( 71, ...attempts );
+		addNightly( 71, attempts, event );
 
 		assert.deepEqual( closeAlerts().threads, [ alert ] );
 	} );
 }
+
+test( 'closes only the nightly alerts sent before the published nightly started', () => {
+	addPublishRun( 80 );
+	const fixed = addAlert( 80, 'nightly', '2026-12-21T00:09:00Z' );
+	const open = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
+	addNightly( 70, [
+		[ 'recorded', '2026-12-20T00:04:00Z', '2026-12-20T00:08:00Z' ],
+	] );
+	addNightly( 71, [
+		[ 'recorded', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ],
+	] );
+	addNightly( 72, [ [ 'unrecorded', '2026-12-23T00:04:00Z' ] ] );
+
+	const result = closeAlerts();
+
+	assert.deepEqual( result.threads, [ fixed ] );
+	assertLeftOpen( result, open );
+} );
+
+test( 'takes the nightly recorded last, not the one of the last run', () => {
+	addPublishRun( 80 );
+	const alert = addAlert( 80, 'nightly', '2026-12-22T12:00:00Z' );
+	addNightly( 70, [
+		[ 'unrecorded', '2026-12-21T00:04:00Z' ],
+		[ 'recorded', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ],
+	] );
+	addNightly( 71, [
+		[ 'recorded', '2026-12-22T00:04:00Z', '2026-12-22T00:08:00Z' ],
+	] );
+
+	assert.deepEqual( closeAlerts().threads, [ alert ] );
+} );
 
 test( 'when Slack fails on one alert, records the others and retries that one on the next publish', () => {
 	addPublishRun( 80 );
@@ -385,13 +449,16 @@ test( "posts nothing when a run's artifacts cannot be read", () => {
 	addAlert( 80, 'publish', '2026-12-22T00:09:00Z' );
 	github.artifacts[ 81 ] = undefined;
 
-	assertClosesNothing( closeAlerts(), 1 );
+	const result = closeAlerts();
+
+	assertClosesNothing( result, 1 );
+	assert.match( result.output, /HTTP 502/ );
 } );
 
 test( "ignores the alerts and closing records of a fork's pull request from its own trunk", () => {
 	addPublishRun( 80 );
-	addPublishRun( 81, 'pull_request' );
-	addPublishRun( 82, 'pull_request_review' );
+	addPublishRun( 81, { event: 'pull_request' } );
+	addPublishRun( 82, { event: 'pull_request_review' } );
 	const alert = addAlert( 80, 'publish', '2026-12-22T00:09:00Z' );
 	addAlert( 81, 'publish', '2026-12-22T00:10:00Z' );
 	addAlert( 82, 'publish', '2026-12-22T00:11:00Z' );
@@ -401,17 +468,26 @@ test( "ignores the alerts and closing records of a fork's pull request from its 
 	assert.deepEqual( closeAlerts().threads, [ alert ] );
 } );
 
+test( 'ignores the alerts of other branches', () => {
+	addPublishRun( 80, { event: 'workflow_dispatch', branch: 'release/11.5' } );
+	addAlert( 80, 'publish', '2026-12-22T00:09:00Z' );
+
+	assertClosesNothing( closeAlerts() );
+} );
+
 test( "ignores a success of a fork's own Nightly builds", () => {
 	addPublishRun( 80 );
 	const alert = addAlert( 80, 'nightly', '2026-12-23T00:09:00Z' );
-	addNightly( 71, [
-		'success',
-		'2026-12-23T07:22:00Z',
-		'2026-12-23T07:27:00Z',
-	] );
-	github.workflows[ 'nightly-builds.yml' ][ 0 ].event = 'pull_request';
+	addNightly(
+		71,
+		[ [ 'recorded', '2026-12-23T07:22:00Z', '2026-12-23T07:27:00Z' ] ],
+		'pull_request'
+	);
 
-	assertLeftOpen( closeAlerts(), alert );
+	const result = closeAlerts();
+
+	assertClosesNothing( result );
+	assertLeftOpen( result, alert );
 } );
 
 test( 'skips an alert whose kind or Slack timestamp is not valid, and says so', () => {
@@ -435,19 +511,13 @@ test( 'skips an alert whose kind or Slack timestamp is not valid, and says so', 
 	}
 } );
 
-test( 'looks at every trunk run of the last 31 days', () => {
+test( 'reads the runs past the first page', () => {
 	for ( let id = 200; id < 301; id++ ) {
 		addPublishRun( id );
 	}
 	const alert = addAlert( 300, 'publish', '2026-12-22T00:09:00Z' );
 
 	assert.deepEqual( closeAlerts().threads, [ alert ] );
-
-	const calls = readFileSync( path.join( workPath, 'calls' ), 'utf-8' );
-	assert.match( calls, /qit-test-packages\.yml\/runs\?branch=trunk/ );
-	const [ , since ] = calls.match( /created=%3E%3D(\d{4}-\d{2}-\d{2})&/ );
-	const days = ( Date.now() - Date.parse( since ) ) / 86400000;
-	assert.ok( days >= 31 && days < 33, `${ since } is ${ days } days ago` );
 } );
 
 test( 'fails when an argument is missing, empty or not a time', () => {

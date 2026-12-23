@@ -55,6 +55,7 @@ jobs:
             contents: read
         outputs:
             commit: ${{ steps.commit.outputs.sha }}
+            nightly-commit: ${{ steps.nightly.outputs.commit }}
         steps:
             - name: 'Checkout the nightly commit script'
               if: ${{ github.ref == 'refs/heads/trunk' }}
@@ -365,7 +366,8 @@ jobs:
               if: ${{ github.ref == 'refs/heads/trunk' && steps.slack.outputs.ts }}
               continue-on-error: true
               env:
-                  KIND: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && 'nightly' || 'publish' }}
+                  # A nightly that recorded no commit can't be published either, even if it succeeded.
+                  KIND: ${{ github.event_name == 'workflow_run' && ( github.event.workflow_run.conclusion != 'success' || ! needs.build.outputs.nightly-commit ) && 'nightly' || 'publish' }}
                   TS: ${{ steps.slack.outputs.ts }}
               run: |
                   echo "$KIND $TS" > "$RUNNER_TEMP/alert.txt"
