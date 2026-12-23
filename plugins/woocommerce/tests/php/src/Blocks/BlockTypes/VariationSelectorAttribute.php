@@ -277,6 +277,309 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Data provider for the initial selected variation tests.
+	 *
+	 * The product has Size (s, m, l) and Color (blue, red) with only the
+	 * S/Blue, M/Blue and L/Red variations available.
+	 *
+	 * @return array<string, array{0: array<string, string>, 1: array<string, string>, 2: string, 3: string}>
+	 */
+	public function initial_selected_variation_provider(): array {
+		$default_blue = array(
+			'pa_size'  => 's-slug',
+			'pa_color' => 'blue-slug',
+		);
+
+		return array(
+			'default S/Blue, no link, selects S and Blue' => array(
+				$default_blue,
+				array(),
+				's-slug',
+				'blue-slug',
+			),
+			'default S/Blue, link Size L, selects L and no Color' => array(
+				$default_blue,
+				array( 'attribute_pa_size' => 'l-slug' ),
+				'l-slug',
+				'',
+			),
+			'default S/Blue, link Color Red, selects Red and no Size' => array(
+				$default_blue,
+				array( 'attribute_pa_color' => 'red-slug' ),
+				'',
+				'red-slug',
+			),
+			'default S/Blue, link Size M, selects M and Blue' => array(
+				$default_blue,
+				array( 'attribute_pa_size' => 'm-slug' ),
+				'm-slug',
+				'blue-slug',
+			),
+			'default S/Blue, link Size L and Color Blue, keeps both' => array(
+				$default_blue,
+				array(
+					'attribute_pa_size'  => 'l-slug',
+					'attribute_pa_color' => 'blue-slug',
+				),
+				'l-slug',
+				'blue-slug',
+			),
+			'default S/Red, no link, selects S and no Color' => array(
+				array(
+					'pa_size'  => 's-slug',
+					'pa_color' => 'red-slug',
+				),
+				array(),
+				's-slug',
+				'',
+			),
+			'default S/Blue, link unknown Size, selects Blue and no Size' => array(
+				$default_blue,
+				array( 'attribute_pa_size' => 'unknown-slug' ),
+				'',
+				'blue-slug',
+			),
+		);
+	}
+
+	/**
+	 * Tests that the initial selection keeps link values and skips defaults that do not form an available variation.
+	 *
+	 * @testdox Initial selection keeps link values and skips defaults that do not form an available variation.
+	 * @dataProvider initial_selected_variation_provider
+	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\AddToCartWithOptions\VariationSelectorAttribute::render
+	 *
+	 * @param array  $default_attributes Default attributes to set on the product.
+	 * @param array  $query              Query string values to place in $_GET.
+	 * @param string $expected_size      Expected value of the Size hidden input.
+	 * @param string $expected_color     Expected value of the Color hidden input.
+	 */
+	public function test_initial_selected_variation( array $default_attributes, array $query, string $expected_size, string $expected_color ): void {
+		$variable_product = $this->create_size_color_product( $default_attributes );
+
+		$values = $this->get_rendered_hidden_attribute_values( $variable_product, $query );
+
+		$this->assertArrayHasKey( 'attribute_pa_size', $values, 'Size hidden input should render.' );
+		$this->assertArrayHasKey( 'attribute_pa_color', $values, 'Color hidden input should render.' );
+		$this->assertSame( $expected_size, $values['attribute_pa_size'], 'Size hidden input should hold the expected value.' );
+		$this->assertSame( $expected_color, $values['attribute_pa_color'], 'Color hidden input should hold the expected value.' );
+	}
+
+	/**
+	 * Tests that a default is kept when it fits an "Any" variation.
+	 *
+	 * @testdox Initial selection keeps a default when an available variation accepts any value for the other attribute.
+	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\AddToCartWithOptions\VariationSelectorAttribute::render
+	 */
+	public function test_initial_selection_keeps_default_matching_any_variation(): void {
+		$fixtures = new FixtureData();
+		$size     = $fixtures->get_product_attribute( 'size', array( 's', 'l' ) );
+		$color    = $fixtures->get_product_attribute( 'color', array( 'blue', 'red' ) );
+
+		$product    = $fixtures->get_variable_product( array(), array( $size, $color ) );
+		$product_id = $product->get_id();
+
+		$fixtures->get_variation_product(
+			$product_id,
+			array(
+				'pa_size'  => 'l-slug',
+				'pa_color' => '',
+			),
+			array(
+				'regular_price' => 10,
+				'stock_status'  => ProductStockStatus::IN_STOCK,
+			)
+		);
+		$fixtures->get_variation_product(
+			$product_id,
+			array(
+				'pa_size'  => 's-slug',
+				'pa_color' => 'red-slug',
+			),
+			array(
+				'regular_price' => 10,
+				'stock_status'  => ProductStockStatus::IN_STOCK,
+			)
+		);
+
+		$product->set_default_attributes(
+			array(
+				'pa_size'  => 's-slug',
+				'pa_color' => 'blue-slug',
+			)
+		);
+		$product->save();
+		\WC_Product_Variable::sync( $product_id );
+
+		$variable_product = wc_get_product( $product_id );
+		$this->assertInstanceOf( \WC_Product_Variable::class, $variable_product );
+
+		$values = $this->get_rendered_hidden_attribute_values( $variable_product, array( 'attribute_pa_size' => 'l-slug' ) );
+
+		$this->assertSame( 'l-slug', $values['attribute_pa_size'], 'Link size L should be selected.' );
+		$this->assertSame( 'blue-slug', $values['attribute_pa_color'], 'Default color should remain because the L variation accepts any color.' );
+	}
+
+	/**
+	 * Tests that only the default that does not fit is skipped when a product has three attributes.
+	 *
+	 * @testdox Initial selection skips only the default that does not fit and keeps the others for a three attribute product.
+	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\AddToCartWithOptions\VariationSelectorAttribute::render
+	 */
+	public function test_initial_selection_skips_only_unfitting_default_with_three_attributes(): void {
+		$fixtures = new FixtureData();
+		$size     = $fixtures->get_product_attribute( 'size', array( 's', 'l' ) );
+		$color    = $fixtures->get_product_attribute( 'color', array( 'blue', 'red' ) );
+		$fit      = $fixtures->get_product_attribute( 'fit', array( 'slim' ) );
+
+		$product    = $fixtures->get_variable_product( array(), array( $size, $color, $fit ) );
+		$product_id = $product->get_id();
+
+		$fixtures->get_variation_product(
+			$product_id,
+			array(
+				'pa_size'  => 'l-slug',
+				'pa_color' => 'red-slug',
+				'pa_fit'   => 'slim-slug',
+			),
+			array(
+				'regular_price' => 10,
+				'stock_status'  => ProductStockStatus::IN_STOCK,
+			)
+		);
+		$fixtures->get_variation_product(
+			$product_id,
+			array(
+				'pa_size'  => 's-slug',
+				'pa_color' => 'blue-slug',
+				'pa_fit'   => 'slim-slug',
+			),
+			array(
+				'regular_price' => 10,
+				'stock_status'  => ProductStockStatus::IN_STOCK,
+			)
+		);
+
+		$product->set_default_attributes(
+			array(
+				'pa_size'  => 's-slug',
+				'pa_color' => 'blue-slug',
+				'pa_fit'   => 'slim-slug',
+			)
+		);
+		$product->save();
+		\WC_Product_Variable::sync( $product_id );
+
+		$variable_product = wc_get_product( $product_id );
+		$this->assertInstanceOf( \WC_Product_Variable::class, $variable_product );
+
+		$values = $this->get_rendered_hidden_attribute_values( $variable_product, array( 'attribute_pa_size' => 'l-slug' ) );
+
+		$this->assertSame( 'l-slug', $values['attribute_pa_size'], 'Link size L should be selected.' );
+		$this->assertSame( '', $values['attribute_pa_color'], 'Color default should be skipped because L and Blue is not an available variation.' );
+		$this->assertSame( 'slim-slug', $values['attribute_pa_fit'], 'Fit default should remain because L, any color and Slim is available.' );
+	}
+
+	/**
+	 * Create a variable product with Size and Color and only the S/Blue, M/Blue and L/Red variations.
+	 *
+	 * @param array $default_attributes Default attributes to set on the product.
+	 * @return \WC_Product_Variable
+	 */
+	private function create_size_color_product( array $default_attributes ): \WC_Product_Variable {
+		$fixtures = new FixtureData();
+		$size     = $fixtures->get_product_attribute( 'size', array( 's', 'm', 'l' ) );
+		$color    = $fixtures->get_product_attribute( 'color', array( 'blue', 'red' ) );
+
+		$product    = $fixtures->get_variable_product( array(), array( $size, $color ) );
+		$product_id = $product->get_id();
+
+		$variations = array(
+			array(
+				'pa_size'  => 's-slug',
+				'pa_color' => 'blue-slug',
+			),
+			array(
+				'pa_size'  => 'm-slug',
+				'pa_color' => 'blue-slug',
+			),
+			array(
+				'pa_size'  => 'l-slug',
+				'pa_color' => 'red-slug',
+			),
+		);
+
+		foreach ( $variations as $variation_attributes ) {
+			$fixtures->get_variation_product(
+				$product_id,
+				$variation_attributes,
+				array(
+					'regular_price' => 10,
+					'stock_status'  => ProductStockStatus::IN_STOCK,
+				)
+			);
+		}
+
+		$product->set_default_attributes( $default_attributes );
+		$product->save();
+		\WC_Product_Variable::sync( $product_id );
+
+		$variable_product = wc_get_product( $product_id );
+		$this->assertInstanceOf( \WC_Product_Variable::class, $variable_product );
+
+		return $variable_product;
+	}
+
+	/**
+	 * Render the block for the given product and query, then read the hidden attribute input values.
+	 *
+	 * @param \WC_Product_Variable $variable_product Variable product to use as context.
+	 * @param array                $query            Query string values to place in $_GET.
+	 * @return array<string, string> Hidden input values keyed by input name.
+	 */
+	private function get_rendered_hidden_attribute_values( \WC_Product_Variable $variable_product, array $query ): array {
+		$original_get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		try {
+			$_GET         = $query; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$inner_blocks = $this->get_attribute_name_block_markup() . $this->get_chips_block_markup();
+			$markup       = $this->render_variation_selector_attribute( $variable_product, $inner_blocks );
+		} finally {
+			$_GET = $original_get; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		}
+
+		return $this->parse_hidden_attribute_values( $markup );
+	}
+
+	/**
+	 * Read the hidden attribute input values from rendered block markup.
+	 *
+	 * @param string $markup Rendered block output.
+	 * @return array<string, string> Hidden input values keyed by input name.
+	 */
+	private function parse_hidden_attribute_values( string $markup ): array {
+		$values = array();
+
+		if ( ! preg_match_all( '/<input\b[^>]*\/>/', $markup, $inputs ) ) {
+			return $values;
+		}
+
+		foreach ( $inputs[0] as $input ) {
+			if ( false === strpos( $input, 'type="hidden"' ) || ! preg_match( '/\sname="(attribute_[^"]+)"/', $input, $name_match ) ) {
+				continue;
+			}
+
+			// The Interactivity API drops the "value" attribute when the selection
+			// is empty, so a missing attribute means no value is selected.
+			$value = preg_match( '/\svalue="([^"]*)"/', $input, $value_match ) ? $value_match[1] : '';
+
+			$values[ $name_match[1] ] = $value;
+		}
+
+		return $values;
+	}
+
+	/**
 	 * Create a variable product with color variations for rendering tests.
 	 *
 	 * @return \WC_Product_Variable
