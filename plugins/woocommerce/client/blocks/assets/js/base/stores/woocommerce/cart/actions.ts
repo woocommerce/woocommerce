@@ -124,14 +124,26 @@ function productToken(
 }
 
 /**
- * The error of an add with no product, such as the draft of a scope that
- * resolves none.
+ * The error of an add with no product, such as a cart row's `null` draft or the
+ * draft of a scope that resolves none. Its notice shows the translated text of
+ * the `woocommerce` config, where the page has it.
  */
 const noProductError = () =>
 	generateError( {
 		code: 'missing_product',
-		message: 'There is no product to add to the cart.',
+		message: 'This product cannot be added to the cart.',
 	} as ApiErrorResponse );
+
+/**
+ * The product a payload names. Directives and extensions call the add actions
+ * untyped, so the payload itself or its `id` may be missing.
+ *
+ * @param payload The payload of an add.
+ * @return The product's id, or `null` when the payload names none.
+ */
+const getPayloadProductId = (
+	payload: AddCartItemPayload | null | undefined
+): number | null => payload?.id ?? null;
 
 /**
  * Builds the `add-item` request body and the pending line of an add.
@@ -630,13 +642,14 @@ const { actions } = store< Store >(
 			 *                                       the cart update. Defaults to true.
 			 * @return `{ success: true }` once the request is accepted, or
 			 *         `{ success: false, error }` when it is rejected or the
-			 *         payload's `id` is `null`, which posts nothing.
+			 *         payload names no product, which posts nothing.
 			 */
 			*addCartItem(
 				payload: AddCartItemPayload,
 				{ showCartUpdatesNotices = true }: CartUpdateOptions = {}
 			): AsyncAction< CartItemOutcome > {
-				if ( payload.id === null ) {
+				const productId = getPayloadProductId( payload );
+				if ( productId === null ) {
 					const error = noProductError();
 					void actions.showNoticeError( error );
 					return getFailureOutcome( error );
@@ -648,7 +661,7 @@ const { actions } = store< Store >(
 				const variation = payload.variation ?? undefined;
 				// Lines are matched, counted and pushed under the id they carry,
 				// while the request posts the payload's own id.
-				const id = getLineProductId( payload.id, variation );
+				const id = getLineProductId( productId, variation );
 
 				// Find existing item
 				const existingItem = state.findItemInCart( { id, variation } );
@@ -797,7 +810,7 @@ const { actions } = store< Store >(
 			 * its other props, where `quantity` is the amount to add (1 when
 			 * omitted) and `variation` is left out when empty, with the
 			 * same optimistic update and notices as `addCartItem`. A request
-			 * failure, or an item whose `id` is `null`, shows an error notice and
+			 * failure, or an item that names no product, shows an error notice and
 			 * never rejects.
 			 *
 			 * @param items                          The products to add.
@@ -836,12 +849,13 @@ const { actions } = store< Store >(
 						BatchProductCapture
 					>();
 					const promises = items.map( ( item ) => {
-						if ( item.id === null ) {
+						const productId = getPayloadProductId( item );
+						if ( productId === null ) {
 							return Promise.reject( noProductError() );
 						}
 
 						const variation = item.variation ?? undefined;
-						const id = getLineProductId( item.id, variation );
+						const id = getLineProductId( productId, variation );
 						const existingItem = state.findItemInCart( {
 							id,
 							variation,

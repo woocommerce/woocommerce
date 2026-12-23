@@ -26,7 +26,7 @@ export type OptimisticCartItem = {
  * The product `addCartItem` and `batchAddCartItems` add to the cart.
  */
 export type AddCartItemPayload = {
-	/** The product or variation id. The add actions refuse `null`, the id of a scope's draft with no product. */
+	/** The product or variation id. The add actions refuse a payload without one, such as the draft of a scope with no product. */
 	id: number | null;
 	/** The amount to add to the cart. Defaults to 1 when omitted. */
 	quantity?: number;
@@ -63,9 +63,6 @@ export type CartItemOutcome =
 
 export type Store = {
 	state: {
-		errorMessages?: {
-			[ key: string ]: string;
-		};
 		restUrl: string;
 		nonce: string;
 		// Whether a cart update request is in progress.

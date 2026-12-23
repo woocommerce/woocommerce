@@ -184,6 +184,24 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Loading the cart publishes the text of a refused add in the site's language.
+	 */
+	public function test_refused_add_message_is_translated(): void {
+		$translate = static fn( $translation, $text, $domain ) => 'woocommerce' === $domain && 'This product cannot be added to the cart.' === $text
+			? 'Este producto no se puede añadir al carrito.'
+			: $translation;
+		add_filter( 'gettext', $translate, 10, 3 );
+
+		BlocksSharedState::load_cart_state( $this->consent );
+		remove_filter( 'gettext', $translate, 10 );
+
+		$this->assertSame(
+			array( 'missing_product' => 'Este producto no se puede añadir al carrito.' ),
+			wp_interactivity_config( 'woocommerce' )['errorMessages'] ?? null
+		);
+	}
+
+	/**
 	 * @testdox nonOptimisticProperties is empty when no filter is registered.
 	 */
 	public function test_no_filter_returns_empty_non_optimistic_properties(): void {

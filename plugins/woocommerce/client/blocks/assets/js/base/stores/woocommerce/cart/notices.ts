@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { store } from '@wordpress/interactivity';
+import { getConfig, store } from '@wordpress/interactivity';
 import type { AsyncAction } from '@wordpress/interactivity';
 import type {
 	Cart,
@@ -16,17 +16,28 @@ import type {
 /**
  * Internal dependencies
  */
-import type { SelectedAttributes } from '../types';
+import type { SelectedAttributes, WooCommerceConfig } from '../types';
 import type { Store } from './types';
 import { isCartItem, lineMatchesProduct } from './utils';
 
+/**
+ * Builds the notice of an error: the text the `woocommerce` config has for its
+ * code, else its own message.
+ *
+ * @param error The error to show.
+ * @return The error notice.
+ */
 export const generateErrorNotice = (
 	error: Error | ApiErrorResponse
-): Notice => ( {
-	notice: error.message,
-	type: 'error',
-	dismissible: true,
-} );
+): Notice => {
+	const { errorMessages } = getConfig( 'woocommerce' ) as WooCommerceConfig;
+	const { code, message } = error as ApiErrorResponse;
+	return {
+		notice: errorMessages?.[ code ] || message,
+		type: 'error',
+		dismissible: true,
+	};
+};
 
 const generateInfoNotice = ( message: string ): Notice => ( {
 	notice: message,
@@ -181,7 +192,7 @@ export const getInfoNoticesFromCartUpdates = (
 const universalLock =
 	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
 
-const { state } = store< Store >(
+store< Store >(
 	'woocommerce',
 	{
 		actions: {
@@ -199,17 +210,8 @@ const { state } = store< Store >(
 					}
 				);
 
-				const { code, message } = error as ApiErrorResponse;
-
-				const userFriendlyMessage =
-					state.errorMessages?.[ code ] || message;
-
 				// Todo: Check what should happen if the notice is already displayed.
-				noticeActions.addNotice( {
-					notice: userFriendlyMessage,
-					type: 'error',
-					dismissible: true,
-				} );
+				noticeActions.addNotice( generateErrorNotice( error ) );
 
 				// Emits console.error for troubleshooting.
 				// eslint-disable-next-line no-console

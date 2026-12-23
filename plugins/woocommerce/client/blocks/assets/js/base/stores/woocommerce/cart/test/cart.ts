@@ -300,6 +300,31 @@ function spyOnShowNoticeError(): Error[] {
 }
 
 /**
+ * Runs the real `showNoticeError` action whenever the store calls it, which the
+ * library does in production, and records the notices it adds.
+ *
+ * @param actions The loaded actions.
+ * @return A function that waits for the calls so far and gives the texts shown.
+ */
+function recordShownNotices(
+	actions: Store[ 'actions' ]
+): () => Promise< string[] > {
+	const shown: string[] = [];
+	const calls: Promise< unknown >[] = [];
+	Object.assign( actions, {
+		addNotice: ( { notice }: Notice ) => shown.push( notice ),
+	} );
+	const { showNoticeError } = actions;
+	actions.showNoticeError = ( ( error: Error ) => {
+		calls.push( runAction( showNoticeError( error ) ) );
+	} ) as unknown as Store[ 'actions' ][ 'showNoticeError' ];
+	return async () => {
+		await Promise.all( calls );
+		return shown;
+	};
+}
+
+/**
  * Installs a `global.fetch` mock whose batch responses reject one targeted
  * mutation with an HTTP error status, reproducing a genuine server cap.
  *
@@ -1110,48 +1135,77 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			}
 		);
 
-		it( 'refuses a draft with no product before anything is posted or shown, and a batch adds the other items', async () => {
-			const captured = mockBatchFetch();
-			const { actions, state } = await loadDraft();
-			const updateNotices = jest
-				.spyOn( actions, 'updateNotices' )
-				.mockImplementation( jest.fn() );
-			const showNoticeError = jest
-				.spyOn( actions, 'showNoticeError' )
-				.mockImplementation( jest.fn() );
-			seedCart( [] );
-			const { draftCartItem } = state.findProductScope( {} );
+		describe( 'with no product', () => {
+			const missingProduct =
+				'Dieses Produkt kann nicht hinzugefügt werden.';
 
-			const outcome = await runAction(
-				actions.addCartItem( draftCartItem as DraftCartItem )
-			);
-
-			expect( outcome ).toEqual( {
-				success: false,
-				error: expect.objectContaining( {
-					message: expect.any( String ),
-				} ),
+			beforeEach( () => {
+				( getConfig as jest.Mock ).mockReturnValue( {
+					errorMessages: { missing_product: missingProduct },
+				} );
 			} );
-			expect( showNoticeError ).toHaveBeenCalledTimes( 1 );
-			expect( captured ).toHaveLength( 0 );
-			expect( state.cart.items ).toHaveLength( 0 );
 
-			await runAction(
-				actions.batchAddCartItems( [
-					draftCartItem as DraftCartItem,
-					{ id: 25 },
-				] )
+			it.each( [
+				[ 'a null payload', null ],
+				[ 'a payload with no id', { quantity: 2 } ],
+				[ 'a payload with a null id', { id: null, quantity: 2 } ],
+			] )(
+				'addCartItem refuses %s with the configured notice, before anything is posted or shown',
+				async ( _, payload ) => {
+					const captured = mockBatchFetch();
+					const { actions, state } = await loadDraft();
+					const shown = recordShownNotices( actions );
+					seedCart( [] );
+
+					const outcome = await runAction(
+						actions.addCartItem( payload as AddCartItemPayload )
+					);
+
+					expect( outcome ).toEqual( {
+						success: false,
+						error: {
+							code: 'missing_product',
+							message: expect.any( String ),
+						},
+					} );
+					expect( captured ).toHaveLength( 0 );
+					expect( state.cart.items ).toHaveLength( 0 );
+					expect( await shown() ).toEqual( [ missingProduct ] );
+					// The notice action logs the error.
+					expect( console ).toHaveErrored();
+				}
 			);
 
-			expect( captured.map( ( { body } ) => body ) ).toEqual( [
-				{ id: 25, quantity: 1 },
-			] );
-			expect( state.cart.items.map( ( { id } ) => id ) ).toEqual( [
-				25,
-			] );
-			expect( updateNotices ).toHaveBeenLastCalledWith( [
-				expect.objectContaining( { type: 'error' } ),
-			] );
+			it( "batchAddCartItems shows the configured notice for a cart row's draft and adds the other items", async () => {
+				const captured = mockBatchFetch();
+				const { actions, state } = await loadDraft();
+				const notices = spyOnUpdateNotices();
+				seedCart( [] );
+				const { draftCartItem } = state.findProductScope( {
+					cartItemKey: 'K',
+				} );
+
+				await runAction(
+					actions.batchAddCartItems( [
+						draftCartItem as unknown as AddCartItemPayload,
+						{ id: 25 },
+					] )
+				);
+
+				expect( captured.map( ( { body } ) => body ) ).toEqual( [
+					{ id: 25, quantity: 1 },
+				] );
+				expect( state.cart.items.map( ( { id } ) => id ) ).toEqual( [
+					25,
+				] );
+				expect( notices ).toEqual( [
+					{
+						notice: missingProduct,
+						type: 'error',
+						dismissible: true,
+					},
+				] );
+			} );
 		} );
 	} );
 
