@@ -1,0 +1,270 @@
+{
+	"name": "woocommerce/get-agent-readiness",
+	"label": "Get agent readiness",
+	"description": "Read the last agent readiness check: store settings and pages that keep AI shopping agents from finding or buying products, and product problems per channel (ChatGPT, Google, Copilot), each with why it matters and what to change. Store settings are read now; product results come from the last background check.",
+	"input_schema": {
+		"type": "object",
+		"default": [],
+		"additionalProperties": false
+	},
+	"output_schema": {
+		"type": "object",
+		"properties": {
+			"report": {
+				"type": "object",
+				"description": "The last agent readiness check. Left out before the first one.",
+				"properties": {
+					"generated_at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"products": {
+						"type": "integer",
+						"description": "Published simple and variable products checked."
+					},
+					"available": {
+						"type": "integer",
+						"description": "Published products agents can see, including any past the check's limit."
+					},
+					"hidden_from_catalog": {
+						"type": "integer",
+						"description": "Products not checked because the merchant set them to Hidden."
+					},
+					"unsupported_types": {
+						"type": "integer",
+						"description": "Products not checked because agents can't buy their type through UCP yet."
+					},
+					"store_checks": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"ok": {
+									"type": "boolean",
+									"description": "True when the store passes, false when it fails. Left out when the check could not run."
+								},
+								"group": {
+									"type": "string",
+									"enum": [
+										"access",
+										"find",
+										"understand",
+										"buy",
+										""
+									],
+									"description": "The question the check answers: access (can agents get in), find (can they find the store), understand (do they understand the products) or buy (can they buy). Empty in a report from before checks had a group."
+								},
+								"blocks": {
+									"type": "string",
+									"description": "What a failure stops: listing (every product everywhere), discovery (harder for agents to find and read the store), ucp (agents using UCP) or checkout (agent orders)."
+								},
+								"level": {
+									"type": "string",
+									"enum": [
+										"required",
+										"recommended"
+									]
+								},
+								"name": {
+									"type": "string"
+								},
+								"label": {
+									"type": "string"
+								},
+								"why": {
+									"type": "string"
+								},
+								"fix": {
+									"type": "string"
+								},
+								"fix_url": {
+									"type": "string"
+								},
+								"conflict": {
+									"type": "boolean",
+									"description": "On output checks: true only when the check failed and the store is set to send this, so something else is likely replacing it."
+								},
+								"pending": {
+									"type": "boolean",
+									"description": "On output checks: true for a check of output a coming WooCommerce update builds; it does not run yet."
+								},
+								"skipped": {
+									"type": "boolean",
+									"description": "On output checks: true when none of the products checked has the detail, such as a barcode, so there was nothing to check."
+								},
+								"no_product": {
+									"type": "boolean",
+									"description": "On output checks: true when the check reads a product page and the store had no product it could check, so it did not run."
+								},
+								"seen_at": {
+									"type": "string",
+									"description": "On a likely conflict: the address where it was seen. On a broken llms.txt link: that link. On a UCP endpoint check that didn't pass: the catalog search address that answered."
+								},
+								"source": {
+									"type": "string",
+									"description": "On a failed UCP version check: the version the store serves. On a UCP endpoint check that didn't pass: the status and content type catalog search answered with, such as 403 text/html. On the llms.txt check: woocommerce, file or other when served; disabled or not_reached when not. Otherwise empty."
+								},
+								"product": {
+									"type": "integer",
+									"description": "On a failed check of product pages: the ID of the product whose page failed. The check reads up to five product pages, the best seller first, and stops at the first that fails. Otherwise 0."
+								}
+							}
+						}
+					},
+					"channels": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string"
+								},
+								"listable": {
+									"type": "integer"
+								},
+								"not_listable": {
+									"type": "integer"
+								},
+								"with_gaps": {
+									"type": "integer"
+								},
+								"complete": {
+									"type": "integer"
+								}
+							}
+						}
+					},
+					"checks": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"label": {
+									"type": "string"
+								},
+								"why": {
+									"type": "string"
+								},
+								"fix": {
+									"type": "string"
+								},
+								"channels": {
+									"type": "object",
+									"description": "Feed field and effect by channel id: not_listable when the channel requires the field, gaps when the product lists with a gap. Empty for checks about the product page.",
+									"additionalProperties": {
+										"type": "object",
+										"properties": {
+											"field": {
+												"type": "string"
+											},
+											"effect": {
+												"type": "string",
+												"enum": [
+													"not_listable",
+													"gaps"
+												]
+											}
+										}
+									}
+								},
+								"count": {
+									"type": "integer"
+								},
+								"product_ids": {
+									"type": "array",
+									"description": "Up to 10 failing products, in the order they were checked.",
+									"items": {
+										"type": "integer"
+									}
+								},
+								"sales_share": {
+									"type": "number",
+									"description": "Share of the store's net sales, from 0 to 1, on the products that fail this check, over the period in sales. Left out when Analytics is off or the period has fewer than 20 orders, too few to rank by."
+								},
+								"fix_url": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"declared": {
+						"type": "array",
+						"description": "Protocols and files the store declares to agents. Information only: found or not found, never a problem.",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"found": {
+									"type": "boolean",
+									"description": "Whether the store declares it. Left out when it could not be checked."
+								}
+							}
+						}
+					},
+					"truncated": {
+						"type": "boolean"
+					},
+					"bestsellers_first": {
+						"type": "boolean",
+						"description": "On a truncated check: whether the products checked start with bestsellers. False when they are the most recently modified only."
+					},
+					"bestsellers_count": {
+						"type": "integer",
+						"description": "How many of the checked products are bestsellers placed ahead of the most recently modified. Equal to the check limit when those bestsellers fill it. Zero when the check is the most recently modified only."
+					},
+					"pages_best_seller": {
+						"type": "boolean",
+						"description": "Whether the up to five product pages the page checks read start with the best seller. False when they start with the newest product."
+					},
+					"sales": {
+						"type": "object",
+						"description": "The sales the shares compare: the last days, from Analytics, how many orders, and whether Analytics has imported the store's orders for that period. Left out while Analytics is off.",
+						"properties": {
+							"days": {
+								"type": "integer"
+							},
+							"orders": {
+								"type": "integer"
+							},
+							"imported": {
+								"type": "boolean"
+							}
+						}
+					}
+				}
+			},
+			"scan_pending": {
+				"type": "boolean",
+				"description": "Whether a requested check has not finished yet."
+			},
+			"scan_stalled": {
+				"type": "boolean",
+				"description": "Whether the requested check has not started because scheduled actions are not running on the store. It stays queued and runs once they do; until then the report does not change."
+			}
+		}
+	},
+	"meta": {
+		"annotations": {
+			"readonly": true,
+			"destructive": false,
+			"idempotent": true
+		},
+		"show_in_rest": true,
+		"mcp": {
+			"public": true,
+			"type": "tool"
+		},
+		"public": false
+	}
+}
