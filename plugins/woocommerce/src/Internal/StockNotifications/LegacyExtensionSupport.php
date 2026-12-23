@@ -14,6 +14,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailActionControl
  *
  * Remove the pause and notice once extension versions below 3.4.0 are unsupported.
  * Remove the link handling once old extension emails are no longer expected to be clicked.
+ * Remove the template handling once themes are no longer expected to carry the extension's form template.
  *
  * @internal
  *
@@ -32,6 +33,11 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 	private const LEGACY_ID_META_KEY_PREFIX = '_wc_bis_core_migration_legacy_id_';
 
 	/**
+	 * Option the extension saves once it has moved its sign-ups.
+	 */
+	private const MIGRATION_COMPLETED_OPTION = 'wc_bis_core_migration_completed';
+
+	/**
 	 * Register the hooks.
 	 *
 	 * @internal
@@ -39,8 +45,15 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 	public function register(): void {
 		add_filter( 'sanitize_option_' . StockNotifications::ENABLE_OPTION_NAME, array( $this, 'handle_sanitize_option_feature' ) );
 		add_action( 'admin_notices', array( $this, 'handle_admin_notices' ) );
-		add_action( 'template_redirect', array( $this, 'handle_template_redirect' ), 9 );
 		add_filter( 'woocommerce_admin_shared_settings', array( $this, 'handle_admin_shared_settings' ), 20 );
+
+		// Only stores that moved from the extension need these. The option is autoloaded, and get_option() would query for it on every request where it's missing.
+		if ( ! isset( wp_load_alloptions()[ self::MIGRATION_COMPLETED_OPTION ] ) ) {
+			return;
+		}
+
+		add_action( 'template_redirect', array( $this, 'handle_template_redirect' ), 9 );
+		add_filter( 'wc_get_template', array( $this, 'handle_wc_get_template' ), PHP_INT_MAX, 5 );
 	}
 
 	/**
@@ -168,6 +181,38 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 			wc_get_container()->get( EmailActionController::class )->validate_and_maybe_process_request( $notification_id, $action_key, $action );
 			return;
 		}
+	}
+
+	/**
+	 * Use WooCommerce's sign-up form when the theme still has the extension's copy of the template.
+	 *
+	 * Both use the same override path, and the extension's copy can't run without the extension.
+	 * A caller with its own default path, such as the extension or the system status report, is left alone.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $template      The template file about to be loaded.
+	 * @param mixed $template_name The template name.
+	 * @param mixed $args          The template arguments. Unused.
+	 * @param mixed $template_path The template path. Unused.
+	 * @param mixed $default_path  The default path the caller passed, if any.
+	 * @return mixed
+	 */
+	public function handle_wc_get_template( $template, $template_name = '', $args = array(), $template_path = '', $default_path = '' ) {
+		if ( 'single-product/back-in-stock-form.php' !== $template_name || $default_path || ! is_string( $template ) || ! StockNotifications::is_enabled_before_init() ) {
+			return $template;
+		}
+
+		$default = WC()->plugin_path() . '/templates/' . $template_name;
+		if ( $default === $template || ! is_readable( $template ) ) {
+			return $template;
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local template file.
+		$contents = (string) file_get_contents( $template );
+
+		// WooCommerce's form can't work without the wc_bis_register field, so a file that has it was made for WooCommerce.
+		return false === strpos( $contents, 'wc_bis_register' ) && preg_match( '/wc_bis_(product|send)_form|woocommerce_bis_/', $contents ) ? $default : $template;
 	}
 
 	/**

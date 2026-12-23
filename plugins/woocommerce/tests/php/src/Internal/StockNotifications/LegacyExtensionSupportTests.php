@@ -17,6 +17,15 @@ use WC_Helper_Product;
 class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	use StockNotificationsFeatureTrait;
 
+	private const FORM_TEMPLATE = 'single-product/back-in-stock-form.php';
+
+	/**
+	 * Theme overrides to delete after the test.
+	 *
+	 * @var string[]
+	 */
+	private array $overrides = array();
+
 	/**
 	 * The System Under Test.
 	 *
@@ -37,6 +46,7 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 	 * Clean up after tests.
 	 */
 	public function tearDown(): void {
+		array_map( 'wp_delete_file', $this->overrides );
 		$this->restore_stock_notifications_feature_option();
 		parent::tearDown();
 	}
@@ -176,5 +186,101 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $id )->get_status() );
+	}
+
+	/**
+	 * Make a theme override of the sign-up form with the given contents.
+	 *
+	 * @param string $contents Template contents.
+	 * @return string The override's path.
+	 */
+	private function override_form( string $contents ): string {
+		$path = get_temp_dir() . wp_unique_id( 'bis-form-' ) . '.php';
+		file_put_contents( $path, $contents ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		$this->overrides[] = $path;
+
+		add_filter(
+			'wc_get_template',
+			static function ( $template, $name ) use ( $path ) {
+				return self::FORM_TEMPLATE === $name ? $path : $template;
+			},
+			10,
+			2
+		);
+
+		return $path;
+	}
+
+	/**
+	 * @testdox Old email links and theme forms are handled only on stores that moved from the extension, without a query on other stores.
+	 */
+	public function test_frontend_hooks_need_a_completed_migration(): void {
+		global $wpdb;
+
+		wp_load_alloptions();
+		$queries = $wpdb->num_queries;
+		$this->sut->register();
+
+		$this->assertSame( $queries, $wpdb->num_queries );
+		$this->assertFalse( has_action( 'template_redirect', array( $this->sut, 'handle_template_redirect' ) ) );
+		$this->assertFalse( has_filter( 'wc_get_template', array( $this->sut, 'handle_wc_get_template' ) ) );
+
+		update_option( 'wc_bis_core_migration_completed', time() );
+		$this->sut->register();
+
+		$this->assertSame( 9, has_action( 'template_redirect', array( $this->sut, 'handle_template_redirect' ) ) );
+		$this->assertSame( PHP_INT_MAX, has_filter( 'wc_get_template', array( $this->sut, 'handle_wc_get_template' ) ) );
+	}
+
+	/**
+	 * @testdox WooCommerce's own form replaces a theme's copy of the extension's form, which can't run without the extension.
+	 */
+	public function test_extension_form_override_is_replaced(): void {
+		update_option( 'wc_bis_core_migration_completed', time() );
+		$this->sut->register();
+		$this->override_form( '<div id="wc_bis_product_form" data-bis-product-id="<?php echo $product->get_id(); ?>"></div>' );
+
+		$html = wc_get_template_html(
+			self::FORM_TEMPLATE,
+			array(
+				'product_id'       => 1,
+				'show_email_field' => true,
+				'button_class'     => 'button',
+				'is_visible'       => true,
+			)
+		);
+
+		$this->assertStringContainsString( 'name="wc_bis_register"', $html );
+	}
+
+	/**
+	 * @testdox A theme's override of WooCommerce's form is kept.
+	 *
+	 * @testWith ["<form class='wc_bis_form'><button name='wc_bis_register'>Custom</button></form>"]
+	 *           ["<?php if ( ! isset( $product_id ) ) { echo '<div id=\"wc_bis_product_form\"></div>'; return; } ?><button name='wc_bis_register'>Custom</button>"]
+	 *           [""]
+	 *
+	 * @param string $contents Template contents.
+	 */
+	public function test_woocommerce_form_override_is_kept( string $contents ): void {
+		$path = $this->override_form( $contents );
+
+		$this->assertSame( $path, $this->sut->handle_wc_get_template( $path, self::FORM_TEMPLATE ) );
+	}
+
+	/**
+	 * @testdox The extension's form is kept for callers with their own default path, and while the feature is off or paused.
+	 */
+	public function test_extension_form_is_kept_outside_woocommerce_render(): void {
+		$path = $this->override_form( '<div id="wc_bis_product_form"></div>' );
+
+		$this->assertSame( $path, $this->sut->handle_wc_get_template( $path, self::FORM_TEMPLATE, array(), '', '/extension/templates/' ), 'A caller with its own default path keeps its template' );
+
+		Constants::set_constant( 'WC_BIS_VERSION', '3.3.6' );
+		$this->assertSame( $path, $this->sut->handle_wc_get_template( $path, self::FORM_TEMPLATE ), 'An older active extension keeps its template' );
+		Constants::clear_single_constant( 'WC_BIS_VERSION' );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$this->assertSame( $path, $this->sut->handle_wc_get_template( $path, self::FORM_TEMPLATE ), 'Nothing is replaced while the feature is off' );
 	}
 }
