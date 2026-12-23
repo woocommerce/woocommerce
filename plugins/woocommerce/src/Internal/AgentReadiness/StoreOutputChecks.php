@@ -407,8 +407,8 @@ class StoreOutputChecks {
 				'blocks'  => 'listing',
 				'name'    => __( 'Pages let search and AI crawlers index them', 'woocommerce' ),
 				'label'   => __( 'Pages ask search and AI crawlers not to index them', 'woocommerce' ),
-				'why'     => __( 'A noindex, noai or noimageai robots rule keeps your pages and products out of search and AI answers.', 'woocommerce' ),
-				'fix'     => __( 'Remove noindex, noai and noimageai from the robots settings in your SEO plugin, or ask your hosting provider about an X-Robots-Tag header.', 'woocommerce' ),
+				'why'     => __( 'A noindex or none robots rule keeps your pages and products out of search and AI answers.', 'woocommerce' ),
+				'fix'     => __( 'Remove noindex and none from the robots settings in your SEO plugin, or ask your hosting provider about an X-Robots-Tag header.', 'woocommerce' ),
 				'fix_url' => '',
 			),
 			array(
@@ -1877,7 +1877,7 @@ class StoreOutputChecks {
 	 * @param string $rules Lowercase robots rules.
 	 */
 	private static function restricts_indexing( string $rules ): bool {
-		$blocking = array( 'noindex', 'none', 'noai', 'noimageai' );
+		$blocking = array( 'noindex', 'none' );
 		$valued   = array( 'max-image-preview', 'max-snippet', 'max-video-preview', 'unavailable_after' );
 		foreach ( explode( ',', $rules ) as $directive ) {
 			$directive = trim( $directive );
