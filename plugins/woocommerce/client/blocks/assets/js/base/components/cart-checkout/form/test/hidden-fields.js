@@ -120,6 +120,18 @@ describe( 'Form hidden fields', () => {
 		expect( screen.getByLabelText( FIELD_LABEL ) ).toHaveValue( '' );
 	} );
 
+	it( 'clears a modified value after hiding and showing the field', () => {
+		const { setHidden } = setup( { hidden: false } );
+
+		fireEvent.change( screen.getByLabelText( FIELD_LABEL ), {
+			target: { value: 'GB987654321' },
+		} );
+		setHidden( true );
+		setHidden( false );
+
+		expect( screen.getByLabelText( FIELD_LABEL ) ).toHaveValue( '' );
+	} );
+
 	it( 'does not restore values for fields hidden without conditional rules', () => {
 		const { setHidden, getValue } = setup( {
 			hidden: true,
