@@ -253,8 +253,9 @@ class ProductWalker {
 		$batches_processed = 0;
 		do {
 			// Counting the remaining products is slow on large catalogs, so only the first batch does it.
-			$result   = $this->iterate( $this->query_args, $after_id, $this->per_page, is_null( $progress ) );
-			$iterated = count( $result->products );
+			$is_first_batch = 0 === $batches_processed;
+			$result         = $this->iterate( $this->query_args, $after_id, $this->per_page, $is_first_batch );
+			$iterated       = count( $result->products );
 
 			// Only build the progress object once, so the totals reflect what remained when this call started.
 			if ( is_null( $progress ) ) {
@@ -324,13 +325,13 @@ class ProductWalker {
 	/**
 	 * Iterates through a batch of products.
 	 *
-	 * @param array $args     The arguments to pass to wc_get_products().
-	 * @param int   $after_id Only include products with an ID greater than this one.
-	 * @param int   $limit    The maximum number of products to iterate through.
-	 * @param bool  $count    Whether to also count all products matching the query.
-	 * @return \stdClass The result of the query with a products property, plus total and max_num_pages if $count is true.
+	 * @param array $args       The arguments to pass to wc_get_products().
+	 * @param int   $after_id   Only include products with an ID greater than this one.
+	 * @param int   $limit      The maximum number of products to iterate through.
+	 * @param bool  $with_total Whether to also count all products matching the query.
+	 * @return \stdClass The result of the query with a products property, plus total and max_num_pages if $with_total is true.
 	 */
-	private function iterate( array $args, int $after_id, int $limit, bool $count ): \stdClass {
+	private function iterate( array $args, int $after_id, int $limit, bool $with_total ): \stdClass {
 		// WP_Query has no "ID greater than" argument, so add it to the WHERE clause of this query only.
 		$after_id_where = static function ( $where, $query ) {
 			global $wpdb;
@@ -350,7 +351,7 @@ class ProductWalker {
 					array(
 						self::AFTER_ID_QUERY_VAR => $after_id,
 						'limit'                  => $limit,
-						'paginate'               => $count,
+						'paginate'               => $with_total,
 					)
 				)
 			);
