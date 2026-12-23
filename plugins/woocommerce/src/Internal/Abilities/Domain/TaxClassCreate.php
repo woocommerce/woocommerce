@@ -113,7 +113,7 @@ class TaxClassCreate extends ActionableAbility {
 
 		if ( in_array( $subject->slug, self::RESERVED_SLUGS, true ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_tax_class_reserved_name',
+				'woocommerce_tax_class_reserved_name',
 				/* translators: %s: tax class name. */
 				sprintf( __( 'WooCommerce uses the name %s itself, so a tax class cannot have it.', 'woocommerce' ), $subject->name ),
 				array( 'status' => 400 )
@@ -139,7 +139,7 @@ class TaxClassCreate extends ActionableAbility {
 		// wp_list_filter() compares loosely and would take the class 07 for 7.
 		$stored = array_column( \WC_Tax::get_tax_rate_classes(), null, 'slug' )[ $created['slug'] ] ?? null;
 		if ( ! $stored ) {
-			return new \WP_Error( 'woocommerce_ability_tax_class_create_failed', __( 'The tax class could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_tax_class_create_failed', __( 'The tax class could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 		foreach ( get_object_vars( $stored ) as $field => $value ) {
 			$subject->$field = $value;
@@ -157,7 +157,7 @@ class TaxClassCreate extends ActionableAbility {
 	protected function prepare_response( $subject ) {
 		$stored = current( wp_list_filter( \WC_Tax::get_tax_rate_classes(), array( 'tax_rate_class_id' => $subject->tax_rate_class_id ) ) );
 		if ( ! $stored ) {
-			return new \WP_Error( 'woocommerce_ability_tax_class_not_read_back', __( 'The tax class was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_tax_class_not_read_back', __( 'The tax class was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 		$tax_class = self::format_class( $stored );
 
@@ -174,12 +174,12 @@ class TaxClassCreate extends ActionableAbility {
 		switch ( $error->get_error_code() ) {
 			case 'tax_class_exists':
 			case 'tax_class_slug_exists':
-				return new \WP_Error( 'woocommerce_ability_tax_class_exists', $error->get_error_message(), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_tax_class_exists', $error->get_error_message(), array( 'status' => 400 ) );
 			case 'tax_class_invalid_name':
 			case 'tax_class_slug_invalid':
-				return new \WP_Error( 'woocommerce_ability_tax_class_invalid_name', $error->get_error_message(), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_tax_class_invalid_name', $error->get_error_message(), array( 'status' => 400 ) );
 			default:
-				return new \WP_Error( 'woocommerce_ability_tax_class_create_failed', $error->get_error_message(), array( 'status' => 500 ) );
+				return new \WP_Error( 'woocommerce_tax_class_create_failed', $error->get_error_message(), array( 'status' => 500 ) );
 		}
 	}
 
