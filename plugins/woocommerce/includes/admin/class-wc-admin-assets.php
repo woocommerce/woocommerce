@@ -753,7 +753,7 @@ jQuery( function( $ ) {
 
         image.alt = thumbnail ? thumbnail.alt : '';
 
-        image.style.maxWidth = '100%';
+        image.style.maxWidth = '100%%';
         image.style.maxHeight =
             Math.max( 120, window.innerHeight - 180 ) + 'px';
         image.style.width = 'auto';
@@ -767,11 +767,22 @@ jQuery( function( $ ) {
         activeImage = image;
         previewOpen = true;
 
-        tb_show(
-            '',
-            '#TB_inline?width=800&height=600&inlineId=' +
-                previewId
-        );
+       var previewWidth = Math.max(
+    200,
+    Math.min( 800, window.innerWidth - 60 )
+);
+
+var previewHeight = Math.max(
+    200,
+    Math.min( 600, window.innerHeight - 100 )
+);
+
+tb_show(
+    '',
+    '#TB_inline?width=' + previewWidth +
+    '&height=' + previewHeight +
+    '&inlineId=' + previewId
+);
 
         var modal = document.getElementById( 'TB_window' );
 
