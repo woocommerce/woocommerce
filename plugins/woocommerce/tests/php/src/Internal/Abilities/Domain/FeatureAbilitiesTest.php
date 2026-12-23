@@ -108,6 +108,27 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report remote logging as on only when usage tracking is on too.
+	 *
+	 * @testWith ["yes", true]
+	 *           ["no", false]
+	 *
+	 * @param string $tracking Stored usage tracking setting.
+	 * @param bool   $expected Expected state of remote logging.
+	 */
+	public function test_query_reports_remote_logging_by_usage_tracking( string $tracking, bool $expected ): void {
+		update_option( 'woocommerce_allow_tracking', $tracking );
+		update_option( 'woocommerce_feature_remote_logging_enabled', 'yes' );
+
+		// The controller reads the tracking setting only once, when it builds the definitions.
+		$controller = new FeaturesController();
+		$controller->init( wc_get_container()->get( LegacyProxy::class ), wc_get_container()->get( PluginUtil::class ) );
+		wc_get_container()->replace( FeaturesController::class, $controller );
+
+		$this->assertSame( $expected, $this->query_feature( 'remote_logging' )['enabled'] );
+	}
+
+	/**
 	 * @testdox Should name the active incompatible plugins and leave out the inactive ones.
 	 */
 	public function test_query_returns_active_incompatible_plugins(): void {

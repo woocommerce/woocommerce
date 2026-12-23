@@ -47,7 +47,8 @@ trait FeatureAbilityTrait {
 
 		// This feature only collects plugin compatibility. Its state says nothing about the blocks, which are always available.
 		if ( 'cart_checkout_blocks' !== $id ) {
-			$item['enabled'] = $feature['is_enabled'];
+			// A fixed "no" means the feature cannot work now, whatever is stored, such as remote logging without usage tracking.
+			$item['enabled'] = $feature['is_enabled'] && 'no' !== ( $feature['setting']['value'] ?? null );
 		}
 
 		$description = self::to_plain_text( $feature['description'] ?? '' );
@@ -64,7 +65,7 @@ trait FeatureAbilityTrait {
 	}
 
 	/**
-	 * Get the names of the active plugins the Features screen warns about.
+	 * Get the names of the active plugins that are incompatible, also when a filter hides the warning on the Features screen.
 	 *
 	 * @param string $id Feature ID.
 	 * @return string[]|null Null when WooCommerce does not check plugins for this feature.
