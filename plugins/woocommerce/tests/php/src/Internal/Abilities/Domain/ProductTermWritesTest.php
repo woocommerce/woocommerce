@@ -314,7 +314,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 
 		foreach ( array( $create, $update ) as $result ) {
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_ability_taxonomy_unknown', $result->get_error_code() );
 			$this->assertSame( 404, $result->get_error_data()['status'] );
 		}
 	}
@@ -340,7 +340,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $before );
-		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $before->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_taxonomy_unknown', $before->get_error_code() );
 		$this->assertStringContainsString( 'product_cat, product_tag, product_brand, product_shipping_class,', $before->get_error_message() );
 		$this->assertIsArray( $after );
 		$this->assertSame( 'Acme', get_term( $after['term']['id'], 'test_vendor' )->name );
@@ -402,7 +402,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 
 		foreach ( array( $create, $update ) as $result ) {
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_ability_taxonomy_unknown', $result->get_error_code() );
 		}
 		$this->assertFalse( get_term_by( 'name', 'Added', 'pa_other_plugin' ) );
 		$this->assertSame( 'Kept', get_term( $term->term_id, 'pa_other_plugin' )->name );

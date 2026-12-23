@@ -214,7 +214,7 @@ class ProductTermDeleteTest extends WC_Unit_Test_Case {
 		$result = $this->delete( 'pa_other_plugin', $id );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_term_taxonomy_unknown', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_taxonomy_unknown', $result->get_error_code() );
 		$this->assertNotNull( term_exists( $id, 'pa_other_plugin' ) );
 	}
 

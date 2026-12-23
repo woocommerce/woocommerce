@@ -236,7 +236,7 @@ class CustomerUpdate extends ActionableAbility {
 
 		if ( empty( $subject->get_changes() ) && empty( $this->extension_fields ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_unchanged',
+				'woocommerce_ability_unchanged',
 				__( 'The customer already has every value sent, so nothing was changed.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

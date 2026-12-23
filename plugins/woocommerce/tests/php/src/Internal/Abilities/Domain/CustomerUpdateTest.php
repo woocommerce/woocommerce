@@ -310,7 +310,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_ability_customer_analytics_disabled', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_analytics_disabled', $result->get_error_code() );
 	}
 
 	/**
@@ -374,7 +374,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_customer_unchanged', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_unchanged', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertSame( $saves, did_action( 'woocommerce_update_customer' ), 'An unchanged customer is not saved.' );
 

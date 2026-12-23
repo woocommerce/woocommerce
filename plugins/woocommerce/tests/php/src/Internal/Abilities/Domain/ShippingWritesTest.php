@@ -416,7 +416,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should refuse settings the method rejects, and leave no method behind.
-	 * @testWith ["flat_rate", {"min_amount": "50"}, "woocommerce_ability_shipping_method_setting_unknown"]
+	 * @testWith ["flat_rate", {"min_amount": "50"}, "woocommerce_ability_setting_unknown"]
 	 *           ["flat_rate", {"cost": "10 +"}, "woocommerce_shipping_method_setting_invalid"]
 	 *           ["flat_rate", {"cost": "5,50"}, "woocommerce_shipping_method_setting_invalid"]
 	 *           ["local_pickup", {"cost": "5,50"}, "woocommerce_shipping_method_setting_invalid"]
@@ -549,7 +549,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_settings_unsupported', $result->get_error_code() );
 		$this->assertFalse( get_option( "woocommerce_test_carrier_{$instance_id}_settings" ), 'Nothing should be written for the extension method.' );
 
 		$result = $this->run_ability(
@@ -562,7 +562,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_settings_unsupported', $result->get_error_code() );
 		$this->assertCount( 1, ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods(), 'No method should be added.' );
 	}
 
@@ -1371,7 +1371,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 		foreach ( $results as $result ) {
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_shipping_disabled', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_shipping_disabled', $result->get_error_code() );
 		}
 		$this->assertStringNotContainsString( 'Turn it on', $results[3]->get_error_message(), 'A delete should not suggest turning shipping on for the whole store.' );
 		$this->assertStringNotContainsString( 'Turn it on', $results[5]->get_error_message(), 'A zone delete should not suggest turning shipping on for the whole store.' );

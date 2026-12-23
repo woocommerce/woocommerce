@@ -107,7 +107,7 @@ trait ProductTermAbilityTrait {
 	 */
 	private static function get_unavailable_taxonomy_error( string $taxonomy ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_product_term_taxonomy_unknown',
+			'woocommerce_ability_taxonomy_unknown',
 			sprintf(
 				/* translators: 1: taxonomy name, 2: list of taxonomy names. */
 				__( 'The taxonomy "%1$s" is not available. Use %2$s, or the slug of a global attribute from product-attributes-query.', 'woocommerce' ),

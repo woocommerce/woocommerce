@@ -204,7 +204,7 @@ trait ShippingZoneAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_shipping_disabled',
+			'woocommerce_shipping_disabled',
 			$message ?? __( 'Shipping is turned off, so checkout would offer no shipping method. Turn it on under WooCommerce > Settings > General > Shipping location(s) first.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -325,7 +325,7 @@ trait ShippingZoneAbilityTrait {
 		$unknown  = array_diff( array_keys( $settings ), $writable );
 		if ( ! empty( $unknown ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_method_setting_unknown',
+				'woocommerce_ability_setting_unknown',
 				/* translators: 1: setting names, 2: shipping method ID, 3: setting names the method accepts. */
 				sprintf( __( 'The %2$s method has no setting %1$s. It accepts: %3$s.', 'woocommerce' ), implode( ', ', $unknown ), $method->id, implode( ', ', $writable ) ),
 				array( 'status' => 400 )
@@ -381,7 +381,7 @@ trait ShippingZoneAbilityTrait {
 	 */
 	private static function get_unsupported_settings_error( string $method_id ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_shipping_method_settings_unsupported',
+			'woocommerce_ability_settings_unsupported',
 			/* translators: %s: shipping method ID. */
 			sprintf( __( 'The %s method takes no settings here. Only the flat rate, free shipping and local pickup methods take settings. Other methods take the enabled state, the order and extension fields.', 'woocommerce' ), $method_id ),
 			array( 'status' => 400 )
@@ -397,7 +397,7 @@ trait ShippingZoneAbilityTrait {
 	 */
 	private static function get_unsupported_method_error( string $method_id, array $available ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_shipping_method_unsupported',
+			'woocommerce_shipping_method_unsupported',
 			/* translators: 1: shipping method ID, 2: shipping method IDs. */
 			sprintf( __( 'There is no shipping method %1$s that can be added to a zone. The store has: %2$s.', 'woocommerce' ), $method_id, implode( ', ', $available ) ),
 			array( 'status' => 400 )
