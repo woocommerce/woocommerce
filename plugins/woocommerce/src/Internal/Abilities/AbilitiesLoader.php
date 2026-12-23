@@ -24,6 +24,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponDelete;
+use Automattic\WooCommerce\Internal\Abilities\Domain\MarketingChannelsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewayUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewaysQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
@@ -138,6 +139,7 @@ class AbilitiesLoader {
 		SettingsGroupsQuery::class,
 		SetupTasksQuery::class,
 		SetupTaskDismiss::class,
+		MarketingChannelsQuery::class,
 		CustomerUpdate::class,
 	);
 
