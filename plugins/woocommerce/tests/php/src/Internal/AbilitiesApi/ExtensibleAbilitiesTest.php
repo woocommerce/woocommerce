@@ -3871,6 +3871,15 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				return null;
 			}
 		);
+		$this->register_after_complete(
+			'order_refund',
+			'test-ext',
+			static function ( AfterCompleteContext $context ) {
+				if ( 'throws' === $context->saved()[0]->get_meta( '_test_note' ) ) {
+					throw new \Exception( 'Sync failed.' );
+				}
+			}
+		);
 		$gateway           = new class() extends \WC_Payment_Gateway {
 			/**
 			 * Number of process_refund() calls.
@@ -3909,10 +3918,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$order->set_payment_method( 'field_test_gateway' );
 		$order->set_status( OrderStatus::PROCESSING );
 		$order->save();
-		$refund = static fn( string $note ) => wp_get_ability( 'woocommerce/order-refund-create' )->execute(
+		$refund = static fn( string $note, string $amount = '5' ) => wp_get_ability( 'woocommerce/order-refund-create' )->execute(
 			array(
 				'id'             => $order->get_id(),
-				'amount'         => '5',
+				'amount'         => $amount,
 				'refund_payment' => true,
 				'extensions'     => array( 'test-ext' => array( 'note' => $note ) ),
 			)
@@ -3923,6 +3932,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$vetoed = $refund( 'veto' );
 			$late   = $refund( 'late' );
 			$saved  = $refund( 'kept' );
+			$calls  = $gateway->calls;
+			$count  = count( wc_get_order( $order->get_id() )->get_refunds() );
+			$failed = $refund( 'throws', '3' );
+			$this->add_test_action( 'woocommerce_create_refund', static function () {} );
+			$warned = $refund( 'late', '2' );
 		} finally {
 			$gateways->payment_gateways = $original_gateways;
 		}
@@ -3932,9 +3946,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'test_late', $late->get_error_code() );
 		$this->assertNotWPError( $saved );
 		$this->assertSame( 'kept', $saved['refund']['extensions']['test-ext']['note'] );
-		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
-		$this->assertSame( 1, $gateway->calls, 'Only the accepted refund reaches the gateway.' );
-		$this->assertSame( array( array( $saved['refund']['id'], false ) ), $after_save, 'The after-save callback runs before the gateway.' );
+		$this->assertSame( 1, $count );
+		$this->assertSame( 1, $calls, 'Only the accepted refund reaches the gateway.' );
+		$this->assertSame( array( $saved['refund']['id'], false ), $after_save[0], 'The after-save callback runs before the gateway.' );
+		$this->assertSame( 'woocommerce_ability_after_complete_failed', $failed->get_error_code() );
+		$this->assertTrue( $failed->get_error_data()['refunded_payment'] );
+		$this->assertSame( 'Refused after the save.', $late->get_error_message() );
+		$this->assertSame( 'test_late', $warned->get_error_code() );
+		$this->assertStringContainsString( 'may already have refunded the payment', $warned->get_error_message(), 'A listener of the refund hook may have moved the money.' );
 	}
 
 	/**

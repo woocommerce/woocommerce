@@ -204,7 +204,12 @@ class OrderRefundCreate extends ActionableAbility {
 		$this->lock   = $lock;
 		$this->paid   = false;
 		try {
-			return parent::execute_change( $input );
+			$result = parent::execute_change( $input );
+			$data   = is_wp_error( $result ) ? $result->get_error_data() : null;
+			if ( is_wp_error( $result ) && is_array( $data ) && ! empty( $data['saved'] ) ) {
+				$result->add_data( array_merge( $data, array( 'refunded_payment' => $this->paid ) ) );
+			}
+			return $result;
 		} finally {
 			self::unlock_order( $order_id, $lock );
 			list( $this->refund, $this->input, $this->lock, $this->paid ) = $outer;
@@ -456,6 +461,7 @@ class OrderRefundCreate extends ActionableAbility {
 			$saved = $saved || ( null !== $tagged && $refund === $tagged );
 		};
 
+		$has_listeners = has_action( 'woocommerce_create_refund' );
 		add_action( 'woocommerce_create_refund', $tag, PHP_INT_MIN, 2 );
 		add_action( 'woocommerce_create_refund', $check, PHP_INT_MAX );
 		add_action( 'woocommerce_before_order_refund_object_save', $watch_paid, PHP_INT_MIN );
@@ -536,7 +542,13 @@ class OrderRefundCreate extends ActionableAbility {
 		}
 
 		if ( null !== $refused ) {
-			return $refused;
+			// The other listeners of the hook ran before the refusal, and some gateways refund the payment there.
+			return ! $has_listeners ? $refused : new \WP_Error(
+				$refused->get_error_code(),
+				/* translators: %s: error message. */
+				sprintf( __( '%s No refund was recorded, but an extension may already have refunded the payment. Check with the merchant and the payment gateway before you refund again.', 'woocommerce' ), $refused->get_error_message() ),
+				$refused->get_error_data()
+			);
 		}
 
 		if ( $crashed && null === $tagged ) {
@@ -559,12 +571,7 @@ class OrderRefundCreate extends ActionableAbility {
 	 */
 	protected function prepare_response( $subject ) {
 		$formatted = self::format_saved_refund_for_response( $subject );
-		if ( is_wp_error( $formatted ) ) {
-			$data = $formatted->get_error_data();
-			return new \WP_Error( $formatted->get_error_code(), $formatted->get_error_message(), array_merge( is_array( $data ) ? $data : array(), array( 'refunded_payment' => $this->paid ) ) );
-		}
-
-		return array( 'refund' => $formatted );
+		return is_wp_error( $formatted ) ? $formatted : array( 'refund' => $formatted );
 	}
 
 	/**
