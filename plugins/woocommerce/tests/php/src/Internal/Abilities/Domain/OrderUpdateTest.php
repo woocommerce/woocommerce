@@ -914,6 +914,155 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should store each new line once when an extension saves the order while a line is added.
+	 */
+	public function test_stores_each_new_line_once_when_a_callback_saves_the_order(): void {
+		$this->set_feature( true );
+		$order    = wc_create_order();
+		$products = array( WC_Helper_Product::create_simple_product(), WC_Helper_Product::create_simple_product() );
+		add_action(
+			'woocommerce_new_order_item',
+			static function ( $item_id, $item ) {
+				if ( $item instanceof \WC_Order_Item_Product ) {
+					$item->get_order()->save();
+				}
+			},
+			10,
+			2
+		);
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array_map( static fn( $product ) => array( 'product_id' => $product->get_id() ), $products ),
+			)
+		);
+
+		$this->assertSame(
+			array( $products[0]->get_id(), $products[1]->get_id() ),
+			array_values( array_map( static fn( $item ) => $item->get_product_id(), wc_get_order( $order->get_id() )->get_items() ) )
+		);
+	}
+
+	/**
+	 * @testdox Should apply the coupons again when a field removes a coupon line or adds one.
+	 */
+	public function test_applies_the_coupons_again_when_a_field_changes_a_coupon_line(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'coupon',
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static function ( \WC_Order $order, string $code ) {
+							foreach ( $order->get_items( 'coupon' ) as $key => $item ) {
+								$order->remove_item( $key );
+							}
+							if ( '' !== $code ) {
+								$line = new \WC_Order_Item_Coupon();
+								$line->set_code( $code );
+								$order->add_item( $line );
+							}
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		\WC_Helper_Coupon::create_coupon(
+			'tenoff',
+			'publish',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+		$order = wc_create_order();
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) ), 1 );
+		$order->calculate_totals();
+		$order->apply_coupon( 'tenoff' );
+		$this->assertEquals( 9, $order->get_total() );
+
+		foreach ( array(
+			''       => 10,
+			'tenoff' => 9,
+		) as $code => $total ) {
+			$this->execute(
+				array(
+					'id'         => $order->get_id(),
+					'extensions' => array( 'test-ext' => array( 'coupon' => $code ) ),
+				)
+			);
+			$this->assertEquals( $total, wc_get_order( $order->get_id() )->get_total() );
+		}
+	}
+
+	/**
+	 * @testdox Should change the note of an order that is not editable when a filter gives its lines other keys.
+	 *
+	 * @dataProvider feature_states
+	 * @param bool $enabled Whether the extensible abilities feature is on.
+	 */
+	public function test_changes_the_note_when_a_filter_changes_the_keys_of_the_lines( bool $enabled ): void {
+		$this->set_feature( $enabled );
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		add_filter( 'woocommerce_order_get_items', 'array_values' );
+
+		$this->execute(
+			array(
+				'id'            => $order->get_id(),
+				'customer_note' => 'Ring the bell',
+			)
+		);
+
+		$this->assertSame( 'Ring the bell', wc_get_order( $order->get_id() )->get_customer_note() );
+	}
+
+	/**
+	 * @testdox Should keep the total of an order when a field sets a line to the price it has.
+	 */
+	public function test_keeps_the_total_when_a_field_sets_the_same_price(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order',
+						'namespace'      => 'test-ext',
+						'field'          => 'price',
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static function ( \WC_Order $order, string $price ) {
+							foreach ( $order->get_items() as $item ) {
+								$item->set_subtotal( $price );
+								$item->set_total( $price );
+							}
+						},
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-update' );
+		$order = wc_create_order();
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) ), 1 );
+		$order->set_total( '99' );
+		$order->save();
+		$input = array(
+			'id'         => $order->get_id(),
+			'extensions' => array( 'test-ext' => array( 'price' => '10.00' ) ),
+		);
+
+		$this->execute( $input );
+		$this->assertEquals( 99, wc_get_order( $order->get_id() )->get_total() );
+
+		$input['extensions']['test-ext']['price'] = '10.01';
+		$this->execute( $input );
+		$this->assertEquals( 10.01, wc_get_order( $order->get_id() )->get_total() );
+	}
+
+	/**
 	 * Register an order field that sets the status of the order.
 	 */
 	private static function register_status_field(): void {

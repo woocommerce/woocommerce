@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
+use Automattic\WooCommerce\Utilities\NumberUtil;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -86,7 +87,7 @@ trait OrderEditTrait {
 		$this->recalculate_after_save = null;
 		$this->products_to_add        = array();
 		$this->lines_sent             = false;
-		$this->lines_at_start         = $order->get_id() ? $order->get_items( self::line_types() ) : array();
+		$this->lines_at_start         = $order->get_id() ? self::lines_by_id( $order->get_items( self::line_types() ) ) : array();
 		$this->removed_lines          = array();
 		$this->editable               = 0 === $order->get_id() || $order->is_editable();
 	}
@@ -111,33 +112,40 @@ trait OrderEditTrait {
 		$previews = array_column( $this->products_to_add, 2 );
 		$changed  = ! empty( $this->products_to_add );
 
-		$product_added = $changed;
+		$product_added   = $changed;
+		$coupons_changed = false;
 		foreach ( $lines as $item ) {
 			$is_product = $item instanceof \WC_Order_Item_Product;
+			$is_coupon  = $item instanceof \WC_Order_Item_Coupon;
 			if ( in_array( $item, $previews, true ) ) {
 				continue;
 			}
 			if ( ! isset( $this->lines_at_start[ $item->get_id() ] ) ) {
-				$changed       = true;
-				$product_added = $product_added || $is_product;
+				$changed         = true;
+				$product_added   = $product_added || $is_product;
+				$coupons_changed = $coupons_changed || $is_coupon;
 				if ( $is_product ) {
 					$this->changed_product_lines[] = $item;
 				}
-			} elseif ( ! empty( $item->get_changes() ) ) {
-				$changed = true;
+			} elseif ( self::has_new_values( $item ) ) {
+				$changed         = true;
+				$coupons_changed = $coupons_changed || $is_coupon;
 				if ( $is_product && array_key_exists( 'quantity', $item->get_changes() ) && ! in_array( $item, $this->changed_product_lines, true ) ) {
 					$this->changed_product_lines[] = $item;
 				}
 			}
 		}
-		$this->removed_lines = array_diff_key( $this->lines_at_start, $lines );
+		$this->removed_lines = array_diff_key( $this->lines_at_start, self::lines_by_id( $lines ) );
 		$changed             = $changed || ! empty( $this->removed_lines );
+		foreach ( $this->removed_lines as $item ) {
+			$coupons_changed = $coupons_changed || $item instanceof \WC_Order_Item_Coupon;
+		}
 
 		if ( ! $this->editable ) {
 			return $changed ? self::order_not_editable( $order ) : null;
 		}
 		if ( $changed || $this->lines_sent ) {
-			$this->stage_line_totals( $order, $product_added );
+			$this->stage_line_totals( $order, $product_added, $coupons_changed );
 		}
 		return null;
 	}
@@ -158,6 +166,61 @@ trait OrderEditTrait {
 			}
 		}
 		return $notes;
+	}
+
+	/**
+	 * Key the stored lines by their ID, because a `woocommerce_order_get_items` filter can change the keys.
+	 *
+	 * @param array<int|string, \WC_Order_Item> $lines Order lines.
+	 * @return array<int, \WC_Order_Item>
+	 */
+	private static function lines_by_id( array $lines ): array {
+		$by_id = array();
+		foreach ( $lines as $item ) {
+			if ( $item->get_id() ) {
+				$by_id[ $item->get_id() ] = $item;
+			}
+		}
+		return $by_id;
+	}
+
+	/**
+	 * Whether a stored line has new line data. An amount set to the value it has, such as `10.00` for `10`, is not new.
+	 *
+	 * @param \WC_Order_Item $item Order line.
+	 * @return bool
+	 */
+	private static function has_new_values( \WC_Order_Item $item ): bool {
+		$amounts = array( 'subtotal', 'subtotal_tax', 'total', 'total_tax', 'taxes', 'amount', 'discount', 'discount_tax' );
+		$stored  = $item->get_data();
+		foreach ( $item->get_changes() as $name => $value ) {
+			if ( ! in_array( $name, $amounts, true ) || ! self::is_same_amount( $stored[ $name ] ?? null, $value ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether two amounts, or two arrays of amounts such as the taxes of a line, are the same number.
+	 *
+	 * @param mixed $stored Stored amount.
+	 * @param mixed $value  New amount.
+	 * @return bool
+	 */
+	private static function is_same_amount( $stored, $value ): bool {
+		if ( is_array( $stored ) && is_array( $value ) ) {
+			foreach ( array_keys( $stored + $value ) as $key ) {
+				if ( ! self::is_same_amount( $stored[ $key ] ?? null, $value[ $key ] ?? null ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+		if ( is_numeric( $stored ) && is_numeric( $value ) ) {
+			return NumberUtil::round( (float) $stored, wc_get_rounding_precision() ) === NumberUtil::round( (float) $value, wc_get_rounding_precision() );
+		}
+		return $stored === $value;
 	}
 
 	/**
@@ -189,13 +252,15 @@ trait OrderEditTrait {
 
 	/**
 	 * Leave the totals for recalculate_saved_order() after the lines changed. Coupons apply again after a
-	 * product is added, because they were applied before the new line existed.
+	 * product is added, because they were applied before the new line existed, and after a field adds, removes
+	 * or changes a coupon line, as WC_Order::remove_coupon() does.
 	 *
-	 * @param \WC_Order $order         Order.
-	 * @param bool      $product_added Whether a product line was added.
+	 * @param \WC_Order $order           Order.
+	 * @param bool      $product_added   Whether a product line was added.
+	 * @param bool      $coupons_changed Whether a coupon line was added, removed or changed.
 	 */
-	private function stage_line_totals( \WC_Order $order, bool $product_added ): void {
-		$recalculate_coupons = $product_added && ! empty( $order->get_items( 'coupon' ) );
+	private function stage_line_totals( \WC_Order $order, bool $product_added, bool $coupons_changed ): void {
+		$recalculate_coupons = $coupons_changed || ( $product_added && ! empty( $order->get_items( 'coupon' ) ) );
 
 		$this->recalculate_after_save = $recalculate_coupons ? 'coupons' : 'totals';
 	}
@@ -208,13 +273,15 @@ trait OrderEditTrait {
 	 * @return array<int, \WC_Order_Item_Product> The added lines, to delete when the order save fails.
 	 */
 	private function add_queued_products( \WC_Order $order ): array {
+		// All of them first, because a callback that saves the order while a line is added would store the other previews.
+		foreach ( array_filter( array_column( $this->products_to_add, 2 ) ) as $preview ) {
+			self::drop_preview( $order, $preview );
+		}
+
 		$added = array();
 		foreach ( $this->products_to_add as $entry ) {
 			$preview = $entry[2] ?? null;
-			if ( null !== $preview ) {
-				self::drop_preview( $order, $preview );
-			}
-			$item = $order->get_item( $order->add_product( $entry[0], $entry[1], array( 'order' => $order ) ), false );
+			$item    = $order->get_item( $order->add_product( $entry[0], $entry[1], array( 'order' => $order ) ), false );
 			if ( ! $item instanceof \WC_Order_Item_Product ) {
 				continue;
 			}
