@@ -313,6 +313,26 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should flag promoted products, which WooCommerce.com sends with a label, and keep them among the results.
+	 */
+	public function test_flags_promoted_products(): void {
+		$body                   = $this->search_body(
+			array(
+				$this->product(),
+				$this->free_product( array( 'label' => null ) ),
+			)
+		);
+		$body['total_products'] = 1;
+		$this->bodies['*']      = $body;
+
+		$result = $this->sut->execute( array( 'term' => 'bundles' ) );
+
+		$this->assertSame( array( 'woocommerce-product-bundles', 'google-listings-and-ads' ), array_column( $result['extensions'], 'slug' ) );
+		$this->assertArrayNotHasKey( 'promoted', $result['extensions'][0] );
+		$this->assertTrue( $result['extensions'][1]['promoted'] );
+	}
+
+	/**
 	 * @testdox Should answer a repeated search from the cache without asking WooCommerce.com again.
 	 */
 	public function test_caches_searches(): void {
