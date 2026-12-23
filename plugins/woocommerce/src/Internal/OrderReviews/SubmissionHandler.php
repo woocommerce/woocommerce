@@ -341,7 +341,7 @@ class SubmissionHandler {
 					continue;
 				}
 
-				$result = array_merge( $result, self::update_review_in_place( $existing, $text, $rating, $author_ip, $author_agent ) );
+				$result = array_merge( $result, self::edit_review( $existing, $text, $rating, $author_ip, $author_agent ) );
 				if ( ! isset( $result['error'] ) ) {
 					$request_slot_comments[ $slot_key ] = $result;
 				}
@@ -355,7 +355,7 @@ class SubmissionHandler {
 			// table without bound.
 			$auto_rejected = self::find_auto_rejected_review( $order, $line_product_id, $line_variation_id );
 			if ( $auto_rejected instanceof \WP_Comment ) {
-				$result = array_merge( $result, self::update_review_in_place( $auto_rejected, $text, $rating, $author_ip, $author_agent ) );
+				$result = array_merge( $result, self::edit_review( $auto_rejected, $text, $rating, $author_ip, $author_agent ) );
 				if ( ! isset( $result['error'] ) ) {
 					$request_slot_comments[ $slot_key ] = $result;
 				}
@@ -390,7 +390,7 @@ class SubmissionHandler {
 				),
 				$comment_user_id
 			);
-			if ( is_wp_error( $comment ) ) {
+			if ( ! $comment instanceof \WP_Comment ) {
 				$result['error']       = 'insert_failed';
 				$results[ $row_index ] = $result;
 				continue;
@@ -412,6 +412,50 @@ class SubmissionHandler {
 		}//end foreach
 
 		return $results;
+	}
+
+	/**
+	 * Edit a review with a callback's exception contained, so one row cannot cost the rest of the
+	 * submission its results. `wp_update_comment()` and `wp_set_comment_status()` both call third-party
+	 * code.
+	 *
+	 * @param \WP_Comment $existing The review being updated.
+	 * @param string      $content  The new content (already run through comment kses).
+	 * @param int         $rating   Rating value 1-5.
+	 * @param string      $ip       Comment author IP.
+	 * @param string      $agent    Comment author user agent.
+	 * @return array{comment_id?:int, status?:string, error?:string}
+	 */
+	private static function edit_review( \WP_Comment $existing, string $content, int $rating, string $ip, string $agent ): array {
+		try {
+			return self::update_review_in_place( $existing, $content, $rating, $ip, $agent );
+		} catch ( \Throwable $e ) {
+			self::log_callback_throw( (int) $existing->comment_post_ID, $e );
+
+			return array( 'error' => 'update_failed' );
+		}
+	}
+
+	/**
+	 * Record a callback's exception against the product whose review was being saved.
+	 *
+	 * @param int        $product_id Product the review belongs to.
+	 * @param \Throwable $throwable  What the callback threw.
+	 * @return void
+	 */
+	private static function log_callback_throw( int $product_id, \Throwable $throwable ): void {
+		wc_get_logger()->error(
+			sprintf(
+				/* translators: 1: product ID, 2: exception class, 3: error message, 4: file, 5: line */
+				__( 'A callback threw while saving a Review Order review for product %1$d: %2$s %3$s in %4$s:%5$d.', 'woocommerce' ),
+				$product_id,
+				get_class( $throwable ),
+				$throwable->getMessage(),
+				$throwable->getFile(),
+				$throwable->getLine()
+			),
+			array( 'source' => 'order-reviews' )
+		);
 	}
 
 	/**
@@ -560,6 +604,10 @@ class SubmissionHandler {
 	/**
 	 * Insert a review through `wp_handle_comment_submission()`, as the product review form does.
 	 *
+	 * Core ends on `get_comment()`, so this also hands back null when a `comment_post` callback removed
+	 * the comment, a case neither core's docblock nor its stubs admit. A callback that throws is caught
+	 * and reported as a `WP_Error`. Callers must check for a comment.
+	 *
 	 * @param array $submission Unslashed fields, named as the product review form posts them.
 	 * @param array $order_data Comment fields the form cannot carry: author IP, agent and order meta.
 	 * @param int   $user_id    The order's customer when signed in, otherwise 0.
@@ -583,9 +631,16 @@ class SubmissionHandler {
 			);
 		}
 		// Core's email filter would encode `&`, and WordPress matches this column exactly elsewhere.
+		// One mark per run of the chain: a callback that saves a comment from inside it runs the chain
+		// again, and that inner run must not answer for the outer one.
 		$raw_email      = wp_slash( $user_id ? wp_get_current_user()->user_email : $submission['email'] );
-		$keep_raw_email = function () use ( $raw_email ) {
-			return $raw_email;
+		$email_marks    = array();
+		$note_our_email = function ( $email ) use ( &$email_marks, $raw_email ) {
+			$email_marks[] = $email === $raw_email;
+			return $email;
+		};
+		$keep_raw_email = function ( $email ) use ( &$email_marks, $raw_email ) {
+			return array_pop( $email_marks ) ? $raw_email : $email;
 		};
 
 		// Callbacks may save other comments during the same call, this product's included, so the order
@@ -626,6 +681,7 @@ class SubmissionHandler {
 			return true;
 		};
 
+		add_filter( 'pre_comment_author_email', $note_our_email, PHP_INT_MIN );
 		add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 		add_filter( 'allow_empty_comment', $allow_empty_review, PHP_INT_MAX, 2 );
 		// One request writes several rows, and variations of a product may share their text.
@@ -636,11 +692,16 @@ class SubmissionHandler {
 		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- handle() checked the nonce.
 		$_POST         = wp_slash( $submission );
 
+		$throwable = null;
 		try {
 			$comment = wp_handle_comment_submission( $submission );
+		} catch ( \Throwable $e ) {
+			$throwable = $e;
+			$comment   = null;
 		} finally {
 			$_POST = $original_post;
 			remove_filter( 'preprocess_comment', $add_order_data, PHP_INT_MIN );
+			remove_filter( 'pre_comment_author_email', $note_our_email, PHP_INT_MIN );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 			remove_filter( 'allow_empty_comment', $allow_empty_review, PHP_INT_MAX );
 			remove_filter( 'duplicate_comment_id', '__return_zero' );
@@ -650,12 +711,21 @@ class SubmissionHandler {
 			}
 		}
 
+		if ( $throwable instanceof \Throwable ) {
+			$comment = new \WP_Error( 'insert_failed', $throwable->getMessage() );
+		}
+
 		if ( $comment instanceof \WP_Comment ) {
 			foreach ( $comment_meta as $key => $value ) {
 				// Slashed as the insert path slashed it: `update_comment_meta()` unslashes, and a
 				// variation attribute may carry a backslash.
 				update_comment_meta( (int) $comment->comment_ID, $key, wp_slash( $value ) );
 			}
+		}
+
+		// Last, because `wc_get_logger()` builds whatever class a plugin names and can throw in turn.
+		if ( $throwable instanceof \Throwable ) {
+			self::log_callback_throw( (int) $submission['comment_post_ID'], $throwable );
 		}
 
 		return $comment;

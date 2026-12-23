@@ -604,9 +604,8 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox A comment a callback saves for the same product does not take the order binding.
 	 *
-	 * The order binding only. `pre_comment_author_email` is not scoped to this submission, so a comment
-	 * saved here does take the customer's address, and `$_POST` still carries the review's type and
-	 * rating for it, exactly as on the product review form.
+	 * The order binding and the author address. `$_POST` still carries the review's type and rating, so
+	 * a comment saved here does become a review with that rating, exactly as on the product review form.
 	 *
 	 * @testWith ["pre_comment_on_post", false]
 	 *           ["pre_comment_on_post", true]
@@ -654,12 +653,173 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 			'A comment saved alongside must not be bound to the order.'
 		);
 
+		$nested_comment = get_comment( $nested_id );
+		$own_comment    = get_comment( (int) $row['comment_id'] );
+		$this->assertSame(
+			'plugin@example.test',
+			$nested_comment->comment_author_email,
+			'A comment saved alongside must keep its own author address.'
+		);
+		$this->assertSame(
+			$built['order']->get_billing_email(),
+			$own_comment->comment_author_email,
+			"The customer's own review must still carry the order's billing address."
+		);
+
 		// The page resolves each row from that binding, so it has to find the customer's review.
 		ItemEligibility::reset_cache();
 		$items    = array_values( $built['order']->get_items() );
 		$decision = ItemEligibility::decide( $items[0], $built['order'] );
 		$this->assertInstanceOf( \WP_Comment::class, $decision['comment'] );
 		$this->assertSame( (int) $row['comment_id'], (int) $decision['comment']->comment_ID );
+	}
+
+	/**
+	 * A callback that throws, as a misbehaving plugin's would.
+	 *
+	 * @return callable
+	 */
+	private static function thrower(): callable {
+		return function () {
+			throw new \RuntimeException( 'Callback failure.' );
+		};
+	}
+
+	/**
+	 * @testdox An address our filter holds survives a callback that re-enters the chain after kses.
+	 */
+	public function test_nested_run_of_the_email_chain_does_not_encode_our_address(): void {
+		$built      = $this->make_order_with_email( 'a&b@example.test' );
+		$product_id = $built['product_ids'][0];
+
+		// Priority 20 runs after core's kses, which is where the outer value is already encoded and our
+		// own override is all that puts it back. The guard stops the recursion without removing the
+		// callback, since removing it mid-chain truncates the outer run instead.
+		$done      = false;
+		$run_again = function ( $email ) use ( &$done ) {
+			if ( $done ) {
+				return $email;
+			}
+			$done = true;
+			apply_filters( 'pre_comment_author_email', 'plugin@example.test' );
+
+			return $email;
+		};
+		add_filter( 'pre_comment_author_email', $run_again, 20 );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, 'Ampersand intact.' );
+
+		remove_filter( 'pre_comment_author_email', $run_again, 20 );
+		$this->assertTrue( $done, 'The fixture must have re-entered the chain.' );
+		$this->assertSame(
+			'a&b@example.test',
+			get_comment( (int) ( $row['comment_id'] ?? 0 ) )->comment_author_email,
+			'The outer address must be stored verbatim, not left encoded by the inner run.'
+		);
+	}
+
+	/**
+	 * @testdox A review a callback deletes while it is being saved is reported as a failed insert.
+	 */
+	public function test_review_deleted_during_the_save_is_reported_as_a_failed_insert(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+
+		// Core ends on `get_comment()`, so a comment removed here makes it hand back null rather than
+		// a `WP_Error`.
+		$callback = function ( $comment_id ) {
+			wp_delete_comment( (int) $comment_id, true );
+		};
+		add_action( 'comment_post', $callback );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, 'Gone before it landed.' );
+
+		remove_action( 'comment_post', $callback );
+		$this->assertSame( 'insert_failed', $row['error'] ?? null, 'The row must report the insert as failed.' );
+		$this->assertArrayNotHasKey( 'comment_id', $row, 'A row that failed must not claim a comment.' );
+	}
+
+	/**
+	 * @testdox A callback that throws while a review is edited does not cost the other rows their results.
+	 */
+	public function test_callback_that_throws_during_an_edit_does_not_cost_the_others(): void {
+		$built = $this->make_order( 2 );
+
+		// Review the first product, so resubmitting it below takes the edit path a retry always takes.
+		$first      = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'First pass.' );
+		$comment_id = (int) ( $first['comment_id'] ?? 0 );
+		$this->assertGreaterThan( 0, $comment_id, 'The fixture must have saved a review to edit.' );
+
+		$callback = self::thrower();
+		add_action( 'edit_comment', $callback );
+
+		$results = $this->submit_rows(
+			$built['order'],
+			array(
+				array(
+					'product_id'    => $built['product_ids'][0],
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 3,
+					'text'          => 'This edit throws.',
+				),
+				array(
+					'product_id'    => $built['product_ids'][1],
+					'order_item_id' => $built['item_ids'][1],
+					'rating'        => 4,
+					'text'          => 'This row saves.',
+				),
+			)
+		);
+
+		remove_action( 'edit_comment', $callback );
+		$this->assertSame( 'update_failed', $results[0]['error'] ?? null, 'The throwing edit must report a failed update.' );
+		$this->assertArrayNotHasKey( 'error', $results[1], 'The other row must still save.' );
+		$this->assertGreaterThan( 0, (int) ( $results[1]['comment_id'] ?? 0 ), 'The other row must report its review.' );
+	}
+
+	/**
+	 * @testdox A callback that throws on one row does not cost the other rows their results.
+	 */
+	public function test_callback_that_throws_on_one_row_does_not_cost_the_others(): void {
+		$built              = $this->make_order( 2 );
+		$failing_product_id = $built['product_ids'][0];
+
+		$callback = function ( $comment_id, $approved, $commentdata ) use ( $failing_product_id ) {
+			unset( $comment_id, $approved ); // Avoid parameter not used PHPCS errors.
+			if ( (int) $commentdata['comment_post_ID'] === $failing_product_id ) {
+				throw new \RuntimeException( 'Callback failure.' );
+			}
+		};
+		add_action( 'comment_post', $callback, 10, 3 );
+
+		$results = $this->submit_rows(
+			$built['order'],
+			array(
+				array(
+					'product_id'    => $failing_product_id,
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 5,
+					'text'          => 'This row throws.',
+				),
+				array(
+					'product_id'    => $built['product_ids'][1],
+					'order_item_id' => $built['item_ids'][1],
+					'rating'        => 4,
+					'text'          => 'This row saves.',
+				),
+			)
+		);
+
+		remove_action( 'comment_post', $callback, 10 );
+		$this->assertArrayNotHasKey( 'error', $results[1], 'The other row must still save.' );
+		$this->assertGreaterThan( 0, (int) ( $results[1]['comment_id'] ?? 0 ), 'The other row must report its review.' );
+		// The throw leaves core's hook state unwound, so prove the next row's own callbacks still ran.
+		$this->assertSame(
+			'4',
+			get_comment_meta( (int) $results[1]['comment_id'], 'rating', true ),
+			"The other row's rating must still be written."
+		);
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null, 'The throwing row must report a failed insert.' );
 	}
 
 	/**
