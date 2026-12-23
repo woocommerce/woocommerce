@@ -1043,9 +1043,9 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		$events = $this->finished_events(
 			function () use ( $action ): void {
 				\ActionScheduler::runner()->process_action( $action );
-				$timing             = get_option( ScheduledScan::TIMING_OPTION );
-				$timing['started'] -= 120;
-				update_option( ScheduledScan::TIMING_OPTION, $timing, false );
+				$state                       = get_option( AgentReadiness::SCAN_OPTION );
+				$state['timing']['started'] -= 120;
+				update_option( AgentReadiness::SCAN_OPTION, $state, false );
 				$this->run_batches();
 			}
 		);
@@ -1059,40 +1059,74 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		$this->assertLessThan( 180, $events[0]['run_seconds'] );
 		$this->assertSame( 2, $events[0]['products'] );
 		$this->assertSame( 'no', $events[0]['truncated'] );
-		$this->assertFalse( get_option( ScheduledScan::TIMING_OPTION ), 'The timing is removed once sent' );
+		$this->assertFalse( get_option( AgentReadiness::SCAN_OPTION ), 'The timing is removed with the scan' );
 	}
 
 	/**
-	 * @testdox A scan that finishes while another one starts keeps the new scan's timing.
+	 * @testdox When a second scan starts right after the first saved its progress, the second still sends its event, with its own timing.
 	 */
-	public function test_finished_scan_keeps_the_timing_of_a_new_one(): void {
+	public function test_overlapping_starts_keep_the_timing_of_the_scan_that_runs(): void {
 		self::create_products( 1 );
-		$new = array(
-			'trigger' => 'requested',
-			'first'   => false,
-			'wait'    => 0,
-			'started' => time(),
-			'chain'   => 'new-scan',
-		);
-		// The report is read after the finished scan's timing and before that timing is deleted.
-		$start_new_scan = static function ( $report ) use ( $new ) {
-			if ( is_array( $report ) && 'new-scan' !== ( get_option( ScheduledScan::TIMING_OPTION )['chain'] ?? '' ) ) {
-				update_option( ScheduledScan::TIMING_OPTION, $new, false );
+		$second = null;
+		// The first scan's start pauses here, with its progress saved, while the daily one starts in full.
+		$start_second = static function () use ( &$second ): void {
+			if ( null === $second ) {
+				$second = '';
+				// Queued only now: each start clears the daily run queued before it.
+				$daily = as_schedule_single_action( time() - 30, ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP );
+				\ActionScheduler::runner()->process_action( $daily );
+				$second = get_option( AgentReadiness::SCAN_OPTION )['id'];
 			}
-			return $report;
 		};
+		add_action( 'add_option_' . AgentReadiness::SCAN_OPTION, $start_second );
 
 		$events = $this->finished_events(
-			function () use ( $start_new_scan ): void {
+			function () use ( &$second ): void {
 				$this->sut->run();
-				add_filter( 'option_' . AgentReadiness::REPORT_OPTION, $start_new_scan );
+				$this->assertSame( $second, get_option( AgentReadiness::SCAN_OPTION )['id'], 'The second scan is the one in progress' );
 				$this->run_batches();
-				remove_filter( 'option_' . AgentReadiness::REPORT_OPTION, $start_new_scan );
 			}
 		);
+		remove_action( 'add_option_' . AgentReadiness::SCAN_OPTION, $start_second );
+
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'daily', $events[0]['trigger'] );
+		$this->assertGreaterThanOrEqual( 30, $events[0]['wait_seconds'] );
+	}
+
+	/**
+	 * @testdox A scan replaced right after it stored its report sends its own event, and the new scan keeps its own timing.
+	 */
+	public function test_scan_starting_as_another_finishes_keeps_its_timing(): void {
+		self::create_products( 1 );
+		$new       = array(
+			'trigger' => 'daily',
+			'first'   => false,
+			'wait'    => 45,
+			'started' => time(),
+		);
+		$id        = '';
+		$start_new = static function () use ( $new, &$id ): void {
+			if ( '' === $id ) {
+				$id = wc_get_container()->get( AgentReadiness::class )->start_refresh( $new );
+			}
+		};
+		add_action( 'add_option_' . AgentReadiness::REPORT_OPTION, $start_new );
+
+		$events = $this->finished_events(
+			function () use ( &$id ): void {
+				$this->sut->run();
+				$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
+				for ( $i = 0; $i < 5 && '' === $id; $i++ ) {
+					$this->sut->run_batch( $chain );
+				}
+			}
+		);
+		remove_action( 'add_option_' . AgentReadiness::REPORT_OPTION, $start_new );
 
 		$this->assertCount( 1, $events, 'The finished scan still sends its event' );
-		$this->assertSame( $new, get_option( ScheduledScan::TIMING_OPTION ) );
+		$this->assertSame( 'requested', $events[0]['trigger'] );
+		$this->assertSame( $new, wc_get_container()->get( AgentReadiness::class )->scan_timing( $id ) );
 	}
 
 	/**
