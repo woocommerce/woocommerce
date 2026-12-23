@@ -127,7 +127,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	public function test_refused_replies(): void {
 		$cases = array(
 			'woocommerce_product_review_not_approved' => array( $this->review( '0' ), 'Thanks' ),
-			'woocommerce_product_review_not_found' => array(
+			'woocommerce_product_review_not_found'    => array(
 				self::factory()->comment->create(
 					array(
 						'comment_post_ID' => $this->product_id,
@@ -136,7 +136,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 				),
 				'Thanks',
 			),
-			'woocommerce_product_review_reply_empty' => array( $this->review(), '<script> </script>' ),
+			'woocommerce_product_review_reply_empty'  => array( $this->review(), '<script> </script>' ),
 		);
 
 		foreach ( $cases as $code => list( $id, $content ) ) {

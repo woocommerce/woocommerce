@@ -576,7 +576,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 				'id'     => $parent,
 				'parent' => $id,
 			),
-			'woocommerce_ability_no_fields'   => array( 'id' => $id ),
+			'woocommerce_ability_no_fields'        => array( 'id' => $id ),
 			'woocommerce_product_term_not_found'   => array(
 				'id'   => $tag,
 				'name' => 'Tees',

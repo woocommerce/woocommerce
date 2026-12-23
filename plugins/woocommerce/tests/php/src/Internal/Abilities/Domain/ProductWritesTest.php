@@ -1549,10 +1549,10 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$cases = array(
-			'woocommerce_product_term_not_found' => array( 'tags' => array( 999999 ) ),
-			'woocommerce_product_image_invalid'  => array( 'images' => array( $document ) ),
+			'woocommerce_product_term_not_found'           => array( 'tags' => array( 999999 ) ),
+			'woocommerce_product_image_invalid'            => array( 'images' => array( $document ) ),
 			'woocommerce_product_shipping_class_not_found' => array( 'shipping_class' => 'missing' ),
-			'woocommerce_product_date_invalid'   => array( 'date_on_sale_from' => '2030-02-30' ),
+			'woocommerce_product_date_invalid'             => array( 'date_on_sale_from' => '2030-02-30' ),
 		);
 
 		foreach ( $cases as $error_code => $input ) {
