@@ -18,6 +18,7 @@ use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
+use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Utilities\StringUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -100,10 +101,11 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 		// The spend basis also reads the line subtotals, which for lines
 		// split from an entered price change with the proposed tax
-		// location. Snapshot the stored amounts of every line the
-		// projection recalculated, in the edit context and for the same
-		// reason as the tax snapshot above, so they can be put back
-		// exactly after validation.
+		// location, and WC_Discounts reads fee totals when a coupon is
+		// applied. Snapshot the stored amounts of every line the
+		// projection recalculated, and of every fee it capped, in the
+		// edit context and for the same reason as the tax snapshot
+		// above, so they can be put back exactly after validation.
 		$previous_split_amounts = array();
 
 		foreach ( $projected_taxes['split_amounts'] as $split_amount ) {
@@ -118,9 +120,22 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			);
 		}
 
+		$previous_fee_totals = array();
+
+		foreach ( $projected_taxes['capped_fee_totals'] as $capped_fee ) {
+			$previous_fee_totals[] = array(
+				'item'  => $capped_fee['item'],
+				'total' => $capped_fee['item']->get_total( 'edit' ),
+			);
+		}
+
 		try {
 			foreach ( $projected_taxes['split_amounts'] as $split_amount ) {
 				$split_amount['item']->set_split_amounts( $split_amount['subtotal'], $split_amount['subtotal_taxes'], $split_amount['total'], $split_amount['total_taxes'] );
+			}
+
+			foreach ( $projected_taxes['capped_fee_totals'] as $capped_fee ) {
+				$capped_fee['item']->set_total( $capped_fee['total'] );
 			}
 
 			$order->set_cart_tax( (string) $projected_taxes['cart_tax'] );
@@ -130,6 +145,10 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		} finally {
 			$order->set_cart_tax( (string) $previous_cart_tax );
 			$order->set_shipping_tax( (string) $previous_shipping_tax );
+
+			foreach ( $previous_fee_totals as $previous_fee ) {
+				$previous_fee['item']->set_total( $previous_fee['total'] );
+			}
 
 			foreach ( $previous_split_amounts as $previous_split ) {
 				$previous_split['item']->set_split_amounts( $previous_split['subtotal'], $previous_split['subtotal_taxes'], $previous_split['total'], $previous_split['total_taxes'] );
@@ -160,7 +179,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 * validation still decides accepted requests.
 	 *
 	 * @param WC_Order $order Order data, in its proposed (unsaved) state.
-	 * @return array{cart_tax: float, shipping_tax: float, split_amounts: array<int, array<string, mixed>>} Projected tax totals, and the split lines' projected amounts.
+	 * @return array{cart_tax: float, shipping_tax: float, split_amounts: array<int, array<string, mixed>>, capped_fee_totals: array<int, array<string, mixed>>} Projected tax totals, the split lines' projected amounts, and the fees whose projected total is capped.
 	 */
 	protected function get_projected_tax_totals( $order ) {
 		$calculate_tax_for = $order->get_taxable_location();
@@ -187,8 +206,11 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		$cart_taxes        = array();
 		$shipping_taxes    = array();
 		$split_amounts     = array();
+		$capped_fee_totals = array();
 
 		if ( ! $is_vat_exempt ) {
+			$projected_totals = array();
+
 			/**
 			 * Item being taxed.
 			 *
@@ -208,10 +230,18 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				}
 
 				if ( null !== $split_amount ) {
-					$split_amount['item'] = $item;
-					$split_amounts[]      = $split_amount;
+					$split_amount['item']                       = $item;
+					$split_amounts[]                            = $split_amount;
+					$projected_totals[ spl_object_id( $item ) ] = (float) $split_amount['total'];
 				}
 			}
+
+			// A real recalculation caps negative fees against the totals
+			// the split lines recalculate to (see the second
+			// cap_negative_fees() call in
+			// WC_Abstract_Order::calculate_totals()), so the cap is
+			// projected from those totals, not the stored ones.
+			$effective_fee_totals = $this->get_projected_capped_fee_totals( $order, $projected_totals, $capped_fee_totals );
 
 			/**
 			 * Item being taxed.
@@ -221,7 +251,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			foreach ( $order->get_items( 'fee' ) as $item ) {
 				$fee_split_amount = null;
 
-				foreach ( $this->get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt, $round_at_subtotal, $fee_split_amount ) as $tax_rate_id => $tax ) {
+				foreach ( $this->get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt, $round_at_subtotal, $fee_split_amount, $projected_totals, $effective_fee_totals[ spl_object_id( $item ) ] ?? null ) as $tax_rate_id => $tax ) {
 					$tax_amount = (float) $tax;
 
 					if ( ! $round_at_subtotal ) {
@@ -253,10 +283,75 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		}
 
 		return array(
-			'cart_tax'      => array_sum( $cart_taxes ),
-			'shipping_tax'  => array_sum( $shipping_taxes ),
-			'split_amounts' => $split_amounts,
+			'cart_tax'          => array_sum( $cart_taxes ),
+			'shipping_tax'      => array_sum( $shipping_taxes ),
+			'split_amounts'     => $split_amounts,
+			'capped_fee_totals' => $capped_fee_totals,
 		);
+	}
+
+	/**
+	 * Project the cap WC_Abstract_Order::calculate_totals() applies to
+	 * negative fees, mirroring the private
+	 * WC_Abstract_Order::cap_negative_fees(): fees are considered in
+	 * order, and each negative fee is floored at the negative of the
+	 * items total plus the fees before it and the shipping total, all
+	 * rounded to the price decimals. The items total uses the split
+	 * lines' projected totals, as the authoritative second cap pass
+	 * runs on the recalculated totals.
+	 *
+	 * @param WC_Order                       $order            Order data, in its proposed (unsaved) state.
+	 * @param array<int,float>               $projected_totals Projected line totals keyed by spl_object_id(), for lines the projection recalculated.
+	 * @param array<int,array<string,mixed>> $capped_fee_totals Collected fees whose capped total differs from their proposed total.
+	 * @return array<int,float> Every fee's effective total after the cap, keyed by spl_object_id().
+	 */
+	protected function get_projected_capped_fee_totals( $order, $projected_totals, &$capped_fee_totals ) {
+		$price_decimals = wc_get_price_decimals();
+		$cart_total     = 0.0;
+
+		/**
+		 * Item contributing to the items total.
+		 *
+		 * @var WC_Order_Item_Product $item
+		 */
+		foreach ( $order->get_items( 'line_item' ) as $item ) {
+			$cart_total += $projected_totals[ spl_object_id( $item ) ] ?? (float) $item->get_total();
+		}
+
+		$cart_total = (float) NumberUtil::round( $cart_total, $price_decimals );
+
+		$shipping_total = 0.0;
+
+		foreach ( $order->get_shipping_methods() as $shipping ) {
+			$shipping_total += (float) NumberUtil::round( (float) $shipping->get_total(), $price_decimals );
+		}
+
+		$effective_totals = array();
+		$fees_total       = 0.0;
+
+		foreach ( $order->get_fees() as $fee ) {
+			$fee_total = (float) $fee->get_total();
+
+			if ( 0 > $fee_total ) {
+				$max_discount = (float) NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
+
+				if ( $fee_total < $max_discount && 0 > $max_discount ) {
+					$fee_total = $max_discount;
+				}
+			}
+
+			if ( $fee_total !== (float) $fee->get_total() ) {
+				$capped_fee_totals[] = array(
+					'item'  => $fee,
+					'total' => $fee_total,
+				);
+			}
+
+			$effective_totals[ spl_object_id( $fee ) ] = $fee_total;
+			$fees_total                               += $fee_total;
+		}
+
+		return $effective_totals;
 	}
 
 	/**
@@ -271,9 +366,11 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 * @param bool                                    $is_vat_exempt   Whether the customer is VAT exempt.
 	 * @param bool                                    $round_at_subtotal Whether tax is rounded at subtotal level.
 	 * @param array<string,mixed>|null                $split_amounts   Set to the line's projected split amounts when the line is split from its entered price.
+	 * @param array<int,float>                        $projected_totals Projected line totals keyed by spl_object_id(), for lines the projection recalculated.
+	 * @param float|null                              $effective_fee_total The fee's total after the projected negative-fee cap, for fee items.
 	 * @return array<int, float> Tax amounts keyed by tax rate ID.
 	 */
-	protected function get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt = false, $round_at_subtotal = false, &$split_amounts = null ) {
+	protected function get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt = false, $round_at_subtotal = false, &$split_amounts = null, $projected_totals = array(), $effective_fee_total = null ) {
 		if ( ! wc_tax_enabled() ) {
 			return array();
 		}
@@ -312,9 +409,12 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		}
 
 		// Negative fees apportion their taxes across the order's tax
-		// classes, as WC_Order_Item_Fee::calculate_taxes() does.
+		// classes, as WC_Order_Item_Fee::calculate_taxes() does, on the
+		// total a real recalculation would leave after capping the fee
+		// (see get_projected_capped_fee_totals()).
 		if ( $item instanceof WC_Order_Item_Fee && 0 > (float) $item->get_total() ) {
-			$tax_class_costs = $this->get_projected_tax_class_costs( $order );
+			$fee_total       = null !== $effective_fee_total ? $effective_fee_total : (float) $item->get_total();
+			$tax_class_costs = $this->get_projected_tax_class_costs( $order, $projected_totals );
 			$total_costs     = array_sum( $tax_class_costs );
 			$discount_taxes  = array();
 
@@ -327,7 +427,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 					$proportion                     = $tax_class_cost / $total_costs;
 					$calculate_tax_for['tax_class'] = $tax_class;
 					$tax_rates                      = WC_Tax::find_rates( $calculate_tax_for );
-					$discount_taxes                 = wc_array_merge_recursive_numeric( $discount_taxes, WC_Tax::calc_tax( (float) $item->get_total() * $proportion, $tax_rates ) );
+					$discount_taxes                 = wc_array_merge_recursive_numeric( $discount_taxes, WC_Tax::calc_tax( $fee_total * $proportion, $tax_rates ) );
 				}
 			}
 
@@ -348,10 +448,11 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 * Costs per tax class for the negative-fee apportionment, mirroring
 	 * WC_Order_Item_Fee::get_tax_class_costs().
 	 *
-	 * @param WC_Order $order Order data.
+	 * @param WC_Order         $order            Order data.
+	 * @param array<int,float> $projected_totals Projected line totals keyed by spl_object_id(), for lines the projection recalculated.
 	 * @return array<string, float> Costs keyed by tax class.
 	 */
-	protected function get_projected_tax_class_costs( $order ) {
+	protected function get_projected_tax_class_costs( $order, $projected_totals = array() ) {
 		$order_item_tax_classes = $order->get_items_tax_classes();
 		$costs                  = array_fill_keys( $order_item_tax_classes, 0 );
 		$costs['non-taxable']   = 0;
@@ -362,18 +463,20 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		 * @var WC_Order_Item_Product|WC_Order_Item_Fee|WC_Order_Item_Shipping $item
 		 */
 		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item ) {
-			if ( 0 > $item->get_total() ) {
+			$item_total = $projected_totals[ spl_object_id( $item ) ] ?? (float) $item->get_total();
+
+			if ( 0 > $item_total ) {
 				continue;
 			}
 
 			if ( 'taxable' !== $item->get_tax_status() ) {
-				$costs['non-taxable'] += $item->get_total();
+				$costs['non-taxable'] += $item_total;
 			} elseif ( 'inherit' === $item->get_tax_class() ) {
 				$inherit_class            = reset( $order_item_tax_classes );
-				$costs[ $inherit_class ] += $item->get_total();
+				$costs[ $inherit_class ] += $item_total;
 			} else {
 				$tax_class           = $item->get_tax_class();
-				$costs[ $tax_class ] = ( $costs[ $tax_class ] ?? 0 ) + $item->get_total();
+				$costs[ $tax_class ] = ( $costs[ $tax_class ] ?? 0 ) + $item_total;
 			}
 		}
 
