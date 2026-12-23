@@ -163,6 +163,15 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should list a user created outside WooCommerce with the customer role at once.
+	 */
+	public function test_lists_a_new_user_with_the_customer_role(): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+
+		$this->assertSame( array( $user_id ), array_column( $this->sut->execute( array( 'user_id' => $user_id ) )['customers'], 'user_id' ) );
+	}
+
+	/**
 	 * @testdox Should list registered customers, guests or both by type.
 	 */
 	public function test_type_filter(): void {
