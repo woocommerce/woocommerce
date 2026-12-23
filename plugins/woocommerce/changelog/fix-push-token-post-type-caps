@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Tighten capabilities for mobile app push notification tokens.
