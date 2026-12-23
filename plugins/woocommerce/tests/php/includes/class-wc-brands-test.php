@@ -302,6 +302,43 @@ class WC_Brands_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Preparing a product response returns its brands.
+	 */
+	public function test_rest_api_prepare_brands_to_product_returns_brands(): void {
+		$data = $this->setup_brand_test_data();
+
+		$response = $data['brands_instance']->rest_api_prepare_brands_to_product( new WP_REST_Response( array() ), $data['product'] );
+
+		$this->assertSame(
+			array(
+				array(
+					'id'   => $data['brand_with_products']['term_id'],
+					'name' => 'Full Brand',
+					'slug' => 'full-brand',
+				),
+			),
+			$response->data['brands']
+		);
+	}
+
+	/**
+	 * @testdox Preparing a product response runs no extra query when the product's terms are already cached.
+	 */
+	public function test_rest_api_prepare_brands_to_product_uses_cached_terms(): void {
+		global $wpdb;
+
+		$data    = $this->setup_brand_test_data();
+		$product = WC_Helper_Product::create_simple_product();
+		update_object_term_cache( array( $product->get_id() ), 'product' );
+
+		$queries_before = $wpdb->num_queries;
+		$response       = $data['brands_instance']->rest_api_prepare_brands_to_product( new WP_REST_Response( array() ), $product );
+
+		$this->assertSame( array(), $response->data['brands'] );
+		$this->assertSame( $queries_before, $wpdb->num_queries, 'Brands should be read from the term cache' );
+	}
+
+	/**
 	 * Helper method to set up test data for brand shortcode tests.
 	 *
 	 * @return array Contains brands instance, brand term IDs and product ID.
