@@ -124,7 +124,7 @@ test( 'a second owner approval leaves an outstanding request for changes visible
 	);
 } );
 
-test( 'keep the last comment above the file limit and refresh at the limit', async () => {
+test( 'replace stale owners with a notice above the file limit and refresh at the limit', async () => {
 	const github = client();
 	const files = Array( 3000 ).fill( { filename: 'docs/a' } );
 	files[ 2999 ] = { filename: route };
@@ -134,7 +134,9 @@ test( 'keep the last comment above the file limit and refresh at the limit', asy
 		return files;
 	};
 	github.pr.changed_files = 3001;
-	assert.equal( await section( github ), null );
+	const notice = await section( github );
+	assert.match( notice, /3,000 files/ );
+	assert.doesNotMatch( notice, /Pending|@woocommerce/ );
 	assert.equal( reads, 0 );
 
 	github.pr.changed_files = 3000;
@@ -165,6 +167,25 @@ test( 'count approvals beyond the first page and reject a head change between pa
 
 	secondHead = 'different';
 	await assert.rejects( section( github ), /outdated review data/ );
+} );
+
+test( 'reject conflicting reviews across pages and count identical reviews once', async () => {
+	const github = client();
+	let firstState = 'APPROVED';
+	github.graphql = async ( query, { cursor } ) => {
+		const review = cursor
+			? { state: 'CHANGES_REQUESTED', author: { login: 'sam' } }
+			: { state: firstState, author: { login: 'Sam' } };
+		const page = await client( [ review ] ).graphql();
+		page.repository.pullRequest.latestOpinionatedReviews.pageInfo = {
+			hasNextPage: ! cursor,
+			endCursor: 'next',
+		};
+		return page;
+	};
+	await assert.rejects( section( github ), /Conflicting reviews/ );
+	firstState = 'CHANGES_REQUESTED';
+	assert.equal( ( await section( github ) ).match( /`@sam`/gi ).length, 1 );
 } );
 
 test( 'skip closed PRs, clear drafts and reject incomplete file data', async () => {

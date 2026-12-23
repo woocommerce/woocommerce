@@ -93,7 +93,7 @@ function formatOwners( groups, approvedTeams, changes = [] ) {
 // A comment after an approval does not revoke it. Read GitHub's latest
 // opinionated review for each reviewer, checking the head on every page.
 async function latestReviews( github, repo, number, head ) {
-	const reviews = [];
+	const reviews = new Map();
 	let cursor = null;
 	do {
 		const { repository } = await github.graphql(
@@ -118,10 +118,22 @@ async function latestReviews( github, repo, number, head ) {
 		) {
 			throw new Error( 'Incomplete or outdated review data' );
 		}
-		reviews.push( ...page.nodes );
+		// A reviewer may have changed their decision between page reads.
+		// Don't publish an approval and a change request for the same person.
+		for ( const review of page.nodes ) {
+			const login = review.author?.login.toLowerCase();
+			if ( ! login ) {
+				continue;
+			}
+			const previous = reviews.get( login );
+			if ( previous && previous.state !== review.state ) {
+				throw new Error( 'Conflicting reviews across pages' );
+			}
+			reviews.set( login, review );
+		}
 		cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
 	} while ( cursor );
-	return reviews;
+	return [ ...reviews.values() ];
 }
 
 async function ownerSection( github, repo, number, rules ) {
@@ -136,13 +148,9 @@ async function ownerSection( github, repo, number, rules ) {
 	if ( pr.draft || pr.base.ref !== 'trunk' ) {
 		return '';
 	}
-	// REST caps listFiles at 3,000 files. Retrying the same incomplete list
-	// would keep the scheduled poll from ever recording a successful run.
+	// REST caps listFiles at 3,000 files. A retry cannot recover the rest.
 	if ( pr.changed_files > 3000 ) {
-		console.warn(
-			`Skipping owner refresh for #${ number }: over 3,000 changed files.`
-		);
-		return null;
+		return 'This PR changes more than 3,000 files. Check GitHub’s merge requirements for pending reviews.';
 	}
 	const files = await github.paginate( github.rest.pulls.listFiles, params );
 	if ( files.length !== pr.changed_files ) {
@@ -163,7 +171,7 @@ async function ownerSection( github, repo, number, rules ) {
 	const reviews = await latestReviews( github, repo, number, pr.head.sha );
 	const approved = new Set(
 		reviews
-			.filter( ( r ) => r.state === 'APPROVED' && r.author )
+			.filter( ( r ) => r.state === 'APPROVED' )
 			.map( ( r ) => r.author.login.toLowerCase() )
 	);
 	const approvedTeams = new Set();
@@ -187,7 +195,7 @@ async function ownerSection( github, repo, number, rules ) {
 		}
 	}
 	const changes = reviews
-		.filter( ( r ) => r.state === 'CHANGES_REQUESTED' && r.author )
+		.filter( ( r ) => r.state === 'CHANGES_REQUESTED' )
 		.map( ( r ) => r.author.login );
 	return formatOwners( groups, approvedTeams, changes );
 }
