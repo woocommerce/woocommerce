@@ -365,20 +365,21 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox Should refuse a search with no text to match, including "0", which the order queries treat as no search.
 	 *
-	 * @testWith [""]
-	 *           ["  "]
-	 *           ["0"]
-	 *           [" 0 "]
-	 *           ["<b></b>"]
-	 *           ["Order #"]
+	 * @testWith ["", "woocommerce_ability_search_empty"]
+	 *           ["  ", "woocommerce_ability_search_empty"]
+	 *           ["0", "woocommerce_ability_search_unsupported"]
+	 *           [" 0 ", "woocommerce_ability_search_unsupported"]
+	 *           ["<b></b>", "woocommerce_ability_search_empty"]
+	 *           ["Order #", "woocommerce_ability_search_empty"]
 	 *
 	 * @param string $search Search text.
+	 * @param string $code   Expected error code.
 	 */
-	public function test_refuses_search_without_text( string $search ): void {
+	public function test_refuses_search_without_text( string $search, string $code ): void {
 		$result = OrdersQuery::execute( array( 'search' => $search ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_search_empty', $result->get_error_code() );
+		$this->assertSame( $code, $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 

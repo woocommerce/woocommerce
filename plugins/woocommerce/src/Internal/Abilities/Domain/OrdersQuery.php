@@ -117,7 +117,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$search = isset( $input['search'] ) ? trim( str_replace( 'Order #', '', sanitize_text_field( $input['search'] ) ) ) : null;
 		if ( '' === $search || '0' === $search ) {
 			return new \WP_Error(
-				'woocommerce_ability_search_empty',
+				'0' === $search ? 'woocommerce_ability_search_unsupported' : 'woocommerce_ability_search_empty',
 				__( 'Send search with text to match, or leave it out to list all orders. A search of only "0" is not supported.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
