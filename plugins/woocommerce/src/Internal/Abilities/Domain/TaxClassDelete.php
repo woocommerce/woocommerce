@@ -184,10 +184,15 @@ class TaxClassDelete extends ActionableAbility {
 			);
 		}
 
-		$this->product_count = self::count_products( $subject->slug );
-		if ( $this->product_count > 0 && ! ( $input['confirm_in_use'] ?? false ) ) {
-			$rate_count = self::count_rates( $subject->slug );
+		$product_count = self::count_products( $subject->slug );
+		$rate_count    = self::count_rates( $subject->slug );
+		if ( null === $product_count || null === $rate_count ) {
+			return new \WP_Error( 'woocommerce_tax_class_usage_failed', __( 'The products and tax rates of the tax class could not be counted, so it was not deleted.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
+		$this->product_count = $product_count;
+		$this->deleted_rates = $rate_count;
 
+		if ( $product_count > 0 && ! ( $input['confirm_in_use'] ?? false ) ) {
 			return new \WP_Error(
 				'woocommerce_tax_class_in_use',
 				sprintf(
@@ -195,13 +200,13 @@ class TaxClassDelete extends ActionableAbility {
 					__( 'The tax class %1$s is used by %2$s and has %3$s. Deleting it removes its rates, and the products are then taxed at the standard rates, with the variations that take the class from their product.', 'woocommerce' ),
 					$subject->name,
 					/* translators: %d: number of products and variations. */
-					sprintf( _n( '%d product or variation', '%d products and variations', $this->product_count, 'woocommerce' ), $this->product_count ),
+					sprintf( _n( '%d product or variation', '%d products and variations', $product_count, 'woocommerce' ), $product_count ),
 					/* translators: %d: number of tax rates. */
 					sprintf( _n( '%d tax rate', '%d tax rates', $rate_count, 'woocommerce' ), $rate_count )
 				) . ' ' . __( 'Tell the merchant what it affects and ask them to agree, then send the call again with confirm_in_use set to true.', 'woocommerce' ),
 				array(
 					'status'        => 409,
-					'product_count' => $this->product_count,
+					'product_count' => $product_count,
 					'rate_count'    => $rate_count,
 				)
 			);
@@ -224,12 +229,11 @@ class TaxClassDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$this->deleted       = array( clone $subject );
-		$this->deleted_rates = self::count_rates( $subject->slug );
+		$this->deleted = array( clone $subject );
 
 		// By ID, since WC_Tax compares slugs loosely and would delete the rates of the class 07 for 7.
 		$deleted = \WC_Tax::delete_tax_class_by( 'id', $subject->tax_rate_class_id );
-		if ( true !== $deleted || self::count_rates( $subject->slug ) > 0 ) {
+		if ( true !== $deleted || 0 !== self::count_rates( $subject->slug ) ) {
 			return new \WP_Error( 'woocommerce_tax_class_delete_failed', __( 'The tax class could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
@@ -277,24 +281,26 @@ class TaxClassDelete extends ActionableAbility {
 	 * Count the tax rates of a class.
 	 *
 	 * @param string $slug Tax class slug.
-	 * @return int
+	 * @return int|null Null when the query failed.
 	 */
-	private static function count_rates( string $slug ): int {
+	private static function count_rates( string $slug ): ?int {
 		global $wpdb;
 
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_tax_rates WHERE tax_rate_class = %s", $slug ) );
+		$count = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_tax_rates WHERE tax_rate_class = %s", $slug ) );
+
+		return null === $count ? null : (int) $count;
 	}
 
 	/**
 	 * Count the products and variations that have a class. A delete leaves their stored slug as it is.
 	 *
 	 * @param string $slug Tax class slug.
-	 * @return int
+	 * @return int|null Null when the query failed.
 	 */
-	private static function count_products( string $slug ): int {
+	private static function count_products( string $slug ): ?int {
 		global $wpdb;
 
-		return (int) $wpdb->get_var(
+		$count = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT( DISTINCT posts.ID ) FROM {$wpdb->postmeta} meta
 				INNER JOIN {$wpdb->posts} posts ON posts.ID = meta.post_id
@@ -303,6 +309,8 @@ class TaxClassDelete extends ActionableAbility {
 				$slug
 			)
 		);
+
+		return null === $count ? null : (int) $count;
 	}
 
 	/**
