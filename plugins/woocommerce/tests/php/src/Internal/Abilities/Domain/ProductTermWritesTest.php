@@ -169,13 +169,13 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 */
 	public function provide_conflicting_creates(): array {
 		return array(
-			'same name'                   => array( array( 'name' => 'SUMMER' ), 'woocommerce_ability_product_term_name_exists', true ),
+			'same name'                   => array( array( 'name' => 'SUMMER' ), 'woocommerce_product_term_name_exists', true ),
 			'same name with a new slug'   => array(
 				array(
 					'name' => 'Summer',
 					'slug' => 'summer-two',
 				),
-				'woocommerce_ability_product_term_name_exists',
+				'woocommerce_product_term_name_exists',
 				true,
 			),
 			'slug in use'                 => array(
@@ -183,16 +183,16 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 					'name' => 'Holidays',
 					'slug' => 'summer',
 				),
-				'woocommerce_ability_product_term_slug_exists',
+				'woocommerce_product_term_slug_exists',
 				true,
 			),
-			'name empty after sanitizing' => array( array( 'name' => '<b></b>' ), 'woocommerce_ability_product_term_name_empty', false ),
+			'name empty after sanitizing' => array( array( 'name' => '<b></b>' ), 'woocommerce_product_term_name_empty', false ),
 			'slug empty after sanitizing' => array(
 				array(
 					'name' => 'Holidays',
 					'slug' => '!!!',
 				),
-				'woocommerce_ability_product_term_slug_empty',
+				'woocommerce_product_term_slug_empty',
 				false,
 			),
 			'slug zero'                   => array(
@@ -200,7 +200,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 					'name' => 'Holidays',
 					'slug' => '0',
 				),
-				'woocommerce_ability_product_term_slug_empty',
+				'woocommerce_product_term_slug_empty',
 				false,
 			),
 			'parent missing'              => array(
@@ -208,7 +208,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 					'name'   => 'Holidays',
 					'parent' => 99999999,
 				),
-				'woocommerce_ability_product_term_parent_not_found',
+				'woocommerce_product_term_parent_not_found',
 				false,
 			),
 		);
@@ -289,9 +289,9 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $on_tag );
-		$this->assertSame( 'woocommerce_ability_product_term_parent_unsupported', $on_tag->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_parent_unsupported', $on_tag->get_error_code() );
 		$this->assertWPError( $cross );
-		$this->assertSame( 'woocommerce_ability_product_term_parent_not_found', $cross->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_parent_not_found', $cross->get_error_code() );
 	}
 
 	/**
@@ -560,24 +560,24 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 		);
 		$tag    = self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) );
 		$cases  = array(
-			'woocommerce_ability_product_term_name_exists' => array(
+			'woocommerce_product_term_name_exists' => array(
 				'id'   => $id,
 				'name' => 'pants',
 			),
-			'woocommerce_ability_product_term_slug_exists' => array(
+			'woocommerce_product_term_slug_exists' => array(
 				'id'   => $id,
 				'slug' => 'pants',
 			),
-			'woocommerce_ability_product_term_slug_empty'  => array(
+			'woocommerce_product_term_slug_empty'  => array(
 				'id'   => $id,
 				'slug' => '0',
 			),
-			'woocommerce_ability_product_term_parent_loop' => array(
+			'woocommerce_product_term_parent_loop' => array(
 				'id'     => $parent,
 				'parent' => $id,
 			),
-			'woocommerce_ability_product_term_no_fields'   => array( 'id' => $id ),
-			'woocommerce_ability_product_term_not_found'   => array(
+			'woocommerce_ability_no_fields'   => array( 'id' => $id ),
+			'woocommerce_product_term_not_found'   => array(
 				'id'   => $tag,
 				'name' => 'Tees',
 			),

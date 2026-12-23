@@ -55,7 +55,7 @@ trait ProductAttributeWriteTrait {
 	 */
 	private function read_back_attribute( \stdClass $subject ) {
 		return wc_get_attribute( $subject->id ) ?? ExtensibleAbilitiesRuntime::saved_write_error(
-			new \WP_Error( 'woocommerce_ability_product_attribute_not_read_back', __( 'The attribute was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) ),
+			new \WP_Error( 'woocommerce_product_attribute_not_read_back', __( 'The attribute was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) ),
 			ExtensibleAbilitiesResource::PRODUCT_ATTRIBUTE,
 			$subject->id
 		);
@@ -78,7 +78,7 @@ trait ProductAttributeWriteTrait {
 		// wc_create_attribute() saves a type that no active plugin registers as select, which drops the display it chose.
 		if ( ! $creating && ! array_key_exists( $subject->type, wc_get_attribute_types() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_attribute_type_unavailable',
+				'woocommerce_product_attribute_type_unavailable',
 				/* translators: %s: attribute type, such as color. */
 				sprintf( __( 'The attribute has the type "%s", which no active plugin provides. Saving it would change the type to select, and products would lose the way that type shows the terms.', 'woocommerce' ), $subject->type ),
 				array( 'status' => 409 )
@@ -97,17 +97,17 @@ trait ProductAttributeWriteTrait {
 		$id   = $creating ? wc_create_attribute( $args ) : wc_update_attribute( $subject->id, $args );
 		if ( is_wp_error( $id ) ) {
 			return $creating
-				? new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', $id->get_error_message(), $id->get_error_data() )
-				: new \WP_Error( 'woocommerce_ability_product_attribute_update_failed', $id->get_error_message(), $id->get_error_data() );
+				? new \WP_Error( 'woocommerce_product_attribute_create_failed', $id->get_error_message(), $id->get_error_data() )
+				: new \WP_Error( 'woocommerce_product_attribute_update_failed', $id->get_error_message(), $id->get_error_data() );
 		}
 		if ( 0 === $id ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_create_failed', __( 'The attribute could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_attribute_create_failed', __( 'The attribute could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 		$subject->id = (int) $id;
 
 		$stored = wc_get_attribute( $subject->id );
 		if ( ! $stored ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_not_read_back', __( 'The attribute was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_attribute_not_read_back', __( 'The attribute was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 		foreach ( get_object_vars( $stored ) as $field => $value ) {
 			$subject->$field = $value;

@@ -157,17 +157,17 @@ trait ProductTermAbilityTrait {
 	 */
 	private static function check_term_write( string $taxonomy, ?string $name, ?string $slug, int $parent_id, int $term_id = 0 ): ?\WP_Error {
 		if ( '' === $name ) {
-			return new \WP_Error( 'woocommerce_ability_product_term_name_empty', __( 'The term name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_product_term_name_empty', __( 'The term name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 		// WordPress treats a "0" slug as missing and generates one from the name instead.
 		if ( '' === $slug || '0' === $slug ) {
-			return new \WP_Error( 'woocommerce_ability_product_term_slug_empty', __( 'The term needs a slug with letters or numbers, other than "0". Send one, or leave slug out to make one from the name.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_product_term_slug_empty', __( 'The term needs a slug with letters or numbers, other than "0". Send one, or leave slug out to make one from the name.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		if ( $parent_id > 0 ) {
 			if ( ! is_taxonomy_hierarchical( $taxonomy ) ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_term_parent_unsupported',
+					'woocommerce_product_term_parent_unsupported',
 					/* translators: %s: taxonomy name. */
 					sprintf( __( 'Terms of "%s" have no parent. Leave parent out.', 'woocommerce' ), $taxonomy ),
 					array( 'status' => 400 )
@@ -175,14 +175,14 @@ trait ProductTermAbilityTrait {
 			}
 			if ( ! get_term( $parent_id, $taxonomy ) instanceof \WP_Term ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_term_parent_not_found',
+					'woocommerce_product_term_parent_not_found',
 					/* translators: 1: term ID, 2: taxonomy name. */
 					sprintf( __( 'There is no term %1$d in "%2$s" to use as the parent.', 'woocommerce' ), $parent_id, $taxonomy ),
 					array( 'status' => 400 )
 				);
 			}
 			if ( $term_id > 0 && ( $parent_id === $term_id || in_array( $term_id, get_ancestors( $parent_id, $taxonomy, 'taxonomy' ), true ) ) ) {
-				return new \WP_Error( 'woocommerce_ability_product_term_parent_loop', __( 'A term cannot be its own parent or the parent of one of its ancestors.', 'woocommerce' ), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_product_term_parent_loop', __( 'A term cannot be its own parent or the parent of one of its ancestors.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
 		}
 
@@ -190,7 +190,7 @@ trait ProductTermAbilityTrait {
 			$existing = get_term_by( 'slug', $slug, $taxonomy );
 			if ( $existing instanceof \WP_Term && $existing->term_id !== $term_id ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_term_slug_exists',
+					'woocommerce_product_term_slug_exists',
 					/* translators: %s: term slug. */
 					sprintf( __( 'Slug "%s" is already in use. Change it, please.', 'woocommerce' ), $slug ),
 					array(
@@ -218,7 +218,7 @@ trait ProductTermAbilityTrait {
 		foreach ( is_array( $matches ) ? $matches : array() as $match ) {
 			if ( $match->term_id !== $term_id && 0 === strcasecmp( wp_specialchars_decode( $match->name, ENT_QUOTES ), $name ) ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_term_name_exists',
+					'woocommerce_product_term_name_exists',
 					/* translators: %s: term name. */
 					sprintf( __( 'A term named "%s" already exists here.', 'woocommerce' ), $name ),
 					array(

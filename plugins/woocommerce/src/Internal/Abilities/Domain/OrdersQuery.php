@@ -98,7 +98,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && ! empty( $input['include'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_include_with_id',
+				'woocommerce_ability_include_with_id',
 				__( 'Send either an id or include, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -106,7 +106,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && isset( $input['search'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_search_with_id',
+				'woocommerce_ability_search_with_id',
 				__( 'Send either an id or search, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

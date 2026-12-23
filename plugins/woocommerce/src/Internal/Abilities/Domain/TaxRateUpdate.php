@@ -109,7 +109,7 @@ class TaxRateUpdate extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( empty( $columns ) && empty( $locations ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_tax_rate_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'No change was sent. Send at least one tax rate field to change, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

@@ -186,7 +186,7 @@ class OrderCreate extends ActionableAbility {
 		if ( isset( $input['customer_id'] ) ) {
 			if ( is_wp_error( Users::get_user_in_current_site( $input['customer_id'] ) ) ) {
 				$refused->add(
-					'woocommerce_ability_order_customer_not_found',
+					'woocommerce_order_customer_not_found',
 					/* translators: %d: user ID. */
 					sprintf( __( 'User %d is not a user of this site. Send the ID of a customer of this site, or leave out customer_id for a guest order.', 'woocommerce' ), $input['customer_id'] ),
 					array( 'status' => 400 )

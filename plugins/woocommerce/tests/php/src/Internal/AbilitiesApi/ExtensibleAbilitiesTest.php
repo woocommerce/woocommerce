@@ -5320,7 +5320,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			);
 
 			$this->assertSame( 409, $result->get_status() );
-			$this->assertSame( 'woocommerce_ability_order_children_changed', $result->get_data()['code'] );
+			$this->assertSame( 'woocommerce_order_children_changed', $result->get_data()['code'] );
 			$this->assertInstanceOf( \WC_Order::class, wc_get_order( $order_id ) );
 			$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $refund_id ) );
 		} finally {
@@ -5875,9 +5875,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$order_again   = $this->run_ability_response( 'woocommerce/order-delete', array( 'id' => $order->get_id() ) );
 
 		$this->assertSame( 409, $product_again->get_status() );
-		$this->assertSame( 'woocommerce_ability_product_already_trashed', $product_again->get_data()['code'] );
+		$this->assertSame( 'woocommerce_product_already_trashed', $product_again->get_data()['code'] );
 		$this->assertSame( 409, $order_again->get_status() );
-		$this->assertSame( 'woocommerce_ability_order_already_trashed', $order_again->get_data()['code'] );
+		$this->assertSame( 'woocommerce_order_already_trashed', $order_again->get_data()['code'] );
 		$this->assertSame(
 			array(
 				array( 'product', array( $product->get_id() ) ),
@@ -5988,7 +5988,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_after_complete_failed', $response->get_data()['code'] );
+		$this->assertSame( 'woocommerce_ability_after_complete_failed', $response->get_data()['code'] );
 		$this->assertStringContainsString( '"test-ext" for "product" failed.', $response->get_data()['message'] );
 		$this->assertStringNotContainsString( 'Charge failed.', $response->get_data()['message'] );
 		$this->assertSame( 1, $fired );
@@ -5998,7 +5998,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$response = $this->run_ability_response( 'woocommerce/product-delete', array( 'id' => $product->get_id() ) );
 
-		$this->assertSame( 'woocommerce_after_complete_failed', $response->get_data()['code'] );
+		$this->assertSame( 'woocommerce_ability_after_complete_failed', $response->get_data()['code'] );
 		$this->assertSame( $product->get_id(), $response->get_data()['data']['id'] );
 	}
 
@@ -7869,7 +7869,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$refused = $this->run_ability_response( 'woocommerce/product-create', $this->get_shirt_input() );
 
 		$this->assertSame( 400, $refused->get_status() );
-		$this->assertSame( 'woocommerce_invalid_product_type', $refused->get_data()['code'] );
+		$this->assertSame( 'woocommerce_product_type_invalid', $refused->get_data()['code'] );
 	}
 
 
@@ -8629,7 +8629,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$data = $response->get_data();
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame(
-			array( 'woocommerce_product_field_unsupported', 'product_invalid_sku', 'test-ext:test_bad_note', 'other_ext:test_refused' ),
+			array( 'woocommerce_ability_field_unsupported', 'product_invalid_sku', 'test-ext:test_bad_note', 'other_ext:test_refused' ),
 			array_merge( array( $data['code'] ), array_column( $data['additional_errors'], 'code' ) ),
 			'Core refusals come first, then the field and validator refusals, in run order.'
 		);

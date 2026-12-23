@@ -154,7 +154,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 		if ( null === $lock ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_refund_in_progress',
+				'woocommerce_order_refund_in_progress',
 				__( 'Another refund of this order is in progress. List the refunds of the order with woocommerce/order-refunds-query before you refund it again.', 'woocommerce' ),
 				array( 'status' => 409 )
 			);
@@ -239,7 +239,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 
 		if ( $refund_payment && ! self::gateway_can_refund( $order ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_refund_gateway_unsupported',
+				'woocommerce_order_refund_gateway_unsupported',
 				__( 'The payment gateway of this order cannot refund it automatically. Send refund_payment as false to record a manual refund, and return the money outside WooCommerce.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -342,7 +342,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 				}
 
 				return new \WP_Error(
-					'woocommerce_ability_order_refund_incomplete',
+					'woocommerce_order_refund_incomplete',
 					sprintf( $message, $result->get_id(), $save_error->getMessage() ),
 					array(
 						'status'           => 500,
@@ -361,7 +361,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		if ( is_wp_error( $result ) && 'woocommerce_refund_post_payment_error' === $result->get_error_code() ) {
-			return new \WP_Error( 'woocommerce_ability_order_refund_incomplete', $result->get_error_message(), $result->get_error_data() );
+			return new \WP_Error( 'woocommerce_order_refund_incomplete', $result->get_error_message(), $result->get_error_data() );
 		}
 
 		$made = $tagged ?? $candidate;
@@ -374,7 +374,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 
 		if ( $crashed && null === $tagged ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_refund_failed',
+				'woocommerce_order_refund_failed',
 				/* translators: %s: error message. */
 				sprintf( __( 'The refund failed before it was sent to the payment gateway, so no refund was created and no money was returned: %s The same error will likely stop a retry, so ask the merchant to check it before you refund again.', 'woocommerce' ), $result->get_error_message() ),
 				array( 'status' => 500 )
@@ -410,7 +410,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	 */
 	private static function unconfirmed_refund_error( int $refund_id, $result ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_order_refund_failed',
+			'woocommerce_order_refund_failed',
 			sprintf(
 				/* translators: 1: error message, 2: refund ID. */
 				__( 'The refund failed before it was sent to the payment gateway: %1$s Refund %2$d of this order, which the payment gateway refunded, was saved during the call, but the call could not confirm that it made it. Check the refunds of the order with the merchant before you retry.', 'woocommerce' ),
@@ -441,7 +441,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_order_refund_incomplete',
+			'woocommerce_order_refund_incomplete',
 			sprintf( $message, $refund_id, is_wp_error( $result ) ? $result->get_error_message() : __( 'The refund could not be created.', 'woocommerce' ) ),
 			array(
 				'status'           => 500,
@@ -471,12 +471,12 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		if ( ! $saved ) {
-			return new \WP_Error( 'woocommerce_ability_order_refund_declined', $reason, array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_order_refund_declined', $reason, array( 'status' => 400 ) );
 		}
 
 		if ( $refund_payment && ! $paid ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_refund_gateway_failed',
+				'woocommerce_order_refund_gateway_failed',
 				/* translators: %s: error message of the payment gateway. */
 				sprintf( __( 'The payment gateway did not refund the payment, so no refund was created: %s', 'woocommerce' ), $reason ),
 				array( 'status' => 502 )
@@ -496,7 +496,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_order_refund_lost',
+			'woocommerce_order_refund_lost',
 			sprintf( $message, $reason ),
 			array(
 				'status'   => 500,
@@ -676,7 +676,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_order_refund_duplicate',
+			'woocommerce_order_refund_duplicate',
 			$message,
 			array(
 				'status' => 409,
@@ -740,7 +740,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	 */
 	private static function lock_failed_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_order_refund_lock_failed',
+			'woocommerce_order_refund_lock_failed',
 			__( 'The order could not be locked for the refund because of a database error, so no refund was created. It is safe to try again.', 'woocommerce' ),
 			array( 'status' => 500 )
 		);
@@ -753,7 +753,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	 */
 	private static function lock_lost_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_order_refund_lock_lost',
+			'woocommerce_order_refund_lock_lost',
 			__( 'This refund took too long, and another refund of the order may have started, so no refund was created. List the refunds of the order with woocommerce/order-refunds-query before you refund it again.', 'woocommerce' ),
 			array( 'status' => 409 )
 		);
@@ -801,7 +801,7 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_order_refund_' . ( self::ENGINE_ERROR_CODES[ $code ] ?? 'invalid_request' ),
+			'woocommerce_order_refund_' . ( self::ENGINE_ERROR_CODES[ $code ] ?? 'invalid_request' ),
 			$error->get_error_message(),
 			$data
 		);

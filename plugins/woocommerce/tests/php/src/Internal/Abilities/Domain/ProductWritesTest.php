@@ -222,7 +222,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_product_image_invalid', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_product_image_invalid', $refused->get_error_code() );
 	}
 
 	/**
@@ -479,7 +479,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertNotWPError( $accepted );
 		$this->assertSame( $image, $accepted['product']['featured_image']['id'] );
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $refused->get_error_code() );
 		$this->assertSame( $image, (int) wc_get_product( $product->get_id() )->get_image_id() );
 	}
 
@@ -702,7 +702,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		foreach ( $inputs as $input ) {
 			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_product_image_invalid', $result->get_error_code() );
 		}
 		foreach ( array( $parent, $variation ) as $product ) {
 			$stored = wc_get_product( $product->get_id() );
@@ -773,7 +773,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		) as $update ) {
 			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $update );
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_product_image_invalid', $result->get_error_code() );
 		}
 
 		$this->execute(
@@ -1417,7 +1417,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'woocommerce_product_type_unsupported', $from_variation->get_error_code() );
 		$this->assertSame( 'woocommerce_product_type_unsupported', $with_items->get_error_code() );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $price->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $price->get_error_code() );
 		$this->assertSame( 'simple', wc_get_product( $simple->get_id() )->get_type() );
 		$this->assertNotEmpty( wc_get_product( $variable->get_id() )->get_children() );
 	}
@@ -1477,7 +1477,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $status );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $status->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $status->get_error_code() );
 	}
 
 	/**
@@ -1508,7 +1508,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $rejected );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $rejected->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $rejected->get_error_code() );
 	}
 
 	/**
@@ -1530,7 +1530,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $result->get_error_code() );
 	}
 
 	/**
@@ -1549,10 +1549,10 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$cases = array(
-			'woocommerce_ability_product_term_not_found' => array( 'tags' => array( 999999 ) ),
-			'woocommerce_ability_product_image_invalid'  => array( 'images' => array( $document ) ),
-			'woocommerce_ability_product_shipping_class_not_found' => array( 'shipping_class' => 'missing' ),
-			'woocommerce_ability_product_date_invalid'   => array( 'date_on_sale_from' => '2030-02-30' ),
+			'woocommerce_product_term_not_found' => array( 'tags' => array( 999999 ) ),
+			'woocommerce_product_image_invalid'  => array( 'images' => array( $document ) ),
+			'woocommerce_product_shipping_class_not_found' => array( 'shipping_class' => 'missing' ),
+			'woocommerce_product_date_invalid'   => array( 'date_on_sale_from' => '2030-02-30' ),
 		);
 
 		foreach ( $cases as $error_code => $input ) {
@@ -1605,7 +1605,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_forbidden', $result->get_error_code() );
 		$this->assertSame( 'publish', get_post_status( $product_id ), 'The product should be neither trashed nor deleted.' );
 	}
 
@@ -1624,7 +1624,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_forbidden', $result->get_error_code() );
 		$this->assertSame( 'Raced', get_the_title( $product_id ), 'The product should not be changed.' );
 	}
 
@@ -1643,7 +1643,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_forbidden', $result->get_error_code() );
 		$this->assertStringContainsString( 'delete', $result->get_error_message() );
 		$this->assertSame( 'variable', wc_get_product( $product_id )->get_type(), 'The product should keep its type.' );
 		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
@@ -1669,7 +1669,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_forbidden', $result->get_error_code() );
 		$this->assertStringContainsString( 'delete', $result->get_error_message() );
 		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
 	}
@@ -1689,7 +1689,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_forbidden', $result->get_error_code() );
 		$this->assertCount( 1, wc_get_product( $parent_id )->get_children(), 'The parent should get no new variation.' );
 	}
 
@@ -1757,7 +1757,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_forbidden', $result->get_error_code() );
 		$this->assertSame( '10', wc_get_product( $variation )->get_regular_price(), 'The variation should not be changed.' );
 	}
 
@@ -2038,7 +2038,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_term_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_not_found', $result->get_error_code() );
 	}
 
 	/**

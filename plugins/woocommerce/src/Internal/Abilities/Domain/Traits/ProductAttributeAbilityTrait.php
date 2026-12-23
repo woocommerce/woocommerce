@@ -37,7 +37,7 @@ trait ProductAttributeAbilityTrait {
 	 */
 	private static function get_product_attribute_or_error( int $id ) {
 		return wc_get_attribute( $id ) ?? new \WP_Error(
-			'woocommerce_ability_product_attribute_not_found',
+			'woocommerce_product_attribute_not_found',
 			/* translators: %d: attribute ID. */
 			sprintf( __( 'No global product attribute has the ID %d.', 'woocommerce' ), $id ),
 			array( 'status' => 404 )
@@ -54,13 +54,13 @@ trait ProductAttributeAbilityTrait {
 	private static function check_product_attribute_slug( string $slug, int $exclude_id ): ?\WP_Error {
 		// wc_create_attribute() stores an empty slug as a row that no attribute read returns.
 		if ( '' === $slug ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_slug_empty', __( 'The attribute has no slug with letters or numbers, and its name has none to make one from.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_product_attribute_slug_empty', __( 'The attribute has no slug with letters or numbers, and its name has none to make one from.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		$max_length = wc_get_attribute_slug_max_byte_length();
 		if ( strlen( $slug ) > $max_length ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_attribute_slug_too_long',
+				'woocommerce_product_attribute_slug_too_long',
 				/* translators: 1: attribute slug, 2: most bytes a slug may have. */
 				sprintf( __( 'Slug "%1$s" is longer than the %2$d bytes a slug can have.', 'woocommerce' ), $slug, $max_length ),
 				array( 'status' => 400 )
@@ -69,7 +69,7 @@ trait ProductAttributeAbilityTrait {
 
 		if ( wc_check_if_attribute_name_is_reserved( $slug ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_attribute_slug_reserved',
+				'woocommerce_product_attribute_slug_reserved',
 				/* translators: %s: attribute slug. */
 				sprintf( __( 'Slug "%s" is reserved by WordPress.', 'woocommerce' ), $slug ),
 				array( 'status' => 400 )
@@ -80,7 +80,7 @@ trait ProductAttributeAbilityTrait {
 		$existing_id = wc_attribute_taxonomy_id_by_name( $slug );
 		if ( ( $existing_id > 0 && $existing_id !== $exclude_id ) || ( 0 === $existing_id && taxonomy_exists( wc_attribute_taxonomy_name( $slug ) ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_attribute_slug_exists',
+				'woocommerce_product_attribute_slug_exists',
 				/* translators: %s: attribute slug. */
 				sprintf( __( 'Slug "%s" is already in use.', 'woocommerce' ), $slug ),
 				array_filter(
@@ -115,7 +115,7 @@ trait ProductAttributeAbilityTrait {
 			}
 			if ( $name_changed && 0 === strcasecmp( (string) $attribute->attribute_label, $name ) ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_attribute_name_exists',
+					'woocommerce_product_attribute_name_exists',
 					/* translators: %s: attribute name. */
 					sprintf( __( 'A global attribute named "%s" already exists.', 'woocommerce' ), $attribute->attribute_label ),
 					array(
@@ -174,7 +174,7 @@ trait ProductAttributeAbilityTrait {
 		);
 
 		if ( null === $products || null === $variations ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_usage_failed', __( 'The products that use the attribute could not be counted.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_attribute_usage_failed', __( 'The products that use the attribute could not be counted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return array(
