@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep coupon usage counts correct when a coupon is removed from an unpaid order at checkout.
