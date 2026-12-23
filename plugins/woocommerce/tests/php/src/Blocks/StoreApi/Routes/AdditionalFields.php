@@ -3203,6 +3203,38 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 			$this->assertSame( '1', $order->get_meta( $prefix . 'plugin-namespace/visible' ), "$prefix visible field should be saved." );
 		}
 	}
+	/**
+	 * Plugins can filter the address an order returns, which must not affect the rules.
+	 */
+	public function test_address_rules_ignore_order_address_filters(): void {
+		$this->unregister_fields();
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/visible',
+				'label'    => 'Visible',
+				'location' => 'address',
+				'type'     => 'checkbox',
+				'hidden'   => $this->get_property_rule( 'customer', 'address', $this->get_property_rule( 'city', null, array( 'const' => 'Filtered' ) ) ),
+			)
+		);
+
+		$filter_city    = fn() => 'Filtered';
+		$filter_address = fn( $address ) => array_merge( $address, array( 'city' => 'Filtered' ) );
+		add_filter( 'woocommerce_order_get_billing_city', $filter_city );
+		add_filter( 'woocommerce_order_get_shipping_city', $filter_city );
+		add_filter( 'woocommerce_get_order_address', $filter_address );
+
+		$order = $this->place_order( array( 'plugin-namespace/visible' => true ) );
+
+		remove_filter( 'woocommerce_order_get_billing_city', $filter_city );
+		remove_filter( 'woocommerce_order_get_shipping_city', $filter_city );
+		remove_filter( 'woocommerce_get_order_address', $filter_address );
+
+		$this->assertSame( '1', $order->get_meta( '_wc_billing/plugin-namespace/visible' ) );
+		$this->assertSame( '1', $order->get_meta( '_wc_shipping/plugin-namespace/visible' ) );
+	}
+
 
 	/**
 	 * Get a JSON Schema rule for a property, optionally nested in a parent property.

@@ -522,7 +522,11 @@ trait ProcessCheckoutTrait {
 		$rules_request->set_param( 'additional_fields', array_merge( $field_values, (array) ( $request['additional_fields'] ?? [] ) ) );
 		// The posted addresses can differ from the ones on the order, e.g. when the store only ships to the billing address.
 		foreach ( [ 'billing', 'shipping' ] as $group ) {
-			$address = $order->get_address( $group );
+			$address = [];
+			// Read each value with the edit context, because plugins can filter what get_address() returns.
+			foreach ( array_keys( $order->get_base_data()[ $group ] ) as $key ) {
+				$address[ $key ] = $order->{"get_{$group}_{$key}"}( 'edit' );
+			}
 			foreach ( array_keys( $this->additional_fields_controller->get_all_fields_from_object( $order, $group ) ) as $key ) {
 				$address[ $key ] = $this->additional_fields_controller->get_field_from_object( $key, $order, $group, false );
 			}
