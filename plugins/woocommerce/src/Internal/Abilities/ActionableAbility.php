@@ -150,18 +150,6 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether the ability runs extension fields and callbacks at all. When it returns false, the ability runs as
-	 * with the feature off: no `extensions` input, no field writes, no validators and no save callbacks.
-	 *
-	 * @since 11.4.0
-	 *
-	 * @return bool
-	 */
-	protected function is_extensible(): bool {
-		return true;
-	}
-
-	/**
 	 * The objects that save() deleted for good, so the after-save and after-complete callbacks can clean up after
 	 * them. An ability that deletes collects them in save().
 	 * An entry is an object of the ability's resource, or `array( $object, $resource_name )` for an object of another
@@ -204,6 +192,18 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
+	 * Check the object once its extension fields are set, before the validators. Not called when change() refused.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject The object, with its fields set.
+	 * @return \WP_Error|null A WP_Error to refuse the call.
+	 */
+	protected function after_field_writes( $subject ): ?\WP_Error {
+		return null;
+	}
+
+	/**
 	 * Undo a value that only the validators needed to see, after they ran and before the save or the refusal.
 	 *
 	 * @since 11.5.0
@@ -211,6 +211,13 @@ abstract class ActionableAbility extends Ability {
 	 * @param object $subject The object.
 	 */
 	protected function after_validators( $subject ): void {}
+
+	/**
+	 * Do what waited for the change to be final, before the after-complete callbacks and the response, which can fail.
+	 *
+	 * @since 11.5.0
+	 */
+	protected function after_commit(): void {}
 
 	/**
 	 * Run the change. This is the execute callback of the ability.
@@ -234,7 +241,7 @@ abstract class ActionableAbility extends Ability {
 		}
 		$this->staged = new \SplObjectStorage();
 
-		$enabled = ExtensibleAbilitiesRuntime::is_enabled() && $this->is_extensible();
+		$enabled = ExtensibleAbilitiesRuntime::is_enabled();
 		$writes  = $enabled && $this->writes_extension_fields();
 		$updates = $writes ? $this->prepare_fields( $input['extensions'] ?? array(), $this->get_resource() ) : array();
 		if ( is_wp_error( $updates ) ) {
@@ -275,6 +282,19 @@ abstract class ActionableAbility extends Ability {
 		$sent = array();
 		foreach ( $objects as list( $object, $fields ) ) {
 			$this->apply_fields( $object, $fields, $sent, $refused );
+		}
+
+		if ( ! $core_refused ) {
+			try {
+				$error = $this->after_field_writes( $subject );
+			} catch ( \Throwable $e ) {
+				$this->log_failure( 'change', $e );
+				return self::save_failed();
+			}
+			$core_refused = is_wp_error( $error );
+			if ( is_wp_error( $error ) ) {
+				$refused->merge_from( $error );
+			}
 		}
 
 		$deleting = $core_refused ? array() : $this->with_resources( $this->get_objects_to_delete() );
@@ -318,6 +338,11 @@ abstract class ActionableAbility extends Ability {
 		if ( is_wp_error( $saved ) ) {
 			$this->clean_rolled_back_objects( $objects, $this->with_resources( array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) ) );
 			return $saved;
+		}
+		try {
+			$this->after_commit();
+		} catch ( \Throwable $e ) {
+			$this->log_failure( 'after_commit', $e );
 		}
 		$id = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
 		if ( $enabled ) {
@@ -683,7 +708,7 @@ abstract class ActionableAbility extends Ability {
 	 */
 	protected function prepare_properties( array $args ): array {
 		$args['execute_callback'] = array( $this, 'execute_change' );
-		if ( is_array( $args['input_schema'] ?? null ) && ExtensibleAbilitiesRuntime::is_enabled() && $this->is_extensible() && $this->writes_extension_fields() ) {
+		if ( is_array( $args['input_schema'] ?? null ) && ExtensibleAbilitiesRuntime::is_enabled() && $this->writes_extension_fields() ) {
 			$args['input_schema'] = $this->add_extensions_input_schema( $args['input_schema'] );
 		}
 		return parent::prepare_properties( $args );

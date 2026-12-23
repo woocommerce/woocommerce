@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderStatusPreviewTrait;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 
@@ -27,18 +28,19 @@ class OrderUpdate extends ActionableAbility {
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
 	use OrderEditTrait;
+	use OrderStatusPreviewTrait;
+
+	/**
+	 * The status that an extension field set, for save() to change once the lines and the totals are saved.
+	 *
+	 * @var string|null
+	 */
+	private ?string $new_status = null;
 
 	/**
 	 * Ability name.
 	 */
 	public const ABILITY_NAME = 'woocommerce/order-update';
-
-	/**
-	 * Product lines that change() removed, for the stock change in save().
-	 *
-	 * @var array<int, \WC_Order_Item_Product>
-	 */
-	private array $removed_product_lines = array();
 
 	/**
 	 * Get the ability registration arguments.
@@ -83,15 +85,6 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability writes no extension fields and runs no validators for now, with the feature on or off.
-	 *
-	 * @return bool
-	 */
-	protected function is_extensible(): bool {
-		return false;
-	}
-
-	/**
 	 * Load the order to change.
 	 *
 	 * @param array $input Ability input.
@@ -124,8 +117,8 @@ class OrderUpdate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	public function change( $subject, array $input ) {
-		$this->removed_product_lines = array();
-		$this->reset_line_changes();
+		$this->new_status = null;
+		$this->reset_line_changes( $subject );
 
 		$refused = new \WP_Error();
 		foreach ( array( 'billing', 'shipping' ) as $address_type ) {
@@ -144,36 +137,44 @@ class OrderUpdate extends ActionableAbility {
 			$refused->merge_from( $error );
 		}
 
-		if ( empty( $input['remove_items'] ) && empty( $input['shipping_lines'] ) && empty( $input['line_items'] ) ) {
-			return $refused->has_errors() ? $refused : null;
-		}
-
-		if ( ! $subject->is_editable() ) {
-			$refused->add(
-				'woocommerce_order_not_editable',
-				sprintf(
-					/* translators: %s: order status slug. */
-					__( 'The lines of an order with the "%s" status cannot change. Move the order to an editable status, such as on-hold, with the woocommerce/order-update-status ability, then send the change again.', 'woocommerce' ),
-					$subject->get_status()
-				),
-				array( 'status' => 400 )
-			);
-			return $refused;
-		}
-
-		$error = $this->change_lines( $subject, $input );
-		if ( is_wp_error( $error ) ) {
-			$refused->merge_from( $error );
+		if ( ! empty( $input['remove_items'] ) || ! empty( $input['shipping_lines'] ) || ! empty( $input['line_items'] ) ) {
+			$error = $this->editable ? $this->change_lines( $subject, $input ) : self::order_not_editable( $subject );
+			if ( is_wp_error( $error ) ) {
+				$refused->merge_from( $error );
+			}
 		}
 
 		return $refused->has_errors() ? $refused : null;
 	}
 
 	/**
+	 * Check and total the lines once the field writes are applied. On an order that is not editable, the
+	 * call is refused when a field adds or removes a line or changes the data of one.
+	 *
+	 * @param \WC_Order $subject Order.
+	 * @return null|\WP_Error
+	 */
+	protected function after_field_writes( $subject ): ?\WP_Error {
+		return $this->finish_line_changes( $subject );
+	}
+
+	/**
+	 * Take the status that a field set off the order, so the order is saved and totalled with its old status first.
+	 *
+	 * @param object $subject Order.
+	 */
+	protected function after_validators( $subject ): void {
+		if ( $subject instanceof \WC_Order && array_key_exists( 'status', $subject->get_changes() ) ) {
+			$this->new_status = self::end_status_preview( $subject );
+		}
+	}
+
+	/**
 	 * Save the order, recalculate it, and change the product
 	 * stock of the changed lines in the same way as the order screen. A removed line restores its stock before
 	 * the save, because the save deletes the line that holds the reduced amount. After a successful save, one
-	 * order note lists the stock changes, in the same format as the order screen.
+	 * order note lists the stock changes, in the same format as the order screen. A status that a field set comes
+	 * last, so its hooks see the saved lines and the final total, and reduce the stock once.
 	 *
 	 * @param \WC_Order $subject Changed order.
 	 * @return null|\WP_Error
@@ -181,13 +182,7 @@ class OrderUpdate extends ActionableAbility {
 	public function save( $subject ) {
 		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
 
-		$stock_notes = array();
-		foreach ( $this->removed_product_lines as $item ) {
-			$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
-			if ( is_array( $changed_stock ) ) {
-				$stock_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
-			}
-		}
+		$stock_notes = $this->prepare_removed_lines();
 
 		$added = $this->add_queued_products( $subject );
 
@@ -224,7 +219,7 @@ class OrderUpdate extends ActionableAbility {
 			$subject->add_order_note( sprintf( __( 'Adjusted stock: %s', 'woocommerce' ), implode( ', ', $stock_notes ) ), 0, true, array( 'note_group' => OrderNoteGroup::PRODUCT_STOCK ) );
 		}
 
-		return null;
+		return null === $this->new_status ? null : self::update_status( $subject, $this->new_status );
 	}
 
 	/**
@@ -263,10 +258,6 @@ class OrderUpdate extends ActionableAbility {
 				continue;
 			}
 
-			if ( $item instanceof \WC_Order_Item_Product ) {
-				$this->removed_product_lines[] = $item;
-			}
-
 			$order->remove_item( $item_id );
 		}
 
@@ -276,8 +267,6 @@ class OrderUpdate extends ActionableAbility {
 				$refused->merge_from( $error );
 			}
 		}
-
-		$product_added = false;
 
 		foreach ( $input['line_items'] ?? array() as $line ) {
 			if ( empty( $line['id'] ) === empty( $line['product_id'] ) ) {
@@ -292,17 +281,14 @@ class OrderUpdate extends ActionableAbility {
 			$error = empty( $line['id'] ) ? $this->add_product_line( $order, $line ) : $this->change_product_line( $order, $line );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
-				continue;
 			}
-
-			$product_added = $product_added || empty( $line['id'] );
 		}
 
 		if ( $refused->has_errors() ) {
 			return $refused;
 		}
 
-		$this->stage_line_totals( $order, $product_added );
+		$this->lines_sent = true;
 
 		return null;
 	}
