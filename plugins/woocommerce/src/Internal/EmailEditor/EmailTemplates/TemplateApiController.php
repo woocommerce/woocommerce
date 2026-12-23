@@ -46,7 +46,7 @@ class TemplateApiController {
 			$new_from_name = $data['sender_settings']['from_name'] ?? null;
 
 			if ( null !== $new_from_name ) {
-				update_option( 'woocommerce_email_from_name', $new_from_name );
+				update_option( 'woocommerce_email_from_name', wc_clean( $new_from_name ) );
 			}
 
 			$new_from_address = $data['sender_settings']['from_address'] ?? null;

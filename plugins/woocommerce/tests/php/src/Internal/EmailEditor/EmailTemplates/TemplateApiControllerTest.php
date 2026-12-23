@@ -81,6 +81,25 @@ class TemplateApiControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Test that saveData stores the sender name as plain text.
+	 */
+	public function testItSavesSenderNameAsPlainText(): void {
+		$template       = new \WP_Block_Template();
+		$template->slug = WooEmailTemplate::TEMPLATE_SLUG;
+
+		$data = array(
+			'sender_settings' => array(
+				'from_name'    => '<b>New</b> Store',
+				'from_address' => 'new@example.com',
+			),
+		);
+
+		$this->template_api_controller->save_template_data( $data, $template );
+
+		$this->assertSame( 'New Store', get_option( 'woocommerce_email_from_name' ) );
+	}
+
+	/**
 	 * Test that saveTemplateData does not update settings for non-WooCommerce templates.
 	 */
 	public function testItDoesNotSaveTemplateDataForNonWooTemplate(): void {

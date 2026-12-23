@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\EmailEditor\PersonalizationTags;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Logger\Email_Editor_Logger;
+use Automattic\WooCommerce\EmailEditor\Engine\Personalizer;
 use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tags_Registry;
 use Automattic\WooCommerce\Internal\EmailEditor\PersonalizationTags\SiteTagsProvider;
 use WC_Unit_Test_Case;
@@ -47,6 +48,22 @@ class SiteTagsProviderTest extends WC_Unit_Test_Case {
 		$order->set_created_via( 'pos-rest-api' );
 
 		$this->assertSame( 'Market Stall', $this->value( array( 'order' => $order ) ) );
+	}
+
+	/**
+	 * @testdox Shows the point of sale store name as text in HTML content.
+	 */
+	public function test_site_title_for_pos_order_is_escaped_in_html(): void {
+		update_option( 'woocommerce_pos_store_name', '&lt;b&gt;Market&lt;/b&gt; Stall' );
+		$order = wc_create_order();
+		$order->set_created_via( 'pos-rest-api' );
+		$personalizer = new Personalizer( $this->registry );
+		$personalizer->set_context( array( 'order' => $order ) );
+
+		$html = $personalizer->personalize_content( '<p><!--[woocommerce/site-title]--></p>' );
+
+		$this->assertStringContainsString( '&lt;b&gt;Market&lt;/b&gt; Stall', $html );
+		$this->assertStringNotContainsString( '<b>', $html );
 	}
 
 	/**

@@ -68,6 +68,7 @@ class StoreTagsProvider extends AbstractTagProvider {
 				array(),
 				null,
 				array( Integration::EMAIL_POST_TYPE ),
+				Personalization_Tag::VALUE_TYPE_TEXT,
 			)
 		);
 
@@ -82,6 +83,7 @@ class StoreTagsProvider extends AbstractTagProvider {
 				array(),
 				null,
 				array( Integration::EMAIL_POST_TYPE ),
+				Personalization_Tag::VALUE_TYPE_TEXT,
 			)
 		);
 
