@@ -18,7 +18,7 @@ class CartMapper {
 	 * Build the UCP cart payload.
 	 *
 	 * @param array                $cart Store API cart response, as nested arrays.
-	 * @param string               $cart_id Cart identifier (a Store API cart token).
+	 * @param string               $cart_id Cart identifier.
 	 * @param array<string, mixed> $context Optional `messages` to merge in, and the `discount_codes` the request submitted.
 	 * @return array
 	 */
@@ -45,6 +45,10 @@ class CartMapper {
 			is_array( $context['messages'] ?? null ) ? $context['messages'] : array(),
 			$this->error_messages( (array) ( $cart['errors'] ?? array() ) )
 		);
+		$warning  = Utils::minor_unit_warning( $payload['currency'], (int) ( $cart['totals']['currency_minor_unit'] ?? wc_get_price_decimals() ) );
+		if ( null !== $warning ) {
+			$messages[] = $warning;
+		}
 		if ( ! empty( $messages ) ) {
 			$payload['messages'] = $messages;
 		}
@@ -55,7 +59,7 @@ class CartMapper {
 	/**
 	 * Build the UCP line items.
 	 *
-	 * `item.id` is the variation id for variations, matching the ids catalog hands out.
+	 * `item.id` is the variant id for variations, matching the ids catalog hands out.
 	 *
 	 * @param array $items Store API cart items.
 	 * @return array
@@ -75,7 +79,7 @@ class CartMapper {
 			}
 
 			$item = array(
-				'id'    => (string) $cart_item['id'],
+				'id'    => (string) ( $cart_item['catalog_id'] ?? $cart_item['id'] ),
 				'title' => $title,
 				'price' => (int) $cart_item['prices']['price'],
 			);
@@ -224,14 +228,19 @@ class CartMapper {
 	/**
 	 * Build the URL that hands the cart to the buyer's own browser.
 	 *
-	 * `WC_Session_Handler` restores or clones the guest session named by the `session`
-	 * argument, so the shopper lands on checkout holding this cart.
+	 * `WC_Session_Handler` clones the cart of the guest session named by the `session`
+	 * argument. That is a link token, never the cart id: the URL is shared, and the id is a credential.
 	 *
 	 * @param string $cart_id Cart identifier.
 	 * @return string
 	 */
 	public function continue_url( string $cart_id ): string {
-		$continue_url = add_query_arg( 'session', $cart_id, wc_get_cart_url() );
+		$customer_id  = Utils::session_id_payload( $cart_id )['user_id'];
+		$continue_url = wc_get_cart_url();
+
+		if ( '' !== $customer_id ) {
+			$continue_url = add_query_arg( 'session', CartTokenUtils::get_cart_link_token( $customer_id ), $continue_url );
+		}
 
 		/**
 		 * Filters the URL a UCP cart hands the buyer for completing the purchase.
@@ -251,7 +260,7 @@ class CartMapper {
 	 * @return string RFC 3339 timestamp, or '' when the token carries no expiry.
 	 */
 	private function expires_at( string $cart_id ): string {
-		$expiry = (int) ( CartTokenUtils::get_cart_token_payload( $cart_id )['exp'] ?? 0 );
+		$expiry = Utils::session_id_payload( $cart_id )['exp'];
 
 		return $expiry > 0 ? gmdate( 'c', $expiry ) : '';
 	}

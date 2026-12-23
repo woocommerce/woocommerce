@@ -243,7 +243,7 @@ class ReadinessRestController extends RestApiControllerBase {
 	}
 
 	/**
-	 * Turn UCP on or off. A failing required check keeps it from being turned on, and that request answers 409.
+	 * Turn UCP on or off. It turns on while a required check fails, with status needs_attention.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -252,21 +252,11 @@ class ReadinessRestController extends RestApiControllerBase {
 	protected function set_ucp_enabled( WP_REST_Request $request ) {
 		$enable = (bool) $request->get_param( 'enabled' );
 		$result = $this->ucp_switch->set_enabled( $enable );
-		if ( $enable && ! $result['enabled'] && array() === $result['failing_checks'] ) {
+		if ( $enable && ! $result['enabled'] ) {
 			return new \WP_Error(
 				'woocommerce_ucp_not_changed',
 				__( 'UCP could not be turned on. Try again.', 'woocommerce' ),
 				array( 'status' => 500 )
-			);
-		}
-		if ( $enable && ! $result['enabled'] ) {
-			return new \WP_Error(
-				'woocommerce_ucp_required_checks_failing',
-				__( 'Finish the required setup checks before letting agents shop your store.', 'woocommerce' ),
-				array(
-					'status'         => 409,
-					'failing_checks' => $result['failing_checks'],
-				)
 			);
 		}
 		return $result;
@@ -315,7 +305,7 @@ class ReadinessRestController extends RestApiControllerBase {
 				'context' => array( 'view' ),
 			),
 			'last_checked' => array(
-				'description' => __( 'When the store was last checked, as text.', 'woocommerce' ),
+				'description' => __( 'When the store was last checked, or that the first check didn’t start, as text.', 'woocommerce' ),
 				'type'        => 'string',
 				'context'     => array( 'view' ),
 			),

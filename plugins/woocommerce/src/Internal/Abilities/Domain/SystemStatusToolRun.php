@@ -26,7 +26,6 @@ class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefini
 		'clear_expired_transients',
 		'clear_template_cache',
 		'clear_system_status_theme_info_cache',
-		'recount_terms',
 		'regenerate_product_lookup_tables',
 		'repair_coupons_lookup_table',
 	);
@@ -91,7 +90,7 @@ class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefini
 
 		if ( ! isset( $tools[ $id ] ) || ! is_array( $tools[ $id ] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_system_status_tool_not_found',
+				'woocommerce_system_status_tool_not_found',
 				__( 'This status tool is not available on this store.', 'woocommerce' ),
 				array( 'status' => 404 )
 			);
@@ -121,7 +120,7 @@ class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefini
 
 		if ( empty( $result['success'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_system_status_tool_failed',
+				'woocommerce_system_status_tool_failed',
 				'' !== $message ? $message : __( 'The status tool did not run.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

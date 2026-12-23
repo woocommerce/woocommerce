@@ -292,7 +292,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 			'An email search matches the whole address, so it cannot spell one out.'
 		);
 		$this->assertSame(
-			'woocommerce_ability_customer_search_unsupported',
+			'woocommerce_ability_search_unsupported',
 			$this->sut->execute(
 				array(
 					'search'    => $email . ',other@example.test',
@@ -306,7 +306,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array(), $result['customers'], 'A whitespace-only search matches no one, not everyone.' );
 		$this->assertSame( 0, $result['total'] );
 
-		$this->assertSame( 'woocommerce_ability_customer_search_unsupported', $this->sut->execute( array( 'search' => '0' ) )->get_error_code(), 'A search of "0" is refused rather than read as no search.' );
+		$this->assertSame( 'woocommerce_ability_search_unsupported', $this->sut->execute( array( 'search' => '0' ) )->get_error_code(), 'A search of "0" is refused rather than read as no search.' );
 
 		$encoded_user = self::factory()->user->create(
 			array(
@@ -462,7 +462,20 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 
 		$members = static fn( bool $value ) => $input + array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'members' => $value ) ) ) );
 		$this->assertSame( array( $registered[1][0] ), array_column( $ability->execute( $members( true ) )['customers'], 'id' ), 'An extension filter narrows include instead of adding to it.' );
-		$this->assertSame( 'woocommerce_ability_extension_filter_failed', $ability->execute( $members( false ) )->get_error_code(), 'A customer filter can only include user IDs.' );
+		$this->assertEqualsCanonicalizing( array( $registered[0][0], $guest ), array_column( $ability->execute( $members( false ) )['customers'], 'id' ), 'An extension filter excludes by user ID and keeps guests.' );
+		$listed = $ability->execute( array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'members' => false ) ) ) ) );
+		$this->assertNotContains( $registered[1][0], array_column( $listed['customers'], 'id' ), 'An extension filter also excludes when include is not set.' );
+
+		global $wpdb;
+		$break      = static fn( string $query ): string => str_contains( $query, 'WHERE user_id IN' ) ? 'SELECT missing_column FROM ' . $wpdb->users : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+		add_filter( 'query', $break );
+		$failed = $ability->execute( $members( false ) );
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+		$this->assertWPError( $failed, 'A failed lookup of the excluded users fails the call instead of listing them.' );
+		$this->assertSame( 'woocommerce_ability_extension_filter_failed', $failed->get_error_code() );
+		$this->assertStringStartsWith( 'The "test-ext.members" filter failed.', $failed->get_error_message() );
 
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$this->assertSame( $baseline, CustomersQuery::execute( $input ) );
@@ -478,7 +491,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute();
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_customer_analytics_disabled', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_analytics_disabled', $result->get_error_code() );
 	}
 
 	/**

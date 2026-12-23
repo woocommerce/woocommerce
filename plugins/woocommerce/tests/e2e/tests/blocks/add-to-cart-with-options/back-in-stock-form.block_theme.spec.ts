@@ -8,7 +8,7 @@ import {
 	expect,
 	getProductAttributeIds,
 	guestFile,
-	wpCLI,
+	overrideOptions,
 } from '@woocommerce/e2e-utils';
 
 /**
@@ -27,31 +27,33 @@ import {
 type Product = { id: number; name: string; slug: string; permalink: string };
 
 const test = base.extend< {
-	// Creates a product and a `single-product-<slug>` template that renders it
-	// with the Add to Cart + Options block. The serial project's database reset
-	// removes both after the test.
+	// Creates a hidden product and a `single-product-<slug>` template that
+	// renders it with the Add to Cart + Options block. Both are deleted after
+	// the test.
 	createProductPage: (
 		data: Record< string, unknown >
 	) => Promise< Product >;
 } >( {
-	createProductPage: async ( { requestUtils }, use ) => {
+	createProductPage: async (
+		{ requestUtils, createHiddenProduct, cleanup },
+		use
+	) => {
 		// eslint-disable-next-line react-hooks/rules-of-hooks -- Playwright's fixture `use`, not a React hook.
 		await use( async ( data ) => {
-			const product = await requestUtils.rest< Product >( {
-				method: 'POST',
-				path: 'wc/v3/products',
-				data: {
-					name: `BIS Block ${ randomUUID().slice( 0, 8 ) }`,
-					regular_price: '10',
-					...data,
-				},
-			} );
-			await requestUtils.createTemplate( 'wp_template', {
+			const product = ( await createHiddenProduct( {
+				name: `BIS Block ${ randomUUID().slice( 0, 8 ) }`,
+				regular_price: '10',
+				...data,
+			} ) ) as Product;
+			const template = await requestUtils.createTemplate( 'wp_template', {
 				slug: `single-product-${ product.slug }`,
 				title: `Single Product ${ product.slug }`,
 				content:
 					'<!-- wp:woocommerce/store-notices /--><!-- wp:woocommerce/add-to-cart-with-options /-->',
 			} );
+			cleanup( () =>
+				requestUtils.revertTemplate( 'wp_template', template.id )
+			);
 			return product;
 		} );
 	},
@@ -60,9 +62,13 @@ const test = base.extend< {
 test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 	test.use( { storageState: guestFile } );
 
-	test.beforeEach( async () => {
-		await wpCLI( `option update ${ BIS_FEATURE_OPTION } yes` );
-		await wpCLI( `option update ${ BIS_OPTIONS.allowSignups } yes` );
+	test.beforeEach( async ( { context } ) => {
+		await overrideOptions( context, {
+			[ BIS_FEATURE_OPTION ]: 'yes',
+			[ BIS_OPTIONS.allowSignups ]: 'yes',
+			[ BIS_OPTIONS.requireAccount ]: 'no',
+			[ BIS_OPTIONS.doubleOptIn ]: 'no',
+		} );
 	} );
 
 	test( 'renders after the block for an out-of-stock simple product', async ( {
@@ -135,6 +141,8 @@ test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 			outOfStockVariationId = create[ 0 ].id;
 		} );
 
+		// Blue is out of stock for every size, so its chips, and the size
+		// chips once Blue is selected, add the stock status to their name.
 		const chip = ( page: Page, attribute: string, option: string ) =>
 			page
 				.locator( '.wp-block-add-to-cart-with-options' )
@@ -150,8 +158,8 @@ test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 			await page.goto( product.permalink );
 			await expect( form ).toBeHidden();
 
-			await chip( page, 'Color', 'Blue' ).click();
-			await chip( page, 'Size', 'Large' ).click();
+			await chip( page, 'Color', 'Blue, out of stock' ).click();
+			await chip( page, 'Size', 'Large, out of stock' ).click();
 
 			await expect( form ).toBeVisible();
 			await expect( bisTargetProductInput( page ) ).toHaveValue(
@@ -189,18 +197,18 @@ test.describe( 'Add to Cart + Options Block: Back in Stock form', () => {
 			const form = bisFormLocator( page );
 
 			await page.goto( product.permalink );
-			await chip( page, 'Color', 'Blue' ).click();
-			await chip( page, 'Size', 'Large' ).click();
+			await chip( page, 'Color', 'Blue, out of stock' ).click();
+			await chip( page, 'Size', 'Large, out of stock' ).click();
 			await expect( form ).toBeVisible();
 
 			await chip( page, 'Color', 'Red' ).click();
 			await expect( form ).toBeHidden();
 
-			await chip( page, 'Color', 'Blue' ).click();
+			await chip( page, 'Color', 'Blue, out of stock' ).click();
 			await expect( form ).toBeVisible();
 
 			// Clicking the selected chip clears it.
-			await chip( page, 'Size', 'Large' ).click();
+			await chip( page, 'Size', 'Large, out of stock' ).click();
 			await expect( form ).toBeHidden();
 			await expect( bisTargetProductInput( page ) ).toHaveValue(
 				String( product.id )

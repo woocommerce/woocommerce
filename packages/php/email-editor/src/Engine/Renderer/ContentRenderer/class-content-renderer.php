@@ -14,6 +14,7 @@ use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Fallback;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Post_Content;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 use WP_Block_Template;
 use WP_Block_Type_Registry;
@@ -262,16 +263,40 @@ class Content_Renderer {
 
 		$this->set_template_globals( $post, $template );
 		$this->initialize();
+		$allows_color_functions = Styles_Helper::start_allowing_color_functions();
 		try {
+			$rendered_html = $this->render_template_html();
+			$styles        = $this->collect_styles( $post );
+		} finally {
+			if ( $allows_color_functions ) {
+				Styles_Helper::stop_allowing_color_functions();
+			}
+		}
+
+		return array(
+			'html'   => $rendered_html,
+			'styles' => $styles,
+		);
+	}
+
+	/**
+	 * Renders the block template, firing the render start and end actions around it.
+	 */
+	private function render_template_html(): string {
+		try {
+			$this->theme_controller->begin_render_cache();
 			/**
 			 * Fires when rendering an email's content is about to start.
 			 *
 			 * @since 2.9.2
 			 */
 			do_action( 'woocommerce_email_editor_render_start' );
+			// Listeners can change theme filters for the render, after a theme was already cached.
+			$this->theme_controller->clear_render_cache();
 			$rendered_html = get_the_block_template_html();
 		} finally {
 			$this->reset();
+			$this->theme_controller->end_render_cache();
 			/**
 			 * Fires when rendering an email's content has finished, whether it succeeded or threw.
 			 *
@@ -282,12 +307,10 @@ class Content_Renderer {
 			 * @since 2.18.0
 			 */
 			do_action( 'woocommerce_email_editor_render_end' );
+			$this->theme_controller->clear_render_cache();
 		}
 
-		return array(
-			'html'   => $rendered_html,
-			'styles' => $this->collect_styles( $post ),
-		);
+		return $rendered_html;
 	}
 
 	/**
@@ -474,6 +497,10 @@ class Content_Renderer {
 	 * @return string The content wrapped with horizontal padding, or unchanged if no padding.
 	 */
 	private function add_root_horizontal_padding( string $content, array $email_attrs ): string {
+		if ( ! Html_Processing_Helper::has_visible_content( $content ) ) {
+			return $content;
+		}
+
 		$padding_left  = $this->sum_padding_values(
 			$email_attrs['root-padding-left'] ?? null,
 			$email_attrs['container-padding-left'] ?? null

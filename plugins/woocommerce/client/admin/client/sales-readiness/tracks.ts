@@ -7,6 +7,7 @@ import { recordEvent } from '@woocommerce/tracks';
  * Internal dependencies
  */
 import type { ReadinessView } from './types';
+import { overviewFixFirst } from './overview-fix-first';
 
 /** Where the event happened: AI shopping health, the AI tools Overview, or AI shopping. */
 export type Surface = 'page' | 'overview' | 'shopping';
@@ -44,7 +45,10 @@ export function viewedProps( view: ReadinessView, surface: Surface ): Props {
 		surface,
 		checked: view.checked,
 		pending: view.run.pending,
-		fix_first_count: view.fix_first?.items.length ?? 0,
+		fix_first_count:
+			surface === 'overview'
+				? overviewFixFirst( view ).length
+				: ( view.fix_first?.items.length ?? 0 ),
 		open_count: counts.open,
 		required_count: counts.required,
 		unknown_count: counts.unknown,

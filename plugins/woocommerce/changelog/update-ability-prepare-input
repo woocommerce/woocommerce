@@ -1,4 +1,0 @@
-Significance: patch
-Type: update
-
-WooCommerce abilities over MCP now need MCP Adapter 0.7.2 or later. Stores on an older version see a notice to update it.

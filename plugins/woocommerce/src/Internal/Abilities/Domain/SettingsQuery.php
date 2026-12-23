@@ -137,7 +137,7 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 */
 	public static function get_group_fields( string $group ) {
 		if ( ! in_array( $group, array_column( SettingsGroupsQuery::get_groups(), 'id' ), true ) ) {
-			return new \WP_Error( 'woocommerce_ability_settings_group_not_found', __( 'Settings group not found.', 'woocommerce' ), array( 'status' => 404 ) );
+			return new \WP_Error( 'woocommerce_settings_group_not_found', __( 'Settings group not found.', 'woocommerce' ), array( 'status' => 404 ) );
 		}
 		/**
 		 * Filters registered fields for a settings group.

@@ -290,7 +290,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		remove_filter( 'woocommerce_payment_gateways', $register );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_needs_setup', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_needs_setup', $result->get_error_code() );
 		$this->assertSame( array( 'enabled' => 'no' ), get_option( 'woocommerce_unconnected_gateway_settings' ) );
 	}
 
@@ -409,6 +409,48 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should move a gateway saved above the maximum integer position first, and report the position checkout lists.
+	 */
+	public function test_moves_a_gateway_saved_above_max_int_first(): void {
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				'bacs'   => 0,
+				'cheque' => 1,
+				'cod'    => 1.0e19,
+			)
+		);
+		self::reload_payment_gateways();
+
+		$result = $this->move_gateway( 'cod', 0 );
+
+		$listed = array_search( 'cod', wp_list_pluck( WC()->payment_gateways()->payment_gateways, 'id' ), true );
+		$this->assertSame( 0, $listed, 'Checkout should list Cash on delivery first.' );
+		$this->assertSame( $listed, $result['payment_gateway']['order'], 'The response should give the position checkout uses.' );
+	}
+
+	/**
+	 * @testdox Should report the position checkout lists for a gateway saved after the first unordered gateway.
+	 */
+	public function test_reports_the_listed_position_among_unordered_gateways(): void {
+		update_option( 'woocommerce_gateway_order', array( 'bacs' => 1000 ) );
+		self::reload_payment_gateways();
+
+		$result = $this->run_ability(
+			'woocommerce/payment-gateway-update',
+			array(
+				'id'    => 'bacs',
+				'title' => 'Wire transfer',
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$listed = array_search( 'bacs', wp_list_pluck( WC()->payment_gateways()->payment_gateways, 'id' ), true );
+		$this->assertSame( 1, $listed, 'Checkout should list Direct bank transfer after Check payments.' );
+		$this->assertSame( $listed, $result['payment_gateway']['order'], 'The response should give the position checkout uses.' );
+	}
+
+	/**
 	 * @testdox Should refuse a title that is empty once markup and whitespace are removed, and keep the saved title.
 	 *
 	 * @testWith ["   "]
@@ -430,7 +472,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_title_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_title_invalid', $result->get_error_code() );
 		$this->assertSame( 'Check payments', get_option( 'woocommerce_cheque_settings' )['title'] );
 	}
 
@@ -447,7 +489,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -574,7 +616,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Rebuild the loaded payment gateways from the current options, since init() only appends.
+	 * Rebuild the loaded payment gateways from the current options.
 	 */
 	private static function reload_payment_gateways(): void {
 		WC()->payment_gateways()->payment_gateways = array();

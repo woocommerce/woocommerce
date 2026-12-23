@@ -318,7 +318,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 			$result = $this->run_ability( 'woocommerce/tax-rate-update', array( 'id' => $rate['id'] ) + $locations );
 
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_tax_rate_location_empty', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_tax_rate_location_empty', $result->get_error_code() );
 			$this->assertSame( 400, $result->get_error_data()['status'] );
 			$this->assertStringStartsWith( $position . ' ', $result->get_error_message(), 'The error should name the refused entry.' );
 		}
@@ -341,7 +341,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_rate_location_empty', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_location_empty', $result->get_error_code() );
 		$this->assertStringStartsWith( 'cities[0] ', $result->get_error_message() );
 		$this->assertSame( 0, $this->run_ability( 'woocommerce/tax-rates-query' )['total'], 'No rate should be created.' );
 	}
@@ -425,9 +425,9 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the rate unchanged, without a write, when only the id is sent.
+	 * @testdox Should refuse an update that sends only the id, without a write.
 	 */
-	public function test_update_with_only_id_returns_the_rate(): void {
+	public function test_update_with_only_id_is_refused(): void {
 		$rate    = $this->create_rate( array( 'rate' => '19' ) );
 		$updated = 0;
 		add_action(
@@ -439,24 +439,34 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 
 		$result = $this->run_ability( 'woocommerce/tax-rate-update', array( 'id' => $rate['id'] ) );
 
-		$this->assertSame( array( 'rate' => $rate ), $result );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertSame( 0, $updated, 'No write should happen.' );
 	}
 
 	/**
-	 * @testdox Should refuse a tax class that does not exist, on create and on update.
+	 * @testdox Should explain why an invalid class was refused on create and update.
+	 *
+	 * @testWith ["no-such-class", "There is no tax class no-such-class. Use one of: standard, reduced-rate, zero-rate."]
+	 *           ["", "Tax class cannot be blank. Use one of: standard, reduced-rate, zero-rate."]
+	 *           ["  ", "Tax class cannot be blank. Use one of: standard, reduced-rate, zero-rate."]
+	 *
+	 * @param string $tax_class Class sent to the ability.
+	 * @param string $message   Expected error message.
 	 */
-	public function test_unknown_class_is_refused(): void {
+	public function test_unknown_class_is_refused( string $tax_class, string $message ): void {
 		$create = $this->run_ability(
 			'woocommerce/tax-rate-create',
 			array(
 				'rate'  => '19',
-				'class' => 'no-such-class',
+				'class' => $tax_class,
 			)
 		);
 
 		$this->assertWPError( $create );
-		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $create->get_error_code() );
+		$this->assertSame( $message, $create->get_error_message() );
+		$this->assertSame( 'woocommerce_tax_rate_class_not_found', $create->get_error_code() );
 		$this->assertSame( 400, $create->get_error_data()['status'] );
 		$this->assertSame( 0, $this->run_ability( 'woocommerce/tax-rates-query' )['total'], 'No rate should be created.' );
 
@@ -466,12 +476,13 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 			array(
 				'id'    => $rate['id'],
 				'rate'  => '7',
-				'class' => 'no-such-class',
+				'class' => $tax_class,
 			)
 		);
 
 		$this->assertWPError( $update );
-		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $update->get_error_code() );
+		$this->assertSame( $message, $update->get_error_message() );
+		$this->assertSame( 'woocommerce_tax_rate_class_not_found', $update->get_error_code() );
 		$this->assertSame( '19.0000', $this->run_ability( 'woocommerce/tax-rates-query' )['rates'][0]['rate'], 'The rate should not change.' );
 	}
 
@@ -521,7 +532,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_rate_country_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_country_invalid', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertSame( 0, $this->run_ability( 'woocommerce/tax-rates-query' )['total'], 'No rate should be created.' );
 	}
@@ -539,7 +550,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_tax_rate_state_invalid', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_state_invalid', $refused->get_error_code() );
 		$this->assertStringStartsWith( '"California" is not a state of US.', $refused->get_error_message(), 'The error should quote the state as it was sent.' );
 		$this->assertStringContainsString( 'CA', $refused->get_error_message(), 'The error should list the valid codes.' );
 
@@ -585,7 +596,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_rate_state_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_state_invalid', $result->get_error_code() );
 		$this->assertSame( 'US', $this->run_ability( 'woocommerce/tax-rates-query', array( 'include' => array( $rate['id'] ) ) )['rates'][0]['country'], 'The rate should not change.' );
 
 		$stored_id = \WC_Tax::_insert_tax_rate(
@@ -644,10 +655,52 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_rate_locations_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_locations_failed', $result->get_error_code() );
 		$this->assertSame( 500, $result->get_error_data()['status'] );
 		$rate_id = $result->get_error_data()['rate_id'];
 		$this->assertSame( array(), $this->run_ability( 'woocommerce/tax-rates-query', array( 'include' => array( $rate_id ) ) )['rates'][0]['postcodes'], 'The error should name the rate that lost its postcodes.' );
+	}
+
+	/**
+	 * @testdox Should report a failed rate update and leave the rate and its locations unchanged, even when an updated hook runs a query.
+	 */
+	public function test_failed_rate_update_is_reported(): void {
+		global $wpdb;
+
+		$rate         = $this->create_rate(
+			array(
+				'rate'      => '19',
+				'postcodes' => array( '10115' ),
+			)
+		);
+		$rates_update = "UPDATE `{$wpdb->prefix}woocommerce_tax_rates` SET ";
+		add_filter(
+			'query',
+			static function ( $query ) use ( $rates_update ) {
+				return 0 === strpos( $query, $rates_update ) ? 'UPDATE no_such_table_for_the_rate SET x = 1' : $query;
+			}
+		);
+
+		$suppressed = $wpdb->suppress_errors( true );
+		try {
+			$result = $this->run_ability(
+				'woocommerce/tax-rate-update',
+				array(
+					'id'        => $rate['id'],
+					'rate'      => '16',
+					'postcodes' => array( '10117' ),
+				)
+			);
+		} finally {
+			$wpdb->suppress_errors( $suppressed );
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_tax_rate_update_failed', $result->get_error_code() );
+		$this->assertSame( 500, $result->get_error_data()['status'] );
+		$stored = $this->run_ability( 'woocommerce/tax-rates-query', array( 'include' => array( $rate['id'] ) ) )['rates'][0];
+		$this->assertSame( '19.0000', $stored['rate'] );
+		$this->assertSame( array( '10115' ), $stored['postcodes'] );
 	}
 
 	/**
@@ -662,7 +715,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run_ability( $ability, array( 'id' => PHP_INT_MAX ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_rate_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_not_found', $result->get_error_code() );
 		$this->assertSame( 404, $result->get_error_data()['status'] );
 	}
 
@@ -737,7 +790,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run_ability( 'woocommerce/tax-rate-delete', array( 'id' => $rate['id'] ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_rate_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_delete_failed', $result->get_error_code() );
 		$this->assertSame( 500, $result->get_error_data()['status'] );
 	}
 
@@ -775,7 +828,7 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_tax_rate_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_delete_failed', $result->get_error_code() );
 		$this->assertNotSame( 'before-delete', get_transient( 'shipping-transient-version' ), 'Saved shipping rates should be refreshed even when the check fails.' );
 	}
 

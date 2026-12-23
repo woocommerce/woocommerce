@@ -82,16 +82,17 @@ class Html_Processing_Helper_Test extends \Email_Editor_Integration_Test_Case {
 	 * A tag smuggled in through a ">" in an attribute value must not keep its
 	 * attributes.
 	 *
-	 * The ">" in "<img alt="a><em onclick=alert(1)>x">" belongs to the alt value,
-	 * but the tag span is still cut there, so an <em> falls out of the split. What
-	 * has to hold is that it is rebuilt from the allow-list: the onclick is gone,
-	 * the href below is gone, and the leftover text is escaped rather than markup.
+	 * The ">" in "<img alt="a><em onclick=alert(1)>x">" belongs to the alt value.
+	 * Before WordPress 7.2, kses cuts the tag span there and rebuilds the <em> that
+	 * falls out of the split from the allow-list; from 7.2 it reads the whole value
+	 * and drops the <img>. Either way the onclick and the href below must be gone.
 	 */
 	public function test_sanitize_caption_html_neutralizes_tag_smuggling_via_attribute_values(): void {
-		$this->assertSame(
-			'<em>x"&gt;',
-			Html_Processing_Helper::sanitize_caption_html( '<img alt="a><em onclick=alert(1)>x">' )
-		);
+		$smuggled_handler = Html_Processing_Helper::sanitize_caption_html( '<img alt="a><em onclick=alert(1)>x">' );
+		$this->assertStringNotContainsString( '<img', $smuggled_handler );
+		$this->assertNoEventHandlers( $smuggled_handler );
+		$this->assertStringNotContainsString( '<em onclick', $smuggled_handler );
+		$this->assertStringNotContainsString( '">', $smuggled_handler );
 
 		$smuggled_link = Html_Processing_Helper::sanitize_caption_html( '<img alt="a><a href="javascript:alert(1)">click</a>">' );
 		$this->assertStringNotContainsString( 'href', $smuggled_link );
@@ -148,9 +149,10 @@ class Html_Processing_Helper_Test extends \Email_Editor_Integration_Test_Case {
 	 *
 	 * The executable-element pass matches lazily, so with the closing tag left to a
 	 * backreference every unclosed opening tag costs a scan to the end of the
-	 * caption, and a few hundred kilobytes take seconds. This caption is also large
-	 * enough to exhaust PCRE's backtrack limit, which must leave the author's text
-	 * alone rather than discard the caption.
+	 * caption, and a few hundred kilobytes take seconds.
+	 *
+	 * The text after the tags is not checked: an unclosed <script> turns the rest
+	 * of the caption into script content, which kses drops from WordPress 7.2 on.
 	 */
 	public function test_sanitize_caption_html_handles_many_unclosed_executable_tags(): void {
 		$caption = str_repeat( '<script>', 131072 ) . 'My <strong>caption</strong> text';
@@ -159,8 +161,21 @@ class Html_Processing_Helper_Test extends \Email_Editor_Integration_Test_Case {
 		$result  = Html_Processing_Helper::sanitize_caption_html( $caption );
 		$elapsed = microtime( true ) - $started;
 
-		$this->assertSame( 'My <strong>caption</strong> text', $result );
+		$this->assertStringNotContainsStringIgnoringCase( '<script', $result );
 		$this->assertLessThan( 5, $elapsed, 'Sanitizing a caption of unclosed tags should not take seconds.' );
+	}
+
+	/**
+	 * A caption large enough to exhaust PCRE's backtrack limit in the
+	 * executable-element pass must keep the author's text rather than be discarded.
+	 *
+	 * The void <input> is used because, unlike <script>, it does not swallow the
+	 * text after it, so the text survives on every WordPress version.
+	 */
+	public function test_sanitize_caption_html_keeps_text_after_many_unclosed_executable_tags(): void {
+		$caption = str_repeat( '<input>', 131072 ) . 'My <strong>caption</strong> text';
+
+		$this->assertSame( 'My <strong>caption</strong> text', Html_Processing_Helper::sanitize_caption_html( $caption ) );
 	}
 
 	/**
@@ -199,9 +214,10 @@ class Html_Processing_Helper_Test extends \Email_Editor_Integration_Test_Case {
 			Html_Processing_Helper::sanitize_caption_html( '<div>Not allowed</div><strong>Bold</strong><script>alert("xss")</script><em>italic</em>' )
 		);
 
-		// Void and self-closing elements are covered too; "<br/>" is normalized.
-		$this->assertSame(
-			'<br /><strong>Bold</strong><em>italic</em>',
+		// Void and self-closing elements are covered too. WordPress 7.2 serializes
+		// "<br/>" as "<br>", older versions as "<br />".
+		$this->assertMatchesRegularExpression(
+			'#^<br ?/?><strong>Bold</strong><em>italic</em>$#',
 			Html_Processing_Helper::sanitize_caption_html( '<br/><strong>Bold</strong><hr/><em>italic</em>' )
 		);
 	}
@@ -335,6 +351,43 @@ class Html_Processing_Helper_Test extends \Email_Editor_Integration_Test_Case {
 				'HAS-BACKGROUND wp-block-heading',
 				array( 'HAS-BACKGROUND', 'wp-block-heading' ),
 			),
+		);
+	}
+
+	/**
+	 * Only HTML that shows nothing in an email counts as empty, so its block can be left out without a gap.
+	 *
+	 * Catches a check that treats image, separator or spacer markup as empty, which strips their wrapper,
+	 * padding and gap, or one that misses `<style>`/`<script>`-only HTML (or a doctype or stray closer
+	 * pasted with it), whose block then leaves a blank gap.
+	 *
+	 * @dataProvider visible_content_provider
+	 * @param string $html     HTML to check.
+	 * @param bool   $expected Whether the HTML shows anything.
+	 */
+	public function test_has_visible_content_ignores_only_style_script_comments_and_whitespace( string $html, bool $expected ): void {
+		$this->assertSame( $expected, Html_Processing_Helper::has_visible_content( $html ) );
+	}
+
+	/**
+	 * Data provider for test_has_visible_content_ignores_only_style_script_comments_and_whitespace.
+	 *
+	 * @return array<string, array{string, bool}>
+	 */
+	public function visible_content_provider(): array {
+		return array(
+			'style only'                     => array( '<style>.a { color: red; }</style>', false ),
+			'script, comment and whitespace' => array( "\n<!-- note --><script>var a = 1;</script>\n", false ),
+			'doctype and stray closers'      => array( '<!DOCTYPE html></2></><style>p { color: red; }</style>', false ),
+			'text after a doctype'           => array( '<!DOCTYPE html>Hello', true ),
+			// Browsers turn a lone </p> into an empty <p>, but the CSS inliner's parser drops it like any other.
+			'stray closing tags'             => array( '</div></p></span>', false ),
+			'text after a stray closing tag' => array( '</div>Hello', true ),
+			'text'                           => array( '<style>p { margin: 0; }</style>Hello', true ),
+			'non-breaking space'             => array( '&nbsp;', true ),
+			'image'                          => array( '<img src="https://example.com/a.jpg" alt="">', true ),
+			'separator'                      => array( '<hr class="wp-block-separator">', true ),
+			'spacer'                         => array( '<div style="height:40px" aria-hidden="true" class="wp-block-spacer"></div>', true ),
 		);
 	}
 }

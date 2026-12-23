@@ -9,6 +9,7 @@ const commands = [
 	'install',
 	'makepot',
 	'e2e',
+	'check-wp-env-plugins',
 	'phpunit',
 	'phplint',
 	'phpcs',
@@ -16,8 +17,27 @@ const commands = [
 	'phpcs-baseline',
 ];
 const [ command, ...args ] = process.argv.slice( 2 );
+const localCiCommands = [ 'local-ci-plan', 'local-ci-prepare', 'local-ci-run' ];
 
-if ( commands.includes( command ) ) {
+async function runLocalCi() {
+	const localCi = require( '../src/local-ci' );
+	if ( command === 'local-ci-plan' ) {
+		process.stdout.write(
+			JSON.stringify( await localCi.plan( args ) ) + '\n'
+		);
+	} else if ( command === 'local-ci-prepare' ) {
+		localCi.prepare( args );
+	} else {
+		localCi.run( args );
+	}
+}
+
+if ( localCiCommands.includes( command ) ) {
+	runLocalCi().catch( ( error ) => {
+		process.stderr.write( `${ error.message }\n` );
+		process.exitCode = 1;
+	} );
+} else if ( commands.includes( command ) ) {
 	const result = spawnSync(
 		'bash',
 		[ path.join( __dirname, `${ command }.sh` ), ...args ],
@@ -32,7 +52,10 @@ if ( commands.includes( command ) ) {
 			result.status ?? 128 + constants.signals[ result.signal ];
 	}
 } else {
-	const output = `Usage: woo-extension-tooling <${ commands.join( ' | ' ) }> [args]\n`;
+	const output = `Usage: woo-extension-tooling <${ [
+		...commands,
+		...localCiCommands,
+	].join( ' | ' ) }> [args]\n`;
 	if ( ! command || command === '--help' || command === '-h' ) {
 		process.stdout.write( output );
 	} else {

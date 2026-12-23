@@ -7,12 +7,15 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderStatusPreviewTrait;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
+use Automattic\WooCommerce\Internal\Email\HeldEmails;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
 defined( 'ABSPATH' ) || exit;
@@ -27,6 +30,7 @@ class OrderCreate extends ActionableAbility {
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
 	use OrderEditTrait;
+	use OrderStatusPreviewTrait;
 
 	/**
 	 * Ability name.
@@ -39,12 +43,18 @@ class OrderCreate extends ActionableAbility {
 	public const CREATED_VIA = 'ability';
 
 	/**
-	 * Status that the input sent, or the default status. With the feature off, save() applies it once the order
-	 * has an ID.
+	 * Status that the input sent, or the default status. save() applies it once the order has an ID.
 	 *
 	 * @var string
 	 */
 	private string $status = '';
+
+	/**
+	 * True while the current call holds its emails in a HeldEmails frame that is still open.
+	 *
+	 * @var bool
+	 */
+	private bool $holding_emails = false;
 
 	/**
 	 * Get the ability registration arguments.
@@ -100,6 +110,41 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
+	 * Create the order and hold the transactional emails its save triggers until the order is saved, so a rollback
+	 * drops them. after_commit() releases them. Without a transaction nothing rolls back, so the emails go out at once.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return mixed The ability output, or a WP_Error.
+	 */
+	public function execute_change( $input = null ) {
+		if ( ! DatabaseTransaction::is_enabled() ) {
+			return parent::execute_change( $input );
+		}
+
+		$held_emails          = wc_get_container()->get( HeldEmails::class );
+		$outer_holding_emails = $this->holding_emails;
+		$held_emails->start();
+		$this->holding_emails = true;
+		try {
+			return parent::execute_change( $input );
+		} finally {
+			$this->drop_unreleased_emails( $held_emails );
+			$this->holding_emails = $outer_holding_emails;
+		}
+	}
+
+	/**
+	 * Drop the held emails when the call ended without reaching after_commit(), so the order was not saved.
+	 *
+	 * @param HeldEmails $held_emails Held emails.
+	 */
+	private function drop_unreleased_emails( HeldEmails $held_emails ): void {
+		if ( $this->holding_emails ) {
+			$held_emails->drop();
+		}
+	}
+
+	/**
 	 * Build an order in memory with the store defaults that wc_create_order() sets.
 	 *
 	 * @param array $input Ability input.
@@ -115,15 +160,15 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Set the customer, addresses, payment method and lines in memory, then the status. Every refusal comes back in one error.
+	 * Set the customer, addresses, payment method and lines in memory. save() sets the status. Every refusal comes back in one error.
+	 * The product and shipping lines are the secondary objects, of the `order_item` resource.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @param array     $input   Ability input.
-	 * @return null|\WP_Error
-	 * @throws \WC_Data_Exception When the order class has not adopted a stage method.
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
 	 */
 	public function change( $subject, array $input ) {
-		$this->reset_line_changes();
+		$this->reset_line_changes( $subject );
 		$this->status = $input['status'] ?? $subject->get_status();
 		// Start at pending without recording a transition, so a filtered default such as on-hold still runs its status hooks.
 		$subject->set_object_read( false );
@@ -134,7 +179,7 @@ class OrderCreate extends ActionableAbility {
 		if ( isset( $input['customer_id'] ) ) {
 			if ( is_wp_error( Users::get_user_in_current_site( $input['customer_id'] ) ) ) {
 				$refused->add(
-					'woocommerce_ability_order_customer_not_found',
+					'woocommerce_order_customer_not_found',
 					/* translators: %d: user ID. */
 					sprintf( __( 'User %d is not a user of this site. Send the ID of a customer of this site, or leave out customer_id for a guest order.', 'woocommerce' ), $input['customer_id'] ),
 					array( 'status' => 400 )
@@ -160,15 +205,15 @@ class OrderCreate extends ActionableAbility {
 			$refused->merge_from( $error );
 		}
 
-		foreach ( $input['shipping_lines'] ?? array() as $line ) {
-			$error = self::set_shipping_line( $subject, $line );
+		foreach ( $input['shipping_lines'] ?? array() as $index => $line ) {
+			$error = $this->set_shipping_line( $subject, $line, 'shipping_lines[' . $index . ']' );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
 		}
 
-		foreach ( $input['line_items'] ?? array() as $line ) {
-			$error = $this->add_product_line( $subject, $line );
+		foreach ( $input['line_items'] ?? array() as $index => $line ) {
+			$error = $this->add_product_line( $subject, $line, 'line_items[' . $index . ']' );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
@@ -178,44 +223,53 @@ class OrderCreate extends ActionableAbility {
 			return $refused;
 		}
 
-		if ( ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] ) ) {
-			$this->stage_line_totals( $subject, ! empty( $input['line_items'] ) );
+		$this->lines_sent = ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] );
+
+		// The extension fields and the validators see the status of the call. save() stores the order as pending first.
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			self::preview_status( $subject, $this->status );
 		}
 
-		// Not a manual change, as in REST and wc_create_order(): a new order has no ID for woocommerce_order_edit_status.
-		if ( ExtensibleAbilities::is_enabled() && $subject->get_status() !== $this->status ) {
-			$subject->stage_status( $this->status );
-		}
-
-		return null;
+		return $this->line_objects;
 	}
 
 	/**
-	 * Save the order. With the feature off, the order saves as pending with its lines, is recalculated with the
-	 * methods that save, and then moves to its status with WC_Order::update_status(), which needs an order ID.
+	 * Check the lines once the extension fields are set.
+	 *
+	 * @param \WC_Order $subject New order.
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}>
+	 */
+	protected function after_field_writes( $subject ) {
+		return $this->finish_line_changes( $subject );
+	}
+
+	/**
+	 * Go back to pending for the first save, and keep the status that save() then sets, which a field may have changed.
+	 *
+	 * @param object $subject New order.
+	 */
+	protected function after_validators( $subject ): void {
+		if ( $subject instanceof \WC_Order && ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$this->status = self::end_status_preview( $subject );
+		}
+	}
+
+	/**
+	 * Save the order. The order saves as pending with its lines, is recalculated with the methods that save,
+	 * and then moves to its status with WC_Order::update_status(), which needs an order ID.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		if ( ExtensibleAbilities::is_enabled() ) {
-			return parent::save( $subject );
-		}
-
-		$added = $this->add_queued_products( $subject );
+		$this->attach_queued_products( $subject );
 		$saved = parent::save( $subject );
 		if ( is_wp_error( $saved ) ) {
-			foreach ( $added as $item ) {
-				$item->delete();
-			}
 			return $saved;
 		}
 
 		$recalculated = $this->recalculate_saved_order( $subject );
 		if ( is_wp_error( $recalculated ) ) {
-			foreach ( $added as $item ) {
-				$item->delete();
-			}
 			return $recalculated;
 		}
 
@@ -232,14 +286,35 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
+	 * Attach the product lines that add_product_line() left for the save, with the values that
+	 * WC_Order::add_product() gives a line. The order save writes them, so each line is stored with the order ID.
+	 *
+	 * @param \WC_Order $order New order.
+	 */
+	private function attach_queued_products( \WC_Order $order ): void {
+		foreach ( $this->products_to_add as list( $product, $quantity ) ) {
+			$order->add_item( self::build_product_line( $order, $product, $quantity ) );
+		}
+	}
+
+	/**
+	 * Send the emails of the order, now that it is saved.
+	 */
+	protected function after_commit(): void {
+		if ( $this->holding_emails ) {
+			$this->holding_emails = false;
+			wc_get_container()->get( HeldEmails::class )->release();
+		}
+	}
+
+	/**
 	 * The ability output for the saved order. It includes the lines, so the client gets their IDs.
 	 *
 	 * @param \WC_Order $subject Saved order.
 	 * @return array|\WP_Error
 	 */
 	public function prepare_response( $subject ) {
-		$stored = wc_get_order( $subject->get_id() );
-		$order  = self::format_order_for_response( $stored instanceof \WC_Order ? $stored : $subject, array( 'line_items', 'lines' ) );
+		$order = self::format_saved_order_for_response( $subject, array( 'line_items', 'lines' ) );
 		if ( is_wp_error( $order ) ) {
 			return $order;
 		}
@@ -275,15 +350,18 @@ class OrderCreate extends ActionableAbility {
 					'minItems'    => 1,
 					'items'       => array(
 						'type'                 => 'object',
-						'properties'           => array(
-							'product_id' => array(
-								'type'    => 'integer',
-								'minimum' => 1,
+						'properties'           => self::add_line_extensions_schema(
+							array(
+								'product_id' => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
+								'quantity'   => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
 							),
-							'quantity'   => array(
-								'type'    => 'integer',
-								'minimum' => 1,
-							),
+							'line_item'
 						),
 						'required'             => array( 'product_id' ),
 						'additionalProperties' => false,
@@ -294,10 +372,13 @@ class OrderCreate extends ActionableAbility {
 					'minItems' => 1,
 					'items'    => array(
 						'type'                 => 'object',
-						'properties'           => array(
-							'method_id'    => array( 'type' => 'string' ),
-							'method_title' => array( 'type' => 'string' ),
-							'total'        => array( 'type' => 'string' ),
+						'properties'           => self::add_line_extensions_schema(
+							array(
+								'method_id'    => array( 'type' => 'string' ),
+								'method_title' => array( 'type' => 'string' ),
+								'total'        => array( 'type' => 'string' ),
+							),
+							'shipping'
 						),
 						'required'             => array( 'method_title' ),
 						'additionalProperties' => false,

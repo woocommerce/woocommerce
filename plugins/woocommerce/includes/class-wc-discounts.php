@@ -362,6 +362,8 @@ class WC_Discounts {
 	protected function apply_coupon_percent( $coupon, $items_to_apply ) {
 		$total_discount        = 0;
 		$cart_total            = 0;
+		$items_discount_total  = 0;
+		$items_to_adjust       = array();
 		$limit_usage_qty       = 0;
 		$applied_count         = 0;
 		$adjust_final_discount = true;
@@ -398,19 +400,25 @@ class WC_Discounts {
 			}
 
 			$discount       = wc_round_discount( min( $discounted_price, $discount ), 0 );
-			$cart_total     = $cart_total + $price_to_discount;
 			$total_discount = $total_discount + $discount;
 			$applied_count  = $applied_count + $apply_quantity;
 
 			// Store code and discount amount per item.
 			$this->discounts[ $coupon->get_code() ][ $item->key ] += $discount;
+
+			// Only lines the coupon applies to and that still have a price left can take rounding cents.
+			if ( $apply_quantity > 0 && $discount < $discounted_price ) {
+				$cart_total           = $cart_total + $price_to_discount;
+				$items_discount_total = $items_discount_total + $discount;
+				$items_to_adjust[]    = $item;
+			}
 		}
 
-		// Work out how much discount would have been given to the cart as a whole and compare to what was discounted on all line items.
+		// Work out how much discount would have been given to these lines as a whole and compare to what was discounted on them.
 		$cart_total_discount = wc_round_discount( $cart_total * ( $coupon_amount / 100 ), 0 );
 
-		if ( $total_discount < $cart_total_discount && $adjust_final_discount ) {
-			$total_discount += $this->apply_coupon_remainder( $coupon, $items_to_apply, $cart_total_discount - $total_discount );
+		if ( $items_discount_total < $cart_total_discount && $adjust_final_discount ) {
+			$total_discount += $this->apply_coupon_remainder( $coupon, $items_to_adjust, $cart_total_discount - $items_discount_total );
 		}
 
 		return $total_discount;

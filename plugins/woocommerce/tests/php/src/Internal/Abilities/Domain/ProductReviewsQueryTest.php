@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewsQuery;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
@@ -192,7 +193,7 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_review_invalid_rating_range', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_invalid_rating_range', $result->get_error_code() );
 		$this->assertSame( 400, rest_convert_error_to_response( $result )->get_status() );
 		foreach ( array( 'customer', 'subscriber' ) as $role ) {
 			wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
@@ -200,6 +201,44 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 		}
 		wp_set_current_user( 0 );
 		$this->assertWPError( $this->sut->execute() );
+	}
+
+	/**
+	 * @testdox Should follow the REST product review read check, including the woocommerce_rest_check_permissions filter.
+	 */
+	public function test_permissions_follow_rest_review_check(): void {
+		$deny_reviews = fn( $permission, $context, $object_id, $object_type ) => 'product_review' === $object_type && 'read' === $context && 0 === $object_id ? false : $permission;
+		add_filter( 'woocommerce_rest_check_permissions', $deny_reviews, 10, 4 );
+		$this->assertFalse( $this->sut->check_permissions() );
+		remove_filter( 'woocommerce_rest_check_permissions', $deny_reviews, 10 );
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$manager->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager->ID );
+		$this->assertFalse( $this->sut->check_permissions() );
+	}
+
+	/**
+	 * @testdox Should leave out reviews the woocommerce_rest_check_permissions filter denies, and keep legacy reviews it grants.
+	 */
+	public function test_individual_review_read_denials(): void {
+		$product = \WC_Helper_Product::create_simple_product()->get_id();
+		$granted = $this->review( $product, 5 );
+		$legacy  = $this->review( $product, 4, array( 'comment_type' => 'comment' ) );
+		$denied  = $this->review( $product, 1 );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		add_filter(
+			'woocommerce_rest_check_permissions',
+			fn( $permission, $context, $object_id, $object_type ) => 'product_review' === $object_type && 'read' === $context ? $denied !== $object_id : $permission,
+			10,
+			4
+		);
+
+		$result = $this->sut->execute();
+
+		$this->assertEqualsCanonicalizing( array( $granted, $legacy ), array_column( $result['reviews'], 'id' ) );
+		$this->assertSame( 2, $result['count'] );
+		$this->assertSame( 3, $result['total'] );
 	}
 
 	/**
@@ -539,5 +578,70 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 				)
 			)
 		);
+	}
+
+	/**
+	 * @testdox Should apply the filters of extensions, with the other filters and the page, and refuse the filters while the feature is off.
+	 */
+	public function test_applies_extension_filters(): void {
+		$product  = \WC_Helper_Product::create_simple_product()->get_id();
+		$featured = $this->review( $product, 5 );
+		$listed   = $this->review( $product, 2 );
+		$other    = $this->review( $product, 5 );
+		update_comment_meta( $featured, '_test_featured', 1 );
+		update_comment_meta( $listed, '_test_featured', 1 );
+		add_comment_meta( $featured, '_test_featured', 2 );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'filter'    => 'featured',
+						'schema'    => array( 'type' => 'boolean' ),
+						'callback'  => static fn( bool $value ) => array(
+							// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The test filter reads comment meta.
+							'meta_query' => array(
+								array(
+									'key'     => '_test_featured',
+									'compare' => $value ? 'EXISTS' : 'NOT EXISTS',
+								),
+							),
+						),
+					)
+				);
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'filter'    => 'skipped',
+						'schema'    => array( 'type' => 'array' ),
+						'callback'  => static fn( array $ids ) => array( 'exclude_ids' => $ids ),
+					)
+				);
+			}
+		);
+		$ability = new \WP_Ability( ProductReviewsQuery::get_name(), ProductReviewsQuery::get_registration_args() );
+		$filters = static fn( array $extensions ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => $extensions ) ) );
+
+		$featured_only      = $ability->execute( $filters( array( 'featured' => true ) ) );
+		$past_last_page     = $ability->execute(
+			$filters( array( 'featured' => true ) ) + array(
+				'page'     => 3,
+				'per_page' => 1,
+			)
+		);
+		$rated_and_featured = $ability->execute( $filters( array( 'featured' => true ) ) + array( 'min_rating' => 3 ) );
+		$skipping           = $ability->execute( $filters( array( 'skipped' => array( $featured ) ) ) );
+		$no_match           = $ability->execute( $filters( array( 'skipped' => array( $featured ) ) ) + array( 'include' => array( $featured ) ) );
+
+		$this->assertEqualsCanonicalizing( array( $featured, $listed ), array_column( $featured_only['reviews'], 'id' ) );
+		$this->assertSame( 2, $featured_only['total'] );
+		$this->assertSame( 2, $past_last_page['total'], 'A review with two matching meta rows counts once on an empty page too.' );
+		$this->assertSame( array( $featured ), array_column( $rated_and_featured['reviews'], 'id' ) );
+		$this->assertEqualsCanonicalizing( array( $listed, $other ), array_column( $skipping['reviews'], 'id' ) );
+		$this->assertSame( array(), $no_match['reviews'] );
+		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
+		$this->assertArrayNotHasKey( 'filters', ProductReviewsQuery::get_registration_args()['input_schema']['properties'] );
 	}
 }

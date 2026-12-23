@@ -36,10 +36,18 @@ trait TaxRateAbilityTrait {
 	 * @return \WP_Error
 	 */
 	private static function get_tax_class_not_found_error( string $slug ): \WP_Error {
-		return new \WP_Error(
-			'woocommerce_ability_tax_rate_class_not_found',
+		$classes = implode( ', ', array_merge( array( 'standard' ), \WC_Tax::get_tax_class_slugs() ) );
+		if ( preg_match( '/^\s*$/u', $slug ) ) {
+			/* translators: %s: comma-separated tax class slugs. */
+			$message = sprintf( __( 'Tax class cannot be blank. Use one of: %s.', 'woocommerce' ), $classes );
+		} else {
 			/* translators: 1: tax class slug, 2: comma-separated tax class slugs. */
-			sprintf( __( 'There is no tax class %1$s. Use one of: %2$s.', 'woocommerce' ), $slug, implode( ', ', array_merge( array( 'standard' ), \WC_Tax::get_tax_class_slugs() ) ) ),
+			$message = sprintf( __( 'There is no tax class %1$s. Use one of: %2$s.', 'woocommerce' ), $slug, $classes );
+		}
+
+		return new \WP_Error(
+			'woocommerce_tax_rate_class_not_found',
+			$message,
 			array( 'status' => 400 )
 		);
 	}
@@ -54,7 +62,7 @@ trait TaxRateAbilityTrait {
 		$rate = \WC_Tax::_get_tax_rate( $rate_id, OBJECT );
 		if ( ! $rate instanceof \stdClass ) {
 			return new \WP_Error(
-				'woocommerce_ability_tax_rate_not_found',
+				'woocommerce_tax_rate_not_found',
 				/* translators: %d: tax rate ID. */
 				sprintf( __( 'There is no tax rate with ID %d.', 'woocommerce' ), $rate_id ),
 				array( 'status' => 404 )
@@ -130,7 +138,7 @@ trait TaxRateAbilityTrait {
 
 		if ( ! array_key_exists( $country, WC()->countries->get_countries() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_tax_rate_country_invalid',
+				'woocommerce_tax_rate_country_invalid',
 				/* translators: %s: country code. */
 				sprintf( __( '"%s" is not a valid country. Send an ISO 3166-1 alpha-2 country code, such as GB, or empty for every country.', 'woocommerce' ), $country ),
 				array( 'status' => 400 )
@@ -140,7 +148,7 @@ trait TaxRateAbilityTrait {
 		$states = WC()->countries->get_states( $country );
 		if ( '' !== $state && ! empty( $states ) && ! array_key_exists( $state, $states ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_tax_rate_state_invalid',
+				'woocommerce_tax_rate_state_invalid',
 				/* translators: 1: state sent or kept from the rate, 2: country code, 3: comma-separated state codes. */
 				sprintf( __( '"%1$s" is not a state of %2$s. Send one of these codes, or empty for every state: %3$s.', 'woocommerce' ), $sent_state, $country, implode( ', ', array_keys( $states ) ) ),
 				array( 'status' => 400 )
@@ -172,7 +180,7 @@ trait TaxRateAbilityTrait {
 			$refused = array_intersect( $values, array( '', '*' ) );
 			if ( $refused ) {
 				return new \WP_Error(
-					'woocommerce_ability_tax_rate_location_empty',
+					'woocommerce_tax_rate_location_empty',
 					/* translators: 1: postcodes or cities, 2: zero-based position of the refused entry. */
 					sprintf( __( '%1$s[%2$d] needs a letter or number once HTML tags and percent-encoded characters are removed.', 'woocommerce' ), $field, key( $refused ) ),
 					array( 'status' => 400 )
@@ -220,7 +228,7 @@ trait TaxRateAbilityTrait {
 	 */
 	private static function get_locations_failed_error( int $rate_id, string $field ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_tax_rate_locations_failed',
+			'woocommerce_tax_rate_locations_failed',
 			/* translators: 1: tax rate ID, 2: postcodes or cities. */
 			sprintf( __( 'Tax rate %1$d was saved, but its %2$s were not, so it may now apply everywhere. Send the %2$s again with tax-rate-update.', 'woocommerce' ), $rate_id, $field ),
 			array(

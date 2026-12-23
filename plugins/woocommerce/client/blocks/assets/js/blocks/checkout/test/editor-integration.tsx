@@ -11,6 +11,8 @@ import {
 import { registerCheckoutFilters } from '@woocommerce/blocks-checkout';
 import { type BlockAttributes } from '@wordpress/blocks';
 import { userEvent } from '@testing-library/user-event';
+import { select } from '@wordpress/data';
+import { store as blockEditorStore } from '@wordpress/block-editor';
 
 jest.mock( '@wordpress/data', () =>
 	// eslint-disable-next-line @typescript-eslint/no-require-imports -- Must use require due to Jest mock hoisting
@@ -27,9 +29,12 @@ import {
 import '../index';
 import '../inner-blocks/index';
 
-async function setup( attributes: BlockAttributes ) {
+async function setup(
+	attributes: BlockAttributes,
+	options: { useSubRegistry?: boolean } = {}
+) {
 	const testBlock = [ { name: 'woocommerce/checkout', attributes } ];
-	return initializeEditor( testBlock );
+	return initializeEditor( testBlock, {}, options );
 }
 
 describe( 'Checkout block editor integration', () => {
@@ -134,5 +139,27 @@ describe( 'Checkout block editor integration', () => {
 			name: /Audio/i,
 		} );
 		expect( ContactInformationAudioOption ).not.toBeInTheDocument();
+	} );
+
+	it( 'uses native block locking to keep locked inner blocks in place', async () => {
+		await setup( {}, { useSubRegistry: false } );
+
+		const editor = select( blockEditorStore );
+		await waitFor( () => {
+			expect(
+				editor.getBlocksByName( 'woocommerce/checkout-fields-block' )
+			).toHaveLength( 1 );
+		} );
+
+		const [ checkoutClientId ] = editor.getBlocksByName(
+			'woocommerce/checkout'
+		);
+		const [ fieldsClientId ] = editor.getBlocksByName(
+			'woocommerce/checkout-fields-block'
+		);
+
+		expect( editor.canRemoveBlock( checkoutClientId ) ).toBe( true );
+		expect( editor.canRemoveBlock( fieldsClientId ) ).toBe( false );
+		expect( editor.canMoveBlock( fieldsClientId ) ).toBe( false );
 	} );
 } );

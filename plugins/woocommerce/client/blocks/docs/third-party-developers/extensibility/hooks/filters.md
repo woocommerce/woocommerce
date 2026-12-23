@@ -934,7 +934,7 @@ apply_filters( 'woocommerce_checkout_must_be_logged_in_message', string $message
 
 ### Source
 
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 
 ---
 
@@ -1517,7 +1517,7 @@ Allowed values are 'lazy', 'eager', and 'auto'. Any other value will result in d
 
 | Argument | Type | Description |
 | -------- | ---- | ----------- |
-| $loading_attr | string | The loading attribute. Default 'lazy'. |
+| $loading_attr | string | The loading attribute. Default 'eager' for the first row of a Product Collection that shows the main query, 'lazy' otherwise. |
 | $image_id | int | Target image ID. |
 
 ### Source

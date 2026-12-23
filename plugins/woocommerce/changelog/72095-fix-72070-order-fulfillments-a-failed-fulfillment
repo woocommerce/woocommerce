@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop showing incomplete fulfillment details when they can't be fully loaded.

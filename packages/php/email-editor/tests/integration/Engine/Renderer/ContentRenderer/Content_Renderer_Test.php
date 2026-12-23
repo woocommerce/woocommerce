@@ -356,6 +356,7 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 		}
 
 		$this->assertSame( 1, $ended, 'The end action should fire even when the render throws.' );
+		$this->assertSame( '', safecss_filter_attr( 'color: rgba(0, 0, 0, 0.5)' ), 'The style engine should refuse color functions again.' );
 	}
 
 	/**
@@ -646,6 +647,48 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertEquals( '<p>no padding</p>', $result );
 		$this->assertStringNotContainsString( 'email-root-padding', $result );
 		\WP_Block_Type_Registry::get_instance()->unregister( 'test/no-padding-block' );
+	}
+
+	/**
+	 * A Custom HTML block holding only a `<style>` tag shows nothing, so it must add no wrapper and no gap.
+	 *
+	 * Catches the regression where each such block left an empty wrapper with the block gap (NL-1209):
+	 * three of them opening a post put a blank band above the content. The first visible block gets no
+	 * gap, the next one gets a single gap, and the `<style>` itself still reaches the CSS inliner.
+	 */
+	public function testItLeavesNoWrapperOrGapForHtmlBlocksThatShowNothing(): void {
+		// Custom HTML authors can post unfiltered HTML. Without that capability, kses strips the `<style>` tag.
+		$author_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$this->assertIsInt( $author_id );
+		wp_set_current_user( $author_id );
+		$style_block       = '<!-- wp:html --><style>.elementor-hidden { display: none; }</style><!-- /wp:html -->';
+		$email_post        = $this->create_email_post(
+			$style_block . $style_block . $style_block
+			. '<!-- wp:paragraph --><p>First</p><!-- /wp:paragraph -->'
+			. $style_block
+			. '<!-- wp:paragraph --><p>Second</p><!-- /wp:paragraph -->'
+		);
+		$template          = new \WP_Block_Template();
+		$template->id      = 'template-id';
+		$template->content = '<!-- wp:post-content /-->';
+
+		$html = $this->renderer->render_without_css_inline( $email_post, $template )['html'];
+
+		$wrapper_styles = array();
+		$processor      = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag( array( 'class_name' => 'email-block-layout' ) ) ) {
+			$wrapper_styles[] = $processor->get_attribute( 'style' );
+		}
+		// The wrappers are post-content's, then the two paragraphs'.
+		$this->assertSame( array( '', '', 'margin-top:16px;' ), $wrapper_styles, $html );
+
+		$padding_wrappers = 0;
+		$processor        = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag( array( 'class_name' => 'email-root-padding' ) ) ) {
+			++$padding_wrappers;
+		}
+		$this->assertSame( 2, $padding_wrappers, 'Only the two paragraphs should get the root padding wrapper. ' . $html );
+		$this->assertSame( 4, substr_count( $html, '.elementor-hidden { display: none; }</style>' ), 'Every <style> should still reach the CSS inliner. ' . $html );
 	}
 
 	/**
@@ -1061,6 +1104,109 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test a theme button color with transparency reaches the email as solid hex, since Outlook on Windows drops it otherwise.
+	 *
+	 * @dataProvider transparent_button_color_provider
+	 * @param string $background Button background in the theme.
+	 * @param string $expected Button background in the email.
+	 */
+	public function testItRendersTransparentThemeButtonColorAsSolidHex( string $background, string $expected ): void {
+		$theme_json_filter = static function ( \WP_Theme_JSON $theme ) use ( $background ): \WP_Theme_JSON {
+			$theme->merge(
+				new \WP_Theme_JSON(
+					array(
+						'version'  => 3,
+						'settings' => array(
+							'color' => array(
+								'palette' => array(
+									array(
+										'slug'  => 'contrast',
+										'name'  => 'Contrast',
+										'color' => 'rgba(17, 17, 17, 0.85)',
+									),
+								),
+							),
+						),
+						'styles'   => array(
+							'color'    => array( 'background' => '#ffffff' ),
+							'elements' => array(
+								'button' => array(
+									'color' => array(
+										'background' => $background,
+										'text'       => '#fbfaf3',
+									),
+								),
+							),
+						),
+					),
+					'custom'
+				)
+			);
+			return $theme;
+		};
+		add_filter( 'woocommerce_email_editor_site_style_sync_enabled', '__return_false' );
+		add_filter( 'woocommerce_email_editor_theme_json', $theme_json_filter );
+
+		$template          = new \WP_Block_Template();
+		$template->id      = 'template-id';
+		$template->content = '<!-- wp:post-content /-->';
+		$email_post        = $this->create_email_post( '<!-- wp:buttons --><div class="wp-block-buttons"><!-- wp:button --><div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://example.com">Buy</a></div><!-- /wp:button --></div><!-- /wp:buttons -->' );
+
+		$core_integration = $this->di_container->get( Core_Initializer::class );
+		$core_integration->initialize();
+		$registry       = \WP_Block_Type_Registry::get_instance();
+		$original_block = $registry->get_registered( 'core/button' );
+		$this->assertInstanceOf( \WP_Block_Type::class, $original_block );
+		$registry->unregister( 'core/button' );
+		register_block_type(
+			'core/button',
+			$core_integration->update_block_settings(
+				array(
+					'title'    => $original_block->title,
+					'name'     => $original_block->name,
+					'category' => $original_block->category,
+					'supports' => $original_block->supports ?? array(),
+				)
+			)
+		);
+
+		try {
+			$rendered = $this->renderer->render( $email_post, $template );
+		} finally {
+			$registry->unregister( 'core/button' );
+			$registry->register( $original_block );
+			remove_filter( 'woocommerce_email_editor_theme_json', $theme_json_filter );
+			remove_filter( 'woocommerce_email_editor_site_style_sync_enabled', '__return_false' );
+		}
+
+		$button_cell = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue(
+			$button_cell->next_tag(
+				array(
+					'tag_name'   => 'td',
+					'class_name' => 'wp-block-button',
+				)
+			)
+		);
+		$this->assertStringContainsString( 'background-color: ' . $expected, (string) $button_cell->get_attribute( 'style' ) );
+		$this->assertStringNotContainsString( 'rgba(', $rendered );
+		// The style engine refuses color functions again once the email is rendered.
+		$this->assertSame( '', safecss_filter_attr( 'background-color: rgba(17, 17, 17, 0.85)' ) );
+	}
+
+	/**
+	 * Partly transparent button backgrounds and the same color on the white email background.
+	 */
+	public function transparent_button_color_provider(): array {
+		return array(
+			'palette color'   => array( 'var:preset|color|contrast', '#353535' ),
+			'rgba()'          => array( 'rgba(17, 17, 17, 0.85)', '#353535' ),
+			'hsla()'          => array( 'hsla(0, 0%, 6.7%, 0.85)', '#353535' ),
+			'eight-digit hex' => array( '#111111d9', '#353535' ),
+		);
+	}
+
+	/**
 	 * Create an email post with the given content.
 	 *
 	 * @param string $content Post content.
@@ -1112,9 +1258,11 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 
 	/**
 	 * Paragraphs in one chunk of HTML (Classic content, a Custom HTML block) are separated by the
-	 * email's block gap, as paragraph blocks are.
+	 * email's block gap, as paragraph blocks are. Classic content saved without <p> tags gets them
+	 * on every paragraph.
 	 *
 	 * @testWith ["<p>First</p>\n<p>Second</p>"]
+	 *           ["First\n\nSecond"]
 	 *           ["<!-- wp:html --><p>First</p><p>Second</p><!-- /wp:html -->"]
 	 *
 	 * @param string $post_content Post content holding two paragraphs that are not paragraph blocks.

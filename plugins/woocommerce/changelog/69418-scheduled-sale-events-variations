@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Update variation prices in shop sorting, filters and price ranges when a scheduled sale starts or ends, instead of up to a day later.

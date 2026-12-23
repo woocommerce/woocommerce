@@ -76,7 +76,9 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 				$inherit_class            = reset( $order_item_tax_classes );
 				$costs[ $inherit_class ] += $item->get_total();
 			} else {
-				$costs[ $item->get_tax_class() ] += $item->get_total();
+				// Shipping and fee lines can use a tax class that no product line uses.
+				$tax_class           = $item->get_tax_class();
+				$costs[ $tax_class ] = ( $costs[ $tax_class ] ?? 0 ) + $item->get_total();
 			}
 		}
 

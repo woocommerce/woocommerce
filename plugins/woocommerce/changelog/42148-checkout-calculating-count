@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Keep the Cart and Checkout block buttons disabled until all cart updates finish, including those from extensions.

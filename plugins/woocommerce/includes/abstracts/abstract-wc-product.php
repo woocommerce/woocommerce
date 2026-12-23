@@ -1745,12 +1745,18 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 	/**
 	 * Delete the product, set its ID to 0, and return result.
 	 *
+	 * @since 11.5.0 Returns false when the product has no ID, for example after a previous delete() call.
+	 *
 	 * @param  bool $force_delete Should the product be deleted permanently.
 	 * @return bool result
 	 */
 	public function delete( $force_delete = false ) {
 		$product_id = $this->get_id();
-		$deleted    = parent::delete( $force_delete );
+		if ( ! $product_id ) {
+			return false;
+		}
+
+		$deleted = parent::delete( $force_delete );
 
 		if ( $deleted ) {
 			$this->maybe_defer_product_sync();
@@ -2492,8 +2498,8 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 				$price = $this->get_price();
 			}
 			$replacements = array(
-				'{price_including_tax}' => wc_price( wc_get_price_including_tax( $this, array( 'qty' => $qty, 'price' => $price ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.ArrayItemNoNewLine, WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
-				'{price_excluding_tax}' => wc_price( wc_get_price_excluding_tax( $this, array( 'qty' => $qty, 'price' => $price ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+				'{price_including_tax}' => wc_price( wc_get_price_including_tax( $this, array( 'qty' => $qty, 'price' => $price, 'round_tax' => true ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.ArrayItemNoNewLine, WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+				'{price_excluding_tax}' => wc_price( wc_get_price_excluding_tax( $this, array( 'qty' => $qty, 'price' => $price, 'round_tax' => true ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
 			);
 			$html         = str_replace( array_keys( $replacements ), array_values( $replacements ), ' <small class="woocommerce-price-suffix">' . wp_kses_post( $suffix ) . '</small>' );
 		}
