@@ -169,6 +169,7 @@ return array(
 	'WST' => __( 'Samoan t&#x101;l&#x101;', 'woocommerce' ),
 	'XAF' => __( 'Central African CFA franc', 'woocommerce' ),
 	'XCD' => __( 'East Caribbean dollar', 'woocommerce' ),
+	'XNO' => __( 'Nano', 'woocommerce' ),
 	'XOF' => __( 'West African CFA franc', 'woocommerce' ),
 	'XPF' => __( 'CFP franc', 'woocommerce' ),
 	'YER' => __( 'Yemeni rial', 'woocommerce' ),

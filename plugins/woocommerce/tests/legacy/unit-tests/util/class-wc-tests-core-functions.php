@@ -203,6 +203,7 @@ class WC_Tests_Core_Functions extends WC_Unit_Test_Case {
 			'WST' => 'Samoan t&#x101;l&#x101;',
 			'XAF' => 'Central African CFA franc',
 			'XCD' => 'East Caribbean dollar',
+			'XNO' => 'Nano',
 			'XOF' => 'West African CFA franc',
 			'XPF' => 'CFP franc',
 			'YER' => 'Yemeni rial',
