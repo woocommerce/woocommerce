@@ -144,13 +144,10 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should log a channel that throws, and still list the others.
+	 * @testdox Should log a channel that throws, return its slug as unreadable, and still list the others.
 	 */
 	public function test_lists_other_channels_when_one_throws(): void {
-		$broken = $this->createMock( MarketingChannelInterface::class );
-		$broken->method( 'get_slug' )->willReturn( 'broken' );
-		$broken->method( 'is_setup_completed' )->willThrowException( new \RuntimeException( 'Token expired.' ) );
-		$this->registry->register( $broken );
+		$this->registry->register( $this->create_broken_channel() );
 		$this->registry->register( $this->create_channel( 'tiktok' ) );
 		$this->expect_logged_error();
 
@@ -159,6 +156,40 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$this->assertSame( array( 'tiktok' ), array_column( $result['channels'], 'slug' ) );
 		$this->assertSame( 1, $result['total'] );
+		$this->assertSame( array( 'broken' ), $result['unreadable_channels'] );
+	}
+
+	/**
+	 * @testdox Should tell an included channel that throws from an unknown slug, and not report one that was not included.
+	 */
+	public function test_reports_only_included_channels_as_unreadable(): void {
+		$this->registry->register( $this->create_broken_channel() );
+		$this->registry->register( $this->create_channel( 'tiktok' ) );
+		$this->expect_logged_error();
+
+		$working = $this->sut->execute( array( 'include' => array( 'tiktok' ) ) );
+		$broken  = $this->sut->execute( array( 'include' => array( 'broken', 'unknown' ) ) );
+
+		$this->assertArrayNotHasKey( 'unreadable_channels', $working );
+		$this->assertSame( array(), $broken['channels'] );
+		$this->assertSame( array( 'broken' ), $broken['unreadable_channels'] );
+	}
+
+	/**
+	 * @testdox Should log a channel whose slug cannot be read, and still list the others.
+	 */
+	public function test_lists_other_channels_when_a_slug_throws(): void {
+		$nameless = $this->createMock( MarketingChannelInterface::class );
+		$nameless->method( 'get_slug' )->willThrowException( new \RuntimeException( 'No slug.' ) );
+		$google = $this->create_channel( 'google' );
+		add_filter( 'woocommerce_marketing_channels', static fn() => array( $nameless, $google ) );
+		$this->expect_logged_error();
+
+		$result = $this->sut->execute();
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( array( 'google' ), array_column( $result['channels'], 'slug' ) );
+		$this->assertArrayNotHasKey( 'unreadable_channels', $result );
 	}
 
 	/**
@@ -225,6 +256,19 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 		foreach ( $values as $method => $value ) {
 			$channel->method( $method )->willReturn( $value );
 		}
+
+		return $channel;
+	}
+
+	/**
+	 * Create a channel that throws when its setup status is read.
+	 *
+	 * @return MarketingChannelInterface
+	 */
+	private function create_broken_channel(): MarketingChannelInterface {
+		$channel = $this->createMock( MarketingChannelInterface::class );
+		$channel->method( 'get_slug' )->willReturn( 'broken' );
+		$channel->method( 'is_setup_completed' )->willThrowException( new \RuntimeException( 'Token expired.' ) );
 
 		return $channel;
 	}

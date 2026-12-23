@@ -67,7 +67,7 @@ The product term abilities accept categories, tags, brands, shipping classes and
 
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
-| `woocommerce/marketing-channels-query` | Lists the marketing channels of active extensions with their setup, sync, and error status, and a link to finish setup. | Read |
+| `woocommerce/marketing-channels-query` | Lists the marketing channels that active extensions register, with their setup, sync, and error status, and a link to finish setup. | Read |
 
 ## Shipping
 
