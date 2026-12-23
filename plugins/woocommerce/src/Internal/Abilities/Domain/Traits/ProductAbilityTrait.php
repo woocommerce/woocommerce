@@ -2019,7 +2019,10 @@ trait ProductAbilityTrait {
 		if ( ExtensibleAbilitiesRuntime::is_enabled() && ! empty( ExtensibleAbilitiesRuntime::get_fields( 'product' ) ) ) {
 			$data_stores = array();
 			foreach ( $products as $product ) {
-				$data_stores[ $product->get_id() ] = $product->get_data_store()->get_current_class_name();
+				$data_store = $product->get_data_store();
+				if ( $data_store instanceof \WC_Data_Store ) {
+					$data_stores[ $product->get_id() ] = $data_store->get_current_class_name();
+				}
 			}
 			self::prime_post_meta( $data_stores, 'products' );
 		}
