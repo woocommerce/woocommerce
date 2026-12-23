@@ -44,6 +44,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/settings-update',
 		'woocommerce/setup-tasks-query',
 		'woocommerce/setup-task-dismiss',
+		'woocommerce/marketing-channels-query',
 		'woocommerce/product-terms-query',
 		'woocommerce/product-term-create',
 		'woocommerce/product-term-update',
@@ -456,6 +457,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'destructive' => false,
 			),
 			'woocommerce/system-status-tools-query'   => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/marketing-channels-query'    => array(
 				'readonly'    => true,
 				'idempotent'  => true,
 				'destructive' => false,
@@ -1423,6 +1429,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/system-status-tools-query',
 				array(),
 			),
+			'marketing-channels-query'    => array(
+				'woocommerce/marketing-channels-query',
+				array(),
+			),
 			'setup-tasks-query'           => array(
 				'woocommerce/setup-tasks-query',
 				array(),
@@ -1527,6 +1537,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'shipping-zone-method-delete'    => array( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => 1 ) ),
 			'tax-rates-query'                => array( 'woocommerce/tax-rates-query', array() ),
+			'marketing-channels-query'       => array( 'woocommerce/marketing-channels-query', array() ),
 			'settings-update'                => array(
 				'woocommerce/settings-update',
 				array(
