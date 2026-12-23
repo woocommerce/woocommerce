@@ -774,6 +774,23 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	}
 
 	/**
+	 * Whether a run's counts show the mapping read the file correctly.
+	 *
+	 * A skipped row counts: the importer resolved its order and matched its tracking
+	 * number, so the mapping was right even though nothing was written.
+	 *
+	 * @param array<string, int> $counts Counts of the finished run.
+	 * @return bool
+	 */
+	private function mapping_worked( array $counts ): bool {
+		$reached = (int) ( $counts[ FulfillmentsCsvImporter::STATUS_CREATED ] ?? 0 )
+			+ (int) ( $counts[ FulfillmentsCsvImporter::STATUS_UPDATED ] ?? 0 )
+			+ (int) ( $counts[ FulfillmentsCsvImporter::STATUS_SKIPPED ] ?? 0 );
+
+		return 0 < $reached;
+	}
+
+	/**
 	 * Import the next chunk of the session's file under its stored settings.
 	 *
 	 * @param ImportSession $session Session of the run, with its settings stored.
@@ -839,8 +856,9 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			return null;
 		}
 
+		$counts  = $session->counts();
 		$mapping = (array) $session->frozen_mapping();
-		if ( array() !== $mapping ) {
+		if ( array() !== $mapping && $this->mapping_worked( $counts ) ) {
 			// User meta is unslashed on the way in, which would drop a backslash from a header
 			// and stop it ever matching the same file again.
 			update_user_option(
@@ -866,7 +884,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			 *                       plus notified, the rows whose notification action ran.
 			 * @param int   $user_id User who ran the import.
 			 */
-			do_action( 'woocommerce_fulfillments_csv_import_completed', $session->counts(), $session->user_id() );
+			do_action( 'woocommerce_fulfillments_csv_import_completed', $counts, $session->user_id() );
 		} catch ( \Throwable $e ) {
 			// WordPress leaves the hook on the stack when a callback throws.
 			array_splice( $GLOBALS['wp_current_filter'], $hook_depth );
