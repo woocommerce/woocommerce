@@ -160,7 +160,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 
 		if ( isset( $input['term'] ) || isset( $input['category'] ) || 1 !== ( $input['page'] ?? 1 ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_extension_invalid_filters',
+				'woocommerce_ability_include_with_search',
 				__( 'Send include to look up products by slug, or term, category and page to search, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -249,7 +249,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			$retry_after = wp_remote_retrieve_header( $response, 'retry-after' );
 
 			return new \WP_Error(
-				'woocommerce_ability_extension_marketplace_rate_limited',
+				'woocommerce_marketplace_rate_limited',
 				is_numeric( $retry_after )
 					? sprintf(
 						/* translators: %d: number of seconds. */
@@ -267,7 +267,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 
 		if ( null === $body ) {
 			return new \WP_Error(
-				'woocommerce_ability_extension_marketplace_unavailable',
+				'woocommerce_marketplace_unavailable',
 				__( 'The WooCommerce Marketplace did not answer.', 'woocommerce' ),
 				array( 'status' => 503 )
 			);

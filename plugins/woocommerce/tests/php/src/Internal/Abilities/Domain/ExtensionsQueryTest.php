@@ -346,7 +346,7 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( array( 'term' => 'bundles' ) );
 
 		$this->assertWPError( $result, "A Marketplace that {$situation} should be reported." );
-		$this->assertSame( 'woocommerce_ability_extension_marketplace_unavailable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_marketplace_unavailable', $result->get_error_code() );
 		$this->assertSame( 503, $result->get_error_data()['status'] );
 
 		$this->bodies['*'] = $this->search_body( array( $this->product() ) );
@@ -364,7 +364,7 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( array( 'term' => 'bundles' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_extension_marketplace_rate_limited', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_marketplace_rate_limited', $result->get_error_code() );
 		$this->assertStringContainsString( '3 seconds', $result->get_error_message() );
 		$this->assertSame( 429, $result->get_error_data()['status'] );
 	}
@@ -434,7 +434,7 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_extension_invalid_filters', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_include_with_search', $result->get_error_code() );
 		$this->assertSame( array(), $this->requests );
 	}
 
