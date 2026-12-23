@@ -3075,6 +3075,90 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox A field that depends on another field's submitted value stays on the order when that other field is hidden.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $experimental_blocks Whether the experimental-blocks feature is enabled, which clears hidden fields earlier.
+	 */
+	public function test_visible_field_is_kept_when_the_field_it_depends_on_is_hidden( bool $experimental_blocks ) {
+		$this->unregister_fields();
+
+		$set_feature = function ( $features ) use ( $experimental_blocks ) {
+			$features = array_diff( $features, array( 'experimental-blocks' ) );
+			return $experimental_blocks ? array_merge( $features, array( 'experimental-blocks' ) ) : $features;
+		};
+		add_filter( 'woocommerce_admin_features', $set_feature );
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/source',
+				'label'    => 'Source',
+				'location' => 'order',
+				'type'     => 'text',
+				'hidden'   => $this->get_property_rule( 'cart', 'prefers_collection', array( 'const' => false ) ),
+			)
+		);
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/dependent',
+				'label'    => 'Dependent',
+				'location' => 'order',
+				'type'     => 'text',
+				'hidden'   => $this->get_property_rule( 'checkout', 'additional_fields', $this->get_property_rule( 'plugin-namespace/source', null, array( 'const' => '' ) ) ),
+			)
+		);
+
+		$order = $this->place_order(
+			array(),
+			array(
+				'plugin-namespace/source'    => 'old answer',
+				'plugin-namespace/dependent' => 'keep me',
+			)
+		);
+		remove_filter( 'woocommerce_admin_features', $set_feature );
+
+		$this->assertFalse( $order->meta_exists( '_wc_other/plugin-namespace/source' ) );
+		$this->assertSame( 'keep me', $order->get_meta( '_wc_other/plugin-namespace/dependent' ) );
+	}
+
+	/**
+	 * @testdox Address rules use the billing address for shipping when the store only ships to the billing address.
+	 */
+	public function test_hidden_shipping_fields_follow_the_billing_address_when_shipping_to_billing_only() {
+		$this->unregister_fields();
+		update_option( 'woocommerce_ship_to_destination', 'billing_only' );
+
+		foreach ( array( 'AE', 'GB' ) as $country ) {
+			\woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => 'plugin-namespace/hidden-in-' . strtolower( $country ),
+					'label'    => "Hidden in $country",
+					'location' => 'address',
+					'type'     => 'checkbox',
+					'hidden'   => $this->get_property_rule( 'customer', 'address', $this->get_property_rule( 'country', null, array( 'const' => $country ) ) ),
+				)
+			);
+		}
+
+		$order = $this->place_order(
+			array(
+				'plugin-namespace/hidden-in-ae' => true,
+				'plugin-namespace/hidden-in-gb' => true,
+			),
+			null,
+			'AE'
+		);
+
+		$this->assertSame( 'GB', $order->get_shipping_country() );
+		foreach ( array( '_wc_billing/', '_wc_shipping/' ) as $prefix ) {
+			$this->assertSame( '1', $order->get_meta( $prefix . 'plugin-namespace/hidden-in-ae' ) );
+			$this->assertFalse( $order->meta_exists( $prefix . 'plugin-namespace/hidden-in-gb' ) );
+		}
+	}
+
+	/**
 	 * Get a JSON Schema rule for a property, optionally nested in a parent property.
 	 *
 	 * @param string      $parent_or_property Parent property, or the property itself when $property is null.
@@ -3095,9 +3179,10 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 	 *
 	 * @param array      $address_fields    Additional fields to send with both addresses.
 	 * @param array|null $additional_fields Contact and order fields to send, or null to leave them out of the request.
+	 * @param string     $shipping_country  Country of the shipping address.
 	 * @return \WC_Order
 	 */
-	private function place_order( array $address_fields = array(), ?array $additional_fields = null ): \WC_Order {
+	private function place_order( array $address_fields = array(), ?array $additional_fields = null, string $shipping_country = 'GB' ): \WC_Order {
 		$address = array_merge(
 			array(
 				'first_name' => 'test',
@@ -3112,7 +3197,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		);
 		$params  = array(
 			'billing_address'  => (object) array_merge( $address, array( 'email' => 'testaccount@test.com' ) ),
-			'shipping_address' => (object) $address,
+			'shipping_address' => (object) array_merge( $address, array( 'country' => $shipping_country ) ),
 			'payment_method'   => WC_Gateway_BACS::ID,
 		);
 		if ( null !== $additional_fields ) {

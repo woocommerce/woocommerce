@@ -517,10 +517,13 @@ trait ProcessCheckoutTrait {
 			$field_values[ $key ] = $this->additional_fields_controller->get_field_from_object( $key, $order, 'other', false );
 		}
 
-		// Express payments leave these fields out of the request, so evaluate the rules against the values saved on the order.
-		$saved_request = clone $request;
-		$saved_request->set_param( 'additional_fields', $field_values );
-		$document_object = $this->get_document_object_from_rest_request( $saved_request );
+		// Express payments leave these fields out of the request, so fall back to the values saved on the order.
+		$rules_request = clone $request;
+		$rules_request->set_param( 'additional_fields', array_merge( $field_values, (array) ( $request['additional_fields'] ?? [] ) ) );
+		// Without addresses in the request, the rules use the session customer, which already has the addresses the order gets.
+		$rules_request->set_param( 'billing_address', null );
+		$rules_request->set_param( 'shipping_address', null );
+		$document_object = $this->get_document_object_from_rest_request( $rules_request );
 
 		$contexts = [
 			'shipping_address' => [ 'shipping', 'address' ],
