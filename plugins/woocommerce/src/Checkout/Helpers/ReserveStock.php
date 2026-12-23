@@ -291,7 +291,7 @@ final class ReserveStock {
 	 * @param \WC_Order $order          Order object which contains the product.
 	 * @param int       $minutes        How long to reserve stock in minutes.
 	 */
-	private function reserve_stock_for_product( $product_id, $stock_quantity, $order, $minutes ) {
+	private function reserve_stock_for_product( $product_id, $stock_quantity, $order, $minutes ): void {
 		global $wpdb;
 
 		$query_for_stock          = \WC_Data_Store::load( 'product' )->get_query_for_stock( $product_id );

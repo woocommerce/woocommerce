@@ -229,7 +229,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 *
 	 * @since 8.5.0
 	 */
-	private function maybe_set_admin_source( WC_Order $order ) {
+	private function maybe_set_admin_source( WC_Order $order ): void {
 
 		// For ajax requests, bail if the referer is not an admin page.
 		$http_referer     = esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ?? '' ) );
@@ -268,7 +268,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	/**
 	 * Scripts & styles for custom source tracking and cart tracking.
 	 */
-	private function enqueue_scripts_and_styles() {
+	private function enqueue_scripts_and_styles(): void {
 		wp_enqueue_script(
 			'sourcebuster-js',
 			plugins_url( "assets/js/sourcebuster/sourcebuster{$this->get_script_suffix()}.js", WC_PLUGIN_FILE ),
@@ -368,7 +368,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 *
 	 * @return void
 	 */
-	private function enqueue_admin_scripts_and_styles() {
+	private function enqueue_admin_scripts_and_styles(): void {
 		$screen = get_current_screen();
 		if ( $screen->id !== $this->get_order_screen_id() ) {
 			return;
@@ -409,7 +409,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 *
 	 * @return void
 	 */
-	private function output_origin_column( WC_Order $order ) {
+	private function output_origin_column( WC_Order $order ): void {
 		$source_type = $order->get_meta( $this->get_meta_prefixed_field_name( 'source_type' ) );
 		$source      = $order->get_meta( $this->get_meta_prefixed_field_name( 'utm_source' ) );
 		$origin      = $this->get_origin_label( $source_type, $source );
@@ -469,7 +469,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 *
 	 * @return void
 	 */
-	private function set_customer_source_data( WC_Customer $customer ) {
+	private function set_customer_source_data( WC_Customer $customer ): void {
 		// Nonce check is handled before user_register hook.
 		// phpcs:ignore WordPress.Security.NonceVerification
 		foreach ( $this->get_source_values( $this->get_unprefixed_field_values( $_POST ) ) as $key => $value ) {
@@ -487,7 +487,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 *
 	 * @return void
 	 */
-	private function set_order_source_data( array $source_data, WC_Order $order ) {
+	private function set_order_source_data( array $source_data, WC_Order $order ): void {
 		// If all the values are empty, bail.
 		if ( empty( array_filter( $source_data ) ) ) {
 			return;
@@ -506,7 +506,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 * @param string $method  The method that is logging the message.
 	 * @param string $level   The log level.
 	 */
-	private function log( string $message, string $method, string $level = WC_Log_Levels::DEBUG ) {
+	private function log( string $message, string $method, string $level = WC_Log_Levels::DEBUG ): void {
 		/**
 		 * Filter to enable debug mode.
 		 *
@@ -533,7 +533,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 *
 	 * @return void
 	 */
-	private function send_order_tracks( array $source_data, WC_Order $order ) {
+	private function send_order_tracks( array $source_data, WC_Order $order ): void {
 		$origin_label = $this->get_origin_label(
 			$source_data['source_type'] ?? '',
 			$source_data['utm_source'] ?? '',
@@ -574,7 +574,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 *
 	 * @return void
 	 */
-	private function register_order_origin_column() {
+	private function register_order_origin_column(): void {
 		$screen_id = $this->get_order_screen_id();
 
 		$add_column = function ( $columns ) {

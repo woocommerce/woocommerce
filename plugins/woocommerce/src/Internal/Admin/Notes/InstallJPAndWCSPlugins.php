@@ -134,7 +134,7 @@ class InstallJPAndWCSPlugins {
 	 *
 	 * @param string $plugin The plugin slug.
 	 */
-	private function install_and_activate_plugin( $plugin ) {
+	private function install_and_activate_plugin( $plugin ): void {
 		$install_request = array( 'plugin' => $plugin );
 		$installer       = new \Automattic\WooCommerce\Admin\API\OnboardingPlugins();
 		$result          = $installer->install_plugin( $install_request );

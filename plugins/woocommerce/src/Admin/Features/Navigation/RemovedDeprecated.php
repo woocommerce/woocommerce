@@ -14,7 +14,7 @@ class RemovedDeprecated {
 	 *
 	 * @param string $name The name of the deprecated method.
 	 */
-	private static function handle_deprecated_method_call( $name ) {
+	private static function handle_deprecated_method_call( $name ): void {
 		$logger = wc_get_logger();
 
 		if ( $logger ) {

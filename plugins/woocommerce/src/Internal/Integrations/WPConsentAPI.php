@@ -87,7 +87,7 @@ class WPConsentAPI {
 	 *
 	 * @return void
 	 */
-	private function enqueue_consent_api_scripts() {
+	private function enqueue_consent_api_scripts(): void {
 		wp_enqueue_script(
 			'wp-consent-api-integration',
 			plugins_url(

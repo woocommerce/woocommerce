@@ -136,7 +136,7 @@ class CustomOrdersTableController {
 	/**
 	 * Initialize the hooks used by the class.
 	 */
-	private function init_hooks() {
+	private function init_hooks(): void {
 		add_filter( 'woocommerce_order_data_store', array( $this, 'get_orders_data_store' ), 999, 1 );
 		add_filter( 'woocommerce_order-refund_data_store', array( $this, 'get_refunds_data_store' ), 999, 1 );
 		add_filter( 'woocommerce_debug_tools', array( $this, 'add_hpos_tools' ), 999 );
@@ -343,7 +343,7 @@ class CustomOrdersTableController {
 	 *
 	 * @throws \Exception Can't delete the tables.
 	 */
-	private function delete_custom_orders_tables() {
+	private function delete_custom_orders_tables(): void {
 		if ( $this->custom_orders_table_usage_is_enabled() ) {
 			throw new \Exception( "Can't delete the custom orders tables: they are currently in use (via Settings > Advanced > Features)." );
 		}

@@ -148,7 +148,7 @@ class FulfillmentsRenderer {
 	 *
 	 * @param WC_Order $order The order object.
 	 */
-	private function render_order_fulfillment_status_column_row_data( WC_Order $order ) {
+	private function render_order_fulfillment_status_column_row_data( WC_Order $order ): void {
 		$order_fulfillment_status = FulfillmentUtils::get_order_fulfillment_status( $order );
 
 		echo "<div class='fulfillment-status-wrapper'>";
@@ -162,7 +162,7 @@ class FulfillmentsRenderer {
 	 * @param WC_Order $order The order object.
 	 * @param string   $order_fulfillment_status The fulfillment status of the order.
 	 */
-	private function render_order_fulfillment_status_badge( $order, string $order_fulfillment_status ) {
+	private function render_order_fulfillment_status_badge( $order, string $order_fulfillment_status ): void {
 		$status_props = FulfillmentUtils::get_order_fulfillment_statuses()[ $order_fulfillment_status ];
 		if ( ! $status_props ) {
 			$status_props = array(
@@ -186,7 +186,7 @@ class FulfillmentsRenderer {
 	 * @param WC_Order $order The order object.
 	 * @param array    $fulfillments The fulfillments.
 	 */
-	private function render_shipment_provider_column_row_data( WC_Order $order, array $fulfillments ) {
+	private function render_shipment_provider_column_row_data( WC_Order $order, array $fulfillments ): void {
 		$providers = array();
 		foreach ( $fulfillments as $fulfillment ) {
 			$provider = $fulfillment->get_shipment_provider();
@@ -216,7 +216,7 @@ class FulfillmentsRenderer {
 	 * @param WC_Order $order The order object.
 	 * @param array    $fulfillments The fulfillments.
 	 */
-	private function render_shipment_tracking_column_row_data( WC_Order $order, array $fulfillments ) {
+	private function render_shipment_tracking_column_row_data( WC_Order $order, array $fulfillments ): void {
 		$tracking = array();
 		foreach ( $fulfillments as $fulfillment ) {
 			$number = $fulfillment->get_tracking_number();

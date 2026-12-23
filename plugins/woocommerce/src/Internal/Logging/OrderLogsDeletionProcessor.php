@@ -250,7 +250,7 @@ class OrderLogsDeletionProcessor implements BatchProcessorInterface {
 	 *
 	 * @param string $function_name Class and function name to include in the error.
 	 */
-	private function throw_doing_it_wrong( string $function_name ) {
+	private function throw_doing_it_wrong( string $function_name ): void {
 		$this->legacy_proxy->call_function(
 			'wc_doing_it_wrong',
 			$function_name,

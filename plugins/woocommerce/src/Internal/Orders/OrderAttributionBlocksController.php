@@ -86,7 +86,7 @@ class OrderAttributionBlocksController implements RegisterHooksInterface {
 	 *
 	 * @return void
 	 */
-	private function extend_api() {
+	private function extend_api(): void {
 		$this->extend_schema->register_endpoint_data(
 			array(
 				'endpoint'        => CheckoutSchema::IDENTIFIER,

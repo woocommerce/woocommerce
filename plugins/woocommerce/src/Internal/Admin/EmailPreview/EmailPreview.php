@@ -844,7 +844,7 @@ class EmailPreview {
 	 * Switch to the site locale. This is to ensure the email is displayed
 	 * in the store's language, as the customer would see it, not the admin's language.
 	 */
-	private function switch_to_site_locale() {
+	private function switch_to_site_locale(): void {
 		if ( ! $this->locale_switched ) {
 			wc_switch_to_site_locale();
 			$this->locale_switched = true;
@@ -854,7 +854,7 @@ class EmailPreview {
 	/**
 	 * Restore the original locale.
 	 */
-	private function restore_locale() {
+	private function restore_locale(): void {
 		if ( $this->locale_switched ) {
 			wc_restore_locale();
 			$this->locale_switched = false;

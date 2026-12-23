@@ -1553,7 +1553,7 @@ WHERE
 	 * @param \WC_Abstract_Order                          $order     The order to get the COGS value for.
 	 * @param object{meta_key:string,meta_value:string}[] $meta_data The original meta-data fetched for the order.
 	 */
-	private function read_cogs_data( WC_Abstract_Order $order, array $meta_data ) {
+	private function read_cogs_data( WC_Abstract_Order $order, array $meta_data ): void {
 		$meta_entry = array_filter( $meta_data, fn( object $meta ) => '_cogs_total_value' === $meta->meta_key );
 		$cogs_value = array() === $meta_entry ? 0 : (float) current( $meta_entry )->meta_value;
 
@@ -1707,7 +1707,7 @@ WHERE
 	 * @return void
 	 * @throws \Exception If passed an invalid order.
 	 */
-	private function maybe_sync_order( \WC_Abstract_Order &$order, \WC_Abstract_Order $post_order ) {
+	private function maybe_sync_order( \WC_Abstract_Order &$order, \WC_Abstract_Order $post_order ): void {
 		if ( ! $this->is_post_different_from_order( $order, $post_order ) ) {
 			return;
 		}
@@ -2217,7 +2217,7 @@ WHERE
 	 *
 	 * @return void
 	 */
-	private function set_order_data_in_cache( array $order_data ) {
+	private function set_order_data_in_cache( array $order_data ): void {
 		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
 		$cache_engine->cache_objects( $order_data, 0, $this->get_cache_group() );
 	}
@@ -3374,7 +3374,7 @@ FROM $order_meta_table
 	 *
 	 * @return void
 	 */
-	private function maybe_backfill_post_record( $order ) {
+	private function maybe_backfill_post_record( $order ): void {
 		if ( $this->should_backfill_post_record() ) {
 			$this->backfill_post_record( $order );
 		}
@@ -3401,7 +3401,7 @@ FROM $order_meta_table
 	 *
 	 * @return void
 	 */
-	private function update_address_index_meta( $order, $changes ) {
+	private function update_address_index_meta( $order, $changes ): void {
 		// If address changed, store concatenated version to make searches faster.
 		foreach ( array( 'billing', 'shipping' ) as $address_type ) {
 			$index_meta_key = "_{$address_type}_address_index";

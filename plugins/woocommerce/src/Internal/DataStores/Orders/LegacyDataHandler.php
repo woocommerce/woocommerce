@@ -515,7 +515,7 @@ class LegacyDataHandler {
 	 * @throws \Exception When a validation error occurs.
 	 * @return void
 	 */
-	private function validate_backfill_fields( array $fields, \WC_Abstract_Order $order ) {
+	private function validate_backfill_fields( array $fields, \WC_Abstract_Order $order ): void {
 		if ( ! $fields ) {
 			return;
 		}

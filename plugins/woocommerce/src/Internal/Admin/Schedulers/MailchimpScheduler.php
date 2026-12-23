@@ -140,7 +140,7 @@ class MailchimpScheduler {
 	 * @internal
 	 * @param string $extra_msg  Extra message to log.
 	 */
-	private function handle_request_error( $extra_msg = null ) {
+	private function handle_request_error( $extra_msg = null ): void {
 		// phpcs:ignore
 		$msg = isset( $extra_msg ) ? 'Incorrect response from Mailchimp API with: ' . print_r( $extra_msg, true ) : 'Error getting a response from Mailchimp API.';
 

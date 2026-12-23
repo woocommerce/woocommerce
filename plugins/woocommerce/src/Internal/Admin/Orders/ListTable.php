@@ -511,7 +511,7 @@ class ListTable extends WP_List_Table {
 	/**
 	 * Updates the WC Order Query arguments as needed to support orderable columns.
 	 */
-	private function set_order_args() {
+	private function set_order_args(): void {
 		$sortable  = $this->get_sortable_columns();
 		$field     = sanitize_text_field( wp_unslash( $_GET['orderby'] ?? '' ) );
 		$direction = strtoupper( sanitize_text_field( wp_unslash( $_GET['order'] ?? '' ) ) );
@@ -537,7 +537,7 @@ class ListTable extends WP_List_Table {
 	 * defaults to 'date_created' and can be changed via the 'order_date_type' query arg, which is how Analytics
 	 * reports link to orders paid or completed on a given day.
 	 */
-	private function set_date_args() {
+	private function set_date_args(): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		$date_value = sanitize_text_field( wp_unslash( $_GET['m'] ?? '' ) );
 
@@ -573,7 +573,7 @@ class ListTable extends WP_List_Table {
 	/**
 	 * Implements filtering of orders by customer.
 	 */
-	private function set_customer_args() {
+	private function set_customer_args(): void {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$customer = (int) wp_unslash( $_GET['_customer_user'] ?? '' );
 
@@ -588,7 +588,7 @@ class ListTable extends WP_List_Table {
 	/**
 	 * Implements filtering of orders by status.
 	 */
-	private function set_status_args() {
+	private function set_status_args(): void {
 		$status = array_filter( array_map( 'trim', (array) $this->request['status'] ) );
 
 		if ( empty( $status ) || in_array( 'all', $status, true ) ) {
@@ -872,7 +872,7 @@ class ListTable extends WP_List_Table {
 	 *
 	 * @return void
 	 */
-	private function months_filter() {
+	private function months_filter(): void {
 		global $wp_locale;
 
 		/**
@@ -1886,7 +1886,7 @@ class ListTable extends WP_List_Table {
 	 *
 	 * @return void
 	 */
-	private function search_filter() {
+	private function search_filter(): void {
 		$options = array(
 			'order_id'       => __( 'Order ID', 'woocommerce' ),
 			'customer_email' => __( 'Customer Email', 'woocommerce' ),

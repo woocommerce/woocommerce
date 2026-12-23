@@ -221,7 +221,7 @@ class DraftOrders {
 	 * registered with the global so that it is not removed by WP_Query status
 	 * validation checks.
 	 */
-	private function ensure_draft_status_registered() {
+	private function ensure_draft_status_registered(): void {
 		$is_registered = get_post_stati( [ 'name' => self::DB_STATUS ] );
 		if ( empty( $is_registered ) ) {
 			register_post_status(
@@ -239,7 +239,7 @@ class DraftOrders {
 	 * @param int        $expected_batch_size The expected batch size for the results.
 	 * @throws Exception If any assertions fail, an exception is thrown.
 	 */
-	private function assert_order_results( $order_results, $expected_batch_size ) {
+	private function assert_order_results( $order_results, $expected_batch_size ): void {
 		// if not an array, then just return because it won't get handled
 		// anyways.
 		if ( ! is_array( $order_results ) ) {

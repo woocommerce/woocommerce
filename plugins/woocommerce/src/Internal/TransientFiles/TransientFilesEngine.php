@@ -477,7 +477,7 @@ class TransientFilesEngine implements RegisterHooksInterface {
 	 *
 	 * @param string $directory Full directory path.
 	 */
-	private function delete_directory_if_not_empty( string $directory ) {
+	private function delete_directory_if_not_empty( string $directory ): void {
 		if ( ! ( new \FilesystemIterator( $directory ) )->valid() ) {
 			rmdir( $directory );
 		}
@@ -547,7 +547,7 @@ class TransientFilesEngine implements RegisterHooksInterface {
 	 *
 	 * @param string $file_name Transient file id or filename.
 	 */
-	private function serve_file_contents( string $file_name ) {
+	private function serve_file_contents( string $file_name ): void {
 		$legacy_proxy = wc_get_container()->get( LegacyProxy::class );
 
 		try {

@@ -409,7 +409,7 @@ class ProductDetails extends AbstractBlock {
 	 * @param array  $block The block data.
 	 * @return void
 	 */
-	private function register_hooked_block( $slug, $block ) {
+	private function register_hooked_block( $slug, $block ): void {
 		add_filter(
 			'hooked_block_types',
 			function ( $hooked_block_types, $relative_position, $anchor_block_type ) use ( $slug ) {

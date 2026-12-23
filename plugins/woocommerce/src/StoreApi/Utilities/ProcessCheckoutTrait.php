@@ -417,7 +417,7 @@ trait ProcessCheckoutTrait {
 	 * @param \WP_REST_Request $request Full details about the request.
 	 * @throws RouteException On error.
 	 */
-	private function create_or_update_draft_order( \WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Unused since before the move to this trait; kept so callers stay unchanged.
+	private function create_or_update_draft_order( \WP_REST_Request $request ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Unused since before the move to this trait; kept so callers stay unchanged.
 		// Reuse the failed/pending order from the customer's session if one exists; otherwise the POST flow would orphan it by creating a fresh order on every retry.
 		$this->order = $this->get_draft_order();
 
@@ -507,7 +507,7 @@ trait ProcessCheckoutTrait {
 	 * @param mixed        $value The value to update the field to.
 	 * @param string       $address_type The type of address to update (billing|shipping).
 	 */
-	private function update_customer_address_field( $customer, $key, $value, $address_type ) {
+	private function update_customer_address_field( $customer, $key, $value, $address_type ): void {
 		$callback = "set_{$address_type}_{$key}";
 
 		if ( is_callable( [ $customer, $callback ] ) ) {
@@ -527,7 +527,7 @@ trait ProcessCheckoutTrait {
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
 	 */
-	private function update_customer_from_request( \WP_REST_Request $request ) {
+	private function update_customer_from_request( \WP_REST_Request $request ): void {
 		$customer                  = WC()->customer;
 		$additional_field_contexts = [
 			'shipping_address' => [
@@ -702,7 +702,7 @@ trait ProcessCheckoutTrait {
 	 * @throws RouteException API error object with error details.
 	 * @param \WP_REST_Request $request Request object.
 	 */
-	private function process_customer( \WP_REST_Request $request ) {
+	private function process_customer( \WP_REST_Request $request ): void {
 		$order = $this->get_order_or_throw();
 
 		if ( $this->should_create_customer_account( $request ) ) {
@@ -826,7 +826,7 @@ trait ProcessCheckoutTrait {
 	 *
 	 * @throws RouteException If user cannot place order.
 	 */
-	private function validate_user_can_place_order() {
+	private function validate_user_can_place_order(): void {
 		if (
 			// "woocommerce_enable_signup_and_login_from_checkout" === no.
 			false === filter_var( WC()->checkout()->is_registration_enabled(), FILTER_VALIDATE_BOOLEAN ) &&

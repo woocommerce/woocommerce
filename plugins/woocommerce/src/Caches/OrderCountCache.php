@@ -52,7 +52,7 @@ class OrderCountCache {
 	 *
 	 * @return void
 	 */
-	private function ensure_statuses_for_type( string $order_type, array $order_statuses ) {
+	private function ensure_statuses_for_type( string $order_type, array $order_statuses ): void {
 		if ( empty( $order_statuses ) ) {
 			return;
 		}
