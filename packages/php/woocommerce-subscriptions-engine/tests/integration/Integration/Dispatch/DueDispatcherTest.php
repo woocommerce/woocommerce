@@ -366,7 +366,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 						$contract->get_id(),
 						array(
 							'extension_slug' => self::OWNER,
-							'status'         => ContractStatus::ON_HOLD,
+							'status'         => ContractStatus::SUSPENDED,
 						),
 						$lock
 					);
@@ -379,7 +379,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 		$this->assertSame( DueDispatcher::LOCK_OPERATION, $refused, 'The unlocked write inside the handler is refused.' );
 		$view = Contracts::get( $id );
 		$this->assertInstanceOf( ContractView::class, $view );
-		$this->assertSame( ContractStatus::ON_HOLD, $view->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $view->get_status() );
 	}
 
 	/**
@@ -632,14 +632,14 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The dispatcher is status-blind: an on-hold contract with a due moment is notified.
+	 * @testdox The dispatcher is status-blind: a suspended contract with a due moment is notified.
 	 */
-	public function test_an_on_hold_contract_with_a_due_moment_is_notified(): void {
+	public function test_a_suspended_contract_with_a_due_moment_is_notified(): void {
 		$this->register_recording_handler();
-		$this->create_due_contract( '2026-02-15 00:00:00', array( 'status' => ContractStatus::ON_HOLD ) );
+		$this->create_due_contract( '2026-02-15 00:00:00', array( 'status' => ContractStatus::SUSPENDED ) );
 
 		$this->assertSame( 1, $this->sut->run_batch( $this->now() ) );
-		$this->assertSame( ContractStatus::ON_HOLD, $this->calls[0]['contract']->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $this->calls[0]['contract']->get_status() );
 	}
 
 	/**
