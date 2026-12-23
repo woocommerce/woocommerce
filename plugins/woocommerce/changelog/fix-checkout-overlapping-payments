@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve checkout safeguards for overlapping payment attempts.
