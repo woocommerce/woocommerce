@@ -234,7 +234,7 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		global $wpdb;
 
 		$table      = $this->sut->get_table_name();
-		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		$create_sql = $wpdb->get_var( "SHOW CREATE TABLE {$table}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 		$this->assertStringContainsString( 'UNIQUE KEY `product_location` (`product_id`,`location_id`)', $create_sql );
 		$this->assertStringNotContainsString( '`variation_id`', $create_sql, 'Stock is keyed by the id that manages it, as in wc_reserved_stock.' );
 		$this->assertStringContainsString( '`low_stock_amount` decimal(19,6) DEFAULT NULL', $create_sql );

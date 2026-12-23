@@ -40,7 +40,7 @@ class ProductInventoryService {
 		$table_name = $this->get_table_name();
 		$quantity   = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT quantity FROM {$table_name} WHERE product_id = %d AND location_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+				"SELECT quantity FROM {$table_name} WHERE product_id = %d AND location_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 				$product_id,
 				$location_id
 			)
@@ -64,7 +64,7 @@ class ProductInventoryService {
 		$quantity   = (float) wc_stock_amount( $quantity );
 		$table_name = $this->get_table_name();
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 		$result = $wpdb->query(
 			$wpdb->prepare(
 				"INSERT INTO {$table_name} ( product_id, location_id, quantity )
@@ -134,7 +134,7 @@ class ProductInventoryService {
 		$table_name = $this->get_table_name();
 		$amount     = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT low_stock_amount FROM {$table_name} WHERE product_id = %d AND location_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+				"SELECT low_stock_amount FROM {$table_name} WHERE product_id = %d AND location_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 				$product_id,
 				$location_id
 			)
@@ -157,7 +157,7 @@ class ProductInventoryService {
 		$table_name = $this->get_table_name();
 		$value      = null === $amount ? 'NULL' : $wpdb->prepare( '%f', (float) wc_stock_amount( $amount ) );
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in. $value is NULL or a prepared float.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name. $value is NULL or a prepared float.
 		$result = $wpdb->query(
 			$wpdb->prepare(
 				"INSERT INTO {$table_name} ( product_id, location_id, low_stock_amount )
@@ -187,7 +187,7 @@ class ProductInventoryService {
 
 		$table_name = $this->get_table_name();
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name; interpolated because %i is not supported by every $wpdb drop-in.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 		$result = $wpdb->query(
 			$wpdb->prepare(
 				"INSERT INTO {$table_name} ( product_id, location_id, quantity )
