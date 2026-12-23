@@ -5,6 +5,8 @@
  * @package WooCommerce\Admin
  */
 
+use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductStockAdmin;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -92,61 +94,66 @@ if ( ! defined( 'ABSPATH' ) ) {
 			 */
 			$default_stock_amount = apply_filters( 'woocommerce_product_stock_default_amount', 1 );
 
-			woocommerce_wp_text_input(
-				array(
-					'id'                => '_stock',
-					'value'             => wc_stock_amount( $product_object->get_stock_quantity( 'edit' ) ?? $default_stock_amount ),
-					'label'             => __( 'Quantity', 'woocommerce' ),
-					'desc_tip'          => true,
-					'description'       => __( 'Stock quantity. If this is a variable product this value will be used to control stock for all variations, unless you define stock at variation level.', 'woocommerce' ),
-					'type'              => 'number',
-					'custom_attributes' => array(
-						'step' => 'any',
-					),
-					'data_type'         => 'stock',
-				)
-			);
-
-			echo '<input type="hidden" name="_original_stock" value="' . esc_attr( wc_stock_amount( $product_object->get_stock_quantity( 'edit' ) ) ) . '" />';
-
-			$backorder_args = array(
-				'id'      => '_backorders',
-				'value'   => $product_object->get_backorders( 'edit' ),
-				'label'   => __( 'Allow backorders?', 'woocommerce' ),
-				'options' => wc_get_product_backorder_options(),
-			);
-
-			/**
-			 * Allow 3rd parties to control whether "Allow backorder?" option will use radio buttons or a select.
-			 *
-			 * @since 7.6.0
-			 *
-			 * @param bool If false, "Allow backorders?" will be shown as a select. Default: it will use radio buttons.
-			 */
-			if ( apply_filters( 'woocommerce_product_allow_backorder_use_radio', true ) ) {
-				woocommerce_wp_radio( $backorder_args );
+			$product_stock_admin = wc_get_container()->get( ProductStockAdmin::class );
+			if ( $product_stock_admin->is_active() ) {
+				$product_stock_admin->render_product_table( $product_object, $default_stock_amount ); // @phpstan-ignore variable.undefined (The including meta box supplies $product_object.)
 			} else {
-				woocommerce_wp_select( $backorder_args );
-			}
+				woocommerce_wp_text_input(
+					array(
+						'id'                => '_stock',
+						'value'             => wc_stock_amount( $product_object->get_stock_quantity( 'edit' ) ?? $default_stock_amount ),
+						'label'             => __( 'Quantity', 'woocommerce' ),
+						'desc_tip'          => true,
+						'description'       => __( 'Stock quantity. If this is a variable product this value will be used to control stock for all variations, unless you define stock at variation level.', 'woocommerce' ),
+						'type'              => 'number',
+						'custom_attributes' => array(
+							'step' => 'any',
+						),
+						'data_type'         => 'stock',
+					)
+				);
 
-			woocommerce_wp_text_input(
-				array(
-					'id'                => '_low_stock_amount',
-					'value'             => $product_object->get_low_stock_amount( 'edit' ),
-					'placeholder'       => sprintf(
-						/* translators: %d: Amount of stock left */
-						esc_attr__( 'Store-wide threshold (%d)', 'woocommerce' ),
-						esc_attr( get_option( 'woocommerce_notify_low_stock_amount' ) )
-					),
-					'label'             => __( 'Low stock threshold', 'woocommerce' ),
-					'desc_tip'          => true,
-					'description'       => __( 'When product stock reaches this amount you will be notified by email. It is possible to define different values for each variation individually. The shop default value can be set in Settings > Products > Inventory.', 'woocommerce' ),
-					'type'              => 'number',
-					'custom_attributes' => array(
-						'step' => 'any',
-					),
-				)
-			);
+				echo '<input type="hidden" name="_original_stock" value="' . esc_attr( wc_stock_amount( $product_object->get_stock_quantity( 'edit' ) ) ) . '" />';
+
+				$backorder_args = array(
+					'id'      => '_backorders',
+					'value'   => $product_object->get_backorders( 'edit' ),
+					'label'   => __( 'Allow backorders?', 'woocommerce' ),
+					'options' => wc_get_product_backorder_options(),
+				);
+
+				/**
+				 * Allow 3rd parties to control whether "Allow backorder?" option will use radio buttons or a select.
+				 *
+				 * @since 7.6.0
+				 *
+				 * @param bool $use_radio If false, "Allow backorders?" will be shown as a select. Default: it will use radio buttons.
+				 */
+				if ( apply_filters( 'woocommerce_product_allow_backorder_use_radio', true ) ) {
+					woocommerce_wp_radio( $backorder_args );
+				} else {
+					woocommerce_wp_select( $backorder_args );
+				}
+
+				woocommerce_wp_text_input(
+					array(
+						'id'                => '_low_stock_amount',
+						'value'             => $product_object->get_low_stock_amount( 'edit' ),
+						'placeholder'       => sprintf(
+							/* translators: %d: Amount of stock left */
+							esc_attr__( 'Store-wide threshold (%d)', 'woocommerce' ),
+							esc_attr( get_option( 'woocommerce_notify_low_stock_amount' ) )
+						),
+						'label'             => __( 'Low stock threshold', 'woocommerce' ),
+						'desc_tip'          => true,
+						'description'       => __( 'When product stock reaches this amount you will be notified by email. It is possible to define different values for each variation individually. The shop default value can be set in Settings > Products > Inventory.', 'woocommerce' ),
+						'type'              => 'number',
+						'custom_attributes' => array(
+							'step' => 'any',
+						),
+					)
+				);
+			}
 
 			do_action( 'woocommerce_product_options_stock_fields' );
 

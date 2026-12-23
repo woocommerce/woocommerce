@@ -1037,6 +1037,154 @@ table.wc_status_table--tools {
 	}
 }
 
+// Web and POS stock table on the product screens. The ids raise the specificity above the
+// field styles of the product data panels and the inline editors.
+#inventory_product_data .wc-stock-table,
+#variable_product_options .wc-stock-table,
+#woocommerce-fields .wc-stock-table,
+#woocommerce-fields-bulk .wc-stock-table {
+	box-sizing: border-box;
+	clear: both;
+	border: 1px solid #c3c4c7;
+	background: #fff;
+
+	.wc-stock-table__row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 2fr);
+		align-items: center;
+		gap: 10px;
+		padding: 8px 10px;
+
+		+ .wc-stock-table__row {
+			border-block-start: 1px solid #dcdcde;
+		}
+	}
+
+	&.wc-stock-table--low-stock .wc-stock-table__row {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 3fr);
+	}
+
+	.wc-stock-table__head {
+		font-weight: 600;
+	}
+
+	.woocommerce-help-tip {
+		float: none;
+		margin: 0 0 0 4px;
+	}
+
+	input[type="number"],
+	input[type="text"],
+	select {
+		box-sizing: border-box;
+		float: none;
+		width: 100%;
+		max-width: 100%;
+		margin: 0;
+	}
+
+	.inline-edit-group {
+		display: block;
+		margin: 0;
+	}
+
+	.change-input input {
+		margin-block-start: 6px;
+	}
+
+	.wc-stock-table__switch-label {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		float: none;
+		width: auto;
+		margin: 0;
+		padding: 0;
+	}
+
+	.wc-stock-table__switch {
+		appearance: none;
+		position: relative;
+		flex-shrink: 0;
+		width: 32px;
+		min-width: 32px;
+		height: 18px;
+		margin: 0;
+		border: 1px solid #757575;
+		border-radius: 9px;
+		background: #fff;
+		box-shadow: none;
+		cursor: pointer;
+
+		&::before {
+			content: "";
+			position: absolute;
+			inset-block-start: 2px;
+			inset-inline-start: 2px;
+			float: none;
+			width: 12px;
+			height: 12px;
+			margin: 0;
+			border-radius: 50%;
+			background: #757575;
+		}
+
+		&:checked {
+			border-color: var(--wp-admin-theme-color, #2271b1);
+			background: var(--wp-admin-theme-color, #2271b1);
+
+			&::before {
+				inset-inline: auto 2px;
+				background: #fff;
+			}
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+			outline-offset: 2px;
+		}
+	}
+
+	@media only screen and (max-width: 782px) {
+
+		.wc-stock-table__empty {
+			display: none;
+		}
+
+		.wc-stock-table__row,
+		&.wc-stock-table--low-stock .wc-stock-table__row {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.wc-stock-table__head.wc-stock-table__row {
+			display: none;
+		}
+
+		.wc-stock-table__name {
+			font-weight: 600;
+		}
+
+		[data-label]::before {
+			content: attr(data-label);
+			display: block;
+			margin-block-end: 4px;
+		}
+	}
+}
+
+#inventory_product_data .wc-stock-table {
+	margin: 9px 12px;
+}
+
+#variable_product_options .wc-stock-table {
+	margin-block-end: 12px;
+}
+
+.wc-stock-table-wrapper {
+	clear: both;
+	padding-block: 8px;
+}
+
 .column-coupon_code {
 	line-height: 2.25em;
 }

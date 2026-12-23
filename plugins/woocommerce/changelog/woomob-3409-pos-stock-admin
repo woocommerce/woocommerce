@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Set Point of Sale stock and backorders next to web stock on the product screens, when multiple inventory locations are enabled.

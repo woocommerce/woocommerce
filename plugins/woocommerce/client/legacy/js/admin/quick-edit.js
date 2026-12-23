@@ -155,6 +155,13 @@ jQuery(
 				$( 'input[name="_stock"]', '.inline-edit-row' ).val( stock );
 				$( 'input[name="menu_order"]', '.inline-edit-row' ).val( menu_order );
 
+				var $pos_inline_data = $( '#woocommerce_inline_pos_' + post_id ),
+				pos_stock            = $pos_inline_data.find( '.pos_stock' ).text();
+				$( 'input[name="_pos_stock"], input[name="_original_pos_stock"]', '.inline-edit-row' ).val( pos_stock );
+				$( 'input[name="_pos_backorders"]', '.inline-edit-row' )
+					.prop( 'checked', 'yes' === $pos_inline_data.find( '.pos_backorders' ).text() );
+				$( '.pos_stock_row', '.inline-edit-row' ).toggle( $pos_inline_data.length > 0 );
+
 				$(
 					'select[name="_tax_status"] option, ' +
 					'select[name="_tax_class"] option, ' +

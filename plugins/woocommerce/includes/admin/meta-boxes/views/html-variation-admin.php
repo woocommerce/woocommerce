@@ -9,6 +9,7 @@
  * @var array $variation_data array of variation data @deprecated 4.4.0.
  */
 
+use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductStockAdmin;
 use Automattic\WooCommerce\Internal\ProductCustoms\ClassicEditorFields;
 use Automattic\WooCommerce\Utilities\I18nUtil;
 
@@ -274,66 +275,71 @@ defined( 'ABSPATH' ) || exit;
 			<?php if ( 'yes' === get_option( 'woocommerce_manage_stock' ) ) : ?>
 				<div class="show_if_variation_manage_stock form-row form-row-full" style="display: none;">
 					<?php
-					woocommerce_wp_text_input(
-						array(
-							'id'                => "variable_stock{$loop}",
-							'name'              => "variable_stock[{$loop}]",
-							'value'             => wc_stock_amount( $variation_object->get_stock_quantity( 'edit' ) ),
-							'label'             => __( 'Stock quantity', 'woocommerce' ),
-							'desc_tip'          => true,
-							'description'       => __( "Enter a number to set stock quantity at the variation level. Use a variation's 'Manage stock?' check box above to enable/disable stock management at the variation level.", 'woocommerce' ),
-							'type'              => 'number',
-							'custom_attributes' => array(
-								'step' => 'any',
-							),
-							'data_type'         => 'stock',
-							'wrapper_class'     => 'form-row form-row-first',
-						)
-					);
-
-					echo '<input type="hidden" name="variable_original_stock[' . esc_attr( $loop ) . ']" value="' . esc_attr( wc_stock_amount( $variation_object->get_stock_quantity( 'edit' ) ) ) . '" />';
-
-					woocommerce_wp_select(
-						array(
-							'id'            => "variable_backorders{$loop}",
-							'name'          => "variable_backorders[{$loop}]",
-							'value'         => $variation_object->get_backorders( 'edit' ),
-							'label'         => __( 'Allow backorders?', 'woocommerce' ),
-							'options'       => wc_get_product_backorder_options(),
-							'desc_tip'      => true,
-							'description'   => __( 'If managing stock, this controls whether or not backorders are allowed. If enabled, stock quantity can go below 0.', 'woocommerce' ),
-							'wrapper_class' => 'form-row form-row-last',
-						)
-					);
-
-					$low_stock_placeholder = ( $product_object->get_manage_stock() && '' !== $product_object->get_low_stock_amount() )
-						? sprintf(
-							/* translators: %d: Amount of stock left */
-							esc_attr__( 'Parent product\'s threshold (%d)', 'woocommerce' ),
-							esc_attr( $product_object->get_low_stock_amount() )
-						)
-						: sprintf(
-							/* translators: %d: Amount of stock left */
-							esc_attr__( 'Store-wide threshold (%d)', 'woocommerce' ),
-							esc_attr( get_option( 'woocommerce_notify_low_stock_amount' ) )
+					$product_stock_admin = wc_get_container()->get( ProductStockAdmin::class );
+					if ( $product_stock_admin->is_active() ) {
+						$product_stock_admin->render_variation_table( $variation_object, $product_object, (int) $loop ); // @phpstan-ignore variable.undefined, variable.undefined (The including meta box supplies these variables.)
+					} else {
+						woocommerce_wp_text_input(
+							array(
+								'id'                => "variable_stock{$loop}",
+								'name'              => "variable_stock[{$loop}]",
+								'value'             => wc_stock_amount( $variation_object->get_stock_quantity( 'edit' ) ),
+								'label'             => __( 'Stock quantity', 'woocommerce' ),
+								'desc_tip'          => true,
+								'description'       => __( "Enter a number to set stock quantity at the variation level. Use a variation's 'Manage stock?' check box above to enable/disable stock management at the variation level.", 'woocommerce' ),
+								'type'              => 'number',
+								'custom_attributes' => array(
+									'step' => 'any',
+								),
+								'data_type'         => 'stock',
+								'wrapper_class'     => 'form-row form-row-first',
+							)
 						);
 
-					woocommerce_wp_text_input(
-						array(
-							'id'                => "variable_low_stock_amount{$loop}",
-							'name'              => "variable_low_stock_amount[{$loop}]",
-							'value'             => $variation_object->get_low_stock_amount( 'edit' ),
-							'placeholder'       => $low_stock_placeholder,
-							'label'             => __( 'Low stock threshold', 'woocommerce' ),
-							'desc_tip'          => true,
-							'description'       => __( 'When variation stock reaches this amount you will be notified by email. The default value for all variations can be set in the product Inventory tab. The shop default value can be set in Settings > Products > Inventory.', 'woocommerce' ),
-							'type'              => 'number',
-							'custom_attributes' => array(
-								'step' => 'any',
-							),
-							'wrapper_class'     => 'form-row',
-						)
-					);
+						echo '<input type="hidden" name="variable_original_stock[' . esc_attr( $loop ) . ']" value="' . esc_attr( wc_stock_amount( $variation_object->get_stock_quantity( 'edit' ) ) ) . '" />';
+
+						woocommerce_wp_select(
+							array(
+								'id'            => "variable_backorders{$loop}",
+								'name'          => "variable_backorders[{$loop}]",
+								'value'         => $variation_object->get_backorders( 'edit' ),
+								'label'         => __( 'Allow backorders?', 'woocommerce' ),
+								'options'       => wc_get_product_backorder_options(),
+								'desc_tip'      => true,
+								'description'   => __( 'If managing stock, this controls whether or not backorders are allowed. If enabled, stock quantity can go below 0.', 'woocommerce' ),
+								'wrapper_class' => 'form-row form-row-last',
+							)
+						);
+
+						$low_stock_placeholder = ( $product_object->get_manage_stock() && '' !== $product_object->get_low_stock_amount() )
+							? sprintf(
+								/* translators: %d: Amount of stock left */
+								esc_attr__( 'Parent product\'s threshold (%d)', 'woocommerce' ),
+								esc_attr( $product_object->get_low_stock_amount() )
+							)
+							: sprintf(
+								/* translators: %d: Amount of stock left */
+								esc_attr__( 'Store-wide threshold (%d)', 'woocommerce' ),
+								esc_attr( get_option( 'woocommerce_notify_low_stock_amount' ) )
+							);
+
+						woocommerce_wp_text_input(
+							array(
+								'id'                => "variable_low_stock_amount{$loop}",
+								'name'              => "variable_low_stock_amount[{$loop}]",
+								'value'             => $variation_object->get_low_stock_amount( 'edit' ),
+								'placeholder'       => $low_stock_placeholder,
+								'label'             => __( 'Low stock threshold', 'woocommerce' ),
+								'desc_tip'          => true,
+								'description'       => __( 'When variation stock reaches this amount you will be notified by email. The default value for all variations can be set in the product Inventory tab. The shop default value can be set in Settings > Products > Inventory.', 'woocommerce' ),
+								'type'              => 'number',
+								'custom_attributes' => array(
+									'step' => 'any',
+								),
+								'wrapper_class'     => 'form-row',
+							)
+						);
+					}
 
 					/**
 					 * Variation options inventory action.
