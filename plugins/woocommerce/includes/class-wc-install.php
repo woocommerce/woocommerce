@@ -2313,6 +2313,10 @@ $stock_notifications_table_schema;
 			"{$wpdb->prefix}wc_stock_notifications",
 			"{$wpdb->prefix}wc_stock_notificationmeta",
 
+			// Multi-location inventory. Created only when the feature is enabled; see ProductInventoryController.
+			"{$wpdb->prefix}wc_locations",
+			"{$wpdb->prefix}wc_location_capabilities",
+
 			/*
 			 * No longer created: the abandoned cart recovery feature that owned this table was
 			 * removed in 11.2.0. It stays listed here so that a site which uninstalls before the
