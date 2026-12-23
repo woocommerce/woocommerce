@@ -38,6 +38,7 @@ const wpSingletonMapper = singletonWpModules.reduce( ( acc, mod ) => {
 }, {} );
 
 module.exports = {
+	watchman: false,
 	rootDir,
 	collectCoverageFrom: [
 		'assets/js/**/*.js',
