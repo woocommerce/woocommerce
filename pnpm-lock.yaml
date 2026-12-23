@@ -3655,6 +3655,9 @@ importers:
       stylelint-scss:
         specifier: ^6.4.0
         version: 6.14.0(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
+      terser-webpack-plugin:
+        specifier: 5.4.0
+        version: 5.4.0(@swc/core@1.15.24)(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(uglify-js@3.19.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
       typescript:
         specifier: catalog:tooling
         version: 5.7.3
