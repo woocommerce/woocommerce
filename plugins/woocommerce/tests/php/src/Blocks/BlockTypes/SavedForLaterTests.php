@@ -110,7 +110,7 @@ class SavedForLaterTests extends WP_UnitTestCase {
 
 		$metadata = wp_json_file_decode( $block_json, array( 'associative' => true ) );
 		$this->assertIsArray( $metadata );
-		$this->assertSame( false, $metadata['supports']['multiple'] ?? null, 'supports.multiple must be false so the editor refuses a second instance.' );
+		$this->assertFalse( $metadata['supports']['multiple'] ?? null, 'supports.multiple must be false so the editor refuses a second instance.' );
 	}
 
 	/**

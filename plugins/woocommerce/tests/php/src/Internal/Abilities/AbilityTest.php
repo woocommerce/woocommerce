@@ -373,7 +373,7 @@ class AbilityTest extends \WC_Unit_Test_Case {
 
 		$this->assertNotWPError( $prepared );
 		$this->assertTrue( $sut->check_permissions( $prepared ) );
-		$this->assertSame( false, $this->received['permission']['flag'] );
+		$this->assertFalse( $this->received['permission']['flag'] );
 		$this->assertSame( 5, $this->received['permission']['count'] );
 	}
 

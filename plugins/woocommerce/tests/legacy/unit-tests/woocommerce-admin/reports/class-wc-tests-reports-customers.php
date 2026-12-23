@@ -214,10 +214,10 @@ class WC_Admin_Tests_Reports_Customer extends WC_Unit_Test_Case {
 		$this->assertSame( 3, DataStore::get_order_count( $customer_id ) );
 
 		// Failure from bad customer IDs.
-		$this->assertSame( null, DataStore::get_order_count( 0 ) );
-		$this->assertSame( null, DataStore::get_order_count( 'ABC' ) );
-		$this->assertSame( null, DataStore::get_order_count( false ) );
-		$this->assertSame( null, DataStore::get_order_count( null ) );
+		$this->assertNull( DataStore::get_order_count( 0 ) );
+		$this->assertNull( DataStore::get_order_count( 'ABC' ) );
+		$this->assertNull( DataStore::get_order_count( false ) );
+		$this->assertNull( DataStore::get_order_count( null ) );
 	}
 
 	/**
