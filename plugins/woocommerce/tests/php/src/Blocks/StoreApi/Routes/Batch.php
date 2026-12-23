@@ -550,6 +550,35 @@ class Batch extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Should refuse a batched checkout request when another process used up the limit while the batch was running.
+	 */
+	public function test_batch_checkout_requests_count_checkouts_from_other_processes(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		$updated_rows = array();
+		add_filter(
+			'rest_request_after_callbacks',
+			function ( $response, $handler, $request ) use ( &$updated_rows ) {
+				global $wpdb;
+
+				// Write the row directly, as another process would, so the counter cached by this process stays the same.
+				if ( '/wc/store/v1/checkout' === $request->get_route() && ! $updated_rows ) {
+					$updated_rows[] = $wpdb->query( "UPDATE {$wpdb->prefix}wc_rate_limits SET rate_limit_remaining = 0 WHERE rate_limit_key LIKE 'store\\_api\\_checkout\\_%'" );
+				}
+
+				return $response;
+			},
+			10,
+			3
+		);
+
+		$statuses = $this->get_batched_statuses( 'POST', '/wc/store/v1/checkout', 2 );
+
+		$this->assertSame( array( 1 ), $updated_rows, 'The first checkout request should have stored one counter.' );
+		$this->assertNotSame( 429, $statuses[0], 'The first checkout request should be allowed.' );
+		$this->assertSame( 429, $statuses[1], 'The next checkout request should use the counter from the database.' );
+	}
+
+	/**
 	 * @testdox Should not rate limit batched requests when the checkout limit does not apply.
 	 * @testWith ["no", "POST", "/wc/store/v1/checkout", false]
 	 *           ["yes", "PUT", "/wc/store/v1/checkout", false]

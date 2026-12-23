@@ -18,6 +18,13 @@ class Authentication {
 	private $send_rate_limit_headers = true;
 
 	/**
+	 * Whether apply_rate_limiting() may use the cached counter instead of reading it from the database.
+	 *
+	 * @var bool
+	 */
+	private $use_cached_rate_limit = true;
+
+	/**
 	 * Hook into WP lifecycle events. This is hooked by the StoreAPI class on `rest_api_init`.
 	 */
 	public function init() {
@@ -292,6 +299,7 @@ class Authentication {
 	 * Set the rate limit options used for requests that place an order.
 	 *
 	 * @internal
+	 *
 	 * @since 11.5.0
 	 * @param array|mixed $options Rate limit options.
 	 * @return array
@@ -312,6 +320,7 @@ class Authentication {
 	 * were never counted. Each one now counts against the same limit as a checkout request sent on its own.
 	 *
 	 * @internal
+	 *
 	 * @since 11.5.0
 	 * @param mixed            $result  Response to replace the requested version with.
 	 * @param array            $handler Route handler used for the request.
@@ -339,10 +348,13 @@ class Authentication {
 		add_filter( 'woocommerce_store_api_rate_limit_options', $options_callback, 1, 1 );
 		// Inside a batch the headers would land on the batch response, so send them only when the URL is the checkout route.
 		$this->send_rate_limit_headers = $this->is_store_api_checkout_route( $GLOBALS['wp']->query_vars['rest_route'] ?? '' );
+		// Other requests may have used the limit since this process cached the counter, for example during a slow batch.
+		$this->use_cached_rate_limit = false;
 		try {
 			return $this->apply_rate_limiting( $result );
 		} finally {
 			$this->send_rate_limit_headers = true;
+			$this->use_cached_rate_limit   = true;
 			remove_filter( 'woocommerce_store_api_rate_limit_options', $options_callback, 1 );
 		}
 	}
@@ -379,6 +391,10 @@ class Authentication {
 			// The checkout limit has its own counter. In a shared one, whichever limit started the window would apply to both.
 			$action_id  = $this->is_checkout_rate_limit_on() ? 'store_api_checkout_' : 'store_api_request_';
 			$action_id .= self::get_rate_limiting_id( $rate_limiting_options->proxy_support );
+
+			if ( ! $this->use_cached_rate_limit ) {
+				RateLimits::delete_cached( $action_id );
+			}
 
 			$retry  = RateLimits::is_exceeded_retry_after( $action_id );
 			$server = rest_get_server();
