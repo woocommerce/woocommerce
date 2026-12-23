@@ -824,7 +824,8 @@ const { actions } = store< Store >(
 			 * failure, or an item that names no product, shows an error notice and
 			 * never rejects.
 			 *
-			 * @param items                          The products to add.
+			 * @param items                          The products to add. Anything that
+			 *                                       is not a list adds nothing.
 			 * @param options                        The call options.
 			 * @param options.showCartUpdatesNotices Whether to show the notices for
 			 *                                       the cart update. Defaults to true.
@@ -859,7 +860,9 @@ const { actions } = store< Store >(
 						string,
 						BatchProductCapture
 					>();
-					const promises = items.map( ( payload ) => {
+					// Directives and extensions call the action untyped.
+					const payloads = Array.isArray( items ) ? items : [];
+					const promises = payloads.map( ( payload ) => {
 						const productId = getPayloadProductId( payload );
 						if ( productId === null ) {
 							return Promise.reject( noProductError() );

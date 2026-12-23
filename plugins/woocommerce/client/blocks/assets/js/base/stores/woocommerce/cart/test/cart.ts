@@ -1178,6 +1178,34 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			}
 		);
 
+		it.each( [
+			[ 'null', null ],
+			[ 'a single payload', { id: 25 } ],
+		] )(
+			'batchAddCartItems adds nothing and shows no notice for %s in place of a list',
+			async ( _, items ) => {
+				const captured = mockBatchFetch();
+				const { actions, state } = await loadDraft();
+				const errors = spyOnShowNoticeError();
+				const notices = spyOnUpdateNotices();
+				seedCart( [
+					makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ),
+				] );
+				const cart = JSON.parse( JSON.stringify( state.cart ) );
+
+				await runAction(
+					actions.batchAddCartItems(
+						items as unknown as AddCartItemPayload[]
+					)
+				);
+
+				expect( captured ).toHaveLength( 0 );
+				expect( state.cart ).toEqual( cart );
+				expect( errors ).toEqual( [] );
+				expect( notices ).toEqual( [] );
+			}
+		);
+
 		describe( 'with no product', () => {
 			const missingProduct =
 				'Dieses Produkt kann nicht hinzugefügt werden.';
