@@ -241,6 +241,7 @@ The React views send Tracks events through `@woocommerce/tracks` (`client/admin/
 | `wcadmin_sales_readiness_fold_toggle` | Show N passed checks or Hide passed checks | `surface`, `section` (a section id, or `declared`), `open` |
 | `wcadmin_sales_readiness_error` | The view can't load, or a check can't start | `surface`, `action` (`load`, `run` or `daily_checks`) |
 | `wcadmin_agentic_commerce_ucp_toggled` | The AI shopping switch saves (sent from PHP, `UcpSwitch`) | `enabled` (`yes` or `no`) |
+| `wcadmin_sales_readiness_scan_finished` | A background scan stores its report (sent from PHP, `ScheduledScan`, with no user). Not sent for a scan that gave up or was replaced, or for `refresh_report()` | `trigger` (`requested`, including the first scan, or `daily`), `first_report` (`yes` when the store had no report before), `wait_seconds` (from when the scan action was due to when it started, so time behind other scheduled actions plus time waiting for the queue runner; empty when Action Scheduler didn't start it), `run_seconds` (from start to stored report), `products`, `truncated` |
 
 ## Usage tracking
 
