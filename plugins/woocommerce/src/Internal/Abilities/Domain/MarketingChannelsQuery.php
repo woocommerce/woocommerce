@@ -204,14 +204,14 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 	}
 
 	/**
-	 * Log a failure in extension code.
+	 * Log a failure in extension code. The reason is in the message because the log file handler writes an exception in the context as {}.
 	 *
 	 * @param string     $message What failed.
 	 * @param \Throwable $error   What the extension threw.
 	 */
 	private static function log_failure( string $message, \Throwable $error ): void {
 		wc_get_logger()->error(
-			$message,
+			$message . ' ' . $error->getMessage(),
 			array(
 				'source'    => 'marketing-channels',
 				'exception' => $error,

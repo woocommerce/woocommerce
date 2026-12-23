@@ -149,7 +149,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	public function test_lists_other_channels_when_one_throws(): void {
 		$this->registry->register( $this->create_broken_channel() );
 		$this->registry->register( $this->create_channel( 'tiktok' ) );
-		$this->expect_logged_error();
+		$this->expect_logged_error( 'Token expired.' );
 
 		$result = $this->sut->execute();
 
@@ -165,7 +165,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	public function test_reports_only_included_channels_as_unreadable(): void {
 		$this->registry->register( $this->create_broken_channel() );
 		$this->registry->register( $this->create_channel( 'tiktok' ) );
-		$this->expect_logged_error();
+		$this->expect_logged_error( 'Token expired.' );
 
 		$working = $this->sut->execute( array( 'include' => array( 'tiktok' ) ) );
 		$broken  = $this->sut->execute( array( 'include' => array( 'broken', 'unknown' ) ) );
@@ -183,7 +183,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 		$nameless->method( 'get_slug' )->willThrowException( new \RuntimeException( 'No slug.' ) );
 		$google = $this->create_channel( 'google' );
 		add_filter( 'woocommerce_marketing_channels', static fn() => array( $nameless, $google ) );
-		$this->expect_logged_error();
+		$this->expect_logged_error( 'No slug.' );
 
 		$result = $this->sut->execute();
 
@@ -210,7 +210,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_returns_error_when_filter_returns_no_list(): void {
 		add_filter( 'woocommerce_marketing_channels', '__return_false' );
-		$this->expect_logged_error();
+		$this->expect_logged_error( 'type array' );
 
 		$result = $this->sut->execute();
 
@@ -274,11 +274,13 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Expect one error in the marketing channels log.
+	 * Expect one error in the marketing channels log that says why it failed.
+	 *
+	 * @param string $reason Part of the message the extension threw.
 	 */
-	private function expect_logged_error(): void {
+	private function expect_logged_error( string $reason ): void {
 		$logger = $this->createMock( \WC_Logger_Interface::class );
-		$logger->expects( $this->once() )->method( 'error' )->with( $this->anything(), $this->callback( static fn( $context ) => 'marketing-channels' === $context['source'] ) );
+		$logger->expects( $this->once() )->method( 'error' )->with( $this->stringContains( $reason ), $this->callback( static fn( $context ) => 'marketing-channels' === $context['source'] ) );
 		add_filter( 'woocommerce_logging_class', static fn() => $logger );
 	}
 }
