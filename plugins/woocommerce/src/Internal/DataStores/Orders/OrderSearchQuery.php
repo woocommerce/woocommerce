@@ -143,7 +143,6 @@ class OrderSearchQuery {
 
 		if ( $limit >= 0 ) {
 			if ( $limit > 0 ) {
-				// Keep the newest matches.
 				rsort( $order_ids, SORT_NUMERIC );
 			}
 			$order_ids = array_slice( $order_ids, 0, $limit );
