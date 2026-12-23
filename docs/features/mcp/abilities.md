@@ -107,6 +107,9 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | `woocommerce/system-status-get` | Reports store diagnostics such as the WooCommerce version, order storage, enabled features, and installed plugins. | Read |
 | `woocommerce/system-status-tools-query` | Lists WooCommerce maintenance tools and identifies which ones can run through an ability. | Read |
 | `woocommerce/system-status-tool-run` | Runs a supported maintenance tool, such as clearing a cache or rebuilding a lookup table. | Write |
+| `woocommerce/scheduled-actions-query` | Lists background jobs from Action Scheduler with their status and dates, without their arguments. | Read |
+| `woocommerce/scheduled-action-run` | Runs a pending analytics import or product lookup table job, or queues a failed one again. | Write |
+| `woocommerce/scheduled-action-cancel` | Cancels a pending analytics report export. | Write |
 
 ## Agent readiness
 

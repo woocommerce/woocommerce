@@ -622,6 +622,52 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Arrange scheduled-action-run. The empty column makes the job return early.
+	 *
+	 * @return array
+	 */
+	private function arrange_scheduled_action_run(): array {
+		return array(
+			'input'    => array(
+				'id'      => as_schedule_single_action( time() + HOUR_IN_SECONDS, 'wc_update_product_lookup_tables_column', array( '' ) ),
+				'confirm' => true,
+			),
+			'hook'     => 'action_scheduler_completed_action',
+			'write'    => array( $this, 'store_last_attempt_date' ),
+			'path'     => array( 'action', 'last_attempt_date' ),
+			'expected' => '2020-01-02T03:04:05+00:00',
+		);
+	}
+
+	/**
+	 * Arrange scheduled-action-cancel.
+	 *
+	 * @return array
+	 */
+	private function arrange_scheduled_action_cancel(): array {
+		return array(
+			'input'    => array(
+				'id'      => as_schedule_single_action( time() + HOUR_IN_SECONDS, 'woocommerce_admin_report_export' ),
+				'confirm' => true,
+			),
+			'hook'     => 'action_scheduler_canceled_action',
+			'write'    => array( $this, 'store_last_attempt_date' ),
+			'path'     => array( 'action', 'last_attempt_date' ),
+			'expected' => '2020-01-02T03:04:05+00:00',
+		);
+	}
+
+	/**
+	 * Change the last attempt date of a stored scheduled action.
+	 *
+	 * @param int $action_id Action ID.
+	 */
+	public function store_last_attempt_date( int $action_id ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->actionscheduler_actions, array( 'last_attempt_gmt' => '2020-01-02 03:04:05' ), array( 'action_id' => $action_id ) );
+	}
+
+	/**
 	 * Arrange shipping-zone-create.
 	 *
 	 * @return array

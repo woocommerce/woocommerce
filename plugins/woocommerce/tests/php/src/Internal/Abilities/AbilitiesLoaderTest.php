@@ -86,6 +86,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/tax-rate-delete',
 		'woocommerce/system-status-tools-query',
 		'woocommerce/system-status-tool-run',
+		'woocommerce/scheduled-actions-query',
+		'woocommerce/scheduled-action-run',
+		'woocommerce/scheduled-action-cancel',
 		'woocommerce/payment-gateway-update',
 		'woocommerce/get-agent-readiness',
 		'woocommerce/run-agent-readiness-check',
@@ -465,6 +468,21 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => false,
+			),
+			'woocommerce/scheduled-actions-query'     => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/scheduled-action-run'        => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => false,
+			),
+			'woocommerce/scheduled-action-cancel'     => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
 			),
 			'woocommerce/payment-gateway-update'      => array(
 				'readonly'    => false,
@@ -1411,6 +1429,18 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/system-status-tool-run',
 				array( 'id' => 'clear_transients' ),
 			),
+			'scheduled-actions-query'     => array(
+				'woocommerce/scheduled-actions-query',
+				array(),
+			),
+			'scheduled-action-run'        => array(
+				'woocommerce/scheduled-action-run',
+				array( 'id' => 1 ),
+			),
+			'scheduled-action-cancel'     => array(
+				'woocommerce/scheduled-action-cancel',
+				array( 'id' => 1 ),
+			),
 			'payment-gateway-update'      => array(
 				'woocommerce/payment-gateway-update',
 				array(
@@ -1534,6 +1564,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'system-status-tools-query'      => array( 'woocommerce/system-status-tools-query', array() ),
 			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'clear_transients' ) ),
+			'scheduled-actions-query'        => array( 'woocommerce/scheduled-actions-query', array() ),
+			'scheduled-action-run'           => array( 'woocommerce/scheduled-action-run', $missing_id ),
+			'scheduled-action-cancel'        => array( 'woocommerce/scheduled-action-cancel', $missing_id ),
 		);
 	}
 
