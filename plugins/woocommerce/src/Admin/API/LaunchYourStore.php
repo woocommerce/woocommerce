@@ -24,7 +24,7 @@ class LaunchYourStore {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-admin';
 

@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { useContext } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
 import { withSelect } from '@wordpress/data';
 import clsx from 'clsx';
 import {
@@ -20,6 +19,7 @@ import {
 	getIndicatorData,
 	getIndicatorValues,
 } from '../../dashboard/store-performance/utils';
+import { getComparisonLabel } from '../../analytics/components/utils';
 
 export const StatsList = ( {
 	stats,
@@ -72,7 +72,7 @@ export const StatsList = ( {
 						hrefType={ reportUrlType }
 						label={ item.label }
 						value={ primaryValue }
-						prevLabel={ __( 'Previous period:', 'woocommerce' ) }
+						prevLabel={ getComparisonLabel( query ) }
 						prevValue={ secondaryValue }
 						delta={ delta }
 						onLinkClickCallback={ () => {

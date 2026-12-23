@@ -27,6 +27,8 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\CouponDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewayUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewaysQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeDelete;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductDelete;
@@ -40,10 +42,12 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZonesQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolRun;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolsQuery;
@@ -56,6 +60,8 @@ use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\StoreSettingsGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\SetupTaskDismiss;
+use Automattic\WooCommerce\Internal\Abilities\Domain\SetupTasksQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsGroupsQuery;
 
 defined( 'ABSPATH' ) || exit;
@@ -104,6 +110,8 @@ class AbilitiesLoader {
 		ProductReviewReply::class,
 		ProductAttributesQuery::class,
 		ProductAttributeCreate::class,
+		ProductAttributeUpdate::class,
+		ProductAttributeDelete::class,
 		ProductCreate::class,
 		ProductDelete::class,
 		ProductUpdate::class,
@@ -114,6 +122,8 @@ class AbilitiesLoader {
 		SystemStatusToolsQuery::class,
 		SystemStatusToolRun::class,
 		ShippingZoneCreate::class,
+		ShippingZoneUpdate::class,
+		ShippingZoneDelete::class,
 		ShippingZoneMethodCreate::class,
 		ShippingZoneMethodUpdate::class,
 		ShippingZoneMethodDelete::class,
@@ -126,6 +136,8 @@ class AbilitiesLoader {
 		SettingsQuery::class,
 		SettingsUpdate::class,
 		SettingsGroupsQuery::class,
+		SetupTasksQuery::class,
+		SetupTaskDismiss::class,
 		CustomerUpdate::class,
 	);
 

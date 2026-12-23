@@ -16,7 +16,7 @@ class OrderStatusRestController extends RestApiControllerBase {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 
@@ -30,7 +30,7 @@ class OrderStatusRestController extends RestApiControllerBase {
 	/**
 	 * Get the WooCommerce REST API namespace for the class.
 	 *
-	 * @return string
+	 * @return non-falsy-string
 	 */
 	protected function get_rest_api_namespace(): string {
 		return $this->namespace;
