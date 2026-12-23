@@ -89,6 +89,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/payment-gateway-update',
 		'woocommerce/get-agent-readiness',
 		'woocommerce/run-agent-readiness-check',
+		'woocommerce/set-ai-shopping',
 	);
 
 	/**
@@ -1431,6 +1432,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'run-agent-readiness-check'   => array(
 				'woocommerce/run-agent-readiness-check',
 				array(),
+			),
+			'set-ai-shopping'             => array(
+				'woocommerce/set-ai-shopping',
+				array( 'enabled' => true ),
 			),
 		);
 	}

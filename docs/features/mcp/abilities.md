@@ -114,6 +114,7 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | --- | --- | --- |
 | `woocommerce/get-agent-readiness` | Reads current store checks and the latest saved product checks for AI shopping channels. | Read |
 | `woocommerce/run-agent-readiness-check` | Starts an agent readiness check for a product or the whole store. | Write |
+| `woocommerce/set-ai-shopping` | Turns AI shopping on or off, so AI assistants can or can no longer shop the store. | Write |
 
 ## Tool annotations and client approval
 
