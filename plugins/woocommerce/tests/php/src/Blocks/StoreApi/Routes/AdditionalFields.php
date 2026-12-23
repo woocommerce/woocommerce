@@ -2985,4 +2985,146 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		\__internal_woocommerce_blocks_deregister_checkout_field( $id );
 		$this->assertFalse( $this->controller->is_field( $id ), sprintf( '%s is still registered', $id ) );
 	}
+
+	/**
+	 * @testdox Fields hidden by a conditional rule are not saved to the order, whatever their location.
+	 */
+	public function test_hidden_fields_are_not_saved_to_order() {
+		$this->unregister_fields();
+
+		foreach ( array( 'address', 'contact', 'order' ) as $location ) {
+			\woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => "plugin-namespace/hidden-$location",
+					'label'    => "Hidden $location field",
+					'location' => $location,
+					'type'     => 'checkbox',
+					'hidden'   => $this->get_property_rule( 'cart', 'prefers_collection', array( 'const' => false ) ),
+				)
+			);
+			\woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => "plugin-namespace/visible-$location",
+					'label'    => "Visible $location field",
+					'location' => $location,
+					'type'     => 'checkbox',
+				)
+			);
+		}
+
+		$order = $this->place_order(
+			array(
+				'plugin-namespace/hidden-address'  => false,
+				'plugin-namespace/visible-address' => false,
+			),
+			array(
+				'plugin-namespace/hidden-contact'  => false,
+				'plugin-namespace/visible-contact' => false,
+				'plugin-namespace/hidden-order'    => false,
+				'plugin-namespace/visible-order'   => false,
+			)
+		);
+
+		foreach ( array( '_wc_billing/%s-address', '_wc_shipping/%s-address', '_wc_other/%s-contact', '_wc_other/%s-order' ) as $meta_key ) {
+			$this->assertFalse( $order->meta_exists( sprintf( $meta_key, 'plugin-namespace/hidden' ) ), "$meta_key should not be saved when hidden." );
+			$this->assertSame( '0', $order->get_meta( sprintf( $meta_key, 'plugin-namespace/visible' ) ), "$meta_key should be saved when visible." );
+		}
+	}
+
+	/**
+	 * @testdox Fields that are visible because of a saved value stay on the order when the request omits additional fields, as express payments do.
+	 */
+	public function test_visible_fields_saved_in_session_are_kept_when_request_omits_them() {
+		$this->unregister_fields();
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/gift',
+				'label'    => 'Is this a gift?',
+				'location' => 'order',
+				'type'     => 'checkbox',
+			)
+		);
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/gift-message',
+				'label'    => 'Gift message',
+				'location' => 'order',
+				'type'     => 'text',
+				'hidden'   => $this->get_property_rule( 'checkout', 'additional_fields', $this->get_property_rule( 'plugin-namespace/gift', null, array( 'const' => false ) ) ),
+			)
+		);
+
+		$request = new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'additional_fields' => array(
+					'plugin-namespace/gift'         => true,
+					'plugin-namespace/gift-message' => 'Happy birthday',
+				),
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertEquals( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+
+		$order = $this->place_order();
+
+		$this->assertSame( '1', $order->get_meta( '_wc_other/plugin-namespace/gift' ) );
+		$this->assertSame( 'Happy birthday', $order->get_meta( '_wc_other/plugin-namespace/gift-message' ) );
+	}
+
+	/**
+	 * Get a JSON Schema rule for a property, optionally nested in a parent property.
+	 *
+	 * @param string      $parent_or_property Parent property, or the property itself when $property is null.
+	 * @param string|null $property           Nested property.
+	 * @param array       $rule               Rule the property has to match.
+	 * @return array
+	 */
+	private function get_property_rule( string $parent_or_property, ?string $property, array $rule ): array {
+		return array(
+			'properties' => array(
+				$parent_or_property => null === $property ? $rule : $this->get_property_rule( $property, null, $rule ),
+			),
+		);
+	}
+
+	/**
+	 * Place an order through the checkout endpoint.
+	 *
+	 * @param array      $address_fields    Additional fields to send with both addresses.
+	 * @param array|null $additional_fields Contact and order fields to send, or null to leave them out of the request.
+	 * @return \WC_Order
+	 */
+	private function place_order( array $address_fields = array(), ?array $additional_fields = null ): \WC_Order {
+		$address = array_merge(
+			array(
+				'first_name' => 'test',
+				'last_name'  => 'test',
+				'address_1'  => 'test',
+				'city'       => 'test',
+				'state'      => '',
+				'postcode'   => 'cb241ab',
+				'country'    => 'GB',
+			),
+			$address_fields
+		);
+		$params  = array(
+			'billing_address'  => (object) array_merge( $address, array( 'email' => 'testaccount@test.com' ) ),
+			'shipping_address' => (object) $address,
+			'payment_method'   => WC_Gateway_BACS::ID,
+		);
+		if ( null !== $additional_fields ) {
+			$params['additional_fields'] = $additional_fields;
+		}
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( $params );
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertEquals( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+
+		return wc_get_order( $response->get_data()['order_id'] );
+	}
 }
