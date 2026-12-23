@@ -100,10 +100,15 @@ trait FeatureAbilityTrait {
 	/**
 	 * Remove the links and entities that feature and plugin texts carry for the admin screens.
 	 *
-	 * @param mixed $text Text that can hold HTML.
+	 * @param mixed $text Text that can hold HTML, or a callback that returns it.
 	 * @return string
 	 */
 	private static function to_plain_text( $text ): string {
+		// A plain name such as "Date" is also the name of a PHP function, so never call a string.
+		if ( ! is_string( $text ) && is_callable( $text ) ) {
+			$text = $text();
+		}
+
 		return trim( wp_strip_all_tags( html_entity_decode( (string) $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
 	}
 

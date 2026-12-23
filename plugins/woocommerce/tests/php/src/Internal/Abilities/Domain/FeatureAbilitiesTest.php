@@ -108,6 +108,28 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should resolve a description that is a callback, but not call a name that matches a PHP function.
+	 */
+	public function test_query_resolves_description_callback(): void {
+		$controller = new FeaturesController();
+		$controller->init( wc_get_container()->get( LegacyProxy::class ), wc_get_container()->get( PluginUtil::class ) );
+		$controller->add_feature_definition(
+			'callback_feature',
+			'Date',
+			array(
+				'description'                  => static fn() => 'Built <b>later</b>.',
+				'default_plugin_compatibility' => 'compatible',
+			)
+		);
+		wc_get_container()->replace( FeaturesController::class, $controller );
+
+		$feature = $this->query_feature( 'callback_feature' );
+
+		$this->assertSame( 'Built later.', $feature['description'] );
+		$this->assertSame( 'Date', $feature['name'] );
+	}
+
+	/**
 	 * @testdox Should report remote logging as on only when usage tracking is on too.
 	 *
 	 * @testWith ["yes", true]
@@ -224,6 +246,19 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'woocommerce_feature_not_allowed', $result->get_error_code() );
 		$this->assertStringContainsString( 'section=features', $result->get_error_message() );
 		$this->assertSame( $before, get_option( 'woocommerce_custom_orders_table_enabled' ) );
+	}
+
+	/**
+	 * @testdox Should refuse to change order withdrawal, which opens a public form and emails customers.
+	 */
+	public function test_update_refuses_order_withdrawal(): void {
+		update_option( 'woocommerce_feature_order_withdrawal_enabled', 'no' );
+
+		$result = $this->update_feature( 'order_withdrawal', true );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_feature_not_allowed', $result->get_error_code() );
+		$this->assertSame( 'no', get_option( 'woocommerce_feature_order_withdrawal_enabled' ) );
 	}
 
 	/**
