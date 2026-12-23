@@ -8,6 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -53,7 +54,7 @@ class OrderUpdate extends ActionableAbility {
 		return array(
 			'label'               => __( 'Update order', 'woocommerce' ),
 			'description'         => __(
-				'Update the addresses, customer note, payment method, product lines and shipping lines of an order. Setting the payment method charges nothing, and a later refund through the gateway goes to the new one. Fields that are not sent keep their value. Changing lines recalculates the totals and needs an order status that allows editing. Use the woocommerce/order-update-status ability to change the status.',
+				'Update the addresses, customer note, payment method, product lines and shipping lines of an order. Setting the payment method charges nothing, and a later refund through the gateway goes to the new one. Fields that are not sent keep their value. Adding, removing or changing a line recalculates the totals and needs an order status that allows editing, such as on-hold. Extension data on a line can change at any status, as long as it leaves the line itself unchanged. Use the woocommerce/order-update-status ability to change the status.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -110,11 +111,12 @@ class OrderUpdate extends ActionableAbility {
 
 	/**
 	 * Change the order in memory. A refused address or line does not stop the
-	 * others, and every refusal comes back in one error.
+	 * others, and every refusal comes back in one error. The product and shipping
+	 * lines that the call adds or changes are the secondary objects, of the `order_item` resource.
 	 *
 	 * @param \WC_Order $subject Order.
 	 * @param array     $input   Ability input.
-	 * @return null|\WP_Error
+	 * @return null|\WP_Error|array<int, array{0: \WC_Order_Item, 1: array, 2: string, 3: string}>
 	 */
 	public function change( $subject, array $input ) {
 		$this->new_status = null;
@@ -138,13 +140,13 @@ class OrderUpdate extends ActionableAbility {
 		}
 
 		if ( ! empty( $input['remove_items'] ) || ! empty( $input['shipping_lines'] ) || ! empty( $input['line_items'] ) ) {
-			$error = $this->editable ? $this->change_lines( $subject, $input ) : self::order_not_editable( $subject );
+			$error = $this->editable || ! self::sends_line_changes( $input ) ? $this->change_lines( $subject, $input ) : self::order_not_editable( $subject );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
 		}
 
-		return $refused->has_errors() ? $refused : null;
+		return $refused->has_errors() ? $refused : $this->line_objects;
 	}
 
 	/**
@@ -152,9 +154,9 @@ class OrderUpdate extends ActionableAbility {
 	 * call is refused when a field adds or removes a line or changes the data of one.
 	 *
 	 * @param \WC_Order $subject Order.
-	 * @return null|\WP_Error
+	 * @return \WP_Error|array<int, array{0: \WC_Order_Item, 1: string, 2: string}>
 	 */
-	protected function after_field_writes( $subject ): ?\WP_Error {
+	protected function after_field_writes( $subject ) {
 		return $this->finish_line_changes( $subject );
 	}
 
@@ -250,7 +252,18 @@ class OrderUpdate extends ActionableAbility {
 	 */
 	private function change_lines( \WC_Order $order, array $input ): ?\WP_Error {
 		$refused = new \WP_Error();
-		foreach ( $input['remove_items'] ?? array() as $item_id ) {
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$ids = array_filter( array_column( array_merge( $input['line_items'] ?? array(), $input['shipping_lines'] ?? array() ), 'id' ) );
+			foreach ( array_unique( array_diff_key( $ids, array_unique( $ids ) ) ) as $id ) {
+				$refused->add(
+					'woocommerce_ability_line_repeated',
+					/* translators: %d: order item ID. */
+					sprintf( __( 'Line %d is in the input more than once. Send every change to a line in one entry.', 'woocommerce' ), $id ),
+					array( 'status' => 400 )
+				);
+			}
+		}
+		foreach ( $input['remove_items'] ?? array() as $index => $item_id ) {
 			$item = $order->get_item( $item_id, false );
 
 			if ( ! $item instanceof \WC_Order_Item_Product && ! $item instanceof \WC_Order_Item_Shipping ) {
@@ -258,17 +271,18 @@ class OrderUpdate extends ActionableAbility {
 				continue;
 			}
 
+			$this->removal_labels[ $item->get_id() ] = 'remove_items[' . $index . ']';
 			$order->remove_item( $item_id );
 		}
 
-		foreach ( $input['shipping_lines'] ?? array() as $line ) {
-			$error = self::set_shipping_line( $order, $line );
+		foreach ( $input['shipping_lines'] ?? array() as $index => $line ) {
+			$error = $this->set_shipping_line( $order, $line, 'shipping_lines[' . $index . ']' );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
 		}
 
-		foreach ( $input['line_items'] ?? array() as $line ) {
+		foreach ( $input['line_items'] ?? array() as $index => $line ) {
 			if ( empty( $line['id'] ) === empty( $line['product_id'] ) ) {
 				$refused->add(
 					'woocommerce_ability_line_item_target_invalid',
@@ -278,7 +292,8 @@ class OrderUpdate extends ActionableAbility {
 				continue;
 			}
 
-			$error = empty( $line['id'] ) ? $this->add_product_line( $order, $line ) : $this->change_product_line( $order, $line );
+			$label = 'line_items[' . $index . ']';
+			$error = empty( $line['id'] ) ? $this->add_product_line( $order, $line, $label ) : $this->change_product_line( $order, $line, $label );
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
@@ -288,33 +303,61 @@ class OrderUpdate extends ActionableAbility {
 			return $refused;
 		}
 
-		$this->lines_sent = true;
+		$this->lines_sent = self::sends_line_changes( $input );
 
 		return null;
 	}
 
 	/**
-	 * Give a product line a new quantity in memory. The subtotal and the total
-	 * keep their price per unit, so a custom price or a discount stays.
+	 * Whether the input adds, removes or changes a line. An entry with only the `extensions` of a stored line does not.
+	 *
+	 * @param array $input Ability input.
+	 * @return bool
+	 */
+	private static function sends_line_changes( array $input ): bool {
+		if ( ! empty( $input['remove_items'] ) ) {
+			return true;
+		}
+		foreach ( array_merge( $input['line_items'] ?? array(), $input['shipping_lines'] ?? array() ) as $line ) {
+			if ( ! isset( $line['id'], $line['extensions'] ) || ! empty( array_diff_key( $line, array_flip( array( 'id', 'extensions' ) ) ) ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Give a product line a new quantity in memory, when the input sends one. The subtotal and the total
+	 * keep their price per unit, so a custom price or a discount stays. A line that only gets `extensions`
+	 * keeps its quantity.
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $line  Product line input.
+	 * @param string    $label Name of the line in the input, such as `line_items[0]`.
 	 * @return null|\WP_Error
 	 */
-	private function change_product_line( \WC_Order $order, array $line ): ?\WP_Error {
+	private function change_product_line( \WC_Order $order, array $line, string $label ): ?\WP_Error {
 		$item = $order->get_item( $line['id'], false );
 
 		if ( ! $item instanceof \WC_Order_Item_Product ) {
 			return self::line_not_found( $line['id'] );
 		}
 
-		if ( ! isset( $line['quantity'] ) ) {
+		if ( ! isset( $line['quantity'] ) && ! isset( $line['extensions'] ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_line_item_quantity_required',
-				/* translators: %d: order item ID. */
-				sprintf( __( 'Nothing to change on line %d. Send quantity to change the line, or send its ID in remove_items to remove it.', 'woocommerce' ), $line['id'] ),
+				ExtensibleAbilitiesRuntime::is_enabled()
+					/* translators: %d: order item ID. */
+					? sprintf( __( 'Nothing to change on line %d. Send quantity or extensions to change the line, or send its ID in remove_items to remove it.', 'woocommerce' ), $line['id'] )
+					/* translators: %d: order item ID. */
+					: sprintf( __( 'Nothing to change on line %d. Send quantity to change the line, or send its ID in remove_items to remove it.', 'woocommerce' ), $line['id'] ),
 				array( 'status' => 400 )
 			);
+		}
+
+		$this->add_line_object( $item, $line, $label );
+		if ( ! isset( $line['quantity'] ) ) {
+			return null;
 		}
 
 		try {
@@ -372,19 +415,22 @@ class OrderUpdate extends ActionableAbility {
 					'minItems'    => 1,
 					'items'       => array(
 						'type'                 => 'object',
-						'properties'           => array(
-							'id'         => array(
-								'type'    => 'integer',
-								'minimum' => 1,
+						'properties'           => self::add_line_extensions_schema(
+							array(
+								'id'         => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
+								'product_id' => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
+								'quantity'   => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
 							),
-							'product_id' => array(
-								'type'    => 'integer',
-								'minimum' => 1,
-							),
-							'quantity'   => array(
-								'type'    => 'integer',
-								'minimum' => 1,
-							),
+							'line_item'
 						),
 						'additionalProperties' => false,
 					),
@@ -395,14 +441,17 @@ class OrderUpdate extends ActionableAbility {
 					'minItems'    => 1,
 					'items'       => array(
 						'type'                 => 'object',
-						'properties'           => array(
-							'id'           => array(
-								'type'    => 'integer',
-								'minimum' => 1,
+						'properties'           => self::add_line_extensions_schema(
+							array(
+								'id'           => array(
+									'type'    => 'integer',
+									'minimum' => 1,
+								),
+								'method_id'    => array( 'type' => 'string' ),
+								'method_title' => array( 'type' => 'string' ),
+								'total'        => array( 'type' => 'string' ),
 							),
-							'method_id'    => array( 'type' => 'string' ),
-							'method_title' => array( 'type' => 'string' ),
-							'total'        => array( 'type' => 'string' ),
+							'shipping'
 						),
 						'additionalProperties' => false,
 					),

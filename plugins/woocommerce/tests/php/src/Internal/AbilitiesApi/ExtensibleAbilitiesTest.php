@@ -3769,6 +3769,74 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should add a line with the add_product() of the order class, once, and keep the data that a field set on the line.
+	 */
+	public function test_order_update_adds_a_line_with_the_order_class_and_keeps_its_fields(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'engraving',
+						'input_schema'   => array( 'type' => 'string' ),
+						'output_schema'  => array( 'type' => 'string' ),
+						'get_callback'   => static fn( \WC_Order_Item $item ) => (string) $item->get_meta( '_test_engraving' ),
+						'stage_callback' => static function ( \WC_Order_Item_Product $item, $value ) {
+							$item->update_meta_data( '_test_engraving', $value );
+							$item->set_total( (float) $item->get_total() + 7 );
+						},
+					)
+				);
+			}
+		);
+		$order_class = get_class(
+			new class() extends \WC_Order {
+				/**
+				 * Add the product, then rename the stored line.
+				 *
+				 * @param \WC_Product $product Product.
+				 * @param int         $qty     Quantity.
+				 * @param array       $args    Args.
+				 * @return int
+				 */
+				public function add_product( $product, $qty = 1, $args = array() ) {
+					$id = parent::add_product( $product, $qty, $args );
+					wc_update_order_item( $id, array( 'order_item_name' => 'Renamed by the order class' ) );
+					return $id;
+				}
+			}
+		);
+		$this->add_test_filter( 'woocommerce_order_class', static fn() => $order_class, 100 );
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) );
+		$order   = wc_create_order();
+
+		$response = $this->run_ability_response(
+			'woocommerce/order-update',
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'product_id' => $product->get_id(),
+						'quantity'   => 2,
+						'extensions' => array( 'test-ext' => array( 'engraving' => 'Hi' ) ),
+					),
+				),
+			)
+		);
+		$stored   = wc_get_order( $order->get_id() );
+		$lines    = array_values( $stored->get_items() );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertCount( 1, $lines );
+		$this->assertSame( 'Renamed by the order class', $lines[0]->get_name() );
+		$this->assertSame( 'Hi', $lines[0]->get_meta( '_test_engraving' ) );
+		$this->assertSame( 27.0, (float) $lines[0]->get_total() );
+		$this->assertSame( 27.0, (float) $stored->get_total() );
+	}
+
+	/**
 	 * @testdox Should show the validators the old and the new status before any status hook runs, and change nothing when one refuses it.
 	 */
 	public function test_order_update_status_validates_before_the_status_hooks(): void {
