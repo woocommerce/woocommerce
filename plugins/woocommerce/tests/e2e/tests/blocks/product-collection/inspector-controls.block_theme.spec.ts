@@ -480,22 +480,27 @@ test.describe( 'Product Collection: Inspector Controls', () => {
 			`${ BLOCK_THEME_SLUG }//taxonomy-product_attribute`,
 			`${ BLOCK_THEME_SLUG }//product-search-results`,
 		].forEach( ( slug ) => {
-			test( `should be visible in archive template: ${ slug }`, async ( {
-				pageObject,
-				editor,
-			} ) => {
-				await pageObject.goToEditorTemplate( slug );
-				await pageObject.insertProductCollection();
-				await pageObject.chooseCollectionInTemplate();
-				await pageObject.focusProductCollection();
-				await editor.openDocumentSettingsSidebar();
+			const lock = slug.endsWith( 'product-search-results' )
+				? locks.SEARCH_RESULTS_TEMPLATE
+				: [];
 
-				await expect(
-					pageObject
-						.locateSidebarSettings()
-						.getByLabel( SELECTORS.usePageContextControl )
-				).toBeVisible();
-			} );
+			test(
+				`should be visible in archive template: ${ slug }`,
+				{ lock },
+				async ( { pageObject, editor } ) => {
+					await pageObject.goToEditorTemplate( slug );
+					await pageObject.insertProductCollection();
+					await pageObject.chooseCollectionInTemplate();
+					await pageObject.focusProductCollection();
+					await editor.openDocumentSettingsSidebar();
+
+					await expect(
+						pageObject
+							.locateSidebarSettings()
+							.getByLabel( SELECTORS.usePageContextControl )
+					).toBeVisible();
+				}
+			);
 		} );
 
 		TAXONOMY_TEMPLATES.forEach( ( template ) => {

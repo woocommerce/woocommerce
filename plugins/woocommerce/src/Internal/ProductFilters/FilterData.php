@@ -69,7 +69,7 @@ class FilterData {
 		 * @since 9.9.0
 		 *
 		 * @param array  $results      The results for current query.
-		 * @param string $filter_type  The type of filter. Accepts price|stock|rating|attribute.
+		 * @param string $filter_type  The type of filter. Accepts price|price_range|stock|rating|attribute|taxonomy.
 		 * @param array  $query_vars   The query arguments to calculate the filter data.
 		 * @param array  $extra        Some filter types require extra arguments for calculation, like attribute.
 		 * @return array The filtered results or null to continue with default processing.
@@ -116,12 +116,82 @@ class FilterData {
 		 * @since 9.9.0
 		 *
 		 * @param array  $results      The results for current query.
-		 * @param string $filter_type  The type of filter. Accepts price|stock|rating|attribute.
+		 * @param string $filter_type  The type of filter. Accepts price|price_range|stock|rating|attribute|taxonomy.
 		 * @param array  $query_vars   The query arguments to calculate the filter data.
 		 * @param array  $extra        Some filter types require extra arguments for calculation, like attribute.
 		 * @return array The filtered results
 		 */
 		$results = apply_filters( 'woocommerce_product_filter_data', $results, 'price', $query_vars, array() );
+
+		$this->set_cache( $transient_key, $results );
+
+		return $results;
+	}
+
+	/**
+	 * Count the products in each price range.
+	 *
+	 * A product counts in a range when selecting that range would show it.
+	 * A range end of 0 means no limit on that side.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $query_vars The WP_Query arguments.
+	 * @param array $ranges     List of ranges, each an array with int `min` and `max` keys.
+	 * @return int[] Product counts, in the same order as `$ranges`.
+	 */
+	public function get_price_range_counts( array $query_vars, array $ranges ): array {
+		if ( empty( $ranges ) ) {
+			return array();
+		}
+
+		$query_vars = $this->get_query_vars_with_default_post_status( $query_vars );
+		$extra      = array( 'ranges' => $ranges );
+
+		// Selecting a range replaces the current price, so the counts ignore it.
+		unset( $query_vars['min_price'], $query_vars['max_price'] );
+
+		/**
+		 * Filter the data. @see get_filtered_price() for full documentation.
+		 */
+		$pre_filter_counts = apply_filters( 'woocommerce_pre_product_filter_data', null, 'price_range', $query_vars, $extra ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+
+		if ( is_array( $pre_filter_counts ) ) {
+			return $pre_filter_counts;
+		}
+
+		$transient_key = $this->get_transient_key( $query_vars, 'price_range', $ranges );
+		$cached_data   = $this->get_cache( $transient_key );
+
+		if ( ! empty( $cached_data ) ) {
+			return $cached_data;
+		}
+
+		$results = array();
+		foreach ( $ranges as $range ) {
+			// Run the same search shoppers get when they select this range, so the count matches what they see, tax included.
+			$range_query_vars = array_merge(
+				$query_vars,
+				array_filter(
+					array(
+						'min_price' => $range['min'],
+						'max_price' => $range['max'],
+					)
+				)
+			);
+			$product_ids      = $this->get_cached_product_ids( $range_query_vars );
+			$results[]        = '' === $product_ids ? 0 : count( explode( ',', $product_ids ) );
+		}
+
+		/**
+		 * Filter the results. @see get_filtered_price() for full documentation.
+		 */
+		$filtered_results = apply_filters( 'woocommerce_product_filter_data', $results, 'price_range', $query_vars, $extra ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+
+		// A callback that returns something other than a list doesn't drop the counts.
+		if ( is_array( $filtered_results ) ) {
+			$results = $filtered_results;
+		}
 
 		$this->set_cache( $transient_key, $results );
 

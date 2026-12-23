@@ -66,7 +66,8 @@ class Group_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function testItKeepsContainBackgroundSize(): void {
 		$rendered = $this->render_group_with_background_image( 'contain' );
-		$this->assertStringContainsString( 'background-size:contain', $rendered );
+		$this->assertStringContainsString( 'background-size:contain;', $rendered );
+		$this->assertStringContainsString( 'background-position:50% 50%;', $rendered );
 		$this->assertStringNotContainsString( 'background-size:cover', $rendered );
 	}
 

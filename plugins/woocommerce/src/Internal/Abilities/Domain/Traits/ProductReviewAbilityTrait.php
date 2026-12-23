@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -231,7 +231,7 @@ trait ProductReviewAbilityTrait {
 		if ( $with_status ) {
 			$review['status'] = self::get_review_status( $comment );
 		}
-		return ExtensibleAbilities::add_fields_to_object( $review, 'product_review', $comment );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $review, 'product_review', $comment );
 	}
 
 	/**
@@ -254,7 +254,22 @@ trait ProductReviewAbilityTrait {
 			),
 		);
 
-		return ExtensibleAbilities::add_fields_schema( $schema, 'product_review' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'product_review' );
+	}
+
+	/**
+	 * Read a comment back after a save, so the response shows what hooks and after-save callbacks wrote.
+	 *
+	 * @param \WP_Comment $comment Saved review or reply.
+	 * @return \WP_Comment|\WP_Error A WP_Error when the comment cannot be read back.
+	 */
+	protected static function get_stored_comment( \WP_Comment $comment ) {
+		$stored = get_comment( (int) $comment->comment_ID );
+		if ( ! $stored instanceof \WP_Comment ) {
+			return new \WP_Error( 'woocommerce_ability_product_review_not_read_back', __( 'The review was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
+
+		return $stored;
 	}
 
 	/**
@@ -275,7 +290,7 @@ trait ProductReviewAbilityTrait {
 			$output['date_created'] = $date_created;
 		}
 
-		return ExtensibleAbilities::add_fields_to_object( $output, 'product_review', $reply );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $output, 'product_review', $reply );
 	}
 
 	/**

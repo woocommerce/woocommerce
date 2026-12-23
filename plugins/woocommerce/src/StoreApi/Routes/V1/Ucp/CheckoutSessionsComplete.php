@@ -163,10 +163,22 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 
 		$created = ! $order;
 
-		if ( $order ) {
-			$this->order_controller->update_order_from_cart( $order );
-		} else {
-			$order = $this->order_controller->create_order_from_cart();
+		// Each line keeps the catalog id it has in the cart: one rebuilt later would follow edits to the variation.
+		$keep_item_id = static function ( $item, $cart_item_key, $values ): void {
+			if ( $item instanceof \WC_Order_Item_Product && ! empty( $values['variation_id'] ) ) {
+				$item->update_meta_data( Utils::ITEM_ID_META_KEY, Utils::variant_id( (int) $values['variation_id'], (array) ( $values['variation'] ?? array() ) ) );
+			}
+		};
+		add_action( 'woocommerce_checkout_create_order_line_item', $keep_item_id, 10, 3 );
+
+		try {
+			if ( $order ) {
+				$this->order_controller->update_order_from_cart( $order );
+			} else {
+				$order = $this->order_controller->create_order_from_cart();
+			}
+		} finally {
+			remove_action( 'woocommerce_checkout_create_order_line_item', $keep_item_id );
 		}
 
 		if ( ! $order->get_id() ) {

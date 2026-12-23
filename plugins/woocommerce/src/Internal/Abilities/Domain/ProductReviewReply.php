@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductReviewAbilityTrait;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
@@ -248,7 +248,8 @@ class ProductReviewReply extends ActionableAbility {
 	 * @return array|\WP_Error
 	 */
 	protected function prepare_response( $subject ) {
-		return self::format_reply( $subject );
+		$stored = self::get_stored_comment( $subject );
+		return is_wp_error( $stored ) ? $stored : self::format_reply( $stored );
 	}
 
 	/**

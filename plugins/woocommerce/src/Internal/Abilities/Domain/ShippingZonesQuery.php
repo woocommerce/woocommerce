@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -109,7 +109,7 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 
 		$zones   = array_values( $zones );
 		$methods = array_map( static fn( \WC_Shipping_Zone $zone ): array => array_values( $zone->get_shipping_methods() ), $zones );
-		ExtensibleAbilities::prime( 'shipping_method', array_merge( array(), ...$methods ) );
+		ExtensibleAbilitiesRuntime::prime( 'shipping_method', array_merge( array(), ...$methods ) );
 
 		$formatted = array();
 		foreach ( $zones as $index => $zone ) {

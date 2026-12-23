@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\TaxRateAbilityTrait;
 
@@ -65,9 +66,10 @@ class TaxRateUpdate extends AbstractDomainAbility implements AbilityDefinition {
 					'public' => true,
 					'type'   => 'tool',
 				),
+				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -124,7 +126,7 @@ class TaxRateUpdate extends AbstractDomainAbility implements AbilityDefinition {
 
 		$rate = self::get_rate_or_error( $rate_id );
 		if ( is_wp_error( $rate ) ) {
-			return $rate;
+			return ExtensibleAbilitiesRuntime::saved_write_error( $rate, 'tax_rate', $rate_id );
 		}
 
 		return array( 'rate' => $rate );

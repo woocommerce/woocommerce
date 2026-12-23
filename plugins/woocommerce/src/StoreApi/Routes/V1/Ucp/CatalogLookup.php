@@ -130,26 +130,17 @@ class CatalogLookup extends AbstractCatalogRoute {
 		// of its variation ids, say), so group them and emit one entry per product
 		// carrying every identifier that resolved to it.
 		$groups = array();
+		$known  = array();
 
 		foreach ( $ids as $id ) {
 			$resolved = $this->resolve_product( $id );
 
 			if ( null === $resolved ) {
-				$messages[] = array(
-					'type'         => 'info',
-					'code'         => 'not_found',
-					'content'      => sprintf(
-						/* translators: %s: product identifier. */
-						__( 'Product "%s" not found.', 'woocommerce' ),
-						$id
-					),
-					'path'         => '$.ids',
-					'content_type' => 'plain',
-				);
 				continue;
 			}
 
-			$product_id = (int) $resolved['product']->get_id();
+			$known[ $id ] = true;
+			$product_id   = (int) $resolved['product']->get_id();
 
 			if ( ! isset( $groups[ $product_id ] ) ) {
 				$groups[ $product_id ] = array(
@@ -159,23 +150,50 @@ class CatalogLookup extends AbstractCatalogRoute {
 			}
 
 			$groups[ $product_id ]['inputs'][] = array(
-				'id'           => $id,
-				'variation_id' => $resolved['variation_id'],
+				'id'         => $id,
+				'variant_id' => $resolved['variant_id'],
 			);
 		}
 
 		// One response spans several mapping calls here, so the per-response state
 		// is started explicitly rather than by the mapper.
-		$this->mapper()->begin_response( $this->price_bounds( $filters ) );
+		$price_bounds = $this->price_bounds( $filters );
+		$this->mapper()->begin_response( $price_bounds );
 
 		$products = array();
+		$found    = array();
 		foreach ( $groups as $group ) {
 			$product = $this->mapper()->map_lookup_product( $group['product'], $group['inputs'] );
 
-			// UCP: a product whose variants all fall outside the filters is excluded.
+			foreach ( $product['variants'] as $variant ) {
+				$found += array_flip( array_column( $variant['inputs'], 'id' ) );
+			}
+
+			// `variants` cannot be empty: a product none of its identifiers reached, or the filters leave nothing of, is left out.
 			if ( ! empty( $product['variants'] ) ) {
 				$products[] = $product;
 			}
+		}
+
+		// Every identifier has an outcome: a variant carrying it, or a miss. A known product
+		// the price filter leaves nothing of says so, as product detail does.
+		foreach ( array_diff( $ids, array_keys( $found ) ) as $id ) {
+			$filtered = ! empty( $price_bounds ) && isset( $known[ $id ] );
+
+			$messages[] = array(
+				'type'         => 'info',
+				'code'         => 'not_found',
+				'content'      => sprintf(
+					$filtered
+						/* translators: %s: product identifier. */
+						? __( 'No variant of product "%s" matches the filters.', 'woocommerce' )
+						/* translators: %s: product identifier. */
+						: __( 'Product "%s" not found.', 'woocommerce' ),
+					$id
+				),
+				'path'         => $filtered ? '$.filters' : '$.ids',
+				'content_type' => 'plain',
+			);
 		}
 
 		$messages = array_merge(
