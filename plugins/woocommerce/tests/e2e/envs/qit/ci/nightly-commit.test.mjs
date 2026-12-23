@@ -314,7 +314,8 @@ test( 'fails when the run recorded no commit, or not a commit', () => {
 } );
 
 test( "refuses a commit outside trunk's history, from the given run or the newest record", () => {
-	listRuns( TUESDAY_RUN );
+	listRuns( TUESDAY_RUN, MONDAY_RUN );
+	recordCommit( 1, 1, MONDAY, '2026-12-21T00:07:00Z' );
 	recordCommit( 2, 1, TUESDAY, '2026-12-22T00:07:00Z' );
 
 	for ( const status of [ 'diverged', 'behind' ] ) {

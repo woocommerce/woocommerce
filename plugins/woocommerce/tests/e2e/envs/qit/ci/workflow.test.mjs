@@ -5,7 +5,7 @@ import { data, Evaluator, Lexer, Parser } from '@actions/expressions';
 import { truthy } from '@actions/expressions/result';
 import { load } from 'js-yaml';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -17,7 +17,6 @@ const { jobs } = load(
 	)
 );
 
-const TRUNK = 'refs/heads/trunk';
 const REPOSITORY = 'woocommerce/woocommerce';
 const FORK = 'someone/woocommerce';
 
@@ -73,11 +72,14 @@ test( 'builds after a successful scheduled or manual nightly on trunk', () => {
 	}
 } );
 
-test( "doesn't build after a review of a fork's pull request, which reports trunk and this repository", () => {
-	assert.equal(
-		buildsAfterNightly( { event: 'pull_request_review' } ),
-		false
-	);
+test( "doesn't build after a run for a fork's pull request, even one that reports trunk and this repository", () => {
+	for ( const event of [
+		'pull_request',
+		'pull_request_review',
+		'pull_request_review_comment',
+	] ) {
+		assert.equal( buildsAfterNightly( { event } ), false, event );
+	}
 } );
 
 test( "doesn't build after a nightly of a fork, of another branch or that didn't succeed", () => {
@@ -95,60 +97,54 @@ test( "doesn't build after a nightly of a fork, of another branch or that didn't
 	}
 } );
 
-const WORKFLOW_COMMIT = '${{ github.sha }}';
-const BUILT_COMMIT = '${{ needs.build.outputs.commit }}';
+const SCRIPTS_FOLDER = 'plugins/woocommerce/tests/e2e/envs/qit/ci';
 
-// The publish job's workspace when a step runs: the inputs of each checkout before it, by folder. One at the root
-// empties the workspace first.
-const checkoutsBefore = ( step, ref ) => {
+// Pins each checkout whole: any other path, condition, repository or order can put the built commit's scripts in
+// `nightly-commit/`, and the build being checked could then change the check.
+test( "checks that a nightly is still the newest with the workflow's commit, and publishes with the built one", () => {
 	const { steps } = jobs.publish;
-	let checkouts = {};
-	for ( const { uses, if: condition, with: inputs } of steps.slice(
-		0,
-		steps.indexOf( step )
-	) ) {
-		if (
-			uses?.startsWith( 'actions/checkout@' ) &&
-			( ! condition || isMet( condition, { ref } ) )
-		) {
-			const { path: folder = '.' } = inputs;
-			checkouts = {
-				...( folder === '.' ? {} : checkouts ),
-				[ folder ]: inputs,
-			};
-		}
-	}
-	return checkouts;
-};
+	const isCheckout = ( { uses } ) => uses?.startsWith( 'actions/checkout@' );
+	const scriptsOf = ( { run } ) => run?.match( /\S+\/ci\/[\w.-]+/g ) ?? [];
 
-// The commit each of the publish job's calls to a script takes it from.
-const commitsRunning = ( script, ref ) =>
-	jobs.publish.steps.flatMap( ( step ) => {
-		const calls = step.run?.match( new RegExp( `\\S+/${ script }`, 'g' ) );
-		return ( calls ?? [] ).map( ( call ) => {
-			const checkouts = checkoutsBefore( step, ref );
-			const [ folder ] = call.split( '/' );
-			const inputs = checkouts[ folder ] ?? checkouts[ '.' ];
-			const scriptPath = path.relative( inputs.path ?? '.', call );
-			assert.equal(
-				path.dirname( scriptPath ),
-				inputs[ 'sparse-checkout' ]
-			);
-			assert.ok( existsSync( path.join( REPO_PATH, scriptPath ) ) );
-			return inputs.ref ?? WORKFLOW_COMMIT;
-		} );
-	} );
-
-test( "checks that a nightly is still the newest with the workflow's commit, not the built one", () => {
-	assert.deepEqual( commitsRunning( 'nightly-commit.sh', TRUNK ), [
-		WORKFLOW_COMMIT,
+	assert.deepEqual(
+		steps
+			.filter( isCheckout )
+			.map( ( { if: condition, with: inputs } ) => ( {
+				condition,
+				...inputs,
+			} ) ),
+		[
+			{
+				condition: undefined,
+				ref: '${{ needs.build.outputs.commit }}',
+				'persist-credentials': false,
+				'sparse-checkout': SCRIPTS_FOLDER,
+			},
+			{
+				condition: "${{ github.ref == 'refs/heads/trunk' }}",
+				path: 'nightly-commit',
+				'persist-credentials': false,
+				'sparse-checkout': SCRIPTS_FOLDER,
+			},
+			{
+				condition: undefined,
+				repository: 'woocommerce/qit-cli',
+				ref: '${{ env.QIT_CLI_REF }}',
+				path: 'qit-cli',
+				'persist-credentials': false,
+				'sparse-checkout': '/qit',
+				'sparse-checkout-cone-mode': false,
+			},
+		]
+	);
+	assert.deepEqual( steps.flatMap( scriptsOf ), [
+		`nightly-commit/${ SCRIPTS_FOLDER }/nightly-commit.sh`,
+		`${ SCRIPTS_FOLDER }/stable-version.sh`,
+		`${ SCRIPTS_FOLDER }/labels.mjs`,
+		`${ SCRIPTS_FOLDER }/publish.mjs`,
 	] );
-} );
-
-test( 'labels and publishes with the scripts of the built commit', () => {
-	for ( const ref of [ TRUNK, 'refs/heads/release/11.5' ] ) {
-		for ( const script of [ 'labels.mjs', 'publish.mjs' ] ) {
-			assert.deepEqual( commitsRunning( script, ref ), [ BUILT_COMMIT ] );
-		}
-	}
+	assert.ok(
+		steps.findLastIndex( isCheckout ) <
+			steps.findIndex( ( step ) => scriptsOf( step ).length )
+	);
 } );

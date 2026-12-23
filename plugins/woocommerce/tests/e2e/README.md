@@ -199,7 +199,7 @@ The workflow alerts Slack #qit when a build or publish from `trunk`, a release b
 
 CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
 
-Run the packaging tests from `plugins/woocommerce`, after `pnpm install`. `ci/workflow.test.mjs` reads the workflow file and evaluates the condition that starts a build with GitHub's expression library. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
+Run the packaging tests from `plugins/woocommerce`, after `pnpm install`. `ci/workflow.test.mjs` reads the workflow file, evaluates the condition that starts a build with GitHub's expression library, and pins the checkouts of the publish job. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
 
 ```bash
 QIT_CLI_SRC=/path/to/qit-cli/src node --test tests/e2e/envs/qit/ci/*.test.mjs
