@@ -128,7 +128,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 * Set up all the hooks for maintaining and populating table data.
 	 */
 	public static function init() {
-		add_action( 'user_register', array( __CLASS__, 'handle_user_added' ) );
+		add_action( 'user_register', array( __CLASS__, 'handle_user_added' ), 10, 2 );
 		add_action( 'add_user_to_blog', array( __CLASS__, 'handle_user_added' ) );
 		add_action( 'woocommerce_new_customer', array( __CLASS__, 'update_registered_customer' ) );
 
@@ -146,16 +146,17 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		add_action( 'woocommerce_analytics_delete_order_stats', array( __CLASS__, 'sync_on_order_delete' ), 15, 2 );
 
-		add_action( 'user_register', array( __CLASS__, 'merge_guest_customer_on_delayed_account_creation' ), 5, 2 );
+		add_action( 'woocommerce_created_customer', array( __CLASS__, 'merge_guest_customer_on_delayed_account_creation' ), 5, 2 );
 	}
 
 	/**
 	 * When a customer registers via delayed account creation (order confirmation page),
 	 * merge the existing guest lookup row instead of creating a duplicate.
 	 *
-	 * This runs on user_register at priority 5, before handle_user_added() runs on the same
-	 * hook. It updates the guest row's user_id so that update_registered_customer() finds it
-	 * via get_customer_id_by_user_id() and updates in place rather than inserting a new row.
+	 * This runs on woocommerce_created_customer at priority 5, before the analytics
+	 * hooks (woocommerce_new_customer) that call update_registered_customer(). It updates
+	 * the guest row's user_id so that update_registered_customer() finds it via
+	 * get_customer_id_by_user_id() and updates in place rather than inserting a new row.
 	 *
 	 * @param int   $customer_id       New WP user ID.
 	 * @param array $new_customer_data Customer data including 'source'.
@@ -1070,12 +1071,20 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	/**
 	 * Handle the user_register and add_user_to_blog hooks.
 	 *
+	 * Skips the accounts that wc_create_new_customer() creates, which always carry a source. They start with the
+	 * customer role and can get their final role later, so the other customer hooks record them.
+	 *
 	 * @internal
 	 *
-	 * @param int $user_id ID of the user that was created or added to the site.
+	 * @param int   $user_id  ID of the user that was created or added to the site.
+	 * @param array $userdata Data the user was created with. Only user_register passes it.
 	 * @return void
 	 */
-	public static function handle_user_added( $user_id ): void {
+	public static function handle_user_added( $user_id, $userdata = array() ): void {
+		if ( isset( $userdata['source'] ) ) {
+			return;
+		}
+
 		self::update_registered_customer( $user_id );
 	}
 

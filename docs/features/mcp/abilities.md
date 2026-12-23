@@ -50,8 +50,6 @@ The product term abilities accept categories, tags, brands, shipping classes and
 
 ## Customers
 
-The customer abilities work with the customers that WooCommerce Analytics records. A user account counts as a customer when it has the `customer` role. An extension with its own customer roles adds them with the `woocommerce_analytics_customer_roles` filter. To include accounts that already exist, it also adds the roles with the `woocommerce_analytics_import_customer_roles` filter, and the store then imports its historical data in **Analytics > Settings**.
-
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
 | `woocommerce/customers-query` | Finds registered and guest customers and summarizes their order activity. | Read |

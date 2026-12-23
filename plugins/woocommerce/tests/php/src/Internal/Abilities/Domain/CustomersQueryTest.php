@@ -172,6 +172,18 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not list an account that WooCommerce creates with another role.
+	 */
+	public function test_leaves_out_a_new_account_with_another_role(): void {
+		$customer = new \WC_Customer();
+		$customer->set_email( 'subscriber@example.org' );
+		$customer->set_role( 'subscriber' );
+		$customer->save();
+
+		$this->assertSame( array(), $this->sut->execute( array( 'user_id' => $customer->get_id() ) )['customers'] );
+	}
+
+	/**
 	 * @testdox Should list registered customers, guests or both by type.
 	 */
 	public function test_type_filter(): void {
