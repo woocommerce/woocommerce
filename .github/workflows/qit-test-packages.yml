@@ -46,8 +46,10 @@ env:
 jobs:
     build:
         name: 'Build and check the packages'
-        # Only a successful `Nightly builds` run of this repository's trunk starts a nightly publish.
-        if: ${{ github.event_name != 'workflow_run' || ( github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository ) }}
+        # Only a successful scheduled or manual `Nightly builds` run of this repository's trunk starts a nightly publish.
+        # The event is what rules out a fork's pull request, which can add its own trigger to that workflow: a review of
+        # one runs with this repository as its head.
+        if: ${{ github.event_name != 'workflow_run' || ( github.event.workflow_run.conclusion == 'success' && contains( fromJSON( '["schedule","workflow_dispatch"]' ), github.event.workflow_run.event ) && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository ) }}
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
