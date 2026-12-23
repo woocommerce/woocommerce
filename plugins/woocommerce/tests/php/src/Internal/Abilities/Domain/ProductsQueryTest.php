@@ -79,6 +79,46 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should read the meta of an extension field with one query for the whole list.
+	 */
+	public function test_reads_product_meta_in_one_query(): void {
+		$expected = array();
+		foreach ( array( 'one', 'two', 'three' ) as $value ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$product->update_meta_data( '_test_ext_note', $value );
+			$product->save();
+			$expected[ $product->get_id() ] = $value;
+		}
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'product',
+						'namespace'     => 'test-ext',
+						'field'         => 'note',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( $product ) => $product->get_meta( '_test_ext_note' ),
+					)
+				);
+			}
+		);
+
+		wp_cache_flush();
+		$meta_queries = 0;
+		$count        = static function ( $query ) use ( &$meta_queries ) {
+			$meta_queries += preg_match( '/^\s*SELECT .*\bmeta_id\b.*, meta_key/s', $query );
+			return $query;
+		};
+		add_filter( 'query', $count );
+		$result = ProductsQuery::execute( array() );
+		remove_filter( 'query', $count );
+
+		$notes = array_map( static fn( $extensions ) => $extensions['test-ext']['note'], array_column( $result['products'], 'extensions', 'id' ) );
+		$this->assertEquals( $expected, $notes );
+		$this->assertSame( 1, $meta_queries );
+	}
+
+	/**
 	 * @testdox Should return the categories, tags and brands of each product with decoded names.
 	 */
 	public function test_returns_product_terms(): void {

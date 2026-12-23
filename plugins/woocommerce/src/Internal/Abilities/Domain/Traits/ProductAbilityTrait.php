@@ -21,6 +21,8 @@ defined( 'ABSPATH' ) || exit;
  */
 trait ProductAbilityTrait {
 
+	use PostMetaCacheTrait;
+
 	/**
 	 * Get the product create input schema.
 	 *
@@ -2013,6 +2015,10 @@ trait ProductAbilityTrait {
 	 * @return array|\WP_Error
 	 */
 	protected static function format_products_for_response( array $products ) {
+		// Only extension fields read the meta of a product.
+		if ( ExtensibleAbilitiesRuntime::is_enabled() && ! empty( ExtensibleAbilitiesRuntime::get_fields( 'product' ) ) ) {
+			self::prime_post_meta( array_map( static fn( $product ) => $product->get_id(), $products ), 'products' );
+		}
 		ExtensibleAbilitiesRuntime::prime( 'product', $products );
 		$formatted = array();
 		foreach ( $products as $product ) {
