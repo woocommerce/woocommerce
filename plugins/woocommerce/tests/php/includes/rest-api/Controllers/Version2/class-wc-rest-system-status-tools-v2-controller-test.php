@@ -107,7 +107,7 @@ class WC_REST_System_Status_Tools_V2_Controller_Test extends WC_REST_Unit_Test_C
 
 		$response = $response->get_data();
 		foreach ( $expected_response_values as $key => $expected_value ) {
-			$this->assertTrue( isset( $response[ $key ] ) );
+			$this->assertArrayHasKey( $key, $response );
 			$this->assertEquals( $expected_value, $response[ $key ] );
 
 		}

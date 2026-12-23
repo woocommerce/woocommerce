@@ -144,7 +144,7 @@ class TelemetryControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( '2023-08-08T03:38:50+00:00', $new_data['ios']['installation_date'] );
 		$this->assertEquals( '14.7', $new_data['ios']['version'] );
 		$this->assertEquals( $new_data['ios']['last_used'], $new_data['ios']['first_used'] );
-		$this->assertFalse( isset( $new_data['android'] ) );
+		$this->assertArrayNotHasKey( 'android', $new_data );
 	}
 
 	/**
@@ -174,7 +174,7 @@ class TelemetryControllerTest extends WC_REST_Unit_Test_Case {
 		// Then.
 		$new_data = get_option( self::MOBILE_USAGE_OPTION_KEY );
 		$this->assertEquals( '2023-08-08T03:38:50+00:00', $new_data['ios']['installation_date'] );
-		$this->assertFalse( isset( $new_data['android'] ) );
+		$this->assertArrayNotHasKey( 'android', $new_data );
 	}
 
 	/**
@@ -201,9 +201,10 @@ class TelemetryControllerTest extends WC_REST_Unit_Test_Case {
 
 		// Then.
 		$new_data = get_option( self::MOBILE_USAGE_OPTION_KEY );
-		$this->assertTrue( isset( $new_data['ios'] ) );
+		$this->assertArrayHasKey( 'ios', $new_data );
+		$this->assertNotNull( $new_data['ios'] );
 		$this->assertFalse( isset( $new_data['ios']['installation_date'] ) );
-		$this->assertFalse( isset( $new_data['android'] ) );
+		$this->assertArrayNotHasKey( 'android', $new_data );
 	}
 
 	/**
@@ -232,7 +233,7 @@ class TelemetryControllerTest extends WC_REST_Unit_Test_Case {
 		// Then.
 		$new_data = get_option( self::MOBILE_USAGE_OPTION_KEY );
 		$this->assertEquals( '2023-08-08T14:58:33+00:00', $new_data['ios']['first_used'] );
-		$this->assertFalse( isset( $new_data['android'] ) );
+		$this->assertArrayNotHasKey( 'android', $new_data );
 	}
 
 	/**
@@ -262,7 +263,7 @@ class TelemetryControllerTest extends WC_REST_Unit_Test_Case {
 		$new_data = get_option( self::MOBILE_USAGE_OPTION_KEY );
 		$this->assertEquals( '14.9', $new_data['ios']['version'] );
 		$this->assertGreaterThan( new \DateTime( '2023-08-06T14:58:33+00:00' ), new \DateTime( $new_data['ios']['last_used'] ) );
-		$this->assertFalse( isset( $new_data['android'] ) );
+		$this->assertArrayNotHasKey( 'android', $new_data );
 	}
 
 	/**
@@ -292,6 +293,6 @@ class TelemetryControllerTest extends WC_REST_Unit_Test_Case {
 		$new_data = get_option( self::MOBILE_USAGE_OPTION_KEY );
 		$this->assertEquals( '14.8', $new_data['ios']['version'] );
 		$this->assertEquals( '2023-08-06T14:58:33+00:00', $new_data['ios']['last_used'] );
-		$this->assertFalse( isset( $new_data['android'] ) );
+		$this->assertArrayNotHasKey( 'android', $new_data );
 	}
 }
