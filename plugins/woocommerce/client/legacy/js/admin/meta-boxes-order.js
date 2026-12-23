@@ -694,20 +694,39 @@ jQuery( function ( $ ) {
 		 * @param {boolean} reset Remove the alignment instead, when leaving refund mode.
 		 */
 		align_refund_inputs: function( reset ) {
-			document.querySelectorAll( '#woocommerce-order-items tbody tr' ).forEach( function( row ) {
-				var views = row.querySelectorAll( 'td.quantity > div.view, td.line_cost > div.view, td.line_tax > div.view' );
+			var rows = Array.prototype.map.call(
+				document.querySelectorAll( '#woocommerce-order-items tbody tr' ),
+				function( row ) {
+					return row.querySelectorAll( 'td.quantity > div.view, td.line_cost > div.view, td.line_tax > div.view' );
+				}
+			);
+			var heights;
+
+			// Clear all heights, then read them all, then set them, so the table is laid out only once.
+			rows.forEach( function( views ) {
+				views.forEach( function( view ) {
+					view.style.minHeight = '';
+				} );
+			} );
+
+			if ( reset ) {
+				return;
+			}
+
+			heights = rows.map( function( views ) {
 				var height = 0;
 
 				views.forEach( function( view ) {
-					view.style.minHeight = '';
 					height = Math.max( height, view.offsetHeight );
 				} );
 
-				if ( ! reset ) {
-					views.forEach( function( view ) {
-						view.style.minHeight = height + 'px';
-					} );
-				}
+				return height;
+			} );
+
+			rows.forEach( function( views, index ) {
+				views.forEach( function( view ) {
+					view.style.minHeight = heights[ index ] + 'px';
+				} );
 			} );
 		},
 
