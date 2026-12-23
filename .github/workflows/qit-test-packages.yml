@@ -55,7 +55,6 @@ jobs:
             contents: read
         outputs:
             commit: ${{ steps.commit.outputs.sha }}
-            nightly-commit: ${{ steps.nightly.outputs.commit }}
         steps:
             - name: 'Checkout the nightly commit script'
               if: ${{ github.ref == 'refs/heads/trunk' }}
@@ -340,6 +339,7 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions:
+            actions: read
             contents: read
         steps:
             - name: 'Checkout'
@@ -366,12 +366,23 @@ jobs:
               if: ${{ github.ref == 'refs/heads/trunk' && steps.slack.outputs.ts }}
               continue-on-error: true
               env:
-                  # A nightly that recorded no commit can't be published either, even if it succeeded.
-                  KIND: ${{ github.event_name == 'workflow_run' && ( github.event.workflow_run.conclusion != 'success' || ! needs.build.outputs.nightly-commit ) && 'nightly' || 'publish' }}
+                  GH_TOKEN: ${{ github.token }}
+                  NIGHTLY_RUN: ${{ github.event.workflow_run.id }}
+                  NIGHTLY_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+                  NIGHTLY_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
                   TS: ${{ steps.slack.outputs.ts }}
               run: |
-                  echo "$KIND $TS" > "$RUNNER_TEMP/alert.txt"
-                  echo "name=qit-nightly-alert-$KIND-$TS" >> "$GITHUB_OUTPUT"
+                  kind=publish
+                  if [ -n "$NIGHTLY_RUN" ]; then
+                      if [ "$NIGHTLY_CONCLUSION" != 'success' ]; then
+                          kind=nightly
+                      # A nightly that succeeded but recorded no commit can't be published either: only a new one fixes it.
+                      elif [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$NIGHTLY_RUN/artifacts?name=nightly-commit-$NIGHTLY_ATTEMPT" --jq .total_count)" = 0 ]; then
+                          kind=nightly
+                      fi
+                  fi
+                  echo "$kind $TS" > "$RUNNER_TEMP/alert.txt"
+                  echo "name=qit-nightly-alert-$kind-$TS" >> "$GITHUB_OUTPUT"
 
             - name: 'Upload the alert record'
               if: ${{ steps.record.outputs.name }}
