@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop offering a fulfillments CSV column mapping again when the import it came from brought in nothing.
