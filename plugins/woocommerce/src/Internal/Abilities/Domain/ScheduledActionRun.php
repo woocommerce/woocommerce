@@ -9,6 +9,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ScheduledActionAbilityTrait;
+use Automattic\WooCommerce\Internal\Admin\Schedulers\OrdersScheduler;
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -59,7 +60,7 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 		return array(
 			'label'               => __( 'Run scheduled action', 'woocommerce' ),
 			'description'         => __(
-				'Run one pending background job now, or retry a failed one by adding a new copy to the queue. Only actions that woocommerce/scheduled-actions-query returns with can_run can be run: analytics order imports and product lookup table updates. Subscription renewals, emails, webhooks and extension jobs cannot.',
+				'Run one pending background job now, or retry a failed one: a copy that is already scheduled for later runs now, otherwise a new copy is added to the queue. Only actions that woocommerce/scheduled-actions-query returns with can_run can be run: analytics order imports and product lookup table updates. Subscription renewals, emails, webhooks and extension jobs cannot.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -69,7 +70,7 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 				'properties'           => array(
 					'result' => array(
 						'type'        => 'string',
-						'description' => __( 'ran: the job ran and completed. queued: a new copy waits in the queue. already_queued: the same job was already waiting or running, so nothing was added.', 'woocommerce' ),
+						'description' => __( 'ran: the job finished without an error, also when it had nothing to do. queued: a new copy of the failed job waits in the queue. already_queued: a copy of the failed job is already due or running, so nothing was changed. action is the job that ran or waits.', 'woocommerce' ),
 						'enum'        => array( 'ran', 'queued', 'already_queued' ),
 					),
 					'action' => self::get_scheduled_action_output_schema(),
@@ -126,16 +127,27 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 		}
 
 		$is_retry = \ActionScheduler_Store::STATUS_FAILED === $loaded['status'];
-		$error    = $is_retry ? null : self::get_claimed_error( $loaded['id'] );
+		$copy     = $is_retry ? self::load_queued_copy( $action ) : null;
+		if ( null !== $copy && ! self::is_scheduled_for_later( $copy ) ) {
+			return array(
+				'result' => 'already_queued',
+				'action' => self::format_scheduled_action( $copy ),
+			);
+		}
+
+		// Action Scheduler schedules the next run of a recurring action when it fails, which can be hours away.
+		$to_run = $is_retry ? $copy : $loaded;
+		$error  = null === $to_run ? null : self::get_claimed_error( $to_run['id'] );
+		$error  = $error ?? self::get_import_active_error( $action );
 		if ( null !== $error ) {
 			return $error;
 		}
 
 		if ( ! ( $input['confirm'] ?? false ) ) {
-			return self::get_confirmation_error( $action, self::get_effect( $action, $is_retry ) );
+			return self::get_confirmation_error( $action, self::get_effect( $action, $to_run ) );
 		}
 
-		return $is_retry ? self::retry( $action ) : self::run_now( $loaded['id'] );
+		return null === $to_run ? self::queue_copy( $action ) : self::run_now( $to_run['id'] );
 	}
 
 	/**
@@ -193,20 +205,31 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 	}
 
 	/**
+	 * Refuse the order batch while another import is active: the job would skip itself and still complete.
+	 *
+	 * @param \ActionScheduler_Action $action Action to run.
+	 * @return \WP_Error|null
+	 */
+	private static function get_import_active_error( \ActionScheduler_Action $action ): ?\WP_Error {
+		if ( self::ORDER_BATCH_HOOK !== $action->get_hook() || ! ( OrdersScheduler::is_importing() || OrdersScheduler::has_active_one_off_batch() ) ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'woocommerce_analytics_import_in_progress',
+			__( 'Another analytics import is waiting or running, so this one would skip its work. Try again when that import is done.', 'woocommerce' ),
+			array( 'status' => 409 )
+		);
+	}
+
+	/**
 	 * Queue a copy of a failed action. Action Scheduler only runs pending actions, so the failed one stays as it is.
 	 *
 	 * @param \ActionScheduler_Action $action Failed action.
 	 * @return array|\WP_Error
 	 */
-	private static function retry( \ActionScheduler_Action $action ) {
-		$result = 'already_queued';
-		$id     = self::find_queued_copy( $action );
-
-		if ( null === $id ) {
-			$result = 'queued';
-			$id     = ActionSchedulerUtil::enqueue_async( $action->get_hook(), $action->get_args(), (string) $action->get_group(), true, (int) $action->get_priority() );
-		}
-
+	private static function queue_copy( \ActionScheduler_Action $action ) {
+		$id     = ActionSchedulerUtil::enqueue_async( $action->get_hook(), $action->get_args(), (string) $action->get_group(), true, (int) $action->get_priority() );
 		$loaded = $id > 0 ? self::load_scheduled_action( $id ) : null;
 		if ( null === $loaded ) {
 			return new \WP_Error(
@@ -217,18 +240,18 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 		}
 
 		return array(
-			'result' => $result,
+			'result' => 'queued',
 			'action' => self::format_scheduled_action( $loaded ),
 		);
 	}
 
 	/**
-	 * Find the same job waiting in the queue or running.
+	 * Load the same job waiting in the queue or running.
 	 *
 	 * @param \ActionScheduler_Action $action Failed action.
-	 * @return int|null
+	 * @return array{id: int, status: string, action: \ActionScheduler_Action}|null
 	 */
-	private static function find_queued_copy( \ActionScheduler_Action $action ): ?int {
+	private static function load_queued_copy( \ActionScheduler_Action $action ): ?array {
 		$ids = \ActionScheduler::store()->query_actions(
 			array(
 				'hook'     => $action->get_hook(),
@@ -239,25 +262,44 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 			)
 		);
 
-		return empty( $ids ) ? null : (int) reset( $ids );
+		return empty( $ids ) ? null : self::load_scheduled_action( (int) reset( $ids ) );
+	}
+
+	/**
+	 * Whether the action waits for a time that has not come yet.
+	 *
+	 * @param array{id: int, status: string, action: \ActionScheduler_Action} $loaded Loaded action.
+	 * @return bool
+	 */
+	private static function is_scheduled_for_later( array $loaded ): bool {
+		$date = self::get_scheduled_date( $loaded['action'] );
+
+		return \ActionScheduler_Store::STATUS_PENDING === $loaded['status'] && null !== $date && strtotime( $date ) > time();
 	}
 
 	/**
 	 * Say what the call does, for the merchant.
 	 *
-	 * @param \ActionScheduler_Action $action   Action to run.
-	 * @param bool                    $is_retry Whether the action failed before.
+	 * @param \ActionScheduler_Action                                              $action Action the call names.
+	 * @param array{id: int, status: string, action: \ActionScheduler_Action}|null $to_run Pending action that would run, or null to queue a new copy.
 	 * @return string
 	 */
-	private static function get_effect( \ActionScheduler_Action $action, bool $is_retry ): string {
+	private static function get_effect( \ActionScheduler_Action $action, ?array $to_run ): string {
 		$job = 0 === strpos( (string) $action->get_hook(), 'wc-admin_' )
 			? __( 'It imports order data into Analytics.', 'woocommerce' )
 			: __( 'It updates the product lookup tables, which the store uses to sort and filter products.', 'woocommerce' );
 
+		if ( null === $to_run ) {
+			return $job . ' ' . __( 'The call adds a new copy of the failed action to the queue.', 'woocommerce' );
+		}
+
+		$date = self::get_scheduled_date( $to_run['action'] );
+
 		return $job . ' ' . (
-			$is_retry
-				? __( 'The call adds a new copy of the failed action to the queue, unless one is already waiting.', 'woocommerce' )
-				: __( 'The call runs it now instead of at its scheduled time.', 'woocommerce' )
+			null === $date
+				? __( 'The call runs it now instead of waiting for the queue.', 'woocommerce' )
+				/* translators: %s: date and time in UTC. */
+				: sprintf( __( 'The call runs it now instead of at its scheduled time, %s.', 'woocommerce' ), $date )
 		);
 	}
 }

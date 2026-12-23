@@ -177,7 +177,7 @@ trait ScheduledActionAbilityTrait {
 			$formatted['group'] = (string) $action->get_group();
 		}
 
-		$scheduled_date = $schedule instanceof \ActionScheduler_Abstract_Schedule ? self::format_scheduler_date( $schedule->get_date() ) : null;
+		$scheduled_date = self::get_scheduled_date( $action );
 		if ( null !== $scheduled_date ) {
 			$formatted['scheduled_date'] = $scheduled_date;
 		}
@@ -198,6 +198,18 @@ trait ScheduledActionAbilityTrait {
 		$formatted['can_cancel'] = ScheduledActionCancel::is_cancelable( $action, $status );
 
 		return $formatted;
+	}
+
+	/**
+	 * When the action is due, or null for one that runs as soon as the queue does.
+	 *
+	 * @param \ActionScheduler_Action $action Action to read.
+	 * @return string|null
+	 */
+	private static function get_scheduled_date( \ActionScheduler_Action $action ): ?string {
+		$schedule = $action->get_schedule();
+
+		return $schedule instanceof \ActionScheduler_Abstract_Schedule ? self::format_scheduler_date( $schedule->get_date() ) : null;
 	}
 
 	/**

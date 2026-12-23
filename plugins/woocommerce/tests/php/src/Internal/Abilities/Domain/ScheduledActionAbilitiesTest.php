@@ -274,6 +274,75 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should run the next scheduled run of a failed recurring import now, and leave one run scheduled.
+	 */
+	public function test_run_retries_failed_recurring_action_now(): void {
+		as_unschedule_all_actions( '', array(), 'wc-admin-data' );
+		$calls = 0;
+		add_action(
+			self::BATCH_HOOK,
+			static function () use ( &$calls ): void {
+				if ( 1 === ++$calls ) {
+					throw new \Exception( 'First run fails' );
+				}
+			}
+		);
+		$failed = as_schedule_recurring_action( time() - 10, 12 * HOUR_IN_SECONDS, self::BATCH_HOOK, array(), self::GROUP );
+		\ActionScheduler::runner()->process_action( $failed );
+		$pending = array(
+			'group'  => self::GROUP,
+			'status' => 'pending',
+		);
+		$next    = $this->query->execute( $pending )['actions'][0];
+
+		$unconfirmed = $this->run->execute( array( 'id' => $failed ) );
+		$this->assertSame( 1, $calls, 'Nothing should run without confirmation.' );
+		$result = $this->run->execute( $this->confirmed( $failed ) );
+
+		$this->assertStringContainsString( $next['scheduled_date'], $unconfirmed->get_error_message() );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'ran', $result['result'] );
+		$this->assertSame( $next['id'], $result['action']['id'] );
+		$this->assertSame( 2, $calls );
+		$this->assertSame( 1, $this->query->execute( $pending )['total'] );
+	}
+
+	/**
+	 * @testdox Should refuse the order import while $_dataName, because the job would skip its work.
+	 * @dataProvider provider_active_imports
+	 *
+	 * @param string $hook Hook of the active import.
+	 * @param array  $args Arguments of the active import.
+	 */
+	public function test_run_refuses_import_that_would_skip( string $hook, array $args ): void {
+		as_unschedule_all_actions( '', array(), 'wc-admin-data' );
+		add_action( self::BATCH_HOOK, '__return_null' );
+		$id     = $this->schedule( self::BATCH_HOOK );
+		$active = as_schedule_single_action( time() + HOUR_IN_SECONDS, $hook, $args, 'wc-admin-data' );
+
+		$refused = $this->run->execute( $this->confirmed( $id ) );
+		\ActionScheduler::store()->mark_complete( $active );
+		$result = $this->run->execute( $this->confirmed( $id ) );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_analytics_import_in_progress', $refused->get_error_code() );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'ran', $result['result'] );
+	}
+
+	/**
+	 * Imports that make the order batch skip itself.
+	 *
+	 * @return array<string, array{0: string, 1: array}>
+	 */
+	public function provider_active_imports(): array {
+		return array(
+			'a single order import waits' => array( 'wc-admin_import_orders', array( 1 ) ),
+			'a batch with a cursor waits' => array( self::BATCH_HOOK, array( '2026-01-01 00:00:00', 5 ) ),
+		);
+	}
+
+	/**
 	 * @testdox Should refuse to run or cancel an extension job, even when the call confirms it.
 	 */
 	public function test_extension_job_is_refused(): void {
