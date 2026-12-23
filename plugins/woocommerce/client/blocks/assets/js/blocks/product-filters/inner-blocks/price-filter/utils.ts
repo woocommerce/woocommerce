@@ -68,12 +68,18 @@ export function isPricePoint( point: unknown ): point is number | string {
 	return typeof point === 'number' || typeof point === 'string';
 }
 
+// The shop page shows at most this many ranges.
+export const MAX_PRICE_RANGES = 10;
+
 /**
  * Turn the prices where ranges end, such as [10, 25, 50], into ranges: up to
  * 10, 10 to 25, 25 to 50, and 50 and up. An end of 0 means no limit. The shop
- * page builds ranges the same way.
+ * page builds ranges the same way, from the lowest ends up to MAX_PRICE_RANGES.
  */
-export function getPriceRanges( splitPoints: unknown ): PriceRange[] {
+export function getPriceRanges(
+	splitPoints: unknown,
+	maxRanges = Infinity
+): PriceRange[] {
 	const points = [
 		...new Set(
 			( Array.isArray( splitPoints ) ? splitPoints : [] )
@@ -84,7 +90,9 @@ export function getPriceRanges( splitPoints: unknown ): PriceRange[] {
 					( point ) => point > 0 && point <= Number.MAX_SAFE_INTEGER
 				)
 		),
-	].sort( ( a, b ) => a - b );
+	]
+		.sort( ( a, b ) => a - b )
+		.slice( 0, maxRanges - 1 );
 
 	if ( points.length === 0 ) {
 		return [];

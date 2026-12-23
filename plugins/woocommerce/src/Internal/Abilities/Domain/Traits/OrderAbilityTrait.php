@@ -436,7 +436,8 @@ trait OrderAbilityTrait {
 	 * Check a permission against the actual type of an order. An order whose
 	 * type the abilities do not support fails. An ID that wc_get_order() has no
 	 * order class for passes for users who could act on any order, so they get
-	 * the not-found error instead of a permission error.
+	 * the not-found error instead of a permission error. A refund ID passes for
+	 * users who could act on its order, so get_order_from_input() names that order.
 	 *
 	 * @param int    $order_id Order ID.
 	 * @param string $context  Permission context, such as `read` or `edit`.
@@ -467,6 +468,12 @@ trait OrderAbilityTrait {
 		}
 
 		$type = OrderUtil::get_order_type( $order_id );
+
+		if ( 'shop_order_refund' === $type ) {
+			$refund   = wc_get_order( $order_id );
+			$order_id = $refund instanceof \WC_Order_Refund ? $refund->get_parent_id() : 0;
+			$type     = $order_id > 0 ? OrderUtil::get_order_type( $order_id ) : null;
+		}
 
 		return in_array( $type, self::get_order_type_slugs(), true )
 			&& wc_rest_check_post_permissions( $type, $context, $order_id );
