@@ -234,12 +234,12 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 				),
 				'product_listings_status' => array(
 					'type'        => 'string',
-					'description' => __( 'Sync status of the products on the channel. Missing when the channel reports none.', 'woocommerce' ),
+					'description' => __( 'Sync status of the products on the channel. Missing when the channel reports none. On a channel that is set up, not-applicable can mean its account got disconnected: ask the merchant to check setup_url.', 'woocommerce' ),
 					'enum'        => self::PRODUCT_LISTINGS_STATUSES,
 				),
 				'errors_count'            => array(
 					'type'        => 'integer',
-					'description' => __( 'Number of issues to resolve on the channel. The channel does not say here what they are.', 'woocommerce' ),
+					'description' => __( 'Number of issues the channel knows of, without what they are. 0 does not prove that the channel works: some report 0 when they cannot read their issues.', 'woocommerce' ),
 					'minimum'     => 0,
 				),
 			),
