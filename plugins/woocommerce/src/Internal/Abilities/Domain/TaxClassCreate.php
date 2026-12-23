@@ -111,7 +111,9 @@ class TaxClassCreate extends ActionableAbility {
 		$subject->name = sanitize_text_field( $input['name'] );
 		$subject->slug = sanitize_title( $subject->name );
 
-		if ( in_array( $subject->slug, self::RESERVED_SLUGS, true ) ) {
+		// Products and imports can set a class by name, so a class named like the built-in one would take its products.
+		$reserved = array_merge( self::RESERVED_SLUGS, array( sanitize_title( __( 'Standard rate', 'woocommerce' ) ) ) );
+		if ( in_array( $subject->slug, $reserved, true ) ) {
 			return new \WP_Error(
 				'woocommerce_tax_class_reserved_name',
 				/* translators: %s: tax class name. */

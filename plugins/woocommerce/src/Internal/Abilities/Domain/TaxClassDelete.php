@@ -52,6 +52,13 @@ class TaxClassDelete extends ActionableAbility {
 	private int $deleted_rates = 0;
 
 	/**
+	 * Number of products and variations that have the class.
+	 *
+	 * @var int
+	 */
+	private int $product_count = 0;
+
+	/**
 	 * Get the ability registration arguments.
 	 *
 	 * @return array
@@ -66,10 +73,15 @@ class TaxClassDelete extends ActionableAbility {
 			'input_schema'        => array(
 				'type'                 => 'object',
 				'properties'           => array(
-					'slug' => array(
+					'slug'           => array(
 						'type'        => 'string',
 						'description' => __( 'From tax-classes-query. The standard class cannot be deleted.', 'woocommerce' ),
 						'minLength'   => 1,
+					),
+					'confirm_in_use' => array(
+						'type'        => 'boolean',
+						'description' => __( 'Set to true only after the merchant agreed to delete a class that products use.', 'woocommerce' ),
+						'default'     => false,
 					),
 				),
 				'required'             => array( 'slug' ),
@@ -134,6 +146,7 @@ class TaxClassDelete extends ActionableAbility {
 		$this->deleting      = array();
 		$this->deleted       = array();
 		$this->deleted_rates = 0;
+		$this->product_count = 0;
 
 		$slug   = \WC_Tax::resolve_tax_class( $input['slug'] );
 		$stored = array_column( \WC_Tax::get_tax_rate_classes(), null, 'slug' )[ (string) $slug ] ?? null;
@@ -154,15 +167,13 @@ class TaxClassDelete extends ActionableAbility {
 	}
 
 	/**
-	 * Refuse the class of the shipping tax setting, and keep the class for the response.
+	 * Refuse the class of the shipping tax setting, and a class that products use unless the call confirms it.
 	 *
 	 * @param \stdClass $subject Tax class to delete.
 	 * @param array     $input   Ability input.
 	 * @return null|\WP_Error
 	 */
 	protected function change( $subject, array $input ) {
-		unset( $input );
-
 		// The setting would keep the slug, and shipping would then be charged no tax.
 		if ( get_option( 'woocommerce_shipping_tax_class' ) === $subject->slug ) {
 			return new \WP_Error(
@@ -170,6 +181,29 @@ class TaxClassDelete extends ActionableAbility {
 				/* translators: %s: tax class name. */
 				sprintf( __( 'The tax class %s is set as the shipping tax class, so it cannot be deleted.', 'woocommerce' ), $subject->name ),
 				array( 'status' => 409 )
+			);
+		}
+
+		$this->product_count = self::count_products( $subject->slug );
+		if ( $this->product_count > 0 && ! ( $input['confirm_in_use'] ?? false ) ) {
+			$rate_count = self::count_rates( $subject->slug );
+
+			return new \WP_Error(
+				'woocommerce_tax_class_in_use',
+				sprintf(
+					/* translators: 1: tax class name, 2: number of products and variations, such as "3 products and variations", 3: number of tax rates, such as "2 tax rates". */
+					__( 'The tax class %1$s is used by %2$s and has %3$s. Deleting it removes its rates, and the products are then taxed at the standard rates, with the variations that take the class from their product.', 'woocommerce' ),
+					$subject->name,
+					/* translators: %d: number of products and variations. */
+					sprintf( _n( '%d product or variation', '%d products and variations', $this->product_count, 'woocommerce' ), $this->product_count ),
+					/* translators: %d: number of tax rates. */
+					sprintf( _n( '%d tax rate', '%d tax rates', $rate_count, 'woocommerce' ), $rate_count )
+				) . ' ' . __( 'Tell the merchant what it affects and ask them to agree, then send the call again with confirm_in_use set to true.', 'woocommerce' ),
+				array(
+					'status'        => 409,
+					'product_count' => $this->product_count,
+					'rate_count'    => $rate_count,
+				)
 			);
 		}
 
@@ -230,10 +264,12 @@ class TaxClassDelete extends ActionableAbility {
 	 * @return array
 	 */
 	protected function prepare_response( $subject ): array {
+		unset( $subject );
+
 		return array(
 			'class'         => $this->snapshot,
 			'deleted_rates' => $this->deleted_rates,
-			'product_count' => self::count_products( $subject->slug ),
+			'product_count' => $this->product_count,
 		);
 	}
 

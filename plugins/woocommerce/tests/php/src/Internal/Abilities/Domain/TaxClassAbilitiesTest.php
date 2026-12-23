@@ -216,6 +216,7 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	 *           ["!!!", "woocommerce_tax_class_invalid_name"]
 	 *           ["<b></b>", "woocommerce_tax_class_invalid_name"]
 	 *           ["Standard", "woocommerce_tax_class_reserved_name"]
+	 *           ["STANDARD rate", "woocommerce_tax_class_reserved_name"]
 	 *           [" parent ", "woocommerce_tax_class_reserved_name"]
 	 *           ["Inherit", "woocommerce_tax_class_reserved_name"]
 	 *
@@ -228,6 +229,19 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( $code, $result->get_error_code() );
 		$this->assertSame( array( 'status' => 400 ), $result->get_error_data() );
+		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+	}
+
+	/**
+	 * @testdox Should refuse the name that the list gives the standard class in the language of the store.
+	 */
+	public function test_create_refuses_translated_standard_name(): void {
+		add_filter( 'gettext_woocommerce', static fn ( $translation, $text ) => 'Standard rate' === $text ? 'Standardsatz' : $translation, 10, 2 );
+
+		$result = $this->run_ability( 'woocommerce/tax-class-create', array( 'name' => 'standardsatz' ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_tax_class_reserved_name', $result->get_error_code() );
 		$this->assertSame( array( 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
 	}
 
@@ -435,7 +449,7 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should delete a class with its rates only, and count the rates and the products that used it.
+	 * @testdox Should delete a class in use only when confirmed, with its rates only, and count the rates and the products.
 	 */
 	public function test_delete_class(): void {
 		\WC_Tax::create_tax_class( 'Books' );
@@ -452,7 +466,28 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 		$variation->set_tax_class( 'books' );
 		$variation->save();
 
-		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'books' ) );
+		$refused = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'books' ) );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_tax_class_in_use', $refused->get_error_code() );
+		$this->assertSame(
+			array(
+				'status'        => 409,
+				'product_count' => 2,
+				'rate_count'    => 2,
+			),
+			$refused->get_error_data()
+		);
+		$this->assertSame( array( 'books', 'reduced-rate' ), \WC_Tax::get_tax_class_slugs() );
+		$this->assertSame( array( 7.0, 8.0 ), $this->get_stored_rates( 'books' ) );
+
+		$result = $this->run_ability(
+			'woocommerce/tax-class-delete',
+			array(
+				'slug'           => 'books',
+				'confirm_in_use' => true,
+			)
+		);
 
 		$this->assertSame(
 			array(
