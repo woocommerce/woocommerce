@@ -200,7 +200,7 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->update_feature( 'custom_order_tables', 'yes' !== $before );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_feature_not_allowed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_feature_not_allowed', $result->get_error_code() );
 		$this->assertStringContainsString( 'section=features', $result->get_error_message() );
 		$this->assertSame( $before, get_option( 'woocommerce_custom_orders_table_enabled' ) );
 	}
@@ -212,7 +212,7 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->update_feature( 'fulfillments', true );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_feature_not_allowed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_feature_not_allowed', $result->get_error_code() );
 		$this->assertStringNotContainsString( 'section=features', $result->get_error_message() );
 	}
 
@@ -227,7 +227,7 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->update_feature( $id, true );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_feature_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_feature_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -240,7 +240,7 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 		$refused = $this->update_feature( 'order_withdrawal', true );
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_feature_incompatible_plugins', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_feature_incompatible_plugins', $refused->get_error_code() );
 		$this->assertStringContainsString( 'Plugin active/active.php', $refused->get_error_message() );
 		$this->assertSame( 'no', get_option( 'woocommerce_feature_order_withdrawal_enabled' ) );
 
