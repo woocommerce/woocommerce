@@ -66,6 +66,8 @@ function registerCustomSocialLinksBlockVariation() {
 					url: 'https://wordpress.org',
 				},
 			},
+		],
+		[
 			{
 				name: 'core/social-link',
 				attributes: {
@@ -73,6 +75,8 @@ function registerCustomSocialLinksBlockVariation() {
 					url: 'https://www.facebook.com/WordPress/',
 				},
 			},
+		],
+		[
 			{
 				name: 'core/social-link',
 				attributes: {
