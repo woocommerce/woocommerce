@@ -19,8 +19,6 @@ class FeaturesQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 	use FeatureAbilityTrait;
 
-	private const UPDATABLE_FEATURES = FeatureUpdate::UPDATABLE_FEATURES;
-
 	/**
 	 * Get the ability name.
 	 *

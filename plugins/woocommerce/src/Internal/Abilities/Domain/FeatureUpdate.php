@@ -14,22 +14,11 @@ use Automattic\WooCommerce\Internal\Features\FeaturesController;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Turns on or off only the features that a single option switches, without a data migration.
+ * Changes only the features whose definition opts in to changes by an agent.
  */
 class FeatureUpdate extends AbstractDomainAbility implements AbilityDefinition {
 
 	use FeatureAbilityTrait;
-
-	/**
-	 * Feature definitions do not tell which features migrate data, email customers or share data, so each feature is
-	 * added here after a review. Never add custom_order_tables: it changes where orders are stored.
-	 */
-	public const UPDATABLE_FEATURES = array(
-		'blueprint',
-		'cost_of_goods_sold',
-		'order_attribution',
-		'rate_limit_checkout',
-	);
 
 	/**
 	 * Get the ability name.
@@ -53,7 +42,7 @@ class FeatureUpdate extends AbstractDomainAbility implements AbilityDefinition {
 		return array(
 			'label'               => __( 'Update feature', 'woocommerce' ),
 			'description'         => __(
-				'Turn an optional WooCommerce feature on or off for the whole store, so confirm the change with the merchant first. Changes only the features that woocommerce/features-query returns as updatable. Cannot switch the order storage.',
+				'Turn an optional WooCommerce feature on or off for the whole store, so confirm the change with the merchant first. Before turning one off, tell them what its lost_while_off says. Changes only the features that woocommerce/features-query returns as updatable. Cannot switch the order storage.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -114,7 +103,7 @@ class FeatureUpdate extends AbstractDomainAbility implements AbilityDefinition {
 			);
 		}
 
-		if ( ! in_array( $id, self::UPDATABLE_FEATURES, true ) ) {
+		if ( ! self::is_updatable( $feature ) ) {
 			return self::refuse_not_allowed( $id, $feature );
 		}
 

@@ -42,7 +42,7 @@ trait FeatureAbilityTrait {
 			'id'           => $id,
 			'name'         => self::to_plain_text( $feature['name'] ?? '' ),
 			'experimental' => ! empty( $feature['is_experimental'] ),
-			'updatable'    => in_array( $id, self::UPDATABLE_FEATURES, true ),
+			'updatable'    => self::is_updatable( $feature ),
 		);
 
 		// This feature only collects plugin compatibility. Its state says nothing about the blocks, which are always available.
@@ -56,12 +56,27 @@ trait FeatureAbilityTrait {
 			$item['description'] = $description;
 		}
 
+		$lost_while_off = self::to_plain_text( $feature['abilities']['lost_while_off'] ?? '' );
+		if ( '' !== $lost_while_off ) {
+			$item['lost_while_off'] = $lost_while_off;
+		}
+
 		$plugins = self::get_incompatible_plugins( $id );
 		if ( null !== $plugins ) {
 			$item['incompatible_plugins'] = $plugins;
 		}
 
 		return $item;
+	}
+
+	/**
+	 * Extensions register features too, so only a strict true counts as the opt-in.
+	 *
+	 * @param array $feature Feature definition.
+	 * @return bool
+	 */
+	private static function is_updatable( array $feature ): bool {
+		return is_array( $feature['abilities'] ?? null ) && true === ( $feature['abilities']['write'] ?? false );
 	}
 
 	/**
@@ -132,6 +147,10 @@ trait FeatureAbilityTrait {
 				'updatable'            => array(
 					'type'        => 'boolean',
 					'description' => __( 'Whether woocommerce/feature-update can change the feature.', 'woocommerce' ),
+				),
+				'lost_while_off'       => array(
+					'type'        => 'string',
+					'description' => __( 'What the store loses for good while the feature is off.', 'woocommerce' ),
 				),
 				'incompatible_plugins' => array(
 					'type'        => 'array',

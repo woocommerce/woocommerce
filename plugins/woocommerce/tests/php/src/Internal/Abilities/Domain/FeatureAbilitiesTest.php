@@ -187,12 +187,62 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should mark exactly the features that the update accepts as updatable.
+	 * @testdox Should mark only the reviewed Core features as updatable.
 	 */
 	public function test_query_marks_updatable_features(): void {
 		$updatable = array_filter( $this->query->execute()['features'], static fn( $feature ) => $feature['updatable'] );
 
-		$this->assertEqualsCanonicalizing( FeatureUpdate::UPDATABLE_FEATURES, array_column( $updatable, 'id' ), 'Every allowed feature should still exist.' );
+		$this->assertEqualsCanonicalizing( array( 'blueprint', 'cost_of_goods_sold', 'order_attribution' ), array_column( $updatable, 'id' ) );
+	}
+
+	/**
+	 * @testdox Should return what is lost while a feature is off, and omit it when nothing is.
+	 */
+	public function test_query_returns_what_is_lost_while_off(): void {
+		$this->assertStringContainsString( 'source', $this->query_feature( 'order_attribution' )['lost_while_off'] );
+		$this->assertStringContainsString( 'cost of goods', $this->query_feature( 'cost_of_goods_sold' )['lost_while_off'] );
+		$this->assertArrayNotHasKey( 'lost_while_off', $this->query_feature( 'blueprint' ) );
+	}
+
+	/**
+	 * @testdox Should let an agent change a registered feature only when its opt-in is exactly true.
+	 *
+	 * @dataProvider provider_opt_ins
+	 *
+	 * @param array $args     Opt-in part of the feature definition.
+	 * @param bool  $expected Whether the feature can be changed.
+	 */
+	public function test_update_requires_opt_in( array $args, bool $expected ): void {
+		$controller = new FeaturesController();
+		$controller->init( wc_get_container()->get( LegacyProxy::class ), wc_get_container()->get( PluginUtil::class ) );
+		$controller->add_feature_definition( 'extension_feature', 'Extension feature', $args + array( 'default_plugin_compatibility' => 'compatible' ) );
+		wc_get_container()->replace( FeaturesController::class, $controller );
+
+		$this->assertSame( $expected, $this->query_feature( 'extension_feature' )['updatable'] );
+
+		$result = $this->update_feature( 'extension_feature', true );
+
+		if ( $expected ) {
+			$this->assertNotWPError( $result );
+			$this->assertTrue( $result['feature']['enabled'] );
+		} else {
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_feature_not_allowed', $result->get_error_code() );
+		}
+	}
+
+	/**
+	 * Opt-ins as an extension could register them.
+	 *
+	 * @return array
+	 */
+	public function provider_opt_ins(): array {
+		return array(
+			'true'         => array( array( 'abilities' => array( 'write' => true ) ), true ),
+			'missing'      => array( array(), false ),
+			'string'       => array( array( 'abilities' => array( 'write' => 'yes' ) ), false ),
+			'not an array' => array( array( 'abilities' => true ), false ),
+		);
 	}
 
 	/**
@@ -311,10 +361,10 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	 * @testdox Should return the stored state when another plugin prevents the change.
 	 */
 	public function test_update_returns_stored_state(): void {
-		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'no' );
-		add_filter( 'pre_update_option_woocommerce_feature_rate_limit_checkout_enabled', static fn() => 'no' );
+		update_option( 'woocommerce_feature_blueprint_enabled', 'no' );
+		add_filter( 'pre_update_option_woocommerce_feature_blueprint_enabled', static fn() => 'no' );
 
-		$result = $this->update_feature( 'rate_limit_checkout', true );
+		$result = $this->update_feature( 'blueprint', true );
 
 		$this->assertNotWPError( $result );
 		$this->assertFalse( $result['feature']['enabled'] );
