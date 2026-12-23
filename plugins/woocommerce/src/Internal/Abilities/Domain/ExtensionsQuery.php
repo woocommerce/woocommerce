@@ -329,9 +329,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 				$installed = null !== $theme;
 				$active    = $installed && in_array( $theme, array( get_stylesheet(), get_template() ), true );
 			} else {
-				$files     = isset( $local['plugins_by_product_id'][ (int) $product['id'] ] )
-					? array( $local['plugins_by_product_id'][ (int) $product['id'] ] )
-					: $local['plugins_by_slug'][ $product['slug'] ] ?? array();
+				$files     = $local['plugins_by_product_id'][ (int) $product['id'] ] ?? $local['plugins_by_slug'][ $product['slug'] ] ?? array();
 				$installed = array() !== $files;
 				$active    = array() !== array_filter( $files, 'is_plugin_active' );
 			}
@@ -403,9 +401,9 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 	}
 
 	/**
-	 * Index installed plugins (by file) and themes (by folder) by their WooCommerce.com product ID and by their folder name, which can hold several plugin files.
+	 * Index installed plugins (by file) and themes (by folder) by their WooCommerce.com product ID and by their folder name, each of which can match several plugin files.
 	 *
-	 * @return array{plugins_by_product_id: array<int, string>, plugins_by_slug: array<string, string[]>, themes_by_product_id: array<int, string>, themes_by_slug: array<string, string>}
+	 * @return array{plugins_by_product_id: array<int, string[]>, plugins_by_slug: array<string, string[]>, themes_by_product_id: array<int, string>, themes_by_slug: array<string, string>}
 	 */
 	private static function get_local_products(): array {
 		if ( ! class_exists( 'WC_Helper' ) ) {
@@ -414,7 +412,7 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 
 		$plugins_by_product_id = array();
 		foreach ( \WC_Helper::get_local_woo_plugins() as $file => $data ) {
-			$plugins_by_product_id[ (int) $data['_product_id'] ] = $file;
+			$plugins_by_product_id[ (int) $data['_product_id'] ][] = $file;
 		}
 
 		$plugins_by_slug = array();
