@@ -859,9 +859,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should check the permission against the actual type of the order ID.
+	 * @testdox Should check the permission against the actual type of the order ID: a refund ID against the order it belongs to, which the error names.
 	 */
-	public function test_orders_query_refuses_id_of_unsupported_order_type(): void {
+	public function test_orders_query_checks_id_of_refund_against_its_order(): void {
 		$order  = \WC_Helper_Order::create_order();
 		$refund = wc_create_refund(
 			array(
@@ -878,7 +878,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 	}
 
 	/**
@@ -1739,10 +1740,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse permission when an order mutation receives the ID of a refund.
+	 * @testdox Should answer an order mutation that receives the ID of a refund with not found, naming the refund's order, and change nothing.
 	 */
-	public function test_order_mutations_refuse_id_of_refund(): void {
+	public function test_order_mutations_name_the_order_of_a_refund_id(): void {
 		$order  = \WC_Helper_Order::create_order();
+		$status = $order->get_status();
 		$refund = wc_create_refund(
 			array(
 				'order_id' => $order->get_id(),
@@ -1753,9 +1755,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		foreach ( $this->get_order_mutation_inputs( $refund->get_id() ) as $ability_id => $input ) {
 			$result = wp_get_ability( $ability_id )->execute( $input );
 
-			$this->assertWPError( $result, "{$ability_id} should refuse a refund ID." );
-			$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+			$this->assertWPError( $result, "{$ability_id} should not act on a refund ID." );
+			$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code(), $ability_id );
+			$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message(), $ability_id );
 		}
+
+		$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $refund->get_id() ) );
+		$this->assertSame( $status, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_shipping_city() );
 	}
 
 	/**
@@ -5800,9 +5807,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should check the order-notes-query permission against the actual type of the order ID.
+	 * @testdox Should check the order-notes-query permission against the actual type of the order ID: a refund ID against the order it belongs to, which the error names.
 	 */
-	public function test_order_notes_query_refuses_id_of_unsupported_order_type(): void {
+	public function test_order_notes_query_checks_id_of_refund_against_its_order(): void {
 		$order  = \WC_Helper_Order::create_order();
 		$refund = wc_create_refund(
 			array(
@@ -5814,7 +5821,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/order-notes-query' )->execute( array( 'id' => $refund->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 	}
 
 	/**
