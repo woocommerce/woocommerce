@@ -114,7 +114,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 		if ( ! ( $input['confirm'] ?? false ) ) {
 			return self::get_confirmation_error(
 				$action,
-				__( 'The call ends this Analytics report export, so its file is not completed. A canceled export cannot be resumed, only started again.', 'woocommerce' )
+				__( 'The call cancels it for good, so the work it has left is not done. It cannot be resumed, only started again.', 'woocommerce' )
 			);
 		}
 

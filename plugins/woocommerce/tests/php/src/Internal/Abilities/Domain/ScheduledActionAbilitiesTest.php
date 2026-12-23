@@ -420,7 +420,8 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 	public function test_claimed_action_is_refused(): void {
 		$export = $this->schedule( self::CANCELABLE_HOOK, array(), time() - 10 );
 		$update = $this->schedule( self::RUNNABLE_HOOK, array(), time() - 10 );
-		\ActionScheduler::store()->stake_claim( 10, null, array( self::CANCELABLE_HOOK, self::RUNNABLE_HOOK ) );
+		// The store keeps a hook or group filter for later claims, which would break other tests.
+		\ActionScheduler::store()->stake_claim( 100 );
 
 		$cancel = $this->cancel->execute( $this->confirmed( $export ) );
 		$run    = $this->run->execute( $this->confirmed( $update ) );
