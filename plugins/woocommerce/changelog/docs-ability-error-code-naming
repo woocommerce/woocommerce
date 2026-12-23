@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
-Comment: Update the error code naming rule in the Core abilities guide for contributors; no production change.
+Comment: Rename Core ability error codes after one naming rule; experimental abilities API only, no merchant change.
 
