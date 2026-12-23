@@ -457,7 +457,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
 		);
 
-		$this->assertSame( 'woocommerce_order_save_failed', $error->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_save_failed', $error->get_error_code() );
 		$this->assertEqualsCanonicalizing( $before, $this->get_order_ids() );
 	}
 

@@ -338,7 +338,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_order_save_failed', $error->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_save_failed', $error->get_error_code() );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_items() );
 	}
 

@@ -111,11 +111,7 @@ trait OrderEditTrait {
 					sprintf( 'Ability "%s" failed to save the recalculated order: %s', $this->get_name(), $error->getMessage() ),
 					array( 'source' => 'woocommerce-abilities' )
 				);
-				return new \WP_Error(
-					'woocommerce_order_save_failed',
-					__( 'The change could not be saved.', 'woocommerce' ),
-					array( 'status' => 500 )
-				);
+				return self::save_failed();
 			}
 		}
 
