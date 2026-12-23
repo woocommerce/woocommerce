@@ -152,10 +152,20 @@ for ( const { field, taxonomy } of [
 				.getByLabel( shared.name, { exact: true } );
 			await checkbox.uncheck();
 			await expect( checkbox ).not.toBeChecked();
+			const saveRequest = page.waitForRequest( ( request ) =>
+				new URL( request.url() ).searchParams.has( 'bulk_edit' )
+			);
 			await saveAndVerifyAssignments( page, bulkEditData, [
 				[ retained, mixed ],
 				[ retained ],
 			] );
+			const params = new URL( ( await saveRequest ).url() ).searchParams;
+			const scope = params.get(
+				`wc_bulk_edit_taxonomies[${ taxonomy }]`
+			);
+			expect( scope?.split( ',' ).sort() ).toEqual(
+				[ String( shared.id ), String( retained.id ) ].sort()
+			);
 		} );
 
 		test( 'preserves mixed assignments when saved without changes', async ( {
