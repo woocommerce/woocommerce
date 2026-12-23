@@ -1665,6 +1665,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'scheduled-actions-query'        => array( 'woocommerce/scheduled-actions-query', array() ),
 			'scheduled-action-run'           => array( 'woocommerce/scheduled-action-run', $missing_id ),
 			'scheduled-action-cancel'        => array( 'woocommerce/scheduled-action-cancel', $missing_id ),
+			'features-query'                 => array( 'woocommerce/features-query', array() ),
+			'feature-update'                 => array(
+				'woocommerce/feature-update',
+				array(
+					'id'      => 'order_attribution',
+					'enabled' => false,
+				),
+			),
 		);
 	}
 
