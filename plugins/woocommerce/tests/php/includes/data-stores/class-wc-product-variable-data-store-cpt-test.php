@@ -2255,6 +2255,32 @@ class WC_Product_Variable_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Restocking a parent counts the out of stock term once, not once per restored variation.
+	 */
+	public function test_restocking_parent_counts_out_of_stock_term_once(): void {
+		$product = $this->create_variable_product_with_managed_stock( 0, array( '10', '20', '30' ) );
+		$tt_id   = wc_get_product_visibility_term_ids()[ ProductStockStatus::OUT_OF_STOCK ];
+
+		// The parent save removes the parent's own term first, which is a separate count.
+		$counts_after_parent = 0;
+		add_action(
+			'woocommerce_update_product',
+			static function () use ( &$counts_after_parent, $tt_id ) {
+				add_action(
+					'edited_term_taxonomy',
+					static function ( $edited_tt_id ) use ( &$counts_after_parent, $tt_id ) {
+						$counts_after_parent += (int) $edited_tt_id === $tt_id ? 1 : 0;
+					}
+				);
+			}
+		);
+		wc_update_product_stock( $product->get_id(), 5 );
+
+		$this->assertSame( 1, $counts_after_parent );
+		$this->assertFalse( wp_defer_term_counting(), 'Term counting should not stay deferred.' );
+	}
+
+	/**
 	 * @testdox Restocking a parent keeps a sold out variation hidden when the variation manages its own stock.
 	 */
 	public function test_restocking_parent_keeps_sold_out_variation_with_own_stock_hidden(): void {

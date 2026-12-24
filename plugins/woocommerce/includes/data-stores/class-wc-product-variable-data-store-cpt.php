@@ -961,8 +961,8 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 						$invalidator->invalidate( $child_id );
 					}
 
-					foreach ( $hidden_children as $child_id ) {
-						wp_remove_object_terms( $child_id, ProductStockStatus::OUT_OF_STOCK, 'product_visibility' );
+					if ( ! empty( $hidden_children ) ) {
+						$this->remove_out_of_stock_term( $hidden_children );
 					}
 
 					$children = $this->read_children( $product, true );
@@ -1011,6 +1011,24 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 			$hidden_child_ids,
 			static fn( $child_id ) => ! wc_string_to_bool( get_post_meta( $child_id, '_manage_stock', true ) )
 		);
+	}
+
+	/**
+	 * Remove the out of stock visibility term from variations.
+	 *
+	 * @param int[] $child_ids Variation IDs.
+	 */
+	private function remove_out_of_stock_term( array $child_ids ): void {
+		// Performance note: each removal counts all products with the term again, which is slow in stores with many sold out products.
+		$already_deferred = wp_defer_term_counting();
+		wp_defer_term_counting( true );
+		try {
+			foreach ( $child_ids as $child_id ) {
+				wp_remove_object_terms( $child_id, ProductStockStatus::OUT_OF_STOCK, 'product_visibility' );
+			}
+		} finally {
+			wp_defer_term_counting( $already_deferred );
+		}
 	}
 
 	/**
