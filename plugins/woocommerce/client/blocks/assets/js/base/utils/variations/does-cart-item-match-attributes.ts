@@ -24,6 +24,14 @@ const { state: productsState } = store< ProductsStore >(
 	{ lock: universalLock }
 );
 
+/**
+ * Tells whether a variation line's attributes match a selection.
+ *
+ * @param cartItem           The cart line.
+ * @param selectedAttributes The selection. An entry whose value is `null`
+ *                           matches no attribute the line has a value for.
+ * @return `true` when every attribute of the line is selected.
+ */
 export const doesCartItemMatchAttributes = (
 	cartItem: OptimisticCartItem,
 	selectedAttributes: Selection
@@ -55,7 +63,8 @@ export const doesCartItemMatchAttributes = (
 				termName; // Fallback to termName if no matching term is found.
 			return (
 				attributeNamesMatch( selectedAttr.attribute, attribute ) &&
-				selectedAttr.value.toLowerCase() === termSlug?.toLowerCase()
+				// A product scope's selection can have an entry with no value.
+				selectedAttr.value?.toLowerCase() === termSlug?.toLowerCase()
 			);
 		} )
 	);

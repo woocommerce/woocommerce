@@ -84,6 +84,7 @@ function product_scopes_test_readout() {
 		'price'            => 'state.productScope.product.prices.price',
 		'cart-item'        => 'state.productScope.cartItem.key',
 		'cart-item-name'   => 'state.productScope.cartItem.name',
+		'cart-lines'       => 'state.productScope.cartItems.length',
 		'line-quantity'    => 'state.productScope.cartItem.quantity',
 		'quantity'         => 'state.productScope.draftCartItem.quantity',
 	);
@@ -195,6 +196,19 @@ function product_scopes_test_page( $page ) {
 				),
 			);
 
+			$valueless = product_scopes_test_scope( 28, null, 'valueless' );
+			// Two attributes with the same name, the second with nothing chosen.
+			$valueless['variation'] = array(
+				array(
+					'attribute' => 'Size',
+					'value'     => '8',
+				),
+				array(
+					'attribute' => 'Size',
+					'value'     => null,
+				),
+			);
+
 			$rows = '<ul data-testid="rows" data-wp-context=\'{"productScope":null}\'><template data-wp-each--product-scope="state.cartItemScopes" data-wp-each-key="context.productScope.cartItemKey"><li>' . $readout . '</li></template></ul>';
 
 			return product_scopes_test_declare(
@@ -210,7 +224,8 @@ function product_scopes_test_page( $page ) {
 				. product_scopes_test_declare( product_scopes_test_scope( '22', array( 'Color' => 'blue', 'Size' => 'm' ), 'typed' ), $readout, 'text-id' )
 				. product_scopes_test_declare( $filtered, $readout, 'filtered-selection' )
 				. product_scopes_test_declare( $unordered, $readout, 'unordered-selection' )
-				. product_scopes_test_declare( product_scopes_test_scope( 27, array( 'Color' => 'black', 'Size' => 8 ), 'number' ), $readout, 'number-value' );
+				. product_scopes_test_declare( product_scopes_test_scope( 27, array( 'Color' => 'black', 'Size' => 8 ), 'number' ), $readout, 'number-value' )
+				. product_scopes_test_declare( $valueless, $readout, 'missing-value' );
 
 		case 'tshirt':
 		case 'tshirt-green':

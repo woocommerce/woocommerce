@@ -453,6 +453,17 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A selection with no value for one of two attributes with the same name counts no cart line.
+	 */
+	public function test_selection_with_a_missing_value_counts_no_line(): void {
+		$this->render( $this->declare( $this->scope( 28, $this->two_sizes( '8', null ) ) ) );
+
+		$this->assertSame( 151, $this->read[0]['product']['id'] );
+		$this->assertSame( array(), $this->read[0]['cartItems'] );
+		$this->assertNull( $this->read[0]['cartItem'] );
+	}
+
+	/**
 	 * @testdox A text in place of a selection is no selection wherever it comes from.
 	 */
 	public function test_text_in_place_of_a_selection_is_no_selection(): void {
@@ -601,6 +612,7 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 				array( 'beanie-red-child', 24, $this->red(), 121, null, true ),
 				array( 'mug-pequeno', 26, $this->pequeno(), 131, null, true ),
 				array( 'socks-black-8', 27, $this->color_and_size( 'black', '8' ), 141, null, true ),
+				array( 'skates-8-9', 28, $this->two_sizes( '8', '9' ), 151, null, true ),
 			),
 			array_map(
 				static fn( array $scope ): array => array(
@@ -980,6 +992,26 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 			array(
 				'attribute' => 'Size',
 				'value'     => $size,
+			),
+		);
+	}
+
+	/**
+	 * A selection of the Skates' two attributes, both named Size.
+	 *
+	 * @param string|null $boot  The boot's size.
+	 * @param string|null $blade The blade's size.
+	 * @return array
+	 */
+	private function two_sizes( ?string $boot, ?string $blade ): array {
+		return array(
+			array(
+				'attribute' => 'Size',
+				'value'     => $boot,
+			),
+			array(
+				'attribute' => 'Size',
+				'value'     => $blade,
 			),
 		);
 	}

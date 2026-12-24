@@ -182,6 +182,11 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 			'cart-item': 'socks-black-8',
 			'line-quantity': '1',
 		} );
+		expect( byTestId( 'missing-value' )[ 0 ] ).toMatchObject( {
+			product: 'Skates - Any',
+			'cart-item': '',
+			'cart-lines': '0',
+		} );
 		expect( byTestId( 'missing-row' )[ 0 ] ).toMatchObject( {
 			'product-id': '',
 			product: '',
@@ -204,6 +209,7 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 			[ 'beanie-red-child', '24', 'Beanie - Red', '', '' ],
 			[ 'mug-pequeno', '26', 'Mug - Pequeño', '', '' ],
 			[ 'socks-black-8', '27', 'Socks - Black', '', '' ],
+			[ 'skates-8-9', '28', 'Skates - Any', '', '' ],
 		] );
 	} );
 

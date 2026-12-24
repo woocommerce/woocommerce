@@ -1306,6 +1306,56 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			}
 		);
 
+		it( "posts the draft of a scope that declares a variation in the cart with no value for an attribute, and gives the server's answer", async () => {
+			const error = {
+				code: 'woocommerce_rest_missing_variation_data',
+				message: 'Missing attributes for variable product.',
+			};
+			const captured = mockBatchFetchFailing( {
+				failForPath: '/wc/store/v1/cart/add-item',
+				...error,
+			} );
+			const { actions, state } = await loadDraft();
+			const shown = recordShownNotices( actions );
+			const variation = [
+				{ attribute: 'Color', value: 'blue' },
+				{ attribute: 'Size', value: null as unknown as string },
+			];
+			seedCart( [
+				makeKeyedLine( {
+					id: 101,
+					type: 'variation',
+					variation: [
+						{
+							raw_attribute: 'attribute_pa_color',
+							attribute: 'Color',
+							value: 'Blue',
+						},
+						{
+							raw_attribute: 'attribute_pa_size',
+							attribute: 'Size',
+							value: 'M',
+						},
+					],
+				} ),
+			] );
+
+			const outcome = await runAction(
+				actions.addCartItem(
+					state.findProductScope( { productId: 101, variation } )
+						.draftCartItem as AddCartItemPayload
+				)
+			);
+
+			expect( captured.map( ( { body } ) => body ) ).toEqual( [
+				{ id: 101, quantity: 1, variation },
+			] );
+			expect( outcome ).toEqual( { success: false, error } );
+			expect( await shown() ).toEqual( [ error.message ] );
+			// The notice action logs the error.
+			expect( console ).toHaveErrored();
+		} );
+
 		describe( 'with no product', () => {
 			const missingProduct =
 				'Dieses Produkt kann nicht hinzugefügt werden.';

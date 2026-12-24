@@ -793,6 +793,19 @@ describe( 'woocommerce store – product scopes', () => {
 		);
 	} );
 
+	it( 'counts no line for a selection that has no value for one of two attributes with the same name', () => {
+		declare(
+			scope( 28, [
+				{ attribute: 'Size', value: '8' },
+				{ attribute: 'Size', value: null as unknown as string },
+			] )
+		);
+
+		expect( state.productScope.product?.id ).toBe( 151 );
+		expect( state.productScope.cartItems ).toEqual( [] );
+		expect( state.productScope.cartItem ).toBeNull();
+	} );
+
 	describe( 'a scope kept in a variable', () => {
 		const members = ( {
 			productId,
@@ -1180,6 +1193,16 @@ describe( 'woocommerce store – product scopes', () => {
 						{ attribute: 'Size', value: '8' },
 					],
 					product: 141,
+					scopeName: null,
+				},
+				{
+					key: 'skates-8-9',
+					productId: 28,
+					variation: [
+						{ attribute: 'Size', value: '8' },
+						{ attribute: 'Size', value: '9' },
+					],
+					product: 151,
 					scopeName: null,
 				},
 			] );

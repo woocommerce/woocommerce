@@ -403,6 +403,71 @@
 				}
 			]
 		},
+		"28": {
+			"id": 28,
+			"name": "Skates",
+			"type": "variable",
+			"prices": {
+				"price": "500",
+				"regular_price": "500",
+				"sale_price": "500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [
+				{
+					"id": 2,
+					"name": "Size",
+					"taxonomy": "pa_size",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 4,
+							"name": "8",
+							"slug": "8"
+						},
+						{
+							"id": 5,
+							"name": "9",
+							"slug": "9"
+						}
+					]
+				},
+				{
+					"id": 4,
+					"name": "Size",
+					"taxonomy": "pa_blade_size",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 4,
+							"name": "8",
+							"slug": "8"
+						},
+						{
+							"id": 5,
+							"name": "9",
+							"slug": "9"
+						}
+					]
+				}
+			],
+			"variations": [
+				{
+					"id": 151,
+					"attributes": [
+						{
+							"name": "Size",
+							"value": null
+						},
+						{
+							"name": "Size",
+							"value": null
+						}
+					]
+				}
+			]
+		},
 		"30": {
 			"id": 30,
 			"name": "Logo collection",
@@ -589,6 +654,21 @@
 			"parent": 27,
 			"type": "variation",
 			"name": "Socks - White, 8",
+			"prices": {
+				"price": "500",
+				"regular_price": "500",
+				"sale_price": "500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"151": {
+			"id": 151,
+			"parent": 28,
+			"type": "variation",
+			"name": "Skates - Any",
 			"prices": {
 				"price": "500",
 				"regular_price": "500",
@@ -830,6 +910,40 @@
 					"raw_attribute": "attribute_pa_size",
 					"attribute": "Size",
 					"value": "8"
+				}
+			],
+			"item_data": [],
+			"parent_item_key": null,
+			"quantity_limits": {
+				"minimum": 1,
+				"maximum": 9999,
+				"multiple_of": 1,
+				"editable": true
+			}
+		},
+		{
+			"key": "skates-8-9",
+			"id": 151,
+			"type": "variation",
+			"name": "Skates",
+			"quantity": 1,
+			"prices": {
+				"price": "500",
+				"regular_price": "500",
+				"sale_price": "500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"variation": [
+				{
+					"raw_attribute": "attribute_pa_size",
+					"attribute": "Size",
+					"value": "8"
+				},
+				{
+					"raw_attribute": "attribute_pa_blade_size",
+					"attribute": "Size",
+					"value": "9"
 				}
 			],
 			"item_data": [],
