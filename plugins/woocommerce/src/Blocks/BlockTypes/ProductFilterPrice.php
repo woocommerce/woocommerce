@@ -153,7 +153,7 @@ final class ProductFilterPrice extends AbstractBlock {
 			)
 		);
 
-		// Build ranges only for a block that reads them, such as a List or Dropdown, so the Slider stays the default.
+		// Build ranges only when a block inside reads them, such as a List or Dropdown. The Slider doesn't.
 		$is_range_style = $this->has_items_block( $block->inner_blocks );
 		$range_items    = $is_range_style ? $this->get_price_range_items( $attributes, $block, $filter_params ) : array();
 		$items_context  = array(

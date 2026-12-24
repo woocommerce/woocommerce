@@ -76,31 +76,22 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 		$_SERVER['REQUEST_URI'] = '/shop/';
 
 		// A Dropdown added from the inserter, inside a Group, while the saved style still says Slider.
-		$dropdown = $this->get_visible_text(
-			$this->render_price_filter(
-				array( 25 ),
-				array(
-					'blockName'    => 'core/group',
-					'attrs'        => array(),
-					'innerBlocks'  => array( $this->make_block( 'woocommerce/dropdown' ) ),
-					'innerHTML'    => '<div class="wp-block-group"></div>',
-					'innerContent' => array( '<div class="wp-block-group">', null, '</div>' ),
-				),
-				array( 'displayStyle' => 'woocommerce/product-filter-price-slider' )
-			)
+		$output = $this->render_price_filter(
+			array( 25 ),
+			array(
+				'blockName'    => 'core/group',
+				'attrs'        => array(),
+				'innerBlocks'  => array( $this->make_block( 'woocommerce/dropdown' ) ),
+				'innerHTML'    => '<div class="wp-block-group"></div>',
+				'innerContent' => array( '<div class="wp-block-group">', null, '</div>' ),
+			),
+			array( 'displayStyle' => 'woocommerce/product-filter-price-slider' )
 		);
+
+		// The text a shopper sees.
+		$dropdown = html_entity_decode( wp_strip_all_tags( $output ) );
 		$this->assertStringContainsString( 'Up to $25', $dropdown );
 		$this->assertStringContainsString( '$25 & up', $dropdown );
-	}
-
-	/**
-	 * Get the text a shopper reads in the rendered markup.
-	 *
-	 * @param string $output Rendered markup.
-	 * @return string
-	 */
-	private function get_visible_text( string $output ): string {
-		return html_entity_decode( wp_strip_all_tags( $output ) );
 	}
 
 	/**

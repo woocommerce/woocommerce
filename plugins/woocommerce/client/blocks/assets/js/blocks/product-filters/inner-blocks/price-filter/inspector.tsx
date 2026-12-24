@@ -219,18 +219,16 @@ export const PriceRangesControl = ( {
 								const next = [ ...priceRanges ];
 								next[ index ] = Number( value );
 								const sorted = cleanSplitPoints( next );
-								refocusIndex.current =
+								const focusedPrice =
 									event?.type === 'keydown'
-										? sorted.indexOf(
-												Math.trunc( Number( value ) )
-											)
-										: sorted.indexOf(
-												priceRanges[
-													inputs.current.indexOf(
-														event?.relatedTarget as HTMLInputElement
-													)
-												]
-											);
+										? Math.trunc( Number( value ) )
+										: priceRanges[
+												inputs.current.indexOf(
+													event?.relatedTarget as HTMLInputElement
+												)
+											];
+								refocusIndex.current =
+									sorted.indexOf( focusedPrice );
 								onChange( sorted );
 							} }
 						/>

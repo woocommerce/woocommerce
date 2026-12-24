@@ -10,6 +10,18 @@ import { useState } from '@wordpress/element';
  */
 import { PriceRangesControl } from '../inspector';
 
+// Saves each change, as the block does, so the boxes show the sorted prices.
+const SavedRanges = () => {
+	const [ priceRanges, setPriceRanges ] = useState( [ 10, 25, 50 ] );
+	return (
+		<PriceRangesControl
+			priceRanges={ priceRanges }
+			onChange={ setPriceRanges }
+			onSuggest={ jest.fn() }
+		/>
+	);
+};
+
 describe( 'PriceRangesControl', () => {
 	it( 'shows the saved ranges when a saved entry is not a price', () => {
 		render(
@@ -87,16 +99,6 @@ describe( 'PriceRangesControl', () => {
 	} );
 
 	it( 'shows the saved prices after a typed price moves up the list', async () => {
-		const SavedRanges = () => {
-			const [ priceRanges, setPriceRanges ] = useState( [ 10, 25, 50 ] );
-			return (
-				<PriceRangesControl
-					priceRanges={ priceRanges }
-					onChange={ setPriceRanges }
-					onSuggest={ jest.fn() }
-				/>
-			);
-		};
 		render( <SavedRanges /> );
 
 		const user = userEvent.setup();
@@ -119,16 +121,6 @@ describe( 'PriceRangesControl', () => {
 	} );
 
 	it( 'keeps focus on the clicked price when a typed price moves down the list', async () => {
-		const SavedRanges = () => {
-			const [ priceRanges, setPriceRanges ] = useState( [ 10, 25, 50 ] );
-			return (
-				<PriceRangesControl
-					priceRanges={ priceRanges }
-					onChange={ setPriceRanges }
-					onSuggest={ jest.fn() }
-				/>
-			);
-		};
 		render( <SavedRanges /> );
 
 		const user = userEvent.setup();
