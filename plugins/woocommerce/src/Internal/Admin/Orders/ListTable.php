@@ -1607,10 +1607,18 @@ class ListTable extends WP_List_Table {
 
 		foreach ( $ids as $id ) {
 			$order = wc_get_order( $id );
+
+			if ( ! $order ) {
+				continue;
+			}
+
 			$order->delete( $force_delete );
 			$updated_order = wc_get_order( $id );
 
-			if ( ( $force_delete && false === $updated_order ) || ( ! $force_delete && $updated_order->get_status() === 'trash' ) ) {
+			$is_deleted = false === $updated_order;
+			$is_trashed = ! $force_delete && $updated_order && OrderStatus::TRASH === $updated_order->get_status();
+
+			if ( $force_delete ? $is_deleted : $is_trashed ) {
 				++$changed;
 			}
 		}
@@ -1630,7 +1638,13 @@ class ListTable extends WP_List_Table {
 		$changed      = 0;
 
 		foreach ( $ids as $id ) {
-			if ( $orders_store->untrash_order( wc_get_order( $id ) ) ) {
+			$order = wc_get_order( $id );
+
+			if ( ! $order instanceof WC_Order ) {
+				continue;
+			}
+
+			if ( $orders_store->untrash_order( $order ) ) {
 				++$changed;
 			}
 		}
