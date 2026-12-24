@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Resync existing product stock status in the background when the global out-of-stock threshold changes.
