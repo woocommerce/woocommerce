@@ -316,6 +316,42 @@ class WC_REST_Customers_Controller_Test extends WC_Unit_Test_Case {
 		$this->assertEmpty( $customer->get_meta( '_internal_test_key' ) );
 	}
 
+	/**
+	 * @testdox A password meta entry does not change an administrator's password, even after the customer is saved again.
+	 */
+	public function test_password_meta_does_not_change_administrator_password(): void {
+		$other_admin_id = self::factory()->user->create(
+			array(
+				'role'      => 'administrator',
+				'user_pass' => 'original-password',
+			)
+		);
+		wp_set_current_user( $this->admin_id );
+
+		$api_request = new WP_REST_Request( 'PUT', '/wc/v3/customers/' );
+		$api_request->set_body_params(
+			array(
+				'id'        => $other_admin_id,
+				'meta_data' => array(
+					array(
+						'key'   => 'password',
+						'value' => 'planted-password',
+					),
+				),
+			)
+		);
+		$this->assertSame( 200, $this->sut->update_item( $api_request )->get_status() );
+
+		// The planted value used to become the real password on the next save.
+		$api_request = new WP_REST_Request( 'PUT', '/wc/v3/customers/' );
+		$api_request->set_body_params( array( 'id' => $other_admin_id ) );
+		$this->assertSame( 200, $this->sut->update_item( $api_request )->get_status() );
+
+		$user_pass = get_userdata( $other_admin_id )->user_pass;
+		$this->assertFalse( wp_check_password( 'planted-password', $user_pass, $other_admin_id ), 'The planted password does not work.' );
+		$this->assertTrue( wp_check_password( 'original-password', $user_pass, $other_admin_id ), 'The original password still works.' );
+	}
+
 	/** @testDox Test metadata can be set as expected in a create request. */
 	public function test_customer_create_metadata(): void {
 		$api_request = new WP_REST_Request( 'POST', '/wc/v3/customers/' );
