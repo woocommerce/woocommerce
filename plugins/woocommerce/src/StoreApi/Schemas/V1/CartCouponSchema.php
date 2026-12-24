@@ -46,7 +46,7 @@ class CartCouponSchema extends AbstractSchema {
 				],
 			],
 			'is_removable'  => [
-				'description' => __( 'Whether the coupon can be removed from the cart. Coupons applied automatically cannot be removed directly, since they would just be re-added.', 'woocommerce' ),
+				'description' => __( 'Whether the coupon can be manually removed from the cart. Coupons applied automatically cannot be manually removed.', 'woocommerce' ),
 				'type'        => 'boolean',
 				'context'     => [ 'view', 'edit' ],
 				'readonly'    => true,

@@ -127,18 +127,30 @@ class CartAutoApplyCoupon extends ControllerTestCase {
 		// The cart's coupon list gets overwritten wholesale further down this route, so the end
 		// state alone does not show whether the coupon was actually removed. Extensions listen
 		// for this, so the removal has to be a removal and not a silent overwrite.
-		$removed = array();
-		add_action(
-			'woocommerce_removed_coupon',
-			function ( $code ) use ( &$removed ) {
-				$removed[] = $code;
-			}
-		);
+		$removed   = array();
+		$applied   = array();
+		$on_remove = function ( $code ) use ( &$removed ) {
+			$removed[] = $code;
+		};
+		$on_apply  = function ( $code ) use ( &$applied ) {
+			$applied[] = $code;
+		};
+		add_action( 'woocommerce_removed_coupon', $on_remove );
+		add_action( 'woocommerce_applied_coupon', $on_apply );
 
-		$response = $this->apply_coupon_via_store_api( 'customer_indiv' );
+		try {
+			$response = $this->apply_coupon_via_store_api( 'customer_indiv' );
+		} finally {
+			remove_action( 'woocommerce_removed_coupon', $on_remove );
+			remove_action( 'woocommerce_applied_coupon', $on_apply );
+		}
+
 		$this->assertEquals( 200, $response->get_status() );
-
 		$this->assertContains( 'store_auto_plain', $removed, 'removing the auto-apply coupon should fire woocommerce_removed_coupon' );
+
+		// Auto-apply must not run on the half-updated cart, where it would re-apply the coupon just removed.
+		$this->assertSame( array( 'customer_indiv' ), $applied, 'only the customer coupon should be applied during the request' );
+		$this->assertSame( array( 'customer_indiv' ), wp_list_pluck( $response->get_data()['coupons'], 'code' ), 'the response should list only the customer coupon' );
 
 		wc()->cart->calculate_totals();
 

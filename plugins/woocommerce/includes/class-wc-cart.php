@@ -2452,10 +2452,12 @@ class WC_Cart extends WC_Legacy_Cart {
 	 * Applying and removing coupons recalculates totals, which runs auto_apply_coupons(). A mutation in several steps would
 	 * otherwise be seen half done: a coupon removed to make room for another looks like an empty cart and gets re-applied.
 	 *
+	 * @internal For WooCommerce core use, such as the Store API applying a coupon. Not part of the public API.
+	 * @since 11.5.0
 	 * @param  callable $callback The mutation to run.
 	 * @return mixed The callback's return value.
 	 */
-	private function with_auto_apply_suspended( callable $callback ) {
+	public function with_auto_apply_suspended( callable $callback ) {
 		$was_auto_applying              = $this->is_auto_applying_coupons;
 		$this->is_auto_applying_coupons = true;
 

@@ -171,7 +171,7 @@ class WC_Meta_Box_Coupon_Data {
 					array(
 						'id'          => 'auto_apply',
 						'label'       => __( 'Apply automatically', 'woocommerce' ),
-						'description' => __( 'Applies to any cart that meets usage restrictions, or to all carts if no restrictions are set. Customers can’t remove it.', 'woocommerce' ),
+						'description' => __( 'Applies to any cart that meets usage restrictions. Cannot be manually removed.', 'woocommerce' ),
 						'value'       => wc_bool_to_string( $coupon->get_auto_apply( 'edit' ) ),
 					)
 				);
