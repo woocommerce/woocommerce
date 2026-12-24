@@ -447,7 +447,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 		$error = $this->execute_error( $input );
 
-		$this->assertSame( array( 'woocommerce_ability_order_line_item_quantity_invalid' ), $error->get_error_codes() );
+		$this->assertSame( array( 'woocommerce_order_line_item_quantity_invalid' ), $error->get_error_codes() );
 		$this->assertSame( 400, $error->get_error_data()['status'] );
 		$this->assertSame( 4, wc_get_order( $order->get_id() )->get_item( $line_id )->get_quantity(), 'A refused line should keep its quantity.' );
 

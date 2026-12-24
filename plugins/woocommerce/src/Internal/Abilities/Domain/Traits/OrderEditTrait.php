@@ -756,7 +756,7 @@ trait OrderEditTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_order_line_item_quantity_invalid',
+			'woocommerce_order_line_item_quantity_invalid',
 			wc_is_stock_amount_integer()
 				? __( 'Quantity must be a whole number greater than 0.', 'woocommerce' )
 				: __( 'Quantity must be greater than 0.', 'woocommerce' ),

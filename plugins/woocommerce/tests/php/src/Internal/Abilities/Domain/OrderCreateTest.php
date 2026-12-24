@@ -268,7 +268,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			),
 		);
 
-		$this->assertSame( array( 'woocommerce_ability_order_line_item_quantity_invalid' ), $this->execute_error( $input )->get_error_codes() );
+		$this->assertSame( array( 'woocommerce_order_line_item_quantity_invalid' ), $this->execute_error( $input )->get_error_codes() );
 
 		remove_filter( 'woocommerce_stock_amount', 'intval' );
 		add_filter( 'woocommerce_stock_amount', 'floatval' );

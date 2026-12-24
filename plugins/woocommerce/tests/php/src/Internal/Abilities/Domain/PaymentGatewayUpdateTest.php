@@ -499,7 +499,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_include_with_id', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_include_with_id', $refused->get_error_code() );
 		$this->assertSame( 400, $refused->get_error_data()['status'] );
 	}
 

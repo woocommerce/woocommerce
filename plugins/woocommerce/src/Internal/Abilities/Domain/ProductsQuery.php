@@ -120,7 +120,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && ! empty( $input['include'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_include_with_id',
+				'woocommerce_ability_include_with_id',
 				__( 'Send either an id or include, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
