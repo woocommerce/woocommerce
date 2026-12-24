@@ -509,6 +509,12 @@ describe( 'woocommerce store – product scopes', () => {
 
 	describe( 'a selection that is not a list of entries', () => {
 		const [ blue, m ] = blueM;
+		// As PHP prints them, each with Blue under the key that reads first.
+		const unorderedSelections = [
+			`{"2":${ JSON.stringify( m ) },"0":${ JSON.stringify( blue ) }}`,
+			`{"size":${ JSON.stringify( m ) },"3":${ JSON.stringify( blue ) }}`,
+			`{"-1":${ JSON.stringify( m ) },"3":${ JSON.stringify( blue ) }}`,
+		];
 		// Gives a selection of a product from one place, and returns the scope
 		// that reads it.
 		const places: [
@@ -598,6 +604,18 @@ describe( 'woocommerce store – product scopes', () => {
 
 				expect( given.variation ).toBeNull();
 				expect( given.product?.name ).toBe( 'T-shirt' );
+			}
+		);
+
+		it.each( places )(
+			'reads the entries under whole-number keys first, by key, then the others as printed, of an object that %s',
+			( _, give ) => {
+				for ( const selection of unorderedSelections ) {
+					const given = give( JSON.parse( selection ) );
+
+					expect( given.variation ).toEqual( blueM );
+					expect( given.product?.name ).toBe( 'T-shirt - Blue, M' );
+				}
 			}
 		);
 

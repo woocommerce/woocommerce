@@ -172,6 +172,10 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 			'variation-length': '2',
 			'variation-1': 'm',
 		} );
+		expect( byTestId( 'unordered-selection' )[ 0 ] ).toMatchObject( {
+			product: 'T-shirt - Blue, M',
+			'variation-1': 'm',
+		} );
 		expect( byTestId( 'number-value' )[ 0 ] ).toMatchObject( {
 			product: 'Socks - Black',
 			'variation-1': '8',

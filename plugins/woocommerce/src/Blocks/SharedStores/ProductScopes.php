@@ -78,6 +78,9 @@ final class ProductScopes {
 	 * object, whatever its keys, without those that name no attribute, such as `null`. A value given as a
 	 * number is read as its text, and one that is neither a text nor a number is null.
 	 *
+	 * The entries come in the order JavaScript lists an object's keys: whole numbers first, ascending, then
+	 * the others as printed. The browser cannot see the order PHP printed the numbers in.
+	 *
 	 * @param mixed $selection The selection, wherever it comes from.
 	 * @return array|null The list, or null when it is neither an array nor an object.
 	 */
@@ -86,8 +89,12 @@ final class ProductScopes {
 			return null;
 		}
 
+		$selection = (array) $selection;
+		$numbered  = array_filter( $selection, static fn( $key ): bool => is_int( $key ) && $key >= 0, ARRAY_FILTER_USE_KEY );
+		ksort( $numbered );
+
 		$entries = array();
-		foreach ( (array) $selection as $entry ) {
+		foreach ( $numbered + $selection as $entry ) {
 			$entry     = (array) $entry;
 			$attribute = $entry['attribute'] ?? null;
 			if ( is_string( $attribute ) && '' !== $attribute ) {

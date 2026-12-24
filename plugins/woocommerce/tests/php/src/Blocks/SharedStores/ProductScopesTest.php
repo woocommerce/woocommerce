@@ -337,6 +337,25 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A selection's entries under whole-number keys come first, by key, then the others as printed, as in the browser.
+	 *
+	 * @testWith [{"2":{"attribute":"Size","value":"m"},"0":{"attribute":"Color","value":"blue"}}]
+	 *           [{"size":{"attribute":"Size","value":"m"},"3":{"attribute":"Color","value":"blue"}}]
+	 *           [{"-1":{"attribute":"Size","value":"m"},"3":{"attribute":"Color","value":"blue"}}]
+	 *
+	 * @param array $selection The selection, as the page gives it.
+	 */
+	public function test_selection_with_unordered_keys_reads_in_the_browser_order( array $selection ): void {
+		$scopes = $this->read_selection_from_every_place( $selection );
+
+		$this->assertCount( 4, $scopes );
+		foreach ( $scopes as $scope ) {
+			$this->assertSame( $this->blue_m(), $scope['variation'] );
+			$this->assertSame( 101, $scope['product']['id'] );
+		}
+	}
+
+	/**
 	 * @testdox A value given as a number is read as its text wherever the selection comes from: Size 8 of $product_name.
 	 *
 	 * @testWith ["black", "Socks - Black", ["socks-black-8"]]

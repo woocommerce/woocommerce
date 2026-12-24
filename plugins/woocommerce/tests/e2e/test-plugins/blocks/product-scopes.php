@@ -182,6 +182,19 @@ function product_scopes_test_page( $page ) {
 				)
 			);
 
+			$unordered = product_scopes_test_scope( 22, null, 'unordered' );
+			// As a list sorted with its keys kept, whose first entry JavaScript lists last.
+			$unordered['variation'] = array(
+				2 => array(
+					'attribute' => 'Size',
+					'value'     => 'm',
+				),
+				0 => array(
+					'attribute' => 'Color',
+					'value'     => 'blue',
+				),
+			);
+
 			$rows = '<ul data-testid="rows" data-wp-context=\'{"productScope":null}\'><template data-wp-each--product-scope="state.cartItemScopes" data-wp-each-key="context.productScope.cartItemKey"><li>' . $readout . '</li></template></ul>';
 
 			return product_scopes_test_declare(
@@ -196,6 +209,7 @@ function product_scopes_test_page( $page ) {
 				. product_scopes_test_declare( product_scopes_test_scope( null, null, null, 'removed' ), $readout, 'missing-row' )
 				. product_scopes_test_declare( product_scopes_test_scope( '22', array( 'Color' => 'blue', 'Size' => 'm' ), 'typed' ), $readout, 'text-id' )
 				. product_scopes_test_declare( $filtered, $readout, 'filtered-selection' )
+				. product_scopes_test_declare( $unordered, $readout, 'unordered-selection' )
 				. product_scopes_test_declare( product_scopes_test_scope( 27, array( 'Color' => 'black', 'Size' => 8 ), 'number' ), $readout, 'number-value' );
 
 		case 'tshirt':
