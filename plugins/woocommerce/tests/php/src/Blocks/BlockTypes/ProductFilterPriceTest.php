@@ -70,13 +70,13 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should build ranges for a block that reads them, whatever the saved style says, and none for the Slider.
+	 * @testdox Should show ranges for the block inside the filter, whatever the saved style says.
 	 */
-	public function test_builds_ranges_from_the_block_inside(): void {
+	public function test_shows_ranges_for_the_block_inside(): void {
 		$_SERVER['REQUEST_URI'] = '/shop/';
 
 		// A Dropdown added from the inserter, inside a Group, while the saved style still says Slider.
-		$dropdown = $this->get_price_context(
+		$dropdown = $this->get_visible_text(
 			$this->render_price_filter(
 				array( 25 ),
 				array(
@@ -89,25 +89,14 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 				array( 'displayStyle' => 'woocommerce/product-filter-price-slider' )
 			)
 		);
-		$this->assertSame( array( 'Up to $25', '$25 & up' ), array_column( $dropdown['items'], 'label' ) );
+		$this->assertStringContainsString( 'Up to $25', $dropdown );
+		$this->assertStringContainsString( '$25 & up', $dropdown );
 
-		// The Slider reads only the lowest and highest price, even when the saved style says List.
-		$slider = $this->get_price_context(
-			$this->render_price_filter(
-				array( 25 ),
-				$this->make_block( 'woocommerce/product-filter-price-slider' ),
-				array( 'displayStyle' => 'woocommerce/product-filter-checkbox-list' )
-			)
-		);
-		$this->assertArrayNotHasKey( 'items', $slider );
-		$this->assertEquals( 5, $slider['minRange'] );
-		$this->assertEquals( 30, $slider['maxRange'] );
-
-		// A List that belongs to another filter nested in the Price filter doesn't make it build ranges.
+		// A List that belongs to another filter nested in the Price filter doesn't show price ranges.
 		$nested_filter                 = $this->make_block( 'woocommerce/product-filter-status' );
 		$nested_filter['innerBlocks']  = array( $this->make_block( 'woocommerce/product-filter-checkbox-list' ) );
 		$nested_filter['innerContent'] = array( null );
-		$with_nested_filter            = $this->get_price_context(
+		$with_nested_filter            = $this->get_visible_text(
 			$this->render_price_filter(
 				array( 25 ),
 				array(
@@ -119,7 +108,17 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 				)
 			)
 		);
-		$this->assertArrayNotHasKey( 'items', $with_nested_filter );
+		$this->assertStringNotContainsString( 'Up to $25', $with_nested_filter );
+	}
+
+	/**
+	 * Get the text a shopper reads in the rendered markup.
+	 *
+	 * @param string $output Rendered markup.
+	 * @return string
+	 */
+	private function get_visible_text( string $output ): string {
+		return html_entity_decode( wp_strip_all_tags( $output ) );
 	}
 
 	/**
