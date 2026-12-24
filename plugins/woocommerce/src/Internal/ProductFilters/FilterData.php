@@ -182,7 +182,7 @@ class FilterData {
 
 			// Count every range in one query. Each range uses the same price condition as selecting it, tax included.
 			$columns = array();
-			foreach ( $ranges as $range ) {
+			foreach ( $ranges as $index => $range ) {
 				$range_query = new \WP_Query();
 				$range_query->set( 'min_price', $range['min'] );
 				$range_query->set( 'max_price', $range['max'] );
@@ -193,7 +193,7 @@ class FilterData {
 					),
 					$range_query
 				);
-				$columns[] = "COUNT( CASE WHEN 1=1 {$clauses['where']} THEN 1 END )";
+				$columns[] = "COUNT( CASE WHEN 1=1 {$clauses['where']} THEN 1 END ) AS count_{$index}";
 			}
 
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- The clauses are prepared by the generator.
