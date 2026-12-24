@@ -536,9 +536,10 @@ class StoreResponses {
 				'stopped_at' => '',
 				'final_url'  => '',
 			);
-			if ( self::url_has_userinfo( $url ) || ! $this->is_store_url( $url ) ) {
-				// A login URL can carry the password in the userinfo. Do not request it.
-				$this->redirects[ $asked ]['stopped_at'] = self::url_has_userinfo( $url ) ? self::shareable_url( $url ) : $url;
+			// A login redirect can carry the password in the userinfo. Do not request it. The store's own address may have one.
+			$has_login = $redirects > 0 && self::url_has_userinfo( $url );
+			if ( $has_login || ! $this->is_store_url( $url ) ) {
+				$this->redirects[ $asked ]['stopped_at'] = $has_login ? self::shareable_url( $url ) : $url;
 				return null;
 			}
 			$response = $this->request( $url, array(), $limit );
@@ -665,19 +666,18 @@ class StoreResponses {
 		if ( 'POST' === $method && 400 === $status && is_array( json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
 			return;
 		}
-		$location = is_wp_error( $response ) ? '' : wp_remote_retrieve_header( $response, 'location' );
-		if ( is_array( $location ) ) {
-			$shared   = array_map( array( self::class, 'shareable_url' ), $location );
-			$location = implode( ', ', array_filter( $shared, static fn( string $part ): bool => '' !== $part ) );
-		} else {
-			$location = (string) $location;
+		$targets = array();
+		foreach ( is_wp_error( $response ) ? array() : (array) wp_remote_retrieve_header( $response, 'location' ) as $target ) {
+			$target = trim( (string) $target );
+			// Resolved as fetch() does, so a target like "login.php" or "//host/login" is listed too.
+			$targets[] = '' === $target ? '' : self::listed_url( \WP_Http::make_absolute_url( $target, $url ) );
 		}
 		$this->failed[] = self::redact_failed_request(
 			array(
 				'method'   => $method,
 				'url'      => $url,
 				'status'   => $status,
-				'location' => $location,
+				'location' => implode( ', ', array_filter( $targets, static fn( string $target ): bool => '' !== $target ) ),
 				'error'    => is_wp_error( $response ) ? $response->get_error_message() : '',
 				'ms'       => (int) round( ( microtime( true ) - $started ) * 1000 ),
 			)
@@ -685,7 +685,7 @@ class StoreResponses {
 	}
 
 	/**
-	 * Whether a URL carries HTTP basic-auth details. Those are credentials, so the scan does not request the URL.
+	 * Whether a URL carries HTTP basic-auth details. Those are credentials, so the scan does not follow a redirect to it.
 	 *
 	 * @param string $url URL.
 	 * @return bool
@@ -702,13 +702,14 @@ class StoreResponses {
 	/**
 	 * A URL safe to put in the support download: no userinfo, query or fragment, where a login token or password sits.
 	 * The scheme is lowercased. Anything that is not http(s), or that cannot be parsed, is dropped.
-	 * Several Location values are separated by ", " followed by a URL. A comma inside one value's query is not another URL.
+	 * Several Location values are separated by ", " followed by a URL. Everything after the first query or fragment
+	 * is dropped, because a URL there can be part of it.
 	 *
 	 * @param string $url URL, or several http(s) URLs separated by ", ".
 	 * @return string
 	 */
 	public static function shareable_url( string $url ): string {
-		$url = trim( $url );
+		$url = trim( substr( $url, 0, strcspn( $url, '?#' ) ) );
 		if ( '' === $url ) {
 			return '';
 		}
@@ -734,6 +735,22 @@ class StoreResponses {
 	}
 
 	/**
+	 * A shareable URL as the support download lists it. It says when a query was removed: without that, a
+	 * redirect from the home page to "/?auto_login=1" reads as a redirect to itself.
+	 *
+	 * @param string $url URL.
+	 * @return string
+	 */
+	private static function listed_url( string $url ): string {
+		$shared = self::shareable_url( $url );
+		if ( '' === $shared || false === strpos( $url, '?' ) ) {
+			return $shared;
+		}
+		// The note needs a path before it, or it would be read as part of the host or port on download.
+		return ( null === wp_parse_url( $shared, PHP_URL_PATH ) ? $shared . '/' : $shared ) . ' (query removed)';
+	}
+
+	/**
 	 * One failed request with its URL, redirect target and error safe to share.
 	 * Applied when the request is stored and again when the download is built, so a value already in the option is covered.
 	 *
@@ -754,9 +771,9 @@ class StoreResponses {
 		}
 		return array(
 			'method'   => (string) ( $request['method'] ?? 'GET' ),
-			'url'      => $url,
+			'url'      => self::listed_url( $raw_url ),
 			'status'   => (int) ( $request['status'] ?? 0 ),
-			'location' => $location,
+			'location' => self::listed_url( $raw_location ),
 			'error'    => $error,
 			'ms'       => (int) ( $request['ms'] ?? 0 ),
 		);

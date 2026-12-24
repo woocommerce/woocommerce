@@ -247,14 +247,15 @@ class SupportReport {
 	}
 
 	/**
-	 * The scan's requests to the store's own pages that failed, so support can tell a redirect from a
-	 * firewall block or a timeout.
+	 * The scan's requests to the store's own pages that failed or were redirected, so support can tell a
+	 * redirect from a firewall block or a timeout. A redirect the scan followed is listed too: a login wall
+	 * on the store's host ends in a page that loads.
 	 *
 	 * @param string $generated_at When the report the rest of the download shows was made.
 	 * @return string[]
 	 */
 	private function failed_requests( string $generated_at ): array {
-		$lines  = array( '### Failed store requests ###', '' );
+		$lines  = array( '### Failed or redirected store requests ###', '' );
 		$failed = $this->agent_readiness->failed_requests( $generated_at );
 		if ( null === $failed ) {
 			$lines[] = 'Not recorded by the last check. Select Check again to record them.';

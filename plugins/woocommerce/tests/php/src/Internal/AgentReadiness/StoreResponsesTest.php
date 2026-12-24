@@ -304,13 +304,78 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 		$failed = $sut->failed_requests();
 		$this->assertSame( home_url( '/gate' ), $failed[0]['url'] );
 		$this->assertSame( 'https://' . strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) . '/session', $failed[0]['location'] );
-		$this->assertSame( home_url( '/private' ), $failed[1]['url'] );
+		$this->assertSame( home_url( '/private' ) . ' (query removed)', $failed[1]['url'] );
 		$this->assertStringNotContainsString( 'secret', (string) wp_json_encode( $failed ) );
 		$this->assertSame( 'https://example.org/wp-login.php', StoreResponses::shareable_url( 'HTTPS://user:secret@Example.ORG/wp-login.php?autologin=1#frag' ) );
 		$this->assertSame( 'https://example.org/login', StoreResponses::shareable_url( 'https://example.org/login?next=/, token=secret' ) );
 		$this->assertSame( '', StoreResponses::shareable_url( 'https://user:secret@example.org:99999/login' ) );
-		$this->assertSame( 'https://example.org/a, https://example.org/b', StoreResponses::shareable_url( 'https://example.org/a?x=1, https://user:pw@example.org/b?token=secret#frag' ) );
+		$this->assertSame( 'https://example.org/a, https://example.org/b', StoreResponses::shareable_url( 'https://example.org/a, https://user:pw@example.org/b?token=secret#frag' ) );
+		$this->assertSame( 'https://example.org/login', StoreResponses::shareable_url( 'https://example.org/login?next=/, https://example.org/reset/secret' ), 'A URL in the query is part of the query' );
+		$this->assertSame( 'https://example.org/login', StoreResponses::shareable_url( 'https://example.org/login#a, https://example.org/reset/secret' ), 'A URL in the fragment is part of the fragment' );
 		$this->assertSame( '/wp-login.php', StoreResponses::shareable_url( '/wp-login.php?autologin=1' ) );
+	}
+
+	/**
+	 * @testdox A redirect target is listed as a full URL, says when its query was removed, and reads the same after the download redacts it again.
+	 * @dataProvider provide_redirect_targets
+	 *
+	 * @param string|string[] $location Location header.
+	 * @param string          $listed   Listed target; {store} is the store's address.
+	 */
+	public function test_redirect_target_is_listed( $location, string $listed ): void {
+		$this->serve( array( home_url( '/shop/item' ) => self::response( 302, '', array( 'Location' => $location ) ) ) );
+		$sut = new StoreResponses( true );
+		$sut->get( '/shop/item' );
+		$failed = $sut->failed_requests()[0];
+
+		$this->assertSame( str_replace( '{store}', home_url(), $listed ), $failed['location'] );
+		$this->assertSame( $failed, StoreResponses::redact_failed_request( $failed ), 'Redacting it again changes nothing' );
+	}
+
+	/**
+	 * Location headers and the target listed for them.
+	 *
+	 * @return array<string, array{0:string|string[],1:string}>
+	 */
+	public function provide_redirect_targets(): array {
+		return array(
+			'query on the home page'   => array( '/?auto_login=1', '{store}/ (query removed)' ),
+			'only a query'             => array( '?x=1', '{store}/shop/item (query removed)' ),
+			'relative path'            => array( 'login.php', '{store}/shop/login.php' ),
+			'no scheme'                => array( '//elsewhere.test/login', wp_parse_url( home_url(), PHP_URL_SCHEME ) . '://elsewhere.test/login' ),
+			'port and no path'         => array( 'https://elsewhere.test:8443?x=1', 'https://elsewhere.test:8443/ (query removed)' ),
+			'URL inside the query'     => array( 'https://elsewhere.test/login?next=/, https://elsewhere.test/reset/secret', 'https://elsewhere.test/login (query removed)' ),
+			'several Location headers' => array( array( 'https://elsewhere.test/a?next=/, https://elsewhere.test/secret', 'https://user:secret@elsewhere.test/b' ), 'https://elsewhere.test/a (query removed), https://elsewhere.test/b' ),
+			'not a web address'        => array( 'javascript:alert(1)', '' ),
+		);
+	}
+
+	/**
+	 * @testdox A redirect the scan follows to a page that loads is listed: a login wall on the store's host does the same.
+	 */
+	public function test_followed_redirect_is_listed(): void {
+		$this->serve(
+			array(
+				home_url( '/' )       => self::response( 302, '', array( 'Location' => '/login/' ) ),
+				home_url( '/login/' ) => self::response( 200, 'Log in' ),
+			)
+		);
+		$sut = new StoreResponses( true );
+
+		$this->assertSame( 200, $sut->home_page()['status'] );
+		$this->assertSame( array( home_url( '/login/' ) ), array_column( $sut->failed_requests(), 'location' ) );
+	}
+
+	/**
+	 * @testdox A store whose own address has a login in it is still requested, and the list leaves the login out.
+	 */
+	public function test_store_address_with_a_login_is_requested(): void {
+		$url = str_replace( '://', '://user:secret@', home_url( '/page' ) );
+		$this->serve( array( $url => self::response( 403, 'no' ) ) );
+		$sut = new StoreResponses( true );
+
+		$this->assertSame( 403, $sut->get( $url )['status'] );
+		$this->assertSame( array( home_url( '/page' ) ), array_column( $sut->failed_requests(), 'url' ) );
 	}
 
 	/**
@@ -380,7 +445,7 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 		$failed = $sut->failed_requests();
 		$this->assertSame( array( home_url( '/login-wall' ), home_url( '/blocked' ), home_url( '/search-waf' ), home_url( '/slow' ) ), array_column( $failed, 'url' ), 'A 200 and a 404 answer whether the page exists, and so does the search\'s JSON 400' );
 		$this->assertSame( array( 302, 403, 400, 0 ), array_column( $failed, 'status' ) );
-		$this->assertSame( 'https://elsewhere.test/login', $failed[0]['location'], 'Without the query, which can carry a token' );
+		$this->assertSame( 'https://elsewhere.test/login (query removed)', $failed[0]['location'], 'Without the query, which can carry a token' );
 		$this->assertSame( 'Timed out', $failed[3]['error'] );
 		$this->assertSame( 'POST', $failed[2]['method'] );
 		$this->assertSame( 'GET', $failed[3]['method'] );

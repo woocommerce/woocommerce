@@ -227,7 +227,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		);
 		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
 
-		$this->assertStringContainsString( "### Failed store requests ###\n\nGET https://example.org/: HTTP 302, 41 ms. Redirects to: https://example.org/wp-login.php. Error: Failed https://example.org/\nGET https://example.org/llms.txt: no answer, 5003 ms. Error: cURL error 28: Operation timed out\n", $text );
+		$this->assertStringContainsString( "### Failed or redirected store requests ###\n\nGET https://example.org/ (query removed): HTTP 302, 41 ms. Redirects to: https://example.org/wp-login.php (query removed). Error: Failed https://example.org/\nGET https://example.org/llms.txt: no answer, 5003 ms. Error: cURL error 28: Operation timed out\n", $text );
 		$this->assertStringNotContainsString( 'autologin', $text );
 		$this->assertStringNotContainsString( 'token=secret', $text );
 		$this->assertStringNotContainsString( 'user:secret', $text );
@@ -242,7 +242,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		unset( $stored['failed_requests'] );
 		update_option( AgentReadiness::REPORT_OPTION, $stored, false );
 		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
-		$this->assertStringContainsString( "### Failed store requests ###\n\nNot recorded by the last check. Select Check again to record them.\n", $text, 'A report stored before this list doesn\'t say none failed' );
+		$this->assertStringContainsString( "### Failed or redirected store requests ###\n\nNot recorded by the last check. Select Check again to record them.\n", $text, 'A report stored before this list doesn\'t say none failed' );
 	}
 
 	/**
