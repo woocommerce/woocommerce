@@ -52,6 +52,23 @@ class AutoApplyCouponCacheTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_coupon_ids() returns published auto-apply coupons keyed by code, and ignores an unrecognised cached value.
+	 */
+	public function test_get_coupon_ids_returns_auto_apply_coupons_by_code(): void {
+		$auto  = WC_Helper_Coupon::create_coupon( 'Cache-Auto', array( AutoApplyCouponCache::META_KEY => 'yes' ) );
+		$plain = WC_Helper_Coupon::create_coupon( 'cache-plain', array( 'auto_apply' => 'yes' ) );
+		set_transient( AutoApplyCouponCache::TRANSIENT_KEY, array( 'cache-auto' ), HOUR_IN_SECONDS );
+
+		$coupon_ids = $this->sut->get_coupon_ids();
+
+		$this->assertSame( array( 'cache-auto' => $auto->get_id() ), $coupon_ids, 'only the coupon with the prefixed meta, keyed by its formatted code' );
+		$this->assertSame( $coupon_ids, get_transient( AutoApplyCouponCache::TRANSIENT_KEY ), 'the result is cached' );
+
+		$auto->delete( true );
+		$plain->delete( true );
+	}
+
+	/**
 	 * @testdox Writing the auto-apply meta of a coupon directly invalidates the cache.
 	 */
 	public function test_writing_auto_apply_meta_directly_invalidates_the_cache(): void {
@@ -59,7 +76,7 @@ class AutoApplyCouponCacheTest extends WC_Unit_Test_Case {
 		$this->prime_cache();
 
 		// An importer, a migration or WP-CLI writes the meta without going through the CRUD.
-		update_post_meta( $coupon->get_id(), 'auto_apply', 'yes' );
+		update_post_meta( $coupon->get_id(), AutoApplyCouponCache::META_KEY, 'yes' );
 
 		$this->assertFalse( get_transient( AutoApplyCouponCache::TRANSIENT_KEY ) );
 
@@ -106,7 +123,7 @@ class AutoApplyCouponCacheTest extends WC_Unit_Test_Case {
 		$product = \WC_Helper_Product::create_simple_product();
 		$this->prime_cache();
 
-		update_post_meta( $product->get_id(), 'auto_apply', 'yes' );
+		update_post_meta( $product->get_id(), AutoApplyCouponCache::META_KEY, 'yes' );
 
 		$this->assertSame( array( 'primed' ), get_transient( AutoApplyCouponCache::TRANSIENT_KEY ) );
 

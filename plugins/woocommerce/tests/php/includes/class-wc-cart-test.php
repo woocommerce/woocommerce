@@ -3069,9 +3069,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$coupon  = WC_Helper_Coupon::create_coupon(
 			'auto-apply-coupon',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '5',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '5',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 
@@ -3105,9 +3105,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$coupon  = WC_Helper_Coupon::create_coupon(
 			'auto-switched-off',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '5',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '5',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 
@@ -3141,7 +3141,7 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 			array(
 				'discount_type'        => 'fixed_cart',
 				'coupon_amount'        => '5',
-				'auto_apply'           => 'yes',
+				'_wc_auto_apply'       => 'yes',
 				'usage_limit_per_user' => '1',
 			)
 		);
@@ -3191,9 +3191,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$auto    = WC_Helper_Coupon::create_coupon(
 			'auto-after-clear',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '5',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '5',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 		$manual  = WC_Helper_Coupon::create_coupon(
@@ -3221,6 +3221,141 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An email-restricted auto-apply coupon is applied for the matching account, not for a billing email a guest typed.
+	 */
+	public function test_email_restricted_auto_apply_coupon_needs_matching_account() {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		wp_set_current_user( 0 );
+		WC()->cart->empty_cart();
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$coupon  = WC_Helper_Coupon::create_coupon(
+			'auto-for-vip',
+			array(
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '5',
+				'_wc_auto_apply' => 'yes',
+				'customer_email' => array( 'vip@example.com' ),
+			)
+		);
+		$user_id = wp_insert_user(
+			array(
+				'user_login' => 'auto-apply-vip',
+				'user_pass'  => 'password',
+				'user_email' => 'vip@example.com',
+			)
+		);
+
+		$customer       = WC()->cart->get_customer();
+		$original_email = $customer->get_billing_email();
+
+		try {
+			$customer->set_billing_email( 'vip@example.com' );
+			WC()->cart->add_to_cart( $product->get_id(), 1 );
+			WC()->cart->calculate_totals();
+			$this->assertFalse( WC()->cart->has_discount( 'auto-for-vip' ), 'a guest typing the email does not get the coupon' );
+
+			wp_set_current_user( $user_id );
+			$customer->set_billing_email( 'someone-else@example.com' );
+			WC()->cart->calculate_totals();
+			$this->assertTrue( WC()->cart->has_discount( 'auto-for-vip' ), 'the account holder gets it' );
+		} finally {
+			wp_set_current_user( 0 );
+			$customer->set_billing_email( $original_email );
+			WC()->cart->empty_cart();
+			$product->delete( true );
+			$coupon->delete( true );
+			wp_delete_user( $user_id );
+		}
+	}
+
+	/**
+	 * @testdox An auto-apply coupon checkout could not hold is retried once the hold would have expired.
+	 */
+	public function test_auto_apply_coupon_that_could_not_be_held_is_retried_later() {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		WC()->cart->empty_cart();
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$coupon  = WC_Helper_Coupon::create_coupon(
+			'auto-held-elsewhere',
+			array(
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '5',
+				'_wc_auto_apply' => 'yes',
+			)
+		);
+
+		try {
+			WC()->cart->add_to_cart( $product->get_id(), 1 );
+			WC()->cart->calculate_totals();
+			$this->assertTrue( WC()->cart->has_discount( 'auto-held-elsewhere' ), 'precondition: the coupon is auto-applied' );
+
+			WC()->cart->remove_coupon_rejected_at_checkout( 'auto-held-elsewhere', true );
+			WC()->cart->calculate_totals();
+			$this->assertFalse( WC()->cart->has_discount( 'auto-held-elsewhere' ), 'the coupon stays off while the hold lasts' );
+
+			$rejected = WC()->session->get( 'rejected_auto_apply_coupons' );
+			$this->assertGreaterThan( time(), $rejected['codes']['auto-held-elsewhere'], 'the rejection expires' );
+
+			$rejected['codes']['auto-held-elsewhere'] = time() - 1;
+			WC()->session->set( 'rejected_auto_apply_coupons', $rejected );
+			WC()->cart->calculate_totals();
+			$this->assertTrue( WC()->cart->has_discount( 'auto-held-elsewhere' ), 'the coupon comes back once the hold has expired' );
+		} finally {
+			WC()->session->set( 'rejected_auto_apply_coupons', null );
+			WC()->cart->empty_cart();
+			$product->delete( true );
+			$coupon->delete( true );
+		}
+	}
+
+	/**
+	 * @testdox Auto-apply calculates totals once after applying several coupons, not once per coupon.
+	 */
+	public function test_auto_apply_calculates_totals_once_for_several_coupons() {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		WC()->cart->empty_cart();
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		// Created after the product is added, since adding it already recalculates totals.
+		$coupons = array();
+		foreach ( array( 'auto-first', 'auto-second', 'auto-third' ) as $code ) {
+			$coupons[] = WC_Helper_Coupon::create_coupon(
+				$code,
+				array(
+					'discount_type'  => 'fixed_cart',
+					'coupon_amount'  => '1',
+					'_wc_auto_apply' => 'yes',
+				)
+			);
+		}
+
+		$calculations = 0;
+		$count        = function () use ( &$calculations ) {
+			++$calculations;
+		};
+
+		try {
+			add_action( 'woocommerce_before_calculate_totals', $count );
+			WC()->cart->calculate_totals();
+
+			$this->assertCount( 3, WC()->cart->get_applied_coupons(), 'every auto-apply coupon is applied' );
+			$this->assertSame( 2, $calculations, 'the requested calculation, then one after auto-apply' );
+			$this->assertEquals( 3, WC()->cart->get_discount_total(), 'the totals include every coupon' );
+		} finally {
+			remove_action( 'woocommerce_before_calculate_totals', $count );
+			WC()->cart->empty_cart();
+			$product->delete( true );
+			foreach ( $coupons as $coupon ) {
+				$coupon->delete( true );
+			}
+		}
+	}
+
+	/**
 	 * @testdox auto_apply_coupons() should still remove its own auto-apply coupon once it becomes invalid.
 	 */
 	public function test_auto_apply_coupons_can_remove_its_own_invalid_coupon() {
@@ -3233,7 +3368,7 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 			array(
 				'discount_type'  => 'fixed_cart',
 				'coupon_amount'  => '5',
-				'auto_apply'     => 'yes',
+				'_wc_auto_apply' => 'yes',
 				'minimum_amount' => '15',
 			)
 		);
@@ -3267,7 +3402,7 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 			array(
 				'discount_type'  => 'fixed_cart',
 				'coupon_amount'  => '7',
-				'auto_apply'     => 'yes',
+				'_wc_auto_apply' => 'yes',
 				'individual_use' => 'yes',
 			)
 		);
@@ -3319,9 +3454,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$auto    = WC_Helper_Coupon::create_coupon(
 			'auto-plain',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '10',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '10',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 		$indiv   = WC_Helper_Coupon::create_coupon(
@@ -3359,9 +3494,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$auto    = WC_Helper_Coupon::create_coupon(
 			'auto-stacks',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '10',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '10',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 		$manual  = WC_Helper_Coupon::create_coupon(
@@ -3396,9 +3531,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$auto    = WC_Helper_Coupon::create_coupon(
 			'auto-reported',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '10',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '10',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 		$manual  = WC_Helper_Coupon::create_coupon(
@@ -3465,9 +3600,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$coupon  = WC_Helper_Coupon::create_coupon(
 			'auto-while-disabled',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '10',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '10',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 
@@ -3497,9 +3632,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$coupon  = WC_Helper_Coupon::create_coupon(
 			'auto-goes-invalid',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '10',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '10',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 
@@ -3531,9 +3666,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$coupon  = WC_Helper_Coupon::create_coupon(
 			'auto-email-restricted',
 			array(
-				'discount_type' => 'fixed_cart',
-				'coupon_amount' => '10',
-				'auto_apply'    => 'yes',
+				'discount_type'  => 'fixed_cart',
+				'coupon_amount'  => '10',
+				'_wc_auto_apply' => 'yes',
 			)
 		);
 

@@ -1703,7 +1703,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				} catch ( Exception $e ) {
 					// The customer cannot remove an auto-apply coupon, so take it off the cart, or every retry fails the same way.
 					if ( $coupon->get_auto_apply() && WC()->cart instanceof WC_Cart ) {
-						WC()->cart->remove_coupon_rejected_at_checkout( $coupon->get_code() );
+						WC()->cart->remove_coupon_rejected_at_checkout( $coupon->get_code(), true );
 					}
 
 					throw $e;

@@ -97,6 +97,13 @@ class WC_Cart extends WC_Legacy_Cart {
 	protected $is_auto_applying_coupons = false;
 
 	/**
+	 * True while auto-apply is applying and removing coupons. Totals are then calculated once at the end, not after each change.
+	 *
+	 * @var bool
+	 */
+	private $is_changing_auto_apply_coupons = false;
+
+	/**
 	 * Total defaults used to reset.
 	 *
 	 * @var array
@@ -1646,6 +1653,10 @@ class WC_Cart extends WC_Legacy_Cart {
 	 * @return void
 	 */
 	public function calculate_totals() {
+		if ( $this->is_changing_auto_apply_coupons ) {
+			return;
+		}
+
 		$this->reset_totals();
 
 		if ( $this->is_empty() ) {
@@ -2099,7 +2110,8 @@ class WC_Cart extends WC_Legacy_Cart {
 							// @phpstan-ignore-next-line method.notFound (Guarded by has_callable() and called via __call() on the coupon data store instance.)
 							$aliases = $coupon_data_store->add_recorded_user_ids_to_aliases( $coupon, $aliases );
 						}
-						if ( $coupon_data_store->get_tentative_usages_for_user( $coupon->get_id(), $aliases ) ) {
+						$is_held = (bool) $coupon_data_store->get_tentative_usages_for_user( $coupon->get_id(), $aliases );
+						if ( $is_held ) {
 							$coupon->add_coupon_message( WC_Coupon::E_WC_COUPON_USAGE_LIMIT_COUPON_STUCK_GUEST );
 						} else {
 							$coupon->add_coupon_message( WC_Coupon::E_WC_COUPON_USAGE_LIMIT_REACHED );
@@ -2107,7 +2119,7 @@ class WC_Cart extends WC_Legacy_Cart {
 
 						// The customer has no way to remove an auto-apply coupon, so take it off for them.
 						if ( $coupon->get_auto_apply() ) {
-							$this->remove_coupon_rejected_at_checkout( $code );
+							$this->remove_coupon_rejected_at_checkout( $code, $is_held );
 						}
 					}
 				}
@@ -2390,12 +2402,15 @@ class WC_Cart extends WC_Legacy_Cart {
 	 *
 	 * Auto-apply only sees is_valid(), which passes these coupons. An auto-apply coupon removed here is therefore kept off
 	 * the cart for as long as the customer's billing email stays the same, or it would be re-applied and fail checkout again.
+	 * A coupon that could not be held is only kept off until a hold would have expired, since the hold may have been
+	 * another checkout's.
 	 *
 	 * @since 11.5.0
-	 * @param  string $coupon_code Code of the coupon to remove.
+	 * @param  string $coupon_code   Code of the coupon to remove.
+	 * @param  bool   $is_hold_error True when checkout could not hold the coupon's usage, rather than rejecting the coupon.
 	 * @return void
 	 */
-	public function remove_coupon_rejected_at_checkout( $coupon_code ): void {
+	public function remove_coupon_rejected_at_checkout( $coupon_code, bool $is_hold_error = false ): void {
 		$coupon_code = wc_format_coupon_code( (string) $coupon_code );
 
 		if ( WC()->session && ( new WC_Coupon( $coupon_code ) )->get_auto_apply() ) {
@@ -2409,7 +2424,9 @@ class WC_Cart extends WC_Legacy_Cart {
 				);
 			}
 
-			$rejected['codes'] = array_values( array_unique( array_merge( (array) $rejected['codes'], array( $coupon_code ) ) ) );
+			// Each code maps to the time it can be retried, or 0 to keep it off for this email.
+			$rejected['codes']                 = (array) $rejected['codes'];
+			$rejected['codes'][ $coupon_code ] = $is_hold_error ? time() + $this->get_coupon_hold_seconds() : 0;
 			WC()->session->set( self::REJECTED_AUTO_APPLY_COUPONS_SESSION_KEY, $rejected );
 		}
 
@@ -2432,7 +2449,57 @@ class WC_Cart extends WC_Legacy_Cart {
 			return array();
 		}
 
-		return array_map( 'strval', (array) $rejected['codes'] );
+		$now = time();
+
+		return array_map(
+			'strval',
+			array_keys(
+				array_filter(
+					(array) $rejected['codes'],
+					function ( $retry_at ) use ( $now ) {
+						return 0 === (int) $retry_at || (int) $retry_at > $now;
+					}
+				)
+			)
+		);
+	}
+
+	/**
+	 * Get how long checkout holds a coupon's usage, matching WC_Coupon_Data_Store_CPT.
+	 *
+	 * @return int Seconds.
+	 */
+	private function get_coupon_hold_seconds(): int {
+		$minutes = max( 1, (int) get_option( 'woocommerce_hold_stock_minutes', 1 ) );
+
+		/**
+		 * Filter the tentative hold time in minutes for a coupon before it expires.
+		 *
+		 * @since 3.7.0
+		 *
+		 * @param int $minutes The default hold time for coupons in minutes.
+		 */
+		return max( 1, (int) apply_filters( 'woocommerce_coupon_hold_minutes', $minutes ) ) * MINUTE_IN_SECONDS;
+	}
+
+	/**
+	 * Check a coupon's email restrictions against the logged-in account only.
+	 *
+	 * Anyone can type a billing email, so matching it would let a guest reveal a coupon restricted to someone else's address.
+	 *
+	 * @param WC_Coupon $coupon The auto-apply coupon.
+	 * @return bool
+	 */
+	private function is_auto_apply_email_allowed( WC_Coupon $coupon ): bool {
+		$restrictions = $coupon->get_email_restrictions();
+
+		if ( empty( $restrictions ) ) {
+			return true;
+		}
+
+		$user = wp_get_current_user();
+
+		return $user->exists() && DiscountsUtil::is_coupon_emails_allowed( array( strtolower( sanitize_email( $user->user_email ) ) ), $restrictions );
 	}
 
 	/**
@@ -2486,8 +2553,8 @@ class WC_Cart extends WC_Legacy_Cart {
 	/**
 	 * Apply eligible auto-apply coupons to the cart, and remove the ones that are no longer eligible. Runs without notices.
 	 *
-	 * Hooked to 'woocommerce_after_calculate_totals'. Applying or removing a coupon recalculates totals again, so auto-apply
-	 * is suspended while it runs to keep that from recursing.
+	 * Hooked to 'woocommerce_after_calculate_totals'. Applying or removing a coupon would recalculate totals each time, so
+	 * those recalculations are skipped and totals are calculated once after the last change, with auto-apply suspended.
 	 *
 	 * @since 11.5.0
 	 * @param WC_Cart|null $cart The cart whose totals were calculated. Other carts, such as subscription renewal carts, are left alone.
@@ -2510,22 +2577,37 @@ class WC_Cart extends WC_Legacy_Cart {
 			$this->with_auto_apply_suspended(
 				function () {
 					$rejected_codes = $this->get_auto_apply_coupons_rejected_at_checkout();
+					$coupon_ids     = wc_get_container()->get( AutoApplyCouponCache::class )->get_coupon_ids();
 
-					foreach ( $this->get_auto_apply_coupon_codes() as $code ) {
-						$coupon = new WC_Coupon( $code );
+					_prime_post_caches( array_values( $coupon_ids ) );
 
-						if ( ! $coupon->get_id() || ! $coupon->get_auto_apply() ) {
-							continue;
+					$this->is_changing_auto_apply_coupons = true;
+					$has_changed                          = false;
+
+					try {
+						foreach ( $coupon_ids as $code => $coupon_id ) {
+							$code   = (string) $code; // A numeric code is an integer array key.
+							$coupon = new WC_Coupon( $coupon_id );
+
+							if ( ! $coupon->get_id() || ! $coupon->get_auto_apply() ) {
+								continue;
+							}
+
+							$is_applied  = $this->has_discount( $code );
+							$is_eligible = ! in_array( $code, $rejected_codes, true ) && $coupon->is_valid();
+
+							if ( $is_applied && ! $is_eligible ) {
+								$has_changed = $this->remove_coupon( $code ) || $has_changed;
+							} elseif ( ! $is_applied && $is_eligible && $this->is_auto_apply_email_allowed( $coupon ) ) {
+								$has_changed = $this->apply_coupon( $code ) || $has_changed;
+							}
 						}
+					} finally {
+						$this->is_changing_auto_apply_coupons = false;
+					}
 
-						$is_applied  = $this->has_discount( $code );
-						$is_eligible = ! in_array( $code, $rejected_codes, true ) && $coupon->is_valid();
-
-						if ( $is_applied && ! $is_eligible ) {
-							$this->remove_coupon( $code );
-						} elseif ( ! $is_applied && $is_eligible ) {
-							$this->apply_coupon( $code );
-						}
+					if ( $has_changed ) {
+						$this->calculate_totals();
 					}
 				}
 			);
@@ -2534,57 +2616,6 @@ class WC_Cart extends WC_Legacy_Cart {
 			remove_filter( 'woocommerce_coupon_message', '__return_empty_string', PHP_INT_MAX );
 			remove_filter( 'woocommerce_coupon_error', '__return_empty_string', PHP_INT_MAX );
 		}
-	}
-
-	/**
-	 * Get auto-apply coupon codes.
-	 *
-	 * Retrieves all published coupon codes that have the auto-apply flag enabled.
-	 * Results are cached for performance.
-	 *
-	 * @since 11.5.0
-	 * @return array Array of auto-apply coupon codes.
-	 */
-	protected function get_auto_apply_coupon_codes() {
-		// Check cache first. A transient is used (rather than wp_cache) so the result
-		// survives across requests on sites without a persistent object cache. See
-		// AutoApplyCouponCache for how the entry is invalidated.
-		$cache_key = AutoApplyCouponCache::TRANSIENT_KEY;
-		$codes     = get_transient( $cache_key );
-
-		if ( false !== $codes ) {
-			return $codes;
-		}
-
-		global $wpdb;
-
-		// Query directly for coupon codes (post_title) instead of IDs.
-		// This avoids instantiating WC_Coupon objects unnecessarily.
-		$sql = "
-			SELECT p.post_title
-			FROM {$wpdb->posts} p
-			INNER JOIN {$wpdb->postmeta} pm
-				ON pm.post_id = p.ID
-			WHERE p.post_type = 'shop_coupon'
-				AND p.post_status = 'publish'
-				AND pm.meta_key = 'auto_apply'
-				AND pm.meta_value = 'yes'
-			ORDER BY p.post_date DESC
-		";
-
-		$codes = $wpdb->get_col( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-
-		if ( empty( $codes ) ) {
-			$codes = array();
-		}
-
-		// Normalize coupon codes (lowercase, trimmed).
-		$codes = array_map( 'wc_format_coupon_code', array_filter( $codes ) );
-
-		// Cache for 1 hour (or until invalidated on coupon save).
-		set_transient( $cache_key, $codes, HOUR_IN_SECONDS );
-
-		return $codes;
 	}
 
 	/**

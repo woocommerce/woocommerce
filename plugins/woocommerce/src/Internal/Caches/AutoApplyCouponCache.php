@@ -7,9 +7,8 @@ namespace Automattic\WooCommerce\Internal\Caches;
 /**
  * Cache of the codes of the coupons flagged to be applied automatically.
  *
- * WC_Cart::get_auto_apply_coupon_codes() resolves the published coupons carrying the `auto_apply`
- * meta once and keeps the result in a transient, so the lookup does not run on every totals
- * recalculation. A transient rather than the object cache, so the result survives across requests
+ * AutoApplyCouponCache::get_coupon_ids() resolves the published coupons carrying the `_wc_auto_apply` meta once and
+ * keeps the result in a transient, so the lookup does not run on every totals recalculation. A transient rather than the object cache, so the result survives across requests
  * on sites without a persistent object cache.
  *
  * Invalidation happens in two layers:
@@ -17,7 +16,7 @@ namespace Automattic\WooCommerce\Internal\Caches;
  * - WC_Coupon_Data_Store_CPT drops the entry whenever a coupon is saved, trashed or deleted
  *   through the CRUD, which covers the admin screens and the REST API.
  * - The hooks this class registers cover what the CRUD cannot see: a coupon published or
- *   unpublished by a bulk or quick edit, and the `auto_apply` meta written directly by an
+ *   unpublished by a bulk or quick edit, and the `_wc_auto_apply` meta written directly by an
  *   importer, a migration or WP-CLI. Without them a newly flagged coupon would not apply until
  *   the transient expired, with nothing in the admin to explain why.
  *
@@ -37,7 +36,7 @@ class AutoApplyCouponCache {
 	 *
 	 * @var string
 	 */
-	private const META_KEY = 'auto_apply';
+	public const META_KEY = '_wc_auto_apply';
 
 	/**
 	 * Register the WordPress hooks that cover coupon changes made outside the WC_Coupon CRUD.
@@ -55,6 +54,51 @@ class AutoApplyCouponCache {
 		foreach ( array( 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ) as $hook ) {
 			add_action( $hook, array( $this, 'handle_post_meta_change' ), 10, 3 );
 		}
+	}
+
+	/**
+	 * Get the published auto-apply coupons, newest first.
+	 *
+	 * @return array<string, int> Coupon ids keyed by their formatted coupon code.
+	 *
+	 * @since 11.5.0
+	 */
+	public function get_coupon_ids(): array {
+		$cached = get_transient( self::TRANSIENT_KEY );
+
+		if ( is_array( $cached ) && array_filter( $cached, 'is_int' ) === $cached ) {
+			return $cached;
+		}
+
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT p.ID, p.post_title
+				FROM {$wpdb->posts} p
+				INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID
+				WHERE p.post_type = 'shop_coupon'
+					AND p.post_status = 'publish'
+					AND pm.meta_key = %s
+					AND pm.meta_value = 'yes'
+				ORDER BY p.post_date DESC",
+				self::META_KEY
+			)
+		);
+
+		$coupon_ids = array();
+		foreach ( (array) $rows as $row ) {
+			$code = wc_format_coupon_code( (string) $row->post_title );
+
+			if ( '' !== $code && ! isset( $coupon_ids[ $code ] ) ) {
+				$coupon_ids[ $code ] = (int) $row->ID;
+			}
+		}
+
+		// Kept until a coupon change invalidates it, with an hour's expiry as a backstop.
+		set_transient( self::TRANSIENT_KEY, $coupon_ids, HOUR_IN_SECONDS );
+
+		return $coupon_ids;
 	}
 
 	/**

@@ -53,7 +53,7 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 		'minimum_amount',
 		'maximum_amount',
 		'customer_email',
-		'auto_apply',
+		'_wc_auto_apply',
 		'_used_by',
 		'_used_by_email',
 		'_edit_lock',
@@ -178,7 +178,7 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 				'minimum_amount'              => get_post_meta( $coupon_id, 'minimum_amount', true ),
 				'maximum_amount'              => get_post_meta( $coupon_id, 'maximum_amount', true ),
 				'email_restrictions'          => array_filter( (array) get_post_meta( $coupon_id, 'customer_email', true ) ),
-				'auto_apply'                  => 'yes' === get_post_meta( $coupon_id, 'auto_apply', true ),
+				'auto_apply'                  => 'yes' === get_post_meta( $coupon_id, '_wc_auto_apply', true ),
 			)
 		);
 		$coupon->read_meta_data();
@@ -353,7 +353,7 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 			'minimum_amount'             => 'minimum_amount',
 			'maximum_amount'             => 'maximum_amount',
 			'customer_email'             => 'email_restrictions',
-			'auto_apply'                 => 'auto_apply',
+			'_wc_auto_apply'             => 'auto_apply',
 		);
 
 		$props_to_update = $this->get_props_to_update( $coupon, $meta_key_to_props );
