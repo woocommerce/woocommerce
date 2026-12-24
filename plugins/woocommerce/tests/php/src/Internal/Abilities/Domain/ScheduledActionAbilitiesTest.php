@@ -165,6 +165,48 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return every action once across the pages when all have the same scheduled date.
+	 */
+	public function test_query_pages_actions_with_same_date(): void {
+		$ids = array();
+		for ( $i = 0; $i < 45; $i++ ) {
+			$ids[] = as_enqueue_async_action( self::OTHER_HOOK, array( $i ), self::GROUP );
+		}
+
+		$returned = array();
+		for ( $page = 1; $page <= 3; $page++ ) {
+			$result   = $this->query->execute(
+				array(
+					'hook' => self::OTHER_HOOK,
+					'page' => $page,
+				)
+			);
+			$returned = array_merge( $returned, array_column( $result['actions'], 'id' ) );
+		}
+
+		$this->assertSame( array_reverse( $ids ), $returned );
+	}
+
+	/**
+	 * @testdox Should order the included actions before paging them.
+	 */
+	public function test_query_orders_included_actions(): void {
+		$older = $this->schedule( self::OTHER_HOOK );
+		$newer = $this->schedule( self::OTHER_HOOK, array( 1 ) );
+		$input = array(
+			'include'  => array( $older, $newer ),
+			'per_page' => 1,
+		);
+
+		$default   = $this->query->execute( $input );
+		$ascending = $this->query->execute( $input + array( 'order' => 'asc' ) );
+
+		$this->assertSame( array( $newer ), array_column( $default['actions'], 'id' ) );
+		$this->assertSame( array( $older ), array_column( $ascending['actions'], 'id' ) );
+		$this->assertSame( 2, $default['total'] );
+	}
+
+	/**
 	 * @testdox Should return the included actions, skip missing ones and refuse other filters next to include.
 	 */
 	public function test_query_include(): void {
@@ -547,7 +589,12 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 		$core  = $this->schedule( $hook );
 		$other = $this->schedule( self::OTHER_HOOK );
 
-		$result = $this->query->execute( array( 'include' => array( $core, $other ) ) );
+		$result = $this->query->execute(
+			array(
+				'include' => array( $core, $other ),
+				'order'   => 'asc',
+			)
+		);
 
 		$this->assertSame( array( true, false ), array_column( $result['actions'], $field ) );
 	}
@@ -571,7 +618,12 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 		$recurring   = $this->schedule( self::BATCH_HOOK );
 		$with_cursor = $this->schedule( self::BATCH_HOOK, array( '2026-01-01 00:00:00', 5 ) );
 
-		$result = $this->query->execute( array( 'include' => array( $recurring, $with_cursor ) ) );
+		$result = $this->query->execute(
+			array(
+				'include' => array( $recurring, $with_cursor ),
+				'order'   => 'asc',
+			)
+		);
 		$run    = $this->run->execute( $this->confirmed( $with_cursor ) );
 
 		$this->assertSame( array( true, false ), array_column( $result['actions'], 'can_run' ) );

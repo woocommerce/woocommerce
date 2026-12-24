@@ -104,7 +104,7 @@ class ScheduledActionsQuery extends AbstractDomainAbility implements AbilityDefi
 					),
 					'order'            => array(
 						'type'        => 'string',
-						'description' => __( 'Order by scheduled date.', 'woocommerce' ),
+						'description' => __( 'Order by action ID, which follows the time the action was created.', 'woocommerce' ),
 						'enum'        => array( 'asc', 'desc' ),
 						'default'     => 'desc',
 					),
@@ -168,18 +168,23 @@ class ScheduledActionsQuery extends AbstractDomainAbility implements AbilityDefi
 			);
 		}
 
+		$order = $input['order'] ?? 'desc';
+
 		if ( $include ) {
-			$loaded = array_values( array_filter( array_map( array( __CLASS__, 'load_scheduled_action' ), $include ) ) );
-			$total  = count( $loaded );
-			$loaded = array_slice( $loaded, ( $page - 1 ) * $per_page, $per_page );
+			sort( $include );
+			$include = 'asc' === $order ? $include : array_reverse( $include );
+			$loaded  = array_values( array_filter( array_map( array( __CLASS__, 'load_scheduled_action' ), $include ) ) );
+			$total   = count( $loaded );
+			$loaded  = array_slice( $loaded, ( $page - 1 ) * $per_page, $per_page );
 		} else {
 			$query  = self::get_store_query( $filters );
 			$store  = \ActionScheduler::store();
 			$total  = (int) $store->query_actions( $query, 'count' );
 			$ids    = $store->query_actions(
 				$query + array(
-					'orderby'  => 'date',
-					'order'    => strtoupper( $input['order'] ?? 'desc' ),
+					// Many actions share a scheduled date, and the store has no second sort key to keep the pages stable.
+					'orderby'  => 'action_id',
+					'order'    => strtoupper( $order ),
 					'offset'   => ( $page - 1 ) * $per_page,
 					'per_page' => $per_page,
 				)
