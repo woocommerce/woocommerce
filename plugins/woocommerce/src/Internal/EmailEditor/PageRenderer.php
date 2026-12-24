@@ -81,7 +81,7 @@ class PageRenderer {
 		// Load the email editor integration script.
 		// The JS file is located in plugins/woocommerce/client/admin/client/wp-admin-scripts/email-editor-integration/index.ts.
 		WCAdminAssets::register_script( 'wp-admin-scripts', 'email-editor-integration', true );
-		WCAdminAssets::register_style( 'email-editor-integration', 'style', true );
+		WCAdminAssets::register_style( 'email-editor-integration', 'style', array( 'wp-theme' ) );
 
 		$this->assets_manager->load_editor_assets( $edited_item, 'wc-admin-email-editor-integration' );
 		$this->assets_manager->render_email_editor_html();
