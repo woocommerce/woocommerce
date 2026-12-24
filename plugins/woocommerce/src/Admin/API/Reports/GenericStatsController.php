@@ -225,6 +225,10 @@ abstract class GenericStatsController extends GenericController {
 			return new WP_Error( $e->getErrorCode(), $e->getMessage(), array( 'status' => $e->getCode() ) );
 		}
 
+		if ( is_wp_error( $report_data ) ) {
+			return $report_data;
+		}
+
 		$out_data = array(
 			'totals'    => $report_data->totals ? get_object_vars( $report_data->totals ) : null,
 			'intervals' => array(),
