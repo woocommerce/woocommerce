@@ -437,10 +437,10 @@ if ( ! class_exists( 'WC_Data_Store' ) ) {
 class ExampleNote {
  
     // Use the Note class to create Admin Note objects
-    use Automatic\WooCommerce\Admin\Notes\Note;
+    use Automattic\WooCommerce\Admin\Notes\Note;
  
     // Use the NoteTraits trait, which handles common note operations.
-    use Automatic\WooCommerce\Admin\Notes\NoteTraits;
+    use Automattic\WooCommerce\Admin\Notes\NoteTraits;
  
     // Provide a note name.
     const NOTE_NAME = 'my-prefix-example-note';
@@ -555,8 +555,8 @@ Next, we define a simple class that will serve as a note provider for our note. 
 ```php
 class ExampleNote {
  
-    use Automatic\WooCommerce\Admin\Notes\Note;
-    use Automatic\WooCommerce\Admin\Notes\NoteTraits;
+    use Automattic\WooCommerce\Admin\Notes\Note;
+    use Automattic\WooCommerce\Admin\Notes\NoteTraits;
  
 }
 ```
