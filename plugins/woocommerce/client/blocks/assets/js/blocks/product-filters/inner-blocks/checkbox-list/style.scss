@@ -13,6 +13,12 @@
 	margin-bottom: 0;
 }
 
+// A List text color beats a theme color on labels. Without one, labels keep the theme color.
+.wc-block-product-filter-checkbox-list.has-text-color
+	.wc-block-product-filter-checkbox-list__label {
+	color: inherit;
+}
+
 :where(.wc-block-product-filter-checkbox-list__input-wrapper) {
 	display: flex;
 }

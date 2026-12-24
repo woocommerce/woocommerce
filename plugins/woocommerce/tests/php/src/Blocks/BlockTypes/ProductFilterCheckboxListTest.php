@@ -47,6 +47,7 @@ class ProductFilterCheckboxListTest extends WC_Unit_Test_Case {
 		$custom = new WP_HTML_Tag_Processor( $this->render_list( 'multiple', array( 'customLabelElement' => '#c00000' ) ) );
 		$custom->next_tag( array( 'class_name' => 'wp-block-woocommerce-product-filter-checkbox-list' ) );
 		$this->assertStringContainsString( 'color:#c00000', (string) $custom->get_attribute( 'style' ) );
+		$this->assertTrue( $custom->has_class( 'has-text-color' ) );
 
 		$preset = new WP_HTML_Tag_Processor( $this->render_list( 'multiple', array( 'labelElement' => 'theme-7' ) ) );
 		$preset->next_tag( array( 'class_name' => 'wp-block-woocommerce-product-filter-checkbox-list' ) );
@@ -65,6 +66,10 @@ class ProductFilterCheckboxListTest extends WC_Unit_Test_Case {
 		$migrated->next_tag( array( 'class_name' => 'wp-block-woocommerce-product-filter-checkbox-list' ) );
 		$this->assertStringNotContainsString( '#c00000', (string) $migrated->get_attribute( 'style' ), 'The core text color wins over the old label color.' );
 		$this->assertStringContainsString( 'color:#0000ff', (string) $migrated->get_attribute( 'style' ) );
+
+		// Hand-edited markup can hold an array instead of a color. The List still renders.
+		$this->assertStringContainsString( 'type="checkbox"', $this->render_list( 'multiple', array( 'labelElement' => array( 'red' ) ) ) );
+		$this->assertStringContainsString( 'type="checkbox"', $this->render_list( 'multiple', array( 'customLabelElement' => array( 'red' ) ) ) );
 	}
 
 	/**
