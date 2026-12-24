@@ -1138,8 +1138,8 @@ class LookupDataStoreTest extends \WC_Unit_Test_Case {
 		);
 
 		// Differences:
-		// Creation: both main product and variation are stored as having stock.
-		// Update: main product only is updated as having stock (variation is supposed to get a separate update).
+		// Creation or update: both main product and variation are stored as having stock
+		// (a stock change in a variable product regenerates the entries of its variations too).
 		// None: both main product and variation are still stored as not having stock.
 		if ( 'deletion' !== $expected_action ) {
 			$expected[] = array(
@@ -1157,13 +1157,47 @@ class LookupDataStoreTest extends \WC_Unit_Test_Case {
 				'taxonomy'               => $variation_attribute['name'],
 				'term_id'                => $variation_attribute['term_ids'][0],
 				'is_variation_attribute' => 1,
-				'in_stock'               => 'creation' === $expected_action ? 1 : 0,
+				'in_stock'               => 'none' === $expected_action ? 0 : 1,
 			);
 		}
 
 		sort( $expected );
 		sort( $actual );
 		$this->assertEquals( $expected, $actual );
+	}
+
+	/**
+	 * @testdox Changing the stock of a variable product that manages stock updates the entries of the variations that inherit it, when the "direct updates" option is on.
+	 *
+	 * @testWith [0, 5, 1]
+	 *           [5, 0, 0]
+	 *
+	 * @param int $initial_quantity Stock quantity of the variable product before the change.
+	 * @param int $new_quantity Stock quantity of the variable product after the change.
+	 * @param int $expected_in_stock Expected 'in_stock' value of the variation entry after the change.
+	 */
+	public function test_changing_variable_product_stock_updates_entries_of_variations_inheriting_it( int $initial_quantity, int $new_quantity, int $expected_in_stock ): void {
+		list( $product, $variation ) = $this->create_variable_product_with_one_variation();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( $initial_quantity );
+		$product->save();
+
+		$this->sut->create_data_for_product( $product );
+		$this->assertEquals(
+			array( array_merge( $this->variation_lookup_row( $product, $variation ), array( 'in_stock' => 1 - $expected_in_stock ) ) ),
+			$this->get_lookup_table_data(),
+			'Before the change the variation entry reflects the stock status inherited from the parent.'
+		);
+
+		$this->set_direct_update_option( true );
+		$product->set_stock_quantity( $new_quantity );
+		$product->save();
+
+		$this->assertEquals(
+			array( array_merge( $this->variation_lookup_row( $product, $variation ), array( 'in_stock' => $expected_in_stock ) ) ),
+			$this->get_lookup_table_data(),
+			'The variation entry follows the new stock status inherited from the parent.'
+		);
 	}
 
 	/**
