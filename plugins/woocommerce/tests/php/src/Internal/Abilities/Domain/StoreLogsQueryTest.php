@@ -8,10 +8,10 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
-use Automattic\WooCommerce\Internal\Abilities\Domain\StoreLogsQuery;
 use Automattic\WooCommerce\Internal\Admin\Logging\FileV2\FileController;
 use Automattic\WooCommerce\Internal\Admin\Logging\LogHandlerFileV2;
 use Automattic\WooCommerce\Internal\Admin\Logging\Settings;
+use Automattic\WooCommerce\Internal\Logging\StoreLogReader;
 use WC_Admin_Log_Table_List;
 use WC_Log_Handler_DB;
 use WC_Log_Handler_Email;
@@ -285,6 +285,7 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertNotContains( 'old critical', array_column( $by_date['entries'], 'message' ) );
 		$this->assertSame( 4, $capped['total'], 'Total should count every match, not only the returned entries.' );
 		$this->assertSame( array( 'new error', 'new info' ), array_column( $capped['entries'], 'message' ) );
+		$this->assertArrayNotHasKey( 'scanned_from', $capped, 'A read that reaches the oldest file should not report a cut.' );
 	}
 
 	/**
@@ -446,7 +447,7 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$written = "{$first}\n{$second}";
 		wc_get_container()->get( FileController::class )->write_to_file( 'wc_db_updates', "{$written} with appended text\n" . gmdate( 'c', $time ) . " INFO appended\n", $time );
 		$files      = wc_get_container()->get( FileController::class )->get_files( array( 'source' => 'wc_db_updates' ) );
-		$parse_file = new \ReflectionMethod( StoreLogsQuery::class, 'parse_file' );
+		$parse_file = new \ReflectionMethod( StoreLogReader::class, 'parse_file' );
 		$parse_file->setAccessible( true );
 		$failed = false;
 
@@ -503,6 +504,41 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertCount( 2, $messages, 'The old entry before the cut should not be read.' );
 		$this->assertSame( 'newest entry', $messages[0] );
 		$this->assertStringStartsWith( "kept entry\n", $messages[1] );
+		$this->assertSame( gmdate( DATE_ATOM, $time - 60 ), $this->query()['scanned_from'], 'A cut read should say where it stopped.' );
+	}
+
+	/**
+	 * @testdox Should read a time without a UTC offset in the store timezone.
+	 */
+	public function test_reads_times_without_an_offset_in_the_store_timezone(): void {
+		update_option( 'timezone_string', 'America/New_York' );
+		$time  = time() - 3600;
+		$local = static fn( int $timestamp ): string => wp_date( 'Y-m-d\TH:i:s', $timestamp );
+		self::log_to_file( 'wc_db_updates', 'info', 'Update ran', $time );
+
+		$this->assertSame( 0, $this->query( array( 'after' => $local( $time + 60 ) ) )['total'] );
+		$this->assertSame(
+			1,
+			$this->query(
+				array(
+					'after'  => $local( $time - 60 ),
+					'before' => $local( $time + 60 ),
+				)
+			)['total']
+		);
+	}
+
+	/**
+	 * @testdox Should read entries written after an earlier call in the same process.
+	 */
+	public function test_reads_entries_written_after_an_earlier_call(): void {
+		$time = time();
+		self::log_to_file( 'wc_db_updates', 'info', 'first', $time );
+		$this->assertSame( 1, $this->query()['total'] );
+
+		self::log_to_file( 'wc_db_updates', 'info', 'second', $time );
+
+		$this->assertSame( 2, $this->query()['total'], 'A size cached by PHP should not hide the new entry.' );
 	}
 
 	/**
