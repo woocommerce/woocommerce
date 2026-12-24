@@ -437,10 +437,10 @@ trait OrderEditTrait {
 	 *
 	 * @param \WC_Order   $order    Order.
 	 * @param \WC_Product $product  Product.
-	 * @param int         $quantity Quantity.
+	 * @param float       $quantity Quantity.
 	 * @return \WC_Order_Item_Product
 	 */
-	private static function build_product_line( \WC_Order $order, \WC_Product $product, int $quantity ): \WC_Order_Item_Product {
+	private static function build_product_line( \WC_Order $order, \WC_Product $product, float $quantity ): \WC_Order_Item_Product {
 		$total = wc_get_price_excluding_tax(
 			$product,
 			array(
