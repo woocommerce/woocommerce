@@ -64,6 +64,7 @@ class ProductFilterCheckboxListTest extends WC_Unit_Test_Case {
 		);
 		$migrated->next_tag( array( 'class_name' => 'wp-block-woocommerce-product-filter-checkbox-list' ) );
 		$this->assertStringNotContainsString( '#c00000', (string) $migrated->get_attribute( 'style' ), 'The core text color wins over the old label color.' );
+		$this->assertStringContainsString( 'color:#0000ff', (string) $migrated->get_attribute( 'style' ) );
 	}
 
 	/**
