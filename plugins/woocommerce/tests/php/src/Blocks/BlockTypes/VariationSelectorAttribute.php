@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Tests\Blocks\Helpers\BlockTypeRegistryTrait;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Tests\Blocks\Mocks\AddToCartWithOptionsMocks;
 use WC_Unit_Test_Case;
+use WP_HTML_Tag_Processor;
 
 /**
  * Tests for the VariationSelectorAttribute block type.
@@ -386,7 +387,7 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	 */
 	public function test_initial_selection_marks_the_kept_option_in_the_chips( array $default_attributes, array $query, string $expected_size, string $expected_color ): void {
 		$variable_product = $this->create_size_color_product( $default_attributes );
-		$selected_chips   = $this->parse_selected_chip_values( $this->render_with_query( $variable_product, $query ) );
+		$rows             = $this->read_attribute_rows( $this->render_with_query( $variable_product, $query ) );
 
 		$expected = array(
 			'attribute_pa_size'  => $expected_size,
@@ -394,10 +395,10 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 		);
 
 		foreach ( $expected as $attribute_slug => $expected_value ) {
-			$this->assertArrayHasKey( $attribute_slug, $selected_chips, sprintf( 'The %s row should render its chips.', $attribute_slug ) );
+			$this->assertArrayHasKey( $attribute_slug, $rows, sprintf( 'The %s row should render its chips.', $attribute_slug ) );
 			$this->assertSame(
 				'' === $expected_value ? array() : array( $expected_value ),
-				$selected_chips[ $attribute_slug ],
+				$rows[ $attribute_slug ]['chips'],
 				sprintf( 'The %s chips should mark the kept option, and only that one, as selected.', $attribute_slug )
 			);
 		}
@@ -425,13 +426,13 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 			$this->get_attribute_terms_probe_block_markup()
 		);
 
-		$selected_terms = $this->parse_selected_attribute_terms( $markup );
+		$rows = $this->read_attribute_rows( $markup );
 
-		$this->assertArrayHasKey( 'attribute_pa_size', $selected_terms, 'The Size row should expose its attribute terms.' );
-		$this->assertSame( array( 'l-slug' ), $selected_terms['attribute_pa_size'], 'The Size terms should mark the link value as selected.' );
+		$this->assertArrayHasKey( 'attribute_pa_size', $rows, 'The Size row should expose its attribute terms.' );
+		$this->assertSame( array( 'l-slug' ), $rows['attribute_pa_size']['terms'], 'The Size terms should mark the link value as selected.' );
 
-		$this->assertArrayHasKey( 'attribute_pa_color', $selected_terms, 'The Color row should expose its attribute terms.' );
-		$this->assertSame( array(), $selected_terms['attribute_pa_color'], 'The Color terms should mark no value as selected once the default is dropped.' );
+		$this->assertArrayHasKey( 'attribute_pa_color', $rows, 'The Color row should expose its attribute terms.' );
+		$this->assertSame( array(), $rows['attribute_pa_color']['terms'], 'The Color terms should mark no value as selected once the default is dropped.' );
 	}
 
 	/**
@@ -813,18 +814,16 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	 * @param array                $expected         Expected selected value keyed by hidden input name, empty string when none.
 	 */
 	private function assert_selected_values( \WC_Product_Variable $variable_product, array $query, array $expected ): void {
-		$markup         = $this->render_with_query( $variable_product, $query );
-		$hidden_values  = $this->parse_hidden_attribute_values( $markup );
-		$context_values = $this->parse_context_selected_values( $markup );
+		$rows = $this->read_attribute_rows( $this->render_with_query( $variable_product, $query ) );
 
 		foreach ( $expected as $attribute_slug => $expected_value ) {
-			$this->assertArrayHasKey( $attribute_slug, $hidden_values, sprintf( 'The %s hidden input should render.', $attribute_slug ) );
-			$this->assertSame( $expected_value, $hidden_values[ $attribute_slug ], sprintf( 'The %s hidden input should hold the expected value.', $attribute_slug ) );
+			$this->assertArrayHasKey( $attribute_slug, $rows, sprintf( 'The %s hidden input should render.', $attribute_slug ) );
+			$this->assertSame( $expected_value, $rows[ $attribute_slug ]['hidden_value'], sprintf( 'The %s hidden input should hold the expected value.', $attribute_slug ) );
 
-			$this->assertArrayHasKey( $attribute_slug, $context_values, sprintf( 'The %s row should expose a selectedValue in its context.', $attribute_slug ) );
+			$this->assertArrayHasKey( 'selected_value', $rows[ $attribute_slug ], sprintf( 'The %s row should expose a selectedValue in its context.', $attribute_slug ) );
 			$this->assertSame(
 				'' === $expected_value ? null : $expected_value,
-				$context_values[ $attribute_slug ],
+				$rows[ $attribute_slug ]['selected_value'],
 				sprintf( 'The %s context selectedValue should match the hidden input.', $attribute_slug )
 			);
 		}
@@ -852,160 +851,77 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Read the `selectedValue` of every attribute row from rendered block markup.
+	 * Read the starting selection of every attribute row from rendered block markup.
+	 *
+	 * Each row opens with the wrapper that carries its context and closes with its
+	 * hidden input, so one pass can collect a row and key it by the input's name.
+	 * A row reports its terms only when the attribute terms probe block is rendered.
 	 *
 	 * @param string $markup Rendered block output.
-	 * @return array<string, string|null> Context selectedValue keyed by hidden input name.
+	 * @return array<string, array<string, mixed>> Reading of every row, keyed by hidden input name.
 	 */
-	private function parse_context_selected_values( string $markup ): array {
-		$values = array();
+	private function read_attribute_rows( string $markup ): array {
+		$empty_row = array(
+			'hidden_value' => '',
+			'chips'        => array(),
+			'terms'        => array(),
+		);
 
-		foreach ( $this->split_attribute_rows( $markup ) as $row_markup ) {
-			$attribute_slug = $this->parse_row_attribute_slug( $row_markup );
+		$rows      = array();
+		$row       = $empty_row;
+		$processor = new WP_HTML_Tag_Processor( $markup );
 
-			if ( null === $attribute_slug || ! preg_match( '/data-wp-context=\'([^\']*)\'/', $row_markup, $context_match ) ) {
+		while ( $processor->next_tag() ) {
+			$tag = $processor->get_tag();
+
+			if ( 'DIV' === $tag && 'callbacks.setDefaultSelectedAttribute' === $processor->get_attribute( 'data-wp-init' ) ) {
+				$row     = $empty_row;
+				$context = json_decode( (string) $processor->get_attribute( 'data-wp-context' ), true );
+
+				if ( is_array( $context ) && array_key_exists( 'selectedValue', $context ) ) {
+					$row['selected_value'] = $context['selectedValue'];
+				}
+
 				continue;
 			}
 
-			$context = json_decode( html_entity_decode( $context_match[1], ENT_QUOTES ), true );
+			if ( 'BUTTON' === $tag ) {
+				$value = $processor->get_attribute( 'value' );
 
-			if ( ! is_array( $context ) || ! array_key_exists( 'selectedValue', $context ) ) {
+				if ( is_string( $value ) && 'true' === $processor->get_attribute( 'aria-checked' ) ) {
+					$row['chips'][] = $value;
+				}
+
 				continue;
 			}
 
-			$values[ $attribute_slug ] = $context['selectedValue'];
-		}
+			if ( 'SPAN' === $tag && is_string( $processor->get_attribute( 'data-attribute-terms' ) ) ) {
+				$terms = json_decode( $processor->get_attribute( 'data-attribute-terms' ), true );
 
-		return $values;
-	}
-
-	/**
-	 * Read the chip options marked as selected in every attribute row.
-	 *
-	 * @param string $markup Rendered block output.
-	 * @return array<string, array<int, string>> Values of the chips marked as selected, keyed by hidden input name.
-	 */
-	private function parse_selected_chip_values( string $markup ): array {
-		$selected = array();
-
-		foreach ( $this->split_attribute_rows( $markup ) as $row_markup ) {
-			$attribute_slug = $this->parse_row_attribute_slug( $row_markup );
-
-			if ( null === $attribute_slug ) {
-				continue;
-			}
-
-			$values = array();
-
-			if ( preg_match_all( '/<button\b[^>]*>/', $row_markup, $buttons ) ) {
-				foreach ( $buttons[0] as $button ) {
-					// Skip the chips template button, which has no value.
-					if ( ! preg_match( '/\svalue="([^"]*)"/', $button, $value_match ) || ! preg_match( '/\saria-checked="([^"]*)"/', $button, $checked_match ) ) {
-						continue;
-					}
-
-					if ( 'true' === $checked_match[1] ) {
-						$values[] = $value_match[1];
+				foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+					if ( is_array( $term ) && isset( $term['value'] ) && ! empty( $term['isSelected'] ) ) {
+						$row['terms'][] = (string) $term['value'];
 					}
 				}
-			}
 
-			$selected[ $attribute_slug ] = $values;
-		}
-
-		return $selected;
-	}
-
-	/**
-	 * Read the attribute terms marked as selected in the context of every attribute row.
-	 *
-	 * @param string $markup Rendered block output.
-	 * @return array<string, array<int, string>> Values of the terms with `isSelected`, keyed by hidden input name.
-	 */
-	private function parse_selected_attribute_terms( string $markup ): array {
-		$selected = array();
-
-		foreach ( $this->split_attribute_rows( $markup ) as $row_markup ) {
-			$attribute_slug = $this->parse_row_attribute_slug( $row_markup );
-
-			if ( null === $attribute_slug || ! preg_match( '/data-attribute-terms="([^"]*)"/', $row_markup, $terms_match ) ) {
 				continue;
 			}
 
-			$terms  = json_decode( html_entity_decode( $terms_match[1], ENT_QUOTES ), true );
-			$values = array();
+			$name = 'INPUT' === $tag ? $processor->get_attribute( 'name' ) : null;
 
-			foreach ( is_array( $terms ) ? $terms : array() as $term ) {
-				if ( is_array( $term ) && isset( $term['value'] ) && ! empty( $term['isSelected'] ) ) {
-					$values[] = (string) $term['value'];
-				}
-			}
-
-			$selected[ $attribute_slug ] = $values;
-		}
-
-		return $selected;
-	}
-
-	/**
-	 * Split rendered block output into one chunk per attribute row.
-	 *
-	 * @param string $markup Rendered block output.
-	 * @return array<int, string> Markup of each attribute row, in render order.
-	 */
-	private function split_attribute_rows( string $markup ): array {
-		if ( ! preg_match_all( '/<div\b[^>]*data-wp-init="callbacks\.setDefaultSelectedAttribute"/', $markup, $matches, PREG_OFFSET_CAPTURE ) ) {
-			return array();
-		}
-
-		$starts = array_column( $matches[0], 1 );
-		$rows   = array();
-
-		foreach ( $starts as $index => $start ) {
-			$end    = $starts[ $index + 1 ] ?? strlen( $markup );
-			$rows[] = substr( $markup, $start, $end - $start );
-		}
-
-		return $rows;
-	}
-
-	/**
-	 * Read the attribute an already split row belongs to, from its hidden input.
-	 *
-	 * @param string $row_markup Markup of one attribute row.
-	 * @return string|null Hidden input name, or null when the row holds none.
-	 */
-	private function parse_row_attribute_slug( string $row_markup ): ?string {
-		$pattern = '/<input[^>]*\sname="(attribute_[^"]+)"[^>]*data-wp-bind--value="context\.selectedValue"/';
-
-		return preg_match( $pattern, $row_markup, $name_match ) ? $name_match[1] : null;
-	}
-
-	/**
-	 * Read the hidden attribute input values from rendered block markup.
-	 *
-	 * @param string $markup Rendered block output.
-	 * @return array<string, string> Hidden input values keyed by input name.
-	 */
-	private function parse_hidden_attribute_values( string $markup ): array {
-		$values = array();
-
-		if ( ! preg_match_all( '/<input\b[^>]*\/>/', $markup, $inputs ) ) {
-			return $values;
-		}
-
-		foreach ( $inputs[0] as $input ) {
-			if ( false === strpos( $input, 'type="hidden"' ) || ! preg_match( '/\sname="(attribute_[^"]+)"/', $input, $name_match ) ) {
+			if ( ! is_string( $name ) || 0 !== strpos( $name, 'attribute_' ) || 'context.selectedValue' !== $processor->get_attribute( 'data-wp-bind--value' ) ) {
 				continue;
 			}
 
 			// The Interactivity API drops an empty "value" attribute.
-			$value = preg_match( '/\svalue="([^"]*)"/', $input, $value_match ) ? $value_match[1] : '';
+			$value = $processor->get_attribute( 'value' );
 
-			$values[ $name_match[1] ] = $value;
+			$row['hidden_value'] = is_string( $value ) ? $value : '';
+			$rows[ $name ]       = $row;
+			$row                 = $empty_row;
 		}
 
-		return $values;
+		return $rows;
 	}
 
 	/**

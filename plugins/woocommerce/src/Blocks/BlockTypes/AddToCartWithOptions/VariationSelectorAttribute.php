@@ -62,7 +62,11 @@ class VariationSelectorAttribute extends AbstractBlock {
 		}
 
 		$product_attributes = $product->get_variation_attributes();
-		$variation_maps     = $this->get_variation_attribute_maps( $product->get_available_variations( 'objects' ) );
+
+		$variation_maps = array();
+		foreach ( $product->get_available_variations( 'objects' ) as $variation ) {
+			$variation_maps[] = array_map( 'strval', $variation->get_variation_attributes() );
+		}
 
 		$available_values_by_attribute = $this->get_available_variation_values_by_attribute_slug( $variation_maps );
 
@@ -86,7 +90,9 @@ class VariationSelectorAttribute extends AbstractBlock {
 		foreach ( $rows as $row ) {
 			$selected_value = $selected_values[ $row['slug'] ];
 
-			$row['terms'] = $this->mark_selected_term( $row['terms'], $selected_value );
+			foreach ( $row['terms'] as $index => $term ) {
+				$row['terms'][ $index ]['isSelected'] = $term['value'] === $selected_value;
+			}
 
 			$content .= $this->render_attribute_row( $row, $selected_value, $inner_blocks, $attributes );
 		}
@@ -259,21 +265,6 @@ class VariationSelectorAttribute extends AbstractBlock {
 	}
 
 	/**
-	 * Replace the product default in `isSelected` with the value that was kept for this row.
-	 *
-	 * @param array       $attribute_terms Filtered attribute terms for one row.
-	 * @param string|null $selected_value  Value kept for this row, or null when none is selected.
-	 * @return array Terms with `isSelected` matching the kept value.
-	 */
-	private function mark_selected_term( array $attribute_terms, ?string $selected_value ): array {
-		foreach ( $attribute_terms as $index => $attribute_term ) {
-			$attribute_terms[ $index ]['isSelected'] = null !== $selected_value && isset( $attribute_term['value'] ) && $selected_value === $attribute_term['value'];
-		}
-
-		return $attribute_terms;
-	}
-
-	/**
 	 * Resolve the starting value of every attribute row together.
 	 *
 	 * URL values come before product defaults, and a value is kept only when an
@@ -293,10 +284,16 @@ class VariationSelectorAttribute extends AbstractBlock {
 			$slug              = $row['slug'];
 			$selected[ $slug ] = null;
 
-			if ( $this->has_link_value( $slug ) ) {
+			if ( isset( $_GET[ $slug ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 				$link_values[ $slug ] = $this->get_link_value( $slug, $row['terms'] );
-			} else {
-				$default_values[ $slug ] = $this->get_default_value( $row['terms'] );
+				continue;
+			}
+
+			foreach ( $row['terms'] as $term ) {
+				if ( $term['isSelected'] ) {
+					$default_values[ $slug ] = $term['value'];
+					break;
+				}
 			}
 		}
 
@@ -321,27 +318,9 @@ class VariationSelectorAttribute extends AbstractBlock {
 	}
 
 	/**
-	 * Build a list of attribute value maps, one per available variation.
-	 *
-	 * @param array $available_variations Available variation objects.
-	 * @return array<int, array<string, string>> Attribute values keyed by slug for each variation.
-	 */
-	private function get_variation_attribute_maps( array $available_variations ): array {
-		$maps = array();
-
-		foreach ( $available_variations as $variation ) {
-			$map = array();
-			foreach ( $variation->get_variation_attributes() as $attribute_slug => $value ) {
-				$map[ $attribute_slug ] = (string) $value;
-			}
-			$maps[] = $map;
-		}
-
-		return $maps;
-	}
-
-	/**
 	 * Whether any available variation matches all of the given attribute values.
+	 *
+	 * An empty or missing value on a variation means "Any".
 	 *
 	 * @param array $variation_maps  Attribute value maps, one per variation.
 	 * @param array $required_values Required attribute values keyed by slug.
@@ -349,45 +328,18 @@ class VariationSelectorAttribute extends AbstractBlock {
 	 */
 	private function variation_exists_for_values( array $variation_maps, array $required_values ): bool {
 		foreach ( $variation_maps as $variation_values ) {
-			if ( $this->variation_matches_values( $variation_values, $required_values ) ) {
-				return true;
+			foreach ( $required_values as $slug => $value ) {
+				$variation_value = $variation_values[ $slug ] ?? '';
+
+				if ( '' !== $variation_value && $variation_value !== $value ) {
+					continue 2;
+				}
 			}
+
+			return true;
 		}
 
 		return false;
-	}
-
-	/**
-	 * Whether one variation matches all of the given attribute values.
-	 *
-	 * An empty or missing value on the variation means "Any".
-	 *
-	 * @param array $variation_values Attribute values of the variation keyed by slug.
-	 * @param array $required_values  Required attribute values keyed by slug.
-	 * @return bool
-	 */
-	private function variation_matches_values( array $variation_values, array $required_values ): bool {
-		foreach ( $required_values as $slug => $value ) {
-			if ( ! array_key_exists( $slug, $variation_values ) || '' === $variation_values[ $slug ] ) {
-				continue;
-			}
-
-			if ( $variation_values[ $slug ] !== $value ) {
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	/**
-	 * Whether the request asks for a value for this attribute.
-	 *
-	 * @param string $attribute_slug The attribute's slug.
-	 * @return bool
-	 */
-	private function has_link_value( string $attribute_slug ): bool {
-		return isset( $_GET[ $attribute_slug ] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 	}
 
 	/**
@@ -408,22 +360,6 @@ class VariationSelectorAttribute extends AbstractBlock {
 
 		foreach ( $attribute_terms as $attribute_term ) {
 			if ( sanitize_title( $attribute_term['value'] ) === $requested_value ) {
-				return $attribute_term['value'];
-			}
-		}
-
-		return null;
-	}
-
-	/**
-	 * Get the product default for this attribute.
-	 *
-	 * @param array $attribute_terms The attribute's terms, carrying the product default in `isSelected`.
-	 * @return string|null The default value, or null when the product sets none.
-	 */
-	private function get_default_value( array $attribute_terms ): ?string {
-		foreach ( $attribute_terms as $attribute_term ) {
-			if ( $attribute_term['isSelected'] ) {
 				return $attribute_term['value'];
 			}
 		}
