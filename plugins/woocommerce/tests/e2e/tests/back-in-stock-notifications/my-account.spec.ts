@@ -10,11 +10,13 @@ import { expect, request, tags, locks } from '../../fixtures/fixtures';
 import {
 	BIS_FEATURE_OPTION,
 	createOutOfStockProduct,
+	escapeRegExp,
 	resetBISOptions,
 	setBISOptions,
 	signUpOnProductPage,
 	test,
 } from '../../utils/back-in-stock-notifications';
+import { quotedPattern } from '../../utils/helpers';
 import { logInFromMyAccount } from '../../utils/login';
 import { setOption } from '../../utils/options';
 
@@ -108,9 +110,7 @@ test.describe(
 					await page.goto( product.permalink );
 					await signUpOnProductPage( page );
 					await expect(
-						page.getByText(
-							/You have successfully signed up|You have already joined this waitlist/i
-						)
+						page.getByText( /You have successfully signed up/i )
 					).toBeVisible();
 
 					// Row 2: flip double opt-in on and sign up again → pending.
@@ -233,7 +233,7 @@ test.describe(
 					);
 					await expect(
 						page.getByText(
-							"You haven't signed up for any back-in-stock notifications yet."
+							/You haven['’]t signed up for any back-in-stock notifications yet\./
 						)
 					).toHaveCount( 0 );
 
@@ -329,7 +329,11 @@ test.describe(
 					// And a notice confirms the cancellation.
 					await expect(
 						page.getByText(
-							`Back in stock notification for "${ product.name }" cancelled.`
+							new RegExp(
+								`Back in stock notification for ${ quotedPattern(
+									escapeRegExp( product.name )
+								) } cancelled\\.`
+							)
 						)
 					).toBeVisible();
 				} finally {
@@ -368,7 +372,7 @@ test.describe(
 
 					await expect(
 						page.getByText(
-							"You haven't signed up for any back-in-stock notifications yet."
+							/You haven['’]t signed up for any back-in-stock notifications yet\./
 						)
 					).toBeVisible();
 

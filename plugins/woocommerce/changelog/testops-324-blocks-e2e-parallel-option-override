@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Run 30 more Blocks E2E tests in parallel with per-browser option overrides; no production change.
+

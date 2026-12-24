@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Internal\ProductAttributesLookup\CLIRunner as Product
 use Automattic\WooCommerce\Internal\Integrations\WPPostsImporter;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Internal\CLI\Migrator\Runner;
+use Automattic\WooCommerce\Internal\CLI\ImportExport\Product\Runner as ProductImportExportCLIRunner;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -60,8 +61,9 @@ class WC_CLI {
 	 * Sets up and hooks WP CLI to our CLI code.
 	 */
 	private function hooks() {
-		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Runner::after_wp_load' );
-		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Tool_Command::register_commands' );
+		// The REST-backed commands (`wp wc product`, `wp wc tool`, ...) are only built for commands
+		// that can use them; see WC_CLI_Runner::maybe_register_rest_commands().
+		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Runner::maybe_register_rest_commands' );
 		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Update_Command::register_commands' );
 		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Tracker_Command::register_commands' );
 		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_COM_Command::register_commands' );
@@ -75,6 +77,9 @@ class WC_CLI {
 		WP_CLI::add_hook( 'after_wp_load', array( $cli_runner, 'register_commands' ) );
 		$cli_runner = wc_get_container()->get( ProductAttributesLookupCLIRunner::class );
 		WP_CLI::add_hook( 'after_wp_load', fn() => \WP_CLI::add_command( 'wc palt', $cli_runner ) );
+		$cli_runner = wc_get_container()->get( ProductImportExportCLIRunner::class );
+		// @phpstan-ignore-next-line class.notFound
+		WP_CLI::add_hook( 'after_wp_load', array( $cli_runner, 'register_commands' ) );
 	}
 
 	/**

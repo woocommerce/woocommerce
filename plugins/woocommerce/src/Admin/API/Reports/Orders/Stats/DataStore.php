@@ -20,6 +20,8 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Admin\API\Reports\StatsDataStoreTrait;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use stdClass;
+use WC_Abstract_Order;
+use WC_DateTime;
 use WC_Order;
 use WC_Order_Refund;
 use Automattic\WooCommerce\Admin\Overrides\Order;
@@ -264,6 +266,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		}
 
 		$where_filters[] = $this->get_customer_subquery( $query_args );
+		$where_filters[] = $this->get_payment_method_subquery( $query_args );
 		$refund_subquery = $this->get_refund_subquery( $query_args );
 		$from_clause    .= $refund_subquery['from_clause'];
 		if ( $refund_subquery['where_clause'] ) {
@@ -303,20 +306,22 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$defaults = array_merge(
 			parent::get_default_query_vars(),
 			array(
-				'interval'          => 'week',
-				'segmentby'         => '',
+				'interval'              => 'week',
+				'segmentby'             => '',
 
-				'match'             => 'all',
-				'status_is'         => array(),
-				'status_is_not'     => array(),
-				'product_includes'  => array(),
-				'product_excludes'  => array(),
-				'coupon_includes'   => array(),
-				'coupon_excludes'   => array(),
-				'tax_rate_includes' => array(),
-				'tax_rate_excludes' => array(),
-				'customer_type'     => '',
-				'category_includes' => array(),
+				'match'                 => 'all',
+				'status_is'             => array(),
+				'status_is_not'         => array(),
+				'product_includes'      => array(),
+				'product_excludes'      => array(),
+				'coupon_includes'       => array(),
+				'coupon_excludes'       => array(),
+				'tax_rate_includes'     => array(),
+				'tax_rate_excludes'     => array(),
+				'customer_type'         => '',
+				'payment_method_is'     => array(),
+				'payment_method_is_not' => array(),
+				'category_includes'     => array(),
 			)
 		);
 
@@ -335,7 +340,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 * @param array    $params                  Query limit parameters.
 	 * @param stdClass $data                    Reference to the data object to fill.
 	 * @param int      $expected_interval_count Number of expected intervals.
-	 * @return stdClass|WP_Error Data object `{ totals: *, intervals: array, total: int, pages: int, page_no: int }`, or error.
+	 * @return stdClass|\WP_Error Data object `{ totals: *, intervals: array, total: int, pages: int, page_no: int }`, or error.
 	 */
 	public function get_noncached_stats_data( $query_args, $params, &$data, $expected_interval_count ) {
 		global $wpdb;
@@ -527,60 +532,151 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	/**
 	 * Update the database with stats data.
 	 *
-	 * @param Order|OrderRefund $order Order or refund to update row for.
+	 * @param WC_Order|WC_Order_Refund $order Order or refund to update row for.
 	 * @return int|bool Returns -1 if order won't be processed, or a boolean indicating processing success.
 	 */
 	public static function update( $order ) {
 		global $wpdb;
-		$table_name = self::get_db_table_name();
 
-		if ( ! $order->get_id() || ! $order->get_date_created() ) {
+		$date_created = self::get_tracked_order_date_created( $order );
+		if ( ! $date_created ) {
 			return -1;
+		}
+
+		// Same defense-in-depth for records the import conditions filter excludes. A failed check
+		// writes nothing either, and reports a failed sync rather than a skip.
+		$excluded = OrdersScheduler::is_excluded_from_import( (int) $order->get_id() );
+		if ( null === $excluded ) {
+			return false;
+		}
+		if ( $excluded ) {
+			return -1;
+		}
+
+		list( $data, $format ) = self::build_order_stats_row( $order, $date_created, self::get_report_customer_id( $order ), true );
+
+		// Update or add the information to the DB.
+		$result = $wpdb->replace( self::get_db_table_name(), $data, $format );
+
+		/**
+		 * Fires when order's stats reports are updated.
+		 *
+		 * @param int $order_id Order ID.
+		 *
+		 * @since 4.0.0.
+		 */
+		do_action( 'woocommerce_analytics_update_order_stats', $order->get_id() );
+
+		// Check the rows affected for success. Using REPLACE can affect 2 rows if the row already exists.
+		return ( 1 === $result || 2 === $result );
+	}
+
+	/**
+	 * Get the wc_order_stats row for an order or refund, as update() writes it.
+	 *
+	 * Includes the `woocommerce_analytics_update_order_stats_data` filter and the refund adjustments.
+	 * Like update(), it adds the order's customer to the customer lookup table if missing, except for a guest
+	 * order without a billing email, whose `customer_id` stays empty until the order is imported. It leaves
+	 * the stats rows of the customer's other orders unchanged. Customer fields use the saved order. Dates are
+	 * in the site's timezone, as stored.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order|WC_Order_Refund $order Order or refund to build the row for.
+	 * @return array|false Row data keyed by column name, or false when the Analytics import would not store a row for it,
+	 *                     the import exclusion check fails, or the order no longer exists.
+	 */
+	public static function get_order_stats_row_data( $order ) {
+		$date_created = $order instanceof WC_Abstract_Order ? $order->get_date_created() : null;
+		if ( ! $date_created || null !== OrdersScheduler::get_import_skip_reason( $order ) ) {
+			return false;
+		}
+
+		$saved_order = wc_get_order( $order->get_id() );
+		if ( ! $saved_order instanceof WC_Abstract_Order ) {
+			return false;
+		}
+
+		list( $data ) = self::build_order_stats_row( $order, $date_created, self::get_saved_customer_id( $saved_order ), false );
+
+		return is_array( $data ) ? $data : false;
+	}
+
+	/**
+	 * Get the creation date of an order or refund that analytics tracks.
+	 *
+	 * @param mixed $order Order or refund.
+	 * @return WC_DateTime|null Null for unsaved orders, orders without a creation date, and test orders.
+	 */
+	private static function get_tracked_order_date_created( $order ): ?WC_DateTime {
+		if ( ! $order instanceof WC_Abstract_Order || ! $order->get_id() ) {
+			return null;
+		}
+
+		$date_created = $order->get_date_created();
+		if ( ! $date_created ) {
+			return null;
 		}
 
 		// Exclude test orders (e.g., WCPay test mode) from analytics stats.
 		// Defense-in-depth: also checked in OrdersScheduler::import(), but
 		// update() can be called directly outside of the import flow.
 		if ( OrdersScheduler::is_test_order( $order ) ) {
-			return -1;
+			return null;
 		}
 
-		$format = array(
-			'%d',
-			'%d',
-			'%s',
-			'%s',
-			'%s',
-			'%s',
-			'%d',
-			'%f',
-			'%f',
-			'%f',
-			'%f',
-			'%s',
-			'%d',
-			'%d',
-		);
+		return $date_created;
+	}
+
+	/**
+	 * Build the stats row for an order or refund, running the order stats data filter.
+	 *
+	 * @param WC_Order|WC_Order_Refund $order        Order or refund.
+	 * @param WC_DateTime              $date_created The order's creation date.
+	 * @param int|bool                 $customer_id  The order's customer lookup ID, or false when there is none.
+	 * @param bool                     $for_update   Whether update() will store the row. Only then does it fix up the
+	 *                                               returning-customer flags of the customer's other orders.
+	 * @return array{0: mixed, 1: string[]} The row data, or whatever the filter returned, and the column formats for the unfiltered row.
+	 */
+	private static function build_order_stats_row( $order, WC_DateTime $date_created, $customer_id, bool $for_update ): array {
+		if ( $for_update && method_exists( $order, 'is_returning_customer' ) ) {
+			$returning_customer = $order->is_returning_customer();
+		} elseif ( $order instanceof WC_Order_Refund ) {
+			// Refunds don't count towards returning customers.
+			$returning_customer = null;
+		} elseif ( $for_update ) {
+			$returning_customer = self::is_returning_customer( $order, $customer_id );
+		} else {
+			$returning_customer = self::get_returning_customer_status( $order, $customer_id )['is_returning'];
+		}
 
 		$data = array(
 			'order_id'           => $order->get_id(),
 			'parent_id'          => $order->get_parent_id(),
-			'date_created'       => $order->get_date_created()->date( 'Y-m-d H:i:s' ),
+			'date_created'       => $date_created->date( 'Y-m-d H:i:s' ),
 			'date_paid'          => $order->get_date_paid() ? $order->get_date_paid()->date( 'Y-m-d H:i:s' ) : null,
 			'date_completed'     => $order->get_date_completed() ? $order->get_date_completed()->date( 'Y-m-d H:i:s' ) : null,
-			'date_created_gmt'   => gmdate( 'Y-m-d H:i:s', $order->get_date_created()->getTimestamp() ),
+			'date_created_gmt'   => gmdate( 'Y-m-d H:i:s', $date_created->getTimestamp() ),
 			'num_items_sold'     => self::get_num_items_sold( $order ),
 			'total_sales'        => $order->get_total(),
 			'tax_total'          => $order->get_total_tax(),
 			'shipping_total'     => $order->get_shipping_total(),
 			'net_total'          => self::get_net_total( $order ),
 			'status'             => self::normalize_order_status( $order->get_status() ),
-			'customer_id'        => $order->get_report_customer_id(),
-			'returning_customer' => $order->is_returning_customer(),
+			'customer_id'        => $customer_id,
+			'returning_customer' => $returning_customer,
 		);
 
-		$order_fulfillment_status = '';
-		if ( FeaturesUtil::feature_is_enabled( 'fulfillments' ) && true === self::has_fulfillment_status_column() && $order instanceof WC_Order ) {
+		$format = array( '%d', '%d', '%s', '%s', '%s', '%s', '%d', '%f', '%f', '%f', '%f', '%s', '%d', '%d' );
+
+		if ( self::has_payment_method_column() ) {
+			// An order without a gateway is stored as NULL, the same as the backfill leaves it. A refund
+			// carries no payment method of its own; the refund branch below takes the parent's.
+			$data['payment_method'] = $order instanceof WC_Order && $order->get_payment_method() ? $order->get_payment_method() : null;
+			$format[]               = '%s';
+		}
+
+		if ( self::stores_fulfillment_status( $order ) ) {
 			$order_fulfillment_status   = FulfillmentUtils::get_order_fulfillment_status( $order );
 			$data['fulfillment_status'] = ( 'no_fulfillments' !== $order_fulfillment_status ) ? $order_fulfillment_status : null;
 			$format[]                   = '%s';
@@ -589,12 +685,18 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		/**
 		 * Filters order stats data.
 		 *
-		 * @param array $data Data written to order stats lookup table.
-		 * @param Order|OrderRefund $order  Order object.
+		 * @param array                    $data  Order stats row data. Also filtered when get_order_stats_row_data() builds a row without saving it.
+		 * @param WC_Order|WC_Order_Refund $order Order object. The analytics import passes Overrides\Order or Overrides\OrderRefund.
+		 *                                        On the get_order_stats_row_data() path it may hold unsaved changes.
 		 *
 		 * @since 4.0.0
 		 */
 		$data = apply_filters( 'woocommerce_analytics_update_order_stats_data', $data, $order );
+
+		// The read path returns false rather than a malformed row. update() keeps passing the result through.
+		if ( ! $for_update && ! is_array( $data ) ) {
+			return array( false, $format );
+		}
 
 		if ( 'shop_order_refund' === $order->get_type() ) {
 			$parent_order = wc_get_order( $order->get_parent_id() );
@@ -602,6 +704,10 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			if ( $parent_order && ! $parent_order instanceof WC_Order_Refund ) {
 				$data['parent_id'] = $parent_order->get_id();
 				$data['status']    = self::normalize_order_status( $parent_order->get_status() );
+
+				if ( $parent_order instanceof WC_Order && array_key_exists( 'payment_method', $data ) ) {
+					$data['payment_method'] = $parent_order->get_payment_method() ? $parent_order->get_payment_method() : null;
+				}
 
 				$refund_type               = $order->get_meta( '_refund_type' );
 				$uses_new_full_refund_data = OrderUtil::uses_new_full_refund_data();
@@ -645,20 +751,65 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			$data['date_paid']      = $parent_is_order && ! $parent_order->get_date_paid() ? null : $data['date_created'];
 		}
 
-		// Update or add the information to the DB.
-		$result = $wpdb->replace( $table_name, $data, $format );
+		return array( $data, $format );
+	}
 
-		/**
-		 * Fires when order's stats reports are updated.
-		 *
-		 * @param int $order_id Order ID.
-		 *
-		 * @since 4.0.0.
-		 */
-		do_action( 'woocommerce_analytics_update_order_stats', $order->get_id() );
+	/**
+	 * Get the customer lookup ID for an order or refund, creating the customer if missing.
+	 *
+	 * Uses the order's own get_report_customer_id() when it has one. A plain order, which wc_get_order() returns
+	 * until OrdersScheduler is set up, gets the same lookup as Overrides\Order and Overrides\OrderRefund.
+	 *
+	 * @param WC_Order|WC_Order_Refund $order Order or refund.
+	 * @return int|bool Customer ID, or false when there is none.
+	 */
+	private static function get_report_customer_id( $order ) {
+		if ( method_exists( $order, 'get_report_customer_id' ) ) {
+			return $order->get_report_customer_id();
+		}
 
-		// Check the rows affected for success. Using REPLACE can affect 2 rows if the row already exists.
-		return ( 1 === $result || 2 === $result );
+		if ( $order instanceof WC_Order_Refund ) {
+			$order = wc_get_order( $order->get_parent_id() );
+			if ( ! $order instanceof WC_Order ) {
+				return false;
+			}
+		}
+
+		return CustomersDataStore::get_or_create_customer_from_order( $order );
+	}
+
+	/**
+	 * Get the customer lookup ID for the read path from the saved order, creating the customer only when it can be found again.
+	 *
+	 * A guest order without a billing email has nothing to match a new customer on, so each read and the later import
+	 * would each add one. For those, only a customer already linked through the order's stats row is used.
+	 *
+	 * @param WC_Abstract_Order $saved_order The order or refund as saved.
+	 * @return int|bool Customer ID, or false when there is none.
+	 */
+	private static function get_saved_customer_id( WC_Abstract_Order $saved_order ) {
+		$customer_order = $saved_order instanceof WC_Order_Refund ? wc_get_order( $saved_order->get_parent_id() ) : $saved_order;
+		if ( ! $customer_order instanceof WC_Order ) {
+			return false;
+		}
+
+		if ( ! $customer_order->get_customer_id() && ! $customer_order->get_billing_email( 'edit' ) ) {
+			return CustomersDataStore::get_existing_customer_id_from_order( $customer_order );
+		}
+
+		return CustomersDataStore::get_or_create_customer_from_order( $customer_order );
+	}
+
+	/**
+	 * Whether the order's row includes the fulfillment_status column.
+	 *
+	 * @param WC_Order|WC_Order_Refund $order Order or refund.
+	 * @return bool
+	 *
+	 * @phpstan-assert-if-true =WC_Order $order
+	 */
+	private static function stores_fulfillment_status( $order ): bool {
+		return FeaturesUtil::feature_is_enabled( 'fulfillments' ) && true === self::has_fulfillment_status_column() && $order instanceof WC_Order;
 	}
 
 	/**
@@ -777,8 +928,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	/**
 	 * Whether this refund is a single lump-sum refund for the full order (e.g. status set to refunded without line items).
 	 *
-	 * @param WC_Order_Refund|OrderRefund|Order $refund        Refund order.
-	 * @param WC_Order|Order                    $parent_order Parent order (not a refund).
+	 * @param WC_Order_Refund|WC_Order $refund        Refund order.
+	 * @param WC_Order|Order           $parent_order Parent order (not a refund).
 	 * @return bool
 	 */
 	protected static function should_split_full_refund_using_parent_order( $refund, $parent_order ) {
@@ -800,6 +951,47 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$order_total  = wc_format_decimal( (float) $parent_order->get_total() );
 
 		return $refund_total === $order_total;
+	}
+
+	/**
+	 * Whether the wc_order_stats table has the payment_method column, read once per request and keyed by blog id.
+	 *
+	 * @var array<int, bool>
+	 */
+	private static $has_payment_method_column = array();
+
+	/**
+	 * Forget whether the payment_method column exists, so the next check asks the schema again.
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
+	 * @since 11.3.0
+	 *
+	 * @return void
+	 */
+	public static function flush_payment_method_column_cache() {
+		self::$has_payment_method_column = array();
+	}
+
+	/**
+	 * Check if the wc_order_stats table has the payment_method column.
+	 *
+	 * An order synced after an update and before dbDelta adds the column would otherwise lose its whole row.
+	 *
+	 * @return bool
+	 */
+	private static function has_payment_method_column(): bool {
+		global $wpdb;
+
+		$blog_id = get_current_blog_id();
+
+		if ( ! isset( self::$has_payment_method_column[ $blog_id ] ) ) {
+			$table_name = self::get_db_table_name();
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be prepared.
+			self::$has_payment_method_column[ $blog_id ] = (bool) $wpdb->get_var( "SHOW COLUMNS FROM `{$table_name}` LIKE 'payment_method'" );
+		}
+
+		return self::$has_payment_method_column[ $blog_id ];
 	}
 
 	/**
@@ -853,8 +1045,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	/**
 	 * Check to see if an order's customer has made previous orders or not
 	 *
-	 * @param WC_Order  $order WC_Order object.
-	 * @param int|false $customer_id Customer ID. Optional.
+	 * @param WC_Order      $order WC_Order object.
+	 * @param int|bool|null $customer_id Customer ID, as the customer lookups return it. Optional.
 	 * @return bool
 	 */
 	public static function is_returning_customer( $order, $customer_id = null ) {
@@ -862,14 +1054,36 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			$customer_id = \Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore::get_existing_customer_id_from_order( $order );
 		}
 
-		if ( ! $customer_id ) {
-			return false;
+		$status = self::get_returning_customer_status( $order, $customer_id );
+		if ( null !== $status['first_order_id'] ) {
+			self::set_customer_first_order( (int) $customer_id, $status['first_order_id'] );
 		}
+
+		return $status['is_returning'];
+	}
+
+	/**
+	 * Work out whether an order is from a returning customer, without changing any stats rows.
+	 *
+	 * @param WC_Order $order       Order.
+	 * @param int|bool $customer_id Customer ID.
+	 * @return array{is_returning: bool, first_order_id: int|null} The flag, and the order that is now the customer's first, if that changed.
+	 */
+	private static function get_returning_customer_status( $order, $customer_id ): array {
+		$not_returning = array(
+			'is_returning'   => false,
+			'first_order_id' => null,
+		);
+
+		if ( ! $customer_id ) {
+			return $not_returning;
+		}
+		$customer_id = (int) $customer_id;
 
 		$oldest_orders = \Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore::get_oldest_orders( $customer_id );
 
 		if ( empty( $oldest_orders ) ) {
-			return false;
+			return $not_returning;
 		}
 
 		$first_order       = $oldest_orders[0];
@@ -890,8 +1104,10 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		);
 
 		if ( $is_older && ! in_array( $order_status, $excluded_statuses, true ) ) {
-			self::set_customer_first_order( $customer_id, $order->get_id() );
-			return false;
+			return array(
+				'is_returning'   => false,
+				'first_order_id' => (int) $order->get_id(),
+			);
 		}
 
 		// The current order is the oldest known order.
@@ -904,11 +1120,16 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$status_change = $second_order &&
 			in_array( $order_status, $excluded_statuses, true );
 		if ( $is_first_order && ( $date_change || $status_change ) ) {
-			self::set_customer_first_order( $customer_id, $second_order->order_id );
-			return true;
+			return array(
+				'is_returning'   => true,
+				'first_order_id' => (int) $second_order->order_id,
+			);
 		}
 
-		return (int) $order->get_id() !== (int) $first_order->order_id;
+		return array(
+			'is_returning'   => (int) $order->get_id() !== (int) $first_order->order_id,
+			'first_order_id' => null,
+		);
 	}
 
 	/**

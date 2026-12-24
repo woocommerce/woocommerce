@@ -5,7 +5,6 @@ namespace Automattic\WooCommerce\Tests\Blocks\BlockPatterns;
 
 use Automattic\WooCommerce\Blocks\Patterns\PatternRegistry;
 use Automattic\WooCommerce\Blocks\BlockPatterns as TestedBlockPatterns;
-use Automattic\WooCommerce\Blocks\Patterns\PTKPatternsStore;
 use Automattic\WooCommerce\Blocks\Domain\Package;
 
 /**
@@ -27,14 +26,6 @@ class BlockPatterns extends \WP_UnitTestCase {
 	 */
 	private $pattern_registry;
 
-
-	/**
-	 * Holds the mock PTKPatternsStore instance.
-	 *
-	 * @var PTKPatternsStore The mock PTKPatternsStore.
-	 */
-	private $ptk_patterns_store;
-
 	/**
 	 * Sets up a new TestedBlockPatterns so it can be tested.
 	 */
@@ -43,15 +34,8 @@ class BlockPatterns extends \WP_UnitTestCase {
 
 		delete_site_transient( 'woocommerce_blocks_patterns' );
 
-		$package                  = new Package( '0.1.0', __DIR__ );
-		$this->pattern_registry   = $this->createMock( PatternRegistry::class );
-		$this->ptk_patterns_store = $this->createMock( PTKPatternsStore::class );
-
-		$this->block_patterns = new TestedBlockPatterns(
-			$package,
-			$this->pattern_registry,
-			$this->ptk_patterns_store
-		);
+		$this->pattern_registry = $this->createMock( PatternRegistry::class );
+		$this->block_patterns   = new TestedBlockPatterns( new Package( '0.1.0', __DIR__ ), $this->pattern_registry );
 	}
 
 	/**
@@ -135,31 +119,6 @@ class BlockPatterns extends \WP_UnitTestCase {
 				__DIR__ . '/patterns/mock-header.php',
 				$expected_pattern,
 			);
-
-		$this->block_patterns->register_block_patterns();
-	}
-
-	/**
-	 * Tests that a cached pattern whose source file no longer exists on disk is
-	 * skipped, so core is never asked to lazily load a missing file.
-	 */
-	public function test_cached_pattern_with_missing_file_is_skipped() {
-		$pattern_data = array(
-			'version'  => WOOCOMMERCE_VERSION,
-			'patterns' => array(
-				array(
-					'title'   => 'Mock Missing',
-					'source'  => 'does-not-exist.php',
-					'content' => '',
-				),
-			),
-		);
-
-		set_site_transient( 'woocommerce_blocks_patterns', $pattern_data );
-
-		$this->pattern_registry
-			->expects( $this->never() )
-			->method( 'register_block_pattern' );
 
 		$this->block_patterns->register_block_patterns();
 	}

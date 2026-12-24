@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Use non-shipping subject and heading copy in the default Completed order email for virtual-only orders.

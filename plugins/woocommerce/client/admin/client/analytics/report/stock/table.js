@@ -16,8 +16,12 @@ import { CurrencyContext } from '@woocommerce/currency';
 import ReportTable from '../../components/report-table';
 import { isLowStock } from './utils';
 import { getAdminSetting } from '~/utils/admin-settings';
+import { isFeatureEnabled } from '~/utils/features';
 
 const stockStatuses = getAdminSetting( 'stockStatuses', {} );
+const showStockNotifications = isFeatureEnabled(
+	'customer_stock_notifications'
+);
 
 class StockReportTable extends Component {
 	constructor() {
@@ -29,7 +33,7 @@ class StockReportTable extends Component {
 	}
 
 	getHeadersContent() {
-		return [
+		const headers = [
 			{
 				label: __( 'Product / Variation', 'woocommerce' ),
 				key: 'title',
@@ -52,8 +56,20 @@ class StockReportTable extends Component {
 				label: __( 'Stock', 'woocommerce' ),
 				key: 'stock_quantity',
 				isSortable: true,
+				isNumeric: true,
 			},
 		];
+
+		if ( showStockNotifications ) {
+			headers.push( {
+				label: __( 'Waiting for stock', 'woocommerce' ),
+				key: 'active_signups',
+				isSortable: true,
+				isNumeric: true,
+			} );
+		}
+
+		return headers;
 	}
 
 	getRowsContent( products = [] ) {
@@ -69,6 +85,7 @@ class StockReportTable extends Component {
 				stock_quantity: stockQuantity,
 				stock_status: stockStatus,
 				low_stock_amount: lowStockAmount,
+				active_signups: activeSignups = 0,
 			} = product;
 
 			const name = decodeEntities( product.name );
@@ -109,7 +126,7 @@ class StockReportTable extends Component {
 				</Link>
 			);
 
-			return [
+			const row = [
 				{
 					display: nameLink,
 					value: name,
@@ -128,11 +145,24 @@ class StockReportTable extends Component {
 								this.context.getCurrencyConfig(),
 								'number',
 								stockQuantity
-						  )
+							)
 						: __( 'N/A', 'woocommerce' ),
 					value: stockQuantity,
 				},
 			];
+
+			if ( showStockNotifications ) {
+				row.push( {
+					display: formatValue(
+						this.context.getCurrencyConfig(),
+						'number',
+						activeSignups
+					),
+					value: activeSignups,
+				} );
+			}
+
+			return row;
 		} );
 	}
 

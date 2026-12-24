@@ -170,6 +170,103 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox WooCommerce template part is resolvable through get_block_template.
+	 */
+	public function test_woocommerce_template_part_renders_content(): void {
+		$this->create_template_part( 'test-woo-part', BlockTemplateUtils::PLUGIN_SLUG );
+		$this->flush_block_template_caches();
+
+		$template_part = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//test-woo-part', 'wp_template_part' );
+		$this->assertSame( '<!-- wp:paragraph --><p>Test</p><!-- /wp:paragraph -->', $template_part->content ?? null, 'Template part should contain the expected content.' );
+	}
+
+	/**
+	 * @testdox Missing WooCommerce template part resolves to null.
+	 */
+	public function test_missing_woocommerce_template_part_resolves_to_null(): void {
+		$template_part = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//non-existent-part-' . uniqid(), 'wp_template_part' );
+		$this->assertNull( $template_part, 'Missing template part should resolve to null.' );
+	}
+
+	/**
+	 * @testdox Shipped WooCommerce templates resolve from files.
+	 * @testWith ["checkout-header", "wp_template_part"]
+	 *           ["single-product", "wp_template"]
+	 *
+	 * @param string $slug          Shipped template slug.
+	 * @param string $template_type Template type.
+	 */
+	public function test_shipped_woocommerce_template_resolves( string $slug, string $template_type ): void {
+		$this->sut->init();
+		$template = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//' . $slug, $template_type );
+
+		$this->assertInstanceOf( \WP_Block_Template::class, $template, 'The shipped template should resolve.' );
+		$this->assertSame( 'plugin', $template->source, 'The template should come from WooCommerce.' );
+		$this->assertNotEmpty( $template->content, 'The shipped template should have content.' );
+	}
+
+	/**
+	 * @testdox Template part slugs cannot read files outside the template parts directory.
+	 */
+	public function test_template_part_slug_cannot_escape_directory(): void {
+		$slug = '../templates/single-product';
+		$id   = BlockTemplateUtils::PLUGIN_SLUG . '//' . $slug;
+
+		$this->assertFileExists( BlockTemplateUtils::get_templates_directory( 'wp_template_part' ) . '/' . $slug . '.html', 'The target outside the parts directory must exist.' );
+		$this->assertNull( $this->sut->get_block_file_template( null, $id, 'wp_template_part' ), 'An invalid slug must not return a file template.' );
+		$this->assertNull( get_block_template( $id, 'wp_template_part' ), 'An invalid slug must not resolve through WordPress.' );
+	}
+
+	/**
+	 * @testdox BC filters (render_block_data, render_block, render_block_core/template-part) fire for WooCommerce template parts.
+	 */
+	public function test_bc_filters_fire_for_woocommerce_template_part(): void {
+		$this->sut->init();
+
+		$this->create_template_part( 'test-filtered-part', BlockTemplateUtils::PLUGIN_SLUG );
+		$this->flush_block_template_caches();
+
+		$block_filter  = static fn( $block ) => array_merge_recursive( $block, ( 'core/template-part' === ( $block['blockName'] ?? null ) ? array( 'attrs' => array( 'className' => 'injected-by-filter' ) ) : array() ) );
+		$output_filter = static fn( $content, $block ) => $content . ( 'core/template-part' === ( $block['blockName'] ?? null ) ? '<!-- filtered -->' : '' );
+		add_filter( 'render_block_data', $block_filter, 10, 1 );
+		add_filter( 'render_block', $output_filter, 10, 2 );
+		add_filter( 'render_block_core/template-part', $output_filter, 10, 2 );
+
+		$parsed_block = array(
+			'blockName' => 'core/template-part',
+			'attrs'     => array(
+				'theme'   => 'woocommerce/woocommerce',
+				'slug'    => 'test-filtered-part',
+				'tagName' => 'span',
+			),
+		);
+		$result       = $this->sut->pre_render_woocommerce_template_part( null, $parsed_block );
+
+		remove_filter( 'render_block_data', $block_filter, 10 );
+		remove_filter( 'render_block', $output_filter, 10 );
+		remove_filter( 'render_block_core/template-part', $output_filter, 10 );
+
+		$expected = '<span class="injected-by-filter wp-block-template-part"><p class="wp-block-paragraph">Test</p></span><!-- filtered --><!-- filtered -->';
+		$this->assertSame( $expected, $result, 'render_block_data, render_block, and render_block_core/template-part filter output should all be included.' );
+	}
+
+	/**
+	 * @testdox WooCommerce template part with className renders it in the wrapper.
+	 */
+	public function test_woocommerce_template_part_renders_classname_in_wrapper(): void {
+		$this->sut->init();
+
+		$this->create_template_part( 'test-classed-part', BlockTemplateUtils::PLUGIN_SLUG );
+		$this->flush_block_template_caches();
+
+		$markup = '<!-- wp:template-part {"slug":"test-classed-part","theme":"woocommerce/woocommerce","className":"my-custom-class"} /-->';
+		$output = do_blocks( $markup );
+
+		$expected = '<div class="my-custom-class wp-block-template-part"><p class="wp-block-paragraph">Test</p></div>';
+		$this->assertSame( $expected, $output, 'Custom className should appear in the rendered wrapper.' );
+	}
+
+	/**
 	 * Clears template ID caches so newly created posts are visible.
 	 */
 	private function flush_block_template_caches(): void {

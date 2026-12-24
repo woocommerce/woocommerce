@@ -1,8 +1,14 @@
 /**
  * External dependencies
  */
+import { randomUUID } from 'crypto';
 import { Request } from '@playwright/test';
-import { test as base, expect, wpCLI, BASE_URL } from '@woocommerce/e2e-utils';
+import {
+	test as base,
+	expect,
+	BASE_URL,
+	BLOCK_THEME_SLUG,
+} from '@woocommerce/e2e-utils';
 
 /**
  * Internal dependencies
@@ -11,6 +17,7 @@ import ProductCollectionPage, {
 	BLOCK_LABELS,
 	SELECTORS,
 } from './product-collection.page';
+import { locks } from '../../../fixtures/fixtures';
 
 const test = base.extend< { pageObject: ProductCollectionPage } >( {
 	pageObject: async ( { page, admin, editor }, use ) => {
@@ -262,127 +269,163 @@ test.describe( 'Product Collection', () => {
 		} );
 	} );
 
-	test( 'resolves specific product and taxonomy requests', async ( {
-		admin,
-		page,
-		pageObject,
-		editor,
-		wpCoreVersion,
-	} ) => {
-		const getLocationParams = ( request: Request ) =>
-			new URL( request.url() ).searchParams;
-		const isProductCollectionRequest = ( request: Request ) => {
-			const params = getLocationParams( request );
-			return (
-				request.url().includes( 'wp/v2/product' ) &&
-				params.get( 'isProductCollectionBlock' ) === 'true'
+	test(
+		'resolves specific product and taxonomy requests',
+		{ lock: locks.TAXONOMY_TEMPLATES },
+		async ( {
+			admin,
+			page,
+			pageObject,
+			editor,
+			wpCoreVersion,
+			requestUtils,
+			cleanup,
+		} ) => {
+			const getLocationParams = ( request: Request ) =>
+				new URL( request.url() ).searchParams;
+			const isProductCollectionRequest = ( request: Request ) => {
+				const params = getLocationParams( request );
+				return (
+					request.url().includes( 'wp/v2/product' ) &&
+					params.get( 'isProductCollectionBlock' ) === 'true'
+				);
+			};
+			const isSpecificProductRequest = ( request: Request ) => {
+				const params = getLocationParams( request );
+				return (
+					isProductCollectionRequest( request ) &&
+					params.get( 'productCollectionLocation[type]' ) ===
+						'product' &&
+					!! params.get(
+						'productCollectionLocation[sourceData][productId]'
+					)
+				);
+			};
+			const isSpecificCategoryRequest = ( request: Request ) => {
+				const params = getLocationParams( request );
+				return (
+					isProductCollectionRequest( request ) &&
+					params.get( 'productCollectionLocation[type]' ) ===
+						'archive' &&
+					params.get(
+						'productCollectionLocation[sourceData][taxonomy]'
+					) === 'product_cat' &&
+					!! params.get(
+						'productCollectionLocation[sourceData][termId]'
+					)
+				);
+			};
+
+			cleanup( async () => {
+				await Promise.allSettled(
+					[
+						'single-product-cap',
+						'taxonomy-product_cat-hoodies',
+					].map( ( slug ) =>
+						requestUtils.revertTemplate(
+							'wp_template',
+							`${ BLOCK_THEME_SLUG }//${ slug }`
+						)
+					)
+				);
+			} );
+
+			await admin.visitSiteEditor( { path: '/wp_template' } );
+			await page
+				.getByRole( 'button', {
+					name:
+						wpCoreVersion >= 6.8
+							? 'Add Template'
+							: 'Add New Template',
+				} )
+				.click();
+			await page
+				.getByRole( 'button', { name: 'Single Item: Product' } )
+				.click();
+			await page
+				.getByRole( 'option', {
+					name: `Cap ${ BASE_URL }/product/cap/`,
+				} )
+				.click();
+			await page.getByRole( 'button', { name: 'Skip' } ).click();
+			await editor.insertBlockUsingGlobalInserter(
+				pageObject.BLOCK_NAME
 			);
-		};
-		const isSpecificProductRequest = ( request: Request ) => {
-			const params = getLocationParams( request );
-			return (
-				isProductCollectionRequest( request ) &&
-				params.get( 'productCollectionLocation[type]' ) === 'product' &&
-				!! params.get(
+			await editor.closeGlobalBlockInserter();
+
+			const productRequestPromise = page.waitForRequest(
+				isSpecificProductRequest
+			);
+			await pageObject.chooseCollectionInTemplate( 'featured' );
+			const productParams = getLocationParams(
+				await productRequestPromise
+			);
+			expect(
+				productParams.get(
 					'productCollectionLocation[sourceData][productId]'
 				)
-			);
-		};
-		const isSpecificCategoryRequest = ( request: Request ) => {
-			const params = getLocationParams( request );
-			return (
-				isProductCollectionRequest( request ) &&
-				params.get( 'productCollectionLocation[type]' ) === 'archive' &&
-				params.get(
+			).toMatch( /^[1-9]\d*$/ );
+			expect(
+				productParams.get(
 					'productCollectionLocation[sourceData][taxonomy]'
-				) === 'product_cat' &&
-				!! params.get( 'productCollectionLocation[sourceData][termId]' )
+				)
+			).toBeNull();
+			expect(
+				productParams.get(
+					'productCollectionLocation[sourceData][termId]'
+				)
+			).toBeNull();
+			await editor.saveSiteEditorEntities( {
+				isOnlyCurrentEntityDirty: true,
+			} );
+
+			await admin.visitSiteEditor( { path: '/wp_template' } );
+			const categoriesLoaded = page.waitForResponse( ( response ) =>
+				response.url().includes( 'wp-json/wp/v2/product_cat' )
 			);
-		};
+			await page
+				.getByRole( 'button', {
+					name:
+						wpCoreVersion >= 6.8
+							? 'Add Template'
+							: 'Add New Template',
+				} )
+				.click();
+			await categoriesLoaded;
+			await page
+				.getByRole( 'button', { name: 'Products by Category' } )
+				.click();
+			await page
+				.getByRole( 'button', { name: 'For a specific item' } )
+				.click();
+			await page.getByRole( 'option', { name: 'Hoodies' } ).click();
 
-		await admin.visitSiteEditor( { path: '/wp_template' } );
-		await page
-			.getByRole( 'button', {
-				name:
-					wpCoreVersion >= 6.8 ? 'Add Template' : 'Add New Template',
-			} )
-			.click();
-		await page
-			.getByRole( 'button', { name: 'Single Item: Product' } )
-			.click();
-		await page
-			.getByRole( 'option', {
-				name: `Cap ${ BASE_URL }/product/cap/`,
-			} )
-			.click();
-		await page.getByRole( 'button', { name: 'Skip' } ).click();
-		await editor.insertBlockUsingGlobalInserter( pageObject.BLOCK_NAME );
-		await editor.closeGlobalBlockInserter();
-
-		const productRequestPromise = page.waitForRequest(
-			isSpecificProductRequest
-		);
-		await pageObject.chooseCollectionInTemplate( 'featured' );
-		const productParams = getLocationParams( await productRequestPromise );
-		expect(
-			productParams.get(
-				'productCollectionLocation[sourceData][productId]'
-			)
-		).toMatch( /^[1-9]\d*$/ );
-		expect(
-			productParams.get(
-				'productCollectionLocation[sourceData][taxonomy]'
-			)
-		).toBeNull();
-		expect(
-			productParams.get( 'productCollectionLocation[sourceData][termId]' )
-		).toBeNull();
-		await editor.saveSiteEditorEntities( {
-			isOnlyCurrentEntityDirty: true,
-		} );
-
-		await admin.visitSiteEditor( { path: '/wp_template' } );
-		const categoriesLoaded = page.waitForResponse( ( response ) =>
-			response.url().includes( 'wp-json/wp/v2/product_cat' )
-		);
-		await page
-			.getByRole( 'button', {
-				name:
-					wpCoreVersion >= 6.8 ? 'Add Template' : 'Add New Template',
-			} )
-			.click();
-		await categoriesLoaded;
-		await page
-			.getByRole( 'button', { name: 'Products by Category' } )
-			.click();
-		await page
-			.getByRole( 'button', { name: 'For a specific item' } )
-			.click();
-		await page.getByRole( 'option', { name: 'Hoodies' } ).click();
-
-		const categoryRequestPromise = page.waitForRequest(
-			isSpecificCategoryRequest
-		);
-		await page.getByRole( 'option', { name: 'Fallback content' } ).click();
-		const categoryParams = getLocationParams(
-			await categoryRequestPromise
-		);
-		expect(
-			categoryParams.get(
-				'productCollectionLocation[sourceData][termId]'
-			)
-		).toMatch( /^[1-9]\d*$/ );
-		expect(
-			categoryParams.get(
-				'productCollectionLocation[sourceData][taxonomy]'
-			)
-		).toBe( 'product_cat' );
-		expect(
-			categoryParams.get(
-				'productCollectionLocation[sourceData][productId]'
-			)
-		).toBeNull();
-	} );
+			const categoryRequestPromise = page.waitForRequest(
+				isSpecificCategoryRequest
+			);
+			await page
+				.getByRole( 'option', { name: 'Fallback content' } )
+				.click();
+			const categoryParams = getLocationParams(
+				await categoryRequestPromise
+			);
+			expect(
+				categoryParams.get(
+					'productCollectionLocation[sourceData][termId]'
+				)
+			).toMatch( /^[1-9]\d*$/ );
+			expect(
+				categoryParams.get(
+					'productCollectionLocation[sourceData][taxonomy]'
+				)
+			).toBe( 'product_cat' );
+			expect(
+				categoryParams.get(
+					'productCollectionLocation[sourceData][productId]'
+				)
+			).toBeNull();
+		}
+	);
 
 	// Tests for regressions of https://github.com/woocommerce/woocommerce/pull/47994
 	test.describe( 'Product Collection should be visible after Refresh', () => {
@@ -420,8 +463,23 @@ test.describe( 'Product Collection', () => {
 			page,
 			pageObject,
 			editor,
+			requestUtils,
+			cleanup,
 		} ) => {
-			await pageObject.goToEditorTemplate();
+			const template = await requestUtils.createTemplate( 'wp_template', {
+				slug: `product-collection-on-sale-${ randomUUID() }`,
+				title: 'Product Collection On Sale',
+				content: 'placeholder',
+			} );
+
+			cleanup( () =>
+				requestUtils.revertTemplate( 'wp_template', template.id )
+			);
+
+			await pageObject.goToEditorTemplate( template.id );
+			await expect(
+				editor.getCustomHtmlBlockContentLocator( 'placeholder' )
+			).toBeVisible();
 			await pageObject.insertProductCollection();
 			await pageObject.chooseCollectionInTemplate( 'onSale' );
 
@@ -429,14 +487,14 @@ test.describe( 'Product Collection', () => {
 				BLOCK_LABELS.productTemplate
 			);
 
-			await expect( productTemplate ).toHaveCount( 2 );
+			await expect( productTemplate ).toHaveCount( 1 );
 
 			// Refresh the template and verify "On Sale Products" collection is still visible
 			await editor.saveSiteEditorEntities( {
 				isOnlyCurrentEntityDirty: true,
 			} );
 			await page.reload();
-			await expect( productTemplate ).toHaveCount( 2 );
+			await expect( productTemplate ).toHaveCount( 1 );
 		} );
 
 		test( 'On Sale Products collection should be visible after Refresh in a Post', async ( {
@@ -455,132 +513,116 @@ test.describe( 'Product Collection', () => {
 	} );
 
 	const templates = [
+		// The first two templates apply to one term, so only these test pages
+		// change. The others apply to all terms or to every search. A term page
+		// can use either template, so its tests take both locks.
 		{
 			templateTitle: 'Product Category',
-			slug: 'taxonomy-product_cat',
+			slug: 'taxonomy-product_cat-music',
 			frontendPage: '/product-category/music/',
 			legacyBlockName: 'woocommerce/legacy-template',
+			lock: [ locks.TAXONOMY_TEMPLATES, locks.MUSIC_CATEGORY_TEMPLATE ],
 		},
 		{
 			templateTitle: 'Product Tag',
+			slug: 'taxonomy-product_tag-recommended',
+			frontendPage: '/product-tag/recommended/',
+			legacyBlockName: 'woocommerce/legacy-template',
+			lock: [ locks.TAXONOMY_TEMPLATES, locks.RECOMMENDED_TAG_TEMPLATE ],
+		},
+		{
+			templateTitle: 'Product Category (all terms)',
+			slug: 'taxonomy-product_cat',
+			frontendPage: '/product-category/music/',
+			legacyBlockName: 'woocommerce/legacy-template',
+			lock: [ locks.TAXONOMY_TEMPLATES, locks.MUSIC_CATEGORY_TEMPLATE ],
+		},
+		{
+			templateTitle: 'Product Tag (all terms)',
 			slug: 'taxonomy-product_tag',
 			frontendPage: '/product-tag/recommended/',
 			legacyBlockName: 'woocommerce/legacy-template',
-		},
-		{
-			templateTitle: 'Product Catalog',
-			slug: 'archive-product',
-			frontendPage: '/shop/',
-			legacyBlockName: 'woocommerce/legacy-template',
+			lock: [ locks.TAXONOMY_TEMPLATES, locks.RECOMMENDED_TAG_TEMPLATE ],
 		},
 		{
 			templateTitle: 'Product Search Results',
 			slug: 'product-search-results',
 			frontendPage: '/?s=shirt&post_type=product',
 			legacyBlockName: 'woocommerce/legacy-template',
+			lock: locks.SEARCH_RESULTS_TEMPLATE,
 		},
 	];
 
 	templates.forEach(
-		( { templateTitle, slug, frontendPage, legacyBlockName } ) => {
+		( { templateTitle, slug, frontendPage, legacyBlockName, lock } ) => {
 			test.describe( `${ templateTitle } template`, () => {
-				test( 'Product Collection block matches with classic template block', async ( {
-					pageObject,
-					requestUtils,
-					admin,
-					editor,
-					page,
-				} ) => {
-					await pageObject.refreshLocators( 'frontend' );
-					await page.goto( frontendPage );
+				test(
+					'Product Collection block matches with classic template block',
+					{ lock },
+					async ( {
+						pageObject,
+						requestUtils,
+						cleanup,
+						admin,
+						editor,
+						page,
+					} ) => {
+						await pageObject.refreshLocators( 'frontend' );
+						await page.goto( frontendPage );
 
-					const productCollectionProductNames =
-						await pageObject.getProductNames();
-					expect(
-						productCollectionProductNames.length
-					).toBeGreaterThan( 0 );
+						const productCollectionProductNames =
+							await pageObject.getProductNames();
+						expect(
+							productCollectionProductNames.length
+						).toBeGreaterThan( 0 );
 
-					const template = await requestUtils.createTemplate(
-						'wp_template',
-						{
-							slug,
-							title: 'classic template test',
-							content: 'placeholder',
-						}
-					);
+						const template = await requestUtils.createTemplate(
+							'wp_template',
+							{
+								slug,
+								title: 'classic template test',
+								content: 'placeholder',
+							}
+						);
 
-					await admin.visitSiteEditor( {
-						postId: template.id,
-						postType: 'wp_template',
-						canvas: 'edit',
-					} );
-					await expect(
-						editor.getCustomHtmlBlockContentLocator( 'placeholder' )
-					).toBeVisible();
-					await editor.insertBlock( { name: legacyBlockName } );
-					await editor.saveSiteEditorEntities( {
-						isOnlyCurrentEntityDirty: true,
-					} );
+						cleanup( () =>
+							requestUtils.revertTemplate(
+								'wp_template',
+								template.id
+							)
+						);
 
-					await page.goto( frontendPage );
-					const classicProducts = page.locator(
-						'.woocommerce-loop-product__title'
-					);
-					expect( await classicProducts.count() ).toBeGreaterThan(
-						0
-					);
-					const classicProductsNames =
-						await classicProducts.allTextContents();
+						await admin.visitSiteEditor( {
+							postId: template.id,
+							postType: 'wp_template',
+							canvas: 'edit',
+						} );
+						await expect(
+							editor.getCustomHtmlBlockContentLocator(
+								'placeholder'
+							)
+						).toBeVisible();
+						await editor.insertBlock( { name: legacyBlockName } );
+						await editor.saveSiteEditorEntities( {
+							isOnlyCurrentEntityDirty: true,
+						} );
 
-					expect( classicProductsNames ).toEqual(
-						productCollectionProductNames
-					);
-				} );
+						await page.goto( frontendPage );
+						const classicProducts = page.locator(
+							'.woocommerce-loop-product__title'
+						);
+						expect( await classicProducts.count() ).toBeGreaterThan(
+							0
+						);
+						const classicProductsNames =
+							await classicProducts.allTextContents();
+
+						expect( classicProductsNames ).toEqual(
+							productCollectionProductNames
+						);
+					}
+				);
 			} );
 		}
 	);
-
-	test.describe( 'default query can be modified', () => {
-		test( 'default query can be modified', async ( {
-			page,
-			pageObject,
-			editor,
-		} ) => {
-			await wpCLI(
-				'option update woocommerce_default_catalog_orderby price'
-			);
-
-			await pageObject.goToEditorTemplate();
-
-			await pageObject.focusProductCollection();
-
-			// Verify the default order matches the option in the database.
-			const sidebarSettings = pageObject.locateSidebarSettings();
-			const orderBySelect = sidebarSettings.getByRole( 'combobox', {
-				name: 'Default sort by',
-			} );
-			const editorProductTitle = editor.canvas
-				.locator( SELECTORS.productTitle )
-				.first();
-
-			await expect( orderBySelect ).toHaveValue( 'price' );
-			await expect( editorProductTitle ).toHaveText( 'Single' );
-
-			await orderBySelect.selectOption( 'price-desc' );
-
-			await expect( editorProductTitle ).toHaveText( 'Sunglasses' );
-
-			await editor.saveSiteEditorEntities();
-			await pageObject.goToProductCatalogFrontend();
-
-			const frontendProductTitle = page
-				.locator( SELECTORS.productTitle )
-				.first();
-			await expect( frontendProductTitle ).toContainText( 'Sunglasses' );
-
-			await wpCLI(
-				'option update woocommerce_default_catalog_orderby menu_order'
-			);
-		} );
-	} );
 } );

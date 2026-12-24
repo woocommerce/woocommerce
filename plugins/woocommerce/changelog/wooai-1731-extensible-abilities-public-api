@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Keep only the registration methods in the experimental ExtensibleAbilities API, add the ExtensibleAbilitiesResource enum, make ActionableAbility internal, and remove the woocommerce_extensible_abilities_resources_init action.

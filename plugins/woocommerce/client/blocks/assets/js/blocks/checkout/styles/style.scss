@@ -1,6 +1,5 @@
 .wp-block-woocommerce-checkout {
 	margin: 0;
-	padding-top: $gap-large;
 
 	// Don't remove this, it marks the container for container queries used in inner blocks.
 	container-type: inline-size;
@@ -50,7 +49,13 @@
 	margin: 0 auto $gap;
 	position: relative;
 
-	&:has(> :last-child.wp-block-woocommerce-checkout-fields-block) {
+	// Keyed on :first-child so it matches as soon as the totals block has
+	// been parsed, while the server-rendered placeholder is still
+	// streaming in. The previous :last-child form only matched once the
+	// wrapper had finished parsing, so a paint in between laid the columns
+	// out in the wrong order and then swapped them, causing a large
+	// layout shift.
+	&:has(> :first-child.wp-block-woocommerce-checkout-totals-block) {
 		flex-direction: row-reverse;
 	}
 
@@ -187,8 +192,7 @@
 // For Twenty Twenty we need to increase specificity a bit more.
 .theme-twentytwenty .wp-block-woocommerce-checkout.is-loading {
 	.wp-block-woocommerce-checkout-totals-block
-		.wc-block-components-panel
-		> h2 {
+		.wc-block-components-panel > h2 {
 		@include font-size(large);
 		@include reset-box();
 	}

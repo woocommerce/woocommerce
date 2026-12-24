@@ -3,12 +3,11 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
-use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
-
 /**
  * ProductAverageRating class.
  */
 class ProductAverageRating extends AbstractBlock {
+	use EnableBlockJsonAssetsTrait;
 
 	/**
 	 * Block name.
@@ -35,15 +34,6 @@ class ProductAverageRating extends AbstractBlock {
 	}
 
 	/**
-	 * Get the frontend style handle for this block type.
-	 *
-	 * @return null
-	 */
-	protected function get_block_type_style() {
-		return null;
-	}
-
-	/**
 	 * Include and render the block.
 	 *
 	 * @param array    $attributes Block attributes. Default empty array.
@@ -59,24 +49,16 @@ class ProductAverageRating extends AbstractBlock {
 			return '';
 		}
 
-		$styles_and_classes            = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes' ) );
-		$text_align_styles_and_classes = StyleAttributesUtils::get_text_align_class_and_style( $attributes );
+		$classes = 'wc-block-components-product-average-rating-counter';
+		if ( ! empty( $attributes['textAlign'] ) ) {
+			$classes .= ' has-text-align-' . $attributes['textAlign'];
+		}
+		if ( ! empty( $attributes['fontSize'] ) ) {
+			// Preserve the legacy class for backward compatibility.
+			$classes .= ' has-font-size';
+		}
 
-		$wrapper_attributes = get_block_wrapper_attributes(
-			array(
-				'class' => implode(
-					' ',
-					array_filter(
-						[
-							'wc-block-components-product-average-rating-counter',
-							esc_attr( $text_align_styles_and_classes['class'] ?? '' ),
-							esc_attr( $styles_and_classes['classes'] ),
-						]
-					)
-				),
-				'style' => esc_attr( $styles_and_classes['styles'] ?? '' ),
-			)
-		);
+		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $classes ) );
 
 		return sprintf(
 			'<div %1$s>%2$s</div>',

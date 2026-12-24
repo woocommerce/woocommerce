@@ -3,7 +3,7 @@
  */
 import { store, getContext, useLayoutEffect } from '@wordpress/interactivity';
 import '@woocommerce/stores/woocommerce/products';
-import type { Store as WooCommerce } from '@woocommerce/stores/woocommerce/cart';
+import type { Store as WooCommerce } from '@woocommerce/stores/woocommerce';
 import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
 
 /**
@@ -13,6 +13,7 @@ import type {
 	Context as AddToCartWithOptionsContext,
 	AddToCartWithOptionsStore,
 } from '../../add-to-cart-with-options/frontend';
+import { getInCartQuantity } from './utils';
 
 // Stores are locked to prevent 3PD usage until the API is stable.
 const universalLock =
@@ -27,6 +28,8 @@ interface Context {
 	animationStatus: AnimationStatus;
 	hasPressedButton: boolean;
 	inTheCartText: string;
+	addToCartAriaLabel: string;
+	inTheCartAriaLabel: string;
 }
 
 enum AnimationStatus {
@@ -63,6 +66,7 @@ const { state: productsState } = store< ProductsStore >(
 
 const productButtonStore = {
 	state: {
+		/** Get the quantity of the current product in the cart. */
 		get quantity(): number {
 			const product = productsState.productInContext;
 
@@ -74,12 +78,16 @@ const productButtonStore = {
 				'woocommerce/add-to-cart-with-options'
 			);
 
-			const item = wooState.findItemInCart( {
-				id: product.id,
-				variation: formContext?.selectedAttributes,
-			} );
+			const selectedAttributes = productsState.productVariationInContext
+				? ( formContext?.selectedAttributes ?? [] )
+				: undefined;
 
-			return item?.quantity ?? 0;
+			return getInCartQuantity( wooState.cart?.items ?? [], {
+				id: product.id,
+				...( selectedAttributes !== undefined && {
+					selectedAttributes,
+				} ),
+			} );
 		},
 		get slideInAnimation() {
 			const { animationStatus } = getContext< Context >();
@@ -132,9 +140,20 @@ const productButtonStore = {
 
 			return addToCartText;
 		},
+		get addToCartAriaLabel(): string {
+			const { addToCartText, addToCartAriaLabel, inTheCartAriaLabel } =
+				getContext< Context >();
+			const text = state.addToCartText;
+
+			return text === addToCartText
+				? addToCartAriaLabel
+				: inTheCartAriaLabel.replace( '###', text );
+		},
 		get displayViewCart(): boolean {
 			const { displayViewCart } = getContext< Context >();
-			if ( ! displayViewCart ) return false;
+			if ( ! displayViewCart ) {
+				return false;
+			}
 			return state.quantity > 0;
 		},
 	},
@@ -148,7 +167,7 @@ const productButtonStore = {
 
 			// Todo: Use the module exports instead of `store()` once the
 			// woocommerce store is public.
-			yield import( '@woocommerce/stores/woocommerce/cart' );
+			yield import( '@woocommerce/stores/woocommerce' );
 
 			const { actions } = store< WooCommerce >(
 				'woocommerce',
@@ -158,13 +177,13 @@ const productButtonStore = {
 
 			const context = getContext< Context >();
 
-			// Pass quantityToAdd as a delta. The cart store will add this
-			// to the current quantity, ensuring rapid clicks compound correctly.
+			// Pass the quantity to add as the delta `quantity`. The cart store
+			// adds it to the current quantity, ensuring rapid clicks compound
+			// correctly.
 			yield actions.addCartItem(
 				{
 					id: product.id,
-					quantityToAdd: context.quantityToAdd,
-					type: product.type,
+					quantity: context.quantityToAdd,
 				},
 				{
 					showCartUpdatesNotices: false,
@@ -172,17 +191,6 @@ const productButtonStore = {
 			);
 
 			context.displayViewCart = true;
-		},
-		*refreshCartItems() {
-			// Todo: Use the module exports instead of `store()` once the
-			// woocommerce store is public.
-			yield import( '@woocommerce/stores/woocommerce/cart' );
-			const { actions } = store< WooCommerce >(
-				'woocommerce',
-				{},
-				{ lock: universalLock }
-			);
-			void actions.refreshCartItems();
 		},
 		handleAnimationEnd( event: AnimationEvent ) {
 			const context = getContext< Context >();

@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 // phpcs:disable Squiz.Classes.ClassFileName.NoMatch, Squiz.Classes.ValidClassName.NotCamelCaps -- backcompat nomenclature.
 
+use Automattic\WooCommerce\Enums\ProductTaxStatus;
+
 /**
  * Test for WC_Shipping_Flat_Rate class.
  */
@@ -84,54 +86,6 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testDox Shipping cost with a thousand and decimal separator works as expected.
-	 */
-	public function test_evaluate_cost_sep_thou_dec() {
-		$this->markTestSkipped( 'This test currently fails because we dont support thousand separator in shipping price.' );
-		$val = $this->call_evaluate_cost->call(
-			$this->sut,
-			'12.345,67',
-			array(
-				'qty'  => 1,
-				'cost' => 1,
-			)
-		);
-		$this->assertEquals( 12345.67, $val );
-	}
-
-	/**
-	 * @testDox Shipping cost with two decimal separator works as expected.
-	 */
-	public function test_evaluate_cost_sep_dec_dec() {
-		$this->markTestSkipped( 'This test currently fails because we dont support thousand separator in shipping price.' );
-		$val = $this->call_evaluate_cost->call(
-			$this->sut,
-			'12,345,67',
-			array(
-				'qty'  => 1,
-				'cost' => 1,
-			)
-		);
-		$this->assertEquals( 12345.67, $val );
-	}
-
-	/**
-	 * @testDox Shipping cost with two thousand separator works as expected.
-	 */
-	public function test_evaluate_cost_sep_thou_thou() {
-		$this->markTestSkipped( 'This test currently fails because we dont support thousand separator in shipping price.' );
-		$val = $this->call_evaluate_cost->call(
-			$this->sut,
-			'12.345.67',
-			array(
-				'qty'  => 1,
-				'cost' => 1,
-			)
-		);
-		$this->assertEquals( 1234567, $val );
-	}
-
-	/**
 	 * Percent fee calculation works as expected.
 	 */
 	public function test_evaluate_cost_percent_fee() {
@@ -147,9 +101,45 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Percent fee calculation works as expected with comma as decimal separator. Value after the comma is ignored.
+	 * @testdox A 15% fee that falls exactly halfway rounds half up at $decimals price decimals, even when floating point stores it just below.
+	 * @testWith [2, 16.90, 2.54]
+	 *           [2, 3.30, 0.50]
+	 *           [3, 0.19, 0.029]
+	 *           [0, 30, 5]
+	 *
+	 * @param int   $decimals Store price decimals.
+	 * @param float $cost     Cost the fee applies to.
+	 * @param float $expected Fee rounded half up at the store's price decimals.
+	 */
+	public function test_evaluate_cost_percent_fee_rounds_half_up( int $decimals, float $cost, float $expected ): void {
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+
+		$val = $this->call_evaluate_cost->call(
+			$this->sut,
+			'[fee percent="15"]',
+			array(
+				'qty'  => 1,
+				'cost' => $cost,
+			)
+		);
+
+		$this->assertEquals( $expected, $val, "15% of {$cost} should round half up to {$expected} at {$decimals} decimals." );
+	}
+
+	/**
+	 * Percent fee calculation keeps the decimals when the store uses a comma as the decimal separator.
 	 */
 	public function test_evaluate_cost_percent_fee_comma() {
+		$val = $this->call_evaluate_cost->call(
+			$this->sut,
+			'[fee percent="10,1" min_fee="12,5"]',
+			array(
+				'qty'  => 1,
+				'cost' => 100,
+			)
+		);
+		$this->assertEquals( 12.5, $val, 'The minimum fee should apply, read with a comma decimal.' );
+
 		$val = $this->call_evaluate_cost->call(
 			$this->sut,
 			'[fee percent="10,1"]',
@@ -158,7 +148,82 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 				'cost' => 100,
 			)
 		);
-		$this->assertEquals( 10, $val );
+		$this->assertEquals( 10.1, $val, 'The percentage should keep its decimals.' );
+	}
+
+	/**
+	 * A fee below a comma-decimal minimum is raised to that minimum.
+	 */
+	public function test_evaluate_cost_percent_fee_below_comma_min_fee() {
+		$val = $this->call_evaluate_cost->call(
+			$this->sut,
+			'[fee percent="5" min_fee="12,5"]',
+			array(
+				'qty'  => 1,
+				'cost' => 100,
+			)
+		);
+		$this->assertEquals( 12.5, $val, 'A fee below the minimum should be raised to it.' );
+
+		$val = $this->call_evaluate_cost->call(
+			$this->sut,
+			'[fee percent="12,25" min_fee="12,5"]',
+			array(
+				'qty'  => 1,
+				'cost' => 100,
+			)
+		);
+		$this->assertEquals( 12.5, $val, 'A fee just below the minimum should be raised to it.' );
+	}
+
+	/**
+	 * A fee below a comma-decimal maximum is not capped.
+	 */
+	public function test_evaluate_cost_percent_fee_below_comma_max_fee() {
+		$val = $this->call_evaluate_cost->call(
+			$this->sut,
+			'[fee percent="3" max_fee="20,5"]',
+			array(
+				'qty'  => 1,
+				'cost' => 100,
+			)
+		);
+		$this->assertEquals( 3, $val, 'A fee below the maximum should not be capped.' );
+
+		$val = $this->call_evaluate_cost->call(
+			$this->sut,
+			'[fee percent="20,25" max_fee="20,5"]',
+			array(
+				'qty'  => 1,
+				'cost' => 100,
+			)
+		);
+		$this->assertEquals( 20.25, $val, 'A fee just below the maximum should not be capped.' );
+
+		$val = $this->call_evaluate_cost->call(
+			$this->sut,
+			'[fee percent="30" max_fee="20,5"]',
+			array(
+				'qty'  => 1,
+				'cost' => 100,
+			)
+		);
+		$this->assertEquals( 20.5, $val, 'A fee above the maximum should be capped to it.' );
+	}
+
+	/**
+	 * A comma-decimal percent fee keeps its decimals inside a cost formula.
+	 */
+	public function test_evaluate_cost_comma_percent_fee_in_formula() {
+		$val = $this->call_evaluate_cost->call(
+			$this->sut,
+			'10,5 + [fee percent="2,5"]',
+			array(
+				'qty'  => 1,
+				'cost' => 100,
+			)
+		);
+		$this->assertEquals( 13.0, $val, 'The fee should keep its decimals when added to a base cost.' );
 	}
 
 	/**
@@ -434,5 +499,144 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 		);
 
 		$this->assertFloatEquals( 12.0, (float) $val, null, 'The fee should be a percentage of cost, with the weight added on top.' );
+	}
+
+	/**
+	 * A plain amount is stored dot-decimal whichever separator the merchant typed, so the value
+	 * that reaches evaluate_cost() is the one PHP can read. setUp() puts the store on a comma
+	 * decimal separator and a dot thousand separator, which is where the forms differ.
+	 *
+	 * The three rows are three different routes through the sanitiser: a value that is already
+	 * dot-decimal is taken as it stands, one written in the store's own separators is converted,
+	 * and one carrying a thousand separator has that removed rather than read as a decimal point.
+	 *
+	 * @testdox sanitize_cost() stores a plain amount dot-decimal whichever separator was typed.
+	 *
+	 * @testWith ["10.5", "10.5"]
+	 *           ["10,5", "10.5"]
+	 *           ["1.000,50", "1000.50"]
+	 *
+	 * @param string $typed    What the merchant entered.
+	 * @param string $expected What should be stored.
+	 */
+	public function test_sanitize_cost_stores_a_plain_amount_dot_decimal( string $typed, string $expected ): void {
+		$result = $this->call_sanitize_cost->call( $this->sut, $typed );
+
+		$this->assertSame( $expected, trim( $result ), 'Entered as "' . $typed . '" on a comma-decimal store.' );
+	}
+
+	/**
+	 * @testdox sanitize_cost() delocalises a plain thousand-separated cost so it is never evaluated as free shipping.
+	 *
+	 * @dataProvider provider_thousand_separated_costs
+	 *
+	 * @param string $value        Raw cost as a merchant would enter it.
+	 * @param string $decimal_sep  Decimal separator for the locale.
+	 * @param string $thousand_sep Thousand separator for the locale.
+	 * @param string $expected     Delocalised cost sanitize_cost() should return.
+	 * @param float  $evaluated    Amount evaluate_cost() should yield for the sanitized cost.
+	 */
+	public function test_sanitize_cost_delocalises_thousand_separated_value( string $value, string $decimal_sep, string $thousand_sep, string $expected, float $evaluated ): void {
+		update_option( 'woocommerce_price_decimal_sep', $decimal_sep );
+		update_option( 'woocommerce_price_thousand_sep', $thousand_sep );
+
+		$sanitized = $this->call_sanitize_cost->call( $this->sut, $value );
+		$this->assertSame( $expected, $sanitized, 'sanitize_cost() should delocalise the thousand-separated value.' );
+
+		$result = $this->call_evaluate_cost->call(
+			$this->sut,
+			$sanitized,
+			array(
+				'qty'  => 1,
+				'cost' => 1,
+			)
+		);
+		$this->assertEqualsWithDelta( $evaluated, $result, 0.0001, 'evaluate_cost() should evaluate the sanitized cost to the expected amount.' );
+	}
+
+	/**
+	 * Plain thousand-separated costs across locales.
+	 *
+	 * Format: [ raw value, decimal separator, thousand separator, sanitized value, evaluated amount ].
+	 *
+	 * @return array
+	 */
+	public function provider_thousand_separated_costs(): array {
+		return array(
+			// period decimal, comma thousand (US).
+			'US thousand separator' => array( '1,234.56', '.', ',', '1234.56', 1234.56 ),
+
+			// comma decimal, period thousand (EU).
+			'EU thousand separator' => array( '1.234,56', ',', '.', '1234.56', 1234.56 ),
+		);
+	}
+
+	/**
+	 * @testdox sanitize_cost() rejects a cost with more than one decimal separator rather than saving a wrong amount.
+	 *
+	 * @testWith ["12.34.56", ".", ","]
+	 *           ["12,34,56", ",", "."]
+	 *
+	 * @param string $value        Cost written with two decimal separators.
+	 * @param string $decimal_sep  Decimal separator for the locale.
+	 * @param string $thousand_sep Thousand separator for the locale.
+	 */
+	public function test_sanitize_cost_rejects_two_decimal_separators( string $value, string $decimal_sep, string $thousand_sep ): void {
+		update_option( 'woocommerce_price_decimal_sep', $decimal_sep );
+		update_option( 'woocommerce_price_thousand_sep', $thousand_sep );
+
+		$this->expectException( InvalidArgumentException::class );
+		$this->call_sanitize_cost->call( $this->sut, $value );
+	}
+
+	/**
+	 * @testDox Per-item shipping tax does not fatal when the cart is not loaded.
+	 */
+	public function test_add_rate_per_item_tax_without_cart(): void {
+		$tax_rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Test Sales Tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+
+		// Taxes are off here and get_option() skips instance_form_fields, so set both or add_rate() skips tax.
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+		$this->sut->tax_status = ProductTaxStatus::TAXABLE;
+
+		// WC()->cart is null outside front-end requests (WP-Cron, REST API, non-AJAX admin).
+		$cart      = WC()->cart;
+		WC()->cart = null;
+
+		try {
+			$this->sut->add_rate(
+				array(
+					'id'       => 'flat_rate_no_cart',
+					'label'    => 'Flat rate',
+					'cost'     => array(
+						'item_key' => 10,
+						'order'    => 5,
+					),
+					'calc_tax' => 'per_item',
+				)
+			);
+		} finally {
+			WC()->cart = $cart;
+		}
+
+		$this->assertArrayHasKey( 'flat_rate_no_cart', $this->sut->rates, 'The rate should be added without a cart' );
+
+		$taxes = $this->sut->rates['flat_rate_no_cart']->get_taxes();
+		$this->assertArrayHasKey( $tax_rate_id, $taxes, 'The order cost should be taxed at the standard tax class' );
+		$this->assertEqualsWithDelta( 0.5, $taxes[ $tax_rate_id ], 0.0001, 'The order cost of 5 should be taxed at 10 percent' );
+		$this->assertCount( 1, $taxes, 'The item cost has no cart item to read a tax class from, so it is skipped' );
 	}
 }

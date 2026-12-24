@@ -12,8 +12,12 @@ import {
 /**
  * Internal dependencies
  */
-import { DisplayLayoutControlProps } from '../../types';
-import { getDefaultDisplayLayout } from '../../utils';
+import {
+	DEFAULT_CAROUSEL_COLUMNS,
+	MAX_CAROUSEL_COLUMNS,
+} from '../../constants';
+import { DisplayLayoutControlProps, LayoutOptions } from '../../types';
+import { getDefaultDisplayLayout, sanitizeDisplayLayout } from '../../utils';
 
 const columnsLabel = __( 'Columns', 'woocommerce' );
 const toggleLabel = __( 'Responsive', 'woocommerce' );
@@ -29,23 +33,36 @@ interface ColumnsControlProps extends DisplayLayoutControlProps {
 
 const ColumnsControl = ( props: ColumnsControlProps ) => {
 	const { maxColumns, hideResponsiveToggle } = props;
-	const { type, columns, shrinkColumns } = props.displayLayout;
-	const showColumnsControl = type === 'flex';
+	const { type, columns, shrinkColumns, carouselColumns } =
+		props.displayLayout;
+	const isGridLayout = type === LayoutOptions.GRID;
+	const isCarouselLayout = type === LayoutOptions.CAROUSEL;
+	const showColumnsControl = isGridLayout || isCarouselLayout;
 
 	const defaultLayout = getDefaultDisplayLayout();
+	const defaultMaxColumns = 6;
+	const effectiveMaxColumns = maxColumns ?? defaultMaxColumns;
+	const columnCount = isCarouselLayout
+		? ( carouselColumns ??
+			Math.min( MAX_CAROUSEL_COLUMNS, effectiveMaxColumns ) )
+		: ( columns ?? defaultLayout.columns );
 
 	const onShrinkColumnsToggleChange = ( value: boolean ) => {
 		props.setAttributes( {
-			displayLayout: {
+			displayLayout: sanitizeDisplayLayout( {
 				...props.displayLayout,
 				shrinkColumns: value,
-			},
+			} ),
 		} );
 	};
 
-	const onPanelDeselect = () => {
+	const onColumnsDeselect = () => {
 		props.setAttributes( {
-			displayLayout: defaultLayout,
+			displayLayout: sanitizeDisplayLayout( {
+				...props.displayLayout,
+				columns: defaultLayout.columns,
+				carouselColumns: DEFAULT_CAROUSEL_COLUMNS,
+			} ),
 		} );
 	};
 
@@ -53,33 +70,45 @@ const ColumnsControl = ( props: ColumnsControlProps ) => {
 		if ( value === undefined ) {
 			return;
 		}
+		const columnsKey = isCarouselLayout ? 'carouselColumns' : 'columns';
 		props.setAttributes( {
-			displayLayout: {
+			displayLayout: sanitizeDisplayLayout( {
 				...props.displayLayout,
-				columns: value,
-			},
+				[ columnsKey ]: value,
+			} ),
 		} );
 	};
 
-	const defaultMaxColumns = 6;
-	const effectiveMaxColumns = maxColumns ?? defaultMaxColumns;
+	const hasCustomColumnCount = () =>
+		isCarouselLayout
+			? DEFAULT_CAROUSEL_COLUMNS !== columnCount
+			: defaultLayout.columns !== columnCount;
+
+	const onShrinkColumnsDeselect = () => {
+		props.setAttributes( {
+			displayLayout: sanitizeDisplayLayout( {
+				...props.displayLayout,
+				shrinkColumns: true,
+			} ),
+		} );
+	};
 
 	return showColumnsControl ? (
 		<>
 			<ToolsPanelItem
 				label={ columnsLabel }
-				hasValue={ () => defaultLayout?.columns !== columns }
+				hasValue={ hasCustomColumnCount }
 				isShownByDefault
-				onDeselect={ onPanelDeselect }
+				onDeselect={ onColumnsDeselect }
 			>
 				<RangeControl
 					__next40pxDefaultSize
 					__nextHasNoMarginBottom
 					label={ columnsLabel }
 					onChange={ onColumnsChange }
-					value={ columns }
+					value={ columnCount }
 					min={ 1 }
-					max={ Math.max( effectiveMaxColumns, columns ) }
+					max={ Math.max( effectiveMaxColumns, columnCount ) }
 				/>
 			</ToolsPanelItem>
 			{ ! hideResponsiveToggle && (
@@ -89,7 +118,7 @@ const ColumnsControl = ( props: ColumnsControlProps ) => {
 						defaultLayout?.shrinkColumns !== shrinkColumns
 					}
 					isShownByDefault
-					onDeselect={ onPanelDeselect }
+					onDeselect={ onShrinkColumnsDeselect }
 				>
 					<ToggleControl
 						__nextHasNoMarginBottom

@@ -6,6 +6,7 @@ import { __ } from '@wordpress/i18n';
 import { Icon, Disabled } from '@wordpress/components';
 import { checkMark } from '@woocommerce/icons';
 import { useMemo } from '@wordpress/element';
+import { useInstanceId } from '@wordpress/compose';
 import { decodeHtmlEntities } from '@woocommerce/utils';
 import {
 	useBlockProps,
@@ -55,6 +56,13 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 	} = attributes;
 	const selectableItems = context?.[ 'woocommerce/selectableItems' ] ?? {};
 	const isLoading = selectableItems.isLoading ?? false;
+	const isSingle = selectableItems.selectionMode === 'single';
+	// Unique per block, so two lists in the editor don't repeat input IDs.
+	const inputId = useInstanceId(
+		CheckboxListEdit,
+		'interactive-checkbox'
+	) as string;
+	const allInputId = `${ inputId }-all`;
 	const items = Array.isArray( selectableItems.items )
 		? selectableItems.items
 		: [];
@@ -92,6 +100,34 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 				<Disabled>
 					<div className="wc-block-product-filter-checkbox-list__items">
 						{ isLoading && loadingState }
+						{ ! isLoading && isSingle && (
+							<div className="wc-block-product-filter-checkbox-list__item">
+								<label
+									htmlFor={ allInputId }
+									className="wc-block-product-filter-checkbox-list__label"
+									aria-label={ __( 'All', 'woocommerce' ) }
+								>
+									<span className="wc-block-product-filter-checkbox-list__input-wrapper">
+										<input
+											id={ allInputId }
+											name={ inputId }
+											type="radio"
+											className="wc-block-product-filter-checkbox-list__input"
+											defaultChecked={
+												! items.some(
+													( item ) => item.selected
+												)
+											}
+										/>
+									</span>
+									<span className="wc-block-product-filter-checkbox-list__text-wrapper">
+										<span className="wc-block-product-filter-checkbox-list__text">
+											{ __( 'All', 'woocommerce' ) }
+										</span>
+									</span>
+								</label>
+							</div>
+						) }
 						{ ! isLoading &&
 							( isLongList
 								? items.slice( 0, threshold )
@@ -108,22 +144,33 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 									) }
 								>
 									<label
-										htmlFor={ `interactive-checkbox-${ index }` }
+										htmlFor={ `${ inputId }-${ index }` }
 										className=" wc-block-product-filter-checkbox-list__label"
 									>
 										<span className="wc-block-product-filter-checkbox-list__input-wrapper">
 											<input
-												name={ `interactive-checkbox-${ index }` }
-												type="checkbox"
+												id={ `${ inputId }-${ index }` }
+												name={
+													isSingle
+														? inputId
+														: `${ inputId }-${ index }`
+												}
+												type={
+													isSingle
+														? 'radio'
+														: 'checkbox'
+												}
 												className="wc-block-product-filter-checkbox-list__input"
 												defaultChecked={
 													!! item.selected
 												}
 											/>
-											<Icon
-												className="wc-block-product-filter-checkbox-list__mark"
-												icon={ checkMark }
-											/>
+											{ ! isSingle && (
+												<Icon
+													className="wc-block-product-filter-checkbox-list__mark"
+													icon={ checkMark }
+												/>
+											) }
 										</span>
 										<span className="wc-block-product-filter-checkbox-list__text-wrapper">
 											{ item.visual !== undefined && (
@@ -147,7 +194,7 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 												{ typeof item.label === 'string'
 													? decodeHtmlEntities(
 															item.label
-													  )
+														)
 													: item.label }
 											</span>
 											{ item.count !== undefined && (

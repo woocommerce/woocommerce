@@ -23,8 +23,10 @@ defined( 'ABSPATH' ) || exit;
  */
 final class ContractStatus {
 
+	public const DRAFT                = 'draft';
 	public const ACTIVE               = 'active';
-	public const ON_HOLD              = 'on-hold';
+	public const SUSPENDED            = 'suspended';
+	public const PAST_DUE             = 'past-due';
 	public const PENDING_CANCELLATION = 'pending-cancellation';
 	public const CANCELLED            = 'cancelled';
 	public const EXPIRED              = 'expired';
@@ -36,8 +38,10 @@ final class ContractStatus {
 	 */
 	public static function get_defaults(): array {
 		return array(
+			self::DRAFT,
 			self::ACTIVE,
-			self::ON_HOLD,
+			self::SUSPENDED,
+			self::PAST_DUE,
 			self::PENDING_CANCELLATION,
 			self::CANCELLED,
 			self::EXPIRED,

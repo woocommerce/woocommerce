@@ -11,7 +11,6 @@ use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Admin\PageController;
 use Automattic\WooCommerce\Admin\PluginsHelper;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Admin\Settings\SettingsUIRequestContext;
 use Automattic\WooCommerce\Internal\Utilities\PriceSeparators;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -49,6 +48,8 @@ class Settings {
 		add_filter( 'woocommerce_admin_shared_settings', array( $this, 'add_component_settings' ) );
 		add_filter( 'woocommerce_settings_groups', array( $this, 'add_settings_group' ) );
 		add_filter( 'woocommerce_settings-wc_admin', array( $this, 'add_settings' ) );
+		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_excluded_report_order_statuses', array( $this, 'maybe_forget_default_order_statuses' ), 10, 2 );
+		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_actionable_order_statuses', array( $this, 'maybe_forget_default_order_statuses' ), 10, 2 );
 	}
 
 	/**
@@ -82,6 +83,25 @@ class Settings {
 	}
 
 	/**
+	 * Get the payment gateways for the Orders report payment method filter and column: the installed
+	 * ones by title, then any other gateway the stored orders were paid with, by id.
+	 *
+	 * @return array Payment gateway titles, keyed by gateway id.
+	 */
+	private function get_payment_gateway_titles() {
+		$titles = array();
+		foreach ( WC()->payment_gateways()->payment_gateways() as $gateway ) {
+			$titles[ $gateway->id ] = $gateway->get_method_title();
+		}
+
+		// A gateway that is no longer installed still has orders, so it stays in the filter under its id.
+		$stored  = OrdersDataStore::get_all_payment_methods();
+		$titles += array_combine( $stored, $stored );
+
+		return $titles;
+	}
+
+	/**
 	 * Validate a filtered list of default order statuses for display in the Settings UI.
 	 *
 	 * Drops slugs that are not registered or synced (they cannot be shown as checkboxes).
@@ -106,8 +126,8 @@ class Settings {
 	}
 
 	/**
-	 * The default order statuses excluded from Analytics report totals, before a merchant
-	 * saves the option. Single source of truth for the Settings UI and every runtime
+	 * The default order statuses excluded from Analytics report totals, used until a merchant
+	 * saves a different selection. Single source of truth for the Settings UI and every runtime
 	 * consumer, so the filtered value applies everywhere without saving the option.
 	 *
 	 * @since 11.2.0
@@ -130,8 +150,8 @@ class Settings {
 	}
 
 	/**
-	 * The default order statuses considered actionable in Analytics, before a merchant
-	 * saves the option. Single source of truth for the Settings UI and every runtime
+	 * The default order statuses considered actionable in Analytics, used until a merchant
+	 * saves a different selection. Single source of truth for the Settings UI and every runtime
 	 * consumer, so the filtered value applies everywhere without saving the option.
 	 *
 	 * @since 11.2.0
@@ -200,6 +220,46 @@ class Settings {
 		// A non-empty array whose elements are all unusable is treated as invalid, so a
 		// broken callback does not silently empty the selection.
 		return empty( $statuses ) ? $fallback : $statuses;
+	}
+
+	/**
+	 * Delete an Analytics order status option instead of saving it when the list matches the
+	 * default the Settings page shows.
+	 *
+	 * "Reset defaults", or saving the page without touching a list, sends that default back.
+	 * Storing it would freeze the current value and stop the default order status filters
+	 * from applying, so the option is deleted and the default keeps being resolved at runtime.
+	 *
+	 * @internal
+	 *
+	 * @since 11.3.0
+	 *
+	 * @param mixed $value  Sanitized value about to be saved.
+	 * @param array $option Setting definition, including its resolved default.
+	 * @return mixed The value to save, or null to skip saving it.
+	 */
+	public function maybe_forget_default_order_statuses( $value, $option ) {
+		$default = $option['default'] ?? null;
+		if ( ! is_array( $value ) || ! is_array( $default ) ) {
+			return $value;
+		}
+
+		// Compare as sets, so the same statuses in another order still count as the default.
+		if ( array_diff( $value, $default ) || array_diff( $default, $value ) ) {
+			return $value;
+		}
+
+		// The page shows the built-in default when a filter returns only statuses it cannot display. Deleting the option
+		// then would switch reports to the filter's list, so store what was shown. Extra undisplayable statuses still delete it.
+		$runtime_default = 'woocommerce_excluded_report_order_statuses' === $option['id']
+			? self::get_default_excluded_order_statuses()
+			: self::get_default_actionable_order_statuses();
+		if ( array_diff( $default, $runtime_default ) ) {
+			return $value;
+		}
+
+		delete_option( $option['id'] );
+		return null;
 	}
 
 	/**
@@ -340,13 +400,12 @@ class Settings {
 			$settings['unregisteredOrderStatuses'] = $this->get_unregistered_order_statuses();
 			$settings['usesNewFullRefundData']     = OrderUtil::uses_new_full_refund_data();
 			$settings['couponTypes']               = wc_get_coupon_types();
+			$settings['paymentGateways']           = $this->get_payment_gateway_titles();
 		}
 
 		// The separator used for attributes found in Variation titles.
 		//phpcs:ignore
 		$settings['variationTitleAttributesSeparator'] = apply_filters( 'woocommerce_product_variation_title_attributes_separator', ' - ', new \WC_Product() );
-
-		$settings = $this->add_settings_ui_schema( $settings );
 
 		// Performance note: refer back to https://github.com/woocommerce/woocommerce/pull/41092: unconditionally loading /jetpack/v4/connection.
 		// As automattic/jetpack-connection package is a direct dependency, we can return the Jetpack connection status via its public API.
@@ -544,53 +603,6 @@ class Settings {
 				$settings['wcAdminSettingsDefaults'][ $setting['id'] ] = $setting['default'];
 			}
 		}
-		return $settings;
-	}
-
-	/**
-	 * Add the settings UI schema for the current classic settings page.
-	 *
-	 * @param array $settings Array of component settings.
-	 * @return array
-	 */
-	private function add_settings_ui_schema( array $settings ): array {
-		try {
-			if ( ! class_exists( SettingsUIRequestContext::class ) ) {
-				return $settings;
-			}
-
-			$context = SettingsUIRequestContext::get_current();
-		} catch ( \Throwable $e ) {
-			return $settings;
-		}
-
-		if ( ! $context ) {
-			return $settings;
-		}
-
-		try {
-			$schema = $context->get_schema();
-			if ( ! is_array( $schema ) ) {
-				return $settings;
-			}
-
-			$page_id     = $context->get_page_id();
-			$section_key = $context->get_current_section_key();
-		} catch ( \Throwable $e ) {
-			return $settings;
-		}
-
-		if ( ! isset( $settings['settingsUI'] ) || ! is_array( $settings['settingsUI'] ) ) {
-			$settings['settingsUI'] = array();
-		}
-		if ( ! isset( $settings['settingsUI'][ $page_id ] ) || ! is_array( $settings['settingsUI'][ $page_id ] ) ) {
-			$settings['settingsUI'][ $page_id ] = array();
-		}
-
-		// PHP converts numeric-string array keys to integers. Keep groups as a JSON object for the client.
-		$schema['groups']                                   = (object) $schema['groups'];
-		$settings['settingsUI'][ $page_id ][ $section_key ] = $schema;
-
 		return $settings;
 	}
 }

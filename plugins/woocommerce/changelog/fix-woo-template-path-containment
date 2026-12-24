@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent template parts from reading files outside the WooCommerce templates directory.

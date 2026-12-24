@@ -21,7 +21,7 @@ class WC_REST_Product_Shipping_Classes_V2_Controller extends WC_REST_Product_Shi
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v2';
 }

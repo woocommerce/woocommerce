@@ -41,12 +41,12 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 				previousFocusRef.current = drawerElement.ownerDocument
 					.activeElement as HTMLElement;
 
-				// Focus the drawer container itself after it's fully rendered
-				// This allows natural scrolling and keyboard navigation within
-				rafId1 = requestAnimationFrame( () => {
-					rafId2 = requestAnimationFrame( () => {
+				// Focus the drawer after rendering without scrolling its
+				// off-screen panel into view.
+				rafId1 = window.requestAnimationFrame( () => {
+					rafId2 = window.requestAnimationFrame( () => {
 						if ( drawerElement ) {
-							drawerElement.focus();
+							drawerElement.focus( { preventScroll: true } );
 						}
 					} );
 				} );
@@ -56,15 +56,17 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 			previousFocusRef.current.focus();
 		}
 		return () => {
-			cancelAnimationFrame( rafId1 );
-			cancelAnimationFrame( rafId2 );
+			window.cancelAnimationFrame( rafId1 );
+			window.cancelAnimationFrame( rafId2 );
 		};
 	}, [ isOpen ] );
 
 	// Handle keyboard navigation: Escape to close and focus trapping
 	useEffect( () => {
 		const handleKeyDown = ( event: KeyboardEvent ) => {
-			if ( ! isOpen ) return;
+			if ( ! isOpen ) {
+				return;
+			}
 
 			// Close drawer on Escape key
 			if ( event.key === 'Escape' ) {
@@ -75,13 +77,17 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 			// Focus trap: Only trap Tab navigation, allow all other keys (including scrolling)
 			if ( event.key === 'Tab' ) {
 				const drawerElement = drawerRef.current;
-				if ( ! drawerElement ) return;
+				if ( ! drawerElement ) {
+					return;
+				}
 
 				const focusableElements = drawerElement.querySelectorAll(
 					'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([disabled])'
 				);
 
-				if ( focusableElements.length === 0 ) return;
+				if ( focusableElements.length === 0 ) {
+					return;
+				}
 
 				const firstElement = focusableElements[ 0 ] as HTMLElement;
 				const lastElement = focusableElements[
@@ -127,7 +133,12 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 					aria-hidden={ ! isOpen }
 				/>
 			) }
-			<div className="woocommerce-fulfillment-drawer">
+			<div
+				className="woocommerce-fulfillment-drawer"
+				onScroll={ ( event ) => {
+					event.currentTarget.scrollLeft = 0;
+				} }
+			>
 				<div
 					ref={ drawerRef }
 					className={ [

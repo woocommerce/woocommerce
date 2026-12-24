@@ -13,15 +13,12 @@ use Automattic\WooCommerce\StoreApi\Formatters\CurrencyFormatter;
 use WC_Unit_Test_Case;
 
 /**
- * Tests that AbstractAddressSchema::sanitize_callback() does not strip
- * backslashes from address fields.
+ * Tests Store API address sanitization and response formatting.
  *
- * The Store API reads a JSON request body via json_decode(), which is never
- * subject to WordPress "magic quotes". Calling wp_unslash() on that data used
- * to silently drop real backslashes the user typed (e.g. "apt 4\"). These
- * tests guard against a regression of that behaviour.
+ * JSON address values are not magic-quoted, so literal backslashes must remain intact. Address fields are plain text and must not be HTML encoded during a cart or checkout round trip.
  *
  * @see https://github.com/woocommerce/woocommerce/issues/58214
+ * @see https://github.com/woocommerce/woocommerce/issues/68162
  */
 class AbstractAddressSchemaTest extends WC_Unit_Test_Case {
 
@@ -73,7 +70,6 @@ class AbstractAddressSchemaTest extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		__internal_woocommerce_blocks_deregister_checkout_field( $this->field_id );
-		remove_filter( 'doing_it_wrong_trigger_error', '__return_false' );
 
 		parent::tearDown();
 	}
@@ -160,6 +156,27 @@ class AbstractAddressSchemaTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should accept a phone number up to 100 characters, the size of the order address phone column.
+	 */
+	public function test_accepts_phone_up_to_column_length(): void {
+		$address = $this->make_address( array( 'phone' => str_repeat( '1', 100 ) ) );
+
+		$this->assertTrue( $this->sut->validate_callback( $address, null, 'billing_address' ) );
+	}
+
+	/**
+	 * @testdox Should reject a phone number longer than 100 characters, which cannot be stored against the order.
+	 */
+	public function test_rejects_phone_longer_than_column_length(): void {
+		$address = $this->make_address( array( 'phone' => str_repeat( '1', 101 ) ) );
+
+		$result = $this->sut->validate_callback( $address, null, 'billing_address' );
+
+		$this->assertWPError( $result );
+		$this->assertContains( 'invalid_phone', $result->get_error_codes() );
+	}
+
+	/**
 	 * @testdox Should leave a phone number without invisible characters alone.
 	 */
 	public function test_does_not_alter_a_clean_phone(): void {
@@ -184,6 +201,29 @@ class AbstractAddressSchemaTest extends WC_Unit_Test_Case {
 
 			$this->assertIsString( $result['phone'] );
 		}
+	}
+
+	/**
+	 * @testdox Should sanitize address fields as plain text without encoding punctuation.
+	 */
+	public function test_sanitizes_address_fields_as_plain_text(): void {
+		$address = $this->make_address( array( 'company' => 'AT&T <b>Marketing</b>' ) );
+
+		$result = $this->sut->sanitize_callback( $address, null, 'billing_address' );
+
+		$this->assertSame( 'AT&T Marketing', $result['company'] );
+	}
+
+	/**
+	 * @testdox Should return address fields as sanitized plain text without applying typography.
+	 */
+	public function test_get_item_response_returns_address_fields_as_plain_text(): void {
+		$customer = new \WC_Customer();
+		$customer->set_billing_company( 'AT&T <b>Marketing</b>' );
+
+		$result = $this->sut->get_item_response( $customer );
+
+		$this->assertSame( 'AT&T Marketing', $result['company'] );
 	}
 
 	/**
@@ -271,19 +311,14 @@ class AbstractAddressSchemaTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not run an additional address field through sanitize_text_field.
-	 *
-	 * Additional fields are sanitized by their own field type (sanitize_field()), not by the
-	 * core-field sanitization added to the default case of the switch above. A text field's
-	 * default sanitize() is a no-op, so a percent-encoded run untouched by wp_kses() is
-	 * evidence the new sanitize_text_field() call was skipped for this key.
+	 * @testdox Should preserve the existing sanitization of additional address fields.
 	 */
-	public function test_does_not_sanitize_additional_address_field_like_a_core_field(): void {
-		$address = $this->make_address( array( $this->field_id => 'Suite%20100' ) );
+	public function test_preserves_additional_address_field_sanitization(): void {
+		$address = $this->make_address( array( $this->field_id => 'Suite%20100 & <b>note</b>' ) );
 
 		$result = $this->sut->sanitize_callback( $address, null, 'billing_address' );
 
-		$this->assertSame( 'Suite%20100', $result[ $this->field_id ] );
+		$this->assertSame( 'Suite%20100 &amp; note', $result[ $this->field_id ] );
 	}
 
 	/**
@@ -300,5 +335,180 @@ class AbstractAddressSchemaTest extends WC_Unit_Test_Case {
 		$result = $this->sut->sanitize_callback( $address, null, 'billing_address' );
 
 		$this->assertSame( sanitize_email( $email ), $result['email'] );
+	}
+
+	/**
+	 * @testdox Should reject a state of "0" when the country has a list of states.
+	 *
+	 * @testWith ["0"]
+	 *           [0]
+	 *           [" 0 "]
+	 *
+	 * @param mixed $state State value as posted.
+	 */
+	public function test_rejects_state_zero( $state ): void {
+		$address = $this->make_address(
+			array(
+				'country'  => 'CA',
+				'state'    => $state,
+				'postcode' => 'M5H 2N2',
+			)
+		);
+
+		$result = $this->sut->validate_callback( $address, new \WP_REST_Request(), 'billing_address' );
+
+		$this->assertWPError( $result, 'A state of "0" is not in the Canadian list and must be refused.' );
+		$this->assertContains( 'invalid_state', $result->get_error_codes() );
+	}
+
+	/**
+	 * @testdox Should reject a country of "0".
+	 */
+	public function test_rejects_country_zero(): void {
+		$address = $this->make_address(
+			array(
+				'country' => '0',
+				'state'   => '',
+			)
+		);
+
+		$result = $this->sut->validate_callback( $address, new \WP_REST_Request(), 'billing_address' );
+
+		$this->assertWPError( $result );
+		$this->assertContains( 'invalid_country', $result->get_error_codes() );
+	}
+
+	/**
+	 * @testdox Should return a validation error, not a TypeError, for an email posted as an array.
+	 *
+	 * @testWith [["jane@example.com"]]
+	 *           [[]]
+	 *
+	 * @param array $email The email value posted as an array.
+	 */
+	public function test_rejects_email_posted_as_array( array $email ): void {
+		$address = $this->make_address( array( 'email' => $email ) );
+
+		$result = $this->sut->validate_callback( $address, new \WP_REST_Request(), 'billing_address' );
+
+		$this->assertWPError( $result );
+		$this->assertContains( 'invalid_email', $result->get_error_codes() );
+	}
+
+	/**
+	 * @testdox Should still skip a blank email in a partial address.
+	 */
+	public function test_skips_blank_email_in_partial_address(): void {
+		$address = array(
+			'country' => 'US',
+			'email'   => '',
+		);
+
+		$result = $this->sut->validate_callback( $address, new \WP_REST_Request(), 'billing_address' );
+
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * @testdox Should accept a partial address with a blank state and postcode.
+	 */
+	public function test_accepts_blank_state_and_postcode_in_partial_address(): void {
+		$result = $this->sut->validate_callback(
+			array(
+				'state'    => '',
+				'postcode' => '',
+			),
+			new \WP_REST_Request(),
+			'billing_address'
+		);
+
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * @testdox Should format the state for a country code sent in lower case.
+	 *
+	 * @testWith ["Illinois"]
+	 *           ["ıl"]
+	 *
+	 * @param string $state State value as posted.
+	 */
+	public function test_formats_state_for_lowercase_country( string $state ): void {
+		$address = $this->make_address(
+			array(
+				'country'  => 'us',
+				'state'    => $state,
+				'postcode' => '60601',
+			)
+		);
+
+		$result = $this->sut->sanitize_callback( $address, null, 'billing_address' );
+
+		$this->assertSame( 'US', $result['country'] );
+		$this->assertSame( 'IL', $result['state'], 'The state must be formatted for the upper-cased country, which tax and shipping zone lookups match.' );
+	}
+
+	/**
+	 * @testdox Should sanitize and validate a partial address without a country.
+	 */
+	public function test_partial_address_without_country(): void {
+		$address = array( 'state' => 'Ontario' );
+
+		$sanitized = $this->sut->sanitize_callback( $address, null, 'billing_address' );
+		$result    = $this->sut->validate_callback( $address, new \WP_REST_Request(), 'billing_address' );
+
+		$this->assertSame( 'Ontario', $sanitized['state'], 'Without a country there is no state list to format against.' );
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * @testdox Should validate and format states the same way across the kinds of countries WooCommerce supports.
+	 *
+	 * @dataProvider provide_states_across_country_types
+	 *
+	 * @param string      $country        Country code.
+	 * @param string      $state          State as posted.
+	 * @param string      $postcode       Postcode valid for the country.
+	 * @param string|true $expected       True, or the error code validation must return.
+	 * @param string|null $expected_state State after sanitization, or null when validation fails.
+	 */
+	public function test_state_validation_across_country_types( string $country, string $state, string $postcode, $expected, ?string $expected_state ): void {
+		$address = $this->make_address(
+			array(
+				'country'  => $country,
+				'state'    => $state,
+				'postcode' => $postcode,
+			)
+		);
+
+		$result = $this->sut->validate_callback( $address, new \WP_REST_Request(), 'billing_address' );
+
+		if ( true === $expected ) {
+			$this->assertTrue( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+			$this->assertSame( $expected_state, $this->sut->sanitize_callback( $address, null, 'billing_address' )['state'] );
+		} else {
+			$this->assertWPError( $result );
+			$this->assertContains( $expected, $result->get_error_codes() );
+		}
+	}
+
+	/**
+	 * Countries with a required state list, an optional one, a hidden state field, and a free-text state.
+	 *
+	 * @return array
+	 */
+	public function provide_states_across_country_types(): array {
+		return array(
+			'optional list, blank'        => array( 'DE', '', '10115', true, '' ),
+			'optional list, code'         => array( 'DE', 'DE-BE', '10115', true, 'DE-BE' ),
+			'optional list, zero'         => array( 'DE', '0', '10115', 'invalid_state', null ),
+			'free text'                   => array( 'GB', 'Cambridgeshire', 'CB24 1AB', true, 'Cambridgeshire' ),
+			'free text, zero'             => array( 'GB', '0', 'CB24 1AB', true, '0' ),
+			'hidden field, empty list'    => array( 'FR', 'Île-de-France', '75001', true, 'Île-de-France' ),
+			'lower-case code'             => array( 'MA', 'maagd', '80000', true, 'MAAGD' ),
+			'digit code that is not zero' => array( 'PH', '00', '1000', true, '00' ),
+			'required list, name to code' => array( 'JP', 'Hokkaido', '060-0001', true, 'JP01' ),
+			'required list, zero'         => array( 'JP', '0', '060-0001', 'invalid_state', null ),
+		);
 	}
 }

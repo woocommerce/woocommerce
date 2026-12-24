@@ -1,139 +1,88 @@
 /**
  * External dependencies
  */
-import { expect, test as base } from '@woocommerce/e2e-utils';
+import {
+	expect,
+	guestFile,
+	overrideOptions,
+	test as base,
+} from '@woocommerce/e2e-utils';
 
 /**
  * Internal dependencies
  */
-import {
-	DISCOUNTED_PRODUCT_NAME,
-	REGULAR_PRICED_PRODUCT_NAME,
-} from '../checkout/constants';
 import { CheckoutPage } from '../checkout/checkout.page';
 
 const test = base.extend< { checkoutPageObject: CheckoutPage } >( {
-	checkoutPageObject: async ( { page }, use ) => {
+	checkoutPageObject: async ( { page, requestUtils }, use ) => {
 		const pageObject = new CheckoutPage( {
 			page,
+			requestUtils,
 		} );
 		await use( pageObject );
 	},
 } );
 
 test.describe( 'Shopper → Taxes', () => {
+	// A guest cart, because all workers share the admin cart.
+	test.use( { storageState: guestFile } );
+
+	// The sample data has a 20% standard rate, which applies to the product.
 	test( 'Tax visibility on Cart/Checkout/OrderSummary blocks depends on "Enable tax rate calculations" option in WC settings -> general', async ( {
-		requestUtils,
+		context,
 		frontendUtils,
 		page,
 		checkoutPageObject,
+		createHiddenProduct,
 	} ) => {
-		// The rate has to be global. This test's subject is the store-wide
-		// "Enable tax rate calculations" option, and it shops with shared
-		// fixture products, so `withScopedTaxClass` does not apply: it asserts
-		// that tax calculation stays on, and scoping would mean reassigning
-		// products other specs also use. Both the rate and the option are put
-		// back in `finally` instead, so neither follows later specs.
-		const { id: taxRateId } = await requestUtils.rest< { id: number } >( {
-			method: 'POST',
-			path: 'wc/v3/taxes',
-			data: {
-				rate: '20',
-				name: 'Blocks tax visibility rate',
-				class: 'standard',
-			},
+		const { id: productId } = await createHiddenProduct( {
+			name: 'Taxable product',
+			regular_price: '20',
 		} );
+		const cartTaxRow = page
+			.locator( '.wp-block-woocommerce-cart-totals-block' )
+			.locator( '.wc-block-components-totals-taxes' )
+			.getByText( 'Tax' );
+		const checkoutTaxRow = page
+			.locator( '.wp-block-woocommerce-checkout-totals-block' )
+			.locator( '.wc-block-components-totals-taxes' )
+			.getByText( 'Tax' );
+		const orderTaxRow = page.getByText( 'Tax:' );
 
-		try {
-			// Turn off tax display.
-			await requestUtils.rest( {
-				method: 'PUT',
-				path: 'wc/v3/settings/general/woocommerce_calc_taxes',
-				data: { value: 'no' },
-			} );
-			await frontendUtils.goToShop();
-			await frontendUtils.addToCart( DISCOUNTED_PRODUCT_NAME );
-			await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
+		await test.step( 'tax is hidden when the option is off', async () => {
+			await overrideOptions( context, { woocommerce_calc_taxes: 'no' } );
+			await page.goto( `/?add-to-cart=${ productId }` );
+
 			await frontendUtils.goToCart();
+			await expect(
+				page.locator( '.wp-block-woocommerce-cart-totals-block' )
+			).toBeVisible();
+			await expect( cartTaxRow ).toBeHidden();
 
-			let cartSidebar = page.locator(
-				'.wp-block-woocommerce-cart-totals-block'
-			);
-			const taxRow = cartSidebar
-				.locator( '.wc-block-components-totals-taxes' )
-				.getByText( 'Tax' );
-			await expect( taxRow ).toBeHidden();
-
-			// Move to Checkout and look for Tax row.
 			await frontendUtils.goToCheckout();
-			let checkoutSidebar = page.locator(
-				'.wp-block-woocommerce-checkout-totals-block'
-			);
-			const checkoutTaxRow = checkoutSidebar
-				.locator( '.wc-block-components-totals-taxes' )
-				.getByText( 'Tax' );
+			await expect(
+				page.locator( '.wp-block-woocommerce-checkout-totals-block' )
+			).toBeVisible();
 			await expect( checkoutTaxRow ).toBeHidden();
 
-			// Check out and look for tax on order confirmation page.
 			await checkoutPageObject.fillInCheckoutWithTestData();
 			await checkoutPageObject.placeOrder();
-			const taxOnOrderConfirmation = page.getByText( 'Tax:' );
-			await expect( taxOnOrderConfirmation ).toBeHidden();
+			await expect( orderTaxRow ).toBeHidden();
+		} );
 
-			// Empty the cart (it should be empty already, but just in case).
-			await frontendUtils.emptyCart();
+		await test.step( 'tax is visible when the option is on', async () => {
+			await overrideOptions( context, { woocommerce_calc_taxes: 'yes' } );
+			await page.goto( `/?add-to-cart=${ productId }` );
 
-			// Turn on tax display.
-			await requestUtils.rest( {
-				method: 'PUT',
-				path: 'wc/v3/settings/general/woocommerce_calc_taxes',
-				data: { value: 'yes' },
-			} );
-			await frontendUtils.goToShop();
-			await frontendUtils.addToCart( DISCOUNTED_PRODUCT_NAME );
-			await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
 			await frontendUtils.goToCart();
+			await expect( cartTaxRow ).toBeVisible();
 
-			cartSidebar = page.locator(
-				'.wp-block-woocommerce-cart-totals-block'
-			);
-			const visibleTaxRow = cartSidebar
-				.locator( '.wc-block-components-totals-taxes' )
-				.getByText( 'Tax' );
-			await expect( visibleTaxRow ).toBeVisible();
-
-			// Move to Checkout and look for Tax row.
 			await frontendUtils.goToCheckout();
-			checkoutSidebar = page.locator(
-				'.wp-block-woocommerce-checkout-totals-block'
-			);
-			const visibleCheckoutTaxRow = checkoutSidebar
-				.locator( '.wc-block-components-totals-taxes' )
-				.getByText( 'Tax' );
-			await expect( visibleCheckoutTaxRow ).toBeVisible();
+			await expect( checkoutTaxRow ).toBeVisible();
 
-			// Check out and look for tax on order confirmation page.
 			await checkoutPageObject.fillInCheckoutWithTestData();
 			await checkoutPageObject.placeOrder();
-			const visibleTaxOnOrderConfirmation = page.getByText( 'Tax:' );
-			await expect( visibleTaxOnOrderConfirmation ).toBeVisible();
-		} finally {
-			// Restore the store-wide baseline: tax calculation on, and no
-			// standard-class rate for the specs that run after this one. Nested so a
-			// failed option write still reaches the rate delete.
-			try {
-				await requestUtils.rest( {
-					method: 'PUT',
-					path: 'wc/v3/settings/general/woocommerce_calc_taxes',
-					data: { value: 'yes' },
-				} );
-			} finally {
-				await requestUtils.rest( {
-					method: 'DELETE',
-					path: `wc/v3/taxes/${ taxRateId }`,
-					params: { force: true },
-				} );
-			}
-		}
+			await expect( orderTaxRow ).toBeVisible();
+		} );
 	} );
 } );
