@@ -244,6 +244,29 @@ class WC_Term_Functions_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The standard term count counts only products, not other post types that share the taxonomy.
+	 */
+	public function test_standard_term_count_ignores_other_post_types(): void {
+		register_post_type( 'wc_test_addon', array( 'taxonomies' => array( 'product_cat', 'product_tag' ) ) );
+
+		try {
+			$addon_id = self::factory()->post->create(
+				array(
+					'post_type'   => 'wc_test_addon',
+					'post_status' => 'publish',
+				)
+			);
+			wp_set_object_terms( $addon_id, array( $this->terms['child1']['term_id'] ), 'product_cat' );
+			wp_set_object_terms( $addon_id, array( $this->terms['tag1']['term_id'] ), 'product_tag' );
+
+			$this->assertSame( 1, get_term( $this->terms['child1']['term_id'], 'product_cat' )->count, 'The category count should only include its one product.' );
+			$this->assertSame( 2, get_term( $this->terms['tag1']['term_id'], 'product_tag' )->count, 'The tag count should only include its two products.' );
+		} finally {
+			unregister_post_type( 'wc_test_addon' );
+		}
+	}
+
+	/**
 	 * @testdox Featured term ID matches current site.
 	 */
 	public function test_get_product_visibility_term_ids_includes_featured(): void {
