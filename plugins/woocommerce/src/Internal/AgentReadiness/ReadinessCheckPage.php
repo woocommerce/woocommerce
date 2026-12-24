@@ -83,9 +83,19 @@ class ReadinessCheckPage {
 		'product_return_policy_schema'   => 'product_jsonld_present',
 		'product_shipping_schema'        => 'product_jsonld_present',
 		'product_buy_action_schema'      => 'product_jsonld_present',
+		'product_review_markup'          => 'product_jsonld_present',
+		'product_gtin_jsonld'            => 'product_jsonld_present',
+		'product_brand_jsonld'           => 'product_jsonld_present',
+		'schema_matches_product'         => 'product_jsonld_present',
 		'llms_txt_valid'                 => 'llms_txt_present',
 		'llms_txt_links_resolve'         => 'llms_txt_present',
 	);
+
+	/**
+	 * Checks in CHECK_NEEDS that only fail on a page that has product details. Each check stops at its own
+	 * first failing page, so a failure here is a separate problem on another sampled product, and is shown.
+	 */
+	private const FAILS_ON_ITS_OWN = array( 'product_review_markup', 'product_gtin_jsonld', 'product_brand_jsonld', 'schema_matches_product' );
 
 	/**
 	 * Scanned checks left out while a setup step with the same cause fails, so it shows once: WordPress
@@ -649,6 +659,9 @@ class ReadinessCheckPage {
 					}
 					if ( false === ( $steps[ self::SAME_CAUSE[ $check['id'] ] ?? '' ] ?? null ) ) {
 						return false;
+					}
+					if ( false === $check['ok'] && in_array( $check['id'], self::FAILS_ON_ITS_OWN, true ) ) {
+						return true;
 					}
 					$needs = self::CHECK_NEEDS[ $check['id'] ] ?? null;
 					return null === $needs || false !== ( $results[ $needs ] ?? null );

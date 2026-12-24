@@ -287,26 +287,28 @@ class StoreOutputChecks {
 				'fix_url' => '',
 			),
 			array(
-				'id'      => 'product_jsonld_present',
-				'group'   => 'understand',
-				'test'    => fn( StoreResponses $responses ): ?bool => $this->with_products( $responses, static fn( array $products ): bool => array() !== $products ),
-				'blocks'  => 'discovery',
-				'name'    => __( 'A recent product page has product structured data', 'woocommerce' ),
-				'label'   => __( 'A recent product page has no product structured data', 'woocommerce' ),
-				'why'     => __( 'Shopping crawlers and search engines read the product\'s JSON-LD to get its name, price and stock without guessing from the page.', 'woocommerce' ),
-				'fix'     => __( 'WooCommerce adds it to the product page. Check whether your theme or an SEO plugin turns WooCommerce\'s structured data off.', 'woocommerce' ),
-				'fix_url' => '',
-				'seen_at' => 'product',
+				'id'       => 'product_jsonld_present',
+				'group'    => 'understand',
+				'test'     => fn( StoreResponses $responses ): ?bool => $this->with_products( $responses, static fn( array $products ): bool => array() !== $products ),
+				'blocks'   => 'discovery',
+				'name'     => __( 'A recent product page has product structured data', 'woocommerce' ),
+				'label'    => __( 'A recent product page has no product structured data', 'woocommerce' ),
+				'why'      => __( 'Shopping crawlers and search engines read the product\'s JSON-LD to get its name, price and stock without guessing from the page.', 'woocommerce' ),
+				'fix'      => __( 'WooCommerce adds it to the product page. Check whether your theme or an SEO plugin turns WooCommerce\'s structured data off.', 'woocommerce' ),
+				'fix_url'  => '',
+				// WooCommerce prints it on every product page, so a page without it points to a theme or plugin removing it.
+				'conflict' => true,
+				'seen_at'  => 'product',
 			),
 			array(
 				'id'       => 'product_jsonld_from_core',
 				'group'    => 'understand',
-				'test'     => fn( StoreResponses $responses ): ?bool => $this->with_products( $responses, static fn( array $products ): ?bool => array() === $products ? null : self::has_only_core_product( $products, $responses ) ),
+				'test'     => fn( StoreResponses $responses ): ?bool => $this->with_products( $responses, static fn( array $products ): ?bool => array() === $products ? false : self::has_only_core_product( $products, $responses ) ),
 				'blocks'   => 'discovery',
 				'name'     => __( 'Product structured data comes from WooCommerce, once', 'woocommerce' ),
-				'label'    => __( 'Something replaces or repeats WooCommerce\'s product structured data', 'woocommerce' ),
-				'why'      => __( 'AI assistants may read values that differ from your product, or two versions of it.', 'woocommerce' ),
-				'fix'      => __( 'Usually an SEO plugin or your theme. Check its schema settings; if you chose this, you can ignore it.', 'woocommerce' ),
+				'label'    => __( 'Something removes, replaces or repeats WooCommerce\'s product structured data', 'woocommerce' ),
+				'why'      => __( 'AI assistants may read values that differ from your product, two versions of it, or none.', 'woocommerce' ),
+				'fix'      => __( 'Usually an SEO plugin or your theme. Check its schema settings; if you chose to use its product details instead, you can ignore it.', 'woocommerce' ),
 				'fix_url'  => '',
 				'conflict' => true,
 				'seen_at'  => 'product',
@@ -2419,7 +2421,7 @@ class StoreOutputChecks {
 	}
 
 	/**
-	 * Whether the focused product's page has its rating in its JSON-LD. Null when the page didn't load or was cut off.
+	 * Whether the focused product's page has its rating in its JSON-LD. Null when the page didn't load, was cut off or has no Product items.
 	 *
 	 * @param StoreResponses $responses Store responses.
 	 */
@@ -2429,7 +2431,11 @@ class StoreOutputChecks {
 		if ( null === $page || null === $product ) {
 			return null;
 		}
-		foreach ( self::naming( JsonLd::items( $page['body'], 'Product', 'ProductGroup' ), $product ) as $item ) {
+		$items = JsonLd::items( $page['body'], 'Product', 'ProductGroup' );
+		if ( array() === $items ) {
+			return null;
+		}
+		foreach ( self::naming( $items, $product ) as $item ) {
 			if ( ! empty( $item['aggregateRating'] ) || ! empty( $item['review'] ) ) {
 				return true;
 			}
