@@ -419,7 +419,6 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 			)
 		);
 
-		// Size L is only available in Red, so the saved Blue default is dropped.
 		$markup = $this->render_with_query(
 			$variable_product,
 			array( 'attribute_pa_size' => 'l-slug' ),
@@ -484,7 +483,6 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 		$variable_product = wc_get_product( $product_id );
 		$this->assertInstanceOf( \WC_Product_Variable::class, $variable_product );
 
-		// Link size L, and the default color stays because the L variation accepts any color.
 		$this->assert_selected_values(
 			$variable_product,
 			array( 'attribute_pa_size' => 'l-slug' ),
@@ -554,9 +552,7 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	/**
 	 * Data provider for the custom attribute initial selection tests.
 	 *
-	 * Custom attributes are not taxonomies, so their values are the option text
-	 * rather than a term slug. The digit only sets cover values such as a waist
-	 * size, which PHP turns into integer keys when they index an array.
+	 * The digit only values cover option text that PHP turns into integer array keys.
 	 *
 	 * @return array<string, array{0: array<string, array>, 1: array<string, string>, 2: array<string, string>}>
 	 */
@@ -709,9 +705,6 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	/**
 	 * Create a variable product with Size, Color and Fit and only the L/Red/Slim and S/Blue/Slim variations.
 	 *
-	 * The S/Blue/Slim default fits on its own, so asking for size L through the
-	 * link leaves the Color default unusable while the Fit default still fits.
-	 *
 	 * @return \WC_Product_Variable
 	 */
 	private function create_three_attribute_product(): \WC_Product_Variable {
@@ -766,9 +759,6 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	/**
 	 * Create a variable product that uses custom attributes rather than taxonomies.
 	 *
-	 * Custom attribute values are the option text ("Cotton"), not a term slug,
-	 * both on the product and in the variation meta.
-	 *
 	 * @param array $product_spec Attributes keyed by name, variations and default attributes.
 	 * @return \WC_Product_Variable
 	 */
@@ -817,10 +807,6 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 
 	/**
 	 * Assert the starting selection of every named attribute, in the hidden input and in the block context.
-	 *
-	 * Both are checked because the hidden input carries the selection into a
-	 * legacy form POST while the context `selectedValue` is what seeds the
-	 * client store, so the two have to agree.
 	 *
 	 * @param \WC_Product_Variable $variable_product Variable product to use as context.
 	 * @param array                $query            Query string values to place in $_GET.
@@ -913,7 +899,7 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 
 			if ( preg_match_all( '/<button\b[^>]*>/', $row_markup, $buttons ) ) {
 				foreach ( $buttons[0] as $button ) {
-					// The chips template holds a button with no rendered value, so skip it.
+					// Skip the chips template button, which has no value.
 					if ( ! preg_match( '/\svalue="([^"]*)"/', $button, $value_match ) || ! preg_match( '/\saria-checked="([^"]*)"/', $button, $checked_match ) ) {
 						continue;
 					}
@@ -932,8 +918,6 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 
 	/**
 	 * Read the attribute terms marked as selected in the context of every attribute row.
-	 *
-	 * Needs the attribute terms probe inner block to be registered and rendered.
 	 *
 	 * @param string $markup Rendered block output.
 	 * @return array<string, array<int, string>> Values of the terms with `isSelected`, keyed by hidden input name.
@@ -965,9 +949,6 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 
 	/**
 	 * Split rendered block output into one chunk per attribute row.
-	 *
-	 * The rows are siblings, so a chunk runs from one row wrapper to the next.
-	 * Reading a row on its own keeps it from being paired with another row's markup.
 	 *
 	 * @param string $markup Rendered block output.
 	 * @return array<int, string> Markup of each attribute row, in render order.
@@ -1018,8 +999,7 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 				continue;
 			}
 
-			// The Interactivity API drops the "value" attribute when the selection
-			// is empty, so a missing attribute means no value is selected.
+			// The Interactivity API drops an empty "value" attribute.
 			$value = preg_match( '/\svalue="([^"]*)"/', $input, $value_match ) ? $value_match[1] : '';
 
 			$values[ $name_match[1] ] = $value;

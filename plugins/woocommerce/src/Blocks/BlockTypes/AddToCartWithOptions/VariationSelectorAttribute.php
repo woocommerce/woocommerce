@@ -66,8 +66,6 @@ class VariationSelectorAttribute extends AbstractBlock {
 
 		$available_values_by_attribute = $this->get_available_variation_values_by_attribute_slug( $variation_maps );
 
-		// Build the terms of every row before choosing any starting value, so the
-		// starting values can be resolved across all rows together.
 		$rows = array();
 		foreach ( $product_attributes as $product_attribute_name => $product_attribute_terms ) {
 			$attribute_slug = wc_variation_attribute_name( $product_attribute_name );
@@ -88,10 +86,6 @@ class VariationSelectorAttribute extends AbstractBlock {
 		foreach ( $rows as $row ) {
 			$selected_value = $selected_values[ $row['slug'] ];
 
-			// The terms carry the product default in `isSelected` so the resolver
-			// above can read it. Replace it with the value that was actually kept
-			// before the terms reach the block context, so inner blocks never see
-			// a selection the shopper does not have.
 			$row['terms'] = $this->mark_selected_term( $row['terms'], $selected_value );
 
 			$content .= $this->render_attribute_row( $row, $selected_value, $inner_blocks, $attributes );
@@ -282,10 +276,9 @@ class VariationSelectorAttribute extends AbstractBlock {
 	/**
 	 * Resolve the starting value of every attribute row together.
 	 *
-	 * URL values are considered before product defaults, and each group is read
-	 * in the order the attributes appear on the page. A value is kept only when
-	 * an available variation matches it together with the values already kept.
-	 * An attribute with a URL value never falls back to its default.
+	 * URL values come before product defaults, and a value is kept only when an
+	 * available variation matches it together with the values already kept. An
+	 * attribute with a URL value never falls back to its default.
 	 *
 	 * @param array $rows           Rows with their slug and filtered terms.
 	 * @param array $variation_maps Attribute value maps, one per available variation.
@@ -367,8 +360,7 @@ class VariationSelectorAttribute extends AbstractBlock {
 	/**
 	 * Whether one variation matches all of the given attribute values.
 	 *
-	 * An empty value on the variation, or no value at all, means "Any" and
-	 * matches everything.
+	 * An empty or missing value on the variation means "Any".
 	 *
 	 * @param array $variation_values Attribute values of the variation keyed by slug.
 	 * @param array $required_values  Required attribute values keyed by slug.
@@ -376,8 +368,6 @@ class VariationSelectorAttribute extends AbstractBlock {
 	 */
 	private function variation_matches_values( array $variation_values, array $required_values ): bool {
 		foreach ( $required_values as $slug => $value ) {
-			// An attribute the variation does not store, or stores empty, means Any,
-			// so it places no constraint on the match.
 			if ( ! array_key_exists( $slug, $variation_values ) || '' === $variation_values[ $slug ] ) {
 				continue;
 			}
