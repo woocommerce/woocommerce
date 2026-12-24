@@ -361,9 +361,9 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			$price = (float) $product['raw_price'];
 
 			if ( 'theme' === $type ) {
-				$theme     = $local['themes_by_product_id'][ (int) $product['id'] ] ?? $local['themes_by_slug'][ $product['slug'] ] ?? null;
-				$installed = null !== $theme;
-				$active    = $installed && in_array( $theme, array( get_stylesheet(), get_template() ), true );
+				$themes    = $local['themes_by_product_id'][ (int) $product['id'] ] ?? $local['themes_by_slug'][ $product['slug'] ] ?? array();
+				$installed = array() !== $themes;
+				$active    = array() !== array_intersect( $themes, array( get_stylesheet(), get_template() ) );
 			} else {
 				$files     = $local['plugins_by_product_id'][ (int) $product['id'] ] ?? $local['plugins_by_slug'][ $product['slug'] ] ?? array();
 				$installed = array() !== $files;
@@ -440,9 +440,9 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 	}
 
 	/**
-	 * Index installed plugins (by file) and themes (by folder) by their WooCommerce.com product ID and by their folder name, each of which can match several plugin files.
+	 * Index installed plugins (by file) and themes (by folder) by their WooCommerce.com product ID and by their folder name; a product ID can match several copies.
 	 *
-	 * @return array{plugins_by_product_id: array<int, string[]>, plugins_by_slug: array<string, string[]>, themes_by_product_id: array<int, string>, themes_by_slug: array<string, string>}
+	 * @return array{plugins_by_product_id: array<int, string[]>, plugins_by_slug: array<string, string[]>, themes_by_product_id: array<int, string[]>, themes_by_slug: array<string, string[]>}
 	 */
 	private static function get_local_products(): array {
 		self::load_helper();
@@ -459,12 +459,12 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 
 		$themes_by_product_id = array();
 		foreach ( \WC_Helper::get_local_woo_themes() as $data ) {
-			$themes_by_product_id[ (int) $data['_product_id'] ] = (string) $data['_stylesheet'];
+			$themes_by_product_id[ (int) $data['_product_id'] ][] = (string) $data['_stylesheet'];
 		}
 
 		$themes_by_slug = array();
 		foreach ( array_keys( wp_get_themes() ) as $stylesheet ) {
-			$themes_by_slug[ (string) $stylesheet ] = (string) $stylesheet;
+			$themes_by_slug[ (string) $stylesheet ] = array( (string) $stylesheet );
 		}
 
 		return array(

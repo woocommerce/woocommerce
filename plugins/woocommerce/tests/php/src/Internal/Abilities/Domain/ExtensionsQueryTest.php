@@ -624,6 +624,42 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a theme as active when any installed copy with its product ID is the active theme.
+	 */
+	public function test_reports_theme_active_when_any_copy_with_the_product_id_is_active(): void {
+		$copies = new \ReflectionProperty( WC_Helper::class, 'local_woo_themes_cache' );
+		$copies->setAccessible( true );
+		$copies->setValue(
+			null,
+			array(
+				get_stylesheet() . '/style.css' => array(
+					'_stylesheet' => get_stylesheet(),
+					'_product_id' => 18716,
+				),
+				'tsubaki-backup/style.css'      => array(
+					'_stylesheet' => 'tsubaki-backup',
+					'_product_id' => 18716,
+				),
+			)
+		);
+		$this->bodies['*'] = $this->search_body(
+			array(
+				$this->product(
+					array(
+						'type' => 'theme',
+						'slug' => 'tsubaki',
+					)
+				),
+			)
+		);
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertTrue( $extension['installed'] );
+		$this->assertTrue( $extension['active'] );
+	}
+
+	/**
 	 * @testdox Should not link an installed paid product to the cart.
 	 */
 	public function test_offers_no_purchase_link_when_installed(): void {
