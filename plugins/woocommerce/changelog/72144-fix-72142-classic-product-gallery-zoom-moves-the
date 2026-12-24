@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop product image zoom from worsening the Cumulative Layout Shift score on product pages.
