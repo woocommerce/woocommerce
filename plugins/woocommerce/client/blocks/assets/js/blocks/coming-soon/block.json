@@ -16,6 +16,9 @@
 		}
 	},
 	"supports": {
+		"interactivity": {
+			"clientNavigation": true
+		},
 		"color": {
 			"background": true,
 			"text": true
