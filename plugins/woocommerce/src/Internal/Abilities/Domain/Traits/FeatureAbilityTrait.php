@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsQuery;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\PluginUtil;
@@ -45,8 +46,7 @@ trait FeatureAbilityTrait {
 			'updatable'    => self::is_updatable( $feature ),
 		);
 
-		// This feature only collects plugin compatibility. Its state says nothing about the blocks, which are always available.
-		if ( 'cart_checkout_blocks' !== $id ) {
+		if ( empty( $feature['compatibility_only'] ) ) {
 			$item['enabled'] = $feature['is_enabled'] && ! self::is_fixed_off( $feature );
 		}
 
@@ -69,7 +69,8 @@ trait FeatureAbilityTrait {
 	}
 
 	/**
-	 * Extensions register features too, so only a strict true counts as the opt-in.
+	 * Extensions register features too, so only a strict true counts as the opt-in. As for settings, a value that
+	 * the definition supplies takes precedence over the stored one, so the feature cannot be changed.
 	 *
 	 * @param array $feature Feature definition.
 	 * @return bool
@@ -77,7 +78,8 @@ trait FeatureAbilityTrait {
 	private static function is_updatable( array $feature ): bool {
 		return is_array( $feature['abilities'] ?? null )
 			&& true === ( $feature['abilities']['write'] ?? false )
-			&& ! self::is_fixed_off( $feature );
+			&& empty( $feature['compatibility_only'] )
+			&& ! SettingsQuery::has_supplied_value( (array) ( $feature['setting'] ?? array() ) );
 	}
 
 	/**

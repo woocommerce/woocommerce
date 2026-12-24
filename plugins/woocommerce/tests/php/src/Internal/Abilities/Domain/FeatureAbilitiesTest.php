@@ -177,10 +177,16 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not report a state for the cart and checkout blocks, which have no switch.
+	 * @testdox Should not report a state for $id, which only collects plugin compatibility.
+	 * @testWith ["cart_checkout_blocks"]
+	 *           ["extension_feature"]
+	 *
+	 * @param string $id Feature ID.
 	 */
-	public function test_query_omits_state_without_switch(): void {
-		$feature = $this->query_feature( 'cart_checkout_blocks' );
+	public function test_query_omits_state_without_switch( string $id ): void {
+		$this->register_extension_feature( array( 'compatibility_only' => true ) );
+
+		$feature = $this->query_feature( $id );
 
 		$this->assertArrayNotHasKey( 'enabled', $feature );
 		$this->assertArrayHasKey( 'incompatible_plugins', $feature );
@@ -199,24 +205,21 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	 * @testdox Should return what is lost while a feature is off, and omit it when nothing is.
 	 */
 	public function test_query_returns_what_is_lost_while_off(): void {
-		$this->assertStringContainsString( 'source', $this->query_feature( 'order_attribution' )['lost_while_off'] );
+		$this->assertStringContainsString( 'Orders placed and customers registered', $this->query_feature( 'order_attribution' )['lost_while_off'] );
 		$this->assertStringContainsString( 'cost of goods', $this->query_feature( 'cost_of_goods_sold' )['lost_while_off'] );
 		$this->assertArrayNotHasKey( 'lost_while_off', $this->query_feature( 'blueprint' ) );
 	}
 
 	/**
-	 * @testdox Should let an agent change a registered feature only when its opt-in is exactly true and its state is not fixed.
+	 * @testdox Should let an agent change a registered feature only when its opt-in is exactly true and the stored state decides.
 	 *
 	 * @dataProvider provider_opt_ins
 	 *
-	 * @param array $args     Opt-in part of the feature definition.
+	 * @param array $args     Part of the feature definition that decides.
 	 * @param bool  $expected Whether the feature can be changed.
 	 */
 	public function test_update_requires_opt_in( array $args, bool $expected ): void {
-		$controller = new FeaturesController();
-		$controller->init( wc_get_container()->get( LegacyProxy::class ), wc_get_container()->get( PluginUtil::class ) );
-		$controller->add_feature_definition( 'extension_feature', 'Extension feature', $args + array( 'default_plugin_compatibility' => 'compatible' ) );
-		wc_get_container()->replace( FeaturesController::class, $controller );
+		$this->register_extension_feature( $args );
 
 		$this->assertSame( $expected, $this->query_feature( 'extension_feature' )['updatable'] );
 
@@ -238,15 +241,36 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	 */
 	public function provider_opt_ins(): array {
 		return array(
-			'true'         => array( array( 'abilities' => array( 'write' => true ) ), true ),
-			'missing'      => array( array(), false ),
-			'string'       => array( array( 'abilities' => array( 'write' => 'yes' ) ), false ),
-			'not an array' => array( array( 'abilities' => true ), false ),
-			'object'       => array( array( 'abilities' => (object) array( 'write' => true ) ), false ),
-			'fixed off'    => array(
+			'true'               => array( array( 'abilities' => array( 'write' => true ) ), true ),
+			'missing'            => array( array(), false ),
+			'string'             => array( array( 'abilities' => array( 'write' => 'yes' ) ), false ),
+			'not an array'       => array( array( 'abilities' => true ), false ),
+			'object'             => array( array( 'abilities' => (object) array( 'write' => true ) ), false ),
+			'supplied value'     => array(
 				array(
 					'abilities' => array( 'write' => true ),
 					'setting'   => array( 'value' => 'no' ),
+				),
+				false,
+			),
+			'supplied callback'  => array(
+				array(
+					'abilities' => array( 'write' => true ),
+					'setting'   => array( 'value' => static fn() => 'yes' ),
+				),
+				false,
+			),
+			'other setting part' => array(
+				array(
+					'abilities' => array( 'write' => true ),
+					'setting'   => array( 'desc_tip' => static fn() => 'Tip' ),
+				),
+				true,
+			),
+			'compatibility only' => array(
+				array(
+					'abilities'          => array( 'write' => true ),
+					'compatibility_only' => true,
 				),
 				false,
 			),
@@ -402,6 +426,18 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	 */
 	private function query_feature( string $id ): array {
 		return $this->query->execute( array( 'include' => array( $id ) ) )['features'][0];
+	}
+
+	/**
+	 * Register extension_feature in a new features controller, as an extension would.
+	 *
+	 * @param array $args Feature definition.
+	 */
+	private function register_extension_feature( array $args ): void {
+		$controller = new FeaturesController();
+		$controller->init( wc_get_container()->get( LegacyProxy::class ), wc_get_container()->get( PluginUtil::class ) );
+		$controller->add_feature_definition( 'extension_feature', 'Extension feature', $args + array( 'default_plugin_compatibility' => 'compatible' ) );
+		wc_get_container()->replace( FeaturesController::class, $controller );
 	}
 
 	/**
