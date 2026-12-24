@@ -294,14 +294,30 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 		// Filter out product variations.
 		if ( isset( $product ) && 'true' === $this->request['order_item_display_meta'] ) {
-			$order_item_name   = $data['name'];
+			$order_item_name = $data['name'];
+
+			// Only the variation's attributes can be part of its name. Other meta, such as product add-on
+			// fields, is always kept, even when its value also appears in the name. Each attribute is matched
+			// by the key WC_Order_Item_Product::set_variation() stores for it, or by its plain name.
+			$variation_attribute_keys = array();
+			if ( $product && $product->is_type( ProductType::VARIATION ) ) {
+				foreach ( array_keys( (array) $product->get_attributes() ) as $attribute_name ) {
+					$variation_attribute_keys[] = rawurldecode( str_replace( 'attribute_', '', 'attribute_' . $attribute_name ) );
+					$variation_attribute_keys[] = rawurldecode( (string) $attribute_name );
+				}
+			}
+
 			$data['meta_data'] = array_filter(
 				$data['meta_data'],
-				function ( $meta ) use ( $product, $order_item_name ) {
+				function ( $meta ) use ( $product, $order_item_name, $variation_attribute_keys ) {
 					$display_value = wp_kses_post( rawurldecode( (string) $meta->value ) );
+					$meta_key      = rawurldecode( (string) $meta->key );
 
-					// Skip items with values already in the product details area of the product name.
-					if ( $product && $product->is_type( ProductType::VARIATION ) && wc_is_attribute_in_product_name( $display_value, $order_item_name, $product ) ) {
+					// Skip variation attributes with values already in the product details area of the product name.
+					// Keys saved with the "attribute_" prefix still on them are matched without that prefix.
+					$meta_key_without_prefix = str_starts_with( $meta_key, 'attribute_' ) ? substr( $meta_key, strlen( 'attribute_' ) ) : $meta_key;
+					$is_variation_attribute  = in_array( $meta_key, $variation_attribute_keys, true ) || in_array( $meta_key_without_prefix, $variation_attribute_keys, true );
+					if ( $is_variation_attribute && wc_is_attribute_in_product_name( $display_value, $order_item_name, $product ) ) {
 						return false;
 					}
 

@@ -203,6 +203,157 @@ class WC_REST_Order_V2_Controller_Test extends WC_REST_Unit_Test_case {
 	}
 
 	/**
+	 * Test that `order_item_display_meta` keeps other item meta, such as an add-on field, whose value also
+	 * appears in the variation name.
+	 */
+	public function test_order_item_display_meta_keeps_non_attribute_meta_matching_the_variation_name() {
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Gift Tee',
+			array( 'pa_colour' => 'black' ),
+			array( 'colour' => array( 'black', 'white' ) )
+		);
+
+		try {
+			$order   = new WC_Order();
+			$item_id = $order->add_product( $variation, 1 );
+			$order->save();
+
+			$item = $order->get_item( $item_id );
+			$item->add_meta_data( 'Gift wrap', 'Black' );
+			$item->save();
+
+			$request = new WP_REST_Request( 'GET', '/wc/v2/orders/' . $order->get_id() );
+			$request->set_param( 'order_item_display_meta', 'true' );
+			$response = $this->server->dispatch( $request );
+
+			$this->assertEquals( 200, $response->get_status() );
+
+			$response_data = $response->get_data();
+			$line_item     = current( $response_data['line_items'] );
+
+			$this->assertSame( 'Gift Tee - black', $line_item['name'] );
+			$this->assertSame(
+				array( 'Gift wrap' ),
+				array_values( wp_list_pluck( $line_item['meta_data'], 'key' ) ),
+				'The colour is already in the item name, but the gift wrap field is not an attribute and must be kept.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * Attribute names that contain "attribute_".
+	 *
+	 * @return array[]
+	 */
+	public function data_provider_attribute_names_containing_attribute() {
+		return array(
+			'"attribute_" inside the name'           => array( 'my_attribute_colour' ),
+			'"attribute_" formed once it is removed' => array( 'attrattribute_ibute_colour' ),
+		);
+	}
+
+	/**
+	 * Test that `order_item_display_meta` still leaves out a variation attribute whose name contains
+	 * "attribute_" when its value is in the item name.
+	 *
+	 * @dataProvider data_provider_attribute_names_containing_attribute
+	 *
+	 * @param string $attribute_name The attribute name.
+	 */
+	public function test_order_item_display_meta_leaves_out_attribute_whose_name_contains_attribute( $attribute_name ) {
+		list( $product, $variation ) = $this->create_variation_with_local_attribute( 'Attr Tee', $attribute_name );
+
+		try {
+			$order = new WC_Order();
+			$order->add_product( $variation, 1 );
+			$order->save();
+
+			$request = new WP_REST_Request( 'GET', '/wc/v2/orders/' . $order->get_id() );
+			$request->set_param( 'order_item_display_meta', 'true' );
+			$response = $this->server->dispatch( $request );
+
+			$this->assertEquals( 200, $response->get_status() );
+
+			$response_data = $response->get_data();
+			$line_item     = current( $response_data['line_items'] );
+
+			$this->assertSame( 'Attr Tee - Black', $line_item['name'] );
+			$this->assertSame( array(), $line_item['meta_data'], 'The colour is already in the item name.' );
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * Test that `order_item_display_meta` only removes a leading "attribute_" when matching keys: an attribute
+	 * saved with that prefix is left out, but a separate field whose key contains "attribute_" is kept.
+	 */
+	public function test_order_item_display_meta_matches_only_a_leading_attribute_prefix() {
+		list( $product, $variation ) = $this->create_variation_with_local_attribute( 'Prefix Tee', 'my_colour' );
+
+		try {
+			$order   = new WC_Order();
+			$item_id = $order->add_product( $variation, 1 );
+			$order->save();
+
+			$item = $order->get_item( $item_id );
+			$item->add_meta_data( 'attribute_my_colour', 'Black' );
+			$item->add_meta_data( 'my_attribute_colour', 'Black' );
+			$item->save();
+
+			$request = new WP_REST_Request( 'GET', '/wc/v2/orders/' . $order->get_id() );
+			$request->set_param( 'order_item_display_meta', 'true' );
+			$response = $this->server->dispatch( $request );
+
+			$this->assertEquals( 200, $response->get_status() );
+
+			$response_data = $response->get_data();
+			$line_item     = current( $response_data['line_items'] );
+
+			$this->assertSame( 'Prefix Tee - Black', $line_item['name'] );
+			$this->assertSame(
+				array( 'my_attribute_colour' ),
+				array_values( wp_list_pluck( $line_item['meta_data'], 'key' ) ),
+				'Only the separate field is kept. The colour is in the item name, with or without the "attribute_" prefix.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * Creates a variable product with one custom (local) attribute, and its "Black" variation.
+	 *
+	 * @param string $product_name   The product name.
+	 * @param string $attribute_name The attribute name.
+	 * @return array The product and the variation.
+	 */
+	private function create_variation_with_local_attribute( $product_name, $attribute_name ) {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( $attribute_name );
+		$attribute->set_options( array( 'Black', 'White' ) );
+		$attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_name( $product_name );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( sanitize_title( $attribute_name ) => 'Black' ) );
+		$variation->set_regular_price( '10' );
+		$variation->save();
+
+		return array( $product, wc_get_product( $variation->get_id() ) );
+	}
+
+	/**
 	 * Test that the `include_meta` param filters the `meta_data` prop correctly.
 	 */
 	public function test_collection_param_include_meta() {
