@@ -48,7 +48,7 @@ export type CartItemError = {
 	 * `unknown_error` fallback. Absent on whole-batch/transport failures.
 	 */
 	code?: string;
-	/** Human-readable failure description. Always non-empty. */
+	/** Human-readable failure description, as HTML. Always non-empty. */
 	message: string;
 };
 

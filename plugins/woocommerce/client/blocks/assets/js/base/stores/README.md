@@ -355,7 +355,7 @@ if ( productScope.draftCartItem ) {
 -   To change a selection, assign a new list; do not change the one you read. It is a copy, so a change made in it reaches no scope and no record.
 -   An id written as text, such as the value of a `<select>`, is stored as its number.
 -   Writing a different `productId` leaves the scope with no selection until one is written, whatever it declares, and keeps the record's quantity and extension props.
--   Writing `null` as the product, or an empty text such as the value of a `<select>`'s placeholder option, means that nothing is chosen: every scope of the name has no product, selection or cart line, whatever it declares, and adding its draft is refused. Two ways lead back to the declared product: deleting the record, which brings back the declared selection too, or writing that product's id, which leaves the scope with no selection.
+-   Writing `null` as the product, or anything else that is not a positive number or the text of one, means that nothing is chosen, and the record holds `null`. An empty text, 0, `"0"`, `false` and a text that is not a number all count, so the value of a `<select>`'s placeholder can be written as it is, also when the option has no `value` and gives its label. Then every scope of the name has no product, selection or cart line, whatever it declares, and adding its draft is refused. Two ways lead back to the declared product: deleting the record, which brings back the declared selection too, or writing that product's id, which leaves the scope with no selection.
 -   Deleting an extension prop from `draftCartItem` removes it from the record, and deleting `quantity` returns it to 1. Deleting `id` or `variation` throws; write them instead.
 -   To return a scope to its declaration or the template, delete its record: `delete state.productScopes[ scopeName ]`.
 -   A scope without a name, every cart row included, is read-only: each assignment throws and changes nothing.
@@ -473,7 +473,7 @@ $state = wp_interactivity_state( 'woocommerce' );
 $scope = $state['findProductScope']( array( 'productId' => 22, 'variation' => null, 'scopeName' => 'tshirt-page', 'cartItemKey' => null ) );
 ```
 
-A server seeds records and the page's template the same way. A record without an `id`, such as one with only a quantity, leaves each scope its declared product, and one with a `null` `id` gives the scope no product:
+A server seeds records and the page's template the same way. A record without an `id`, such as one with only a quantity, leaves each scope its declared product until the first write, which records the product of the scope that writes. One with a `null` `id` gives the scope no product:
 
 ```php
 wp_interactivity_state(
@@ -513,7 +513,7 @@ export type CartItemError = {
 	/** Server error code for a per-item rejection (e.g. `woocommerce_rest_product_out_of_stock`),
 	 *  or the batcher's `unknown_error` fallback. Absent on whole-batch/transport failures. */
 	code?: string;
-	/** Human-readable failure description. Always present. */
+	/** Human-readable failure description, as HTML. Always present. */
 	message: string;
 };
 
@@ -540,10 +540,12 @@ const outcome = ( yield cartActions.addCartItem( {
 
 if ( ! outcome.success ) {
 	// outcome.error.code   — may be absent (e.g. transport/whole-batch failures)
-	// outcome.error.message — always present
+	// outcome.error.message — always present, as HTML
 	return;
 }
 ```
+
+`error.message` is HTML, as the error notices show it, so it can hold entities such as `&#039;`. `data-wp-text` would print them as they are.
 
 **`success: true` means the Store API accepted the request — nothing more needs checking.** That includes a brand-new standalone cart line (e.g. a bundle/booking/add-on "meta" line) as much as an incremented existing line, and a silently server-normalized quantity (capped to a maximum, bumped to a minimum/multiple, or forced to one for a sold-individually product) as much as an exact one. The same holds for an update the server applies at a different quantity than the one requested. A caller never needs to inspect or diff cart lines to interpret the outcome.
 
