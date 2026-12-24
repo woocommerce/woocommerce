@@ -594,10 +594,10 @@ final class Contracts {
 	 * @param bool              $unique         When true, add nothing if the key already exists.
 	 * @param ContractLock|null $lock           The caller's lock on this contract, or null for an internal one.
 	 * @return int|null The meta row id; null when `$unique` and the key exists.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters).
+	 * @throws \RuntimeException If the key has characters the meta_key column cannot store, the column cannot be checked, or a read or write fails.
 	 */
 	public static function add_meta( int $contract_id, string $extension_slug, string $key, $value, bool $unique = false, ?ContractLock $lock = null ): ?int {
 		self::assert_scope( $extension_slug, $key );
@@ -618,10 +618,10 @@ final class Contracts {
 	 *                                          value ('' and false included) matches literally.
 	 * @param ContractLock|null $lock           The caller's lock on this contract, or null for an internal one.
 	 * @return bool True when a value was added or changed; false when nothing changed.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters).
+	 * @throws \RuntimeException If the key has characters the meta_key column cannot store, the column cannot be checked, or a read or write fails.
 	 */
 	public static function update_meta( int $contract_id, string $extension_slug, string $key, $value, $prev_value = null, ?ContractLock $lock = null ): bool {
 		self::assert_scope( $extension_slug, $key );
@@ -641,7 +641,7 @@ final class Contracts {
 	 *                                          Any other value ('' and false included) matches literally.
 	 * @param ContractLock|null $lock           The caller's lock on this contract, or null for an internal one.
 	 * @return bool True when at least one value was deleted; false also when no contract of that extension has the id.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
 	 */
@@ -1126,13 +1126,13 @@ final class Contracts {
 	 *
 	 * @param string      $extension_slug The expected owner.
 	 * @param string|null $key            Meta key, or null for a write that takes none.
-	 * @throws ValidationException If the owner is not a valid extension slug or the key is empty.
+	 * @throws ValidationException If the owner is not a valid extension slug, or the key is empty or too long.
 	 */
 	private static function assert_scope( string $extension_slug, ?string $key = null ): void {
 		$validator = new ArgumentValidator();
 		$validator->get_extension_slug( 'extension_slug', $extension_slug );
 		if ( null !== $key ) {
-			$validator->get_non_empty_string( 'key', $key );
+			$validator->get_bounded_string( 'key', $key, ArgumentValidator::META_KEY_MAX_LENGTH );
 		}
 		try {
 			$validator->throw_errors();

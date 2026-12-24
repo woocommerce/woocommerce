@@ -1483,6 +1483,28 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
+	 * @testdox Meta writes refuse a meta key longer than 255 characters with a coded error and stores nothing; one of 255 multibyte characters is stored.
+	 */
+	public function test_meta_writes_refuse_an_over_long_key(): void {
+		$id = $this->contract_with_currency();
+
+		foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
+			$e = $this->assert_validation_errors(
+				static function () use ( $id, $method ): void {
+					Contracts::{$method}( $id, self::EXTENSION_SLUG, str_repeat( 'k', 256 ), 'v' );
+				},
+				array( array( ValidationErrorCode::TOO_LONG, 'key' ) )
+			);
+			$this->assertSame( 'Must be at most 255 characters.', $e->get_errors()->get_error_message( ValidationErrorCode::TOO_LONG ) );
+		}
+		$this->assertSame( array(), Contracts::get_meta( $id ) );
+
+		$longest = str_repeat( 'é', 255 );
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, $longest, 'v' );
+		$this->assertSame( array( $longest => array( 'v' ) ), Contracts::get_meta( $id ) );
+	}
+
+	/**
 	 * @testdox Unlocked meta writes on a contract of another extension write nothing: add and update throw, delete returns false, also while its lock is held.
 	 */
 	public function test_unlocked_meta_writes_on_a_foreign_contract_write_nothing(): void {

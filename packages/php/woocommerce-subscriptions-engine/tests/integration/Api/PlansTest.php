@@ -156,6 +156,7 @@ class PlansTest extends EngineIntegrationTestCase {
 			'non-string status'   => array( array( 'status' => 5 ), ValidationErrorCode::INVALID_TYPE, 'status' ),
 			'empty name'          => array( array( 'name' => '' ), ValidationErrorCode::REQUIRED, 'name' ),
 			'whitespace name'     => array( array( 'name' => '   ' ), ValidationErrorCode::REQUIRED, 'name' ),
+			'over-long name'      => array( array( 'name' => str_repeat( 'n', 256 ) ), ValidationErrorCode::TOO_LONG, 'name' ),
 			'non-string name'     => array( array( 'name' => 12 ), ValidationErrorCode::INVALID_TYPE, 'name' ),
 			'list policy'         => array( array( 'pricing_policy' => array( 'a', 'b' ) ), ValidationErrorCode::INVALID_TYPE, 'pricing_policy' ),
 			'scalar policy'       => array( array( 'billing_policy' => 'monthly' ), ValidationErrorCode::INVALID_TYPE, 'billing_policy' ),
@@ -214,6 +215,26 @@ class PlansTest extends EngineIntegrationTestCase {
 			array( array( ValidationErrorCode::REQUIRED, 'name' ) )
 		);
 		$this->assertSame( 'This field is required.', $e->get_errors()->get_error_message( ValidationErrorCode::REQUIRED ) );
+	}
+
+	/**
+	 * @testdox a name of 255 multibyte characters is stored whole on create and on update; spaces around it do not count.
+	 */
+	public function test_a_name_of_the_longest_length_is_stored(): void {
+		$longest = str_repeat( 'é', 255 );
+
+		$id = $this->create( array( 'name' => ' ' . $longest . ' ' ) );
+		$this->assertSame( $longest, $this->stored( $id )->get_name() );
+
+		$longest = str_repeat( 'ü', 255 );
+		Plans::update(
+			$id,
+			array(
+				'extension_slug' => self::OWNER,
+				'name'           => ' ' . $longest . ' ',
+			)
+		);
+		$this->assertSame( $longest, $this->stored( $id )->get_name() );
 	}
 
 	/**
@@ -592,6 +613,7 @@ class PlansTest extends EngineIntegrationTestCase {
 			'non-string status'   => array( array( 'status' => 5 ), ValidationErrorCode::INVALID_TYPE, 'status' ),
 			'empty name'          => array( array( 'name' => '' ), ValidationErrorCode::REQUIRED, 'name' ),
 			'whitespace name'     => array( array( 'name' => '   ' ), ValidationErrorCode::REQUIRED, 'name' ),
+			'over-long name'      => array( array( 'name' => str_repeat( 'n', 256 ) ), ValidationErrorCode::TOO_LONG, 'name' ),
 			'non-string name'     => array( array( 'name' => 12 ), ValidationErrorCode::INVALID_TYPE, 'name' ),
 			'list policy'         => array( array( 'pricing_policy' => array( 'a', 'b' ) ), ValidationErrorCode::INVALID_TYPE, 'pricing_policy' ),
 			'scalar policy'       => array( array( 'billing_policy' => 'monthly' ), ValidationErrorCode::INVALID_TYPE, 'billing_policy' ),
@@ -1123,6 +1145,28 @@ class PlansTest extends EngineIntegrationTestCase {
 				)
 			);
 		}
+	}
+
+	/**
+	 * @testdox meta writes refuse a meta key longer than 255 characters with a coded error and stores nothing; one of 255 multibyte characters is stored.
+	 */
+	public function test_meta_writes_refuse_an_over_long_key(): void {
+		$id = $this->create();
+
+		foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
+			$e = $this->assert_validation_errors(
+				static function () use ( $id, $method ): void {
+					Plans::{$method}( $id, self::OWNER, str_repeat( 'k', 256 ), 'v' );
+				},
+				array( array( ValidationErrorCode::TOO_LONG, 'key' ) )
+			);
+			$this->assertSame( 'Must be at most 255 characters.', $e->get_errors()->get_error_message( ValidationErrorCode::TOO_LONG ) );
+		}
+		$this->assertSame( array(), Plans::get_meta( $id ) );
+
+		$longest = str_repeat( 'é', 255 );
+		Plans::add_meta( $id, self::OWNER, $longest, 'v' );
+		$this->assertSame( array( $longest => array( 'v' ) ), Plans::get_meta( $id ) );
 	}
 
 	/**

@@ -530,6 +530,7 @@ final class PlansController extends WP_REST_Controller {
 				'name'             => array(
 					'description' => __( 'Display name.', 'woocommerce' ),
 					'type'        => 'string',
+					'maxLength'   => Plan::NAME_MAX_LENGTH,
 					'context'     => array( 'view', 'edit' ),
 					'arg_options' => self::UNCHECKED_ARG_OPTIONS,
 				),

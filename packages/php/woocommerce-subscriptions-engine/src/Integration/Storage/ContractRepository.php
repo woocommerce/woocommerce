@@ -205,9 +205,7 @@ final class ContractRepository {
 				$placeholders[] = 'NULL';
 				continue;
 			}
-			if ( is_string( $value ) ) {
-				ColumnFit::assert_fits_column( $table, $column, $value );
-			}
+			ColumnFit::assert_fits_column( $table, $column, $value );
 			$placeholders[] = '%s';
 			$values[]       = (string) $value;
 		}
@@ -1477,7 +1475,7 @@ final class ContractRepository {
 	 * @return int|null The new meta row id, or null when `$unique` and the key exists.
 	 * @throws \InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters), or the insert fails.
+	 * @throws \RuntimeException If the key does not fit the meta_key column (over 255 characters or invalid for its charset), the column cannot be checked, or the insert fails.
 	 */
 	public function add_meta( int $contract_id, string $extension_slug, string $key, $value, bool $unique = false, ?ContractLock $lock = null ): ?int {
 		if ( null !== $lock ) {
@@ -1534,7 +1532,7 @@ final class ContractRepository {
 	 * @return int|null The new meta row id, or null when nothing was inserted.
 	 * @throws \InvalidArgumentException If the lock is for another contract.
 	 * @throws ContractLockedException If the lock was lost.
-	 * @throws \RuntimeException If the key does not fit the meta_key column, or the insert fails.
+	 * @throws \RuntimeException If the key does not fit the meta_key column, the column cannot be checked, or the insert fails.
 	 */
 	private function insert_meta_row( int $contract_id, string $key, $value, ContractLock $lock ): ?int {
 		global $wpdb;
@@ -1599,7 +1597,7 @@ final class ContractRepository {
 	 * @return bool True when a row was added or at least one row changed.
 	 * @throws \InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters), or a write fails.
+	 * @throws \RuntimeException If the key does not fit the meta_key column (over 255 characters or invalid for its charset), the column cannot be checked, or a write fails.
 	 */
 	public function update_meta( int $contract_id, string $extension_slug, string $key, $value, $prev_value = null, ?ContractLock $lock = null ): bool {
 		if ( null !== $lock ) {
@@ -1833,9 +1831,7 @@ final class ContractRepository {
 
 		// Checked first so an over-long value is refused with its column named.
 		foreach ( $columns as $column => $value ) {
-			if ( is_string( $value ) ) {
-				ColumnFit::assert_fits_column( $table, $column, $value );
-			}
+			ColumnFit::assert_fits_column( $table, $column, $value );
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
@@ -2705,9 +2701,7 @@ final class ContractRepository {
 		$columns['date_updated_gmt'] = gmdate( 'Y-m-d H:i:s' );
 
 		foreach ( $columns as $column => $value ) {
-			if ( is_string( $value ) ) {
-				ColumnFit::assert_fits_column( $table, $column, $value );
-			}
+			ColumnFit::assert_fits_column( $table, $column, $value );
 		}
 
 		$assignments = array( '`write_seq` = `write_seq` + 1' );
@@ -2812,9 +2806,7 @@ final class ContractRepository {
 					$placeholders[] = 'NULL';
 					continue;
 				}
-				if ( is_string( $value ) ) {
-					ColumnFit::assert_fits_column( $table, $column, $value );
-				}
+				ColumnFit::assert_fits_column( $table, $column, $value );
 				$placeholders[] = '%s';
 				$values[]       = (string) $value;
 			}

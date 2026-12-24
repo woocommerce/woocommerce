@@ -248,7 +248,7 @@ final class SchemaInstaller {
 		// The three policies are opaque JSON payloads of the owning extension; the engine
 		// checks their shape only. `extension_slug` is the owner (nullable while owner
 		// registration semantics are still open). `extension_status` keys owner-scoped
-		// reads filtered by status.
+		// reads filtered by status. Keep the `name` width in step with Plan::NAME_MAX_LENGTH.
 		$plans_sql = "CREATE TABLE {$plans} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(255) NOT NULL,
