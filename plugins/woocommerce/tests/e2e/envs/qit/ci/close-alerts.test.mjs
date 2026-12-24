@@ -231,7 +231,7 @@ const assertClosesNothing = ( result, status = 0 ) => {
 };
 
 const NO_OPEN_ALERT_LOG =
-	/^No open trunk alert from the last 31 days, so nothing was posted to Slack\.$/m;
+	/^None of the trunk alerts recorded in the last 31 days is open, so nothing was posted to Slack\.$/m;
 
 const assertLeftOpen = ( { output }, alert ) =>
 	assert.match( output, new RegExp( `Left the \\w+ alert ${ alert } open` ) );
@@ -300,7 +300,10 @@ test( 'never answers an alert again a month later, when the run that recorded th
 	const answered = addAlert( 81, 'manual', '2026-11-23T12:10:00Z' );
 	addClosingRecord( 80, `${ answered }\n` );
 
-	assertClosesNothing( closeAlerts() );
+	const result = closeAlerts();
+
+	assertClosesNothing( result );
+	assert.match( result.output, NO_OPEN_ALERT_LOG );
 } );
 
 test( 'answers alerts of the last 31 days only, also from a re-run of an older run', () => {

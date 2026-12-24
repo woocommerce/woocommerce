@@ -209,9 +209,9 @@ const openAlerts = listOpenAlerts().map( ( { nightly, ts } ) => ( {
 } ) );
 if ( openAlerts.length === 0 ) {
 	console.log(
-		`No open trunk alert from the last ${
+		`None of the trunk alerts recorded in the last ${
 			ALERT_MAX_AGE / DAY
-		} days, so nothing was posted to Slack.`
+		} days is open, so nothing was posted to Slack.`
 	);
 }
 const nightlyStart = openAlerts.some( ( { kind } ) => kind === 'nightly' )
