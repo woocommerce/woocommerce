@@ -118,7 +118,7 @@ describe( 'PriceRangesControl', () => {
 		).toHaveFocus();
 	} );
 
-	it( 'keeps focus on the clicked box when a typed price moves down the list', async () => {
+	it( 'keeps focus on the clicked price when a typed price moves down the list', async () => {
 		const SavedRanges = () => {
 			const [ priceRanges, setPriceRanges ] = useState( [ 10, 25, 50 ] );
 			return (
@@ -144,14 +144,14 @@ describe( 'PriceRangesControl', () => {
 			)
 		);
 
-		// 30 sorts into the middle, and the box the merchant clicked keeps focus.
+		// 30 sorts into the middle, and the clicked price, 25, moves up and keeps focus.
 		expect(
 			screen
 				.getAllByRole( 'spinbutton' )
 				.map( ( input ) => input.getAttribute( 'value' ) )
 		).toEqual( [ '25', '30', '50' ] );
 		expect(
-			screen.getByRole( 'spinbutton', { name: 'Range 2 ends at' } )
+			screen.getByRole( 'spinbutton', { name: 'Range 1 ends at' } )
 		).toHaveFocus();
 	} );
 } );

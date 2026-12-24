@@ -87,7 +87,7 @@ export const PriceRangesControl = ( {
 	const { prefix, suffix } = getCurrency();
 	// How many times each price box was reset, so a box left with a price below 1 shows the saved price again.
 	const [ resetCounts, setResetCounts ] = useState< number[] >( [] );
-	// A box changed by Enter or an arrow key, or the box clicked after a change, gets focus back after it is drawn again.
+	// After a change, focus goes back to the price that had it: the typed one after Enter or an arrow key, or the one the merchant clicked.
 	const inputs = useRef< ( HTMLInputElement | null )[] >( [] );
 	const refocusIndex = useRef< number | null >( null );
 	useEffect( () => {
@@ -224,8 +224,12 @@ export const PriceRangesControl = ( {
 										? sorted.indexOf(
 												Math.trunc( Number( value ) )
 											)
-										: inputs.current.indexOf(
-												event?.relatedTarget as HTMLInputElement
+										: sorted.indexOf(
+												priceRanges[
+													inputs.current.indexOf(
+														event?.relatedTarget as HTMLInputElement
+													)
+												]
 											);
 								onChange( sorted );
 							} }
