@@ -554,4 +554,40 @@ class JsonFileFeedTest extends \WC_Unit_Test_Case {
 		}
 		return $directory;
 	}
+
+	/**
+	 * @testdox A failed write throws and leaves the feed incomplete.
+	 *
+	 * @testWith ["add_entry"]
+	 *           ["end"]
+	 *
+	 * @param string $method The method that writes to the feed.
+	 */
+	public function test_failed_write_throws_and_does_not_complete_the_feed( string $method ): void {
+		if ( ! is_writable( '/dev/full' ) ) {
+			$this->markTestSkipped( 'This test needs /dev/full to simulate a full disk.' );
+		}
+
+		$feed = new JsonFileFeed( 'test-feed' );
+		$feed->start();
+
+		$file_handle = new \ReflectionProperty( $feed, 'file_handle' );
+		$file_handle->setAccessible( true );
+		fclose( $file_handle->getValue( $feed ) );
+		$file_handle->setValue( $feed, fopen( '/dev/full', 'w' ) );
+
+		$message = '';
+		set_error_handler( '__return_true', E_NOTICE ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- fwrite() raises a notice when it fails.
+		try {
+			'end' === $method ? $feed->end() : $feed->add_entry( array( 'name' => 'First' ) );
+		} catch ( \Exception $e ) {
+			$message = $e->getMessage();
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertStringContainsString( 'Unable to write to feed file', $message, 'A failed write must be reported to the caller.' );
+		$this->assertSame( 0, $feed->get_entry_count(), 'An entry that was not written must not be counted.' );
+		$this->assertNull( $feed->get_file_path(), 'A feed with a failed write must not be served as completed.' );
+	}
 }
