@@ -250,6 +250,34 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should leave the email free when an extension changed it and the registration then fails.
+	 */
+	public function test_leaves_an_email_changed_by_an_extension_free(): void {
+		$changed_email = 'changed@example.com';
+		$registered    = false;
+		add_filter(
+			'woocommerce_new_customer_data',
+			static function ( $data ) use ( $changed_email ) {
+				$data['user_email'] = $changed_email;
+				return $data;
+			}
+		);
+		add_action(
+			'woocommerce_created_customer',
+			static function () use ( $changed_email, &$registered ): void {
+				$registered = (bool) email_exists( $changed_email );
+				throw new \RuntimeException( 'Failed.' );
+			}
+		);
+
+		$result = $this->execute( array( 'email' => self::EMAIL ) );
+
+		$this->assertTrue( $registered );
+		$this->assertWPError( $result );
+		$this->assertFalse( email_exists( $changed_email ) );
+	}
+
+	/**
 	 * @testdox Should report a failed save and send no email when the database refuses the new user.
 	 */
 	public function test_reports_a_failed_user_insert(): void {

@@ -204,6 +204,12 @@ class CustomerCreate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
+		$emails   = array();
+		$remember = static function ( $data ) use ( &$emails ) {
+			$emails[] = $data['user_email'] ?? '';
+			return $data;
+		};
+		add_filter( 'wp_pre_insert_user_data', $remember, PHP_INT_MAX );
 		try {
 			$subject->save();
 		} catch ( \WC_Data_Exception $e ) {
@@ -215,8 +221,9 @@ class CustomerCreate extends ActionableAbility {
 			);
 			return self::save_failed();
 		} finally {
+			remove_filter( 'wp_pre_insert_user_data', $remember, PHP_INT_MAX );
 			if ( $subject->get_id() <= 0 ) {
-				self::forget_cached_user( $subject );
+				self::forget_cached_users( $emails );
 			}
 		}
 
@@ -238,15 +245,17 @@ class CustomerCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Drop the cached user of a failed registration. The customer has no ID until its registration hooks have run, so
+	 * Drop the cached users of a failed registration. The customer has no ID until its registration hooks have run, so
 	 * the rollback cannot find that user, and a persistent cache would keep its email registered.
 	 *
-	 * @param \WC_Customer $subject Customer.
+	 * @param string[] $emails Emails as WordPress stored them, because an extension can change the one of the customer.
 	 */
-	private static function forget_cached_user( \WC_Customer $subject ): void {
-		$user_id = email_exists( $subject->get_email( 'edit' ) );
-		if ( $user_id ) {
-			clean_user_cache( $user_id );
+	private static function forget_cached_users( array $emails ): void {
+		foreach ( $emails as $email ) {
+			$user_id = email_exists( $email );
+			if ( $user_id ) {
+				clean_user_cache( $user_id );
+			}
 		}
 	}
 
