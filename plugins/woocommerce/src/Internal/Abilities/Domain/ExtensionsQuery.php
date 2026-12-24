@@ -361,11 +361,11 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 			$price = (float) $product['raw_price'];
 
 			if ( 'theme' === $type ) {
-				$themes    = $local['themes_by_product_id'][ (int) $product['id'] ] ?? $local['themes_by_slug'][ $product['slug'] ] ?? array();
+				$themes    = array_merge( $local['themes_by_product_id'][ (int) $product['id'] ] ?? array(), $local['themes_by_slug'][ $product['slug'] ] ?? array() );
 				$installed = array() !== $themes;
 				$active    = array() !== array_intersect( $themes, array( get_stylesheet(), get_template() ) );
 			} else {
-				$files     = $local['plugins_by_product_id'][ (int) $product['id'] ] ?? $local['plugins_by_slug'][ $product['slug'] ] ?? array();
+				$files     = array_merge( $local['plugins_by_product_id'][ (int) $product['id'] ] ?? array(), $local['plugins_by_slug'][ $product['slug'] ] ?? array() );
 				$installed = array() !== $files;
 				$active    = array() !== array_filter( $files, 'is_plugin_active' );
 			}

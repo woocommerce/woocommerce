@@ -660,6 +660,63 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a theme as active when the active copy matches only by folder name and another copy has its product ID.
+	 */
+	public function test_reports_theme_active_when_only_the_folder_name_matches_the_active_copy(): void {
+		$copies = new \ReflectionProperty( WC_Helper::class, 'local_woo_themes_cache' );
+		$copies->setAccessible( true );
+		$copies->setValue(
+			null,
+			array(
+				'tsubaki-backup/style.css' => array(
+					'_stylesheet' => 'tsubaki-backup',
+					'_product_id' => 18716,
+				),
+			)
+		);
+		$this->bodies['*'] = $this->search_body(
+			array(
+				$this->product(
+					array(
+						'type' => 'theme',
+						'slug' => get_stylesheet(),
+					)
+				),
+			)
+		);
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertTrue( $extension['installed'] );
+		$this->assertTrue( $extension['active'] );
+	}
+
+	/**
+	 * @testdox Should report a plugin as active when the active copy matches only by folder name and another copy has its product ID.
+	 */
+	public function test_reports_plugin_active_when_only_the_folder_name_matches_the_active_copy(): void {
+		$this->set_installed_plugins(
+			array(
+				'woocommerce-product-bundles/woocommerce-product-bundles.php' => array(
+					'Name' => 'Product Bundles',
+					'Woo'  => '',
+				),
+				'bundles-old-copy/bundles.php' => array(
+					'Name' => 'Product Bundles',
+					'Woo'  => '18716:abc123',
+				),
+			)
+		);
+		update_option( 'active_plugins', array( 'woocommerce-product-bundles/woocommerce-product-bundles.php' ) );
+		$this->bodies['*'] = $this->search_body( array( $this->product() ) );
+
+		$extension = $this->sut->execute( array() )['extensions'][0];
+
+		$this->assertTrue( $extension['installed'] );
+		$this->assertTrue( $extension['active'] );
+	}
+
+	/**
 	 * @testdox Should not link an installed paid product to the cart.
 	 */
 	public function test_offers_no_purchase_link_when_installed(): void {
