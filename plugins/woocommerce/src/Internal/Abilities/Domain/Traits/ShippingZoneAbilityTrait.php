@@ -49,6 +49,150 @@ trait ShippingZoneAbilityTrait {
 	}
 
 	/**
+	 * Check shipping settings delete access, as the REST shipping zone endpoints do.
+	 *
+	 * @return bool
+	 *
+	 * @since 11.5.0
+	 */
+	public static function can_delete_shipping(): bool {
+		return (bool) wc_rest_check_manager_permissions( 'settings', 'delete' );
+	}
+
+	/**
+	 * Get the zone name with markup and surrounding space removed, or an error when nothing is left.
+	 *
+	 * @param string $name Zone name input.
+	 * @return string|\WP_Error
+	 */
+	private static function prepare_zone_name( string $name ) {
+		$name = sanitize_text_field( $name );
+		if ( '' === $name ) {
+			return new \WP_Error( 'woocommerce_shipping_zone_name_empty', __( 'The zone name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
+		}
+
+		return $name;
+	}
+
+	/**
+	 * Get the locations in the form WooCommerce stores, or one error that names every code it does not know.
+	 *
+	 * @param array $locations Locations input, each with a code and a type.
+	 * @return array|\WP_Error
+	 */
+	private static function prepare_locations( array $locations ) {
+		$prepared = array();
+		$invalid  = array();
+		foreach ( $locations as $location ) {
+			$code  = sanitize_text_field( $location['code'] );
+			$known = self::get_known_location_code( $code, $location['type'] );
+			if ( null === $known ) {
+				$invalid[] = sprintf( '%s (%s)', $code, $location['type'] );
+				continue;
+			}
+			$prepared[] = array(
+				'code' => $known,
+				'type' => $location['type'],
+			);
+		}
+
+		if ( ! empty( $invalid ) ) {
+			return new \WP_Error(
+				'woocommerce_shipping_zone_location_invalid',
+				/* translators: %s: location codes with their types, such as "UK (country), US:ZZ (state)". */
+				sprintf( __( 'WooCommerce does not know these location codes, they do not fit their type, or a postcode is empty or longer than 200 characters: %s. Use ISO country codes such as GB, COUNTRY:STATE codes WooCommerce lists for the country, and continent codes such as EU.', 'woocommerce' ), implode( ', ', $invalid ) ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return $prepared;
+	}
+
+	/**
+	 * Get the code as WooCommerce lists it, matched without case, so a saved zone matches addresses.
+	 * A postcode pattern passes as given when it is not empty and, with each … stored as three dots, fits the
+	 * 200 characters WooCommerce stores. A state must be one WooCommerce lists for its country.
+	 *
+	 * @param string $code Location code.
+	 * @param string $type Location type.
+	 * @return string|null Null when WooCommerce does not know the code for the type.
+	 */
+	private static function get_known_location_code( string $code, string $type ): ?string {
+		$countries = WC()->countries;
+		if ( 'country' === $type ) {
+			return $countries->country_exists( strtoupper( $code ) ) ? strtoupper( $code ) : null;
+		}
+
+		if ( 'continent' === $type ) {
+			$known = array_keys( $countries->get_continents() );
+		} elseif ( 'state' === $type ) {
+			$parts   = explode( ':', $code, 2 );
+			$country = strtoupper( $parts[0] );
+			$states  = isset( $parts[1] ) ? $countries->get_states( $country ) : array();
+			$known   = array_map( static fn( $state ): string => $country . ':' . $state, array_keys( is_array( $states ) ? $states : array() ) );
+		} else {
+			$stored = str_replace( "\u{2026}", '...', $code );
+			return '' === $code || mb_strlen( $stored ) > 200 ? null : $code;
+		}
+
+		foreach ( $known as $candidate ) {
+			if ( 0 === strcasecmp( (string) $candidate, $code ) ) {
+				return (string) $candidate;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Get a zone that the update and delete abilities may change. The zone for locations no other zone covers is refused, as the REST API refuses it.
+	 *
+	 * @param int    $zone_id Zone ID.
+	 * @param string $message Why the zone cannot be changed, for the caller to pass on to the merchant.
+	 * @return \WC_Shipping_Zone|\WP_Error
+	 */
+	private static function get_changeable_zone_or_error( int $zone_id, string $message ) {
+		$zone = self::get_zone_or_error( $zone_id );
+		if ( ! is_wp_error( $zone ) && 0 === $zone->get_id() ) {
+			return new \WP_Error( 'woocommerce_shipping_zone_rest_of_world', $message, array( 'status' => 403 ) );
+		}
+
+		return $zone;
+	}
+
+	/**
+	 * Get the input schema of zone locations.
+	 *
+	 * @param string $description What the locations mean for the ability.
+	 * @return array
+	 */
+	private static function get_locations_input_schema( string $description ): array {
+		return array(
+			'type'        => 'array',
+			'description' => $description,
+			'minItems'    => 1,
+			'maxItems'    => 1000,
+			'items'       => array(
+				'type'                 => 'object',
+				'properties'           => array(
+					'code' => array(
+						'type'        => 'string',
+						'description' => __( 'ISO country code such as DE, COUNTRY:STATE such as US:CA, continent code such as EU, or a postcode, a range such as 10000...19999, or a wildcard such as 10*. Up to 200 characters.', 'woocommerce' ),
+						'minLength'   => 1,
+						'maxLength'   => 200,
+					),
+					'type' => array(
+						'type' => 'string',
+						'enum' => array( 'country', 'state', 'postcode', 'continent' ),
+					),
+				),
+				'required'             => array( 'code', 'type' ),
+				'additionalProperties' => false,
+			),
+		);
+	}
+
+	/**
 	 * Get the error for a write while shipping is turned off, as the REST shipping endpoints refuse then too.
 	 *
 	 * @param string|null $message Message for a write whose purpose the default, which suggests turning shipping on, does not fit.
@@ -60,7 +204,7 @@ trait ShippingZoneAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_shipping_disabled',
+			'woocommerce_shipping_disabled',
 			$message ?? __( 'Shipping is turned off, so checkout would offer no shipping method. Turn it on under WooCommerce > Settings > General > Shipping location(s) first.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -143,7 +287,7 @@ trait ShippingZoneAbilityTrait {
 	private static function get_saved_method_response( int $instance_id ) {
 		$method = \WC_Shipping_Zones::get_shipping_method( $instance_id );
 		if ( ! $method instanceof \WC_Shipping_Method ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_method_not_found', __( 'The shipping method was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_shipping_method_not_found', __( 'The shipping method was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		$data = self::format_method( $method );
@@ -181,7 +325,7 @@ trait ShippingZoneAbilityTrait {
 		$unknown  = array_diff( array_keys( $settings ), $writable );
 		if ( ! empty( $unknown ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_method_setting_unknown',
+				'woocommerce_ability_setting_unknown',
 				/* translators: 1: setting names, 2: shipping method ID, 3: setting names the method accepts. */
 				sprintf( __( 'The %2$s method has no setting %1$s. It accepts: %3$s.', 'woocommerce' ), implode( ', ', $unknown ), $method->id, implode( ', ', $writable ) ),
 				array( 'status' => 400 )
@@ -192,7 +336,7 @@ trait ShippingZoneAbilityTrait {
 		if ( isset( $settings['min_amount'] ) ) {
 			$min_amount = wc_format_decimal( $settings['min_amount'] );
 			if ( ! is_numeric( $min_amount ) || (float) $min_amount < 0 ) {
-				return new \WP_Error( 'woocommerce_ability_shipping_method_setting_invalid', __( 'The minimum order amount must be a number of 0 or more.', 'woocommerce' ), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_shipping_method_setting_invalid', __( 'The minimum order amount must be a number of 0 or more.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
 		}
 
@@ -219,7 +363,7 @@ trait ShippingZoneAbilityTrait {
 		$zone = \WC_Shipping_Zones::get_zone( $zone_id );
 		if ( ! $zone instanceof \WC_Shipping_Zone || ( 0 !== $zone->get_id() && '' === $zone->get_zone_name() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_zone_not_found',
+				'woocommerce_shipping_zone_not_found',
 				/* translators: %d: shipping zone ID. */
 				sprintf( __( 'There is no shipping zone with ID %d.', 'woocommerce' ), $zone_id ),
 				array( 'status' => 404 )
@@ -237,7 +381,7 @@ trait ShippingZoneAbilityTrait {
 	 */
 	private static function get_unsupported_settings_error( string $method_id ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_shipping_method_settings_unsupported',
+			'woocommerce_ability_settings_unsupported',
 			/* translators: %s: shipping method ID. */
 			sprintf( __( 'The %s method takes no settings here. Only the flat rate, free shipping and local pickup methods take settings. Other methods take the enabled state, the order and extension fields.', 'woocommerce' ), $method_id ),
 			array( 'status' => 400 )
@@ -253,7 +397,7 @@ trait ShippingZoneAbilityTrait {
 	 */
 	private static function get_unsupported_method_error( string $method_id, array $available ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_shipping_method_unsupported',
+			'woocommerce_shipping_method_unsupported',
 			/* translators: 1: shipping method ID, 2: shipping method IDs. */
 			sprintf( __( 'There is no shipping method %1$s that can be added to a zone. The store has: %2$s.', 'woocommerce' ), $method_id, implode( ', ', $available ) ),
 			array( 'status' => 400 )

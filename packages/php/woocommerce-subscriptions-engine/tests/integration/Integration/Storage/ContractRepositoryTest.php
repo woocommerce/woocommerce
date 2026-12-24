@@ -297,7 +297,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		$contract = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $contract );
-		$contract->set_status( ContractStatus::ON_HOLD );
+		$contract->set_status( ContractStatus::SUSPENDED );
 		$this->assertTrue( $this->update_locked( $contract, array( 'status', 'items', 'addresses' ) ) );
 		$this->assertSame( 'pdp', $this->sut->get_meta( $id, 'source_channel', true ) );
 
@@ -384,23 +384,48 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 */
 	public function test_query_filters_by_status(): void {
 		$active    = $this->insert_list_contract( ContractStatus::ACTIVE );
-		$on_hold   = $this->insert_list_contract( ContractStatus::ON_HOLD );
+		$suspended = $this->insert_list_contract( ContractStatus::SUSPENDED );
 		$cancelled = $this->insert_list_contract( ContractStatus::CANCELLED );
 
 		$this->assertSame( array( $active ), $this->query_ids( array( 'status' => ContractStatus::ACTIVE ) ) );
-		$this->assertSame( array( $on_hold ), $this->query_ids( array( 'status' => ContractStatus::ON_HOLD ) ) );
+		$this->assertSame( array( $suspended ), $this->query_ids( array( 'status' => ContractStatus::SUSPENDED ) ) );
 
 		// An unknown status is ignored (not injected into SQL): all rows come back, newest first.
 		$this->assertSame(
-			array( $cancelled, $on_hold, $active ),
+			array( $cancelled, $suspended, $active ),
 			$this->query_ids( array( 'status' => 'not-a-status' ) )
 		);
 
 		// An empty status is ignored too.
 		$this->assertSame(
-			array( $cancelled, $on_hold, $active ),
+			array( $cancelled, $suspended, $active ),
 			$this->query_ids( array( 'status' => '' ) )
 		);
+	}
+
+	/**
+	 * @testdox Query and count intersect registered statuses with search before paging.
+	 */
+	public function test_status_list_and_search_apply_to_query_and_count(): void {
+		StatusRegistry::register( StatusRegistry::KIND_CONTRACT, 'custom' );
+		$customer = self::factory()->user->create( array( 'user_email' => 'matched@example.test' ) );
+		$this->assertIsInt( $customer );
+
+		$this->insert_list_contract( ContractStatus::PAST_DUE, $customer );
+		$this->insert_list_contract( ContractStatus::DRAFT, $customer );
+		$custom = $this->insert_list_contract( 'custom', $customer );
+		$this->insert_list_contract( ContractStatus::PAST_DUE, $customer + 1 );
+
+		$args = array(
+			'status' => array( 'custom', ContractStatus::PAST_DUE, 'unknown', 'custom' ),
+			'search' => 'matched@example.test',
+			'order'  => 'ASC',
+			'limit'  => 1,
+			'offset' => 1,
+		);
+
+		$this->assertSame( array( $custom ), $this->query_ids( $args ) );
+		$this->assertSame( 2, $this->sut->count( $args ) );
 	}
 
 	/**
@@ -603,14 +628,14 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	public function test_count_by_status_returns_every_status_filling_zeros(): void {
 		$this->insert_list_contract( ContractStatus::ACTIVE );
 		$this->insert_list_contract( ContractStatus::ACTIVE );
-		$this->insert_list_contract( ContractStatus::ON_HOLD );
+		$this->insert_list_contract( ContractStatus::SUSPENDED );
 
 		$counts = $this->sut->count_by_status();
 
 		// Every known status is a key, in ContractStatus::get_all() order, with absent ones 0.
 		$this->assertSame( ContractStatus::get_all(), array_keys( $counts ) );
 		$this->assertSame( 2, $counts[ ContractStatus::ACTIVE ] );
-		$this->assertSame( 1, $counts[ ContractStatus::ON_HOLD ] );
+		$this->assertSame( 1, $counts[ ContractStatus::SUSPENDED ] );
 		$this->assertSame( 0, $counts[ ContractStatus::PENDING_CANCELLATION ] );
 		$this->assertSame( 0, $counts[ ContractStatus::CANCELLED ] );
 		$this->assertSame( 0, $counts[ ContractStatus::EXPIRED ] );
@@ -635,7 +660,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		$this->insert_list_contract( ContractStatus::ACTIVE, (int) $customer );
 		$this->insert_list_contract( ContractStatus::ACTIVE, (int) $customer );
-		$this->insert_list_contract( ContractStatus::ON_HOLD, (int) $customer );
+		$this->insert_list_contract( ContractStatus::SUSPENDED, (int) $customer );
 		$this->insert_list_contract( ContractStatus::ACTIVE, 42, '2026-07-15 00:00:00', '19.99', '2026-06-15 00:00:00', 4242 );
 
 		// No args: the grand total.
@@ -643,7 +668,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		// A status filter counts only that status.
 		$this->assertSame( 3, $this->sut->count( array( 'status' => ContractStatus::ACTIVE ) ) );
-		$this->assertSame( 1, $this->sut->count( array( 'status' => ContractStatus::ON_HOLD ) ) );
+		$this->assertSame( 1, $this->sut->count( array( 'status' => ContractStatus::SUSPENDED ) ) );
 
 		// A numeric search counts by id / origin order id.
 		$this->assertSame( 1, $this->sut->count( array( 'search' => '4242' ) ) );
@@ -763,14 +788,14 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		$contract = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $contract );
-		$contract->set_status( ContractStatus::ON_HOLD );
+		$contract->set_status( ContractStatus::SUSPENDED );
 		$contract->set_next_payment_gmt( '2026-08-15 00:00:00' );
 
 		$this->assertTrue( $this->update_locked( $contract, array( 'status', 'next_payment_gmt' ) ) );
 
 		$reloaded = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $reloaded );
-		$this->assertSame( ContractStatus::ON_HOLD, $reloaded->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $reloaded->get_status() );
 		$this->assertSame( '2026-08-15 00:00:00', $reloaded->get_next_payment_gmt() );
 	}
 
@@ -784,7 +809,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		$contract = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $contract );
-		$contract->set_status( ContractStatus::ON_HOLD );
+		$contract->set_status( ContractStatus::SUSPENDED );
 		$this->update_locked( $contract, array( 'status' ) );
 
 		$this->assertSame( $item_ids_before, $this->item_ids( $id ), 'A row-only write must not rewrite the items.' );
@@ -1037,7 +1062,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		StatusRegistry::register( StatusRegistry::KIND_CONTRACT, 'paused-by-merchant' );
 		$now = new \DateTimeImmutable( '2026-07-15 00:00:00', new \DateTimeZone( 'UTC' ) );
 
-		$on_hold     = $this->insert_contract_due_at( '2026-06-01 00:00:00', ContractStatus::ON_HOLD );
+		$suspended   = $this->insert_contract_due_at( '2026-06-01 00:00:00', ContractStatus::SUSPENDED );
 		$due_old     = $this->insert_contract_due_at( '2026-06-15 00:00:00', ContractStatus::ACTIVE );
 		$pending_cxl = $this->insert_contract_due_at( '2026-06-20 00:00:00', ContractStatus::PENDING_CANCELLATION );
 		$extension   = $this->insert_contract_due_at( '2026-06-25 00:00:00', 'paused-by-merchant' );
@@ -1046,7 +1071,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$not_yet     = $this->insert_contract_due_at( '2026-08-15 00:00:00', ContractStatus::ACTIVE );
 
 		$this->assertSame(
-			array( $on_hold, $due_old, $pending_cxl, $extension, $draft, $due_recent ),
+			array( $suspended, $due_old, $pending_cxl, $extension, $draft, $due_recent ),
 			$this->due_ids( $now, 50 ),
 			'Every due contract is selected whatever its status; whether it acts is the owner\'s decision.'
 		);
@@ -1243,7 +1268,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		$contract = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $contract );
-		$contract->set_status( ContractStatus::ON_HOLD );
+		$contract->set_status( ContractStatus::SUSPENDED );
 		$contract->set_next_payment_gmt( null );
 
 		$lock       = $this->lock( $id );
@@ -1258,7 +1283,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$this->assertStringContainsString( '`next_payment_gmt` = NULL', $statements[0], 'Status and due moment are written in one UPDATE.' );
 		$stored = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $stored );
-		$this->assertSame( ContractStatus::ON_HOLD, $stored->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $stored->get_status() );
 		$this->assertNull( $stored->get_next_payment_gmt() );
 	}
 
@@ -1272,7 +1297,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		$contract = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $contract );
-		$contract->set_status( ContractStatus::ON_HOLD );
+		$contract->set_status( ContractStatus::SUSPENDED );
 		$contract->set_next_payment_gmt( null );
 
 		$drop = function ( string $query ): string {
@@ -1375,7 +1400,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$contract = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $contract );
 		$contract->set_payment_instrument( $over_long );
-		$contract->set_status( ContractStatus::ON_HOLD );
+		$contract->set_status( ContractStatus::SUSPENDED );
 
 		try {
 			$this->update_locked( $contract, array( 'status', 'payment_method', 'payment_method_title' ) );
@@ -2208,8 +2233,8 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$this->pin_db_clock( '2035-01-01 00:00:00' );
 		$lock = $this->lock( $id, 'hold' );
 
-		$this->assertTrue( $this->sut->update_fields( $this->with_status( $id, ContractStatus::ON_HOLD ), array( 'status' ), $lock ) );
-		$this->assertSame( ContractStatus::ON_HOLD, $this->stored_status( $id ) );
+		$this->assertTrue( $this->sut->update_fields( $this->with_status( $id, ContractStatus::SUSPENDED ), array( 'status' ), $lock ) );
+		$this->assertSame( ContractStatus::SUSPENDED, $this->stored_status( $id ) );
 
 		try {
 			Contracts::update(
@@ -2223,7 +2248,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		} catch ( ContractLockedException $e ) {
 			$this->assertSame( 'hold', $e->get_operation() );
 		}
-		$this->assertSame( ContractStatus::ON_HOLD, $this->stored_status( $id ) );
+		$this->assertSame( ContractStatus::SUSPENDED, $this->stored_status( $id ) );
 
 		$this->pin_db_clock( '2035-01-01 00:10:00' );
 		$this->assertNotNull(
@@ -2255,7 +2280,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 		$lock  = $this->lock( $other );
 
 		$this->expectException( \InvalidArgumentException::class );
-		$this->sut->update_fields( $this->with_status( $id, ContractStatus::ON_HOLD ), array( 'status' ), $lock );
+		$this->sut->update_fields( $this->with_status( $id, ContractStatus::SUSPENDED ), array( 'status' ), $lock );
 	}
 
 	/**
@@ -2279,7 +2304,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 	 */
 	public function test_a_missing_row_returns_false(): void {
 		$id       = $this->insert_released( $this->make_contract() );
-		$contract = $this->with_status( $id, ContractStatus::ON_HOLD );
+		$contract = $this->with_status( $id, ContractStatus::SUSPENDED );
 		$lock     = $this->lock( $id );
 		$this->sut->delete( $id );
 
@@ -2289,7 +2314,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 				$id,
 				array(
 					'extension_slug' => 'lite',
-					'status'         => ContractStatus::ON_HOLD,
+					'status'         => ContractStatus::SUSPENDED,
 				)
 			),
 			'Unlocked, the update reads the contract as missing.'
@@ -2306,7 +2331,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		$args = array(
 			'extension_slug' => $this->get_extension_slug( $id ),
-			'status'         => ContractStatus::ON_HOLD,
+			'status'         => ContractStatus::SUSPENDED,
 			'items'          => $this->two_items(),
 		);
 		try {
@@ -2320,7 +2345,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 
 		$lock->release();
 		$this->assertNotNull( Contracts::update( $id, $args ) );
-		$this->assertSame( ContractStatus::ON_HOLD, $this->stored_status( $id ) );
+		$this->assertSame( ContractStatus::SUSPENDED, $this->stored_status( $id ) );
 		$this->assertNull( $this->get_lock_holder( $id )['operation'], 'The internal lock is released.' );
 	}
 
@@ -2768,7 +2793,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 				$id,
 				array(
 					'extension_slug' => $this->get_extension_slug( $id ),
-					'status'         => ContractStatus::ON_HOLD,
+					'status'         => ContractStatus::SUSPENDED,
 				)
 			);
 			$this->fail( 'Expected an unlocked write to be refused.' );
@@ -2782,7 +2807,7 @@ class ContractRepositoryTest extends EngineIntegrationTestCase {
 				$id,
 				array(
 					'extension_slug' => $this->get_extension_slug( $id ),
-					'status'         => ContractStatus::ON_HOLD,
+					'status'         => ContractStatus::SUSPENDED,
 				)
 			)
 		);

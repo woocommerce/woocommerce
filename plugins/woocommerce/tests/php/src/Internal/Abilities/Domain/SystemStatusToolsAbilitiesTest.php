@@ -155,7 +155,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run->execute( array( 'id' => 'repair_coupons_lookup_table' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_system_status_tool_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_system_status_tool_failed', $result->get_error_code() );
 		$this->assertSame( 'Coupons lookup table does not exist.', $result->get_error_message() );
 		$this->assertFalse( $executed[0]['success'] );
 	}
@@ -223,7 +223,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run->execute( array( 'id' => 'clear_transients' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_system_status_tool_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_system_status_tool_not_found', $result->get_error_code() );
 	}
 
 	/**

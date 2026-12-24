@@ -167,7 +167,9 @@ class ExtensibleAbilities {
 	 *                                         or an order. Core saves the object, so the callback does not call save().
 	 *                                         It must not cause side effects, such as sending email or making HTTP
 	 *                                         requests, because validators run after it and the call can still be
-	 *                                         refused. To refuse a value, use `validate_callback`.
+	 *                                         refused. To refuse a value, use `validate_callback`. The ability checks
+	 *                                         its own input before this callback runs, so a core value the callback
+	 *                                         sets is checked only by the save.
 	 *     @type callable $after_save_callback `function( object $object, mixed $value ): ?WP_Error`. For a writable
 	 *                                         field. Writes the value after the object is saved, for data that cannot
 	 *                                         be set on the object in memory, such as the meta of a WP_Term or a
@@ -242,11 +244,19 @@ class ExtensibleAbilities {
 	 * Use a validator for a rule on the whole object, or across fields. To check the value of one field, use the
 	 * `validate_callback` of the field instead.
 	 *
+	 * In general, follow the rules that the extension has in WP Admin, so an agent can make the same changes as a
+	 * merchant. For example, refuse to remove one component of a composite product from an order if WP Admin does not
+	 * allow it.
+	 *
 	 * Validators run for each object that a write ability is about to save or delete, after Core and each
 	 * `stage_callback` have changed it, and before anything is saved. Each validator runs, and the client
 	 * gets all refusals in one error, each code prefixed with the namespace as `<namespace>:<code>`. Validators
 	 * run even when the call sends none of the extension's fields, so stored data that breaks the rule also
 	 * refuses unrelated changes.
+	 *
+	 * A validator sees what the call and the fields set. A value that WooCommerce or an extension calculates during
+	 * the save, such as the active price of a product or the total of an order, still has its old value. Check a
+	 * rule on a calculated value in a register_after_save() callback, which can still refuse the change.
 	 *
 	 * A validator only reads. It must not change the object, save, or cause side effects, such as sending email
 	 * or making HTTP requests, because the call can still be refused.
@@ -295,6 +305,18 @@ class ExtensibleAbilities {
 	 * tables that support transactions, and nothing is rolled back when `WC_USE_TRANSACTIONS` is false. The
 	 * callback must not cause side effects, such as sending email or making HTTP requests. Use
 	 * register_after_complete() for those.
+	 *
+	 * The saved objects have their final values, so a rule on a calculated value, such as "a deposit is not more than
+	 * the order total", goes here.
+	 * Put every other rule in a validator, because a refusal here cannot undo the side effects of
+	 * the WooCommerce hooks that ran during the save. The caches of other objects that those hooks changed can also keep
+	 * the refused data, such as the stock of a product when an order changes status.
+	 *
+	 * When a WooCommerce hook loads its own copy of an object during the save and saves it, the object that the callback
+	 * gets does not have that change. Load the object again by its ID to read it.
+	 *
+	 * On a refund, it runs before the payment gateway. When the gateway then refuses the refund, Core deletes it, and the
+	 * extension removes what the callback wrote, such as in a `woocommerce_delete_order_refund` listener.
 	 *
 	 * Example that keeps a lookup table of the extension in step with the products of the call, and refuses the
 	 * change when the table cannot be written, so the products are not saved without it:

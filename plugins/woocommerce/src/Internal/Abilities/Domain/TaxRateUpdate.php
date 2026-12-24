@@ -66,9 +66,10 @@ class TaxRateUpdate extends AbstractDomainAbility implements AbilityDefinition {
 					'public' => true,
 					'type'   => 'tool',
 				),
+				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -108,14 +109,14 @@ class TaxRateUpdate extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( empty( $columns ) && empty( $locations ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_tax_rate_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'No change was sent. Send at least one tax rate field to change, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
 		}
 
 		if ( ! empty( $columns ) && false === \WC_Tax::_update_tax_rate( $rate_id, $columns ) ) {
-			return new \WP_Error( 'woocommerce_ability_tax_rate_update_failed', __( 'The tax rate could not be saved, so it is unchanged.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_tax_rate_update_failed', __( 'The tax rate could not be saved, so it is unchanged.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 		$locations_error = self::write_rate_locations( $rate_id, $locations );
 		self::refresh_shipping_rates_cache();

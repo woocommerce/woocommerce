@@ -11,6 +11,8 @@ use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDataStore;
+use Automattic\WooCommerce\Admin\Features\OnboardingTasks\Task;
+use Automattic\WooCommerce\Admin\Features\OnboardingTasks\TaskLists;
 use Automattic\WooCommerce\Enums\OrderStatus;
 
 /**
@@ -27,8 +29,10 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	private const EXCEPTIONS = array(
 		'woocommerce/coupon-delete'               => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/order-delete'                => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/product-attribute-delete'    => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-delete'              => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-term-delete'         => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/shipping-zone-delete'        => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/tax-rate-delete'             => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/order-send-email'            => 'Sends an email and returns no object data.',
@@ -386,6 +390,27 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Arrange product-attribute-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_product_attribute_update(): array {
+		$id = wc_create_attribute( array( 'name' => 'Old' ) );
+
+		return array(
+			'input'    => array(
+				'id'   => $id,
+				'name' => 'Input',
+			),
+			'write'    => static function ( \stdClass $attribute ): void {
+				wc_update_attribute( $attribute->id, array( 'name' => 'Stored' ) );
+			},
+			'path'     => array( 'attribute', 'name' ),
+			'expected' => 'Stored',
+		);
+	}
+
+	/**
 	 * Arrange product-create.
 	 *
 	 * @return array
@@ -573,6 +598,30 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Arrange setup-task-dismiss. Marketing counts as complete once actioned, and complete wins over dismissed.
+	 *
+	 * @return array
+	 */
+	private function arrange_setup_task_dismiss(): array {
+		TaskLists::clear_lists();
+		TaskLists::init_default_lists();
+		// The payments task looks up WooPayments incentives on WordPress.com.
+		add_filter( 'pre_http_request', static fn() => new \WP_Error( 'http_request_blocked', 'Blocked in tests.' ) );
+		update_option( Task::DISMISSED_OPTION, array() );
+		update_option( Task::ACTIONED_OPTION, array() );
+
+		return array(
+			'input'    => array( 'id' => 'marketing' ),
+			'hook'     => 'update_option_' . Task::DISMISSED_OPTION,
+			'write'    => static function (): void {
+				update_option( Task::ACTIONED_OPTION, array( 'marketing' ) );
+			},
+			'path'     => array( 'task', 'status' ),
+			'expected' => 'complete',
+		);
+	}
+
+	/**
 	 * Arrange shipping-zone-create.
 	 *
 	 * @return array
@@ -589,6 +638,27 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 				),
 			),
 			'hook'     => 'woocommerce_after_shipping_zone_object_save',
+			'write'    => static function ( \WC_Shipping_Zone $zone ): void {
+				$stored = new \WC_Shipping_Zone( $zone->get_id() );
+				$stored->set_zone_name( 'Stored' );
+				$stored->save();
+			},
+			'path'     => array( 'zone', 'name' ),
+			'expected' => 'Stored',
+		);
+	}
+
+	/**
+	 * Arrange shipping-zone-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_shipping_zone_update(): array {
+		return array(
+			'input'    => array(
+				'id'   => $this->create_zone()->get_id(),
+				'name' => 'Input',
+			),
 			'write'    => static function ( \WC_Shipping_Zone $zone ): void {
 				$stored = new \WC_Shipping_Zone( $zone->get_id() );
 				$stored->set_zone_name( 'Stored' );
