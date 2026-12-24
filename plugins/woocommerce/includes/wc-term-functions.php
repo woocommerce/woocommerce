@@ -511,7 +511,11 @@ function _wc_term_recount( $terms, $taxonomy, $callback = true, $terms_are_term_
 			);
 		}
 
-		_update_post_term_count( $taxonomy_term_ids, $taxonomy );
+		// Count products only: other post types can share these taxonomies (e.g. Product Add-Ons' global add-ons).
+		$product_taxonomy              = clone $taxonomy;
+		$product_taxonomy->object_type = array( 'product' );
+
+		_update_post_term_count( $taxonomy_term_ids, $product_taxonomy );
 	}
 
 	$exclude_term_ids            = array();
