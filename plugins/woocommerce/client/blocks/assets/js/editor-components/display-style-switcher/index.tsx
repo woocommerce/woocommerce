@@ -3,12 +3,12 @@
  */
 import {
 	createBlock,
+	getBlockType,
 	getBlockTypes,
 	type BlockInstance,
 } from '@wordpress/blocks';
 import { useState } from '@wordpress/element';
 import { dispatch, select, useDispatch, useSelect } from '@wordpress/data';
-import { getInnerBlockByName } from '@woocommerce/utils';
 import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControl as ToggleGroupControl,
@@ -50,12 +50,6 @@ type DisplayStyleSwitcherProps = {
 	contextKey?: string | readonly string[];
 	getFallbackDisplayStyleInsertionPoint?: GetFallbackDisplayStyleInsertionPoint;
 };
-
-function isBlockInstance(
-	block: BlockInstance | null
-): block is BlockInstance {
-	return Boolean( block );
-}
 
 function getBlockTypeList(
 	value: readonly string[] | string | undefined
@@ -110,17 +104,38 @@ function getDisplayStyleOptions(
 		.sort( ( a, b ) => getContextIndex( a ) - getContextIndex( b ) );
 }
 
+/**
+ * Find the first style block inside the parent, looking inside Groups too. It
+ * skips other filters, found by the `filterParams` context they read, because
+ * their style blocks belong to them.
+ */
 function getCurrentDisplayStyleBlock(
 	parentBlock: BlockInstance,
 	displayStyleOptions: DisplayStyleBlockType[]
 ): BlockInstance | null {
-	return (
-		displayStyleOptions
-			.map( ( blockType ) =>
-				getInnerBlockByName( parentBlock, blockType.name )
-			)
-			.find( isBlockInstance ) ?? null
-	);
+	const names = displayStyleOptions.map( ( blockType ) => blockType.name );
+	const find = ( blocks: BlockInstance[] ): BlockInstance | null => {
+		for ( const block of blocks ) {
+			if ( names.includes( block.name ) ) {
+				return block;
+			}
+			const blockType = getBlockType( block.name ) as
+				DisplayStyleBlockType | undefined;
+			if (
+				getBlockTypeList( blockType?.usesContext ).includes(
+					'filterParams'
+				)
+			) {
+				continue;
+			}
+			const found = find( block.innerBlocks );
+			if ( found ) {
+				return found;
+			}
+		}
+		return null;
+	};
+	return find( parentBlock.innerBlocks );
 }
 
 function getDisplayStyleInsertionPoint(

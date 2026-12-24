@@ -39,6 +39,8 @@ jest.mock( '@wordpress/blocks', () => ( {
 	createBlock: ( name: string, attributes?: Record< string, unknown > ) =>
 		mockCreateBlock( name, attributes ),
 	getBlockTypes: () => mockBlockTypes,
+	getBlockType: ( name: string ) =>
+		mockBlockTypes.find( ( blockType ) => blockType.name === name ),
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
@@ -58,30 +60,6 @@ jest.mock( '@wordpress/data', () => ( {
 		insertBlock: mockInsertBlock,
 		replaceBlock: mockReplaceBlock,
 	} ),
-} ) );
-
-jest.mock( '@woocommerce/utils', () => ( {
-	getInnerBlockByName: ( block: MockBlock | null, name: string ) => {
-		if ( ! block ) {
-			return null;
-		}
-
-		for ( const innerBlock of block.innerBlocks ) {
-			if ( innerBlock.name === name ) {
-				return innerBlock;
-			}
-
-			const nestedBlock = jest
-				.requireMock( '@woocommerce/utils' )
-				.getInnerBlockByName( innerBlock, name );
-
-			if ( nestedBlock ) {
-				return nestedBlock;
-			}
-		}
-
-		return null;
-	},
 } ) );
 
 jest.mock( '@wordpress/components', () => {
@@ -240,6 +218,50 @@ describe( 'DisplayStyleSwitcher', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Dropdown' } )
 		).toHaveAttribute( 'aria-pressed', 'true' );
+		expect(
+			screen.getByRole( 'button', { name: 'List' } )
+		).toHaveAttribute( 'aria-pressed', 'false' );
+	} );
+
+	it( 'ignores style blocks that belong to a filter nested inside', () => {
+		mockBlockTypes = [
+			makeBlockType( {
+				name: 'woocommerce/product-filter-checkbox-list',
+				title: 'List',
+			} ),
+			makeBlockType( {
+				name: 'woocommerce/dropdown',
+				title: 'Dropdown',
+			} ),
+			{
+				name: 'woocommerce/product-filter-taxonomy',
+				title: 'Category Filter',
+				usesContext: [ 'filterParams' ],
+			},
+		];
+		mockParentBlock = {
+			clientId: 'parent-client-id',
+			name: 'woocommerce/product-filter-attribute',
+			innerBlocks: [
+				{
+					clientId: 'nested-filter-client-id',
+					name: 'woocommerce/product-filter-taxonomy',
+					innerBlocks: [
+						{
+							clientId: 'dropdown-client-id',
+							name: 'woocommerce/dropdown',
+							innerBlocks: [],
+						},
+					],
+				},
+			],
+		};
+
+		render( <DisplayStyleSwitcher clientId="parent-client-id" /> );
+
+		expect(
+			screen.getByRole( 'button', { name: 'Dropdown' } )
+		).toHaveAttribute( 'aria-pressed', 'false' );
 		expect(
 			screen.getByRole( 'button', { name: 'List' } )
 		).toHaveAttribute( 'aria-pressed', 'false' );

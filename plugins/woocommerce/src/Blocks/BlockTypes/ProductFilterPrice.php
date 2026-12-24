@@ -218,16 +218,18 @@ final class ProductFilterPrice extends AbstractBlock {
 
 	/**
 	 * Check whether any of the blocks, or the blocks inside them, reads the selectable items.
+	 * It skips other filters, found by the filterParams context they read, because their blocks belong to them.
 	 *
 	 * @param iterable $blocks Blocks to check.
 	 * @return bool
 	 */
 	private function has_items_block( iterable $blocks ): bool {
 		foreach ( $blocks as $inner_block ) {
-			if ( $inner_block->block_type && in_array( 'woocommerce/selectableItems', $inner_block->block_type->uses_context, true ) ) {
+			$uses_context = $inner_block->block_type ? $inner_block->block_type->uses_context : array();
+			if ( in_array( 'woocommerce/selectableItems', $uses_context, true ) ) {
 				return true;
 			}
-			if ( $this->has_items_block( $inner_block->inner_blocks ) ) {
+			if ( ! in_array( 'filterParams', $uses_context, true ) && $this->has_items_block( $inner_block->inner_blocks ) ) {
 				return true;
 			}
 		}

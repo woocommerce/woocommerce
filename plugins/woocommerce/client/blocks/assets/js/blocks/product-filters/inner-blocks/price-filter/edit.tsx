@@ -24,6 +24,7 @@ import {
 	getPriceRanges,
 	getPriceRangeValue,
 	getPriceRangeLabel,
+	suggestSplitPoints,
 } from './utils';
 import { InitialDisabled } from '../../components/initial-disabled';
 import { Inspector } from './inspector';
@@ -32,7 +33,8 @@ import type { FilterItemFields } from '../../types';
 
 const Edit = ( props: EditProps ) => {
 	const blockProps = useBlockProps();
-	const { priceRanges, showCounts } = props.attributes;
+	const { attributes, setAttributes } = props;
+	const { priceRanges, showCounts } = attributes;
 	const [ counts, setCounts ] = useState< Record< string, number > >( {} );
 
 	// Ranges are only for blocks that read them, such as a List or Dropdown, as on the shop.
@@ -44,6 +46,25 @@ const Edit = ( props: EditProps ) => {
 		isEditor: true,
 	} );
 	const priceData = getPriceFilterData( data );
+
+	// A List or Dropdown needs ranges, also when added from the inserter instead of Display Style.
+	useEffect( () => {
+		if ( ! hasRangeItemsBlock || priceRanges?.length || isLoading ) {
+			return;
+		}
+		const points = suggestSplitPoints( priceData.min, priceData.max );
+		// Saving an empty list again would rerun this effect forever.
+		if ( points.length ) {
+			setAttributes( { priceRanges: points } );
+		}
+	}, [
+		hasRangeItemsBlock,
+		priceRanges,
+		isLoading,
+		priceData.min,
+		priceData.max,
+		setAttributes,
+	] );
 
 	// Count the products in each range, to show in the editor preview.
 	useEffect( () => {

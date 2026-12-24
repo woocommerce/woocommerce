@@ -274,14 +274,6 @@ export const Inspector = ( {
 					<DisplayStyleSwitcher
 						clientId={ clientId }
 						contextKey={ DISPLAY_STYLE_CONTEXT_KEYS }
-						onChange={ ( value ) => {
-							if (
-								value !== SLIDER_DISPLAY_STYLE &&
-								! priceRanges?.length
-							) {
-								setAttributes( { priceRanges: suggest() } );
-							}
-						} }
 					/>
 				</ToolsPanelItem>
 				{ isRangeStyle && (
