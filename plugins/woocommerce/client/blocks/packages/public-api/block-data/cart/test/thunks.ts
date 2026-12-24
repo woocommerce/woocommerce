@@ -12,9 +12,10 @@ import {
 	receiveCart,
 	applyExtensionCartUpdate,
 	syncCartWithIAPIStore,
+	updateCustomerData,
 } from '../thunks';
 import { apiFetchWithHeaders } from '../../shared-controls';
-import { getIsCustomerDataDirty } from '../utils';
+import { getIsCustomerDataDirty, setIsCustomerDataDirty } from '../utils';
 import { store as checkoutStore } from '../../checkout';
 
 jest.mock( '../../shared-controls', () => ( {
@@ -49,6 +50,11 @@ jest.mock( '../utils', () => ( {
 const mockGetIsCustomerDataDirty =
 	getIsCustomerDataDirty as jest.MockedFunction<
 		typeof getIsCustomerDataDirty
+	>;
+
+const mockSetIsCustomerDataDirty =
+	setIsCustomerDataDirty as jest.MockedFunction<
+		typeof setIsCustomerDataDirty
 	>;
 
 const mockApiFetchWithHeaders = apiFetchWithHeaders as jest.MockedFunction<
@@ -886,5 +892,97 @@ describe( 'applyExtensionCartUpdate', () => {
 		const received = dispatch.receiveCart.mock.calls[ 0 ][ 0 ];
 		expect( received ).not.toHaveProperty( 'shipping_address' );
 		expect( received ).not.toHaveProperty( 'billing_address' );
+	} );
+} );
+
+describe( 'updateCustomerData', () => {
+	const shippingAddress = {
+		first_name: 'Jane',
+		last_name: 'Doe',
+		address_1: '1 Main St',
+		postcode: '90210',
+	};
+	const billingAddress = { ...shippingAddress, email: 'jane@example.com' };
+
+	let storeCustomerData: {
+		shippingAddress: typeof shippingAddress;
+		billingAddress: typeof billingAddress;
+	};
+
+	const createMockDispatch = () => ( {
+		updatingCustomerData: jest.fn(),
+		updatingAddressFieldsForShippingRates: jest.fn(),
+		receiveCart: jest.fn(),
+		receiveCartContents: jest.fn(),
+		receiveError: jest.fn(),
+	} );
+	const select = { getCustomerData: () => storeCustomerData };
+
+	// Changes the store while the request is running, as a shopper typing during the save would.
+	const editStoreDuringSave = (
+		change: Partial< typeof storeCustomerData >
+	) => {
+		mockApiFetchWithHeaders.mockImplementation( async () => {
+			storeCustomerData = { ...storeCustomerData, ...change };
+			return { response: { items: [] } };
+		} );
+	};
+
+	beforeEach( () => {
+		jest.clearAllMocks();
+		storeCustomerData = { shippingAddress, billingAddress };
+		mockApiFetchWithHeaders.mockResolvedValue( {
+			response: { items: [] },
+		} );
+	} );
+
+	it( 'clears the dirty flag when the addresses did not change during the save', async () => {
+		await updateCustomerData( { shipping_address: shippingAddress } )( {
+			dispatch: createMockDispatch(),
+			select,
+		} as never );
+
+		expect( mockSetIsCustomerDataDirty ).toHaveBeenCalledWith( false );
+	} );
+
+	it( 'keeps the dirty flag when the shopper changed the sent address during the save', async () => {
+		editStoreDuringSave( {
+			shippingAddress: { ...shippingAddress, address_1: '1 Main Street' },
+		} );
+
+		await updateCustomerData( { shipping_address: shippingAddress } )( {
+			dispatch: createMockDispatch(),
+			select,
+		} as never );
+
+		expect( mockSetIsCustomerDataDirty ).not.toHaveBeenCalledWith( false );
+	} );
+
+	it( 'keeps the dirty flag when the shopper changed the other address during the save', async () => {
+		editStoreDuringSave( {
+			shippingAddress: { ...shippingAddress, postcode: '10001' },
+		} );
+
+		await updateCustomerData( { billing_address: billingAddress } )( {
+			dispatch: createMockDispatch(),
+			select,
+		} as never );
+
+		expect( mockSetIsCustomerDataDirty ).not.toHaveBeenCalledWith( false );
+	} );
+
+	it( 'clears the dirty flag when the response replaces the addresses in the store', async () => {
+		editStoreDuringSave( {
+			shippingAddress: { ...shippingAddress, address_1: '1 Main Street' },
+		} );
+		const dispatch = createMockDispatch();
+
+		await updateCustomerData(
+			{ shipping_address: shippingAddress },
+			false
+		)( { dispatch, select } as never );
+
+		expect( dispatch.receiveCart ).toHaveBeenCalled();
+		expect( mockSetIsCustomerDataDirty ).toHaveBeenCalledWith( false );
 	} );
 } );
