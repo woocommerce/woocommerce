@@ -179,8 +179,8 @@ class FeaturesController {
 	 *                                                 changes no stored data, doesn't affect checkout, opens no public endpoint and
 	 *                                                 sends nothing to customers or third parties. If records are lost while the
 	 *                                                 feature is off, say which in 'lost_while_off'.
-	 *     @type bool    $compatibility_only           Set to true if the feature only collects the compatibility of plugins, so it
-	 *                                                 has no state that can be turned on or off. Defaults to false.
+	 *     @type bool    $compatibility_only           Set to true, not as a callback, if the feature only collects the compatibility
+	 *                                                 of plugins, so it has no state that can be turned on or off. Defaults to false.
 	 *     @type array[] $additional_settings          An array of definitions for additional settings controls related to
 	 *                                                 the feature that will display on the Features screen. See the Settings API
 	 *                                                 for the schema of these props.
