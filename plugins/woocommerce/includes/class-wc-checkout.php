@@ -15,9 +15,12 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
 use Automattic\WooCommerce\StoreApi\Utilities\CartController;
+use Automattic\WooCommerce\StoreApi\Utilities\ValidationUtils;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -25,7 +28,15 @@ defined( 'ABSPATH' ) || exit;
  * Checkout class.
  */
 class WC_Checkout {
+
 	use CogsAwareTrait;
+
+	/**
+	 * Core checkout field types that hold a single string value, as rendered by woocommerce_form_field().
+	 *
+	 * @var string[]
+	 */
+	private const SINGLE_VALUE_FIELD_TYPES = array( 'country', 'state', 'textarea', 'text', 'password', 'datetime', 'datetime-local', 'date', 'month', 'time', 'week', 'number', 'email', 'url', 'tel', 'hidden', 'select', 'radio' );
 
 	/**
 	 * Checkout/order-level shipping fields that should not be persisted as generic meta.
@@ -300,7 +311,7 @@ class WC_Checkout {
 	protected function initialize_checkout_fields() {
 		// Fields are based on billing/shipping country. Grab those values but ensure they are valid for the store before using.
 		$billing_country   = $this->get_value( 'billing_country' );
-		$billing_country   = empty( $billing_country ) ? WC()->countries->get_base_country() : $billing_country;
+		$billing_country   = empty( $billing_country ) || ! is_string( $billing_country ) ? WC()->countries->get_base_country() : $billing_country;
 		$allowed_countries = WC()->countries->get_allowed_countries();
 
 		if ( ! array_key_exists( $billing_country, $allowed_countries ) ) {
@@ -308,7 +319,7 @@ class WC_Checkout {
 		}
 
 		$shipping_country  = $this->get_value( 'shipping_country' );
-		$shipping_country  = empty( $shipping_country ) ? WC()->countries->get_base_country() : $shipping_country;
+		$shipping_country  = empty( $shipping_country ) || ! is_string( $shipping_country ) ? WC()->countries->get_base_country() : $shipping_country;
 		$allowed_countries = WC()->countries->get_shipping_countries();
 
 		if ( ! array_key_exists( $shipping_country, $allowed_countries ) ) {
@@ -465,8 +476,15 @@ class WC_Checkout {
 			return $order_id;
 		}
 
+		$order          = null;
+		$is_order_saved = false;
+
 		try {
-			$order_id           = absint( WC()->session->get( 'order_awaiting_payment' ) );
+			$order_id = absint( WC()->session->get( 'order_awaiting_payment' ) );
+			if ( $order_id && ! OrderController::lock_order( $order_id ) ) {
+				throw new Exception( esc_html( OrderController::get_order_lock_error_message() ) );
+			}
+
 			$cart_hash          = WC()->cart->get_cart_hash();
 			$cart_hashes        = $this->get_cart_section_hashes();
 			$available_gateways = WC()->payment_gateways->get_available_payment_gateways();
@@ -577,7 +595,13 @@ class WC_Checkout {
 			do_action( 'woocommerce_checkout_create_order', $order, $data );
 
 			// Save the order.
-			$order_id = $order->save();
+			$order_id       = $order->save();
+			$is_order_saved = true;
+
+			// This acquires the lock for a new order, or confirms ownership of a resumed order.
+			if ( ! OrderController::lock_order( $order_id ) ) {
+				throw new Exception( esc_html( OrderController::get_order_lock_error_message() ) );
+			}
 
 			// Defense-in-depth: if the cart still has items but the persisted order has none,
 			// the save silently dropped every line item (e.g. a $wpdb->insert() returning false
@@ -615,8 +639,10 @@ class WC_Checkout {
 
 			return $order_id;
 		} catch ( Exception $e ) {
-			if ( $order && $order instanceof WC_Order ) {
-				wc_release_coupons_for_order( $order );
+			if ( $order instanceof WC_Order ) {
+				// Until it is saved, the order holds this attempt's changes, such as a resumed order's staged item removals.
+				// Saving its meta would write them on HPOS, so release the coupon holds without saving the order.
+				wc_release_coupons_for_order( $order, $is_order_saved );
 				/**
 				 * Action hook fired when an order is discarded due to Exception.
 				 *
@@ -915,6 +941,11 @@ class WC_Checkout {
 				);
 			}
 
+			// Keep the cart's whole amounts and the price they were split from, so recalculating the order splits it again.
+			if ( $item instanceof WC_Order_Item_Product ) {
+				wc_get_container()->get( EnteredLinePrice::class )->record_cart_line( $item, $values, $product instanceof WC_Product ? $product : null );
+			}
+
 			$item->set_backorder_meta();
 
 			/**
@@ -1121,7 +1152,7 @@ class WC_Checkout {
 			'terms'                              => (int) isset( $_POST['terms'] ),
 			'terms-field'                        => (int) isset( $_POST['terms-field'] ),
 			'createaccount'                      => (int) ( $this->is_registration_enabled() ? ! empty( $_POST['createaccount'] ) : false ),
-			'payment_method'                     => isset( $_POST['payment_method'] ) ? wc_clean( wp_unslash( $_POST['payment_method'] ) ) : '',
+			'payment_method'                     => isset( $_POST['payment_method'] ) && is_string( $_POST['payment_method'] ) ? wc_clean( wp_unslash( $_POST['payment_method'] ) ) : '',
 			'shipping_method'                    => isset( $_POST['shipping_method'] ) ? wc_clean( wp_unslash( $_POST['shipping_method'] ) ) : '',
 			'ship_to_different_address'          => ! empty( $_POST['ship_to_different_address'] ) && ! wc_ship_to_billing_address_only(),
 			'woocommerce_checkout_update_totals' => isset( $_POST['woocommerce_checkout_update_totals'] ),
@@ -1145,6 +1176,11 @@ class WC_Checkout {
 				} elseif ( isset( $field['default'] ) && 'checkbox' !== $type && ! $form_was_shown ) {
 					$value = $field['default'];
 				} else {
+					$value = '';
+				}
+
+				// Core single-value fields can't take an array, so treat one as empty. Custom field types may take arrays.
+				if ( is_array( $value ) && in_array( $type, self::SINGLE_VALUE_FIELD_TYPES, true ) ) {
 					$value = '';
 				}
 
@@ -1177,6 +1213,20 @@ class WC_Checkout {
 		if ( in_array( 'shipping', $skipped, true ) && ( WC()->cart->needs_shipping_address() || wc_ship_to_billing_address_only() ) ) {
 			foreach ( $this->get_checkout_fields( 'shipping' ) as $key => $field ) {
 				$data[ $key ] = isset( $data[ 'billing_' . substr( $key, 9 ) ] ) ? $data[ 'billing_' . substr( $key, 9 ) ] : '';
+			}
+		}
+
+		// Totals are calculated from this data before validate_posted_data() runs, and shipping zones and tax rates
+		// match on state codes, so convert state names (e.g. "Hawaii") to their codes here.
+		$validation_utils = new ValidationUtils();
+
+		foreach ( $this->get_checkout_fields() as $fieldset_key => $fieldset ) {
+			foreach ( $fieldset as $key => $field ) {
+				if ( empty( $data[ $key ] ) || ! is_string( $data[ $key ] ) || ! in_array( 'state', (array) ( $field['validate'] ?? array() ), true ) ) {
+					continue;
+				}
+
+				$data[ $key ] = $validation_utils->format_state( $data[ $key ], $this->get_fieldset_country( $fieldset_key, $data ) );
 			}
 		}
 
@@ -1341,10 +1391,51 @@ class WC_Checkout {
 			$errors->add( 'terms', __( 'Please read and accept the terms and conditions to proceed with your order.', 'woocommerce' ), array( 'id' => 'terms' ) );
 		}
 
+		// With nothing to ship the billing country is the taxable address, so a value that isn't a country the
+		// store sells to is refused here rather than skipped. A field filter can remove or re-type
+		// billing_country, which is the case validate_posted_data() doesn't reach.
+		$billing_country = $this->get_fieldset_country( 'billing', $data );
+
+		if ( ! $errors->get_error_messages( 'billing_country_validation' ) && ! $errors->get_error_messages( 'billing_country_required' ) ) {
+			if ( ! is_string( $billing_country ) || '' === $billing_country ) {
+				// An empty value is copied onto the customer by update_session(), which leaves the order with no
+				// taxable country, so it is refused even where the store made the field optional or hidden.
+				$country_field = $this->get_checkout_fields( 'billing' )['billing_country'] ?? null;
+				$can_be_edited = is_array( $country_field )
+					&& true !== ( $country_field['hidden'] ?? false )
+					&& 'hidden' !== ( $country_field['type'] ?? '' );
+
+				// Only ask for the country where the form still has a field to enter it in.
+				$message = $can_be_edited
+					? __( 'Please enter a billing country.', 'woocommerce' )
+					: __( 'This store cannot accept your order without a billing country.', 'woocommerce' );
+
+				$errors->add( 'billing_country_validation', $message, array( 'id' => 'billing_country' ) );
+			} elseif ( ! WC()->countries->country_exists( $billing_country ) ) {
+				$errors->add(
+					'billing_country_validation',
+					/* translators: ISO 3166-1 alpha-2 country code */
+					sprintf( __( "'%s' is not a valid country code.", 'woocommerce' ), $billing_country ),
+					array( 'id' => 'billing_country' )
+				);
+			} elseif ( ! array_key_exists( $billing_country, (array) WC()->countries->get_allowed_countries() ) ) {
+				$countries = WC()->countries->get_countries();
+				$errors->add(
+					'billing_country_not_allowed',
+					sprintf(
+						/* translators: %s: billing country name */
+						__( 'Sorry, we do not allow orders from the provided country (%s)', 'woocommerce' ),
+						$countries[ $billing_country ]
+					),
+					array( 'id' => 'billing_country' )
+				);
+			}
+		}
+
 		if ( WC()->cart->needs_shipping() ) {
 			$shipping_country = isset( $data['shipping_country'] ) ? $data['shipping_country'] : WC()->customer->get_shipping_country();
 
-			if ( empty( $shipping_country ) && ! $errors->get_error_data( 'billing_country_required' ) ) {
+			if ( empty( $shipping_country ) && ! $errors->get_error_data( 'billing_country_required' ) && ! $errors->get_error_data( 'billing_country_validation' ) ) {
 				$errors->add( 'shipping', __( 'Please enter an address to continue.', 'woocommerce' ) );
 			} elseif ( ! in_array( $shipping_country, array_keys( WC()->countries->get_shipping_countries() ), true ) ) {
 				if ( WC()->countries->country_exists( $shipping_country ) ) {
@@ -1376,7 +1467,9 @@ class WC_Checkout {
 		if ( WC()->cart->needs_payment() ) {
 			$available_gateways = WC()->payment_gateways->get_available_payment_gateways();
 
-			if ( ! isset( $available_gateways[ $data['payment_method'] ] ) ) {
+			if ( empty( $data['payment_method'] ) && ! empty( $available_gateways ) ) {
+				$errors->add( 'payment', __( 'Please select a payment method.', 'woocommerce' ) );
+			} elseif ( ! isset( $available_gateways[ $data['payment_method'] ] ) ) {
 				$errors->add( 'payment', __( 'Invalid payment method.', 'woocommerce' ) );
 			} else {
 				$available_gateways[ $data['payment_method'] ]->validate_fields();
@@ -1490,10 +1583,15 @@ class WC_Checkout {
 	 * Process an order that does require payment.
 	 *
 	 * @since 3.0.0
+	 * @throws Exception When another request owns the order lock.
 	 * @param int    $order_id       Order ID.
 	 * @param string $payment_method Payment method.
 	 */
 	protected function process_order_payment( $order_id, $payment_method ) {
+		if ( ! OrderController::lock_order( absint( $order_id ), 0 ) ) {
+			throw new Exception( esc_html( OrderController::get_order_lock_error_message() ) );
+		}
+
 		$available_gateways = WC()->payment_gateways->get_available_payment_gateways();
 
 		if ( ! isset( $available_gateways[ $payment_method ] ) ) {
@@ -1543,10 +1641,14 @@ class WC_Checkout {
 	 * Process an order that doesn't require payment.
 	 *
 	 * @since 3.0.0
-	 * @throws Exception If the order is missing or a cancelled unpaid order would be marked paid.
+	 * @throws Exception If another request owns the order lock, the order is missing, or a cancelled unpaid order would be marked paid.
 	 * @param int $order_id Order ID.
 	 */
 	protected function process_order_without_payment( $order_id ) {
+		if ( ! OrderController::lock_order( absint( $order_id ), 0 ) ) {
+			throw new Exception( esc_html( OrderController::get_order_lock_error_message() ) );
+		}
+
 		$order = wc_get_order( $order_id );
 
 		if ( ! $order instanceof WC_Order ) {
@@ -1813,6 +1915,17 @@ class WC_Checkout {
 
 			do_action( 'woocommerce_before_checkout_process' );
 
+			// Runs after the attempt hook, which extensions use to detect checkout requests, and before any processing or session work.
+			if ( ! is_user_logged_in() && ! $this->is_registration_enabled() && $this->is_registration_required() ) {
+				/**
+				 * This filter is documented in the Store API checkout route.
+				 *
+				 * @since 9.4.3
+				 */
+				$message = apply_filters( 'woocommerce_checkout_must_be_logged_in_message', __( 'You must be logged in to checkout.', 'woocommerce' ) );
+				throw new Exception( esc_html( is_string( $message ) ? $message : __( 'You must be logged in to checkout.', 'woocommerce' ) ) );
+			}
+
 			if ( WC()->cart->is_empty() ) {
 				throw new Exception( $expiry_message );
 			}
@@ -1845,6 +1958,16 @@ class WC_Checkout {
 
 			// Validate posted data and cart items before proceeding.
 			$this->validate_checkout( $posted_data, $errors );
+
+			if ( ! is_user_logged_in() && ! $this->is_registration_enabled() && $this->is_registration_required() ) {
+				/**
+				 * This filter is documented in the Store API checkout route.
+				 *
+				 * @since 9.4.3
+				 */
+				$message = apply_filters( 'woocommerce_checkout_must_be_logged_in_message', __( 'You must be logged in to checkout.', 'woocommerce' ) );
+				$errors->add( 'registration_disabled', esc_html( is_string( $message ) ? $message : __( 'You must be logged in to checkout.', 'woocommerce' ) ) );
+			}
 
 			if ( empty( $errors->errors ) ) {
 				wc_log_order_step( '[Shortcode #3] Checkout posted data validated', array( 'payment_method' => $posted_data['payment_method'] ) );
@@ -1958,6 +2081,27 @@ class WC_Checkout {
 	}
 
 	/**
+	 * Whether a checkout field holds a single value, judged by its type in the already loaded checkout fields.
+	 *
+	 * @param string $key Field key, e.g. order_comments.
+	 * @return bool False when the field is unknown or its fields are not loaded yet.
+	 */
+	private function is_single_value_field( string $key ): bool {
+		if ( ! is_array( $this->fields ) ) {
+			return false;
+		}
+
+		foreach ( $this->fields as $fieldset ) {
+			if ( is_array( $fieldset ) && isset( $fieldset[ $key ] ) ) {
+				$type = sanitize_title( $fieldset[ $key ]['type'] ?? 'text' );
+				return in_array( $type, self::SINGLE_VALUE_FIELD_TYPES, true );
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Gets the value either from POST, or from the customer object. Sets the default values in checkout fields.
 	 *
 	 * @param string $input Name of the input we want to grab data for. e.g. billing_country.
@@ -1966,7 +2110,10 @@ class WC_Checkout {
 	public function get_value( $input ) {
 		// If the form was posted, get the posted value. This will only tend to happen when JavaScript is disabled client side.
 		if ( ! empty( $_POST[ $input ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
-			return wc_clean( wp_unslash( $_POST[ $input ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			$value = wc_clean( wp_unslash( $_POST[ $input ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+
+			// The form is printed again after a failed non-AJAX submission, and single-value fields can't print an array.
+			return is_array( $value ) && $this->is_single_value_field( $input ) ? '' : $value;
 		}
 
 		// Allow 3rd parties to short circuit the logic and return their own default value.

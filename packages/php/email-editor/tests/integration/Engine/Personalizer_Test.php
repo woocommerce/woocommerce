@@ -681,7 +681,7 @@ class Personalizer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test that an html value type tag (the default) is never touched by the Personalizer.
+	 * Test that an html value type tag (the default) is inserted untouched in the html rendering context.
 	 */
 	public function testHtmlValueTypeIsNotEscaped(): void {
 		$this->tags_registry->register(
@@ -710,10 +710,6 @@ class Personalizer_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertSame(
 			'<p><span class="price">10 &euro;</span></p>',
 			$this->personalizer->personalize_content( $content, Personalizer::RENDERING_CONTEXT_HTML )
-		);
-		$this->assertSame(
-			'<p><span class="price">10 &euro;</span></p>',
-			$this->personalizer->personalize_content( $content, Personalizer::RENDERING_CONTEXT_TEXT )
 		);
 		// A tag emitting raw markup, such as a tracking pixel, is inserted verbatim.
 		$this->assertSame(
@@ -887,8 +883,9 @@ class Personalizer_Test extends \Email_Editor_Integration_Test_Case {
 			'<p>&lt;b&gt;x&lt;/b&gt; O&#039;Brien</p>',
 			$this->personalizer->personalize_content( '<p><!--[test/echo note="&lt;b&gt;x&lt;/b&gt;"]--> <!--[test/echo note="O&#039;Brien"]--></p>' )
 		);
+		// In plain text the decoded value is used, and the HTML tag's value is then converted to text.
 		$this->assertSame(
-			"<b>x</b> O'Brien",
+			"x O'Brien",
 			$this->personalizer->personalize_content( '<!--[test/echo note="&lt;b&gt;x&lt;/b&gt;"]--> <!--[test/echo note="O&#039;Brien"]-->', Personalizer::RENDERING_CONTEXT_TEXT )
 		);
 	}
@@ -953,6 +950,156 @@ class Personalizer_Test extends \Email_Editor_Integration_Test_Case {
 			'<a href="https://shop.example/spring">Link</a>',
 			$this->personalizer->personalize_content( '<a href="http://[test/campaign-url note=&quot;a [2026]&quot;]">Link</a>' )
 		);
+	}
+
+	/**
+	 * Values of html value type tags with markup or entities, and the plain text expected in the text rendering context.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public function htmlValueInTextContextProvider(): array {
+		return array(
+			'anchor'                    => array( '<a href="https://example.com/manage">Manage</a>', '[Manage](https://example.com/manage)' ),
+			'anchor with URL as text'   => array( '<a href="https://example.com">https://example.com</a>', 'https://example.com' ),
+			'strong'                    => array( '<strong>Bold</strong> text', 'Bold text' ),
+			'line break'                => array( 'Line one<br>Line two', "Line one\nLine two" ),
+			'list'                      => array( '<ul><li>One</li><li>Two</li></ul>', "- One\n- Two" ),
+			'entities'                  => array( 'Tom &amp; Jerry&#039;s', "Tom & Jerry's" ),
+			'markup and entities'       => array( '<span class="price">10&nbsp;&euro;</span>', '10 €' ),
+			'URL with encoded query'    => array( 'https://example.com/reset?key=a&amp;login=b', 'https://example.com/reset?key=a&login=b' ),
+			'plain text'                => array( 'Plain value', 'Plain value' ),
+			'bare ampersand'            => array( 'Tom & Jerry', 'Tom & Jerry' ),
+			'less-than sign'            => array( '5 <3 you', '5 <3 you' ),
+			'whitespace in plain text'  => array( "  Line one\nLine two ", "  Line one\nLine two " ),
+			'entity and bare less-than' => array( 'Tom &amp; Jerry <3 you', 'Tom & Jerry <3 you' ),
+			'markup and bare less-than' => array( '<em>a</em> < b', 'a < b' ),
+			'separator only'            => array( '&nbsp;', ' ' ),
+			'surrounding spaces kept'   => array( ' <b>x</b>&nbsp;', ' x ' ),
+		);
+	}
+
+	/**
+	 * Test that an html value type tag is converted to plain text in the text rendering context,
+	 * and left untouched when it holds no markup or entities.
+	 *
+	 * @dataProvider htmlValueInTextContextProvider
+	 * @param string $value    The tag value.
+	 * @param string $expected The expected plain text.
+	 */
+	public function testHtmlValueTypeIsConvertedToTextInTextContext( string $value, string $expected ): void {
+		$this->tags_registry->register(
+			new Personalization_Tag(
+				'html_value',
+				'test/html-value',
+				'Test',
+				function () use ( $value ) {
+					return $value;
+				}
+			)
+		);
+
+		$this->assertSame(
+			"Value: {$expected}.",
+			$this->personalizer->personalize_content( 'Value: <!--[test/html-value]-->.', Personalizer::RENDERING_CONTEXT_TEXT )
+		);
+		$this->assertSame(
+			"<p>Value: {$value}.</p>",
+			$this->personalizer->personalize_content( '<p>Value: <!--[test/html-value]-->.</p>' )
+		);
+	}
+
+	/**
+	 * Test that an html value type tag in the title is converted to plain text, while the body keeps the markup.
+	 */
+	public function testHtmlValueTypeIsConvertedToTextInTitle(): void {
+		$this->tags_registry->register(
+			new Personalization_Tag(
+				'order_number',
+				'test/order-number',
+				'Test',
+				function () {
+					return '<strong>#42</strong>';
+				}
+			)
+		);
+
+		$content = '<html><head><title>Order <!--[test/order-number]--></title></head><body><p><!--[test/order-number]--></p></body></html>';
+		$this->assertSame(
+			'<html><head><title>Order #42</title></head><body><p><strong>#42</strong></p></body></html>',
+			$this->personalizer->personalize_content( $content )
+		);
+	}
+
+	/**
+	 * Test that a text value type tag is not converted in the text rendering context.
+	 */
+	public function testTextValueTypeIsNotConvertedInTextContext(): void {
+		$this->tags_registry->register(
+			new Personalization_Tag(
+				'snippet',
+				'test/snippet',
+				'Test',
+				function () {
+					return 'Use <strong> &amp; <em>';
+				},
+				array(),
+				null,
+				array(),
+				Personalization_Tag::VALUE_TYPE_TEXT
+			)
+		);
+
+		$this->assertSame(
+			'Code: Use <strong> &amp; <em>',
+			$this->personalizer->personalize_content( 'Code: <!--[test/snippet]-->', Personalizer::RENDERING_CONTEXT_TEXT )
+		);
+	}
+
+	/**
+	 * Test that rich text such as a subject is personalized and converted to plain text in one pass,
+	 * so neither the author's text nor a tag value is read as HTML twice.
+	 */
+	public function testPersonalizeRichTextAsPlainText(): void {
+		$received = array();
+		$this->tags_registry->register(
+			new Personalization_Tag(
+				'Sale',
+				'test/sale',
+				'Test',
+				function ( $context ) use ( &$received ) {
+					$received[] = $context[ Personalizer::RENDERING_CONTEXT_KEY ];
+					return '&lt;em&gt;Sale&lt;/em&gt;';
+				}
+			)
+		);
+		$this->tags_registry->register(
+			new Personalization_Tag(
+				'Shop',
+				'test/shop',
+				'Test',
+				function () {
+					return 'Tom & Jerry <3';
+				},
+				array(),
+				null,
+				array(),
+				Personalization_Tag::VALUE_TYPE_TEXT
+			)
+		);
+		$intercepted = array();
+		$this->personalizer->set_value_interceptor(
+			function ( string $value ) use ( &$intercepted ): string {
+				$intercepted[] = $value;
+				return $value;
+			}
+		);
+
+		$this->assertSame(
+			'Big a<b <em>Sale</em> at Tom & Jerry <3 now',
+			$this->personalizer->personalize_rich_text_as_plain_text( '<strong>Big</strong> a&lt;b <!--[test/sale]--> at <!--[test/shop]--> <!--[other-plugin/x]--><!-- note -->now' )
+		);
+		$this->assertSame( array( Personalizer::RENDERING_CONTEXT_TEXT ), $received );
+		$this->assertSame( array( '<em>Sale</em>', 'Tom & Jerry <3' ), $intercepted );
 	}
 
 	/**
@@ -1204,6 +1351,49 @@ class Personalizer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Interceptors can identify the tag without parsing the source token.
+	 *
+	 * @testdox Should pass the registered tag instance to the interceptor at every replacement site.
+	 * @testWith ["<p><!--[test/store-url]--></p>", "html", "html", "<p>https://example.com/intercepted</p>"]
+	 *           ["<!--[test/store-url]-->", "text", "text", "https://example.com/intercepted"]
+	 *           ["<title><!--[test/store-url]--></title>", "html", "text", "<title>https://example.com/intercepted</title>"]
+	 *           ["<a data-link-href=\"[test/store-url]\" href=\"#\">Store</a>", "html", "href", "<a  href=\"https://example.com/intercepted\">Store</a>"]
+	 *           ["<a href=\"http://[test/store-url]\">Store</a>", "html", "href", "<a href=\"https://example.com/intercepted\">Store</a>"]
+	 *
+	 * @param string $content The content containing a personalization tag.
+	 * @param string $rendering_context The content rendering context.
+	 * @param string $expected_context The interceptor rendering context.
+	 * @param string $expected_content The content after interception.
+	 */
+	public function test_value_interceptor_receives_registered_tag( string $content, string $rendering_context, string $expected_context, string $expected_content ): void {
+		$tag = new Personalization_Tag(
+			'Store URL',
+			'test/store-url',
+			'Test',
+			function () {
+				return 'https://example.com/store';
+			}
+		);
+		$this->tags_registry->register( $tag );
+
+		$calls = array();
+		$sut   = $this->personalizer;
+		$sut->set_value_interceptor(
+			function ( string $value, string $source, string $context, Personalization_Tag $resolved_tag ) use ( &$calls ): string {
+				$calls[] = array( $value, $source, $context, $resolved_tag );
+				return 'https://example.com/intercepted';
+			}
+		);
+
+		$this->assertSame( $expected_content, $sut->personalize_content( $content, $rendering_context ), 'The interceptor return value should replace the tag value.' );
+		$this->assertSame(
+			array( array( 'https://example.com/store', '[test/store-url]', $expected_context, $tag ) ),
+			$calls,
+			'The interceptor should receive the registered tag instance after the existing three arguments.'
+		);
+	}
+
+	/**
 	 * Test that clearing the value interceptor with null restores default behavior.
 	 */
 	public function testValueInterceptorCanBeCleared(): void {
@@ -1247,6 +1437,33 @@ class Personalizer_Test extends \Email_Editor_Integration_Test_Case {
 		$html_content = '<p>Hello, <!--[mailpoet/unknown-tag]-->!</p>';
 		$this->assertSame( $html_content, $this->personalizer->personalize_content( $html_content ) );
 		$this->assertSame( 0, $calls );
+	}
+
+	/**
+	 * Test that the interceptor receives an html value type tag value already converted to plain text in the text rendering context.
+	 */
+	public function testValueInterceptorReceivesConvertedHtmlValueInTextContext(): void {
+		$this->tags_registry->register(
+			new Personalization_Tag(
+				'manage_link',
+				'test/manage-link',
+				'Test',
+				function () {
+					return '<a href="https://example.com/manage">Manage</a>';
+				}
+			)
+		);
+
+		$received = array();
+		$this->personalizer->set_value_interceptor(
+			function ( string $value ) use ( &$received ): string {
+				$received[] = $value;
+				return $value;
+			}
+		);
+
+		$this->personalizer->personalize_content( '<!--[test/manage-link]-->', Personalizer::RENDERING_CONTEXT_TEXT );
+		$this->assertSame( array( '[Manage](https://example.com/manage)' ), $received );
 	}
 
 	/**

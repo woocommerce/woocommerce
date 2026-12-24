@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Show up to 10 price ranges in the Price filter, so a filter with many ranges does not slow down store pages.

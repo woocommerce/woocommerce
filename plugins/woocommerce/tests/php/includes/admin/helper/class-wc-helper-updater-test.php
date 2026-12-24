@@ -328,7 +328,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 		);
 
 		ksort( $payload );
-		$hash = md5( wp_json_encode( $payload ) );
+		$hash = md5( wp_json_encode( array( $payload, WC()->version ) ) );
 
 		$cached_data = array(
 			'hash'     => $hash,
@@ -375,7 +375,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 		set_transient(
 			'_woocommerce_helper_updates',
 			array(
-				'hash'     => md5( wp_json_encode( $payload ) ),
+				'hash'     => md5( wp_json_encode( array( $payload, WC()->version ) ) ),
 				'updated'  => time() - (int) ( $age_in_hours * HOUR_IN_SECONDS ),
 				'products' => array( 123 => array( 'version' => '1.2.3' ) ),
 				'errors'   => array(),
@@ -560,7 +560,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 		set_transient(
 			'_woocommerce_helper_updates',
 			array(
-				'hash'     => md5( wp_json_encode( $payload ) ),
+				'hash'     => md5( wp_json_encode( array( $payload, WC()->version ) ) ),
 				'updated'  => time() - (int) ( $age_in_hours * HOUR_IN_SECONDS ),
 				'products' => array(
 					123 => array(
@@ -738,7 +738,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 			),
 		);
 		ksort( $payload );
-		$hash     = md5( wp_json_encode( $payload ) );
+		$hash     = md5( wp_json_encode( array( $payload, WC()->version ) ) );
 		$products = array(
 			123 => array(
 				'version'    => '1.2.3',
@@ -2280,11 +2280,14 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 			'hash'     => md5(
 				wp_json_encode(
 					array(
-						123 => array(
-							'product_id' => 123,
-							'file_id'    => 'abc123',
-							'version'    => '2.0.0',
+						array(
+							123 => array(
+								'product_id' => 123,
+								'file_id'    => 'abc123',
+								'version'    => '2.0.0',
+							),
 						),
+						WC()->version,
 					)
 				)
 			),
@@ -2396,6 +2399,769 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 			$transient->response[ $stylesheet ]['requires_php'] ?? null,
 			'The theme update item should report the PHP requirement, so WP_Automatic_Updater::should_update() can enforce it'
 		);
+	}
+
+	/**
+	 * Values the update-check response could report for requires, and what the update item should carry.
+	 *
+	 * @return array
+	 */
+	public function requires_values(): array {
+		return array(
+			'major.minor'       => array( '7.2', '7.2' ),
+			'major.minor.patch' => array( '6.8.1', '6.8.1' ),
+			'padded'            => array( ' 7.0 ', '7.0' ),
+			'number'            => array( 7, '7' ),
+			'missing'           => array( null, null ),
+			'empty string'      => array( '', null ),
+			'pre-release'       => array( '7.2-RC1', '7.2-RC1' ),
+			'empty suffix'      => array( '7.2-', null ),
+			'not a version'     => array( 'latest', null ),
+			'array'             => array( array( '7.0' ), null ),
+		);
+	}
+
+	/**
+	 * @testdox A plugin update item reports the WordPress requirement the update-check response carries: $_dataName.
+	 * @dataProvider requires_values
+	 *
+	 * @param mixed       $requires Raw value the update-check response reports for requires, or null when it reports none.
+	 * @param string|null $expected The requires value the update item should carry, or null for none.
+	 */
+	public function test_transient_update_plugins_passes_requires( $requires, ?string $expected ): void {
+		$filename = $this->mock_local_woo_plugin();
+		$this->mock_update_check_products( 123, false );
+		if ( null !== $requires ) {
+			$this->mocked_updates[123]['requires'] = $requires;
+		}
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			$transient = WC_Helper_Updater::transient_update_plugins(
+				(object) array(
+					'response'  => array(),
+					'no_update' => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$this->assertSame(
+			$expected,
+			( (array) $transient->response[ $filename ] )['requires'] ?? null,
+			'The plugin update item should carry only a valid WordPress requirement'
+		);
+	}
+
+	/**
+	 * @testdox A theme update item reports the WordPress requirement, so core's theme screens can withhold the update.
+	 */
+	public function test_transient_update_themes_passes_requires(): void {
+		$stylesheet = $this->mock_local_woo_theme();
+		$this->mock_update_check_products( 456, false );
+		$this->mocked_updates[456]['requires'] = '7.2';
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			$transient = WC_Helper_Updater::transient_update_themes(
+				(object) array(
+					'response' => array(),
+					'checked'  => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$this->assertSame( '7.2', $transient->response[ $stylesheet ]['requires'] ?? null );
+	}
+
+	/**
+	 * Auto-update decisions for a plugin update offer, and what the filters should leave.
+	 *
+	 * @return array
+	 */
+	public function auto_update_offers(): array {
+		return array(
+			'Woo update needing a newer WordPress'     => array( true, true, '99.0', false ),
+			'Woo update needing a WordPress RC'        => array( true, true, '99.0-RC1', false ),
+			'Woo update the site meets'                => array( true, true, '1.0', true ),
+			'Woo update without a requirement'         => array( true, true, null, true ),
+			'another plugin needing a newer WordPress' => array( false, true, '99.0', true ),
+			'undecided Woo update needing a newer WordPress' => array( true, null, '99.0', null ),
+			'Woo update already turned off'            => array( true, false, '99.0', false ),
+		);
+	}
+
+	/**
+	 * @testdox An auto-update to a WooCommerce.com plugin version that needs a newer WordPress is skipped: $_dataName.
+	 * @dataProvider auto_update_offers
+	 *
+	 * @param bool        $is_woo   Whether the offer is for the local WooCommerce.com plugin.
+	 * @param bool|null   $update   Decision passed into the filter.
+	 * @param string|null $requires WordPress version the offer needs, or null for none.
+	 * @param bool|null   $expected Decision expected after the filters.
+	 */
+	public function test_auto_update_plugin_skips_update_needing_newer_wp( bool $is_woo, ?bool $update, ?string $requires, ?bool $expected ): void {
+		$filename = $this->mock_local_woo_plugin();
+
+		$item = (object) array(
+			'plugin'      => $is_woo ? $filename : 'another-plugin/another-plugin.php',
+			'new_version' => '2.0.0',
+			'autoupdate'  => true,
+		);
+		if ( null !== $requires ) {
+			$item->requires = $requires;
+		}
+
+		$this->assertSame( $expected, WC_Helper_Updater::skip_auto_update_needing_newer_wp( $update, $item ) );
+	}
+
+	/**
+	 * @testdox Another auto_update_plugin callback can't switch back on an update that needs a newer WordPress.
+	 */
+	public function test_auto_update_plugin_skip_runs_after_other_callbacks(): void {
+		$item = (object) array(
+			'plugin'      => $this->mock_local_woo_plugin(),
+			'new_version' => '2.0.0',
+			'requires'    => '99.0',
+			'autoupdate'  => true,
+		);
+
+		add_filter( 'auto_update_plugin', '__return_true', 999 );
+		try {
+			$this->assertFalse( apply_filters( 'auto_update_plugin', true, $item ) );
+		} finally {
+			remove_filter( 'auto_update_plugin', '__return_true', 999 );
+		}
+	}
+
+	/**
+	 * @testdox An auto-update to a WooCommerce.com theme version that needs a newer WordPress is skipped.
+	 */
+	public function test_auto_update_theme_skips_update_needing_newer_wp(): void {
+		$stylesheet = $this->mock_local_woo_theme();
+
+		$item = (object) array(
+			'theme'       => $stylesheet,
+			'new_version' => '2.0.0',
+			'requires'    => '99.0',
+		);
+
+		$this->assertFalse( apply_filters( 'auto_update_theme', true, $item ) );
+	}
+
+	/**
+	 * @testdox The plugin update row explains an update that needs a newer WordPress, with a link for users who can update it.
+	 * @testWith ["administrator", true]
+	 *           ["editor", false]
+	 *
+	 * @param string $role      Role of the current user.
+	 * @param bool   $with_link Whether the Update WordPress link is expected.
+	 */
+	public function test_update_row_explains_update_needing_newer_wp( string $role, bool $with_link ): void {
+		$user_id = self::factory()->user->create( array( 'role' => $role ) );
+		if ( is_multisite() && 'administrator' === $role ) {
+			grant_super_admin( $user_id ); // Only super admins have update_core on multisite.
+		}
+		wp_set_current_user( $user_id );
+
+		ob_start();
+		WC_Helper_Updater::display_notice_for_update_needing_newer_wp( array(), (object) array( 'requires' => '99.0' ) );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'This update needs WordPress 99.0 or later, and this site runs WordPress ' . wp_get_wp_version() . '.', $output );
+		$this->assertSame( $with_link, str_contains( $output, 'update-core.php' ), 'Only users who can update WordPress should get the link' );
+	}
+
+	/**
+	 * @testdox The plugin update row adds nothing when the site meets the update's WordPress requirement.
+	 * @testWith ["1.0"]
+	 *           [""]
+	 *
+	 * @param string $requires WordPress version the update needs.
+	 */
+	public function test_update_row_is_quiet_when_wp_requirement_is_met( string $requires ): void {
+		ob_start();
+		WC_Helper_Updater::display_notice_for_update_needing_newer_wp( array(), (object) array( 'requires' => $requires ) );
+
+		$this->assertSame( '', ob_get_clean() );
+	}
+
+	/**
+	 * Update downloads for a plugin offer, and whether the download should be stopped.
+	 *
+	 * @return array
+	 */
+	public function pre_download_offers(): array {
+		return array(
+			'Woo update needing a newer WordPress'     => array( true, '99.0', true ),
+			'Woo update the site meets'                => array( true, '1.0', false ),
+			'Woo update without a requirement'         => array( true, null, false ),
+			'another plugin needing a newer WordPress' => array( false, '99.0', false ),
+		);
+	}
+
+	/**
+	 * @testdox Downloading a WooCommerce.com plugin update that needs a newer WordPress is stopped, whichever path runs it: $_dataName.
+	 * @dataProvider pre_download_offers
+	 *
+	 * @param bool        $is_woo       Whether the offer is for the local WooCommerce.com plugin.
+	 * @param string|null $requires     WordPress version the offer needs, or null for none.
+	 * @param bool        $expect_error Whether the download should be stopped with an error.
+	 */
+	public function test_pre_download_blocks_plugin_update_needing_newer_wp( bool $is_woo, ?string $requires, bool $expect_error ): void {
+		$woo_filename   = $this->mock_local_woo_plugin();
+		$other_filename = 'another-plugin/another-plugin.php';
+		$this->mock_update_check_products( 123, false );
+		if ( null !== $requires ) {
+			$this->mocked_updates[123]['requires'] = $requires;
+		}
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			set_site_transient(
+				'update_plugins',
+				(object) array(
+					'response'  => array(
+						$other_filename => (object) array(
+							'plugin'      => $other_filename,
+							'new_version' => '2.0.0',
+							'requires'    => $requires,
+						),
+					),
+					'no_update' => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$reply = apply_filters( 'upgrader_pre_download', false, '', null, array( 'plugin' => $is_woo ? $woo_filename : $other_filename ) );
+
+		if ( $expect_error ) {
+			$this->assertWPError( $reply );
+			$this->assertSame( 'woocommerce_update_needs_newer_wp', $reply->get_error_code() );
+			$this->assertStringContainsString( 'This update needs WordPress 99.0 or later', $reply->get_error_message() );
+		} else {
+			$this->assertFalse( $reply );
+		}
+	}
+
+	/**
+	 * @testdox Downloading a WooCommerce.com theme update that needs a newer WordPress is stopped with a plain-text error.
+	 */
+	public function test_pre_download_blocks_theme_update_needing_newer_wp(): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		if ( is_multisite() ) {
+			grant_super_admin( $user_id ); // Only super admins have update_core on multisite.
+		}
+		wp_set_current_user( $user_id );
+
+		$stylesheet = $this->mock_local_woo_theme();
+		$this->mock_update_check_products( 456, false );
+		$this->mocked_updates[456]['requires'] = '99.0';
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			set_site_transient(
+				'update_themes',
+				(object) array(
+					'response' => array(),
+					'checked'  => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$reply = apply_filters( 'upgrader_pre_download', false, '', null, array( 'theme' => $stylesheet ) );
+
+		$this->assertWPError( $reply );
+		$this->assertSame( 'woocommerce_update_needs_newer_wp', $reply->get_error_code() );
+		$this->assertSame(
+			sprintf( 'This update needs WordPress 99.0 or later, and this site runs WordPress %s. Update WordPress first.', wp_get_wp_version() ),
+			$reply->get_error_message(),
+			'The error is plain text, since callers may show it as text.'
+		);
+	}
+
+	/**
+	 * @testdox An update that needs a newer WordPress is stopped even when another callback serves the package first.
+	 */
+	public function test_pre_download_blocks_update_before_early_package_callback(): void {
+		$stylesheet = $this->mock_local_woo_theme();
+		$this->mock_update_check_products( 456, false );
+		$this->mocked_updates[456]['requires'] = '99.0';
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			set_site_transient(
+				'update_themes',
+				(object) array(
+					'response' => array(),
+					'checked'  => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$serve_package = static function ( $reply ) {
+			return false === $reply ? '/tmp/served-package.zip' : $reply;
+		};
+		add_filter( 'upgrader_pre_download', $serve_package, 5 );
+		try {
+			$reply = apply_filters( 'upgrader_pre_download', false, '', null, array( 'theme' => $stylesheet ) );
+		} finally {
+			remove_filter( 'upgrader_pre_download', $serve_package, 5 );
+		}
+
+		$this->assertWPError( $reply );
+		$this->assertSame( 'woocommerce_update_needs_newer_wp', $reply->get_error_code() );
+	}
+
+	/**
+	 * @testdox A download that isn't a plugin or theme update, or that another callback already answered, is left alone.
+	 */
+	public function test_pre_download_leaves_other_downloads_alone(): void {
+		$earlier_error = new WP_Error( 'earlier', 'Set by another callback.' );
+
+		$this->assertFalse( WC_Helper_Updater::block_update_needing_newer_wp( false, 'https://example.com/package.zip', null, array( 'type' => 'plugin' ) ) );
+		$this->assertSame( $earlier_error, WC_Helper_Updater::block_update_needing_newer_wp( $earlier_error, 'https://example.com/package.zip', null, array( 'plugin' => 'any/any.php' ) ) );
+	}
+
+	/**
+	 * WooCommerce versions a store could run, the requirement an update reports, and what's unmet.
+	 *
+	 * @return array
+	 */
+	public function wc_requirement_cases(): array {
+		return array(
+			'older store'                      => array( '10.2.0', '10.3', '10.3' ),
+			'store on the required version'    => array( '10.3.0', '10.3', '' ),
+			'store on a newer version'         => array( '10.10.0', '10.9', '' ),
+			'store on a beta of the required'  => array( '10.3.0-beta.1', '10.3', '' ),
+			'store on a dev build of required' => array( '10.3.0-dev', '10.3.0', '' ),
+			'requirement is a pre-release'     => array( '10.2.0', '10.3-RC1', '10.3-RC1' ),
+			'padded requirement'               => array( '10.2.0', ' 10.3 ', '10.3' ),
+			'number requirement'               => array( '10.2.0', 11, '11' ),
+			'no requirement'                   => array( '10.2.0', null, '' ),
+			'empty requirement'                => array( '10.2.0', '', '' ),
+			'not a version'                    => array( '10.2.0', 'latest', '' ),
+			'version with text'                => array( '10.2.0', '10.3 or later', '' ),
+			'array'                            => array( '10.2.0', array( '10.3' ), '' ),
+		);
+	}
+
+	/**
+	 * @testdox The WooCommerce requirement an update reports is unmet only when the store runs an older WooCommerce: $_dataName.
+	 * @dataProvider wc_requirement_cases
+	 *
+	 * @param string $store_version WooCommerce version the store runs.
+	 * @param mixed  $requires_wc   Raw value the update reports for requires_wc, or null for none.
+	 * @param string $expected      The unmet requirement, or an empty string.
+	 */
+	public function test_get_unmet_wc_requirement( string $store_version, $requires_wc, string $expected ): void {
+		$data = null === $requires_wc ? array() : array( 'requires_wc' => $requires_wc );
+
+		$this->with_wc_version(
+			$store_version,
+			function () use ( $data, $expected ) {
+				$this->assertSame( $expected, WC_Helper_Updater::get_unmet_wc_requirement( $data ), 'Update-check data' );
+				$this->assertSame( $expected, WC_Helper_Updater::get_unmet_wc_requirement( (object) $data ), 'A plugin update offer' );
+			}
+		);
+	}
+
+	/**
+	 * @testdox A plugin update that needs a newer WooCommerce carries the requirement but no package, so it can't be installed or forced.
+	 */
+	public function test_transient_update_plugins_withholds_package_needing_newer_wc(): void {
+		$filename = $this->mock_local_woo_plugin();
+		$this->mock_update_check_products( 123, true );
+		$this->mocked_updates[123]['requires_wc'] = '99.0';
+		$this->mock_update_package( 'https://woocommerce.com/package.zip' );
+
+		$item = (array) $this->build_plugin_update_transient()->response[ $filename ];
+
+		$this->assertSame( '99.0', $item['requires_wc'] ?? null );
+		$this->assertSame( '', $item['package'], 'Without a package, core offers no "update now" link' );
+		$this->assertTrue( $item['requires_wc_unmet'] ?? false, 'A held-back update is marked, so it can be found after a WooCommerce update' );
+		$this->assertArrayNotHasKey( 'autoupdate', $item, 'An update that needs a newer WooCommerce must not be forced' );
+	}
+
+	/**
+	 * @testdox A plugin update whose WooCommerce requirement the store meets, or that has none, keeps its package.
+	 * @testWith ["1.0"]
+	 *           [null]
+	 *
+	 * @param string|null $requires_wc WooCommerce version the update needs, or null for none.
+	 */
+	public function test_transient_update_plugins_keeps_package_when_wc_requirement_is_met( ?string $requires_wc ): void {
+		$filename = $this->mock_local_woo_plugin();
+		$this->mock_update_check_products( 123, true );
+		if ( null !== $requires_wc ) {
+			$this->mocked_updates[123]['requires_wc'] = $requires_wc;
+		}
+		$this->mock_update_package( 'https://woocommerce.com/package.zip' );
+
+		$item = (array) $this->build_plugin_update_transient()->response[ $filename ];
+
+		$this->assertSame( $requires_wc, $item['requires_wc'] ?? null );
+		$this->assertSame( 'https://woocommerce.com/package.zip', $item['package'] );
+		$this->assertArrayNotHasKey( 'requires_wc_unmet', $item );
+		$this->assertTrue( $item['autoupdate'] ?? false, 'A forced update the store can run should stay forced' );
+	}
+
+	/**
+	 * @testdox A theme update that needs a newer WooCommerce carries the requirement but no package.
+	 */
+	public function test_transient_update_themes_withholds_package_needing_newer_wc(): void {
+		$stylesheet = $this->mock_local_woo_theme();
+		$this->mock_update_check_products( 456, true );
+		$this->mocked_updates[456]['requires_wc'] = '99.0';
+		$this->mock_update_package( 'https://woocommerce.com/package.zip' );
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			$transient = WC_Helper_Updater::transient_update_themes(
+				(object) array(
+					'response' => array(),
+					'checked'  => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$item = $transient->response[ $stylesheet ];
+
+		$this->assertSame( '99.0', $item['requires_wc'] ?? null );
+		$this->assertSame( '', $item['package'] );
+		$this->assertArrayNotHasKey( 'autoupdate', $item );
+	}
+
+	/**
+	 * Auto-update decisions for a plugin update offer that has a WooCommerce requirement, and what the filters should leave.
+	 *
+	 * @return array
+	 */
+	public function auto_update_offers_with_wc_requirement(): array {
+		return array(
+			'Woo update needing a newer WooCommerce'     => array( true, true, '99.0', false ),
+			'Woo update the store meets'                 => array( true, true, '1.0', true ),
+			'Woo update without a requirement'           => array( true, true, null, true ),
+			'another plugin needing a newer WooCommerce' => array( false, true, '99.0', true ),
+			'undecided Woo update needing a newer WooCommerce' => array( true, null, '99.0', null ),
+			'Woo update already turned off'              => array( true, false, '99.0', false ),
+		);
+	}
+
+	/**
+	 * @testdox An auto-update to a WooCommerce.com plugin version that needs a newer WooCommerce is skipped: $_dataName.
+	 * @dataProvider auto_update_offers_with_wc_requirement
+	 *
+	 * @param bool        $is_woo      Whether the offer is for the local WooCommerce.com plugin.
+	 * @param bool|null   $update      Decision passed into the filter.
+	 * @param string|null $requires_wc WooCommerce version the offer needs, or null for none.
+	 * @param bool|null   $expected    Decision expected after the filter.
+	 */
+	public function test_auto_update_plugin_skips_update_needing_newer_wc( bool $is_woo, ?bool $update, ?string $requires_wc, ?bool $expected ): void {
+		$filename = $this->mock_local_woo_plugin();
+
+		$item = (object) array(
+			'plugin'      => $is_woo ? $filename : 'another-plugin/another-plugin.php',
+			'new_version' => '2.0.0',
+			'autoupdate'  => true,
+		);
+		if ( null !== $requires_wc ) {
+			$item->requires_wc = $requires_wc;
+		}
+
+		$this->assertSame( $expected, WC_Helper_Updater::skip_auto_update_needing_newer_wc( $update, $item ) );
+	}
+
+	/**
+	 * @testdox Another auto-update callback can't switch back on a plugin or theme update that needs a newer WooCommerce.
+	 */
+	public function test_auto_update_skip_for_wc_requirement_runs_after_other_callbacks(): void {
+		$plugin = (object) array(
+			'plugin'      => $this->mock_local_woo_plugin(),
+			'new_version' => '2.0.0',
+			'requires_wc' => '99.0',
+		);
+		$theme  = (object) array(
+			'theme'       => $this->mock_local_woo_theme(),
+			'new_version' => '2.0.0',
+			'requires_wc' => '99.0',
+		);
+
+		add_filter( 'auto_update_plugin', '__return_true', 999 );
+		add_filter( 'auto_update_theme', '__return_true', 999 );
+		try {
+			$this->assertFalse( apply_filters( 'auto_update_plugin', true, $plugin ) );
+			$this->assertFalse( apply_filters( 'auto_update_theme', true, $theme ) );
+		} finally {
+			remove_filter( 'auto_update_plugin', '__return_true', 999 );
+			remove_filter( 'auto_update_theme', '__return_true', 999 );
+		}
+	}
+
+	/**
+	 * @testdox The plugin update row explains an update that needs a newer WooCommerce, with a link for users who can update it.
+	 * @testWith ["administrator", true]
+	 *           ["editor", false]
+	 *
+	 * @param string $role      Role of the current user.
+	 * @param bool   $with_link Whether the Update WooCommerce link is expected.
+	 */
+	public function test_update_row_explains_update_needing_newer_wc( string $role, bool $with_link ): void {
+		$user_id = self::factory()->user->create( array( 'role' => $role ) );
+		if ( is_multisite() && 'administrator' === $role ) {
+			grant_super_admin( $user_id ); // Only super admins have update_plugins on multisite.
+		}
+		wp_set_current_user( $user_id );
+
+		ob_start();
+		WC_Helper_Updater::display_notice_for_update_needing_newer_wc( array(), (object) array( 'requires_wc' => '99.0' ) );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'This update needs WooCommerce 99.0 or later, and this store runs WooCommerce ' . WC()->version . '.', $output );
+		$this->assertSame( $with_link, str_contains( $output, 'update-core.php' ), 'Only users who can update plugins should get the link' );
+	}
+
+	/**
+	 * @testdox The plugin update row adds nothing when the store meets the update's WooCommerce requirement.
+	 * @testWith ["1.0"]
+	 *           [""]
+	 *
+	 * @param string $requires_wc WooCommerce version the update needs.
+	 */
+	public function test_update_row_is_quiet_when_wc_requirement_is_met( string $requires_wc ): void {
+		ob_start();
+		WC_Helper_Updater::display_notice_for_update_needing_newer_wc( array(), (object) array( 'requires_wc' => $requires_wc ) );
+
+		$this->assertSame( '', ob_get_clean() );
+	}
+
+	/**
+	 * Update downloads for a plugin offer with a WooCommerce requirement, and whether the download should be stopped.
+	 *
+	 * @return array
+	 */
+	public function pre_download_offers_with_wc_requirement(): array {
+		return array(
+			'Woo update needing a newer WooCommerce'     => array( true, '99.0', true ),
+			'Woo update the store meets'                 => array( true, '1.0', false ),
+			'Woo update without a requirement'           => array( true, null, false ),
+			'another plugin needing a newer WooCommerce' => array( false, '99.0', false ),
+		);
+	}
+
+	/**
+	 * @testdox Downloading a WooCommerce.com plugin update that needs a newer WooCommerce is stopped with a plain-text error: $_dataName.
+	 * @dataProvider pre_download_offers_with_wc_requirement
+	 *
+	 * @param bool        $is_woo       Whether the offer is for the local WooCommerce.com plugin.
+	 * @param string|null $requires_wc  WooCommerce version the offer needs, or null for none.
+	 * @param bool        $expect_error Whether the download should be stopped with an error.
+	 */
+	public function test_pre_download_blocks_plugin_update_needing_newer_wc( bool $is_woo, ?string $requires_wc, bool $expect_error ): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		if ( is_multisite() ) {
+			grant_super_admin( $user_id );
+		}
+		wp_set_current_user( $user_id );
+
+		$woo_filename   = $this->mock_local_woo_plugin();
+		$other_filename = 'another-plugin/another-plugin.php';
+		$this->mock_update_check_products( 123, false );
+		if ( null !== $requires_wc ) {
+			$this->mocked_updates[123]['requires_wc'] = $requires_wc;
+		}
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			set_site_transient(
+				'update_plugins',
+				(object) array(
+					'response'  => array(
+						$other_filename => (object) array(
+							'plugin'      => $other_filename,
+							'new_version' => '2.0.0',
+							'requires_wc' => $requires_wc,
+						),
+					),
+					'no_update' => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$reply = apply_filters( 'upgrader_pre_download', false, '', null, array( 'plugin' => $is_woo ? $woo_filename : $other_filename ) );
+
+		if ( $expect_error ) {
+			$this->assertWPError( $reply );
+			$this->assertSame( 'incompatible_wc_required_version', $reply->get_error_code() );
+			$this->assertSame(
+				sprintf( 'This update needs WooCommerce 99.0 or later, and this store runs WooCommerce %s. Update WooCommerce first.', WC()->version ),
+				$reply->get_error_message(),
+				'The error is plain text, since callers may show it as text.'
+			);
+		} else {
+			$this->assertFalse( $reply );
+		}
+	}
+
+	/**
+	 * @testdox Downloading a WooCommerce.com theme update that needs a newer WooCommerce is stopped.
+	 */
+	public function test_pre_download_blocks_theme_update_needing_newer_wc(): void {
+		$stylesheet = $this->mock_local_woo_theme();
+		$this->mock_update_check_products( 456, false );
+		$this->mocked_updates[456]['requires_wc'] = '99.0';
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			set_site_transient(
+				'update_themes',
+				(object) array(
+					'response' => array(),
+					'checked'  => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$reply = apply_filters( 'upgrader_pre_download', false, '', null, array( 'theme' => $stylesheet ) );
+
+		$this->assertWPError( $reply );
+		$this->assertSame( 'incompatible_wc_required_version', $reply->get_error_code() );
+	}
+
+	/**
+	 * @testdox The Themes screen explains a WooCommerce.com theme update that needs a newer WooCommerce, and leaves other themes alone.
+	 */
+	public function test_themes_screen_explains_update_needing_newer_wc(): void {
+		$stylesheet = $this->mock_local_woo_theme();
+		$this->mock_update_check_products( 456, false );
+		$this->mocked_updates[456]['requires_wc'] = '99.0';
+
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			set_site_transient(
+				'update_themes',
+				(object) array(
+					'response' => array(
+						'other-theme' => array(
+							'theme'       => 'other-theme',
+							'requires_wc' => '99.0',
+						),
+					),
+					'checked'  => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$themes = apply_filters(
+			'wp_prepare_themes_for_js',
+			array(
+				$stylesheet   => array( 'update' => '<p>Core text.</p>' ),
+				'other-theme' => array( 'update' => '<p>Core text.</p>' ),
+			)
+		);
+
+		$this->assertStringStartsWith( '<p>Core text.</p><p>This update needs WooCommerce 99.0 or later', $themes[ $stylesheet ]['update'] );
+		$this->assertSame( '<p>Core text.</p>', $themes['other-theme']['update'], 'A theme that is not from WooCommerce.com should be left alone' );
+	}
+
+	/**
+	 * @testdox The plugin row doesn't ask for the Update Manager when the update needs a newer WooCommerce.
+	 */
+	public function test_plugin_row_skips_update_manager_message_for_update_needing_newer_wc(): void {
+		ob_start();
+		WC_Helper_Updater::add_install_marketplace_plugin_message(
+			array(),
+			(object) array(
+				'package'     => '',
+				'requires_wc' => '99.0',
+			)
+		);
+
+		$this->assertSame( '', ob_get_clean() );
+	}
+
+	/**
+	 * @testdox The WooCommerce version is part of the update-check cache key, so updating WooCommerce asks the server again.
+	 */
+	public function test_update_check_cache_key_includes_wc_version(): void {
+		$payload = array(
+			123 => array(
+				'product_id' => 123,
+				'file_id'    => 'abc123',
+				'version'    => '1.0.0',
+			),
+		);
+
+		// A response cached while the store ran an older WooCommerce, which WooCommerce.com may have filtered for it.
+		$cached_data = array(
+			'hash'     => md5( wp_json_encode( array( $payload, '1.0.0' ) ) ),
+			'updated'  => time(),
+			'products' => array(),
+			'errors'   => array(),
+		);
+		set_transient( '_woocommerce_helper_updates', $cached_data, HOUR_IN_SECONDS );
+
+		$this->mock_update_check_products( 123, false );
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			$result = $this->call_update_check( $payload );
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+
+		$this->assertArrayHasKey( 123, $result, 'A response cached for another WooCommerce version must not be served' );
+	}
+
+	/**
+	 * Builds the plugin update transient with the mocked update-check response.
+	 *
+	 * @return object The transient.
+	 */
+	private function build_plugin_update_transient() {
+		add_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ), 10, 3 );
+		try {
+			return WC_Helper_Updater::transient_update_plugins(
+				(object) array(
+					'response'  => array(),
+					'no_update' => array(),
+				)
+			);
+		} finally {
+			remove_filter( 'pre_http_request', array( $this, 'mock_helper_api_response' ) );
+		}
+	}
+
+	/**
+	 * Runs a callback while WC()->version reports another version.
+	 *
+	 * @param string   $version  The WooCommerce version to report.
+	 * @param callable $callback The callback to run.
+	 */
+	private function with_wc_version( string $version, callable $callback ): void {
+		$original     = WC()->version;
+		WC()->version = $version;
+		try {
+			$callback();
+		} finally {
+			WC()->version = $original;
+		}
 	}
 
 	/**
@@ -2674,11 +3440,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 		};
 		add_filter( 'pre_http_request', $fail );
 
-		try {
-			$this->assertNull( WC_Helper_Updater::get_plugins_without_subscription( false ), 'Without the list the answer is unknown.' );
-		} finally {
-			remove_filter( 'pre_http_request', $fail );
-		}
+		$this->assertNull( WC_Helper_Updater::get_plugins_without_subscription( false ), 'Without the list the answer is unknown.' );
 	}
 
 	/**

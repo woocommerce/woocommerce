@@ -340,6 +340,40 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return shipping tax rates for the standard tax class when the cart was never loaded.
+	 */
+	public function test_get_shipping_tax_rates_without_cart(): void {
+		$tax_rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Test Sales Tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+
+		// WC()->cart is null outside front-end requests (WP-Cron, REST API, non-AJAX admin).
+		$cart      = WC()->cart;
+		WC()->cart = null;
+
+		try {
+			$shipping_rates = WC_Tax::get_shipping_tax_rates();
+		} finally {
+			WC()->cart = $cart;
+		}
+
+		$this->assertArrayHasKey( $tax_rate_id, $shipping_rates, 'A missing cart should resolve the standard tax class, like an empty cart does' );
+		$this->assertEquals( '10.0000', $shipping_rates[ $tax_rate_id ]['rate'], 'The standard shipping rate should be returned' );
+	}
+
+	/**
 	 * Test get_shipping_tax_class_from_cart_items returns null for no taxable items.
 	 */
 	public function test_get_shipping_tax_class_from_cart_items_no_taxable_items() {
@@ -735,8 +769,6 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 		$expected_net = 10.00 / 1.20;
 		$net          = 10.00 - array_sum( $taxes_inclusive );
 		$this->assertEqualsWithDelta( $expected_net, $net, 0.01, 'Net cost should equal gross divided by (1 + rate)' );
-
-		remove_filter( 'woocommerce_shipping_prices_include_tax', '__return_true' );
 	}
 
 	/**
@@ -774,7 +806,6 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_shipping_prices_include_tax', '__return_true' );
 		$taxes_inclusive = WC_Tax::calc_shipping_tax( 10.00, $tax_rates );
 		$this->assertEquals( 0.00, array_sum( $taxes_inclusive ), 'Zero tax: inclusive should be 0' );
-		remove_filter( 'woocommerce_shipping_prices_include_tax', '__return_true' );
 	}
 
 	/**
@@ -787,7 +818,6 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_shipping_prices_include_tax', '__return_true' );
 		$taxes = WC_Tax::calc_shipping_tax( 10.00, array() );
 		$this->assertEmpty( $taxes, 'No tax rates with filter should return empty array' );
-		remove_filter( 'woocommerce_shipping_prices_include_tax', '__return_true' );
 	}
 
 	/**
@@ -838,8 +868,6 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 
 		$expected_tax = 15.00 - ( 15.00 / 1.10 );
 		$this->assertEqualsWithDelta( $expected_tax, array_sum( $taxes_with_filter ), 0.01, 'Filter return value should be used for inclusive calculation' );
-
-		remove_all_filters( 'woocommerce_shipping_prices_include_tax' );
 	}
 
 	/**
@@ -925,7 +953,305 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 
 		$this->assertEqualsWithDelta( 2.00, $total_tax, 0.02, 'Tax taken from 12.00 should be about 2.00' );
 		$this->assertEqualsWithDelta( 10.00, $net_cost, 0.02, 'Net cost should be 10.00' );
+	}
 
-		remove_filter( 'woocommerce_shipping_prices_include_tax', '__return_true' );
+	/**
+	 * @testdox find_rates applies a rate limited to a 5-digit ZIP code, or a range of them, to a ZIP+4 postcode.
+	 *
+	 * @testWith ["10001"]
+	 *           ["10000...10099"]
+	 *
+	 * @param string $rule Postcode rule of the tax rate.
+	 */
+	public function test_find_rates_matches_zip_plus_four_postcode( string $rule ): void {
+		$tax_rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'US',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'ZIP code tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		WC_Tax::_update_tax_rate_postcodes( $tax_rate_id, $rule );
+
+		foreach ( array( '10001', '10001-1234' ) as $postcode ) {
+			$rates = WC_Tax::find_rates(
+				array(
+					'country'   => 'US',
+					'state'     => 'NY',
+					'postcode'  => $postcode,
+					'city'      => '',
+					'tax_class' => '',
+				)
+			);
+
+			$this->assertArrayHasKey( $tax_rate_id, $rates, "{$postcode} should get the rate limited to {$rule}." );
+		}
+
+		$rates = WC_Tax::find_rates(
+			array(
+				'country'   => 'US',
+				'state'     => 'NY',
+				'postcode'  => '10101-1234',
+				'city'      => '',
+				'tax_class' => '',
+			)
+		);
+
+		$this->assertArrayNotHasKey( $tax_rate_id, $rates, "A ZIP+4 code outside {$rule} should not get the rate." );
+	}
+
+	/**
+	 * @testdox validate_tax_class_arg() takes a slug, a class name or standard, and refuses anything else.
+	 *
+	 * @testWith ["standard", true]
+	 *           ["reduced-rate", true]
+	 *           ["Reduced rate", true]
+	 *           ["REDUCED-RATE", true]
+	 *           ["zero-rate", true]
+	 *           ["no-such-class", false]
+	 *           ["", false]
+	 *           ["<script>alert(1)</script>", false]
+	 *
+	 * @param string $value    Value to check.
+	 * @param bool   $expected Whether it refers to a tax class.
+	 */
+	public function test_validate_tax_class_arg( string $value, bool $expected ): void {
+		$result = WC_Tax::validate_tax_class_arg( $value );
+
+		$this->assertSame(
+			$expected,
+			! is_wp_error( $result ),
+			sprintf( '"%s" should %sbe a tax class.', $value, $expected ? '' : 'not ' )
+		);
+	}
+
+	/**
+	 * @testdox validate_tax_class_arg() refuses a value that is not a string, as the schema validator it replaces did.
+	 *
+	 * The fixture class is slugged '7' so that the integer names a real class. Otherwise the
+	 * lookup would refuse these values anyway and the type check would decide nothing.
+	 *
+	 * @testWith [7]
+	 *           [7.0]
+	 *           [true]
+	 *           [null]
+	 *
+	 * @param mixed $value Value to check.
+	 */
+	public function test_validate_tax_class_arg_refuses_a_non_string( $value ): void {
+		WC_Tax::create_tax_class( '7' );
+
+		$result = WC_Tax::validate_tax_class_arg( $value );
+
+		$this->assertWPError( $result, 'A value of the wrong type should be refused.' );
+		$this->assertSame( 'rest_invalid_type', $result->get_error_code() );
+		$this->assertTrue( WC_Tax::validate_tax_class_arg( '7' ), 'The same slug as a string should be taken.' );
+	}
+
+	/**
+	 * @testdox validate_tax_class_arg() takes a non-Latin class by its percent-encoded slug and by its name.
+	 */
+	public function test_validate_tax_class_arg_takes_either_form_of_a_non_latin_class(): void {
+		$name = 'Εσόδων';
+		$slug = WC_Tax::create_tax_class( $name )['slug'];
+
+		$this->assertSame( '%ce%b5%cf%83%cf%8c%ce%b4%cf%89%ce%bd', $slug, 'The slug of a Greek name is percent-encoded.' );
+		$this->assertTrue( WC_Tax::validate_tax_class_arg( $slug ), 'The stored slug should be taken.' );
+		$this->assertTrue( WC_Tax::validate_tax_class_arg( $name ), 'The unencoded name should be taken too.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() takes a value a client percent-encoded for the URL.
+	 *
+	 * sanitize_title() shields %xx octets from its own lowercase and whitespace passes, so an
+	 * encoded value cannot be normalized until it is decoded.
+	 */
+	public function test_resolve_tax_class_takes_client_encoded_values(): void {
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( rawurlencode( $slug ) ), 'An encoded stored slug should resolve.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( rawurlencode( 'Εσόδων' ) ), 'An encoded class name should resolve.' );
+		$this->assertSame( 'reduced-rate', WC_Tax::resolve_tax_class( 'Reduced%20rate' ), 'A name whose space is encoded should resolve.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() takes a name whose sanitized form is another class's slug.
+	 *
+	 * The route this replaced resolved such a value to the class it sanitizes to, so it keeps
+	 * doing that rather than refusing a request that used to work.
+	 */
+	public function test_resolve_tax_class_takes_a_name_that_sanitizes_to_another_slug(): void {
+		WC_Tax::create_tax_class( 'Digital goods', 'digital' );
+		WC_Tax::create_tax_class( 'Digital Goods' );
+
+		$this->assertSame( 'digital-goods', WC_Tax::get_tax_class_by( 'name', 'Digital Goods' )['slug'], 'The second class should hold the sanitized form of the first one\'s name.' );
+		$this->assertSame( 'digital-goods', WC_Tax::resolve_tax_class( 'Digital goods' ), 'The value should resolve to the slug it sanitizes to, as the old route did.' );
+		$this->assertSame( 'digital', WC_Tax::resolve_tax_class( 'digital' ), 'Each stored slug should still resolve to itself.' );
+		$this->assertSame( 'digital-goods', WC_Tax::resolve_tax_class( 'digital-goods' ), 'The other stored slug should still resolve to itself.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() does not treat a plus in the value as a space.
+	 *
+	 * urldecode() would, which is form encoding; a URL path carries a literal plus. Decoding it
+	 * would turn one class's name into another class's name.
+	 */
+	public function test_resolve_tax_class_keeps_a_plus_literal(): void {
+		WC_Tax::create_tax_class( 'Digital+goods', 'digital' );
+		WC_Tax::create_tax_class( 'Digital goods' );
+
+		$this->assertSame( 'digital-goods', WC_Tax::get_tax_class_by( 'name', 'Digital goods' )['slug'], 'The second class should hold the spaced form of the name.' );
+		$this->assertNull( WC_Tax::resolve_tax_class( 'Digital+goods' ), 'A plus should not decode into the other class.' );
+	}
+
+	/**
+	 * @testdox Only the literal standard names the standard rates, not a class called Standard.
+	 *
+	 * The schema enum held the literal, so a store with its own Standard class refused the name.
+	 */
+	public function test_resolve_tax_class_reserves_standard_for_the_literal(): void {
+		WC_Tax::create_tax_class( 'Standard', 'std' );
+
+		$this->assertSame( 'standard', WC_Tax::resolve_tax_class( 'standard' ), 'The literal should name the standard rates.' );
+		$this->assertSame( 'std', WC_Tax::resolve_tax_class( 'std' ), 'The store class should resolve by its slug.' );
+		$this->assertNull( WC_Tax::resolve_tax_class( 'Standard' ), 'A class named Standard should not be read as the standard rates.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() takes a percent-encoded slug whose escapes are in upper case.
+	 *
+	 * rawurlencode() and encodeURIComponent() both emit upper-case escapes, so a client that
+	 * encodes the non-Latin form sends the same octets written differently.
+	 */
+	public function test_resolve_tax_class_takes_upper_case_percent_escapes(): void {
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->assertSame( '%ce%b5%cf%83%cf%8c%ce%b4%cf%89%ce%bd', $slug, 'The stored slug uses lower-case escapes.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( strtoupper( $slug ) ), 'Upper-case escapes name the same class.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( rawurlencode( strtoupper( $slug ) ) ), 'Upper-case escapes a client encoded for the URL name it too.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( rawurlencode( 'εσόδων' ) ), 'An encoded lower-case name resolves too.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() does not let a loose name match block a slug it does not own.
+	 *
+	 * The owner lookup reads an exact name map. Were it to use wp_list_filter(), which compares
+	 * with ==, the name '01' would claim this slug and the encoded spelling would be refused.
+	 */
+	public function test_resolve_tax_class_ignores_a_loose_name_match(): void {
+		WC_Tax::create_tax_class( '01', 'other' );
+		WC_Tax::create_tax_class( 'Scientific', '1e0' );
+
+		$this->assertSame( 'other', WC_Tax::get_tax_class_by( 'name', '1E0' )['slug'], 'The name lookup matches loosely, which is what this covers.' );
+		$this->assertSame( '1e0', WC_Tax::resolve_tax_class( '%31E0' ), 'The encoded case variant should still reach its own class.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() refuses an encoded name that merely folds onto another class's slug.
+	 *
+	 * The literal spelling resolves because the route this replaced matched it. An encoded one has
+	 * no such history, so it must not reach a class the value does not name.
+	 */
+	public function test_resolve_tax_class_refuses_an_encoded_name_that_folds_onto_another_slug(): void {
+		WC_Tax::create_tax_class( 'Digital_Goods', 'digital' );
+		WC_Tax::create_tax_class( 'digital_goods' );
+
+		$this->assertSame( 'digital', WC_Tax::get_tax_class_by( 'name', 'Digital_Goods' )['slug'], 'The named class holds a slug its name does not sanitize to.' );
+		$this->assertSame( 'digital_goods', WC_Tax::resolve_tax_class( 'Digital_Goods' ), 'The literal spelling keeps resolving, as the old route did.' );
+		$this->assertNull( WC_Tax::resolve_tax_class( '%44igital_Goods' ), 'The encoded spelling should not reach a class the value does not name.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() takes the decoded form of a percent-encoded slug.
+	 *
+	 * A ?rest_route= path is decoded once before the route matches, so a store without pretty
+	 * permalinks hands the resolver these characters rather than the escapes the client sent.
+	 */
+	public function test_resolve_tax_class_takes_a_decoded_slug(): void {
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->assertSame( 'εσόδων', rawurldecode( $slug ), 'The stored slug decodes to the lower-case name.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( 'εσόδων' ), 'The decoded slug should name its own class.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() refuses a non-Latin value that only sanitizes to the stored slug.
+	 *
+	 * These sanitize to the slug exactly, so the round trip is the only thing refusing them. Dropping
+	 * it would let a mistyped or marked-up value read or delete the class.
+	 *
+	 * @testWith ["εσόδων!"]
+	 *           ["<b>εσόδων</b>"]
+	 *
+	 * @param string $value Value to resolve.
+	 */
+	public function test_resolve_tax_class_refuses_a_non_latin_value_that_only_sanitizes_to_a_slug( string $value ): void {
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->assertSame( $slug, sanitize_title( $value ), 'The value sanitizes to the stored slug, which is what this covers.' );
+		$this->assertNull( WC_Tax::resolve_tax_class( $value ), sprintf( '"%s" is neither the stored slug nor the class name.', $value ) );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() refuses a decoded slug that another class names.
+	 *
+	 * The decoded spelling reaches a stored slug only when the value names no class itself, so a
+	 * class holding it as its name keeps that arm shut instead of reaching the other class.
+	 */
+	public function test_resolve_tax_class_refuses_a_decoded_slug_another_class_names(): void {
+		WC_Tax::create_tax_class( 'Εσόδων' );
+		WC_Tax::create_tax_class( 'εσόδων', 'revenue' );
+
+		$this->assertNull( WC_Tax::resolve_tax_class( 'εσόδων' ), 'A value another class names should not reach the encoded slug.' );
+		$this->assertSame( 'revenue', WC_Tax::resolve_tax_class( 'revenue' ), 'The class that names it stays reachable by its own slug.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() refuses a malformed identifier that merely sanitizes to a slug.
+	 *
+	 * The widened route reaches the handler for these, so accepting them would let a mistyped or
+	 * marked-up value read or delete a class the schema enum never named.
+	 *
+	 * @testWith ["reduced.rate"]
+	 *           ["<b>reduced-rate</b>"]
+	 *           ["reduced%2Frate"]
+	 *
+	 * @param string $value Value to resolve.
+	 */
+	public function test_resolve_tax_class_refuses_a_value_that_only_sanitizes_to_a_slug( string $value ): void {
+		$this->assertNull( WC_Tax::resolve_tax_class( $value ), sprintf( '"%s" is not a slug or a class name.', $value ) );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() keeps taking the case and space variants the old route matched.
+	 *
+	 * @testWith ["REDUCED-RATE", "reduced-rate"]
+	 *           ["Reduced-Rate", "reduced-rate"]
+	 *           ["reduced rate", "reduced-rate"]
+	 *
+	 * @param string $value    Value to resolve.
+	 * @param string $expected Slug it should resolve to.
+	 */
+	public function test_resolve_tax_class_takes_a_variant_the_old_route_matched( string $value, string $expected ): void {
+		$this->assertSame( $expected, WC_Tax::resolve_tax_class( $value ), sprintf( '"%s" should resolve as it did before.', $value ) );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() returns null for a value no class has.
+	 *
+	 * @testWith ["no-such-class"]
+	 *           [""]
+	 *           ["%ce%b5%cf%83"]
+	 *
+	 * @param string $value Value to resolve.
+	 */
+	public function test_resolve_tax_class_returns_null_for_an_unknown_value( string $value ): void {
+		$this->assertNull( WC_Tax::resolve_tax_class( $value ), sprintf( '"%s" names no tax class.', $value ) );
 	}
 }

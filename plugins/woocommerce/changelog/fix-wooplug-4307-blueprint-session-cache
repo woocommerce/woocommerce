@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Allow Blueprint imports to finish when imported settings clear the object cache.

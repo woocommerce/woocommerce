@@ -26,12 +26,20 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	private ?bool $original_hpos = null;
 
 	/**
+	 * An administrator, for the tests that need the order capabilities.
+	 *
+	 * @var int
+	 */
+	private static $administrator_id;
+
+	/**
 	 * Create the HPOS tables outside the test transaction, since DDL commits implicitly.
 	 *
 	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
 	 */
 	public static function wpSetUpBeforeClass( $factory ): void {
-		unset( $factory );
+		self::$administrator_id = $factory->user->create( array( 'role' => 'administrator' ) );
+
 		$previous_hpos = OrderUtil::custom_orders_table_usage_is_enabled();
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		try {
@@ -78,10 +86,12 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 */
 	public function test_include_returns_only_listed_orders( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		$first  = OrderHelper::create_order();
-		$second = OrderHelper::create_order();
-		$third  = OrderHelper::create_order();
-		OrderHelper::create_order();
+		$first = wc_create_order();
+		$first->set_total( '10' );
+		$first->save();
+		$second = wc_create_order();
+		$third  = wc_create_order();
+		wc_create_order();
 		$refund = wc_create_refund(
 			array(
 				'order_id' => $first->get_id(),
@@ -123,10 +133,10 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should return every included order in one page when per_page is not sent, counting each remaining ID once.
 	 */
 	public function test_include_without_per_page_returns_one_page(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		$order_ids = array();
-		foreach ( range( 1, 15 ) as $unused ) {
-			$order_ids[] = OrderHelper::create_order()->get_id();
+		foreach ( range( 1, 11 ) as $unused ) {
+			$order_ids[] = wc_create_order()->get_id();
 		}
 
 		$all_ids = wp_get_ability( 'woocommerce/orders-query' )->execute( array( 'include' => $order_ids ) );
@@ -163,26 +173,28 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should refuse an id together with include.
 	 */
 	public function test_refuses_id_with_include(): void {
-		$order = OrderHelper::create_order();
-
 		$result = OrdersQuery::execute(
 			array(
-				'id'      => $order->get_id(),
-				'include' => array( $order->get_id() ),
+				'id'      => 1,
+				'include' => array( 1 ),
 			)
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_include_with_id', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_include_with_id', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
 	/**
-	 * Search terms that each match one detail of the order that create_detailed_order() builds, on both storages.
+	 * @testdox Should find an order by each customer and item detail the search input describes.
 	 *
-	 * @return array<string, array{0: bool, 1: string}>
+	 * @dataProvider storage_modes
+	 * @param bool $hpos Whether to use the custom orders table.
 	 */
-	public function search_terms(): array {
+	public function test_search_matches_order_details( bool $hpos ): void {
+		$this->use_storage( $hpos );
+		$order = $this->create_detailed_order();
+		$this->create_customer_order( 'John', 'Smith', 'john@example.com' );
 		$terms = array(
 			'first name'         => 'Jane',
 			'last name'          => 'doe',
@@ -197,30 +209,69 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 			'padded term'        => ' Enamel ',
 		);
 
-		$cases = array();
-		foreach ( $this->storage_modes() as $storage => list( $hpos ) ) {
-			foreach ( $terms as $detail => $term ) {
-				$cases[ "$detail, $storage" ] = array( $hpos, $term );
-			}
+		foreach ( $terms as $detail => $search ) {
+			$result = OrdersQuery::execute( array( 'search' => $search ) );
+
+			$this->assertSame( array( $order ), array_column( $result['orders'], 'id' ), "Search by $detail." );
 		}
-		return $cases;
 	}
 
 	/**
-	 * @testdox Should find an order by each customer and item detail the search input describes.
-	 *
-	 * @dataProvider search_terms
-	 * @param bool   $hpos   Whether to use the custom orders table.
-	 * @param string $search Search text.
+	 * @testdox The order search join tolerates callers that omit the posts query.
 	 */
-	public function test_search_matches_order_details( bool $hpos, string $search ): void {
-		$this->use_storage( $hpos );
-		$order = $this->create_detailed_order();
-		$this->create_customer_order( 'John', 'Smith', 'john@example.com' );
+	public function test_posts_join_without_query(): void {
+		$this->assertSame( 'existing join', apply_filters( 'posts_join', 'existing join' ) );
+	}
 
-		$result = OrdersQuery::execute( array( 'search' => $search ) );
+	/**
+	 * @testdox Posts storage pages all search matches even when the legacy ID-list filter replaces its results.
+	 */
+	public function test_posts_search_pages_matches_in_the_order_query(): void {
+		$this->use_storage( false );
+		$first  = $this->create_customer_order( 'Zoe', 'Jones', 'zoe@example.com', 'Zebra mug' );
+		$second = $this->create_customer_order( 'Zac', 'Smith', 'zac@example.com' );
+		$third  = $this->create_customer_order( 'Zara', 'Shaw', 'zara@example.com' );
+		$this->create_customer_order( 'Jane', 'Doe', 'jane@example.com' );
 
-		$this->assertSame( array( $order ), array_column( $result['orders'], 'id' ) );
+		$args = array(
+			'search'   => 'z',
+			'per_page' => 2,
+			'orderby'  => 'id',
+			'order'    => 'asc',
+		);
+
+		add_filter( 'woocommerce_shop_order_search_results', '__return_empty_array' );
+		try {
+			$page_one = OrdersQuery::execute( $args );
+			$page_two = OrdersQuery::execute( array_merge( $args, array( 'page' => 2 ) ) );
+		} finally {
+			remove_filter( 'woocommerce_shop_order_search_results', '__return_empty_array' );
+		}
+
+		$this->assertSame( array( $first, $second ), array_column( $page_one['orders'], 'id' ) );
+		$this->assertSame( array( $third ), array_column( $page_two['orders'], 'id' ) );
+		$this->assertSame( 3, $page_one['total'] );
+		$this->assertSame( 3, $page_two['total'] );
+		$this->assertSame( 2, $page_one['total_pages'] );
+		$this->assertSame( 2, $page_two['total_pages'] );
+	}
+
+	/**
+	 * @testdox Updating a customer's phone changes matches without an order edit.
+	 */
+	public function test_posts_search_reflects_customer_phone_changes(): void {
+		$this->use_storage( false );
+		$customer = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$order    = $this->create_customer_order( 'Jane', 'Doe', 'jane@example.com', null, $customer );
+		\Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore::sync_order( $order );
+
+		$args   = array( 'search' => '555-0199' );
+		$before = OrdersQuery::execute( $args );
+		update_user_meta( $customer, 'shipping_phone', '555-0199' );
+		$after = OrdersQuery::execute( $args );
+
+		$this->assertSame( array(), $before['orders'] );
+		$this->assertSame( array( $order ), array_column( $after['orders'], 'id' ) );
 	}
 
 	/**
@@ -245,17 +296,15 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should refuse an id together with search.
 	 */
 	public function test_refuses_id_with_search(): void {
-		$order = OrderHelper::create_order();
-
 		$result = OrdersQuery::execute(
 			array(
-				'id'     => $order->get_id(),
+				'id'     => 1,
 				'search' => 'Jane',
 			)
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_search_with_id', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_search_with_id', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
@@ -316,46 +365,31 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox Should refuse a search with no text to match, including "0", which the order queries treat as no search.
 	 *
-	 * @testWith [""]
-	 *           ["  "]
-	 *           ["0"]
-	 *           [" 0 "]
-	 *           ["<b></b>"]
-	 *           ["Order #"]
+	 * @testWith ["", "woocommerce_ability_search_empty"]
+	 *           ["  ", "woocommerce_ability_search_empty"]
+	 *           ["0", "woocommerce_ability_search_unsupported"]
+	 *           [" 0 ", "woocommerce_ability_search_unsupported"]
+	 *           ["<b></b>", "woocommerce_ability_search_empty"]
+	 *           ["Order #", "woocommerce_ability_search_empty"]
 	 *
 	 * @param string $search Search text.
+	 * @param string $code   Expected error code.
 	 */
-	public function test_refuses_search_without_text( string $search ): void {
+	public function test_refuses_search_without_text( string $search, string $code ): void {
 		$result = OrdersQuery::execute( array( 'search' => $search ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_search_empty', $result->get_error_code() );
+		$this->assertSame( $code, $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
 	/**
-	 * @testdox Should return each order exactly once across pages when orders tie on $orderby $order, with HPOS $hpos.
-	 * @testWith [true, "date", "asc"]
-	 *           [true, "date", "desc"]
-	 *           [true, "date_modified", "asc"]
-	 *           [true, "date_modified", "desc"]
-	 *           [true, "total", "asc"]
-	 *           [true, "total", "desc"]
-	 *           [true, "id", "asc"]
-	 *           [true, "id", "desc"]
-	 *           [false, "date", "asc"]
-	 *           [false, "date", "desc"]
-	 *           [false, "date_modified", "asc"]
-	 *           [false, "date_modified", "desc"]
-	 *           [false, "total", "asc"]
-	 *           [false, "total", "desc"]
-	 *           [false, "id", "asc"]
-	 *           [false, "id", "desc"]
-	 * @param bool   $hpos    Whether to use the custom orders table.
-	 * @param string $orderby Sort field.
-	 * @param string $order   Sort direction.
+	 * @testdox Should return each order exactly once across pages when orders tie on every sort field.
+	 *
+	 * @dataProvider storage_modes
+	 * @param bool $hpos Whether to use the custom orders table.
 	 */
-	public function test_pages_tied_orders_once_each( bool $hpos, string $orderby, string $order ): void {
+	public function test_pages_tied_orders_once_each( bool $hpos ): void {
 		$this->use_storage( $hpos );
 		$ids = array();
 		for ( $i = 0; $i < 7; $i++ ) {
@@ -363,24 +397,29 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 		}
 		$this->set_modified_date( $ids, $hpos );
 
-		$paged = array();
-		for ( $page = 1; $page <= 3; $page++ ) {
-			$result = OrdersQuery::execute(
-				array(
-					'orderby'  => $orderby,
-					'order'    => $order,
-					'page'     => $page,
-					'per_page' => 3,
-				)
-			);
-			$this->assertIsArray( $result );
-			$paged = array_merge( $paged, array_column( $result['orders'], 'id' ) );
-		}
+		foreach ( array( 'date', 'date_modified', 'total', 'id' ) as $orderby ) {
+			foreach ( array( 'asc', 'desc' ) as $order ) {
+				$paged = array();
+				for ( $page = 1; $page <= 3; $page++ ) {
+					$result = OrdersQuery::execute(
+						array(
+							'orderby'  => $orderby,
+							'order'    => $order,
+							'page'     => $page,
+							'per_page' => 3,
+						)
+					);
+					$this->assertIsArray( $result );
+					$paged = array_merge( $paged, array_column( $result['orders'], 'id' ) );
+				}
 
-		if ( 'desc' === $order ) {
-			rsort( $ids );
+				$expected = $ids;
+				if ( 'desc' === $order ) {
+					rsort( $expected );
+				}
+				$this->assertSame( $expected, $paged, "Tied orders should be sorted by ID when sorting by $orderby $order." );
+			}
 		}
-		$this->assertSame( $ids, $paged, 'Tied orders should be sorted by ID in the requested direction.' );
 	}
 
 	/**
@@ -454,9 +493,9 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 */
 	public function test_returns_order_fields( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		$paid_at = strtotime( '2026-01-02 03:04:05 UTC' );
-		$parent  = OrderHelper::create_order();
+		$parent  = wc_create_order();
 		$child   = OrderHelper::create_order();
 		$child->set_parent_id( $parent->get_id() );
 		$child->set_date_paid( $paid_at );
@@ -498,7 +537,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 */
 	public function test_include_lines_returns_every_line_type( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		list( $order, $rate_id ) = $this->create_order_with_every_line();
 
 		$result = wp_get_ability( 'woocommerce/orders-query' )->execute(
@@ -538,7 +577,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should return the SKU, price, tax class and taxes of each line item.
 	 */
 	public function test_line_items_return_price_and_taxes(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		list( $order ) = $this->create_order_with_every_line();
 		$product       = current( $order->get_items() )->get_product();
 
@@ -563,7 +602,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should leave out the SKU of a deleted product and return a price of 0 for a line with no quantity.
 	 */
 	public function test_line_items_without_product_or_quantity(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		$order = OrderHelper::create_order();
 		$item  = current( $order->get_items() );
 		$item->set_quantity( 0 );
@@ -587,7 +626,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should return no line arrays when neither include_line_items nor include_lines is sent.
 	 */
 	public function test_returns_no_lines_by_default(): void {
-		$order = OrderHelper::create_order();
+		$order = wc_create_order();
 
 		$result = OrdersQuery::execute( array( 'id' => $order->get_id() ) );
 
@@ -705,5 +744,118 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 		$order->save();
 
 		return $order->get_id();
+	}
+
+	/**
+	 * @testdox Should return the exact total of matching orders on partial, empty and out-of-range pages.
+	 *
+	 * @dataProvider storage_modes
+	 * @param bool $hpos Whether to use the custom orders table.
+	 */
+	public function test_returns_total_across_pages( bool $hpos ): void {
+		$this->use_storage( $hpos );
+		$order_ids = array();
+		foreach ( range( 1, 11 ) as $unused ) {
+			$order_ids[] = wc_create_order()->get_id();
+		}
+
+		$last = OrdersQuery::execute( array( 'page' => 2 ) );
+		$this->assertSame( 11, $last['total'] );
+		$this->assertSame( 2, $last['total_pages'] );
+		$this->assertCount( 1, $last['orders'] );
+
+		$beyond = OrdersQuery::execute( array( 'page' => 3 ) );
+		$this->assertSame( array(), $beyond['orders'] );
+		$this->assertSame( 11, $beyond['total'], 'An out-of-range page should keep the matching total.' );
+		$this->assertSame( 2, $beyond['total_pages'] );
+
+		$none = OrdersQuery::execute( array( 'status' => array( OrderStatus::REFUNDED ) ) );
+		$this->assertSame( 0, $none['total'] );
+		$this->assertSame( 0, $none['total_pages'] );
+		$this->assertSame( array(), $none['orders'] );
+		$none_beyond = OrdersQuery::execute(
+			array(
+				'status' => array( OrderStatus::REFUNDED ),
+				'page'   => 3,
+			)
+		);
+		$this->assertSame( 0, $none_beyond['total'] );
+		$this->assertSame( 0, $none_beyond['total_pages'] );
+
+		$id = OrdersQuery::execute( array( 'id' => $order_ids[0] ) );
+		$this->assertSame( 1, $id['total'] );
+		$this->assertSame( 1, $id['total_pages'] );
+
+		$schema = OrdersQuery::get_registration_args()['output_schema'];
+		$this->assertTrue( rest_validate_value_from_schema( $last, $schema, 'orders' ) );
+	}
+
+	/**
+	 * @testdox Should preserve filtered page sizes on full, partial and empty pages.
+	 *
+	 * @dataProvider storage_modes
+	 * @param bool $hpos Whether to use the custom orders table.
+	 */
+	public function test_pagination_follows_filtered_page_size( bool $hpos ): void {
+		$this->use_storage( $hpos );
+		for ( $i = 0; $i < 11; ++$i ) {
+			wc_create_order( array( 'status' => OrderStatus::PENDING ) );
+		}
+
+		$callback = static function ( $args ) {
+			if ( 10 === $args['limit'] ) {
+				$args['limit'] = 5;
+			}
+			return $args;
+		};
+		add_filter( 'woocommerce_order_query_args', $callback );
+		try {
+			foreach ( array(
+				1 => 5,
+				3 => 1,
+				4 => 0,
+			) as $page => $rows ) {
+				$result = OrdersQuery::execute(
+					array(
+						'page'     => $page,
+						'per_page' => 10,
+					)
+				);
+				$this->assertCount( $rows, $result['orders'] );
+				$this->assertSame( 11, $result['total'] );
+				$this->assertSame( 3, $result['total_pages'] );
+				$this->assertSame( 10, $result['per_page'] );
+			}
+		} finally {
+			remove_filter( 'woocommerce_order_query_args', $callback );
+		}
+	}
+
+	/**
+	 * @testdox Should narrow the total with extension query filters.
+	 *
+	 * @dataProvider storage_modes
+	 * @param bool $hpos Whether to use the custom orders table.
+	 */
+	public function test_total_follows_extension_query_filter( bool $hpos ): void {
+		$this->use_storage( $hpos );
+		$kept     = wc_create_order();
+		$excluded = wc_create_order();
+
+		$callback = static function ( $args ) use ( $excluded ) {
+			if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+				$args['exclude'] = array( $excluded->get_id() );
+			} else {
+				$args['post__not_in'] = array( $excluded->get_id() );
+			}
+			return $args;
+		};
+		$hook     = $hpos ? 'woocommerce_order_query_args' : 'woocommerce_order_data_store_cpt_get_orders_query';
+		add_filter( $hook, $callback );
+		$result = OrdersQuery::execute( array() );
+		remove_filter( $hook, $callback );
+
+		$this->assertSame( 1, $result['total'] );
+		$this->assertSame( $kept->get_id(), $result['orders'][0]['id'] );
 	}
 }

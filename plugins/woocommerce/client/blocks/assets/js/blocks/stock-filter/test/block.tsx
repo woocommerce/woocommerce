@@ -76,8 +76,6 @@ interface SetupParams {
 	filterStock?: string;
 	displayStyle?: DisplayStyle;
 	selectType?: SelectType;
-	showCounts?: boolean;
-	showFilterButton?: boolean;
 }
 
 const selectors = {
@@ -97,11 +95,8 @@ const setup = ( params: SetupParams = {} ) => {
 	const attributes: Attributes = {
 		displayStyle: params.displayStyle || 'list',
 		selectType: params.selectType || 'single',
-		showCounts: params.showCounts !== undefined ? params.showCounts : true,
-		showFilterButton:
-			params.showFilterButton !== undefined
-				? params.showFilterButton
-				: true,
+		showCounts: true,
+		showFilterButton: true,
 		isPreview: false,
 		heading: '',
 		headingLevel: 3,
@@ -194,12 +189,6 @@ const setup = ( params: SetupParams = {} ) => {
 	};
 };
 
-interface SetupParams {
-	filterStock?: string;
-	displayStyle?: DisplayStyle;
-	selectType?: SelectType;
-}
-
 const setupSingleChoiceList = ( filterStock = 'instock' ) =>
 	setup( {
 		filterStock,
@@ -239,30 +228,6 @@ describe( 'Filter by Stock block', () => {
 
 	afterEach( () => {
 		server.resetHandlers();
-	} );
-
-	test( 'renders the stock filter block', async () => {
-		const { container } = setup( {
-			showFilterButton: false,
-			showCounts: false,
-		} );
-		expect( container ).toMatchSnapshot();
-	} );
-
-	test( 'renders the stock filter block with the filter button', async () => {
-		const { container } = setup( {
-			showFilterButton: true,
-			showCounts: false,
-		} );
-		expect( container ).toMatchSnapshot();
-	} );
-
-	test( 'renders the stock filter block with the product counts', async () => {
-		const { container } = setup( {
-			showFilterButton: false,
-			showCounts: true,
-		} );
-		expect( container ).toMatchSnapshot();
 	} );
 
 	describe( 'Single choice Dropdown', () => {

@@ -19,8 +19,9 @@ Covers the scenarios from the original plugin test plan that have a target in co
   emails, the back-in-stock email linking back to a fixed-value variation
   pre-selected, and the parent-level signup opt-out removing the form from the
   whole variable product page.
-- `feature-disabled.spec.ts` — with the feature flag off: no signup form on an
-  out-of-stock PDP, no "Customer stock notifications" settings section.
+- `feature-disabled.spec.ts` — with the setting off: no signup form on an
+  out-of-stock PDP, and the Inventory settings show the sub-options only once
+  the setting is checked.
 
 ## Variation notes
 
@@ -35,24 +36,23 @@ Covers the scenarios from the original plugin test plan that have a target in co
   `product_allows_signups()`, so the variation branch of that method — the one
   that walks up to the parent — is only reached on the signup POST, which the
   form's absence makes unreachable from the UI.
-- The plugin's "already signed up for this variation" scenario has no core
-  target: that message is only rendered when the
-  `woocommerce_customer_stock_notifications_personalization_enabled` filter is
-  enabled (it defaults to `false`) and it resolves against the parent product on
-  a variable PDP, not the selected variation.
+- Logged-in shoppers see the "already joined" notice instead of the form. For a
+  variable product, core lists the joined variations on the form
+  (`data-bis-signed-up-variations`), and `back-in-stock-form.js` (classic) or the
+  `woocommerce/back-in-stock-form` store (Add to Cart + Options block) shows the
+  notice when one is selected. `variations.spec.ts` covers the classic path.
 
 ## Configuration-branch notes
 
 - The signup nonce is only verified when the
   `woocommerce_customer_stock_notifications_personalization_enabled` filter is
-  on and the shopper is logged in (or an account is required), so guest forms
-  survive HTML caching. The nonce test turns personalization on through the
-  test helper's `e2e-filters` cookie (`setFilterValue()`), which is why it runs
-  in the logged-in describe.
+  on (the default) and the shopper is logged in (or an account is required), so
+  guest forms survive HTML caching. That is why the nonce test runs in the
+  logged-in describe.
 - Verify-link expiry is a filter
   (`woocommerce_customer_stock_notifications_verification_expiration_time_threshold`),
   not an option, so `expireVerificationLinks()` sets it to a negative value
-  through the same cookie. Both tests clear the cookie afterwards with
+  through the test helper's `e2e-filters` cookie, and clears it afterwards with
   `clearFilters()`.
 - Sign-ups are rate limited per client and per e-mail
   (`woocommerce_customer_stock_notifications_signup_rate_limit_options`), and
@@ -81,8 +81,8 @@ respective feature tickets:
 
 ## Prerequisites
 
-- BIS is gated by the `customer_stock_notifications` feature toggle (WooCommerce
-  → Settings → Advanced → Features → Experimental), off by default. Each spec
+- BIS is gated by the "Enable back in stock notifications" setting (WooCommerce
+  → Settings → Products → Inventory), off by default on existing stores. Each spec
   file sets it explicitly in a top-level `beforeAll` (`'yes'` for the enabled
   suites, `'no'` for `feature-disabled.spec.ts`), and the enabled suites reset
   it to `'no'` in `afterAll`, through `setOption()` (never `deleteOption()` —

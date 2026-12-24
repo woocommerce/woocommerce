@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\EmailEditor;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Assets_Manager;
+use Automattic\WooCommerce\EmailEditor\Engine\Post_Lock;
 use Automattic\WooCommerce\EmailEditor\Engine\Templates\Template;
 use Automattic\WooCommerce\EmailEditor\Engine\Templates\Templates_Registry;
 use Automattic\WooCommerce\EmailEditor\Email_Editor_Container;
@@ -31,6 +32,20 @@ class PageRenderer {
 	private Assets_Manager $assets_manager;
 
 	/**
+	 * Post lock instance.
+	 *
+	 * @var Post_Lock
+	 */
+	private Post_Lock $post_lock;
+
+	/**
+	 * Editor settings for the post lock of the edited email.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $post_lock_settings = array();
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
@@ -41,6 +56,7 @@ class PageRenderer {
 		$assets_manager->set_assets_path( WC_ABSPATH . WC_ADMIN_DIST_JS_FOLDER . 'email-editor/' );
 		$assets_manager->set_assets_url( WC()->plugin_url() . '/' . WC_ADMIN_DIST_JS_FOLDER . 'email-editor/' );
 		$this->assets_manager = $assets_manager;
+		$this->post_lock      = $editor_container->get( Post_Lock::class );
 	}
 
 	/**
@@ -57,6 +73,9 @@ class PageRenderer {
 		if ( ! $edited_item ) {
 			return;
 		}
+
+		// Lock the email as core's block editor does, so another user sees it's being edited.
+		$this->post_lock_settings = $edited_item instanceof \WP_Post ? $this->post_lock->lock_post( $edited_item ) : array();
 
 		add_filter( 'woocommerce_email_editor_script_localization_data', array( $this, 'update_localized_data' ) );
 		// Load the email editor integration script.
@@ -99,8 +118,10 @@ class PageRenderer {
 
 		$localized_data['email_types'] = $email_types;
 		// Modify email editor settings.
-		$localized_data['editor_settings']['isFullScreenForced']     = true;
-		$localized_data['editor_settings']['displaySendEmailButton'] = false;
+		$localized_data['editor_settings']['isFullScreenForced']         = true;
+		$localized_data['editor_settings']['displaySendEmailButton']     = false;
+		$localized_data['editor_settings']['readOnlySiteIdentityBlocks'] = true;
+		$localized_data['editor_settings']                               = array_merge( $localized_data['editor_settings'], $this->post_lock_settings );
 
 		return $localized_data;
 	}

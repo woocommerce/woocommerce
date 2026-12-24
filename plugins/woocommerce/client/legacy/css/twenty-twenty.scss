@@ -1107,6 +1107,7 @@ a.reset_variations {
 			border: 0;
 		}
 
+		th:where(.woocommerce-orders-table__cell-order-number),
 		td {
 			padding-left: 1.5rem;
 		}
@@ -1127,6 +1128,7 @@ a.reset_variations {
 
 			tr:nth-child(2n) {
 
+				th.woocommerce-orders-table__cell-order-number,
 				td {
 					background: #eee;
 				}
@@ -1134,6 +1136,7 @@ a.reset_variations {
 
 			tr:nth-child(2n + 1) {
 
+				th.woocommerce-orders-table__cell-order-number,
 				td {
 					background: #fff;
 				}

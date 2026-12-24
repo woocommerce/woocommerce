@@ -7,12 +7,17 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests review replies through the Abilities API.
  */
 class ProductReviewReplyTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * The System Under Test.
@@ -29,13 +34,47 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	private $product_id;
 
 	/**
+	 * A shop manager that every test acts as.
+	 *
+	 * @var int
+	 */
+	private static $shop_manager_id;
+
+	/**
+	 * The product every test reviews; each test's changes to it roll back.
+	 *
+	 * @var int
+	 */
+	private static $shared_product_id;
+
+	/**
+	 * Create the fixtures that no test changes beyond its own transaction.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$shop_manager_id   = $factory->user->create( array( 'role' => 'shop_manager' ) );
+		self::$shared_product_id = self::with_direct_product_attribute_lookup_updates(
+			static fn() => \WC_Helper_Product::create_simple_product()
+		)->get_id();
+	}
+
+	/**
+	 * Delete the shared product, whose lookup rows the WordPress class cleanup leaves behind.
+	 */
+	public static function wpTearDownAfterClass(): void {
+		wc_get_product( self::$shared_product_id )->delete( true );
+	}
+
+	/**
 	 * Set up a shop manager and a product.
 	 */
 	public function setUp(): void {
 		parent::setUp();
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
-		$this->sut        = new \WP_Ability( ProductReviewReply::get_name(), ProductReviewReply::get_registration_args() );
-		$this->product_id = \WC_Helper_Product::create_simple_product()->get_id();
+		$this->isolate_extensible_abilities();
+		wp_set_current_user( self::$shop_manager_id );
+		$this->sut        = new ProductReviewReply( ProductReviewReply::ABILITY_NAME, ProductReviewReply::get_registration_args() );
+		$this->product_id = self::$shared_product_id;
 	}
 
 	/**
@@ -87,8 +126,8 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_refused_replies(): void {
 		$cases = array(
-			'woocommerce_ability_product_review_not_approved' => array( $this->review( '0' ), 'Thanks' ),
-			'woocommerce_ability_product_review_not_found' => array(
+			'woocommerce_product_review_not_approved' => array( $this->review( '0' ), 'Thanks' ),
+			'woocommerce_product_review_not_found'    => array(
 				self::factory()->comment->create(
 					array(
 						'comment_post_ID' => $this->product_id,
@@ -97,7 +136,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 				),
 				'Thanks',
 			),
-			'woocommerce_ability_product_review_reply_empty' => array( $this->review(), '<script> </script>' ),
+			'woocommerce_product_review_reply_empty'  => array( $this->review(), '<script> </script>' ),
 		);
 
 		foreach ( $cases as $code => list( $id, $content ) ) {
@@ -114,9 +153,21 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not leave a top-level comment behind when the review is moderated during the reply.
+	 * @testdox Should keep no reply when the review is moderated during the reply, or report the reply it could not delete, with transactions $transactions.
+	 * @testWith [true, false]
+	 *           [true, true]
+	 *           [false, false]
+	 *           [false, true]
+	 *
+	 * @param bool $transactions Whether WC_USE_TRANSACTIONS is on.
+	 * @param bool $delete_fails Whether deleting the stray reply fails.
 	 */
-	public function test_review_moderated_during_reply(): void {
+	public function test_review_moderated_during_reply( bool $transactions, bool $delete_fails ): void {
+		global $wpdb;
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', $transactions );
+		if ( $delete_fails ) {
+			add_filter( 'query', static fn( $query ) => 0 === strpos( $query, "DELETE FROM `{$wpdb->comments}`" ) ? '' : $query );
+		}
 		$review = $this->review();
 		add_filter(
 			'preprocess_comment',
@@ -133,10 +184,12 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 			)
 		);
 
+		$kept = $delete_fails && ! $transactions;
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_review_not_approved', $result->get_error_code() );
+		$this->assertSame( $kept ? 'woocommerce_product_review_reply_failed' : 'woocommerce_product_review_not_approved', $result->get_error_code() );
+		$this->assertSame( $kept, $result->get_error_data()['saved'] ?? false );
 		$this->assertSame(
-			0,
+			$kept ? 1 : 0,
 			(int) get_comments(
 				array(
 					'post_id' => $this->product_id,
@@ -145,29 +198,28 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 					'count'   => true,
 				)
 			),
-			'The orphaned reply should be removed.'
+			'Only a reply that could not be deleted stays.'
 		);
 	}
 
 	/**
-	 * @testdox Should report the stray comment as saved when it cannot be removed.
+	 * @testdox Should report the stored reply only when it stays after a failed read-back, with transactions $transactions.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $transactions Whether WC_USE_TRANSACTIONS is on.
 	 */
-	public function test_stray_comment_that_cannot_be_removed(): void {
-		global $wpdb;
-
-		$review = $this->review();
-		add_filter(
-			'preprocess_comment',
-			function ( $commentdata ) use ( $review ) {
-				wp_trash_comment( $review );
-				return $commentdata;
-			}
-		);
-		add_filter(
-			'query',
-			function ( $query ) use ( $wpdb ) {
-				return 0 === strpos( $query, "DELETE FROM `{$wpdb->comments}`" ) ? "DELETE FROM `{$wpdb->comments}` WHERE 1 = 0" : $query;
-			}
+	public function test_reply_not_read_back( bool $transactions ): void {
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', $transactions );
+		$review   = $this->review();
+		$inserted = 0;
+		add_action(
+			'comment_post',
+			static function ( $id ) use ( &$inserted ): void {
+				$inserted = (int) $id;
+				add_filter( 'get_comment', '__return_null' );
+			},
+			PHP_INT_MAX
 		);
 
 		$result = $this->sut->execute(
@@ -176,20 +228,116 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 				'content' => 'Thanks!',
 			)
 		);
+		remove_all_filters( 'get_comment' );
 
+		$replies = get_comments(
+			array(
+				'parent' => $review,
+				'status' => 'all',
+				'fields' => 'ids',
+			)
+		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_review_reply_failed', $result->get_error_code() );
-		$data = $result->get_error_data();
-		$this->assertSame( 500, $data['status'] );
-		$this->assertTrue( $data['saved'] );
-		$stray = get_comment( $data['id'] );
-		$this->assertInstanceOf( \WP_Comment::class, $stray, 'The stray comment should still exist.' );
-		$this->assertNotSame( $review, $data['id'], 'The error should name the reply, not the review.' );
-		$this->assertSame( 'Thanks!', $stray->comment_content );
-		$this->assertSame( get_current_user_id(), (int) $stray->user_id );
-		$this->assertSame( $this->product_id, (int) $stray->comment_post_ID );
-		$this->assertSame( '0', $stray->comment_parent, 'WordPress made the reply a top-level comment.' );
-		$this->assertStringContainsString( (string) $data['id'], $result->get_error_message(), 'MCP clients only see the message.' );
+		$this->assertCount( $transactions ? 0 : 1, $replies );
+		$this->assertSame( $transactions ? null : $replies[0], $result->get_error_data()['id'] ?? null );
+		$this->assertSame( $transactions ? null : true, $result->get_error_data()['saved'] ?? null );
+		$this->assertSame( ! $transactions, get_comment( $inserted ) instanceof \WP_Comment, 'A rolled-back reply should not stay in the comment cache.' );
+	}
+
+	/**
+	 * @testdox Should drop a rolled-back reply from the cache when a hook inserts another comment and throws.
+	 */
+	public function test_reply_hook_throws(): void {
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', true );
+		$review   = $this->review();
+		$inserted = 0;
+		add_action(
+			'comment_post',
+			static function ( $id ) use ( &$inserted ): void {
+				$inserted = (int) $id;
+				wp_insert_comment( array( 'comment_post_ID' => get_comment( $id )->comment_post_ID ) );
+				throw new \RuntimeException( 'Hook failed.' );
+			}
+		);
+
+		try {
+			$this->sut->execute(
+				array(
+					'id'      => $review,
+					'content' => 'Thanks!',
+				)
+			);
+		} catch ( \RuntimeException $e ) {
+			unset( $e );
+		}
+
+		$this->assertGreaterThan( 0, $inserted );
+		$this->assertNull( get_comment( $inserted ), 'A rolled-back reply should not stay in the comment cache.' );
+	}
+
+	/**
+	 * @testdox Should save a staged extension field with the reply, write another after the save and return it, and save no reply when the field refuses or its write fails.
+	 */
+	public function test_writes_extension_fields(): void {
+		$review = $this->review();
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'product_review',
+						'namespace'      => 'test-ext',
+						'field'          => 'karma',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WP_Comment $comment, int $karma ) {
+							$comment->comment_karma = (string) $karma;
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'            => 'product_review',
+						'namespace'           => 'test-ext',
+						'field'               => 'label',
+						'output_schema'       => array( 'type' => 'string' ),
+						'input_schema'        => array( 'type' => 'string' ),
+						'get_callback'        => static function ( \WP_Comment $reply ) {
+							$label = get_comment_meta( $reply->comment_ID, '_test_label', true );
+							return '' === $label ? null : $label;
+						},
+						'validate_callback'   => static fn( \WP_Comment $reply, string $label ) => 'refused' === $label ? new \WP_Error( 'refused', 'Refused.' ) : null,
+						'after_save_callback' => static function ( \WP_Comment $reply, string $label ) {
+							if ( 'fail' === $label ) {
+								return new \WP_Error( 'write_failed', 'The write failed.' );
+							}
+							update_comment_meta( (int) $reply->comment_ID, '_test_label', $label );
+							return null;
+						},
+					)
+				);
+			}
+		);
+		$ability = new ProductReviewReply( ProductReviewReply::ABILITY_NAME, ProductReviewReply::get_registration_args() );
+		$reply   = static fn( string $label ) => array(
+			'id'         => $review,
+			'content'    => 'Thanks ' . $label,
+			'extensions' => array(
+				'test-ext' => array(
+					'label' => $label,
+					'karma' => 2,
+				),
+			),
+		);
+
+		$saved   = $ability->execute( $reply( 'kept' ) );
+		$refused = $ability->execute( $reply( 'refused' ) );
+		$failed  = $ability->execute( $reply( 'fail' ) );
+
+		$this->assertSame( 'kept', get_comment_meta( $saved['id'], '_test_label', true ) );
+		$this->assertSame( 'kept', $saved['extensions']['test-ext']['label'], 'The reply returns its fields.' );
+		$this->assertSame( '2', get_comment( $saved['id'] )->comment_karma, 'What a stage_callback sets on the reply is saved with it.' );
+		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
+		$this->assertSame( 'write_failed', $failed->get_error_code() );
+		$this->assertCount( 1, get_comments( array( 'parent' => $review ) ), 'Only the first reply is stored.' );
 	}
 
 	/**
@@ -204,7 +352,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 		$this->sut->execute( $input );
 		$result = $this->sut->execute( $input );
 
-		$this->assertSame( 'woocommerce_ability_product_review_reply_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_review_reply_failed', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertStringNotContainsString( '&#', $result->get_error_message(), 'The message should be plain text.' );
 	}

@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Update the d3-color library bundled with the Analytics charts to 3.1.1.

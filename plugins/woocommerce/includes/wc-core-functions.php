@@ -15,6 +15,7 @@ use Automattic\WooCommerce\Internal\Utilities\SiteLocale;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Internal\Logging\OrderLogsCleanupHelper;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
+use Automattic\WooCommerce\Internal\Utilities\PostcodeValidation;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -1060,10 +1061,19 @@ function wc_fix_rewrite_rules( $rules ) {
 	}
 
 	$shop_page_id = wc_get_page_id( 'shop' );
-	$product_base = trim( rawurldecode( $permalinks['product_base'] ), '/' );
 	$parent_ids   = array();
 
-	// The product base is site-wide, while multilingual extensions can filter the Shop page for the current request.
+	// WordPress checks product and taxonomy rules before page rules, so a base under the Shop path also matches Shop subpage URLs.
+	// Read the registered bases, because extensions can change them or add their own product taxonomies.
+	$product_post_type  = get_post_type_object( 'product' );
+	$product_taxonomies = get_object_taxonomies( 'product', 'objects' );
+	$permalink_bases    = array();
+	foreach ( array_merge( array( $product_post_type ), $product_taxonomies ) as $registered_object ) {
+		$registered_base   = (string) ( $registered_object->rewrite['slug'] ?? '' );
+		$permalink_bases[] = trim( rawurldecode( $registered_base ), '/' ) . '/';
+	}
+
+	// The permalink bases are site-wide, while multilingual extensions can filter the Shop page for the current request.
 	// Read the stored ID directly too: get_option() can already return a translated Shop page.
 	$stored_shop_page_id = absint( $wpdb->get_var( "SELECT option_value FROM {$wpdb->options} WHERE option_name = 'woocommerce_shop_page_id'" ) );
 	$shop_page_ids       = array_unique( array( absint( get_option( 'woocommerce_shop_page_id' ) ), $shop_page_id, $stored_shop_page_id ) );
@@ -1071,7 +1081,8 @@ function wc_fix_rewrite_rules( $rules ) {
 		$shop_page = $candidate_shop_page_id > 0 ? get_post( $candidate_shop_page_id ) : null;
 		$shop_base = $shop_page instanceof WP_Post && 'page' === $shop_page->post_type ? trim( rawurldecode( (string) get_page_uri( $candidate_shop_page_id ) ), '/' ) : '';
 
-		if ( '' !== $shop_base && ( $shop_base === $product_base || 0 === strpos( $product_base, $shop_base . '/' ) ) ) {
+		$bases_under_shop = array_filter( $permalink_bases, static fn( $base ) => 0 === strpos( $base, $shop_base . '/' ) );
+		if ( '' !== $shop_base && $bases_under_shop ) {
 			$parent_ids[] = $candidate_shop_page_id;
 		}
 	}
@@ -1086,7 +1097,7 @@ function wc_fix_rewrite_rules( $rules ) {
 	$page_rewrite_rules = array();
 	$subpages           = array();
 
-	// Start from the filtered Shop page and every root matching the persisted product base, one level per query.
+	// Start from the filtered Shop page and every root matching a registered permalink base, one level per query.
 	$parent_ids = array_filter( array_unique( array_merge( array( $shop_page_id ), $parent_ids ) ), static fn( $page_id ) => $page_id > 0 );
 	while ( $parent_ids ) {
 		$parent_format = implode( ', ', array_fill( 0, count( $parent_ids ), '%d' ) );
@@ -1622,6 +1633,12 @@ function wc_get_wildcard_postcodes( $postcode, $country = '' ) {
 		$postcodes[] = ( function_exists( 'mb_substr' ) ? mb_substr( $formatted_postcode, 0, ( $i + 1 ) * -1 ) : substr( $formatted_postcode, 0, ( $i + 1 ) * -1 ) ) . '*';
 	}
 
+	// A ZIP+4 code lies within its 5-digit ZIP code, so it also matches rules written as that ZIP code.
+	$zip_code = PostcodeValidation::get_zip_code_from_zip_plus_four( (string) $postcode, (string) $country );
+	if ( '' !== $zip_code ) {
+		$postcodes[] = $zip_code;
+	}
+
 	return $postcodes;
 }
 
@@ -1640,6 +1657,7 @@ function wc_get_wildcard_postcodes( $postcode, $country = '' ) {
 function wc_postcode_location_matcher( $postcode, $objects, $object_id_key, $object_compare_key, $country = '' ) {
 	$postcode           = wc_normalize_postcode( $postcode );
 	$wildcard_postcodes = array_map( 'wc_clean', wc_get_wildcard_postcodes( $postcode, $country ) );
+	$zip_code           = PostcodeValidation::get_zip_code_from_zip_plus_four( (string) $postcode, (string) $country );
 	$matches            = array();
 
 	foreach ( $objects as $object ) {
@@ -1661,6 +1679,10 @@ function wc_postcode_location_matcher( $postcode, $objects, $object_id_key, $obj
 				$compare = wc_make_numeric_postcode( $postcode );
 				$min     = str_pad( wc_make_numeric_postcode( $min ), strlen( $compare ), '0' );
 				$max     = str_pad( wc_make_numeric_postcode( $max ), strlen( $compare ), '0' );
+			} elseif ( '' !== $zip_code && (int) $max < 100000 ) {
+				// Compare a ZIP+4 code with a range of 5-digit ZIP codes by its 5-digit part. The bound's
+				// value decides this, not its length: a ZIP+4 range may omit its leading zeroes.
+				$compare = $zip_code;
 			} else {
 				$compare = $postcode;
 			}
@@ -1904,13 +1926,14 @@ function wc_asort_by_locale( &$data, $locale = '' ) {
  * Get rounding mode for internal tax calculations.
  *
  * @since 3.2.4
+ * @since 11.5.0 Rounds half up by default, also when prices include tax. `auto` rounds half up too.
  * @return int
  */
 function wc_get_tax_rounding_mode() {
 	$constant = WC_TAX_ROUNDING_MODE;
 
 	if ( 'auto' === $constant ) {
-		return 'yes' === get_option( 'woocommerce_prices_include_tax', 'no' ) ? PHP_ROUND_HALF_DOWN : PHP_ROUND_HALF_UP;
+		return PHP_ROUND_HALF_UP;
 	}
 
 	return intval( $constant );
@@ -2179,8 +2202,8 @@ function wc_list_pluck( $list, $callback_or_field, $index_key = null ) {
  * This is more inline with WP core behavior which does not localize slugs.
  *
  * The `use_verbose_page_rules` key is kept for backward compatibility only. WooCommerce no longer
- * writes or reads it - wc_fix_rewrite_rules() derives Shop subpage rules from the current product
- * base and Shop page path instead - so its stored value is whatever the last save left behind.
+ * writes or reads it - wc_fix_rewrite_rules() derives Shop subpage rules from the registered permalink
+ * bases and Shop page path instead - so its stored value is whatever the last save left behind.
  *
  * @since  3.0.0
  * @return array
@@ -2597,23 +2620,16 @@ function wc_is_running_from_async_action_scheduler() {
 }
 
 /**
- * Polyfill for wp_cache_get_multiple for WP versions before 5.5.
+ * Get multiple values from the cache in one call. Wrapper for wp_cache_get_multiple().
  *
  * @param array  $keys   Array of keys to get from group.
  * @param string $group  Optional. Where the cache contents are grouped. Default empty.
  * @param bool   $force  Optional. Whether to force an update of the local cache from the persistent
  *                            cache. Default false.
- * @return array|bool Array of values.
+ * @return array Array of return values, grouped by key. Each value is either the cache contents on success, or false on failure.
  */
 function wc_cache_get_multiple( $keys, $group = '', $force = false ) {
-	if ( function_exists( 'wp_cache_get_multiple' ) ) {
-		return wp_cache_get_multiple( $keys, $group, $force );
-	}
-	$values = array();
-	foreach ( $keys as $key ) {
-		$values[ $key ] = wp_cache_get( $key, $group, $force );
-	}
-	return $values;
+	return wp_cache_get_multiple( $keys, $group, $force );
 }
 
 /**
@@ -2697,15 +2713,8 @@ function _wc_delete_transients( $transients ) {
 			);
 
 			// Lets clear our options data from the cache.
-			// We can batch delete if available, introduced in WP 6.0.0.
 			if ( ! wp_installing() ) {
-				if ( function_exists( 'wp_cache_delete_multiple' ) ) {
-					wp_cache_delete_multiple( $options_to_clear, 'options' );
-				} else {
-					foreach ( $options_to_clear as $option_name ) {
-						wp_cache_delete( $option_name, 'options' );
-					}
-				}
+				wp_cache_delete_multiple( $options_to_clear, 'options' );
 
 				// Also update alloptions cache if needed.
 				// This is required to prevent phantom transients from being returned.

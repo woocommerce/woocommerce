@@ -2,6 +2,7 @@
 
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
@@ -690,8 +691,6 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		}
 
 		$this->assertEquals( 0, $new_count );
-
-		remove_action( 'woocommerce_new_order', $callback );
 	}
 
 	/**
@@ -733,8 +732,6 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 				'Failed to trigger new order hook changing status: ' . $current_status . ' -> ' . $status
 			);
 		}
-
-		remove_action( 'woocommerce_new_order', $callback );
 	}
 
 	/**
@@ -760,8 +757,6 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		$order_data_store_cpt->update( $order );
 
 		$this->assertEquals( 1, $new_count );
-
-		remove_action( 'woocommerce_new_order', $callback );
 	}
 
 	/**
@@ -865,9 +860,7 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	 * @testdox An order with missing tax-mode metadata uses the filtered setting without writing during the read.
 	 */
 	public function test_reading_order_without_prices_include_tax_metadata_uses_effective_setting(): void {
-		$previous_tax_mode    = get_option( 'woocommerce_prices_include_tax' );
-		$previous_tax_enabled = get_option( 'woocommerce_calc_taxes' );
-		$order                = null;
+		$order = null;
 
 		try {
 			update_option( 'woocommerce_calc_taxes', 'yes' );
@@ -890,8 +883,6 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 			if ( $order ) {
 				$order->delete( true );
 			}
-			update_option( 'woocommerce_prices_include_tax', $previous_tax_mode );
-			update_option( 'woocommerce_calc_taxes', $previous_tax_enabled );
 		}
 	}
 
@@ -904,9 +895,7 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	 * @param string $post_status Post status when WooCommerce first loads the order.
 	 */
 	public function test_native_draft_loads_and_persists_store_defaults( string $tax_mode, bool $expected, string $post_status ): void {
-		$previous_tax_mode = get_option( 'woocommerce_prices_include_tax' );
-		$previous_currency = get_option( 'woocommerce_currency' );
-		$order_id          = 0;
+		$order_id = 0;
 
 		try {
 			update_option( 'woocommerce_calc_taxes', 'yes' );
@@ -949,8 +938,6 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 			if ( $order_id ) {
 				wp_delete_post( $order_id, true );
 			}
-			update_option( 'woocommerce_prices_include_tax', $previous_tax_mode );
-			update_option( 'woocommerce_currency', $previous_currency );
 		}
 	}
 
@@ -977,8 +964,7 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	 * @param string $status      Order status.
 	 */
 	public function test_reading_order_preserves_persisted_tax_mode( string $tax_mode, bool $saved_value, string $status ): void {
-		$previous_tax_mode = get_option( 'woocommerce_prices_include_tax' );
-		$order             = new WC_Order();
+		$order = new WC_Order();
 
 		try {
 			update_option( 'woocommerce_prices_include_tax', $tax_mode );
@@ -994,7 +980,6 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 			if ( $order->get_id() ) {
 				$order->delete( true );
 			}
-			update_option( 'woocommerce_prices_include_tax', $previous_tax_mode );
 		}
 	}
 
@@ -2139,5 +2124,211 @@ class WC_Order_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 
 		$this->assertArrayHasKey( WC_Order_Data_Store_CPT::class . '::query', $messages, 'Unsupported arguments should raise a notice.' );
 		$this->assertStringStartsWith( $expected_message, $messages[ WC_Order_Data_Store_CPT::class . '::query' ], 'The notice should use the English wording for the argument count.' );
+	}
+
+	/**
+	 * @testdox Should ask the HPOS synchronizer to copy the order after the $setter operational flag setter runs.
+	 * @testWith ["set_download_permissions_granted", "_download_permissions_granted", "yes"]
+	 *           ["set_recorded_sales", "_recorded_sales", "yes"]
+	 *           ["set_recorded_coupon_usage_counts", "_recorded_coupon_usage_counts", "yes"]
+	 *           ["set_email_sent", "_new_order_email_sent", "true"]
+	 *           ["set_stock_reduced", "_order_stock_reduced", "yes"]
+	 *
+	 * @param string $setter         Data store setter method name.
+	 * @param string $meta_key       Meta key the setter writes.
+	 * @param string $expected_value Value expected in the meta when the synchronizer is called.
+	 */
+	public function test_operational_flag_setters_sync_order_to_hpos( string $setter, string $meta_key, string $expected_value ): void {
+		$order    = WC_Helper_Order::create_order();
+		$order_id = $order->get_id();
+
+		$synchronizer = $this->getMockBuilder( DataSynchronizer::class )
+			->disableOriginalConstructor()
+			->onlyMethods( array( 'handle_updated_order' ) )
+			->getMock();
+		$synchronizer->expects( $this->once() )
+			->method( 'handle_updated_order' )
+			->willReturnCallback(
+				function ( $synced_order_id ) use ( $order_id, $meta_key, $expected_value ) {
+					$this->assertSame( $order_id, $synced_order_id );
+					$this->assertSame( $expected_value, get_post_meta( $order_id, $meta_key, true ), 'The meta should be updated before syncing.' );
+				}
+			);
+
+		$container = wc_get_container();
+		$container->replace( DataSynchronizer::class, $synchronizer );
+		$container->reset_all_resolved();
+
+		try {
+			( new WC_Order_Data_Store_CPT() )->$setter( $order, true );
+		} finally {
+			$container->reset_replacement( DataSynchronizer::class );
+			$container->reset_all_resolved();
+		}
+	}
+
+	/**
+	 * @testdox Malformed date and customer args return no orders instead of a fatal error.
+	 *
+	 * @dataProvider malformed_query_arg_provider
+	 * @param string $query_var The query var.
+	 * @param mixed  $value     The malformed value.
+	 */
+	public function test_malformed_query_arg_returns_no_orders( string $query_var, $value ): void {
+		$order = WC_Helper_Order::create_order( 1 );
+		$order->set_date_created( '2000-01-01T10:00:00' );
+		$order->set_date_paid( '2000-01-01T10:00:00' );
+		$order->save();
+
+		$valid_values = array(
+			'date_created' => '2000-01-01',
+			'date_paid'    => '2000-01-01',
+			'customer'     => 1,
+		);
+
+		$this->assertSame(
+			array( $order->get_id() ),
+			wc_get_orders(
+				array(
+					$query_var => $valid_values[ $query_var ],
+					'return'   => 'ids',
+				)
+			),
+			'A valid value should match the order'
+		);
+
+		$queried_orders = wc_get_orders(
+			array(
+				$query_var => $value,
+				'return'   => 'ids',
+			)
+		);
+
+		$this->assertSame( array(), $queried_orders, 'A malformed value should not match any order' );
+	}
+
+	/**
+	 * @testdox An empty date array applies no date filter, like an unset date arg.
+	 */
+	public function test_empty_date_array_applies_no_date_filter(): void {
+		$order = WC_Helper_Order::create_order();
+		$order->set_date_created( '2000-01-01T10:00:00' );
+		$order->save();
+		$other_order = WC_Helper_Order::create_order();
+
+		$queried_orders = wc_get_orders(
+			array(
+				'date_created' => array(),
+				'return'       => 'ids',
+			)
+		);
+
+		sort( $queried_orders );
+		$this->assertSame( array( $order->get_id(), $other_order->get_id() ), $queried_orders );
+	}
+
+	/**
+	 * Data provider for test_malformed_query_arg_returns_no_orders.
+	 *
+	 * @return array
+	 */
+	public function malformed_query_arg_provider(): array {
+		return array(
+			'date, array'                => array( 'date_created', array( '2000-01-01' ) ),
+			'date, object'               => array( 'date_paid', new stdClass() ),
+			'customer, object'           => array( 'customer', new stdClass() ),
+			'customer, object in array'  => array( 'customer', array( 1, new stdClass() ) ),
+			'customer, Stringable email' => array( 'customer', new WC_Order_Data_Store_CPT_Test_Stringable( 'admin@example.org' ) ),
+		);
+	}
+
+	/**
+	 * @testdox clear_recorded_coupon_usage_counts() clears a set flag once, and only while the stored status matches the order object.
+	 */
+	public function test_clear_recorded_coupon_usage_counts(): void {
+		$sut         = new WC_Order_Data_Store_CPT();
+		$order       = $this->create_cancelled_order_with_counted_coupon_usage( $sut );
+		$other_order = $this->create_cancelled_order_with_counted_coupon_usage( $sut );
+
+		$copy_with_other_status = clone $order;
+		$copy_with_other_status->set_status( OrderStatus::FAILED );
+		$this->assertFalse( $sut->clear_recorded_coupon_usage_counts( $copy_with_other_status ), 'The flag should not be cleared when the stored status differs' );
+		$this->assertTrue( $sut->get_recorded_coupon_usage_counts( $order->get_id() ), 'The flag should stay set' );
+
+		$this->assertTrue( $sut->clear_recorded_coupon_usage_counts( $order ), 'A set flag should be cleared' );
+		$this->assertFalse( $sut->get_recorded_coupon_usage_counts( $order->get_id() ), 'The flag should read as cleared' );
+		$this->assertFalse( $order->get_recorded_coupon_usage_counts(), 'The order object should be updated' );
+		$this->assertTrue( $sut->get_recorded_coupon_usage_counts( $other_order->get_id() ), 'Other orders should keep their flag' );
+
+		$this->assertFalse( $sut->clear_recorded_coupon_usage_counts( $order ), 'A cleared flag should not be cleared again' );
+	}
+
+	/**
+	 * @testdox get_stored_recorded_coupon_usage_counts() reads the flag from the database, not from the cache.
+	 */
+	public function test_get_stored_recorded_coupon_usage_counts(): void {
+		global $wpdb;
+
+		$sut   = new WC_Order_Data_Store_CPT();
+		$order = $this->create_cancelled_order_with_counted_coupon_usage( $sut );
+		$this->assertFalse( $sut->get_stored_recorded_coupon_usage_counts( WC_Helper_Order::create_order() ), 'An order without the flag should read as not counted' );
+		$this->assertTrue( $sut->get_stored_recorded_coupon_usage_counts( $order ), 'A set flag should read as counted' );
+
+		$this->assertTrue( $sut->get_recorded_coupon_usage_counts( $order ), 'The cached read should see the set flag' );
+		$wpdb->update(
+			$wpdb->postmeta,
+			array( 'meta_value' => 'no' ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			array(
+				'post_id'  => $order->get_id(),
+				'meta_key' => '_recorded_coupon_usage_counts', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			)
+		);
+
+		$this->assertTrue( $sut->get_recorded_coupon_usage_counts( $order ), 'The cached read should still see the old value' );
+		$this->assertFalse( $sut->get_stored_recorded_coupon_usage_counts( $order ), 'The stored read should see the cleared flag' );
+	}
+
+	/**
+	 * Create a cancelled order marked as having its coupon usage counted.
+	 *
+	 * @param WC_Order_Data_Store_CPT $data_store Data store to mark the order with.
+	 * @return WC_Order
+	 */
+	private function create_cancelled_order_with_counted_coupon_usage( WC_Order_Data_Store_CPT $data_store ): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::CANCELLED );
+		$order->save();
+		$data_store->set_recorded_coupon_usage_counts( $order, true );
+
+		return $order;
+	}
+}
+
+// phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound -- Test double.
+/**
+ * A Stringable value for customer query tests.
+ */
+class WC_Order_Data_Store_CPT_Test_Stringable {
+	/**
+	 * The string value.
+	 *
+	 * @var string
+	 */
+	private $value;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param string $value The string value.
+	 */
+	public function __construct( string $value ) {
+		$this->value = $value;
+	}
+
+	/**
+	 * @return string
+	 */
+	public function __toString(): string {
+		return $this->value;
 	}
 }

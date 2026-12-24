@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto';
 import { test as base, expect, ConsoleMessage } from '@playwright/test';
 import {
 	STORAGE_STATE_PATH,
+	BLOCK_THEME_SLUG,
 	DB_EXPORT_FILE,
 	wpCLI,
 	Admin,
@@ -15,6 +16,7 @@ import {
 	MiniCartUtils,
 	PageUtils,
 	PerformanceUtils,
+	PostCompiler,
 	RequestUtils,
 	ShippingUtils,
 	WPTemplate,
@@ -108,7 +110,11 @@ function observeConsoleLogging( message: ConsoleMessage ) {
 	console[ logFunction ]( text );
 }
 
-export type ProductTemplate = { template: WPTemplate; productUrl: string };
+export type ProductTemplate = {
+	template: WPTemplate;
+	productUrl: string;
+	product: { id: number; name: string; slug: string };
+};
 
 type WCProduct = {
 	id: number;
@@ -119,6 +125,7 @@ type WCProduct = {
 	attributes: unknown[];
 	default_attributes: unknown[];
 	images: { id: number }[];
+	grouped_products: number[];
 	image?: { id: number } | null;
 };
 
@@ -139,14 +146,60 @@ const test = base.extend<
 			sourceProductSlug: string,
 			options?: { content?: string }
 		) => Promise< ProductTemplate >;
+		createCategoryTemplate: (
+			categorySlug: string,
+			content?: string
+		) => Promise< WPTemplate >;
+		createHiddenProduct: (
+			data: Record< string, unknown >
+		) => Promise< { id: number } >;
+		createPost: (
+			name: string,
+			data?: unknown
+		) => ReturnType< PostCompiler[ 'compile' ] >;
 	},
 	{
 		requestUtils: RequestUtils;
 		wpCoreVersion: number;
 	}
 >( {
-	admin: async ( { page, pageUtils, editor, wpCoreVersion }, use ) => {
-		await use( new Admin( { page, pageUtils, editor, wpCoreVersion } ) );
+	// Deletes each post that `createNewPost` opens, drafts included, because
+	// `blocks-parallel` never resets the database. In `blocks-serial`, the
+	// delete runs before the database reset only when `page` is set up before
+	// `cleanup`; otherwise it fails with a 404 and only logs a warning.
+	admin: async (
+		{ page, pageUtils, editor, wpCoreVersion, requestUtils, cleanup },
+		use
+	) => {
+		const admin = new Admin( { page, pageUtils, editor, wpCoreVersion } );
+		const createNewPost = admin.createNewPost.bind( admin );
+		admin.createNewPost = async ( ...args ) => {
+			await createNewPost( ...args );
+			// `createNewPost` waits for `wp.data`, not for the editor to mount.
+			const { id, type } = await (
+				await page.waitForFunction( () => {
+					const editorStore = window.wp.data.select( 'core/editor' );
+					const postId = editorStore?.getCurrentPostId();
+					return (
+						postId && {
+							id: postId,
+							type: editorStore.getCurrentPostType(),
+						}
+					);
+				} )
+			).jsonValue();
+			cleanup( async () => {
+				const { rest_base: restBase } = await requestUtils.rest< {
+					rest_base: string;
+				} >( { path: `/wp/v2/types/${ type }` } );
+				await requestUtils.rest( {
+					method: 'DELETE',
+					path: `/wp/v2/${ restBase }/${ id }`,
+					params: { force: true },
+				} );
+			} );
+		};
+		await use( admin );
 	},
 	editor: async ( { page, wpCoreVersion }, use ) => {
 		await use( new Editor( { page, wpCoreVersion } ) );
@@ -269,6 +322,7 @@ const test = base.extend<
 					attributes: source.attributes,
 					default_attributes: source.default_attributes,
 					images: source.images.map( ( { id } ) => ( { id } ) ),
+					grouped_products: source.grouped_products,
 					catalog_visibility: 'hidden',
 				},
 			} );
@@ -305,7 +359,7 @@ const test = base.extend<
 			) ) as WPTemplate;
 			templateIds.push( template.id );
 
-			return { template, productUrl: product.permalink };
+			return { template, productUrl: product.permalink, product };
 		} );
 
 		await Promise.allSettled(
@@ -322,6 +376,113 @@ const test = base.extend<
 				} )
 			)
 		);
+	},
+	// Creates a template for one product category, so no other page changes, and
+	// deletes it after the test. Tests that use the same category need a lock.
+	createCategoryTemplate: async ( { requestUtils, cleanup }, use ) => {
+		await use( async ( categorySlug, content = '' ) => {
+			const slug = `taxonomy-product_cat-${ categorySlug }`;
+			// A stopped run can leave the template, and a second one gets a
+			// different slug, which the category page does not use.
+			await requestUtils
+				.rest( {
+					method: 'DELETE',
+					path: `/wp/v2/templates/${ BLOCK_THEME_SLUG }//${ slug }`,
+					params: { force: true },
+				} )
+				.catch( ( error ) => {
+					if ( error?.code !== 'rest_template_not_found' ) {
+						throw error;
+					}
+				} );
+			const template = ( await requestUtils.createTemplate(
+				'wp_template',
+				{
+					slug,
+					title: `Products by Category: ${ categorySlug }`,
+					content,
+				}
+			) ) as WPTemplate;
+			cleanup( () =>
+				requestUtils.revertTemplate( 'wp_template', template.id )
+			);
+			return template;
+		} );
+	},
+	// Creates a product for a test that places orders. Hidden from the catalog
+	// and dated in the past, it stays out of Best Sellers, New Arrivals and
+	// catalog counts. After the test, it deletes the orders for the product,
+	// including checkout drafts, then the product.
+	createHiddenProduct: async ( { requestUtils }, use ) => {
+		const productIds: number[] = [];
+
+		await use( async ( data ) => {
+			const product = await requestUtils.rest< { id: number } >( {
+				method: 'POST',
+				path: 'wc/v3/products',
+				data: {
+					catalog_visibility: 'hidden',
+					date_created: '2020-01-01T00:00:00',
+					...data,
+				},
+			} );
+			productIds.push( product.id );
+			return product;
+		} );
+
+		// One order can contain several of these products.
+		const orderIds = new Set< number >();
+		const orderResults = await Promise.allSettled(
+			productIds.map( async ( productId ) => {
+				// `any` leaves out checkout drafts.
+				const orders = await requestUtils.rest< { id: number }[] >( {
+					path: 'wc/v3/orders',
+					params: {
+						product: productId,
+						status: 'pending,processing,on-hold,completed,cancelled,refunded,failed,checkout-draft',
+						per_page: 100,
+					},
+				} );
+				orders.forEach( ( { id } ) => orderIds.add( id ) );
+			} )
+		);
+		const deleteAll = ( route: string, ids: Iterable< number > ) =>
+			Promise.allSettled(
+				Array.from( ids, ( id ) =>
+					requestUtils.rest( {
+						method: 'DELETE',
+						path: `wc/v3/${ route }/${ id }`,
+						params: { force: true },
+					} )
+				)
+			);
+		const results = [
+			...orderResults,
+			...( await deleteAll( 'orders', orderIds ) ),
+			...( await deleteAll( 'products', productIds ) ),
+		];
+		for ( const result of results ) {
+			if ( result.status === 'rejected' ) {
+				// eslint-disable-next-line no-console
+				console.warn( 'Test cleanup failed:', result.reason );
+			}
+		}
+	},
+	// Publishes a post from `content-templates/blocks/post_<name>.handlebars`
+	// and deletes it after the test.
+	createPost: async ( { requestUtils, cleanup }, use ) => {
+		await use( async ( name, data ) => {
+			const compiler = await requestUtils.createPostFromFile( name );
+			const post = await compiler.compile( data );
+			cleanup( () =>
+				requestUtils.rest( {
+					method: 'DELETE',
+					path: `/wp/v2/posts/${ post.id }`,
+					params: { force: true },
+				} )
+			);
+			return post;
+		} );
 	},
 	requestUtils: [
 		async ( {}, use, workerInfo ) => {

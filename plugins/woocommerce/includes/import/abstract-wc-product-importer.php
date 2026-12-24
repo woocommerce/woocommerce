@@ -259,7 +259,7 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 * @since 11.2.0
 	 */
 	protected function normalize_global_unique_id( $global_unique_id ) {
-		return (string) preg_replace( '/[^0-9Xx\-]/', '', (string) $global_unique_id );
+		return (string) preg_replace( '/[^' . WC_Product::GLOBAL_UNIQUE_ID_CHARACTERS . ']/', '', (string) $global_unique_id );
 	}
 
 	/**
@@ -311,6 +311,9 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 */
 	protected function process_item( $data ) {
 		try {
+			$sale_dates_to_clear = $data['_wc_csv_sale_dates_to_clear'] ?? array();
+			unset( $data['_wc_csv_sale_dates_to_clear'] );
+
 			do_action( 'woocommerce_product_import_before_process_item', $data );
 			$data = apply_filters( 'woocommerce_product_import_process_item_data', $data );
 
@@ -379,6 +382,9 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 				if ( isset( $data['status'] ) && -1 === $data['status'] ) {
 					$data['status'] = 0; // Variations cannot be drafts - set to private.
 				}
+				if ( isset( $data['description'] ) ) {
+					$data['description'] = wp_kses_post( $data['description'] );
+				}
 				$is_variation = true;
 			}
 
@@ -398,6 +404,14 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 
 			if ( is_wp_error( $result ) ) {
 				throw new Exception( $result->get_error_message() );
+			}
+
+			// Clear before the pre-insert filter, so dates the filter sets are kept.
+			foreach ( array( 'date_on_sale_from', 'date_on_sale_to' ) as $key ) {
+				$value = $data[ $key ] ?? null;
+				if ( is_array( $sale_dates_to_clear ) && in_array( $key, $sale_dates_to_clear, true ) && array_key_exists( $key, $data ) && ( null === $value || ( is_string( $value ) && 1 === preg_match( '/^[\s\p{Z}]*$/u', $value ) ) ) ) {
+					$object->{"set_$key"}( '' );
+				}
 			}
 
 			if ( ProductType::VARIATION === $object->get_type() ) {
@@ -847,8 +861,6 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 * @throws Exception If taxonomy cannot be loaded.
 	 */
 	public function get_attribute_taxonomy_id( $raw_name ) {
-		global $wpdb, $wc_product_attributes;
-
 		$attribute_name = $this->get_attribute_taxonomy_name_from_raw_name( $raw_name );
 		$attribute_id   = $this->get_existing_attribute_taxonomy_id( $raw_name );
 
@@ -870,32 +882,6 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 
 		if ( is_wp_error( $attribute_id ) ) {
 			throw new Exception( $attribute_id->get_error_message(), 400 );
-		}
-
-		// Register as taxonomy while importing.
-		$taxonomy_name = wc_attribute_taxonomy_name( $attribute_name );
-		register_taxonomy(
-			$taxonomy_name,
-			apply_filters( 'woocommerce_taxonomy_objects_' . $taxonomy_name, array( 'product' ) ),
-			apply_filters(
-				'woocommerce_taxonomy_args_' . $taxonomy_name,
-				array(
-					'labels'       => array(
-						'name' => $raw_name,
-					),
-					'hierarchical' => true,
-					'show_ui'      => false,
-					'query_var'    => true,
-					'rewrite'      => false,
-				)
-			)
-		);
-
-		// Set product attributes global.
-		$wc_product_attributes = array();
-
-		foreach ( wc_get_attribute_taxonomies() as $taxonomy ) {
-			$wc_product_attributes[ wc_attribute_taxonomy_name( $taxonomy->attribute_name ) ] = $taxonomy;
 		}
 
 		return $attribute_id;

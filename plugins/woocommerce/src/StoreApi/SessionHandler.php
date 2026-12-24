@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\StoreApi;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Session\SessionDataWriter;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use WC_Session;
 defined( 'ABSPATH' ) || exit;
 
@@ -14,8 +15,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * Token-based session handler for the Store API. Unlike WC_Session_Handler which
  * uses browser cookies, this handler uses an HTTP_CART_TOKEN header (JWT-like) to
- * identify sessions. It shares the same database table but has no cookie, cron,
- * or cache layer.
+ * identify sessions. It shares the same database table but has no cookie or cron
+ * layer. It clears the cookie handler's cached copy when it writes a session.
  *
  * @since 10.7.0
  */
@@ -54,6 +55,7 @@ final class SessionHandler extends WC_Session {
 	 */
 	public function init() {
 		$this->init_session_from_token();
+		SessionConcurrencyGuard::capture( $this, $this->_data );
 		add_action( 'shutdown', array( $this, 'save_data' ), 20 );
 	}
 
@@ -172,6 +174,7 @@ final class SessionHandler extends WC_Session {
 		$this->_dirty       = false;
 		$this->_customer_id = null;
 		$this->replace_session_on_save();
+		SessionConcurrencyGuard::capture( $this, array() );
 	}
 
 	/**
@@ -185,6 +188,17 @@ final class SessionHandler extends WC_Session {
 			return;
 		}
 		$GLOBALS['wpdb']->delete( $this->table, array( 'session_key' => $customer_id ) );
+		$this->clear_cookie_session_cache( $customer_id );
+	}
+
+	/**
+	 * The cookie session handler reads sessions through the object cache, so drop its copy after a write.
+	 *
+	 * @param string $customer_id Customer session ID.
+	 * @return void
+	 */
+	private function clear_cookie_session_cache( $customer_id ): void {
+		wp_cache_delete( \WC_Cache_Helper::get_cache_prefix( WC_SESSION_CACHE_GROUP ) . $customer_id, WC_SESSION_CACHE_GROUP );
 	}
 
 	/**
@@ -204,7 +218,10 @@ final class SessionHandler extends WC_Session {
 				$writer->merge( $this->table, $this->get_customer_id(), (int) $this->session_expiration, $this->_data, $this->get_loaded_session_snapshot() );
 			}
 
+			$this->clear_cookie_session_cache( $this->get_customer_id() );
+
 			$this->set_loaded_session_snapshot( $this->_data );
+			SessionConcurrencyGuard::capture( $this, $this->_data );
 			$this->_dirty = false;
 		}
 	}

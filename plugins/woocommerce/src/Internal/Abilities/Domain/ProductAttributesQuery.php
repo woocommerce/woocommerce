@@ -8,6 +8,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAttributeAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -99,23 +101,31 @@ class ProductAttributesQuery extends AbstractDomainAbility implements AbilityDef
 
 		$search = trim( $input['search'] ?? '' );
 		if ( '' !== $search ) {
+			// A search that is part of `pa_` would match every taxonomy name, so it only checks the label and stored slug.
 			$attributes = array_values(
 				array_filter(
 					$attributes,
 					static fn( $attribute ) => false !== stripos( (string) $attribute->attribute_label, $search )
-						|| false !== stripos( wc_attribute_taxonomy_name( (string) $attribute->attribute_name ), $search )
+						|| false !== stripos( (string) $attribute->attribute_name, $search )
+						|| ( false === stripos( 'pa_', $search ) && false !== stripos( wc_attribute_taxonomy_name( (string) $attribute->attribute_name ), $search ) )
 				)
 			);
 		}
 
-		$total     = count( $attributes );
+		$total   = count( $attributes );
+		$objects = array_values( array_filter( array_map( static fn( $attribute ) => wc_get_attribute( (int) $attribute->attribute_id ), array_slice( $attributes, $offset, $per_page ) ) ) );
+		ExtensibleAbilitiesRuntime::prime( ExtensibleAbilitiesResource::PRODUCT_ATTRIBUTE, $objects );
 		$formatted = array();
-		foreach ( array_slice( $attributes, $offset, $per_page ) as $attribute ) {
+		foreach ( $objects as $attribute ) {
 			$data = self::format_product_attribute( $attribute, $input['terms_per_attribute'] ?? 25 );
 			if ( is_wp_error( $data ) ) {
 				return $data;
 			}
 			$formatted[] = $data;
+		}
+		$formatted = self::format_product_attribute_terms( $formatted );
+		if ( is_wp_error( $formatted ) ) {
+			return $formatted;
 		}
 
 		return array(

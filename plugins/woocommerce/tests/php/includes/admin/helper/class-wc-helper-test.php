@@ -1180,6 +1180,144 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Subscription data reports the WooCommerce version an update needs, only when the store runs an older one.
+	 */
+	public function test_subscription_list_data_reports_unmet_update_requires_wc(): void {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		$products = array(
+			900201 => array( 'needs-new-wc', '99.0' ),
+			900202 => array( 'met-wc', '1.0' ),
+			900203 => array( 'malformed-wc', 'latest' ),
+			900204 => array( 'no-wc', null ),
+			900205 => array( 'wporg-copy', '99.0', false ),
+		);
+
+		$plugins       = array();
+		$subscriptions = array();
+		$updates       = array();
+		foreach ( $products as $product_id => $product ) {
+			list( $slug, $requires_wc )   = $product;
+			$plugins[ "$slug/$slug.php" ] = array(
+				'Name'    => $slug,
+				'Version' => '1.0.0',
+				'Woo'     => ( $product[2] ?? true ) ? "$product_id:abc" : '',
+			);
+			$subscriptions[]              = array(
+				'product_id'   => $product_id,
+				'zip_slug'     => $slug,
+				'product_key'  => '',
+				'product_name' => '',
+				'connections'  => array(),
+				'expires'      => 0,
+				'expired'      => false,
+			);
+			$updates[ $product_id ]       = array_filter(
+				array(
+					'version'     => '2.0.0',
+					'requires_wc' => $requires_wc,
+				)
+			);
+		}
+		wp_cache_set( 'plugins', array( '' => $plugins ), 'plugins' );
+		WC_Helper::flush_local_woo_products_cache();
+		delete_transient( '_woocommerce_helper_updates' );
+		set_transient( '_woocommerce_helper_subscriptions', $subscriptions, HOUR_IN_SECONDS );
+
+		$http_mock = static function ( $preempt, $args, $url ) use ( $updates ) {
+			if ( false === strpos( $url, 'update-check' ) ) {
+				return new WP_Error( 'test', 'Mocked error' );
+			}
+
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => wp_json_encode( $updates ),
+			);
+		};
+		add_filter( 'pre_http_request', $http_mock, 10, 3 );
+
+		try {
+			$result = array_column( WC_Helper::get_subscription_list_data(), null, 'product_id' );
+		} finally {
+			remove_filter( 'pre_http_request', $http_mock );
+		}
+
+		$this->assertSame( '99.0', $result[900201]['update_requires_wc'], 'An update needing a newer WooCommerce reports the version it needs.' );
+		$this->assertSame( '', $result[900202]['update_requires_wc'], 'A requirement the store meets is not reported.' );
+		$this->assertSame( '', $result[900203]['update_requires_wc'], 'A malformed requirement does not block the update.' );
+		$this->assertSame( '', $result[900204]['update_requires_wc'], 'An update without a requirement is not blocked.' );
+		$this->assertSame( '', $result[900205]['update_requires_wc'], 'A copy without a Woo header updates from WordPress.org and is not blocked.' );
+	}
+
+	/**
+	 * @testdox The Updates screen notice about updating extensions first leaves out updates that need a newer WooCommerce.
+	 */
+	public function test_extensions_update_notice_skips_updates_needing_newer_wc(): void {
+		$held_back   = array( 900301 => '99.0' );
+		$installable = array( 900302 => null );
+
+		$this->assertSame( '', $this->get_extensions_update_notice( $held_back ), 'No notice when the only update needs a newer WooCommerce.' );
+		$this->assertStringContainsString( '>1 paid extension</a>', $this->get_extensions_update_notice( $held_back + $installable ), 'Only the update that can be installed is counted.' );
+	}
+
+	/**
+	 * Renders the Updates screen notices with a WooCommerce update on offer and an update for each given extension.
+	 *
+	 * @param array $products The WooCommerce version each extension's update needs, or null for none, keyed by product ID.
+	 * @return string The notices printed.
+	 */
+	private function get_extensions_update_notice( array $products ): string {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		$plugins = array();
+		$updates = array();
+		foreach ( $products as $product_id => $requires_wc ) {
+			$plugins[ "extension-$product_id/extension-$product_id.php" ] = array(
+				'Name'    => "Extension $product_id",
+				'Version' => '1.0.0',
+				'Woo'     => "$product_id:abc",
+			);
+			$updates[ $product_id ]                                       = array_filter(
+				array(
+					'version'     => '2.0.0',
+					'requires_wc' => $requires_wc,
+				)
+			);
+		}
+		wp_cache_set( 'plugins', array( '' => $plugins ), 'plugins' );
+		WC_Helper::flush_local_woo_products_cache();
+		delete_transient( '_woocommerce_helper_updates' );
+		set_transient( '_woocommerce_helper_subscriptions', array(), HOUR_IN_SECONDS );
+
+		$http_mock = static function ( $preempt, $args, $url ) use ( $updates ) {
+			if ( false === strpos( $url, 'update-check' ) ) {
+				return new WP_Error( 'test', 'Mocked error' );
+			}
+
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => wp_json_encode( $updates ),
+			);
+		};
+		$wc_update = static function () {
+			return (object) array(
+				'response' => array( 'woocommerce/woocommerce.php' => (object) array( 'new_version' => '999.0' ) ),
+			);
+		};
+		add_filter( 'pre_http_request', $http_mock, 10, 3 );
+		add_filter( 'pre_site_transient_update_plugins', $wc_update );
+		set_current_screen( 'update-core' );
+
+		try {
+			ob_start();
+			WC_Helper::admin_notices();
+			return (string) ob_get_clean();
+		} finally {
+			remove_filter( 'pre_http_request', $http_mock );
+			remove_filter( 'pre_site_transient_update_plugins', $wc_update );
+			set_current_screen( 'front' );
+		}
+	}
+
+	/**
 	 * @testdox Local data reports whether the installed copy carries a Woo header.
 	 */
 	public function test_local_data_reports_where_updates_come_from(): void {
@@ -1531,8 +1669,6 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 		} catch ( WPDieException $e ) {
 			$this->assertIsArray( $access_token_body, 'The access token request should have been sent' );
 			$this->assertSame( $expected, $access_token_body['funnel_id'] ?? null );
-		} finally {
-			remove_filter( 'pre_http_request', $http_mock, 10 );
 		}
 	}
 }

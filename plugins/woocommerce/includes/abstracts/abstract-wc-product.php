@@ -36,6 +36,13 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 	use CogsAwareTrait;
 
 	/**
+	 * Regex character class of the characters a GTIN may contain: digits, hyphens, and X/x for the ISBN-10 check digit.
+	 *
+	 * @since 11.4.0
+	 */
+	public const GLOBAL_UNIQUE_ID_CHARACTERS = '0-9Xx\-';
+
+	/**
 	 * This is the name of this object type.
 	 *
 	 * @var string
@@ -959,8 +966,7 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 	 * @return void
 	 */
 	public function set_global_unique_id( $global_unique_id ) {
-		// Strip characters that are never valid (digits, hyphens, and X/x for the ISBN-10 check digit).
-		$global_unique_id = preg_replace( '/[^0-9Xx\-]/', '', (string) $global_unique_id );
+		$global_unique_id = preg_replace( '/[^' . self::GLOBAL_UNIQUE_ID_CHARACTERS . ']/', '', (string) $global_unique_id );
 
 		// X is only valid as the final ISBN-10 check digit character (ISO 2108) — reject anywhere else.
 		if ( $this->get_object_read() && ! empty( $global_unique_id ) && ! preg_match( '/^[0-9\-]*[0-9Xx]?$/', $global_unique_id ) ) {
@@ -1739,12 +1745,18 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 	/**
 	 * Delete the product, set its ID to 0, and return result.
 	 *
+	 * @since 11.5.0 Returns false when the product has no ID, for example after a previous delete() call.
+	 *
 	 * @param  bool $force_delete Should the product be deleted permanently.
 	 * @return bool result
 	 */
 	public function delete( $force_delete = false ) {
 		$product_id = $this->get_id();
-		$deleted    = parent::delete( $force_delete );
+		if ( ! $product_id ) {
+			return false;
+		}
+
+		$deleted = parent::delete( $force_delete );
 
 		if ( $deleted ) {
 			$this->maybe_defer_product_sync();
@@ -2486,8 +2498,8 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 				$price = $this->get_price();
 			}
 			$replacements = array(
-				'{price_including_tax}' => wc_price( wc_get_price_including_tax( $this, array( 'qty' => $qty, 'price' => $price ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.ArrayItemNoNewLine, WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
-				'{price_excluding_tax}' => wc_price( wc_get_price_excluding_tax( $this, array( 'qty' => $qty, 'price' => $price ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+				'{price_including_tax}' => wc_price( wc_get_price_including_tax( $this, array( 'qty' => $qty, 'price' => $price, 'round_tax' => true ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.ArrayItemNoNewLine, WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+				'{price_excluding_tax}' => wc_price( wc_get_price_excluding_tax( $this, array( 'qty' => $qty, 'price' => $price, 'round_tax' => true ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
 			);
 			$html         = str_replace( array_keys( $replacements ), array_values( $replacements ), ' <small class="woocommerce-price-suffix">' . wp_kses_post( $suffix ) . '</small>' );
 		}

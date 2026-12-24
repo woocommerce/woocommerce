@@ -247,7 +247,7 @@ class WC_Admin_Status {
 	 * Get latest version of a theme by slug.
 	 *
 	 * @param  object $theme WP_Theme object.
-	 * @return string Version number if found.
+	 * @return string Version number if found, '0' otherwise.
 	 */
 	public static function get_latest_theme_version( $theme ) {
 		include_once ABSPATH . 'wp-admin/includes/theme.php';
@@ -263,7 +263,7 @@ class WC_Admin_Status {
 			)
 		);
 
-		$update_theme_version = 0;
+		$update_theme_version = '0';
 
 		// Check .org for updates.
 		if ( is_object( $api ) && ! is_wp_error( $api ) && isset( $api->version ) ) {
@@ -342,7 +342,7 @@ class WC_Admin_Status {
 		check_admin_referer( 'bulk-logs' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ), 403 );
 		}
 
 		WC_Log_Handler_DB::flush();
@@ -362,7 +362,7 @@ class WC_Admin_Status {
 		check_admin_referer( 'bulk-logs' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to manage log entries.', 'woocommerce' ), 403 );
 		}
 
 		$log_ids = (array) filter_input( INPUT_GET, 'log', FILTER_CALLBACK, array( 'options' => 'absint' ) );

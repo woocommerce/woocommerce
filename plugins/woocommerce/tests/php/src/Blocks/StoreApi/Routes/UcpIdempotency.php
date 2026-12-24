@@ -136,6 +136,10 @@ class UcpIdempotency extends UcpCartTestCase {
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( array( 'IDEMPOTENCY_KEY_REQUIRED' ), $this->message_codes( $response ) );
 		$this->assertSame( 0, $this->stored_record_count() );
+		$this->assertSame( array( 'dev.ucp.shopping.cart', 'dev.ucp.shopping.discount' ), array_keys( $response->get_data()['ucp']['capabilities'] ) );
+
+		$checkout = $this->request( 'POST', '/checkout-sessions', $this->cart_body( 0 ) );
+		$this->assertSame( array( 'dev.ucp.shopping.checkout', 'dev.ucp.shopping.discount' ), array_keys( $checkout->get_data()['ucp']['capabilities'] ), 'The refusal names the capability of the route it came from.' );
 	}
 
 	/**
@@ -495,6 +499,8 @@ class UcpIdempotency extends UcpCartTestCase {
 		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $other_bytes ) );
 		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $other_route ) );
 		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $other_method ) );
+		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $base, '2026-08-25' ) );
+		$this->assertSame( hash( 'sha256', "PUT\n/wc/ucp/v1/carts/abc\n" . '{"currency":"USD","quantity":1}' ), $fingerprint, 'A fingerprint stored before versions were negotiated must still match.' );
 	}
 
 	/**
