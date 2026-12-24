@@ -788,14 +788,15 @@ class StoreOutputChecks {
 		$robots  = $this->robots_txt( $responses );
 		$queue   = array_values( array_unique( array_map( array( self::class, 'absolute_url' ), self::sitemap_urls( (string) $robots ) ) ) );
 		$seen    = array_fill_keys( $queue, true );
-		$listed  = count( $queue );
-		$budget  = $listed + self::MAX_CHILD_SITEMAPS;
+		$budget  = count( $queue ) + self::MAX_CHILD_SITEMAPS;
 		$unknown = null === $robots;
 		$loaded  = false;
+		$loops   = array();
+		$named   = array();
 
 		$this->sitemap_loop = '';
 		for ( $i = 0; isset( $queue[ $i ] ) && $i < $budget; $i++ ) {
-			$body = $this->sitemap_body( $responses, $queue[ $i ], $i >= $listed, $unknown );
+			$body = $this->sitemap_body( $responses, $queue[ $i ], $unknown, $loops );
 			if ( null === $body ) {
 				continue;
 			}
@@ -808,15 +809,20 @@ class StoreOutputChecks {
 				if ( ! StoreResponses::is_store_url( $child ) ) {
 					continue;
 				}
-				$child = self::absolute_url( $child );
+				$child   = self::absolute_url( $child );
+				$named[] = $child;
 				if ( ! isset( $seen[ $child ] ) ) {
 					$seen[ $child ] = true;
 					$queue[]        = $child;
 				}
 			}
 		}
-		if ( $loaded ) {
-			$this->sitemap_loop = '';
+		if ( array() !== array_intersect( $loops, $named ) ) {
+			// The index loaded, and the child no one could read may be the one that lists products. robots.txt may list that child too.
+			return null;
+		}
+		if ( ! $loaded ) {
+			$this->sitemap_loop = $loops[0] ?? '';
 		}
 		return $unknown ? null : false;
 	}
@@ -833,20 +839,19 @@ class StoreOutputChecks {
 	/**
 	 * Body of a sitemap response with status 200, or null. A failed request, or
 	 * any status other than 200, 404 or 410 (a firewall's 403, a 5xx), marks the check unknown.
-	 * A redirect loop doesn't: it is kept in `$sitemap_loop` instead. In a child sitemap it does,
-	 * because the index loaded and the child no one could read may be the one that lists products.
+	 * A redirect loop doesn't: it is added to `$loops` instead.
 	 *
 	 * @param StoreResponses $responses Store responses.
 	 * @param string         $url       URL or path.
-	 * @param bool           $is_child  Whether a sitemap index named this sitemap.
 	 * @param bool           $unknown   Whether a sitemap could not be loaded. Passed by reference.
+	 * @param string[]       $loops     Sitemaps that redirect in a loop. Passed by reference.
 	 * @return string|null
 	 */
-	private function sitemap_body( StoreResponses $responses, string $url, bool $is_child, bool &$unknown ): ?string {
+	private function sitemap_body( StoreResponses $responses, string $url, bool &$unknown, array &$loops ): ?string {
 		$response = $responses->get( $url );
-		if ( null === $response && ! $is_child && $responses->redirects( $url )['loop'] ) {
+		if ( null === $response && $responses->redirects( $url )['loop'] ) {
 			// Crawlers can't open a sitemap that redirects in a loop either, so this is a failure, not couldn't check.
-			$this->sitemap_loop = '' === $this->sitemap_loop ? self::absolute_url( $url ) : $this->sitemap_loop;
+			$loops[] = $url;
 			return null;
 		}
 		if ( null === $response || ! in_array( $response['status'], self::ANSWER_STATUSES, true ) ) {

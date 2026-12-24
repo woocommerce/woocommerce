@@ -578,13 +578,23 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A child sitemap that redirects in a loop under an index that loaded is couldn't check, as when it answers 503.
+	 * @testdox A child sitemap that redirects in a loop under an index that loaded is couldn't check, as when it answers 503, also when robots.txt lists it.
+	 *
+	 * @testWith [[]]
+	 *           [["/sitemap_index.xml", "/shop-items.xml"]]
+	 *           [["/shop-items.xml", "/sitemap_index.xml"]]
+	 *
+	 * @param string[] $listed Sitemaps robots.txt lists.
 	 */
-	public function test_child_sitemap_redirect_loop_is_unknown(): void {
+	public function test_child_sitemap_redirect_loop_is_unknown( array $listed ): void {
 		add_filter( 'wp_sitemaps_enabled', '__return_false' );
+		$robots = "User-agent: *\nDisallow:\n";
+		foreach ( $listed as $path ) {
+			$robots .= 'Sitemap: ' . home_url( $path ) . "\n";
+		}
 		$this->serve(
 			array(
-				'/robots.txt'        => array( 404, '' ),
+				'/robots.txt'        => array( 200, $robots ),
 				'/sitemap_index.xml' => array( 200, '<sitemapindex><sitemap><loc>' . home_url( '/shop-items.xml' ) . '</loc></sitemap></sitemapindex>' ),
 				'/sitemap.xml'       => array( 404, '' ),
 				'/shop-items.xml'    => array( 301, '', array( 'Location' => home_url( '/items.xml' ) ) ),
