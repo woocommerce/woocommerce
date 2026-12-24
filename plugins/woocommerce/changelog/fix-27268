@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Count only products in the admin product category, tag and brand counts when other post types share those taxonomies.
