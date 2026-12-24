@@ -94,7 +94,7 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 				'annotations'  => array(
 					'readonly'    => false,
 					'idempotent'  => false,
-					'destructive' => false,
+					'destructive' => true,
 				),
 			),
 		);
@@ -309,23 +309,28 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 	}
 
 	/**
-	 * Load the same job waiting in the queue or running.
+	 * Load the same job running or waiting in the queue. A running one comes first, so that it does not run twice at once.
 	 *
 	 * @param \ActionScheduler_Action $action Failed action.
 	 * @return array{id: int, status: string, action: \ActionScheduler_Action}|null
 	 */
 	private static function load_queued_copy( \ActionScheduler_Action $action ): ?array {
-		$ids = \ActionScheduler::store()->query_actions(
-			array(
-				'hook'     => $action->get_hook(),
-				'args'     => $action->get_args(),
-				'group'    => (string) $action->get_group(),
-				'status'   => array( \ActionScheduler_Store::STATUS_PENDING, \ActionScheduler_Store::STATUS_RUNNING ),
-				'per_page' => 1,
-			)
-		);
+		foreach ( array( \ActionScheduler_Store::STATUS_RUNNING, \ActionScheduler_Store::STATUS_PENDING ) as $status ) {
+			$ids = \ActionScheduler::store()->query_actions(
+				array(
+					'hook'     => $action->get_hook(),
+					'args'     => $action->get_args(),
+					'group'    => (string) $action->get_group(),
+					'status'   => $status,
+					'per_page' => 1,
+				)
+			);
+			if ( ! empty( $ids ) ) {
+				return self::load_scheduled_action( (int) reset( $ids ) );
+			}
+		}
 
-		return empty( $ids ) ? null : self::load_scheduled_action( (int) reset( $ids ) );
+		return null;
 	}
 
 	/**

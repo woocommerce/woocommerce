@@ -108,7 +108,7 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | `woocommerce/system-status-tools-query` | Lists WooCommerce maintenance tools and identifies which ones can run through an ability. | Read |
 | `woocommerce/system-status-tool-run` | Runs a supported maintenance tool, such as clearing a cache or rebuilding a lookup table. | Write |
 | `woocommerce/scheduled-actions-query` | Lists background jobs from Action Scheduler with their status and dates, without their arguments. | Read |
-| `woocommerce/scheduled-action-run` | Runs a pending background job, or queues a failed one again. Core allows analytics imports and product lookup table jobs. | Write |
+| `woocommerce/scheduled-action-run` | Runs a pending background job, or retries a failed one. Core allows analytics imports and product lookup table jobs. | Write |
 | `woocommerce/scheduled-action-cancel` | Cancels a pending background job. Core allows analytics report exports. | Write |
 
 An extension makes its own background jobs available with the `woocommerce_ability_scheduled_action_run_hooks` and `woocommerce_ability_scheduled_action_cancel_hooks` filters, which take the hook names of the jobs. Add a job to the first one only when it can run early and more than once without harm, and to the second one only when the store keeps working without it.

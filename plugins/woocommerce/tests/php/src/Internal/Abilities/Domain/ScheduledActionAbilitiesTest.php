@@ -274,6 +274,26 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not run a waiting copy of a failed action while another copy is running.
+	 */
+	public function test_run_retry_finds_running_copy_first(): void {
+		$calls   = $this->record_column_runs();
+		$args    = array( 'column' => 'sku' );
+		$failed  = $this->schedule_failed( self::RUNNABLE_HOOK, $args );
+		$waiting = $this->schedule( self::RUNNABLE_HOOK, $args, time() + HOUR_IN_SECONDS );
+		$running = $this->schedule( self::RUNNABLE_HOOK, $args, time() + DAY_IN_SECONDS );
+		\ActionScheduler::store()->log_execution( $running );
+
+		$result = $this->run->execute( $this->confirmed( $failed ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'already_queued', $result['result'] );
+		$this->assertSame( $running, $result['action']['id'] );
+		$this->assertCount( 0, $calls );
+		$this->assertSame( 'pending', \ActionScheduler::store()->get_status( $waiting ) );
+	}
+
+	/**
 	 * @testdox Should run the next scheduled run of a failed recurring import now, and leave one run scheduled.
 	 */
 	public function test_run_retries_failed_recurring_action_now(): void {

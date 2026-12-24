@@ -477,7 +477,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'woocommerce/scheduled-action-run'        => array(
 				'readonly'    => false,
 				'idempotent'  => false,
-				'destructive' => false,
+				'destructive' => true,
 			),
 			'woocommerce/scheduled-action-cancel'     => array(
 				'readonly'    => false,
