@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the feedback modal's top edge in place when a low score reveals the comments field, so the options don't move under the cursor.
