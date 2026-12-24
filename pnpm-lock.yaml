@@ -1194,9 +1194,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@types/md5':
         specifier: ^2.3.5
         version: 2.3.6
