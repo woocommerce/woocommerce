@@ -87,7 +87,7 @@ export const PriceRangesControl = ( {
 	const { prefix, suffix } = getCurrency();
 	// How many times each price box was reset, so a box left with a price below 1 shows the saved price again.
 	const [ resetCounts, setResetCounts ] = useState< number[] >( [] );
-	// A box reset by Enter or an arrow key still had focus, so it gets focus back after the reset.
+	// A box changed by Enter or an arrow key still had focus, so it gets focus back after it is drawn again.
 	const inputs = useRef< ( HTMLInputElement | null )[] >( [] );
 	const refocusIndex = useRef< number | null >( null );
 	useEffect( () => {
@@ -95,7 +95,7 @@ export const PriceRangesControl = ( {
 			inputs.current[ refocusIndex.current ]?.focus();
 			refocusIndex.current = null;
 		}
-	}, [ resetCounts ] );
+	} );
 
 	const addRange = () =>
 		onChange( [ ...points, nextSplitPoint( lastPoint ) ] );
@@ -161,7 +161,8 @@ export const PriceRangesControl = ( {
 									) }
 						</Text>
 						<NumberControl
-							key={ resetCounts[ index ] ?? 0 }
+							// A new price draws a new box, so a box never keeps a number typed before the ranges were sorted again.
+							key={ `${ resetCounts[ index ] ?? 0 }-${ point }` }
 							ref={ ( input: HTMLInputElement | null ) => {
 								inputs.current[ index ] = input;
 							} }
@@ -208,7 +209,14 @@ export const PriceRangesControl = ( {
 								}
 								const next = [ ...priceRanges ];
 								next[ index ] = Number( value );
-								onChange( cleanSplitPoints( next ) );
+								const sorted = cleanSplitPoints( next );
+								refocusIndex.current =
+									event?.type === 'keydown'
+										? sorted.indexOf(
+												Math.trunc( Number( value ) )
+											)
+										: null;
+								onChange( sorted );
 							} }
 						/>
 						<Button

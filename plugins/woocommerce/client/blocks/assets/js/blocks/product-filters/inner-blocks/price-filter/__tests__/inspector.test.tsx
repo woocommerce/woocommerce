@@ -3,6 +3,7 @@
  */
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from '@wordpress/element';
 
 /**
  * Internal dependencies
@@ -83,5 +84,37 @@ describe( 'PriceRangesControl', () => {
 		expect( onChange ).not.toHaveBeenCalled();
 		expect( box ).toHaveValue( 25 );
 		expect( box ).toHaveFocus();
+	} );
+
+	it( 'shows the saved prices after a typed price moves up the list', async () => {
+		const SavedRanges = () => {
+			const [ priceRanges, setPriceRanges ] = useState( [ 10, 25, 50 ] );
+			return (
+				<PriceRangesControl
+					priceRanges={ priceRanges }
+					onChange={ setPriceRanges }
+					onSuggest={ jest.fn() }
+				/>
+			);
+		};
+		render( <SavedRanges /> );
+
+		const user = userEvent.setup();
+		await act( () =>
+			user.type(
+				screen.getByRole( 'spinbutton', { name: 'Range 3 ends at' } ),
+				'{Backspace}{Backspace}20{Enter}'
+			)
+		);
+
+		// 20 sorts into the middle, and the box it moved to keeps focus.
+		expect(
+			screen
+				.getAllByRole( 'spinbutton' )
+				.map( ( input ) => input.getAttribute( 'value' ) )
+		).toEqual( [ '10', '20', '25' ] );
+		expect(
+			screen.getByRole( 'spinbutton', { name: 'Range 2 ends at' } )
+		).toHaveFocus();
 	} );
 } );
