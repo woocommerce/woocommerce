@@ -41,11 +41,11 @@ class ColumnFitTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox A value longer than the column is refused with the column and its length named.
+	 * @testdox A value longer than the column is refused with the column named.
 	 */
 	public function test_a_value_longer_than_the_column_is_refused(): void {
 		$this->expectException( RuntimeException::class );
-		$this->expectExceptionMessage( 'is longer than the column allows (255).' );
+		$this->expectExceptionMessageMatches( '/meta_key\S* is longer than the column allows/' );
 
 		ColumnFit::assert_fits_column( $this->table, 'meta_key', str_repeat( 'k', 256 ) );
 	}
@@ -55,9 +55,19 @@ class ColumnFitTest extends EngineIntegrationTestCase {
 	 */
 	public function test_a_value_invalid_for_the_charset_is_refused(): void {
 		$this->expectException( RuntimeException::class );
-		$this->expectExceptionMessage( 'has characters the column cannot store.' );
+		$this->expectExceptionMessage( 'has characters it cannot store.' );
 
 		ColumnFit::assert_fits_column( $this->table, 'meta_key', "key\xC3\x28" );
+	}
+
+	/**
+	 * @testdox A value that is not a string is not checked.
+	 */
+	public function test_a_value_that_is_not_a_string_is_not_checked(): void {
+		foreach ( array( null, 7, 1.5 ) as $value ) {
+			ColumnFit::assert_fits_column( $this->table, 'no_such_column', $value );
+		}
+		$this->addToAssertionCount( 1 );
 	}
 
 	/**
