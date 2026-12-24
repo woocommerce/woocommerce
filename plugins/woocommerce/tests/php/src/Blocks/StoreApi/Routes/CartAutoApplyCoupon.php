@@ -87,10 +87,29 @@ class CartAutoApplyCoupon extends ControllerTestCase {
 		wc()->cart->calculate_totals();
 		$this->assertTrue( wc()->cart->has_discount( 'store_auto_indiv' ), 'precondition: the auto-apply coupon is applied' );
 
-		// Without the yield this is a 400 the customer cannot act on: they cannot use their own
-		// coupon and cannot remove the one blocking it.
-		$response = $this->apply_coupon_via_store_api( 'customer_pick' );
+		// Coupon tracking listens to these, so every applied event needs a matching removed event.
+		$events    = array();
+		$on_remove = function ( $code ) use ( &$events ) {
+			$events[] = 'removed:' . $code;
+		};
+		$on_apply  = function ( $code ) use ( &$events ) {
+			$events[] = 'applied:' . $code;
+		};
+		add_action( 'woocommerce_removed_coupon', $on_remove );
+		add_action( 'woocommerce_applied_coupon', $on_apply );
+
+		try {
+			// Without the yield this is a 400 the customer cannot act on: they cannot use their own
+			// coupon and cannot remove the one blocking it.
+			$response = $this->apply_coupon_via_store_api( 'customer_pick' );
+		} finally {
+			remove_action( 'woocommerce_removed_coupon', $on_remove );
+			remove_action( 'woocommerce_applied_coupon', $on_apply );
+		}
+
 		$this->assertEquals( 200, $response->get_status(), 'the customer coupon should be accepted' );
+		$this->assertSame( array( 'removed:store_auto_indiv', 'applied:customer_pick' ), $events, 'the auto-apply coupon should be removed once and never re-applied' );
+		$this->assertSame( array( 'customer_pick' ), wp_list_pluck( $response->get_data()['coupons'], 'code' ), 'the response should list only the customer coupon' );
 
 		wc()->cart->calculate_totals();
 
