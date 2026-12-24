@@ -107,7 +107,7 @@ final class ReadinessCopy {
 	 * @param string $id      Check id.
 	 * @param string $source  What the store serves for the check (the report's source), or ''.
 	 * @param string $product Name of the product whose page failed (the report's product), or ''.
-	 * @param string $link    The broken llms.txt link (the report's seen_at), or ''.
+	 * @param string $link    The broken llms.txt link or the looping sitemap (the report's seen_at), or ''.
 	 * @param bool   $unnamed Whether the check failed on a product page whose product no longer exists.
 	 * @return array{title:string,action:string,why:string,found:string,fix:string,url:string,found_link:array{href:string,text:string}|null}|null Passed title, failing title, why it matters (shown when passed), why and what was found (shown when failing), the fix line or '', where to fix it or '', and an optional tool name linked in the found line. Null for a check without copy here.
 	 */
@@ -133,6 +133,14 @@ final class ReadinessCopy {
 		if ( 'ucp_profile_version' === $id && '' !== $source ) {
 			/* translators: %s: UCP version the store serves, a date such as 2026-04-08. */
 			$check[3] = sprintf( __( 'Your store uses an older version of the Universal Commerce Protocol (UCP %s).', 'woocommerce' ), $source );
+		}
+		if ( 'sitemap_lists_products' === $id && 'redirect_loop' === $source ) {
+			$check[1] = __( 'Fix your sitemap’s redirect loop', 'woocommerce' );
+			$check[3] = '' === $link
+				? __( 'Your sitemap redirects in a loop, so AI assistants and search engines can’t open it.', 'woocommerce' )
+				/* translators: %s: sitemap URL. */
+				: sprintf( __( 'Your sitemap at %s redirects in a loop, so AI assistants and search engines can’t open it.', 'woocommerce' ), $link );
+			$check[4] = self::sitemap_loop()['fix'];
 		}
 		$store_name = trim( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) );
 		if ( 'llms_txt_valid' === $id && '' !== $store_name ) {
@@ -171,6 +179,18 @@ final class ReadinessCopy {
 					'text' => __( 'UCP Playground', 'woocommerce' ),
 				)
 				: null,
+		);
+	}
+
+	/**
+	 * The report's label and fix for a sitemap that redirects in a loop, in place of those for a missing sitemap.
+	 *
+	 * @return array{label:string,fix:string}
+	 */
+	public static function sitemap_loop(): array {
+		return array(
+			'label' => __( 'Your sitemap redirects in a loop', 'woocommerce' ),
+			'fix'   => __( 'Check the sitemap settings in your SEO plugin, and any plugin that adds redirects.', 'woocommerce' ),
 		);
 	}
 
