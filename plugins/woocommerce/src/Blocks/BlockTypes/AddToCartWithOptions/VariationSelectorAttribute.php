@@ -282,17 +282,10 @@ class VariationSelectorAttribute extends AbstractBlock {
 	/**
 	 * Resolve the starting value of every attribute row together.
 	 *
-	 * Link values are considered before product defaults. Any value, from the
-	 * link or a default, is kept only when at least one available variation
-	 * matches it together with the values already kept, so the block never
-	 * starts on a combination that does not exist. An attribute with a link
-	 * value never falls back to its default.
-	 *
-	 * When two requested values cannot be kept together, the first wins and the
-	 * second is dropped, where "first" follows the order the attributes appear
-	 * on the page. Reordering the attributes therefore changes which value
-	 * survives. That is the deliberate tie-break: it is stable for a given
-	 * product and it keeps the attribute a shopper reads first.
+	 * URL values are considered before product defaults, and each group is read
+	 * in the order the attributes appear on the page. A value is kept only when
+	 * an available variation matches it together with the values already kept.
+	 * An attribute with a URL value never falls back to its default.
 	 *
 	 * @param array $rows           Rows with their slug and filtered terms.
 	 * @param array $variation_maps Attribute value maps, one per available variation.
@@ -307,8 +300,6 @@ class VariationSelectorAttribute extends AbstractBlock {
 			$slug              = $row['slug'];
 			$selected[ $slug ] = null;
 
-			// A present query argument is a link value; its attribute never falls
-			// back to the product default, even when the link value is unknown.
 			if ( $this->has_link_value( $slug ) ) {
 				$link_values[ $slug ] = $this->get_link_value( $slug, $row['terms'] );
 			} else {
@@ -316,8 +307,6 @@ class VariationSelectorAttribute extends AbstractBlock {
 			}
 		}
 
-		// Link values come before defaults. A value is kept only when an
-		// available variation matches it together with the values already kept.
 		$chosen = array();
 		foreach ( array( $link_values, $default_values ) as $candidate_values ) {
 			foreach ( $candidate_values as $slug => $value ) {
@@ -387,9 +376,8 @@ class VariationSelectorAttribute extends AbstractBlock {
 	 */
 	private function variation_matches_values( array $variation_values, array $required_values ): bool {
 		foreach ( $required_values as $slug => $value ) {
-			// An attribute the variation does not store, or stores empty, places no
-			// constraint on the match, as in
-			// WC_Product_Data_Store_CPT::find_matching_product_variation().
+			// An attribute the variation does not store, or stores empty, means Any,
+			// so it places no constraint on the match.
 			if ( ! array_key_exists( $slug, $variation_values ) || '' === $variation_values[ $slug ] ) {
 				continue;
 			}

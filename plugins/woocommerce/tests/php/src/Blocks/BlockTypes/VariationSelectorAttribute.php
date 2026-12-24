@@ -17,6 +17,11 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	use BlockTypeRegistryTrait;
 
 	/**
+	 * Name of the test-only block that reports the attribute terms context it receives.
+	 */
+	private const ATTRIBUTE_TERMS_PROBE_BLOCK = 'woocommerce-tests/attribute-terms-probe';
+
+	/**
 	 * Register blocks required for do_blocks tests.
 	 */
 	public function setUp(): void {
@@ -365,6 +370,69 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 				'attribute_pa_color' => $expected_color,
 			)
 		);
+	}
+
+	/**
+	 * Tests that the rendered chips mark the option that was kept.
+	 *
+	 * @testdox Initial selection marks the kept option in the rendered chips, and marks none when the row starts empty.
+	 * @dataProvider initial_selected_variation_provider
+	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\AddToCartWithOptions\VariationSelectorAttribute::render
+	 *
+	 * @param array  $default_attributes Default attributes to set on the product.
+	 * @param array  $query              Query string values to place in $_GET.
+	 * @param string $expected_size      Expected selected Size option, empty string when none.
+	 * @param string $expected_color     Expected selected Color option, empty string when none.
+	 */
+	public function test_initial_selection_marks_the_kept_option_in_the_chips( array $default_attributes, array $query, string $expected_size, string $expected_color ): void {
+		$variable_product = $this->create_size_color_product( $default_attributes );
+		$selected_chips   = $this->parse_selected_chip_values( $this->render_with_query( $variable_product, $query ) );
+
+		$expected = array(
+			'attribute_pa_size'  => $expected_size,
+			'attribute_pa_color' => $expected_color,
+		);
+
+		foreach ( $expected as $attribute_slug => $expected_value ) {
+			$this->assertArrayHasKey( $attribute_slug, $selected_chips, sprintf( 'The %s row should render its chips.', $attribute_slug ) );
+			$this->assertSame(
+				'' === $expected_value ? array() : array( $expected_value ),
+				$selected_chips[ $attribute_slug ],
+				sprintf( 'The %s chips should mark the kept option, and only that one, as selected.', $attribute_slug )
+			);
+		}
+	}
+
+	/**
+	 * Tests that the attribute terms context marks the value that was kept, not the saved default.
+	 *
+	 * @testdox Initial selection marks the kept value as isSelected in the attribute terms context.
+	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\AddToCartWithOptions\VariationSelectorAttribute::render
+	 */
+	public function test_initial_selection_marks_the_kept_value_in_the_attribute_terms_context(): void {
+		$this->register_attribute_terms_probe();
+
+		$variable_product = $this->create_size_color_product(
+			array(
+				'pa_size'  => 's-slug',
+				'pa_color' => 'blue-slug',
+			)
+		);
+
+		// Size L is only available in Red, so the saved Blue default is dropped.
+		$markup = $this->render_with_query(
+			$variable_product,
+			array( 'attribute_pa_size' => 'l-slug' ),
+			$this->get_attribute_terms_probe_block_markup()
+		);
+
+		$selected_terms = $this->parse_selected_attribute_terms( $markup );
+
+		$this->assertArrayHasKey( 'attribute_pa_size', $selected_terms, 'The Size row should expose its attribute terms.' );
+		$this->assertSame( array( 'l-slug' ), $selected_terms['attribute_pa_size'], 'The Size terms should mark the link value as selected.' );
+
+		$this->assertArrayHasKey( 'attribute_pa_color', $selected_terms, 'The Color row should expose its attribute terms.' );
+		$this->assertSame( array(), $selected_terms['attribute_pa_color'], 'The Color terms should mark no value as selected once the default is dropped.' );
 	}
 
 	/**
@@ -779,16 +847,17 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	/**
 	 * Render the block for the given product with the given query string values in place.
 	 *
-	 * @param \WC_Product_Variable $variable_product Variable product to use as context.
-	 * @param array                $query            Query string values to place in $_GET.
+	 * @param \WC_Product_Variable $variable_product   Variable product to use as context.
+	 * @param array                $query              Query string values to place in $_GET.
+	 * @param string               $extra_inner_blocks Markup of further inner blocks to render in every row.
 	 * @return string Rendered block output.
 	 */
-	private function render_with_query( \WC_Product_Variable $variable_product, array $query ): string {
+	private function render_with_query( \WC_Product_Variable $variable_product, array $query, string $extra_inner_blocks = '' ): string {
 		$original_get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 		try {
 			$_GET         = $query; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$inner_blocks = $this->get_attribute_name_block_markup() . $this->get_chips_block_markup();
+			$inner_blocks = $this->get_attribute_name_block_markup() . $this->get_chips_block_markup() . $extra_inner_blocks;
 
 			return $this->render_variation_selector_attribute( $variable_product, $inner_blocks );
 		} finally {
@@ -799,31 +868,136 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	/**
 	 * Read the `selectedValue` of every attribute row from rendered block markup.
 	 *
-	 * Each row opens with its own `data-wp-context` and closes with the hidden
-	 * input that names the attribute, so the two are read as a pair.
-	 *
 	 * @param string $markup Rendered block output.
 	 * @return array<string, string|null> Context selectedValue keyed by hidden input name.
 	 */
 	private function parse_context_selected_values( string $markup ): array {
-		$values  = array();
-		$pattern = '/data-wp-context=\'([^\']*)\'.*?<input[^>]*name="(attribute_[^"]+)"[^>]*data-wp-bind--value="context\.selectedValue"/s';
+		$values = array();
 
-		if ( ! preg_match_all( $pattern, $markup, $rows, PREG_SET_ORDER ) ) {
-			return $values;
-		}
+		foreach ( $this->split_attribute_rows( $markup ) as $row_markup ) {
+			$attribute_slug = $this->parse_row_attribute_slug( $row_markup );
 
-		foreach ( $rows as $row ) {
-			$context = json_decode( html_entity_decode( $row[1], ENT_QUOTES ), true );
+			if ( null === $attribute_slug || ! preg_match( '/data-wp-context=\'([^\']*)\'/', $row_markup, $context_match ) ) {
+				continue;
+			}
+
+			$context = json_decode( html_entity_decode( $context_match[1], ENT_QUOTES ), true );
 
 			if ( ! is_array( $context ) || ! array_key_exists( 'selectedValue', $context ) ) {
 				continue;
 			}
 
-			$values[ $row[2] ] = $context['selectedValue'];
+			$values[ $attribute_slug ] = $context['selectedValue'];
 		}
 
 		return $values;
+	}
+
+	/**
+	 * Read the chip options marked as selected in every attribute row.
+	 *
+	 * @param string $markup Rendered block output.
+	 * @return array<string, array<int, string>> Values of the chips marked as selected, keyed by hidden input name.
+	 */
+	private function parse_selected_chip_values( string $markup ): array {
+		$selected = array();
+
+		foreach ( $this->split_attribute_rows( $markup ) as $row_markup ) {
+			$attribute_slug = $this->parse_row_attribute_slug( $row_markup );
+
+			if ( null === $attribute_slug ) {
+				continue;
+			}
+
+			$values = array();
+
+			if ( preg_match_all( '/<button\b[^>]*>/', $row_markup, $buttons ) ) {
+				foreach ( $buttons[0] as $button ) {
+					// The chips template holds a button with no rendered value, so skip it.
+					if ( ! preg_match( '/\svalue="([^"]*)"/', $button, $value_match ) || ! preg_match( '/\saria-checked="([^"]*)"/', $button, $checked_match ) ) {
+						continue;
+					}
+
+					if ( 'true' === $checked_match[1] ) {
+						$values[] = $value_match[1];
+					}
+				}
+			}
+
+			$selected[ $attribute_slug ] = $values;
+		}
+
+		return $selected;
+	}
+
+	/**
+	 * Read the attribute terms marked as selected in the context of every attribute row.
+	 *
+	 * Needs the attribute terms probe inner block to be registered and rendered.
+	 *
+	 * @param string $markup Rendered block output.
+	 * @return array<string, array<int, string>> Values of the terms with `isSelected`, keyed by hidden input name.
+	 */
+	private function parse_selected_attribute_terms( string $markup ): array {
+		$selected = array();
+
+		foreach ( $this->split_attribute_rows( $markup ) as $row_markup ) {
+			$attribute_slug = $this->parse_row_attribute_slug( $row_markup );
+
+			if ( null === $attribute_slug || ! preg_match( '/data-attribute-terms="([^"]*)"/', $row_markup, $terms_match ) ) {
+				continue;
+			}
+
+			$terms  = json_decode( html_entity_decode( $terms_match[1], ENT_QUOTES ), true );
+			$values = array();
+
+			foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+				if ( is_array( $term ) && isset( $term['value'] ) && ! empty( $term['isSelected'] ) ) {
+					$values[] = (string) $term['value'];
+				}
+			}
+
+			$selected[ $attribute_slug ] = $values;
+		}
+
+		return $selected;
+	}
+
+	/**
+	 * Split rendered block output into one chunk per attribute row.
+	 *
+	 * The rows are siblings, so a chunk runs from one row wrapper to the next.
+	 * Reading a row on its own keeps it from being paired with another row's markup.
+	 *
+	 * @param string $markup Rendered block output.
+	 * @return array<int, string> Markup of each attribute row, in render order.
+	 */
+	private function split_attribute_rows( string $markup ): array {
+		if ( ! preg_match_all( '/<div\b[^>]*data-wp-init="callbacks\.setDefaultSelectedAttribute"/', $markup, $matches, PREG_OFFSET_CAPTURE ) ) {
+			return array();
+		}
+
+		$starts = array_column( $matches[0], 1 );
+		$rows   = array();
+
+		foreach ( $starts as $index => $start ) {
+			$end    = $starts[ $index + 1 ] ?? strlen( $markup );
+			$rows[] = substr( $markup, $start, $end - $start );
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Read the attribute an already split row belongs to, from its hidden input.
+	 *
+	 * @param string $row_markup Markup of one attribute row.
+	 * @return string|null Hidden input name, or null when the row holds none.
+	 */
+	private function parse_row_attribute_slug( string $row_markup ): ?string {
+		$pattern = '/<input[^>]*\sname="(attribute_[^"]+)"[^>]*data-wp-bind--value="context\.selectedValue"/';
+
+		return preg_match( $pattern, $row_markup, $name_match ) ? $name_match[1] : null;
 	}
 
 	/**
@@ -943,6 +1117,40 @@ class VariationSelectorAttribute extends WC_Unit_Test_Case {
 	 */
 	private function get_chips_block_markup(): string {
 		return '<!-- wp:woocommerce/product-filter-chips /-->';
+	}
+
+	/**
+	 * Register an inner block that writes the attribute terms context it receives into the markup.
+	 *
+	 * WC_Unit_Test_Case restores the block type registry after each test.
+	 */
+	private function register_attribute_terms_probe(): void {
+		$this->replace_block_type(
+			self::ATTRIBUTE_TERMS_PROBE_BLOCK,
+			static fn () => register_block_type(
+				self::ATTRIBUTE_TERMS_PROBE_BLOCK,
+				array(
+					'uses_context'    => array( 'woocommerce/attributeTerms' ),
+					'render_callback' => static function ( $attributes, $content, $block ) {
+						unset( $attributes, $content ); // Avoid parameter not used PHPCS errors.
+
+						return sprintf(
+							'<span data-attribute-terms="%s"></span>',
+							esc_attr( (string) wp_json_encode( $block->context['woocommerce/attributeTerms'] ?? array() ) )
+						);
+					},
+				)
+			)
+		);
+	}
+
+	/**
+	 * Block markup for the attribute terms probe inner block.
+	 *
+	 * @return string
+	 */
+	private function get_attribute_terms_probe_block_markup(): string {
+		return sprintf( '<!-- wp:%s /-->', self::ATTRIBUTE_TERMS_PROBE_BLOCK );
 	}
 
 	/**
