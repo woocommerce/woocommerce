@@ -69,7 +69,10 @@
 		]
 	},
 	"dependencies": {
+		"@woocommerce/data": "workspace:*",
 		"@woocommerce/experimental": "workspace:*",
+		"@woocommerce/navigation": "workspace:*",
+		"@woocommerce/tracks": "workspace:*",
 		"@wordpress/components": "catalog:wp-min",
 		"@wordpress/compose": "catalog:wp-min",
 		"@wordpress/element": "catalog:wp-min",
@@ -91,13 +94,12 @@
 		"@testing-library/dom": "^10.4.x",
 		"@testing-library/react": "^16.x.x",
 		"@types/jest": "catalog:types",
-		"@woocommerce/data": "workspace:*",
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
-		"@woocommerce/navigation": "workspace:*",
-		"@woocommerce/tracks": "workspace:*",
+		"@wordpress/api-fetch": "catalog:wp-min",
 		"@wordpress/browserslist-config": "catalog:tooling",
+		"@wordpress/data-controls": "catalog:wp-min",
 		"css-loader": "catalog:tooling",
 		"eslint": "catalog:tooling",
 		"stylelint": "catalog:tooling",
@@ -114,7 +116,9 @@
 		"webpack-cli": "catalog:tooling"
 	},
 	"peerDependencies": {
+		"@wordpress/api-fetch": "^7.19.0",
 		"@wordpress/data": "^10.19.0",
+		"@wordpress/data-controls": "^4.19.0",
 		"react": "18.3.x",
 		"react-dom": "18.3.x"
 	},
