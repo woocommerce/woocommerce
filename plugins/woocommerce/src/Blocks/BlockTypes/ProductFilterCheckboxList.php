@@ -59,6 +59,7 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 			if ( ! empty( $attributes['labelElement'] ) && is_string( $attributes['labelElement'] ) ) {
 				$classes .= ' has-text-color has-' . _wp_to_kebab_case( $attributes['labelElement'] ) . '-color';
 			} elseif ( ! empty( $attributes['customLabelElement'] ) && is_string( $attributes['customLabelElement'] ) ) {
+				$classes          .= ' has-text-color';
 				$label_color_style = safecss_filter_attr( 'color:' . $attributes['customLabelElement'] );
 			}
 		}
