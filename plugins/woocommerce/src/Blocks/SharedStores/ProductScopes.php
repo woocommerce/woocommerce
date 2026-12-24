@@ -130,11 +130,16 @@ final class ProductScopes {
 		$declared_sel  = $from_template ? self::read_selection( $template['variation'] ?? null ) : $declaration['variation'];
 		$records       = is_array( $state['productScopes'] ?? null ) ? $state['productScopes'] : array();
 
-		$record     = null !== $scope_name ? ( $records[ $scope_name ] ?? null ) : null;
-		$draft      = is_array( $record['draftCartItem'] ?? null ) ? $record['draftCartItem'] : null;
-		$product_id = $draft['id'] ?? $declared_id;
+		$record = null !== $scope_name ? ( $records[ $scope_name ] ?? null ) : null;
+		$draft  = is_array( $record['draftCartItem'] ?? null ) ? $record['draftCartItem'] : array();
 
-		if ( null !== $draft && array_key_exists( 'variation', $draft ) ) {
+		// A record says nothing about the product or the selection until it has the key, and null there means none.
+		$has_no_product = array_key_exists( 'id', $draft ) && null === $draft['id'];
+		$product_id     = $has_no_product ? null : ( $draft['id'] ?? $declared_id );
+
+		if ( $has_no_product ) {
+			$variation = null;
+		} elseif ( array_key_exists( 'variation', $draft ) ) {
 			$variation = self::read_selection( $draft['variation'] );
 		} else {
 			// The declared selection is the declared product's, so a record of another product never takes it.
@@ -147,7 +152,9 @@ final class ProductScopes {
 			: null;
 		$cart_items        = self::get_counted_lines( $lines, $base_product, $product_variation, $variation );
 
-		if ( null !== $declaration['cartItemKey'] ) {
+		if ( $has_no_product ) {
+			$cart_item = null;
+		} elseif ( null !== $declaration['cartItemKey'] ) {
 			$cart_item = self::find_line( $lines, $declaration['cartItemKey'] );
 		} else {
 			$cart_item = 1 === count( $cart_items ) ? $cart_items[0] : null;
@@ -158,7 +165,7 @@ final class ProductScopes {
 			'productId'        => $product_id,
 			'variation'        => $variation,
 			'draftCartItem'    => array_merge(
-				$draft ?? array(),
+				$draft,
 				array(
 					'id'        => $product_id,
 					'variation' => $variation,

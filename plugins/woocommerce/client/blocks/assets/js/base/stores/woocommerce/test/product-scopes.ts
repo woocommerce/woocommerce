@@ -471,6 +471,133 @@ describe( 'woocommerce store – product scopes', () => {
 		}
 	);
 
+	describe( 'a scope with no product', () => {
+		const noProduct = {
+			productId: null,
+			variation: null,
+			baseProduct: null,
+			productVariation: null,
+			product: null,
+			cartItem: null,
+			cartItems: [],
+		};
+		const surfaces: ProductScopeDeclaration[] = [
+			scope( 22, blueM, 'chooser' ),
+			scope( 22, blueM, 'chooser', 'tshirt-blue-m-gift' ),
+			scope( null, null, 'chooser' ),
+		];
+
+		beforeEach( () => {
+			publishTemplate( {
+				productId: 22,
+				variation: blueM,
+				scopeName: 'template',
+			} );
+		} );
+
+		it.each( [
+			[
+				'null to productId',
+				( target: ProductScope ) => ( target.productId = null ),
+			],
+			[
+				"null to the draft's id",
+				( target: ProductScope ) => ( draftOf( target ).id = null ),
+			],
+			[
+				'an empty text to productId',
+				( target: ProductScope ) =>
+					( target.productId = '' as unknown as number ),
+			],
+			[
+				"an empty text to the draft's id",
+				( target: ProductScope ) =>
+					( draftOf( target ).id = '' as unknown as number ),
+			],
+		] )(
+			'gives every scope of the name no product, selection or cart line after a block writes %s',
+			( _, write ) => {
+				for ( const surface of surfaces ) {
+					state.productScopes = {};
+					write( state.findProductScope( surface ) );
+
+					expect( state.productScopes.chooser.draftCartItem.id ).toBe(
+						null
+					);
+					for ( const other of surfaces ) {
+						const read = state.findProductScope( other );
+						expect( read ).toMatchObject( noProduct );
+						expect( read.draftCartItem ).toEqual( {
+							id: null,
+							variation: null,
+							quantity: 1,
+						} );
+					}
+				}
+			}
+		);
+
+		it.each( [ surfaces[ 0 ], surfaces[ 2 ] ] )(
+			'returns to its product and selection when the record is deleted, and to the product alone when its id is written',
+			( declaration ) => {
+				const chooser = state.findProductScope( declaration );
+
+				chooser.productId = null;
+				chooser.productId = 22;
+				expect( chooser.product?.name ).toBe( 'T-shirt' );
+				expect( chooser.variation ).toBeNull();
+
+				chooser.productId = null;
+				delete state.productScopes.chooser;
+				expect( chooser.product?.name ).toBe( 'T-shirt - Blue, M' );
+			}
+		);
+
+		it( 'reads a seeded null product as none, and a seeded quantity alone as the declared product and selection', () => {
+			state.productScopes = {
+				empty: {
+					draftCartItem: { id: null, variation: blueM, quantity: 3 },
+				},
+				typed: { draftCartItem: { quantity: 3 } },
+			};
+
+			const empty = state.findProductScope( scope( 22, blueM, 'empty' ) );
+			const typed = state.findProductScope( scope( 22, blueM, 'typed' ) );
+
+			expect( empty ).toMatchObject( noProduct );
+			expect( draftOf( empty ).quantity ).toBe( 3 );
+			expect( typed.product?.name ).toBe( 'T-shirt - Blue, M' );
+			expect( typed.draftCartItem ).toEqual( {
+				id: 22,
+				variation: blueM,
+				quantity: 3,
+			} );
+		} );
+
+		it( 'records nothing about the product when a quantity is typed where there is none, until a scope that has one writes', () => {
+			publishTemplate( {} );
+			const productless = state.findProductScope(
+				scope( null, null, 'chooser' )
+			);
+			const tshirt = state.findProductScope( surfaces[ 0 ] );
+
+			draftOf( productless ).quantity = 2;
+
+			expect( state.productScopes.chooser ).toEqual( {
+				draftCartItem: { quantity: 2 },
+			} );
+			expect( productless.productId ).toBeNull();
+			expect( tshirt.product?.name ).toBe( 'T-shirt - Blue, M' );
+
+			draftOf( tshirt ).quantity = 3;
+
+			expect( state.productScopes.chooser ).toEqual( {
+				draftCartItem: { id: 22, quantity: 3 },
+			} );
+			expect( productless.productId ).toBe( 22 );
+		} );
+	} );
+
 	it.each( [
 		[ 'declared', scope( 22, blueM, 'picker' ), null ],
 		[ 'template', scope( null, null, 'picker' ), null ],

@@ -42,10 +42,11 @@ export type DraftCartItem = {
 };
 
 /**
- * A scope's record in `state.productScopes`, kept by scope name.
+ * A scope's record in `state.productScopes`, kept by scope name. A missing `id`
+ * or `variation` says nothing about it, and `null` means the scope has none.
  */
 export type ProductScopeRecord = {
-	draftCartItem: Partial< DraftCartItem > & { id: number | null };
+	draftCartItem: Partial< DraftCartItem >;
 };
 
 /**
@@ -56,7 +57,7 @@ export type ProductScopeRecord = {
  */
 export type ProductScope = {
 	readonly scopeName: string | null;
-	/** Writable when the scope has a name. */
+	/** Writable when the scope has a name. Once `null` is written, the scope has no product. */
 	productId: number | null;
 	/** A copy on each read. Writable, as a whole, when the scope has a name. */
 	variation: Selection | null;
@@ -277,15 +278,19 @@ const createDraft = (
 			? state.productScopes[ scopeName ]?.draftCartItem
 			: undefined;
 
-	// The keys every draft has. A record says nothing about the selection until
-	// it has a `variation`, and `null` there is an empty selection. The declared
-	// selection is the declared product's, so a record of another product never
-	// takes it.
+	// The keys every draft has. A record says nothing about the product or the
+	// selection until it has the key, and `null` there means none. The declared
+	// selection is the declared product's, so a record of another product, or of
+	// none, never takes it.
 	const coreProps = {
 		get id() {
-			return getRecordDraft()?.id ?? declaredProductId;
+			const recordId = getRecordDraft()?.id;
+			return recordId !== undefined ? recordId : declaredProductId;
 		},
 		get variation() {
+			if ( getRecordDraft()?.id === null ) {
+				return null;
+			}
 			const recordVariation = getRecordDraft()?.variation;
 			if ( recordVariation !== undefined ) {
 				return readSelection( recordVariation );
@@ -309,10 +314,13 @@ const createDraft = (
 				'This product scope has no scopeName, so it is read-only.'
 			);
 		}
-		state.productScopes[ scopeName ] ??= {
-			draftCartItem: { id: coreProps.id },
-		};
-		return state.productScopes[ scopeName ].draftCartItem;
+		state.productScopes[ scopeName ] ??= { draftCartItem: {} };
+		const { draftCartItem } = state.productScopes[ scopeName ];
+		// A scope with no product leaves the record saying nothing about it.
+		if ( draftCartItem.id === undefined && declaredProductId !== null ) {
+			draftCartItem.id = declaredProductId;
+		}
+		return draftCartItem;
 	};
 
 	return new Proxy( {} as DraftCartItem, {
@@ -330,7 +338,9 @@ const createDraft = (
 			if ( key === 'variation' ) {
 				recordDraft.variation = readSelection( value );
 			} else if ( key === 'id' ) {
-				const id = toProductId( value );
+				// An empty text, such as the value of a `<select>`'s
+				// placeholder, is no product.
+				const id = value === '' ? null : toProductId( value );
 				// An explicit `null`, so that writing the declared product
 				// back later does not bring its declared selection back.
 				if ( id !== recordDraft.id ) {
@@ -465,7 +475,10 @@ function createScope( declaration: ProductScopeDeclaration ): ProductScope {
 		},
 		get cartItem() {
 			if ( cartItemKey !== null ) {
-				return findLine( cartItemKey );
+				// `null` only when it was written, since the scope declares one.
+				return scope.productId !== null
+					? findLine( cartItemKey )
+					: null;
 			}
 			const { cartItems } = scope;
 			return cartItems.length === 1 ? cartItems[ 0 ] : null;

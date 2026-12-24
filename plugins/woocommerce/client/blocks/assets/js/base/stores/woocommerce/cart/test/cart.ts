@@ -1329,6 +1329,29 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				}
 			);
 
+			it( "addCartItem refuses a scope's draft after null is written as its product", async () => {
+				const captured = mockBatchFetch();
+				const { actions, state } = await loadDraft();
+				const shown = recordShownNotices( actions );
+				seedCart( [] );
+				const chooser = state.findProductScope( {
+					productId: 22,
+					scopeName: 'chooser',
+				} );
+
+				chooser.productId = null;
+				await runAction(
+					actions.addCartItem(
+						chooser.draftCartItem as AddCartItemPayload
+					)
+				);
+
+				expect( captured ).toHaveLength( 0 );
+				expect( state.cart.items ).toHaveLength( 0 );
+				expect( await shown() ).toEqual( [ missingProduct ] );
+				expect( console ).toHaveErrored();
+			} );
+
 			it( "batchAddCartItems shows the configured notice for a cart row's draft and adds the other items", async () => {
 				const captured = mockBatchFetch();
 				const { actions, state } = await loadDraft();

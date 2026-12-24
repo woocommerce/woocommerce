@@ -287,6 +287,62 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A record with null as its product gives every scope of the name no product, and one with only a quantity keeps the declared product and selection.
+	 */
+	public function test_record_with_a_null_product_has_no_product(): void {
+		wp_interactivity_state(
+			'woocommerce',
+			array(
+				'template' => array(
+					'productId' => 22,
+					'variation' => $this->blue_m(),
+					'scopeName' => 'empty',
+				),
+			)
+		);
+		$this->seed_records(
+			array(
+				'empty' => array(
+					'draftCartItem' => array(
+						'id'        => null,
+						'variation' => $this->blue_m(),
+						'quantity'  => 3,
+					),
+				),
+				'typed' => array( 'draftCartItem' => array( 'quantity' => 3 ) ),
+			)
+		);
+
+		$this->render(
+			$this->declare( $this->scope( 22, $this->blue_m(), 'typed' ) )
+			. $this->declare( $this->scope( 22, $this->blue_m(), 'empty' ) )
+			. $this->declare( $this->scope( 22, $this->blue_m(), 'empty', 'tshirt-blue-m-gift' ) )
+			. $this->declare( null )
+		);
+
+		$typed = array_shift( $this->read );
+		$this->assertSame( 101, $typed['product']['id'] );
+		$this->assertSame( $this->blue_m(), $typed['draftCartItem']['variation'] );
+		$this->assertSame( 3, $typed['draftCartItem']['quantity'] );
+
+		$this->assertCount( 3, $this->read );
+		foreach ( $this->read as $scope ) {
+			foreach ( array( 'productId', 'variation', 'baseProduct', 'productVariation', 'product', 'cartItem' ) as $property ) {
+				$this->assertNull( $scope[ $property ], "$property should be null." );
+			}
+			$this->assertSame( array(), $scope['cartItems'] );
+			$this->assertSame(
+				array(
+					'id'        => null,
+					'variation' => null,
+					'quantity'  => 3,
+				),
+				$scope['draftCartItem']
+			);
+		}
+	}
+
+	/**
 	 * @testdox An id given as text is read as its number, with and without a record.
 	 */
 	public function test_text_id_is_read_as_its_number(): void {
