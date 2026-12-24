@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
@@ -44,7 +45,7 @@ trait ProductAbilityTrait {
 	 * The schema is one flat object with the fields of every supported product
 	 * type. The description of `type` lists the fields that each type takes,
 	 * and the ability refuses a field that the type does not take with
-	 * `woocommerce_product_field_unsupported`, naming the fields it takes.
+	 * `woocommerce_ability_field_unsupported`, naming the fields it takes.
 	 *
 	 * @param bool $creating Whether the schema is for product-create.
 	 * @return array
@@ -211,8 +212,8 @@ trait ProductAbilityTrait {
 		}
 		$properties = array_merge( $properties, self::get_product_mutation_field_schemas_for_fields( self::get_variation_config()['fields'], true ) );
 
-		if ( ExtensibleAbilities::is_enabled() ) {
-			$properties['extensions'] = ExtensibleAbilities::get_input_schema( 'product', array( self::class, 'field_applies_to_variations' ) );
+		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
+			$properties['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( 'product', array( self::class, 'field_applies_to_variations' ) );
 		}
 
 		return array(
@@ -293,6 +294,10 @@ trait ProductAbilityTrait {
 				'type'        => 'string',
 				'description' => __( 'GTIN, UPC, EAN or ISBN, unique in the store. Empty removes it.', 'woocommerce' ),
 				'pattern'     => self::get_global_unique_id_input_pattern(),
+			),
+			'mpn'                => array(
+				'type'        => 'string',
+				'description' => __( 'Manufacturer part number. Empty removes it.', 'woocommerce' ),
 			),
 			'regular_price'      => array(
 				'type'        => 'string',
@@ -483,7 +488,7 @@ trait ProductAbilityTrait {
 	 */
 	protected static function get_variation_config(): array {
 		return array(
-			'fields'        => array( 'sku', 'global_unique_id', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
+			'fields'        => array( 'sku', 'global_unique_id', 'mpn', 'description', 'status', 'featured_image_id', 'virtual', 'downloadable', 'attributes', 'regular_price', 'sale_price', 'manage_stock', 'stock_quantity', 'stock_status' ),
 			'product_props' => array(),
 		);
 	}
@@ -602,7 +607,7 @@ trait ProductAbilityTrait {
 	 */
 	private static function get_invalid_product_type_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_invalid_product_type',
+			'woocommerce_product_type_invalid',
 			__( 'Invalid product type.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -642,7 +647,7 @@ trait ProductAbilityTrait {
 	 * @return array<int, string>
 	 */
 	private static function get_common_product_mutation_fields(): array {
-		return array( 'name', 'sku', 'global_unique_id', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
+		return array( 'name', 'sku', 'global_unique_id', 'mpn', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
 	}
 
 	/**
@@ -737,6 +742,7 @@ trait ProductAbilityTrait {
 			'name'               => 'set_name',
 			'sku'                => 'set_sku',
 			'global_unique_id'   => 'set_global_unique_id',
+			'mpn'                => 'set_mpn',
 			'regular_price'      => 'set_regular_price',
 			'sale_price'         => 'set_sale_price',
 			'description'        => 'set_description',
@@ -891,6 +897,131 @@ trait ProductAbilityTrait {
 	}
 
 	/**
+	 * Refuse the term fields with terms the current user may not assign. An
+	 * existing term needs `assign_term`, as the WordPress REST API checks it,
+	 * so per-term restrictions apply. Clearing a field, or an attribute option
+	 * that the save creates as a term, needs the taxonomy's `assign_terms`,
+	 * and so does dropping an attribute whose key is a product taxonomy, global
+	 * or local, as the save clears that taxonomy's terms.
+	 * On create an empty field changes nothing, and terms that do not exist
+	 * are left to the not-found error.
+	 *
+	 * @param array            $input   Ability input.
+	 * @param \WC_Product|null $product The product to update, null on create.
+	 * @return null|\WP_Error
+	 */
+	protected static function check_term_assign_permission( array $input, ?\WC_Product $product ): ?\WP_Error {
+		$refused    = array();
+		$taxonomies = self::get_product_term_taxonomies() + array( 'shipping_class' => 'product_shipping_class' );
+		foreach ( array_intersect_key( $taxonomies, $input ) as $field => $taxonomy ) {
+			$value = $input[ $field ];
+			if ( array() === $value || '' === $value ) {
+				$terms = null === $product ? array() : array( null );
+			} else {
+				if ( 'shipping_class' === $field ) {
+					$terms = array( get_term_by( 'slug', sanitize_title( $value ), $taxonomy ) );
+				} else {
+					_prime_term_caches( $value );
+					$terms = array_map( static fn( int $term_id ) => get_term( $term_id, $taxonomy ), $value );
+				}
+				$terms = array_filter( $terms, static fn( $term ) => $term instanceof \WP_Term );
+			}
+			if ( ! self::can_assign_terms( $taxonomy, $terms ) ) {
+				$refused[] = $field;
+			}
+		}
+
+		if ( isset( $input['attributes'] ) ) {
+			$attribute_terms = array();
+			foreach ( $input['attributes'] as $item ) {
+				$taxonomy = isset( $item['options'] ) ? self::get_global_attribute_taxonomy( $item ) : '';
+				if ( '' === $taxonomy ) {
+					continue;
+				}
+				$attribute_terms[ $taxonomy ] = array();
+				foreach ( array_map( 'sanitize_text_field', $item['options'] ) as $option ) {
+					$term                           = get_term_by( 'slug', $option, $taxonomy );
+					$term                           = $term instanceof \WP_Term ? $term : get_term_by( 'name', $option, $taxonomy );
+					$attribute_terms[ $taxonomy ][] = $term instanceof \WP_Term ? $term : null;
+				}
+			}
+			if ( null !== $product && ! $product instanceof \WC_Product_Variation ) {
+				$kept_keys = array();
+				foreach ( $input['attributes'] as $item ) {
+					$taxonomy    = self::get_global_attribute_taxonomy( $item );
+					$kept_keys[] = sanitize_title( '' === $taxonomy ? sanitize_text_field( trim( $item['name'] ?? '' ) ) : $taxonomy );
+				}
+				foreach ( array_diff( array_keys( $product->get_attributes( 'edit' ) ), $kept_keys ) as $key ) {
+					$taxonomy = taxonomy_exists( $key ) ? $key : urldecode( $key );
+					if ( is_object_in_taxonomy( 'product', $taxonomy ) ) {
+						$attribute_terms[ $taxonomy ][] = null;
+					}
+				}
+			}
+			foreach ( $attribute_terms as $taxonomy => $terms ) {
+				if ( ! self::can_assign_terms( $taxonomy, $terms ) ) {
+					$refused[] = 'attributes';
+					break;
+				}
+			}
+		}
+
+		if ( empty( $refused ) ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'woocommerce_product_term_assign_forbidden',
+			sprintf(
+				/* translators: %s: comma-separated input fields, such as categories. */
+				__( 'You are not allowed to assign the terms in these fields: %s.', 'woocommerce' ),
+				implode( ', ', $refused )
+			),
+			array(
+				'status' => rest_authorization_required_code(),
+				'fields' => $refused,
+			)
+		);
+	}
+
+	/**
+	 * Whether the current user may assign terms of a taxonomy. A null entry
+	 * stands for no term to check, so it needs the taxonomy's `assign_terms`.
+	 *
+	 * @param string               $taxonomy_name Taxonomy.
+	 * @param array<\WP_Term|null> $terms        Terms.
+	 * @return bool
+	 */
+	private static function can_assign_terms( string $taxonomy_name, array $terms ): bool {
+		$taxonomy = get_taxonomy( $taxonomy_name );
+		if ( ! $taxonomy instanceof \WP_Taxonomy ) {
+			return true;
+		}
+
+		foreach ( $terms as $term ) {
+			$allowed = $term instanceof \WP_Term ? current_user_can( 'assign_term', $term->term_id ) : current_user_can( $taxonomy->cap->assign_terms );
+			if ( ! $allowed ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Taxonomies of the input fields that take term IDs.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function get_product_term_taxonomies(): array {
+		return array(
+			'categories' => 'product_cat',
+			'tags'       => 'product_tag',
+			'brands'     => 'product_brand',
+		);
+	}
+
+	/**
 	 * Check an `edit` or `delete` permission on a loaded product. The check on
 	 * the input ID passes for an ID that was not a product yet, and a product
 	 * may have been created at that ID since.
@@ -909,7 +1040,7 @@ trait ProductAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_product_forbidden',
+			'woocommerce_product_forbidden',
 			'delete' === $context ? __( 'You are not allowed to delete this product.', 'woocommerce' ) : __( 'You are not allowed to edit this product.', 'woocommerce' ),
 			array( 'status' => rest_authorization_required_code() )
 		);
@@ -1540,7 +1671,7 @@ trait ProductAbilityTrait {
 		/* translators: Suggested next steps for the caller, usually an agent acting on behalf of the merchant, when omitting a field would change the requested result. */
 		$message .= ' ' . __( 'If you can fulfill the request another way, do so. If you can do only part and the merchant’s conditions allow it, explain what they would need to do and ask whether they want you to do your part. Wait for their agreement.', 'woocommerce' );
 
-		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
+		return new \WP_Error( 'woocommerce_ability_field_unsupported', $message, array( 'status' => 400 ) );
 	}
 
 	/**
@@ -1581,11 +1712,7 @@ trait ProductAbilityTrait {
 			return wc_format_decimal( $value );
 		}
 
-		$term_taxonomies = array(
-			'categories' => 'product_cat',
-			'tags'       => 'product_tag',
-			'brands'     => 'product_brand',
-		);
+		$term_taxonomies = self::get_product_term_taxonomies();
 		if ( isset( $term_taxonomies[ $field ] ) ) {
 			return self::prepare_product_term_ids( $field, $value, $term_taxonomies[ $field ] );
 		}
@@ -1637,7 +1764,7 @@ trait ProductAbilityTrait {
 
 		if ( ! empty( $missing_ids ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_term_not_found',
+				'woocommerce_product_term_not_found',
 				sprintf(
 					/* translators: 1: input field, such as categories. 2: comma-separated term IDs. */
 					__( 'These %1$s do not exist: %2$s.', 'woocommerce' ),
@@ -1669,7 +1796,7 @@ trait ProductAbilityTrait {
 
 		if ( ! empty( $invalid_ids ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_image_invalid',
+				'woocommerce_product_image_invalid',
 				sprintf(
 					/* translators: %s: comma-separated attachment IDs. */
 					__( 'Cannot use these IDs as image attachments: %s.', 'woocommerce' ),
@@ -1694,7 +1821,7 @@ trait ProductAbilityTrait {
 
 		if ( '' !== $value && ! $is_real_date ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_date_invalid',
+				'woocommerce_product_date_invalid',
 				__( 'Sale dates must be real dates and times, such as 2030-01-31 or 2030-01-31T18:30:00.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -1731,7 +1858,7 @@ trait ProductAbilityTrait {
 
 		if ( ! $term instanceof \WP_Term ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_shipping_class_not_found',
+				'woocommerce_product_shipping_class_not_found',
 				sprintf(
 					/* translators: %s: shipping class slug sent in the input. */
 					__( 'Shipping class "%s" not found. Send the slug of an existing shipping class, or an empty string to remove it.', 'woocommerce' ),
@@ -1865,15 +1992,18 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Format a product after a save, retaining the saved object if reloading fails.
+	 * Format a product as it is stored after a save, so the response shows what hooks and after-save callbacks wrote.
 	 *
 	 * @param \WC_Product $product Saved product object.
-	 * @return array|\WP_Error
+	 * @return array|\WP_Error A WP_Error when the product cannot be read back.
 	 */
 	protected static function format_saved_product_for_response( \WC_Product $product ) {
 		$stored = wc_get_product( $product->get_id() );
+		if ( ! $stored instanceof \WC_Product ) {
+			return new \WP_Error( 'woocommerce_product_not_read_back', __( 'The product was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
-		return self::format_product_for_response( $stored instanceof \WC_Product ? $stored : $product );
+		return self::format_product_for_response( $stored );
 	}
 
 	/**
@@ -1883,7 +2013,7 @@ trait ProductAbilityTrait {
 	 * @return array|\WP_Error
 	 */
 	protected static function format_products_for_response( array $products ) {
-		ExtensibleAbilities::prime( 'product', $products );
+		ExtensibleAbilitiesRuntime::prime( 'product', $products );
 		$formatted = array();
 		foreach ( $products as $product ) {
 			$data = self::format_product_for_response( $product );
@@ -1922,6 +2052,7 @@ trait ProductAbilityTrait {
 			'status'             => $product->get_status(),
 			'sku'                => $product->get_sku(),
 			'global_unique_id'   => $product->get_global_unique_id(),
+			'mpn'                => $product->get_mpn(),
 			'currency'           => get_woocommerce_currency(),
 			'currency_symbol'    => html_entity_decode(
 				get_woocommerce_currency_symbol(),
@@ -1994,7 +2125,7 @@ trait ProductAbilityTrait {
 			)
 		);
 
-		return ExtensibleAbilities::add_fields_to_object( $data, 'product', $product );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'product', $product );
 	}
 
 	/**
@@ -2043,7 +2174,7 @@ trait ProductAbilityTrait {
 		$schema['properties']['variations'] = array(
 			'type'        => 'array',
 			'description' => __( 'The variations the call created or changed, in input order. Deleted variations are not listed.', 'woocommerce' ),
-			'items'       => ExtensibleAbilities::add_fields_schema( self::get_single_product_output_schema(), 'product', array( self::class, 'field_applies_to_variations' ) ),
+			'items'       => ExtensibleAbilitiesRuntime::add_fields_schema( self::get_single_product_output_schema(), 'product', array( self::class, 'field_applies_to_variations' ) ),
 		);
 
 		return $schema;
@@ -2181,7 +2312,7 @@ trait ProductAbilityTrait {
 	 * @return array
 	 */
 	protected static function get_product_output_schema(): array {
-		return ExtensibleAbilities::add_fields_schema( self::get_single_product_output_schema(), 'product' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( self::get_single_product_output_schema(), 'product' );
 	}
 
 	/**
@@ -2225,6 +2356,7 @@ trait ProductAbilityTrait {
 				),
 				'sku'                => array( 'type' => 'string' ),
 				'global_unique_id'   => array( 'type' => 'string' ),
+				'mpn'                => array( 'type' => 'string' ),
 				'currency'           => array(
 					'type' => 'string',
 					'enum' => array_keys( get_woocommerce_currencies() ),

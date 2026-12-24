@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep bulk product edit submissions small when many categories or brands are available.

@@ -663,6 +663,11 @@ class FulfillmentsCsvImporter {
 			try {
 				$fulfillments = $this->read_order_fulfillments( $order_id );
 			} catch ( \RuntimeException $e ) {
+				$cause = $e->getPrevious();
+				wc_get_logger()->error(
+					sprintf( 'Fulfillments import could not read the fulfillments of order %1$d: %2$s', $order_id, $cause ? $cause->getMessage() : $e->getMessage() ),
+					array( 'source' => 'fulfillments-importer' )
+				);
 				return self::fail( self::CODE_STORE_READ_FAILED, __( 'Could not read the fulfillments of this order. Please try again.', 'woocommerce' ), $order_id );
 			}
 			$existing = self::find_existing_fulfillment( $fulfillments, $tracking_number );
@@ -1106,23 +1111,14 @@ class FulfillmentsCsvImporter {
 	 * @throws \RuntimeException When the fulfillments cannot be read.
 	 */
 	private function read_order_fulfillments( int $order_id ): array {
-		global $wpdb;
 		/**
 		 * Fulfillments data store.
 		 *
 		 * @var FulfillmentsDataStore $store
 		 */
-		$store        = WC_Data_Store::load( 'order-fulfillment' );
-		$fulfillments = $store->read_fulfillments( WC_Order::class, (string) $order_id );
-		// A failed query reads as no fulfillments, which would turn an update into a duplicate.
-		if ( '' !== $wpdb->last_error ) {
-			wc_get_logger()->error(
-				sprintf( 'Fulfillments import could not read the fulfillments of order %1$d: %2$s', $order_id, $wpdb->last_error ),
-				array( 'source' => 'fulfillments-importer' )
-			);
-			throw new \RuntimeException( 'fulfillments_read_failed' );
-		}
-		return $fulfillments;
+		$store = WC_Data_Store::load( 'order-fulfillment' );
+
+		return $store->read_fulfillments( WC_Order::class, (string) $order_id );
 	}
 
 	/**
@@ -1586,8 +1582,7 @@ class FulfillmentsCsvImporter {
 		$cells = array();
 		foreach ( $record as $value ) {
 			$cell = is_scalar( $value ) ? trim( (string) $value ) : '';
-			// wp_is_valid_utf8() ships with WordPress 6.9, which the PHPStan WordPress stubs predate.
-			if ( '' !== $cell && ! wp_is_valid_utf8( $cell ) ) { // @phpstan-ignore function.notFound
+			if ( '' !== $cell && ! wp_is_valid_utf8( $cell ) ) {
 				$converted = $this->convert_windows_1252( $cell );
 				if ( null === $converted ) {
 					$this->conversion_failed = true;

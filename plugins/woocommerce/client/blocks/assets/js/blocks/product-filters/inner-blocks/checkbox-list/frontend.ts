@@ -35,9 +35,11 @@ type CheckboxListStore = {
 		ratingStyle: string;
 		colorSwatchStyle: string;
 		isColorSwatchEmpty: boolean;
+		hasNoSelection: boolean;
 	};
 	actions: {
 		toggle: () => void;
+		clearSelection: () => void;
 		showAll: () => void;
 	};
 };
@@ -103,6 +105,9 @@ const { state }: CheckboxListStore = store< CheckboxListStore >(
 				const item = getCurrentItem();
 				return isVisualAttributeTermEmpty( item?.visual );
 			},
+			get hasNoSelection(): boolean {
+				return ! state.items.some( ( item ) => item.selected );
+			},
 		},
 		actions: {
 			toggle() {
@@ -112,6 +117,17 @@ const { state }: CheckboxListStore = store< CheckboxListStore >(
 				}
 				const { storeNamespace } = getContext< CheckboxListContext >();
 				getParentStore( storeNamespace )?.actions?.toggle?.( item );
+			},
+			// The "All" option: unselect the selected option through the parent store.
+			clearSelection() {
+				const { storeNamespace } = getContext< CheckboxListContext >();
+				state.items
+					.filter( ( item ) => item.selected )
+					.forEach( ( item ) =>
+						getParentStore( storeNamespace )?.actions?.toggle?.(
+							item
+						)
+					);
 			},
 			showAll() {
 				const context = getContext< CheckboxListContext >();

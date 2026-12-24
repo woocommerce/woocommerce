@@ -23,7 +23,7 @@ class Orders extends \WC_REST_Orders_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-analytics';
 

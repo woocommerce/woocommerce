@@ -7,30 +7,23 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Creates a shipping zone without methods.
- *
- * Not an ActionableAbility, which would make the zone a resource that extensions add fields to.
+ * Creates a shipping zone without methods. Validators of the shipping zone resource can refuse it.
  */
-class ShippingZoneCreate extends AbstractDomainAbility implements AbilityDefinition {
+class ShippingZoneCreate extends ActionableAbility {
 
+	use DomainAbilityHelpers;
 	use ShippingZoneAbilityTrait;
 
-	/**
-	 * Get the ability name.
-	 *
-	 * @return string
-	 *
-	 * @since 11.4.0
-	 */
-	public static function get_name(): string {
-		return 'woocommerce/shipping-zone-create';
-	}
+	/** Ability name. */
+	public const ABILITY_NAME = 'woocommerce/shipping-zone-create';
 
 	/**
 	 * Get the ability registration arguments.
@@ -49,30 +42,10 @@ class ShippingZoneCreate extends AbstractDomainAbility implements AbilityDefinit
 				'properties'           => array(
 					'name'      => array(
 						'type'        => 'string',
-						'description' => __( 'Zone name, shown only to the store team.', 'woocommerce' ),
+						'description' => __( 'Zone name, shown only to the store team. Up to 200 characters.', 'woocommerce' ),
+						'maxLength'   => 200,
 					),
-					'locations' => array(
-						'type'        => 'array',
-						'description' => __( 'Regions the zone covers.', 'woocommerce' ),
-						'minItems'    => 1,
-						'items'       => array(
-							'type'                 => 'object',
-							'properties'           => array(
-								'code' => array(
-									'type'        => 'string',
-									'description' => __( 'ISO country code such as DE, COUNTRY:STATE such as US:CA, continent code such as EU, or a postcode, a range such as 10000...19999, or a wildcard such as 10*.', 'woocommerce' ),
-									'minLength'   => 1,
-									'maxLength'   => 200,
-								),
-								'type' => array(
-									'type' => 'string',
-									'enum' => array( 'country', 'state', 'postcode', 'continent' ),
-								),
-							),
-							'required'             => array( 'code', 'type' ),
-							'additionalProperties' => false,
-						),
-					),
+					'locations' => self::get_locations_input_schema( __( 'Regions the zone covers, up to 1000.', 'woocommerce' ) ),
 					'order'     => array(
 						'type'        => 'integer',
 						'description' => __( 'Position among the zones. Lower is matched first.', 'woocommerce' ),
@@ -83,7 +56,6 @@ class ShippingZoneCreate extends AbstractDomainAbility implements AbilityDefinit
 				'additionalProperties' => false,
 			),
 			'output_schema'       => self::get_entity_output_schema( 'zone', self::get_zone_output_schema() ),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_edit_shipping' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -101,92 +73,70 @@ class ShippingZoneCreate extends AbstractDomainAbility implements AbilityDefinit
 	}
 
 	/**
-	 * Create the zone.
+	 * The resource the ability changes.
 	 *
-	 * @param array $input Ability input.
-	 * @return array|\WP_Error
-	 *
-	 * @since 11.4.0
+	 * @return string
 	 */
-	public static function execute( array $input ) {
-		$disabled = self::get_shipping_disabled_error();
-		if ( null !== $disabled ) {
-			return $disabled;
-		}
-
-		$name = sanitize_text_field( $input['name'] );
-		if ( '' === $name ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_zone_name_empty', __( 'The zone name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
-		}
-
-		$locations = array();
-		$invalid   = array();
-		foreach ( $input['locations'] ?? array() as $location ) {
-			$code  = sanitize_text_field( $location['code'] );
-			$known = self::get_known_location_code( $code, $location['type'] );
-			if ( null === $known ) {
-				$invalid[] = sprintf( '%s (%s)', $code, $location['type'] );
-				continue;
-			}
-			$locations[] = array(
-				'code' => $known,
-				'type' => $location['type'],
-			);
-		}
-
-		if ( ! empty( $invalid ) ) {
-			return new \WP_Error(
-				'woocommerce_ability_shipping_zone_location_invalid',
-				/* translators: %s: location codes with their types, such as "UK (country), US:ZZ (state)". */
-				sprintf( __( 'WooCommerce does not know these location codes, or they do not fit their type: %s. Use ISO country codes such as GB, COUNTRY:STATE codes WooCommerce lists for the country, and continent codes such as EU.', 'woocommerce' ), implode( ', ', $invalid ) ),
-				array( 'status' => 400 )
-			);
-		}
-
-		$zone = new \WC_Shipping_Zone( null );
-		$zone->set_zone_name( $name );
-		$zone->set_zone_order( $input['order'] ?? 0 );
-		$zone->set_locations( $locations );
-		$zone->save();
-
-		if ( ! $zone->get_id() ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_zone_create_failed', __( 'The shipping zone could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
-		}
-
-		return array( 'zone' => self::format_zone_for_response( new \WC_Shipping_Zone( $zone->get_id() ) ) );
+	public function get_resource(): string {
+		return ExtensibleAbilitiesResource::SHIPPING_ZONE;
 	}
 
 	/**
-	 * Get the code as WooCommerce lists it, matched without case, so a saved zone matches addresses.
-	 * Postcode patterns pass as given. A state must be one WooCommerce lists for its country.
+	 * Zones carry no extension fields.
 	 *
-	 * @param string $code Location code.
-	 * @param string $type Location type.
-	 * @return string|null Null when WooCommerce does not know the code for the type.
+	 * @return bool
 	 */
-	private static function get_known_location_code( string $code, string $type ): ?string {
-		$countries = WC()->countries;
-		if ( 'country' === $type ) {
-			return $countries->country_exists( strtoupper( $code ) ) ? strtoupper( $code ) : null;
+	protected function writes_extension_fields(): bool {
+		return false;
+	}
+
+	/**
+	 * Start a new zone.
+	 *
+	 * @param array $input Ability input.
+	 * @return \WC_Shipping_Zone|\WP_Error
+	 */
+	protected function load( array $input ) {
+		unset( $input );
+
+		$disabled = self::get_shipping_disabled_error();
+
+		return $disabled ?? new \WC_Shipping_Zone( null );
+	}
+
+	/**
+	 * Set the name, regions and order on the zone in memory.
+	 *
+	 * @param \WC_Shipping_Zone $subject New zone.
+	 * @param array             $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	protected function change( $subject, array $input ) {
+		$name = self::prepare_zone_name( $input['name'] );
+		if ( is_wp_error( $name ) ) {
+			return $name;
 		}
 
-		if ( 'continent' === $type ) {
-			$known = array_keys( $countries->get_continents() );
-		} elseif ( 'state' === $type ) {
-			$parts   = explode( ':', $code, 2 );
-			$country = strtoupper( $parts[0] );
-			$states  = isset( $parts[1] ) ? $countries->get_states( $country ) : array();
-			$known   = array_map( static fn( $state ): string => $country . ':' . $state, array_keys( is_array( $states ) ? $states : array() ) );
-		} else {
-			return $code;
+		$locations = self::prepare_locations( $input['locations'] );
+		if ( is_wp_error( $locations ) ) {
+			return $locations;
 		}
 
-		foreach ( $known as $candidate ) {
-			if ( 0 === strcasecmp( (string) $candidate, $code ) ) {
-				return (string) $candidate;
-			}
-		}
-
+		$subject->set_zone_name( $name );
+		$subject->set_zone_order( $input['order'] ?? 0 );
+		$subject->set_locations( $locations );
 		return null;
+	}
+
+	/**
+	 * Report the zone as saved.
+	 *
+	 * @param \WC_Shipping_Zone $subject Saved zone.
+	 * @return array|\WP_Error
+	 */
+	protected function prepare_response( $subject ) {
+		$data = self::format_zone_for_response( new \WC_Shipping_Zone( $subject->get_id() ) );
+
+		return is_wp_error( $data ) ? $data : array( 'zone' => $data );
 	}
 }

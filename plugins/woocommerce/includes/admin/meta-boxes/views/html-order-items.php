@@ -42,6 +42,7 @@ global $wpdb;
 
 $payment_gateway     = wc_get_payment_gateway_by_order( $order );
 $line_items          = $order->get_items( apply_filters( 'woocommerce_admin_order_item_types', 'line_item' ) );
+$stock_errors        = isset( $order ) && $order instanceof WC_Order ? array() : array();
 $discounts           = $order->get_items( 'discount' );
 $line_items_fee      = $order->get_items( 'fee' );
 $line_items_shipping = $order->get_items( 'shipping' );

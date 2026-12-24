@@ -3,4 +3,11 @@
 	margin-bottom: em($gap-small);
 	display: block;
 	@include font-size(small);
+
+	// A variable product has no label until a variation is picked.
+	// Hide the empty box from sight but keep it for screen readers,
+	// so they read out the first label once a variation is picked.
+	&:empty {
+		@include visually-hidden;
+	}
 }

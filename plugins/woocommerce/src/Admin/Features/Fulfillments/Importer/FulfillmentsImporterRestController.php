@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Admin\Features\Fulfillments\Importer;
 
+use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsTracker;
 use Automattic\WooCommerce\Internal\Admin\ImportExport\CSVUploadHelper;
 use Automattic\WooCommerce\Internal\RestApiControllerBase;
 use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
@@ -52,6 +53,11 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	 * the time a chunk takes: taking over a chunk that is still running imports it twice.
 	 */
 	private const RUN_LOCK_TTL = 5 * MINUTE_IN_SECONDS;
+
+	/**
+	 * User option holding the headers and column mapping of the user's last completed import.
+	 */
+	private const MAPPING_OPTION = 'woocommerce_fulfillments_import_mapping';
 
 	/**
 	 * Upload helper that stages the CSV under the wc-imports directory.
@@ -213,7 +219,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			'detected_mapping' => array(
 				'type'                 => 'object',
 				'additionalProperties' => array( 'type' => 'string' ),
-				'description'          => __( 'Auto-detected column mapping, keyed by CSV column index.', 'woocommerce' ),
+				'description'          => __( 'Column mapping to offer for this file, keyed by CSV column index. The mapping of the user\'s last completed import when that file had the same headers, otherwise the one detected from the headers.', 'woocommerce' ),
 			),
 			'delimiter'        => array(
 				'type'        => 'string',
@@ -383,7 +389,26 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	}
 
 	/**
-	 * Prepare step: validate and stage the upload, parse the headers, open a session.
+	 * Prepare step: stage the upload and open a session.
+	 *
+	 * A failed request is tracked here, in one place for all its errors. prepare_import() tracks a successful one.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @param WP_REST_Request $request The incoming multipart request.
+	 * @return array|WP_Error
+	 */
+	protected function handle_prepare( WP_REST_Request $request ) {
+		$result = $this->prepare_import( $request );
+		if ( $result instanceof WP_Error ) {
+			$this->track_failure( $result, 'prepare', $request );
+		}
+		return $result;
+	}
+
+	/**
+	 * Validate and stage the upload, parse the headers, open a session.
 	 *
 	 * The prior session of the user is kept until the new upload is stored and parsed, so
 	 * a rejected upload (400 or 413) leaves it intact. ImportSession::create() decides which
@@ -393,13 +418,11 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	 * The replacement takes the run lock of the user, so a session is never replaced while
 	 * one of its chunks is being imported: that prepare gets a 409 and its upload is dropped.
 	 *
-	 * @since 11.4.0
-	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @param WP_REST_Request $request The incoming multipart request.
 	 * @return array|WP_Error
 	 */
-	protected function handle_prepare( WP_REST_Request $request ) {
+	private function prepare_import( WP_REST_Request $request ) {
 		$delimiter_param = (string) $request->get_param( 'delimiter' );
 		$notify          = (bool) $request->get_param( 'notify_customer' );
 		$update          = (bool) $request->get_param( 'update_existing' );
@@ -490,12 +513,45 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			);
 		}
 
+		$headers           = (array) ( $parsed['headers'] ?? array() );
+		$detected          = (array) ( $parsed['detected_mapping'] ?? array() );
+		$source            = $this->request_source( $request );
+		$column_count      = count( $headers );
+		$all_detected      = array() === FulfillmentsCsvImporter::find_missing_required_columns(
+			FulfillmentsCsvImporter::mapping_to_header_map( $detected )
+		);
+		$default_delimiter = ',' === ( $parsed['delimiter'] ?? ',' );
+		$this->track_safely(
+			fn() => FulfillmentsTracker::track_fulfillment_import_prepared( $source, $total, $column_count, $all_detected, $default_delimiter )
+		);
+
+		// Only when the headers match: the mapping is by column index, so another file's
+		// mapping would read the wrong columns.
+		$remembered       = get_user_option( self::MAPPING_OPTION, $user_id );
+		$from_last_import = is_array( $remembered )
+			&& ( $remembered['headers'] ?? null ) === $headers
+			&& is_array( $remembered['mapping'] ?? null )
+			&& array() !== $remembered['mapping'];
+		$offered          = $from_last_import ? $remembered['mapping'] : $detected;
+
+		/**
+		 * Filters the column mapping offered for an uploaded fulfillments CSV.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param array $offered          CSV column index => canonical column key.
+		 * @param array $headers          Header cells of the uploaded file.
+		 * @param bool  $from_last_import Whether $offered is the mapping of the user's last completed import.
+		 */
+		$offered = (array) apply_filters( 'woocommerce_fulfillments_csv_import_mapped_columns', $offered, $headers, $from_last_import );
+		$offered = $this->usable_mapping( $offered, $column_count );
+
 		return array(
 			'token'            => $session->token(),
-			'headers'          => $parsed['headers'] ?? array(),
+			'headers'          => $headers,
 			'sample'           => $parsed['sample'] ?? array(),
 			'total'            => $parsed['total'] ?? 0,
-			'detected_mapping' => $this->mapping_for_response( (array) ( $parsed['detected_mapping'] ?? array() ) ),
+			'detected_mapping' => $this->mapping_for_response( $offered ),
 			'delimiter'        => $parsed['delimiter'] ?? ',',
 		);
 	}
@@ -519,9 +575,69 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	protected function handle_run( WP_REST_Request $request ) {
 		$user_id = get_current_user_id();
 
-		return $this->with_run_lock(
+		$result = $this->with_run_lock(
 			$user_id,
 			fn( array $lock ) => $this->handle_run_locked( $request, $user_id, $lock )
+		);
+		// The wizard sends a chunk again by itself after a 409 for a chunk in progress.
+		if ( $result instanceof WP_Error && 'woocommerce_fulfillments_import_chunk_in_progress' !== $result->get_error_code() ) {
+			$this->track_failure( $result, 'run', $request );
+		}
+		return $result;
+	}
+
+	/**
+	 * Tell the import wizard from an API client by the header the wizard sends.
+	 *
+	 * Only the presence of the header is used, never its value.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @param WP_REST_Request $request The incoming request.
+	 * @return string "import_wizard" or "api".
+	 */
+	private function request_source( WP_REST_Request $request ): string {
+		return null !== $request->get_header( 'X-WC-Fulfillments-UI' ) ? 'import_wizard' : 'api';
+	}
+
+	/**
+	 * Run a Tracks call so that a callback that throws cannot change the response.
+	 *
+	 * WC_Tracks runs the callbacks of woocommerce_tracks_event_properties. The request has done
+	 * its work by then, so a callback that throws is logged.
+	 *
+	 * @param callable $track Calls one FulfillmentsTracker method.
+	 */
+	private function track_safely( callable $track ): void {
+		$hook_depth = count( $GLOBALS['wp_current_filter'] );
+		try {
+			$track();
+		} catch ( \Throwable $e ) {
+			// WordPress leaves the hook on the stack when a callback throws.
+			array_splice( $GLOBALS['wp_current_filter'], $hook_depth );
+			wc_get_logger()->error(
+				'A Tracks event of the fulfillments importer failed: ' . $e->getMessage(),
+				array( 'source' => 'fulfillments-importer' )
+			);
+		}
+	}
+
+	/**
+	 * Record the Tracks event for a prepare or run request that failed.
+	 *
+	 * The reason is the importer's code from the error data. The message is not sent: it can quote the file.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @param WP_Error        $error   The error the request returns.
+	 * @param string          $step    "prepare" or "run".
+	 * @param WP_REST_Request $request The incoming request.
+	 */
+	private function track_failure( WP_Error $error, string $step, WP_REST_Request $request ): void {
+		$source = $this->request_source( $request );
+		$code   = (string) $error->get_error_code();
+		$data   = $error->get_error_data();
+		$reason = is_array( $data ) && isset( $data['reason'] ) ? (string) $data['reason'] : '';
+		$this->track_safely(
+			fn() => FulfillmentsTracker::track_fulfillment_import_failed( $source, $step, $code, $reason )
 		);
 	}
 
@@ -597,7 +713,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 		$offset = (int) $request->get_param( 'offset' );
 		$last   = $session->last_chunk();
 		if ( null !== $last && $offset === $last['offset'] ) {
-			return $this->complete_finished_import( $session ) ?? $this->build_run_response( $session, $last['rows'] );
+			return $this->complete_finished_import( $session, $this->request_source( $request ) ) ?? $this->build_run_response( $session, $last['rows'] );
 		}
 		if ( $session->done() || $offset !== $session->processed() ) {
 			return $this->offset_mismatch_error();
@@ -654,7 +770,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			);
 		}
 
-		return $this->complete_finished_import( $session ) ?? $this->build_run_response( $session, (array) ( $chunk['rows'] ?? array() ) );
+		return $this->complete_finished_import( $session, $this->request_source( $request ) ) ?? $this->build_run_response( $session, (array) ( $chunk['rows'] ?? array() ) );
 	}
 
 	/**
@@ -702,14 +818,16 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	/**
 	 * Complete a session whose last row has been processed, once.
 	 *
-	 * Releases the staged file and fires the completed action. A callback that throws is
-	 * logged: the rows are imported and recorded, so it cannot turn the request into an error.
+	 * Releases the staged file, fires the completed action and records the completed Tracks event.
+	 * A callback of either that throws is logged: the rows are imported and recorded, so it cannot
+	 * turn the request into an error.
 	 *
 	 * @param ImportSession $session Session after its chunk was recorded.
+	 * @param string        $source  Where the request came from ("import_wizard" or "api").
 	 * @return WP_Error|null The error when a finished import could not be marked completed. The
 	 *                       chunk is recorded, so the same offset can be sent again to complete it.
 	 */
-	private function complete_finished_import( ImportSession $session ): ?WP_Error {
+	private function complete_finished_import( ImportSession $session, string $source ): ?WP_Error {
 		if ( ! $session->complete() ) {
 			if ( $session->done() && ! $session->completed() ) {
 				return new WP_Error(
@@ -719,6 +837,22 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 				);
 			}
 			return null;
+		}
+
+		$mapping = (array) $session->frozen_mapping();
+		if ( array() !== $mapping ) {
+			// User meta is unslashed on the way in, which would drop a backslash from a header
+			// and stop it ever matching the same file again.
+			update_user_option(
+				$session->user_id(),
+				self::MAPPING_OPTION,
+				wp_slash(
+					array(
+						'headers' => $session->headers(),
+						'mapping' => $mapping,
+					)
+				)
+			);
 		}
 
 		$hook_depth = count( $GLOBALS['wp_current_filter'] );
@@ -741,6 +875,16 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 				array( 'source' => 'fulfillments-importer' )
 			);
 		}
+
+		$this->track_safely(
+			fn() => FulfillmentsTracker::track_fulfillment_import_completed(
+				$source,
+				$session->counts(),
+				$session->total(),
+				$session->notify_customer(),
+				$session->update_existing()
+			)
+		);
 		return null;
 	}
 
@@ -1250,6 +1394,35 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 		if ( '' !== $file && file_exists( $file ) ) {
 			wp_delete_file( $file );
 		}
+	}
+
+	/**
+	 * Keep only the entries of a filtered mapping that the mapping screen can show: a column
+	 * of this file mapped to a canonical column.
+	 *
+	 * The screen draws one row per header, so an entry for a column the file does not have
+	 * would be invisible, leaving the merchant no way to remove it before the run step
+	 * rejects the import.
+	 *
+	 * @param array $mapping      Column index => canonical column, as a callback returned it.
+	 * @param int   $column_count Columns in the file being prepared.
+	 * @return array<int, string>
+	 */
+	private function usable_mapping( array $mapping, int $column_count ): array {
+		$canonical = array_flip( FulfillmentsCsvImporter::canonical_columns() );
+		$usable    = array();
+
+		foreach ( $mapping as $index => $column ) {
+			if ( ! is_int( $index ) || ! is_string( $column ) ) {
+				continue;
+			}
+			if ( $index < 0 || $index >= $column_count || ! isset( $canonical[ $column ] ) ) {
+				continue;
+			}
+			$usable[ $index ] = $column;
+		}
+
+		return $usable;
 	}
 
 	/**

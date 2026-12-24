@@ -90,9 +90,20 @@ class WC_CLI_COM_Extension_Command extends Plugin_Command {
 			}
 		}
 
-		// No package found.
+		$warning = null;
+
 		if ( is_null( $extension_package_url ) ) {
-			WP_CLI::warning( sprintf( 'We couldn\'t find a Subscription for \'%s\'', $extension ) );
+			$warning = sprintf( 'We couldn\'t find a Subscription for \'%s\'', $extension );
+		} else {
+			// WordPress doesn't check the WooCommerce version a release needs, and WP-CLI installs straight from the package URL.
+			$requires_wc = WC_Helper_Updater::get_unmet_wc_requirement( $subscription );
+			if ( '' !== $requires_wc ) {
+				$warning = sprintf( '\'%1$s\' needs WooCommerce %2$s or later, and this store runs WooCommerce %3$s. Update WooCommerce first.', $extension, $requires_wc, WC()->version );
+			}
+		}
+
+		if ( ! is_null( $warning ) ) {
+			WP_CLI::warning( $warning );
 			WP_CLI\Utils\report_batch_operation_results( $this->item_type, 'install', count( $args ), 0, 1 );
 
 			return;

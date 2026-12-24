@@ -1563,17 +1563,23 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The point_of_sale feature is always enabled regardless of the stored option value.
+	 * @testdox A retired feature flag always returns its fixed value, whatever the stored option says.
+	 * @testWith ["marketplace", true]
+	 *           ["push_notifications", true]
+	 *           ["point_of_sale", true]
+	 *           ["variation_gallery", true]
+	 *           ["mcp_integration", false]
+	 *
+	 * @param string $feature_id The retired feature id.
+	 * @param bool   $value      The fixed value of the flag.
 	 */
-	public function test_point_of_sale_feature_is_always_enabled(): void {
+	public function test_retired_feature_returns_fixed_value( string $feature_id, bool $value ): void {
 		$sut = new FeaturesController();
 		$sut->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
 
-		update_option( 'woocommerce_feature_point_of_sale_enabled', 'no' );
-		$this->assertTrue( $sut->feature_is_enabled( 'point_of_sale' ), 'point_of_sale should be enabled even when the stored option is no' );
+		update_option( "woocommerce_feature_{$feature_id}_enabled", $value ? 'no' : 'yes' );
 
-		delete_option( 'woocommerce_feature_point_of_sale_enabled' );
-		$this->assertTrue( $sut->feature_is_enabled( 'point_of_sale' ), 'point_of_sale should be enabled when the stored option is absent' );
+		$this->assertSame( $value, $sut->feature_is_enabled( $feature_id ), 'The stored option should not change the value' );
 	}
 
 	/**

@@ -20,7 +20,7 @@ class DataCountries extends \WC_REST_Data_Countries_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-analytics';
 

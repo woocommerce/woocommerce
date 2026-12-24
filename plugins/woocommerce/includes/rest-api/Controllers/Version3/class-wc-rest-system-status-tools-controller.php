@@ -21,7 +21,7 @@ class WC_REST_System_Status_Tools_Controller extends WC_REST_System_Status_Tools
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 }

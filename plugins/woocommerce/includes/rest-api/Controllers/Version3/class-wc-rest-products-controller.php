@@ -38,7 +38,7 @@ class WC_REST_Products_Controller extends WC_REST_Products_V2_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 
@@ -906,7 +906,7 @@ class WC_REST_Products_Controller extends WC_REST_Products_V2_Controller {
 		}
 
 		// Attributes.
-		if ( isset( $request['attributes'] ) ) {
+		if ( isset( $request['attributes'] ) && is_array( $request['attributes'] ) ) {
 			$attributes = array();
 
 			foreach ( $request['attributes'] as $attribute ) {

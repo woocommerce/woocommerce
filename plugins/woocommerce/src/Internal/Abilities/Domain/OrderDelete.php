@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -110,7 +110,7 @@ class OrderDelete extends ActionableAbility {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => false,
+					'idempotent'  => true,
 					'destructive' => true,
 				),
 			),
@@ -167,7 +167,7 @@ class OrderDelete extends ActionableAbility {
 
 		if ( ! $this->force && ! $supports_trash ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_trash_not_supported',
+				'woocommerce_order_trash_not_supported',
 				__( 'Trash is disabled on this site. Pass force: true to permanently delete.', 'woocommerce' ),
 				array( 'status' => 501 )
 			);
@@ -175,7 +175,7 @@ class OrderDelete extends ActionableAbility {
 
 		if ( ! $this->force && OrderStatus::TRASH === $order->get_status( 'edit' ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_already_trashed',
+				'woocommerce_order_already_trashed',
 				/* translators: %d: order ID. */
 				sprintf( __( 'Order %d is already in the trash. Pass force: true to delete it permanently.', 'woocommerce' ), $order->get_id() ),
 				array( 'status' => 409 )
@@ -211,7 +211,7 @@ class OrderDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$callbacks_run = ExtensibleAbilities::is_enabled() && $this->is_extensible();
+		$callbacks_run = ExtensibleAbilitiesRuntime::is_enabled();
 
 		if ( ! $this->force ) {
 			$this->trashed = array( clone $subject );
@@ -224,7 +224,7 @@ class OrderDelete extends ActionableAbility {
 		// Loading items runs a filter, which can add a child order.
 		if ( $this->force && self::get_child_ids( $subject ) !== $this->child_ids ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_children_changed',
+				'woocommerce_order_children_changed',
 				__( 'The refunds or child orders of this order changed during the delete. Try again.', 'woocommerce' ),
 				array( 'status' => 409 )
 			);
@@ -244,7 +244,7 @@ class OrderDelete extends ActionableAbility {
 			|| array_filter( $this->child_ids, static fn( int $child_id ) => false !== wc_get_order( $child_id ) )
 		) {
 			return new \WP_Error(
-				'woocommerce_ability_order_delete_failed',
+				'woocommerce_order_delete_failed',
 				__( 'Failed to delete order.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
@@ -277,9 +277,9 @@ class OrderDelete extends ActionableAbility {
 			foreach ( array_merge( array( $order ), $children ) as $other ) {
 				$id = $other->get_id();
 				if ( ! array_key_exists( $id, $before ) ) {
-					$copy = self::copy_with_items( $other );
-					// An item filter can delete the order again, so keep the copy a nested call took first.
-					$before[ $id ] = $before[ $id ] ?? $copy;
+					// Loading the items can delete the order again, so mark it first to stop the nested call.
+					$before[ $id ] = null;
+					$before[ $id ] = self::copy_with_items( $other );
 				}
 			}
 		};
@@ -315,9 +315,13 @@ class OrderDelete extends ActionableAbility {
 	 * @return \WC_Abstract_Order
 	 */
 	private static function copy_with_items( \WC_Abstract_Order $order ): \WC_Abstract_Order {
-		$order->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) );
+		$id   = $order->get_id();
+		$copy = clone $order;
+		// Load on the copy: an items filter that deletes the order it gets resets that order's ID, and the order store may still be deleting the original.
+		$copy->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) );
+		$copy->set_id( $id );
 
-		return clone $order;
+		return $copy;
 	}
 
 	/**

@@ -1533,18 +1533,18 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 		$id = $this->create_released(
 			array(
-				'extension_slug' => self::EXTENSION_SLUG,
-				'plan_snapshot'  => array( 'selling_plan_id' => 3 ),
-				'items_snapshot' => array( array( 'item_name' => 'Coffee' ) ),
+				'extension_slug'   => self::EXTENSION_SLUG,
+				'plan_snapshot'    => array( 'selling_plan_id' => 3 ),
+				'plan_snapshot_id' => 3,
+				'items_snapshot'   => array( array( 'item_name' => 'Coffee' ) ),
 			)
 		)->get_id();
 
 		$this->assertSame(
-			array( 'Unknown key "plan_snapshot" ignored.', 'Unknown key "items_snapshot" ignored.' ),
+			array( 'Unknown key "plan_snapshot" ignored.', 'Unknown key "plan_snapshot_id" ignored.', 'Unknown key "items_snapshot" ignored.' ),
 			$messages
 		);
 		$this->assertNull( $this->entity( $id )->get_plan_snapshot_id() );
-		$this->assertNull( $this->entity( $id )->get_items_snapshot_id() );
 	}
 
 	public function test_a_registered_extension_status_is_accepted(): void {
@@ -2130,7 +2130,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 				$id,
 				array(
 					'extension_slug' => self::EXTENSION_SLUG,
-					'status'         => ContractStatus::ON_HOLD,
+					'status'         => ContractStatus::SUSPENDED,
 				)
 			);
 			$this->fail( 'Expected an unlocked write to be refused.' );
@@ -2145,7 +2145,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 				$id,
 				array(
 					'extension_slug' => self::EXTENSION_SLUG,
-					'status'         => ContractStatus::ON_HOLD,
+					'status'         => ContractStatus::SUSPENDED,
 				)
 			)
 		);
@@ -2359,7 +2359,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 					$id,
 					array(
 						'extension_slug' => self::EXTENSION_SLUG,
-						'status'         => ContractStatus::ON_HOLD,
+						'status'         => ContractStatus::SUSPENDED,
 					)
 				)
 			);
@@ -2391,7 +2391,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 		} catch ( ContractLockedException $e ) {
 			$this->assertSame( 'renewal', $e->get_operation() );
 		}
-		$this->assertSame( ContractStatus::ON_HOLD, $this->view( $id )->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $this->view( $id )->get_status() );
 
 		$this->assertNull(
 			Contracts::update(
@@ -2452,7 +2452,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 					$id,
 					array(
 						'extension_slug' => self::EXTENSION_SLUG,
-						'status'         => ContractStatus::ON_HOLD,
+						'status'         => ContractStatus::SUSPENDED,
 					),
 					$lock
 				);
@@ -2697,8 +2697,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * Sign up a contract through the contracts facade (cycle 1 billed). The monthly plan's
-	 * cadence is frozen onto the contract's plan snapshot at signup.
+	 * Sign up a contract through the contracts facade (cycle 1 billed).
 	 *
 	 * @param int $customer_id Owning customer id; 0 gives the order a new customer.
 	 * @return Contract The persisted contract with cycle 1 billed.
@@ -2879,17 +2878,103 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A status list filters before sorting and paging, and the count covers every matching page.
+	 */
+	public function test_list_and_count_filter_by_multiple_statuses(): void {
+		$high = $this->seed_list_contract( ContractStatus::PAST_DUE, '30.00' );
+		$this->seed_list_contract( ContractStatus::DRAFT, '20.00' );
+		$this->seed_list_contract( ContractStatus::SUSPENDED, '10.00' );
+
+		$args = array(
+			'status'  => array( ContractStatus::SUSPENDED, 'unknown', ContractStatus::PAST_DUE, ContractStatus::SUSPENDED ),
+			'orderby' => 'total',
+			'order'   => 'ASC',
+			'limit'   => 1,
+			'offset'  => 1,
+		);
+		$page = Contracts::list( $args );
+
+		$this->assertCount( 1, $page );
+		$this->assertSame( $high, $page[0]->get_id() );
+		$this->assertSame( 2, Contracts::count( $args ) );
+	}
+
+	/**
+	 * @testdox Empty and unknown status strings leave the query unrestricted, but lists with no registered statuses match nothing.
+	 */
+	public function test_contract_reads_distinguish_status_strings_from_lists(): void {
+		$this->seed_for_customer( 44 );
+
+		foreach ( array( '', 'unknown' ) as $status ) {
+			$args = array( 'status' => $status );
+			$this->assertCount( 1, Contracts::list( $args ) );
+			$this->assertSame( 1, Contracts::count( $args ) );
+			$this->assertCount( 1, Contracts::list_for_customer( 44, 20, 0, $args ) );
+		}
+
+		foreach ( array( array(), array( 'unknown' ) ) as $statuses ) {
+			$args = array( 'status' => $statuses );
+			$this->assertSame( array(), Contracts::list( $args ) );
+			$this->assertSame( 0, Contracts::count( $args ) );
+			$this->assertSame( array(), Contracts::list_for_customer( 44, 20, 0, $args ) );
+		}
+	}
+
+	/**
+	 * @testdox List, count and customer reads reject the same malformed status filters.
+	 */
+	public function test_contract_reads_reject_invalid_status_shapes(): void {
+		$reads = array(
+			static fn ( array $args ) => Contracts::list( $args ),
+			static fn ( array $args ) => Contracts::count( $args ),
+			static fn ( array $args ) => Contracts::list_for_customer( 44, 20, 0, $args ),
+		);
+		foreach ( $reads as $read ) {
+			foreach ( array( null, false, 12, array( 'key' => ContractStatus::ACTIVE ) ) as $invalid ) {
+				$this->assert_validation_errors(
+					static fn () => $read( array( 'status' => $invalid ) ),
+					array( array( ValidationErrorCode::INVALID_TYPE, 'status' ) )
+				);
+			}
+
+			$this->assert_validation_errors(
+				static fn () => $read( array( 'status' => array( ContractStatus::ACTIVE, 42, '' ) ) ),
+				array(
+					array( ValidationErrorCode::INVALID_TYPE, 'status.1' ),
+					array( ValidationErrorCode::REQUIRED, 'status.2' ),
+				)
+			);
+		}
+	}
+
+	/**
+	 * @testdox Unknown list and count arguments raise notices without changing the status filter.
+	 */
+	public function test_list_and_count_ignore_unknown_keys_with_a_notice(): void {
+		$this->seed_list_contract();
+		$args = array(
+			'status'  => array( ContractStatus::DRAFT ),
+			'unknown' => true,
+		);
+
+		$this->setExpectedIncorrectUsage( Contracts::class . '::list' );
+		$this->setExpectedIncorrectUsage( Contracts::class . '::count' );
+		$this->assertSame( array(), Contracts::list( $args ) );
+		$this->assertSame( 0, Contracts::count( $args ) );
+	}
+
+	/**
 	 * @testdox count_by_status returns a full status map and count honours the same filter.
 	 */
 	public function test_count_by_status_and_count(): void {
 		$this->seed_list_contract( ContractStatus::ACTIVE );
 		$this->seed_list_contract( ContractStatus::ACTIVE );
-		$this->seed_list_contract( ContractStatus::ON_HOLD );
+		$this->seed_list_contract( ContractStatus::SUSPENDED );
 
 		$by_status = Contracts::count_by_status();
 		$this->assertSame( ContractStatus::get_all(), array_keys( $by_status ) );
 		$this->assertSame( 2, $by_status[ ContractStatus::ACTIVE ] );
-		$this->assertSame( 1, $by_status[ ContractStatus::ON_HOLD ] );
+		$this->assertSame( 1, $by_status[ ContractStatus::SUSPENDED ] );
 		$this->assertSame( 0, $by_status[ ContractStatus::CANCELLED ] );
 
 		// The grand total and a status-filtered total agree with the map.
@@ -2937,16 +3022,15 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_list_for_customer_filters_by_status_before_paging(): void {
 		$active_old = $this->seed_for_customer( 44 );
 		$this->seed_for_customer( 44, ContractStatus::DRAFT );
-		$on_hold = $this->seed_for_customer( 44, ContractStatus::ON_HOLD );
+		$suspended = $this->seed_for_customer( 44, ContractStatus::SUSPENDED );
 		$this->seed_for_customer( 44, ContractStatus::DRAFT );
 
 		$ids  = static fn ( array $views ): array => array_map( static fn ( ContractView $c ): int => (int) $c->get_id(), $views );
-		$args = array( 'status' => array( ContractStatus::ACTIVE, ContractStatus::ON_HOLD ) );
+		$args = array( 'status' => array( ContractStatus::ACTIVE, ContractStatus::SUSPENDED ) );
 
-		$this->assertSame( array( $on_hold ), $ids( Contracts::list_for_customer( 44, 1, 0, $args ) ) );
+		$this->assertSame( array( $suspended ), $ids( Contracts::list_for_customer( 44, 1, 0, $args ) ) );
 		$this->assertSame( array( $active_old ), $ids( Contracts::list_for_customer( 44, 1, 1, $args ) ) );
-		$this->assertSame( array( $on_hold ), $ids( Contracts::list_for_customer( 44, 20, 0, array( 'status' => ContractStatus::ON_HOLD ) ) ), 'A single status is accepted.' );
-		$this->assertCount( 4, Contracts::list_for_customer( 44, 20, 0, array( 'status' => array( 'nonsense' ) ) ), 'An unregistered status is dropped, leaving no filter.' );
+		$this->assertSame( array( $suspended ), $ids( Contracts::list_for_customer( 44, 20, 0, array( 'status' => ContractStatus::SUSPENDED ) ) ), 'A single status is accepted.' );
 	}
 
 	/**
@@ -2968,21 +3052,38 @@ class ContractsTest extends EngineIntegrationTestCase {
 	 */
 	public function test_list_for_customer_combines_the_status_and_extension_slug_filters(): void {
 		$this->seed_for_customer( 49 );
-		$held = $this->seed_for_customer( 49, ContractStatus::ON_HOLD );
-		$this->seed_for_customer( 49, ContractStatus::ON_HOLD, 'other-extension' );
+		$suspended = $this->seed_for_customer( 49, ContractStatus::SUSPENDED );
+		$this->seed_for_customer( 49, ContractStatus::SUSPENDED, 'other-extension' );
 
 		$views = Contracts::list_for_customer(
 			49,
 			20,
 			0,
 			array(
-				'status'         => ContractStatus::ON_HOLD,
+				'status'         => ContractStatus::SUSPENDED,
 				'extension_slug' => 'engine-tests',
 			)
 		);
 
 		$this->assertCount( 1, $views );
-		$this->assertSame( $held, $views[0]->get_id() );
+		$this->assertSame( $suspended, $views[0]->get_id() );
+	}
+
+	/**
+	 * @testdox list_for_customer reports invalid status and owner filters together.
+	 */
+	public function test_list_for_customer_reports_both_invalid_filters(): void {
+		$args = array(
+			'status'         => null,
+			'extension_slug' => 'any',
+		);
+		$this->assert_validation_errors(
+			static fn () => Contracts::list_for_customer( 44, 20, 0, $args ),
+			array(
+				array( ValidationErrorCode::INVALID_TYPE, 'status' ),
+				array( ValidationErrorCode::INVALID_VALUE, 'extension_slug' ),
+			)
+		);
 	}
 
 	/**
