@@ -278,6 +278,19 @@ class CustomerCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should pass on the refusal by WordPress when an extension breaks the user data.
+	 */
+	public function test_reports_user_data_broken_by_an_extension(): void {
+		add_filter( 'wp_pre_insert_user_data', static fn( $data ) => (object) $data );
+
+		$result = $this->execute( array( 'email' => self::EMAIL ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_customer_registration_refused', $result->get_error_code() );
+		$this->assertFalse( email_exists( self::EMAIL ) );
+	}
+
+	/**
 	 * @testdox Should report a failed save and send no email when the database refuses the new user.
 	 */
 	public function test_reports_a_failed_user_insert(): void {

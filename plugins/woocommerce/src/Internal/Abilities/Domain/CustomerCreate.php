@@ -206,7 +206,9 @@ class CustomerCreate extends ActionableAbility {
 	protected function save( $subject ) {
 		$emails   = array();
 		$remember = static function ( $data ) use ( &$emails ) {
-			$emails[] = $data['user_email'] ?? '';
+			if ( is_array( $data ) ) {
+				$emails[] = $data['user_email'] ?? '';
+			}
 			return $data;
 		};
 		add_filter( 'wp_pre_insert_user_data', $remember, PHP_INT_MAX );
