@@ -279,7 +279,7 @@ trait CheckoutTrait {
 	 * @param bool             $persist Whether to persist the changes right away (defaults to true).
 	 * @throws RouteException If the order is missing, or if the order requires a payment method on POST and none was supplied.
 	 */
-	private function update_order_from_request( \WP_REST_Request $request, bool $persist = true ): void {
+	private function update_order_from_request( \WP_REST_Request $request, bool $persist = true ) {
 		$order = $this->get_order_or_throw();
 
 		$order->set_customer_note( wc_sanitize_textarea( $request['customer_note'] ) ?? '' );
