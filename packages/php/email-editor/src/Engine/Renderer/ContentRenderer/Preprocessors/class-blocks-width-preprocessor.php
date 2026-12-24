@@ -114,8 +114,9 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			$inner_content_width = max( 0, $width - $block_border_horizontal );
 			if ( 'core/column' === $block['blockName'] ) {
 				// Spacing_Preprocessor adds the gap between columns as padding inside the column, on the right in RTL.
-				$column_gap = $this->padding_to_pixels( Preset_Variable_Resolver::resolve( $block['email_attrs']['padding-left'] ?? '0px', $variables_map ), $layout_width )
-					+ $this->padding_to_pixels( Preset_Variable_Resolver::resolve( $block['email_attrs']['padding-right'] ?? '0px', $variables_map ), $layout_width );
+				// CSS padding can't be negative, so a negative gap counts as no gap.
+				$column_gap = max( 0, $this->padding_to_pixels( Preset_Variable_Resolver::resolve( $block['email_attrs']['padding-left'] ?? '0px', $variables_map ), $layout_width ) )
+					+ max( 0, $this->padding_to_pixels( Preset_Variable_Resolver::resolve( $block['email_attrs']['padding-right'] ?? '0px', $variables_map ), $layout_width ) );
 				// Skip the gap when nothing would be left next to the column's own padding. The next level would then
 				// ignore that padding, making the inner blocks wider instead of narrower.
 				if ( $inner_content_width - $column_gap - $block_padding_left_px - $block_padding_right_px >= 1 ) {
