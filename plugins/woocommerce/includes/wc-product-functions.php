@@ -695,8 +695,9 @@ function wc_apply_sale_state_for_product( WC_Product $product, string $mode ): v
 
 	wc_delete_product_transients( $product_id );
 
-	// Sync parent variable product price range if this is a variation.
-	if ( $product->is_type( 'variation' ) ) {
+	// Sync parent variable product price range if this is a variation. Classes extending the variation class can have their own type.
+	$is_variation = $product instanceof WC_Product_Variation || $product->is_type( ProductType::VARIATION );
+	if ( $is_variation ) {
 		$parent_id = $product->get_parent_id();
 		if ( $parent_id ) {
 			WC_Product_Variable::sync( $parent_id );
@@ -741,7 +742,9 @@ function wc_handle_product_start_scheduled_sale( $product_id ): void {
 		return;
 	}
 
-	if ( (float) $product->get_price( 'edit' ) === (float) $product->get_sale_price( 'edit' ) ) {
+	$stored_price = wc_get_container()->get( ProductUtil::class )->get_stored_price( $product );
+
+	if ( (float) $stored_price === (float) $product->get_sale_price( 'edit' ) ) {
 		return;
 	}
 
@@ -776,7 +779,9 @@ function wc_handle_product_end_scheduled_sale( $product_id ): void {
 		return;
 	}
 
-	if ( (float) $product->get_price( 'edit' ) === (float) $product->get_regular_price( 'edit' ) ) {
+	$stored_price = wc_get_container()->get( ProductUtil::class )->get_stored_price( $product );
+
+	if ( (float) $stored_price === (float) $product->get_regular_price( 'edit' ) ) {
 		return;
 	}
 
@@ -2371,7 +2376,7 @@ function wc_update_product_lookup_tables_column( $column ) {
 				"
 				UPDATE
 					{$wpdb->wc_product_meta_lookup} lookup_table
-					INNER JOIN (
+					LEFT JOIN (
 						SELECT lookup_table.product_id, MIN( meta_value+0 ) as min_price, MAX( meta_value+0 ) as max_price
 						FROM {$wpdb->wc_product_meta_lookup} lookup_table
 						LEFT JOIN {$wpdb->postmeta} meta1 ON lookup_table.product_id = meta1.post_id AND meta1.meta_key = '_price'

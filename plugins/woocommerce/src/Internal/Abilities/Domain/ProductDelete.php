@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductAbilityTrait;
@@ -105,7 +105,7 @@ class ProductDelete extends ActionableAbility {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => false,
+					'idempotent'  => true,
 					'destructive' => true,
 				),
 			),
@@ -167,7 +167,7 @@ class ProductDelete extends ActionableAbility {
 
 		if ( ! $this->force && ! $supports_trash ) {
 			return new \WP_Error(
-				'woocommerce_trash_not_supported',
+				'woocommerce_product_trash_not_supported',
 				__( 'Trash is disabled on this site. Pass force: true to permanently delete.', 'woocommerce' ),
 				array( 'status' => 501 )
 			);
@@ -175,7 +175,7 @@ class ProductDelete extends ActionableAbility {
 
 		if ( ! $this->force && ProductStatus::TRASH === $product->get_status( 'edit' ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_already_trashed',
+				'woocommerce_product_already_trashed',
 				/* translators: %d: product ID. */
 				sprintf( __( 'Product %d is already in the trash. Pass force: true to delete it permanently.', 'woocommerce' ), $product->get_id() ),
 				array( 'status' => 409 )

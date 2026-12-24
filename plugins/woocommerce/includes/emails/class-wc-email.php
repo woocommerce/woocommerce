@@ -195,6 +195,13 @@ class WC_Email extends WC_Settings_API {
 	public $email_group = '';
 
 	/**
+	 * The last-resort plain-text rule, which removes entities no earlier rule handles.
+	 *
+	 * @var string
+	 */
+	private const PLAIN_TEXT_CATCH_ALL_RULE = '/&[^&\s;]+;/i';
+
+	/**
 	 *  List of preg* regular expression patterns to search for,
 	 *  used in conjunction with $plain_replace.
 	 *  https://raw.github.com/ushahidi/wp-silcc/master/class.html2text.inc
@@ -220,7 +227,7 @@ class WC_Email extends WC_Settings_API {
 		'/&(pound|#0*163);/i',                                   // Pound sign.
 		'/&(euro|#0*8364);/i',                                   // Euro sign.
 		'/&(dollar|#0*36);/i',                                   // Dollar sign.
-		'/&[^&\s;]+;/i',                                         // Unknown/unhandled entities.
+		self::PLAIN_TEXT_CATCH_ALL_RULE,                         // Unknown/unhandled entities.
 		'/[ ]{2,}/',                                             // Runs of spaces, post-handling.
 	);
 
@@ -390,7 +397,7 @@ class WC_Email extends WC_Settings_API {
 		if ( 'multipart' === $this->get_email_type() ) {
 			$alt_body = $this->is_block_email
 				? Html2Text::convert( $mailer->Body, array( 'ignore_errors' => true ) ) // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-				: wordwrap( preg_replace( $this->plain_search, $this->plain_replace, wp_strip_all_tags( $this->get_content_plain() ) ) );
+				: wordwrap( $this->apply_plain_text_rules( wp_strip_all_tags( $this->get_content_plain() ) ) );
 		}
 		$mailer->AltBody = $alt_body; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 
@@ -931,12 +938,51 @@ class WC_Email extends WC_Settings_API {
 		}
 
 		if ( 'plain' === $this->get_email_type() ) {
-			$email_content = wordwrap( preg_replace( $this->plain_search, $this->plain_replace, wp_strip_all_tags( $this->get_content_plain() ) ), 70 );
+			$email_content = wordwrap( $this->apply_plain_text_rules( wp_strip_all_tags( $this->get_content_plain() ) ), 70 );
 		} else {
 			$email_content = $this->get_content_html();
 		}
 
 		return $email_content;
+	}
+
+	/**
+	 * Convert plain template output to plain text with the $plain_search rules.
+	 *
+	 * Entities that the rules before the catch-all don't handle are decoded instead of dropped, so symbols such as ¥ or ₹ stay.
+	 * If an extension removed the catch-all, changed its replacement or set the rules to a string, the rules run as they are.
+	 *
+	 * @param string $text Plain template output without tags.
+	 * @return string
+	 */
+	private function apply_plain_text_rules( string $text ): string {
+		if ( ! is_array( $this->plain_search ) || ! is_array( $this->plain_replace ) ) {
+			return (string) preg_replace( $this->plain_search, $this->plain_replace, $text );
+		}
+
+		// preg_replace() pairs patterns and replacements by order, not by key.
+		$search    = array_values( $this->plain_search );
+		$replace   = array_values( $this->plain_replace );
+		$catch_all = array_search( self::PLAIN_TEXT_CATCH_ALL_RULE, $search, true );
+
+		if ( false === $catch_all || '' !== ( $replace[ $catch_all ] ?? '' ) ) {
+			return (string) preg_replace( $search, $replace, $text );
+		}
+
+		$text = (string) preg_replace( array_slice( $search, 0, $catch_all ), array_slice( $replace, 0, $catch_all ), $text );
+		$text = (string) preg_replace_callback(
+			self::PLAIN_TEXT_CATCH_ALL_RULE,
+			static function ( array $entity ): string {
+				// UTF-8 rather than the blog charset: html_entity_decode() warns on charsets it doesn't support.
+				$character = html_entity_decode( $entity[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+				// Entities that decode to control characters, such as &#10; or &#9;, are removed so they can't break or shift lines.
+				return ( $character === $entity[0] || preg_match( '/[\x00-\x1F\x7F]/', $character ) ) ? '' : $character;
+			},
+			$text
+		);
+
+		return (string) preg_replace( array_slice( $search, $catch_all + 1 ), array_slice( $replace, $catch_all + 1 ), $text );
 	}
 
 	/**

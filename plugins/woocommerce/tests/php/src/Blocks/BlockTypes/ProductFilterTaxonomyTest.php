@@ -59,6 +59,51 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should apply the sort order to subcategories at every level.
+	 */
+	public function test_sorts_subcategories_at_every_level(): void {
+		$fruit  = $this->insert_term( 'Fruit' );
+		$apple  = $this->insert_term( 'Apple', $fruit );
+		$banana = $this->insert_term( 'Banana', $fruit );
+		$cherry = $this->insert_term( 'Cherry', $fruit );
+		$kiwi   = $this->insert_term( 'Kiwi', $banana );
+		$mango  = $this->insert_term( 'Mango', $banana );
+
+		$this->taxonomy_counts = array(
+			$fruit  => 9,
+			$apple  => 1,
+			$banana => 5,
+			$cherry => 3,
+			$kiwi   => 2,
+			$mango  => 4,
+		);
+
+		$output    = $this->render_taxonomy_filter_with_checkbox_list( 'count-desc' );
+		$positions = array();
+		foreach ( array( 'Fruit', 'Apple', 'Banana', 'Cherry', 'Kiwi', 'Mango' ) as $name ) {
+			$positions[ $name ] = strpos( $output, $name );
+			$this->assertNotFalse( $positions[ $name ], "$name should be rendered." );
+		}
+		asort( $positions );
+
+		$this->assertSame( array( 'Fruit', 'Banana', 'Mango', 'Kiwi', 'Cherry', 'Apple' ), array_keys( $positions ) );
+	}
+
+	/**
+	 * Insert a product category for the test and return its ID.
+	 *
+	 * @param string $name      Term name.
+	 * @param int    $parent_id Parent term ID.
+	 * @return int
+	 */
+	private function insert_term( string $name, int $parent_id = 0 ): int {
+		$term = wp_insert_term( $name, 'product_cat', array( 'parent' => $parent_id ) );
+		$this->assertNotWPError( $term );
+
+		return (int) $term['term_id'];
+	}
+
+	/**
 	 * @testdox Should not fatal when get_terms() returns no terms for a hierarchical taxonomy filter.
 	 */
 	public function test_renders_without_fatal_when_get_terms_returns_no_terms(): void {
@@ -94,14 +139,15 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 	/**
 	 * Render a taxonomy filter block with a checkbox list inner block.
 	 *
+	 * @param string $sort_order Sort order attribute, such as name-asc or count-desc.
 	 * @return string
 	 */
-	private function render_taxonomy_filter_with_checkbox_list(): string {
+	private function render_taxonomy_filter_with_checkbox_list( string $sort_order = 'name-asc' ): string {
 		$taxonomy_block = array(
 			'blockName'    => 'woocommerce/product-filter-taxonomy',
 			'attrs'        => array(
 				'taxonomy'  => 'product_cat',
-				'sortOrder' => 'name-asc',
+				'sortOrder' => $sort_order,
 			),
 			'innerBlocks'  => array(
 				array(

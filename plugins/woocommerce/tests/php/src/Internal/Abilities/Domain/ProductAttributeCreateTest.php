@@ -7,6 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductCreate;
@@ -24,7 +26,7 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 	/**
 	 * The System Under Test.
 	 *
-	 * @var Ability
+	 * @var ProductAttributeCreate
 	 */
 	private $sut;
 
@@ -59,7 +61,7 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 		$this->taxonomies_before = get_taxonomies();
 		$this->isolate_extensible_abilities();
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$this->sut = new Ability( ProductAttributeCreate::get_name(), ProductAttributeCreate::get_registration_args() );
+		$this->sut = new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() );
 		wp_set_current_user( self::$administrator_id );
 	}
 
@@ -145,16 +147,16 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should refuse an input it cannot store, with an ability error code.
-	 * @testWith ["Other", "test-colour", "woocommerce_ability_product_attribute_slug_exists"]
-	 *           ["Other", "pa_test-colour", "woocommerce_ability_product_attribute_slug_exists"]
-	 *           ["TEST COLOR", "other-color", "woocommerce_ability_product_attribute_name_exists"]
-	 *           ["Shade", "test-color", "woocommerce_ability_product_attribute_name_ambiguous"]
-	 *           ["Test Colour", "shade", "woocommerce_ability_product_attribute_name_ambiguous"]
-	 *           ["Test Color!", "!!!", "woocommerce_ability_product_attribute_name_ambiguous"]
-	 *           ["!!!", "???", "woocommerce_ability_product_attribute_slug_empty"]
-	 *           ["Type", "type", "woocommerce_ability_product_attribute_slug_reserved"]
-	 *           ["Long", "abcdefghijklmnopqrstuvwxyz0123", "woocommerce_ability_product_attribute_slug_too_long"]
-	 *           ["<b></b>", "blank", "woocommerce_ability_product_attribute_name_empty"]
+	 * @testWith ["Other", "test-colour", "woocommerce_product_attribute_slug_exists"]
+	 *           ["Other", "pa_test-colour", "woocommerce_product_attribute_slug_exists"]
+	 *           ["TEST COLOR", "other-color", "woocommerce_product_attribute_name_exists"]
+	 *           ["Shade", "test-color", "woocommerce_product_attribute_name_ambiguous"]
+	 *           ["Test Colour", "shade", "woocommerce_product_attribute_name_ambiguous"]
+	 *           ["Test Color!", "!!!", "woocommerce_product_attribute_name_ambiguous"]
+	 *           ["!!!", "???", "woocommerce_product_attribute_slug_empty"]
+	 *           ["Type", "type", "woocommerce_product_attribute_slug_reserved"]
+	 *           ["Long", "abcdefghijklmnopqrstuvwxyz0123", "woocommerce_product_attribute_slug_too_long"]
+	 *           ["<b></b>", "blank", "woocommerce_product_attribute_name_empty"]
 	 * @param string $name Attribute name.
 	 * @param string $slug Attribute slug.
 	 * @param string $code Expected error code.
@@ -196,6 +198,118 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+	}
+
+	/**
+	 * @testdox Should refuse a name longer than the 200 characters the attribute table stores.
+	 */
+	public function test_refuses_too_long_name(): void {
+		$before = count( wc_get_attribute_taxonomies() );
+
+		$result = $this->sut->execute(
+			array(
+				'name' => str_repeat( 'a', 201 ),
+				'slug' => 'long',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertCount( $before, wc_get_attribute_taxonomies(), 'Nothing is created.' );
+	}
+
+	/**
+	 * @testdox Should write and return an extension field of a created attribute, and stage a core value that the field sets.
+	 */
+	public function test_writes_extension_fields(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'            => 'product_attribute',
+						'namespace'           => 'test-ext',
+						'field'               => 'swatch',
+						'input_schema'        => array( 'type' => 'string' ),
+						'output_schema'       => array( 'type' => 'string' ),
+						'stage_callback'      => static function ( \stdClass $attribute, $value ) {
+							unset( $value );
+							$attribute->order_by = 'name';
+							return null;
+						},
+						'after_save_callback' => static function ( \stdClass $attribute, $value ) {
+							update_option( 'test_swatch_' . $attribute->id, $value );
+							return null;
+						},
+						'get_callback'        => static fn( \stdClass $attribute ) => get_option( 'test_swatch_' . $attribute->id, null ),
+					)
+				);
+			}
+		);
+		$sut = new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() );
+
+		$result = $sut->execute(
+			array(
+				'name'       => 'Color',
+				'extensions' => array( 'test-ext' => array( 'swatch' => 'round' ) ),
+			)
+		);
+
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		$this->assertSame( 'round', $result['attribute']['extensions']['test-ext']['swatch'] );
+		$this->assertSame( 'round', get_option( 'test_swatch_' . $result['attribute']['id'] ) );
+		$this->assertSame( 'name', $result['attribute']['order_by'], 'The stage callback set the order, and the save wrote it.' );
+		$this->assertSame( 'name', wc_get_attribute( $result['attribute']['id'] )->order_by );
+	}
+
+	/**
+	 * @testdox Should let a product attribute validator refuse a create, and create nothing.
+	 */
+	public function test_a_validator_can_refuse_a_create(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'product_attribute',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( ValidationContext $context ) => 'pa_reserved-by-ext' === $context->object()->slug
+							? new \WP_Error( 'test_taken', 'The extension uses this slug.' )
+							: null,
+					)
+				);
+			}
+		);
+		$sut = new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() );
+
+		$result = $sut->execute( array( 'name' => 'Reserved by ext' ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_taken', $result->get_error_code() );
+		$this->assertSame( 0, wc_attribute_taxonomy_id_by_name( 'reserved-by-ext' ) );
+	}
+
+	/**
+	 * @testdox Should remove the attribute and its taxonomy when an after-save callback refuses the create.
+	 */
+	public function test_a_refused_after_save_rolls_the_create_back(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product_attribute',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'test_refused', 'Refused.' ),
+					)
+				);
+			}
+		);
+		$sut = new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() );
+
+		$result = $sut->execute( array( 'name' => 'Material' ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringEndsWith( 'test_refused', $result->get_error_code() );
+		$this->assertSame( 0, wc_attribute_taxonomy_id_by_name( 'material' ) );
+		$this->assertFalse( taxonomy_exists( 'pa_material' ), 'The rollback drops the taxonomy that the create registered.' );
 	}
 
 	/**

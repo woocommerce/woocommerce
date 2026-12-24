@@ -482,4 +482,52 @@ class ProductUtilTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( $join, $result, 'A clause that already defines the wc_product_meta_lookup alias must be left alone; a second definition is a duplicate-alias SQL error.' );
 	}
+
+	/**
+	 * @testdox The stored price of a variation is the saved one, even when its sale has ended since.
+	 */
+	public function test_get_stored_price_returns_saved_price_of_variation_with_ended_sale(): void {
+		$parent = new \WC_Product_Variable();
+		$parent->save();
+
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_regular_price( '50' );
+		$variation->set_sale_price( '20' );
+		$variation->set_date_on_sale_to( gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) );
+		$variation->save();
+
+		update_post_meta( $variation->get_id(), '_sale_price_dates_to', time() - 5 );
+		clean_post_cache( $variation->get_id() );
+		$variation = wc_get_product( $variation->get_id() );
+
+		$this->assertSame( '50', $variation->get_price( 'edit' ), 'A variation read after its sale ended should have its regular price.' );
+		$sut = wc_get_container()->get( ProductUtil::class );
+		$this->assertSame( '20', $sut->get_stored_price( $variation ), 'The stored price should still be the sale price.' );
+
+		add_filter( 'woocommerce_data_stores', static fn( $stores ) => array_merge( $stores, array( 'product-custom_variation' => 'WC_Product_Variation_Data_Store_CPT' ) ) );
+		$custom_variation = new class( $variation->get_id() ) extends \WC_Product_Variation {
+			/**
+			 * Get the product type.
+			 *
+			 * @return string
+			 */
+			public function get_type() {
+				return 'custom_variation';
+			}
+		};
+
+		$this->assertSame( '50', $custom_variation->get_price( 'edit' ), 'The extended variation should use the variation data store.' );
+		$this->assertSame( '20', $sut->get_stored_price( $custom_variation ), 'A class extending the variation class should return its saved price too.' );
+	}
+
+	/**
+	 * @testdox The stored price of a simple product is its active price.
+	 */
+	public function test_get_stored_price_returns_active_price_of_simple_product(): void {
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '50' ) );
+		$sut     = wc_get_container()->get( ProductUtil::class );
+
+		$this->assertSame( '50', $sut->get_stored_price( $product ) );
+	}
 }

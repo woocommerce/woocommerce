@@ -68,7 +68,7 @@ class Controller extends WC_REST_Products_V2_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v4';
 

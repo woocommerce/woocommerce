@@ -247,6 +247,7 @@ final class ProductFilterAttribute extends AbstractBlock {
 					'activeLabelTemplate' => "$product_attribute->name: {{label}}",
 					'filterType'          => 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug ),
 					'items'               => $filter_context['items'],
+					'selectionMode'       => $filter_context['selectionMode'],
 				),
 				JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 			),

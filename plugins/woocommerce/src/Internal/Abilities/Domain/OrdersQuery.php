@@ -7,9 +7,9 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrderSearchQuery;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -98,7 +98,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && ! empty( $input['include'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_include_with_id',
+				'woocommerce_ability_include_with_id',
 				__( 'Send either an id or include, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -106,7 +106,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && isset( $input['search'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_search_with_id',
+				'woocommerce_ability_search_with_id',
 				__( 'Send either an id or search, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -117,7 +117,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$search = isset( $input['search'] ) ? trim( str_replace( 'Order #', '', sanitize_text_field( $input['search'] ) ) ) : null;
 		if ( '' === $search || '0' === $search ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_search_empty',
+				'0' === $search ? 'woocommerce_ability_search_unsupported' : 'woocommerce_ability_search_empty',
 				__( 'Send search with text to match, or leave it out to list all orders. A search of only "0" is not supported.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -189,7 +189,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$args['date_query'][] = $modified_date_query;
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'order', $input );
+		$extension_args = ExtensibleAbilitiesRuntime::get_query_args( 'order', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}
@@ -224,7 +224,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		if ( $hpos ) {
 			$args = array_merge_recursive( $args, $extension_args );
 		} else {
-			$args[ AbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
+			$args[ ExtensibleAbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
 		}
 
 		$results = wc_get_orders( $args );
@@ -438,7 +438,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 				),
 				'include_lines'      => array(
 					'type'        => 'boolean',
-					'description' => __( 'Whether to include the shipping, fee, coupon and tax lines in each returned order. Defaults to false.', 'woocommerce' ),
+					'description' => __( 'Whether to include the shipping, fee, coupon and tax lines in each returned order, and in custom_lines the items of the types that extensions register, such as gift_card. Defaults to false.', 'woocommerce' ),
 					'default'     => false,
 				),
 				'page'               => array(
@@ -456,7 +456,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 			'additionalProperties' => false,
 			'default'              => array(),
 		);
-		return ExtensibleAbilities::add_query_filters_schema( $schema, 'order' );
+		return ExtensibleAbilitiesRuntime::add_query_filters_schema( $schema, 'order' );
 	}
 
 	/**

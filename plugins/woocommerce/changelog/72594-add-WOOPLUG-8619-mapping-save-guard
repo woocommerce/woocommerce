@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop offering a fulfillments CSV column mapping again when every row of the import it came from failed.

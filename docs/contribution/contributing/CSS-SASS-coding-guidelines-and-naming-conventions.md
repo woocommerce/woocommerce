@@ -5,7 +5,7 @@ post_title: CSS SASS coding guidelines and naming conventions
 
 # CSS SASS coding guidelines and naming conventions
 
-Our guidelines are based on those used in [Calypso](https://github.com/Automattic/wp-calypso) which itself follows the BEM methodology. Refer to [this doc](https://wpcalypso.wordpress.com/devdocs/docs/coding-guidelines/css.md?term=css) for full details. There are a few differences in WooCommerce however which are outlined below;
+Our guidelines are based on those used in [Calypso](https://github.com/Automattic/wp-calypso) which itself follows the BEM methodology. Refer to the [CSS/Sass Coding Guidelines](https://github.com/Automattic/wp-calypso/blob/trunk/docs/coding-guidelines/css.md) for full details. There are a few differences in WooCommerce however which are outlined below;
 
 ## Prefixing
 
@@ -40,6 +40,6 @@ You can read more about BEM key concepts [in the BEM methodology documentation](
 #### TL;DR
 
 * Follow the [WP Coding standards for CSS](https://make.wordpress.org/core/handbook/best-practices/coding-standards/css/) unless it contradicts anything here.
-* Follow [Calypso guidelines](https://wpcalypso.wordpress.com/devdocs/docs/coding-guidelines/css.md?term=css).
+* Follow [Calypso guidelines](https://github.com/Automattic/wp-calypso/blob/trunk/docs/coding-guidelines/css.md).
 * Use BEM for [class names](https://en.bem.info/methodology/naming-convention/).
 * Prefix all the things.

@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
@@ -18,13 +19,29 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
 	/**
+	 * An administrator, who may create orders.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'administrator' ) );
+	}
+
+	/**
 	 * Log in as an administrator, who may create orders.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
 		$this->isolate_extensible_abilities();
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 	}
 
 	/**
@@ -67,7 +84,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 				'stock_quantity' => 10,
 			)
 		);
-		$variation = wc_get_product( WC_Helper_Product::create_variation_product()->get_children()[0] );
+		$variation = $this->create_variable_product()[1];
 		$paid      = did_action( 'woocommerce_order_status_pending_to_processing' );
 		$edits     = did_action( 'woocommerce_order_edit_status' );
 
@@ -201,7 +218,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	public function test_refuses_bad_input_and_creates_nothing( bool $enabled ): void {
 		$this->set_feature( $enabled );
 		$this->enable_gateway( 'bacs', 'Bank transfer' );
-		$variable = WC_Helper_Product::create_variation_product();
+		$variable = $this->create_variable_product()[0];
 		$before   = $this->get_order_ids();
 
 		$error = $this->execute_error(
@@ -225,12 +242,12 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing(
 			array(
-				'woocommerce_ability_order_customer_not_found',
-				'woocommerce_ability_order_billing_email_invalid',
-				'woocommerce_ability_order_payment_method_invalid',
-				'woocommerce_ability_order_product_not_found',
-				'woocommerce_ability_order_product_variable',
-				'woocommerce_ability_order_shipping_line_total_invalid',
+				'woocommerce_order_customer_not_found',
+				'woocommerce_order_billing_email_invalid',
+				'woocommerce_order_payment_method_invalid',
+				'woocommerce_order_product_not_found',
+				'woocommerce_order_product_variable',
+				'woocommerce_order_shipping_line_total_invalid',
 			),
 			$error->get_error_codes()
 		);
@@ -395,7 +412,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			$this->assertSame( $customer, wc_get_order( $result['order']['id'] )->get_customer_id() );
 		} else {
 			$this->assertWPError( $result );
-			$this->assertSame( array( 'woocommerce_ability_order_customer_not_found' ), $result->get_error_codes() );
+			$this->assertSame( array( 'woocommerce_order_customer_not_found' ), $result->get_error_codes() );
 		}
 	}
 
@@ -417,7 +434,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( array( 'woocommerce_ability_order_shipping_line_total_invalid' ), $error->get_error_codes() );
+		$this->assertSame( array( 'woocommerce_order_shipping_line_total_invalid' ), $error->get_error_codes() );
 	}
 
 	/**
@@ -523,7 +540,20 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			$this->enable_extensible_abilities();
 			return;
 		}
-		update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', 'no' );
+		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'no' );
+	}
+
+	/**
+	 * Create a variable product with one variation priced at 10.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: \WC_Product_Variation}
+	 */
+	private function create_variable_product(): array {
+		return WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Variable product',
+			array( 'pa_size' => 'small' ),
+			array( 'size' => array( 'small' ) )
+		);
 	}
 
 	/**
@@ -542,5 +572,63 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 		);
 		WC()->payment_gateways()->payment_gateways = array();
 		WC()->payment_gateways()->init();
+	}
+
+	/**
+	 * @testdox Should write the fields of a product line and a shipping line, and total the order after the field writes.
+	 */
+	public function test_writes_line_fields_before_the_totals(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'surcharge',
+						'object_types'   => array( 'include' => array( 'line_item' ) ),
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WC_Order_Item_Product $item, int $value ) {
+							$item->set_total( (string) ( (float) $item->get_total() + $value ) );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'tracking',
+						'object_types'   => array( 'include' => array( 'shipping' ) ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static fn( \WC_Order_Item_Shipping $item, string $value ) => $item->update_meta_data( '_test_tracking', $value ),
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-create' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '10' );
+		$product->save();
+
+		$result = $this->execute(
+			array(
+				'line_items'     => array(
+					array(
+						'product_id' => $product->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
+				'shipping_lines' => array(
+					array(
+						'method_title' => 'Courier',
+						'total'        => '3',
+						'extensions'   => array( 'test-ext' => array( 'tracking' => 'TRK1' ) ),
+					),
+				),
+			)
+		);
+
+		$order = wc_get_order( $result['order']['id'] );
+		$this->assertEquals( 18, (float) $order->get_total(), 'The totals should include the price that the field gave the line.' );
+		$this->assertSame( 'TRK1', current( $order->get_items( 'shipping' ) )->get_meta( '_test_tracking' ) );
 	}
 }

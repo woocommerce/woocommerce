@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Features;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreview;
 use WC_Tracks;
 use WC_Site_Tracking;
@@ -18,7 +18,6 @@ use Automattic\WooCommerce\Internal\Caches\ProductCacheController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\ProductGallery\ProductMediaGallery;
-use Automattic\WooCommerce\Internal\PushNotifications\PushNotifications;
 use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -354,20 +353,6 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
-			'marketplace'                          => array(
-				'name'                         => __( 'Marketplace', 'woocommerce' ),
-				'description'                  => __(
-					'New, faster way to find extensions and themes for your WooCommerce store',
-					'woocommerce'
-				),
-				'is_experimental'              => false,
-				'enabled_by_default'           => true,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '10.5.0',
-				'deprecated_value'             => true,
-			),
 			'order_withdrawal'                     => array(
 				'name'                         => __( 'Order withdrawal', 'woocommerce' ),
 				'description'                  => __( 'Enable the public order withdrawal feature for customer requests.', 'woocommerce' ),
@@ -547,17 +532,6 @@ class FeaturesController {
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'enabled_by_default'           => false,
 			),
-			\Automattic\WooCommerce\Internal\VariationGallery\Package::FEATURE_ID => array(
-				'name'                         => __( 'Variation gallery', 'woocommerce' ),
-				'description'                  => __( 'Add multiple images per product variation.', 'woocommerce' ),
-				'is_experimental'              => false,
-				'enabled_by_default'           => true,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '11.1.0',
-				'deprecated_value'             => true,
-			),
 			'wc-visual-attribute'                  => array(
 				'name'                         => __( 'Color swatches for attributes', 'woocommerce' ),
 				'description'                  => __(
@@ -570,20 +544,6 @@ class FeaturesController {
 				'disable_ui'                   => false,
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-			),
-			'point_of_sale'                        => array(
-				'name'                         => __( 'Point of Sale', 'woocommerce' ),
-				'description'                  => __(
-					'Enable Point of Sale functionality in the WooCommerce mobile apps.',
-					'woocommerce'
-				),
-				'is_experimental'              => false,
-				'enabled_by_default'           => true,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '11.0.0',
-				'deprecated_value'             => true,
 			),
 			'point_of_sale_staff'                  => array(
 				'name'                         => __( 'POS staff', 'woocommerce' ),
@@ -610,20 +570,6 @@ class FeaturesController {
 				'is_experimental'              => false,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
-			'mcp_integration'                      => array(
-				'name'                         => __( 'WooCommerce MCP', 'woocommerce' ),
-				'description'                  => __(
-					'The WooCommerce MCP endpoint was removed. Use the MCP Adapter plugin to access WooCommerce abilities over MCP.',
-					'woocommerce'
-				),
-				'is_experimental'              => true,
-				'enabled_by_default'           => false,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '11.3.0',
-				'deprecated_value'             => false,
-			),
 			'ucp'                                  => array(
 				'name'                         => __( 'Universal Commerce Protocol', 'woocommerce' ),
 				'description'                  => __(
@@ -632,6 +578,19 @@ class FeaturesController {
 				),
 				'enabled_by_default'           => false,
 				// Hidden: the flag is set by the integration that drives UCP, not by merchants.
+				'disable_ui'                   => true,
+				'is_experimental'              => true,
+				'skip_compatibility_checks'    => true,
+				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+			),
+			'ucp_multi_version'                    => array(
+				'name'                         => __( 'Universal Commerce Protocol: multiple versions', 'woocommerce' ),
+				'description'                  => __(
+					'Serve UCP versions newer than 2026-04-08 to the agents that ask for them.',
+					'woocommerce'
+				),
+				'enabled_by_default'           => false,
+				// Hidden and temporary: removed once the newer versions are served by default.
 				'disable_ui'                   => true,
 				'is_experimental'              => true,
 				'skip_compatibility_checks'    => true,
@@ -647,20 +606,6 @@ class FeaturesController {
 				'is_experimental'              => true,
 				'disable_ui'                   => false,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-			),
-			PushNotifications::FEATURE_NAME        => array(
-				'name'                         => __( 'Push Notifications', 'woocommerce' ),
-				'description'                  => __(
-					'Enable push notifications for the WooCommerce mobile apps to receive order notifications and store updates.',
-					'woocommerce'
-				),
-				'is_experimental'              => false,
-				'enabled_by_default'           => true,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '10.9.2',
-				'deprecated_value'             => true,
 			),
 			'rest_api_caching'                     => array(
 				'name'                         => __( 'REST API Caching', 'woocommerce' ),
@@ -712,15 +657,16 @@ class FeaturesController {
 				'disable_ui'                   => false,
 			),
 			StockNotifications::FEATURE_NAME       => array(
-				'name'                         => __( 'Back in Stock Notifications', 'woocommerce' ),
+				'name'                         => __( 'Back in stock notifications', 'woocommerce' ),
 				'description'                  => __(
 					'Allow customers to sign up to receive an email when an out-of-stock product is back in stock.',
 					'woocommerce'
 				),
 				'option_key'                   => StockNotifications::ENABLE_OPTION_NAME,
 				'enabled_by_default'           => false,
-				'is_experimental'              => true,
-				'disable_ui'                   => false,
+				'is_experimental'              => false,
+				// Toggled from Settings > Products > Inventory instead.
+				'disable_ui'                   => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
 			BlockEditorUnifiedAssets::FEATURE_NAME => array(
@@ -732,7 +678,7 @@ class FeaturesController {
 				'is_experimental'              => true,
 				'disable_ui'                   => false,
 			),
-			ExtensibleAbilities::FEATURE_ID        => array(
+			ExtensibleAbilitiesRuntime::FEATURE_ID => array(
 				'name'                         => __( 'Extensible abilities', 'woocommerce' ),
 				'description'                  => __( 'Let extensions add their fields to the output of WooCommerce abilities.', 'woocommerce' ),
 				'is_experimental'              => true,
@@ -743,12 +689,21 @@ class FeaturesController {
 			),
 		);
 
+		// Retired flags, kept only for backwards compatibility.
+		$retired_features = array(
+			'marketplace'        => self::retired_feature_definition( __( 'Marketplace', 'woocommerce' ), '10.5.0', true ),
+			'push_notifications' => self::retired_feature_definition( __( 'Push Notifications', 'woocommerce' ), '10.9.2', true ),
+			'point_of_sale'      => self::retired_feature_definition( __( 'Point of Sale', 'woocommerce' ), '11.0.0', true ),
+			'variation_gallery'  => self::retired_feature_definition( __( 'Variation gallery', 'woocommerce' ), '11.1.0', true ),
+			'mcp_integration'    => self::retired_feature_definition( __( 'WooCommerce MCP', 'woocommerce' ), '11.3.0', false ),
+		);
+
 		if ( ! $tracking_enabled ) {
 			// Uncheck the remote logging feature when usage tracking is disabled.
 			$legacy_features['remote_logging']['setting']['value'] = 'no';
 		}
 
-		foreach ( $legacy_features as $slug => $definition ) {
+		foreach ( $legacy_features + $retired_features as $slug => $definition ) {
 			$this->add_feature_definition( $slug, $definition['name'], $definition );
 		}
 
@@ -762,6 +717,31 @@ class FeaturesController {
 		);
 
 		$this->init_compatibility_info_by_feature();
+	}
+
+	/**
+	 * Build the definition of a retired feature flag, kept only for backwards compatibility.
+	 *
+	 * The flag is hidden and skips compatibility checks. feature_is_enabled() always returns $value for it,
+	 * and FeaturesUtil::feature_is_enabled() logs a deprecation notice.
+	 *
+	 * @param string $name  The feature name.
+	 * @param string $since The WooCommerce version that retired the flag.
+	 * @param bool   $value The value that feature_is_enabled() returns for the flag.
+	 * @return array The feature definition.
+	 */
+	private static function retired_feature_definition( string $name, string $since, bool $value ): array {
+		return array(
+			'name'                         => $name,
+			'description'                  => '',
+			'is_experimental'              => false,
+			'enabled_by_default'           => $value,
+			'disable_ui'                   => true,
+			'skip_compatibility_checks'    => true,
+			'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+			'deprecated_since'             => $since,
+			'deprecated_value'             => $value,
+		);
 	}
 
 	/**
