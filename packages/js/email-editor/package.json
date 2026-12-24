@@ -92,6 +92,7 @@
 		"@wordpress/core-data": "catalog:wp-min",
 		"@wordpress/data": "catalog:wp-min",
 		"@wordpress/data-controls": "catalog:wp-min",
+		"@wordpress/dataviews": "catalog:wp-bundled",
 		"@wordpress/dom-ready": "catalog:wp-min",
 		"@wordpress/editor": "catalog:wp-min",
 		"@wordpress/element": "catalog:wp-min",
