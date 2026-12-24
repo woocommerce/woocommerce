@@ -289,6 +289,91 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox A requested scan, its batches and a retry are claimed before older actions of other plugins, so a long queue doesn't hold the scan back; the daily scan waits its turn.
+	 */
+	public function test_scan_runs_ahead_of_a_queue_of_other_actions(): void {
+		$claim_next = static function (): string {
+			$claim = \ActionScheduler::store()->stake_claim( 1 );
+			$ids   = $claim->get_actions();
+			\ActionScheduler::store()->release_claim( $claim );
+			return array() === $ids ? '' : \ActionScheduler::store()->fetch_action( (int) $ids[0] )->get_hook();
+		};
+		foreach ( array( 3, 2, 1 ) as $hours ) {
+			as_schedule_single_action( time() - $hours * HOUR_IN_SECONDS, 'woocommerce_test_backlog_job', array( $hours ), 'test-backlog' );
+		}
+		// A leftover default-priority action older than the backlog would be claimed first.
+		as_unschedule_all_actions( 'action_scheduler/migration_hook' );
+
+		try {
+			$this->sut->queue();
+			$this->assertSame( ScheduledScan::RUN_NOW_HOOK, $claim_next(), 'The requested scan is claimed first' );
+
+			as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+			WC_Helper_Product::create_simple_product();
+			$this->sut->run();
+			$this->assertSame( ScheduledScan::NEXT_HOOK, $claim_next(), 'and so are its batches' );
+
+			$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
+			$crash = static function (): void {
+				throw new \RuntimeException( 'Timed out' );
+			};
+			add_action( 'woocommerce_agent_readiness_scan_batch', $crash );
+			as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
+			try {
+				$this->sut->run_batch( $chain );
+				$this->fail( 'The batch should have stopped' );
+			} catch ( \RuntimeException $e ) {
+				unset( $e );
+			} finally {
+				remove_action( 'woocommerce_agent_readiness_scan_batch', $crash );
+			}
+			$retry_ids = as_get_scheduled_actions(
+				array(
+					'hook'   => ScheduledScan::NEXT_HOOK,
+					'status' => \ActionScheduler_Store::STATUS_PENDING,
+					'group'  => ScheduledScan::GROUP,
+				),
+				'ids'
+			);
+			$this->assertNotEmpty( $retry_ids, 'A retry is queued' );
+			global $wpdb;
+			$due_gmt = gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS );
+			foreach ( $retry_ids as $retry_id ) {
+				$wpdb->update(
+					$wpdb->prefix . 'actionscheduler_actions',
+					array(
+						'scheduled_date_gmt'   => $due_gmt,
+						'scheduled_date_local' => get_date_from_gmt( $due_gmt ),
+					),
+					array( 'action_id' => (int) $retry_id ),
+					array( '%s', '%s' ),
+					array( '%d' )
+				);
+			}
+			$this->assertSame( ScheduledScan::NEXT_HOOK, $claim_next(), 'and so is a retry once it is due' );
+
+			as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
+			$daily_ids = $this->pending( ScheduledScan::DAILY_HOOK );
+			$this->assertNotEmpty( $daily_ids, 'The scan queued the next daily run' );
+			foreach ( $daily_ids as $daily_id ) {
+				$wpdb->update(
+					$wpdb->prefix . 'actionscheduler_actions',
+					array(
+						'scheduled_date_gmt'   => $due_gmt,
+						'scheduled_date_local' => get_date_from_gmt( $due_gmt ),
+					),
+					array( 'action_id' => (int) $daily_id ),
+					array( '%s', '%s' ),
+					array( '%d' )
+				);
+			}
+			$this->assertSame( 'woocommerce_test_backlog_job', $claim_next(), 'The daily scan keeps the default priority, so older actions go first' );
+		} finally {
+			as_unschedule_all_actions( 'woocommerce_test_backlog_job' );
+		}
+	}
+
+	/**
 	 * @testdox Two requests that both see no pending scan, as when they run at the same time, still queue one scan.
 	 */
 	public function test_racing_requests_queue_once(): void {
@@ -1029,6 +1114,195 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	private function hide_product( int $product_id ): void {
 		wp_set_object_terms( $product_id, array( 'exclude-from-catalog', 'exclude-from-search' ), 'product_visibility' );
 		clean_post_cache( $product_id );
+	}
+
+	/**
+	 * @testdox A requested scan sends one finished event with the seconds it waited in the queue after it was due, the seconds it ran and the catalog size, not the wait of an older scan left running.
+	 */
+	public function test_requested_scan_reports_its_queue_wait(): void {
+		self::create_products( 2 );
+		$killed = as_schedule_single_action( time() - DAY_IN_SECONDS, ScheduledScan::RUN_NOW_HOOK, array(), ScheduledScan::GROUP );
+		\ActionScheduler::store()->log_execution( $killed );
+		$action = as_schedule_single_action( time() - 90, ScheduledScan::RUN_NOW_HOOK, array(), ScheduledScan::GROUP );
+
+		$events = $this->finished_events(
+			function () use ( $action ): void {
+				\ActionScheduler::runner()->process_action( $action );
+				$state                       = get_option( AgentReadiness::SCAN_OPTION );
+				$state['timing']['started'] -= 120;
+				update_option( AgentReadiness::SCAN_OPTION, $state, false );
+				$this->run_batches();
+			}
+		);
+
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'requested', $events[0]['trigger'] );
+		$this->assertSame( 'yes', $events[0]['first_report'] );
+		$this->assertGreaterThanOrEqual( 90, $events[0]['wait_seconds'] );
+		$this->assertLessThan( 150, $events[0]['wait_seconds'] );
+		$this->assertGreaterThanOrEqual( 120, $events[0]['run_seconds'] );
+		$this->assertLessThan( 180, $events[0]['run_seconds'] );
+		$this->assertSame( 2, $events[0]['products'] );
+		$this->assertSame( 'no', $events[0]['truncated'] );
+		$this->assertFalse( get_option( AgentReadiness::SCAN_OPTION ), 'The timing is removed with the scan' );
+	}
+
+	/**
+	 * @testdox When a second scan starts right after the first saved its progress, the second still sends its event, with its own timing.
+	 */
+	public function test_overlapping_starts_keep_the_timing_of_the_scan_that_runs(): void {
+		self::create_products( 1 );
+		$second = null;
+		// The first scan's start pauses here, with its progress saved, while the daily one starts in full.
+		$start_second = static function () use ( &$second ): void {
+			if ( null === $second ) {
+				$second = '';
+				// Queued only now: each start clears the daily run queued before it.
+				$daily = as_schedule_single_action( time() - 30, ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP );
+				\ActionScheduler::runner()->process_action( $daily );
+				$second = get_option( AgentReadiness::SCAN_OPTION )['id'];
+			}
+		};
+		add_action( 'add_option_' . AgentReadiness::SCAN_OPTION, $start_second );
+
+		$events = $this->finished_events(
+			function () use ( &$second ): void {
+				$this->sut->run();
+				$this->assertSame( $second, get_option( AgentReadiness::SCAN_OPTION )['id'], 'The second scan is the one in progress' );
+				$this->run_batches();
+			}
+		);
+		remove_action( 'add_option_' . AgentReadiness::SCAN_OPTION, $start_second );
+
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'daily', $events[0]['trigger'] );
+		$this->assertGreaterThanOrEqual( 30, $events[0]['wait_seconds'] );
+	}
+
+	/**
+	 * @testdox A scan replaced right after it stored its report sends its own event, and the new scan keeps its own timing.
+	 */
+	public function test_scan_starting_as_another_finishes_keeps_its_timing(): void {
+		self::create_products( 1 );
+		$new       = array(
+			'trigger' => 'daily',
+			'first'   => false,
+			'wait'    => 45,
+			'started' => time(),
+		);
+		$id        = '';
+		$start_new = static function () use ( $new, &$id ): void {
+			if ( '' === $id ) {
+				$id = wc_get_container()->get( AgentReadiness::class )->start_refresh( $new );
+			}
+		};
+		add_action( 'add_option_' . AgentReadiness::REPORT_OPTION, $start_new );
+
+		$events = $this->finished_events(
+			function () use ( &$id ): void {
+				$this->sut->run();
+				$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
+				for ( $i = 0; $i < 5 && '' === $id; $i++ ) {
+					$this->sut->run_batch( $chain );
+				}
+			}
+		);
+		remove_action( 'add_option_' . AgentReadiness::REPORT_OPTION, $start_new );
+
+		$this->assertCount( 1, $events, 'The finished scan still sends its event' );
+		$this->assertSame( 'requested', $events[0]['trigger'] );
+		$this->assertSame( $new, wc_get_container()->get( AgentReadiness::class )->scan_timing( $id ) );
+	}
+
+	/**
+	 * @testdox The daily scan's finished event says so, with the seconds since its night slot.
+	 */
+	public function test_daily_scan_reports_its_trigger(): void {
+		self::create_products( 1 );
+		update_option( AgentReadiness::REPORT_OPTION, array( 'products' => 7 ) );
+		$action = as_schedule_single_action( time() - 30, ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP );
+
+		$events = $this->finished_events(
+			function () use ( $action ): void {
+				\ActionScheduler::runner()->process_action( $action );
+				$this->run_batches();
+			}
+		);
+
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'daily', $events[0]['trigger'] );
+		$this->assertSame( 'no', $events[0]['first_report'] );
+		$this->assertGreaterThanOrEqual( 30, $events[0]['wait_seconds'] );
+	}
+
+	/**
+	 * @testdox A scan that was replaced or gave up sends no finished event, and one not started by Action Scheduler has no queue wait.
+	 */
+	public function test_only_a_scan_that_stored_its_report_sends_the_event(): void {
+		self::create_products( 1 );
+		update_option( AgentReadiness::REPORT_OPTION, array( 'products' => 7 ) );
+		$crash = static function (): void {
+			throw new \RuntimeException( 'Fatal on this product' );
+		};
+
+		$events = $this->finished_events(
+			function () use ( $crash ): void {
+				$this->sut->run();
+				$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
+				add_action( 'woocommerce_agent_readiness_scan_batch', $crash );
+				for ( $i = 0; $i < AgentReadiness::MAX_ATTEMPTS; $i++ ) {
+					try {
+						$this->sut->run_batch( $chain );
+					} catch ( \RuntimeException $e ) {
+						unset( $e );
+					}
+				}
+				remove_action( 'woocommerce_agent_readiness_scan_batch', $crash );
+				$this->sut->run_batch( $chain );
+			}
+		);
+		$this->assertSame( array(), $events, 'A scan that gave up' );
+		$this->assertSame( 7, get_option( AgentReadiness::REPORT_OPTION )['products'] );
+
+		$events = $this->finished_events(
+			function (): void {
+				$this->sut->run();
+				$replaced = get_option( AgentReadiness::SCAN_OPTION )['id'];
+				$this->sut->run();
+				$this->sut->run_batch( $replaced );
+				$this->run_batches();
+			}
+		);
+		$this->assertCount( 1, $events, 'Only the scan that replaced it' );
+		$this->assertSame( 'no', $events[0]['first_report'] );
+		$this->assertSame( '', $events[0]['wait_seconds'] );
+	}
+
+	/**
+	 * Run a scan with usage tracking allowed and return the properties of the finished events it sent.
+	 *
+	 * @param callable $scan Runs the scan.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function finished_events( callable $scan ): array {
+		$events  = array();
+		$capture = static function ( $properties, $event_name ) use ( &$events ) {
+			if ( 'wcadmin_' . ScheduledScan::FINISHED_EVENT === $event_name ) {
+				$events[] = $properties;
+			}
+			return $properties;
+		};
+		update_option( 'woocommerce_allow_tracking', 'yes' );
+		// Action Scheduler runs scans with no user. WC_Tracks skips events from the test suite's users.
+		wp_set_current_user( 0 );
+		add_filter( 'woocommerce_tracks_event_properties', $capture, 10, 2 );
+		try {
+			$scan();
+		} finally {
+			remove_filter( 'woocommerce_tracks_event_properties', $capture, 10 );
+			delete_option( 'woocommerce_allow_tracking' );
+		}
+		return $events;
 	}
 
 	/**

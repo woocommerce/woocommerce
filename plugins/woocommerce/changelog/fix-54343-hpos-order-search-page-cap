@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return every matching order when searching orders on HPOS stores through the REST API v1 or extensions, instead of only the first page.

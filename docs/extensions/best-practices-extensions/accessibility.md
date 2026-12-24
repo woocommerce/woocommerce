@@ -161,5 +161,5 @@ We recommend these resources if you want to learn more about website accessibili
 - [WordPress Accessibility Meetup](https://www.meetup.com/wordpress-accessibility-meetup/)
 - [WP Accessibility Day Conference](https://wpaccessibility.day/)
 - [WordPress Accessibility Ready Requirements](https://make.wordpress.org/themes/handbook/review/accessibility/)
-- [WordCamp Europe Accessibility Testing Workshop](https://europe.wordcamp.org/2023/accessibility-testing-workshop/)
-- [Web Accessibility Specialist Certification from the International Association of Accessibility Professionals](https://www.accessibilityassociation.org/specialist)
+- [Accessibility testing resources](https://wpaccessibility.org/docs/testing/)
+- [Web Accessibility Specialist Certification from the International Association of Accessibility Professionals](https://www.accessibilityassociation.org/s/wascertification)

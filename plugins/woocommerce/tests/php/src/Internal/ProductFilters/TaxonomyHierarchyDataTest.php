@@ -176,6 +176,26 @@ class TaxonomyHierarchyDataTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Should stop at a parent loop in the term data instead of looping forever.
+	 */
+	public function test_parent_loop_in_term_data_does_not_loop_forever(): void {
+		global $wpdb;
+
+		$a_id = $this->create_test_term( 'Loop A' );
+		$b_id = $this->create_test_term( 'Loop B', $a_id );
+		$c_id = $this->create_test_term( 'Loop C', $b_id );
+
+		// Core blocks parent loops in wp_update_term(), but bad imports or direct database edits can still make one.
+		$wpdb->update( $wpdb->term_taxonomy, array( 'parent' => $b_id ), array( 'term_id' => $a_id ) );
+		clean_term_cache( array( $a_id, $b_id, $c_id ), $this->taxonomy );
+
+		$this->assertEqualsCanonicalizing( array( $b_id, $c_id ), $this->sut->get_descendants( $a_id, $this->taxonomy ) );
+		$this->assertEqualsCanonicalizing( array( $a_id, $c_id ), $this->sut->get_descendants( $b_id, $this->taxonomy ) );
+		$this->assertSame( array( $b_id, $a_id ), $this->sut->get_ancestors( $c_id, $this->taxonomy ) );
+		$this->assertSame( array( $b_id ), $this->sut->get_ancestors( $a_id, $this->taxonomy ) );
+	}
+
+	/**
 	 * Test caching functionality.
 	 */
 	public function test_caching(): void {

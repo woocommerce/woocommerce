@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+WooCommerce abilities that change store data now answer with what was saved, including changes other plugins made during the save.

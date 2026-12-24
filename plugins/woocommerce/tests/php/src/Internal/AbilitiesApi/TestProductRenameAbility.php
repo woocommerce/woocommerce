@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\AbilitiesApi;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 
 /**
  * An extension's write ability that renames a product.
@@ -54,6 +54,6 @@ class TestProductRenameAbility extends ActionableAbility {
 	 * @return array
 	 */
 	protected function prepare_response( $subject ) {
-		return ExtensibleAbilities::add_fields_to_object( array( 'id' => $subject->get_id() ), 'product', $subject );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( array( 'id' => $subject->get_id() ), 'product', $subject );
 	}
 }

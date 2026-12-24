@@ -38,7 +38,7 @@ class AgentReadiness {
 	/**
 	 * Report field naming the scan that stored it. Removed before the report is read.
 	 */
-	private const REPORT_SCAN_ID = 'scan_id';
+	public const REPORT_SCAN_ID = 'scan_id';
 
 	/**
 	 * Times one batch is tried before the scan gives up.
@@ -549,9 +549,11 @@ class AgentReadiness {
 	 * in progress. Its progress is kept in SCAN_OPTION, so each batch can run in its own
 	 * background action.
 	 *
+	 * @param array{trigger:string,first:bool,wait:int|null,started:int}|array{} $timing When the scan was queued and started, for scan_timing().
+	 *                                                                            Saved with the progress, so a scan never has another one's.
 	 * @return string The scan's id, for continue_refresh().
 	 */
-	public function start_refresh(): string {
+	public function start_refresh( array $timing = array() ): string {
 		// Drop rows a replaced scan wrote for products the last report never covered.
 		$previous = get_option( self::SCAN_OPTION );
 		if ( is_array( $previous ) ) {
@@ -564,6 +566,7 @@ class AgentReadiness {
 			array(
 				'id'         => wp_generate_uuid4(),
 				'attempts'   => 0,
+				'timing'     => $timing,
 				'rows_as_of' => $rows_as_of,
 				// Taken before the scan. A product saved while it runs is absent here, so its new rows stay.
 				'had_rows'   => ProductFailures::stored_product_ids(),
@@ -711,6 +714,19 @@ class AgentReadiness {
 			'done'  => min( (int) $state['position'], $total ),
 			'total' => $total,
 		);
+	}
+
+	/**
+	 * The timing start_refresh() was given for a scan.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $chain Scan id.
+	 * @return array{trigger:string,first:bool,wait:int|null,started:int}|array{} Empty when it has none, or is not the scan in progress.
+	 */
+	public function scan_timing( string $chain ): array {
+		$state = get_option( self::SCAN_OPTION );
+		return is_array( $state ) && ( $state['id'] ?? '' ) === $chain ? (array) ( $state['timing'] ?? array() ) : array();
 	}
 
 	/**

@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -206,7 +206,7 @@ trait OrderAbilityTrait {
 				'line_items'           => array(
 					'type'        => 'array',
 					'description' => __( 'Order line items. Only present when include_line_items is true.', 'woocommerce' ),
-					'items'       => ExtensibleAbilities::add_fields_schema(
+					'items'       => ExtensibleAbilitiesRuntime::add_fields_schema(
 						array(
 							'type'                 => 'object',
 							'properties'           => array(
@@ -300,7 +300,7 @@ trait OrderAbilityTrait {
 			),
 			'additionalProperties' => false,
 		);
-		return ExtensibleAbilities::add_fields_schema( $schema, 'order' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order' );
 	}
 
 	/**
@@ -318,7 +318,7 @@ trait OrderAbilityTrait {
 		);
 		return array(
 			'type'  => 'array',
-			'items' => null === $item_types ? $schema : ExtensibleAbilities::add_fields_schema( $schema, 'order_item', self::order_item_field_filter( $item_types ) ),
+			'items' => null === $item_types ? $schema : ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'order_item', self::order_item_field_filter( $item_types ) ),
 		);
 	}
 
@@ -331,7 +331,7 @@ trait OrderAbilityTrait {
 	private static function order_item_field_filter( array $item_types ): callable {
 		return static function ( array $args ) use ( $item_types ): bool {
 			foreach ( $item_types as $item_type ) {
-				if ( ExtensibleAbilities::field_applies_to_type( $args, $item_type ) ) {
+				if ( ExtensibleAbilitiesRuntime::field_applies_to_type( $args, $item_type ) ) {
 					return true;
 				}
 			}
@@ -436,7 +436,8 @@ trait OrderAbilityTrait {
 	 * Check a permission against the actual type of an order. An order whose
 	 * type the abilities do not support fails. An ID that wc_get_order() has no
 	 * order class for passes for users who could act on any order, so they get
-	 * the not-found error instead of a permission error.
+	 * the not-found error instead of a permission error. A refund ID passes for
+	 * users who could act on its order, so get_order_from_input() names that order.
 	 *
 	 * @param int    $order_id Order ID.
 	 * @param string $context  Permission context, such as `read` or `edit`.
@@ -468,22 +469,30 @@ trait OrderAbilityTrait {
 
 		$type = OrderUtil::get_order_type( $order_id );
 
+		if ( 'shop_order_refund' === $type ) {
+			$refund   = wc_get_order( $order_id );
+			$order_id = $refund instanceof \WC_Order_Refund ? $refund->get_parent_id() : 0;
+			$type     = $order_id > 0 ? OrderUtil::get_order_type( $order_id ) : null;
+		}
+
 		return in_array( $type, self::get_order_type_slugs(), true )
 			&& wc_rest_check_post_permissions( $type, $context, $order_id );
 	}
 
 	/**
-	 * Format an order after a save, retaining the saved object if reloading fails.
-	 * The reload picks up what the after-save callbacks wrote to storage, which the saved object does not reflect.
+	 * Format an order as it is stored after a save, so the response shows what hooks and after-save callbacks wrote.
 	 *
 	 * @param \WC_Order $order    Saved order object.
 	 * @param string[]  $includes Optional parts, as for format_order_for_response().
-	 * @return array|\WP_Error
+	 * @return array|\WP_Error A WP_Error when the order cannot be read back.
 	 */
 	protected static function format_saved_order_for_response( \WC_Order $order, array $includes = array() ) {
 		$stored = wc_get_order( $order->get_id() );
+		if ( ! $stored instanceof \WC_Order ) {
+			return new \WP_Error( 'woocommerce_order_not_read_back', __( 'The order was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
 
-		return self::format_order_for_response( $stored instanceof \WC_Order ? $stored : $order, $includes );
+		return self::format_order_for_response( $stored, $includes );
 	}
 
 	/**
@@ -494,7 +503,7 @@ trait OrderAbilityTrait {
 	 * @return array|\WP_Error
 	 */
 	protected static function format_orders_for_response( array $orders, array $includes ) {
-		ExtensibleAbilities::prime( 'order', $orders );
+		ExtensibleAbilitiesRuntime::prime( 'order', $orders );
 		$items = array();
 		if ( in_array( 'line_items', $includes, true ) ) {
 			$product_ids = array();
@@ -519,7 +528,7 @@ trait OrderAbilityTrait {
 				array_push( $items, ...array_values( $order->get_shipping_methods() ), ...array_values( $order->get_fees() ), ...array_values( $order->get_coupons() ), ...array_values( $order->get_items( $custom_types ) ) );
 			}
 		}
-		ExtensibleAbilities::prime( 'order_item', $items );
+		ExtensibleAbilitiesRuntime::prime( 'order_item', $items );
 
 		$formatted = array();
 		foreach ( $orders as $order ) {
@@ -581,7 +590,7 @@ trait OrderAbilityTrait {
 					continue;
 				}
 
-				$line_item = ExtensibleAbilities::add_fields_to_object(
+				$line_item = ExtensibleAbilitiesRuntime::add_fields_to_object(
 					self::format_line_item_for_response( $item ),
 					'order_item',
 					$item
@@ -618,7 +627,7 @@ trait OrderAbilityTrait {
 			)
 		);
 
-		return ExtensibleAbilities::add_fields_to_object( $data, 'order', $order );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $data, 'order', $order );
 	}
 
 	/**
@@ -714,7 +723,7 @@ trait OrderAbilityTrait {
 		foreach ( $lines as $key => list( $items, $format ) ) {
 			$data[ $key ] = array();
 			foreach ( $items as $item ) {
-				$line = ExtensibleAbilities::add_fields_to_object( $format( $item ), 'order_item', $item );
+				$line = ExtensibleAbilitiesRuntime::add_fields_to_object( $format( $item ), 'order_item', $item );
 				if ( is_wp_error( $line ) ) {
 					return $line;
 				}
