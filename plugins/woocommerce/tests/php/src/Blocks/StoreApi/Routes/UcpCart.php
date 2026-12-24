@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -1163,6 +1164,18 @@ class UcpCart extends UcpCartTestCase {
 			$this->simulate_new_request();
 			$this->assertSame( 'not_found', $this->request( 'GET', '/carts/' . $id )->get_data()['messages'][0]['code'] );
 		}
+	}
+
+	/**
+	 * @testdox The continue URL is for the bound session, even when the id has expired since the request was admitted.
+	 */
+	public function test_continue_url_survives_the_id_expiring_mid_request(): void {
+		$session_key = Utils::session_id_payload( $this->create_cart( array( $this->line_item( 0, 1 ) ) )['id'] )['user_id'];
+		$expired_id  = Utils::session_id( $session_key, time() - 1 );
+
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( ( new CartMapper() )->continue_url( $expired_id ), PHP_URL_QUERY ), $query );
+		$this->assertSame( $session_key, CartTokenUtils::get_cart_link_customer_id( $query['session'] ?? '' ) );
 	}
 
 	/**

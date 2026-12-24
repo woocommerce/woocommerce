@@ -45,7 +45,7 @@ trait ProductAbilityTrait {
 	 * The schema is one flat object with the fields of every supported product
 	 * type. The description of `type` lists the fields that each type takes,
 	 * and the ability refuses a field that the type does not take with
-	 * `woocommerce_product_field_unsupported`, naming the fields it takes.
+	 * `woocommerce_ability_field_unsupported`, naming the fields it takes.
 	 *
 	 * @param bool $creating Whether the schema is for product-create.
 	 * @return array
@@ -607,7 +607,7 @@ trait ProductAbilityTrait {
 	 */
 	private static function get_invalid_product_type_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_invalid_product_type',
+			'woocommerce_product_type_invalid',
 			__( 'Invalid product type.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -1040,7 +1040,7 @@ trait ProductAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_product_forbidden',
+			'woocommerce_product_forbidden',
 			'delete' === $context ? __( 'You are not allowed to delete this product.', 'woocommerce' ) : __( 'You are not allowed to edit this product.', 'woocommerce' ),
 			array( 'status' => rest_authorization_required_code() )
 		);
@@ -1671,7 +1671,7 @@ trait ProductAbilityTrait {
 		/* translators: Suggested next steps for the caller, usually an agent acting on behalf of the merchant, when omitting a field would change the requested result. */
 		$message .= ' ' . __( 'If you can fulfill the request another way, do so. If you can do only part and the merchant’s conditions allow it, explain what they would need to do and ask whether they want you to do your part. Wait for their agreement.', 'woocommerce' );
 
-		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
+		return new \WP_Error( 'woocommerce_ability_field_unsupported', $message, array( 'status' => 400 ) );
 	}
 
 	/**
@@ -1764,7 +1764,7 @@ trait ProductAbilityTrait {
 
 		if ( ! empty( $missing_ids ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_term_not_found',
+				'woocommerce_product_term_not_found',
 				sprintf(
 					/* translators: 1: input field, such as categories. 2: comma-separated term IDs. */
 					__( 'These %1$s do not exist: %2$s.', 'woocommerce' ),
@@ -1796,7 +1796,7 @@ trait ProductAbilityTrait {
 
 		if ( ! empty( $invalid_ids ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_image_invalid',
+				'woocommerce_product_image_invalid',
 				sprintf(
 					/* translators: %s: comma-separated attachment IDs. */
 					__( 'Cannot use these IDs as image attachments: %s.', 'woocommerce' ),
@@ -1821,7 +1821,7 @@ trait ProductAbilityTrait {
 
 		if ( '' !== $value && ! $is_real_date ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_date_invalid',
+				'woocommerce_product_date_invalid',
 				__( 'Sale dates must be real dates and times, such as 2030-01-31 or 2030-01-31T18:30:00.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -1858,7 +1858,7 @@ trait ProductAbilityTrait {
 
 		if ( ! $term instanceof \WP_Term ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_shipping_class_not_found',
+				'woocommerce_product_shipping_class_not_found',
 				sprintf(
 					/* translators: %s: shipping class slug sent in the input. */
 					__( 'Shipping class "%s" not found. Send the slug of an existing shipping class, or an empty string to remove it.', 'woocommerce' ),
@@ -2000,7 +2000,7 @@ trait ProductAbilityTrait {
 	protected static function format_saved_product_for_response( \WC_Product $product ) {
 		$stored = wc_get_product( $product->get_id() );
 		if ( ! $stored instanceof \WC_Product ) {
-			return new \WP_Error( 'woocommerce_ability_product_not_read_back', __( 'The product was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_not_read_back', __( 'The product was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return self::format_product_for_response( $stored );

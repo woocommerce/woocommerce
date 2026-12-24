@@ -400,6 +400,9 @@ const getWpAjaxErrorData = ( error: unknown ): WpAjaxError[ 'data' ] => {
 /** Core's error code for a package that needs a newer PHP than the site runs. */
 const PHP_REQUIREMENT_ERROR_CODE = 'incompatible_php_required_version';
 
+/** WooCommerce's error code for an update that needs a newer WooCommerce than the store runs. */
+const WC_REQUIREMENT_ERROR_CODE = 'incompatible_wc_required_version';
+
 function wpAjax(
 	action: string,
 	data: {
@@ -570,14 +573,19 @@ const getRefreshErrorMessage = ( error: unknown ): string => {
 };
 
 /**
- * Build the notice for an install or update that failed because the extension needs a newer WordPress or PHP.
+ * Build the notice for an install or update that failed because the extension needs a newer WordPress, PHP or WooCommerce.
  *
+ * @param operation       Whether an install or an update failed.
+ * @param productName     The extension's name.
+ * @param error           The error the install or update failed with.
+ * @param requiredVersion The version the extension needs, when known.
  * @return The notice, or null when the failure is for another reason.
  */
 const getRequirementErrorNotice = (
 	operation: 'install' | 'update',
 	productName: string,
-	error: unknown
+	error: unknown,
+	requiredVersion = ''
 ): { message: string; actions: NoticeAction[] } | null => {
 	const { code } = getWpAjaxErrorData( error );
 	const wccomSettings = getAdminSetting( 'wccomHelper', {} );
@@ -648,23 +656,61 @@ const getRequirementErrorNotice = (
 					: [],
 			};
 		}
+		// Only updates check this requirement.
+		case WC_REQUIREMENT_ERROR_CODE: {
+			const message = requiredVersion
+				? sprintf(
+						// translators: %1$s is the product name, %2$s is the WooCommerce version it needs.
+						__(
+							'%1$s couldn’t be updated. This version requires WooCommerce %2$s or later.',
+							'woocommerce'
+						),
+						productName,
+						requiredVersion
+					)
+				: sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be updated. This version requires a newer version of WooCommerce.',
+							'woocommerce'
+						),
+						productName
+					);
+
+			return {
+				message,
+				actions: wccomSettings.updatePluginsUrl
+					? [
+							{
+								label: __(
+									'Update WooCommerce',
+									'woocommerce'
+								),
+								url: wccomSettings.updatePluginsUrl,
+							},
+						]
+					: [],
+			};
+		}
 	}
 
 	return null;
 };
 
 /**
- * Build the notice for a failed My Subscriptions update, explaining WordPress and PHP requirement failures by error code.
+ * Build the notice for a failed My Subscriptions update, explaining WordPress, PHP and WooCommerce requirement failures by error code.
  */
 const getUpdateErrorNotice = (
 	productName: string,
 	error: unknown,
-	onRetry: () => void
+	onRetry: () => void,
+	requiredVersion = ''
 ): { message: string; actions: NoticeAction[] } => {
 	const requirementNotice = getRequirementErrorNotice(
 		'update',
 		productName,
-		error
+		error,
+		requiredVersion
 	);
 	if ( requirementNotice ) {
 		return requirementNotice;
@@ -812,6 +858,7 @@ export {
 	getUpdateErrorNotice,
 	getWpAjaxErrorData,
 	PHP_REQUIREMENT_ERROR_CODE,
+	WC_REQUIREMENT_ERROR_CODE,
 	removeNotice,
 	renewUrl,
 	subscribeUrl,

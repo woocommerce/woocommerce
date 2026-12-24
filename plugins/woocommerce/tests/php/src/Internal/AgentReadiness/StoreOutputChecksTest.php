@@ -7,6 +7,8 @@ use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Internal\AgentReadiness\Checks\MissingGtinCheck;
 use Automattic\WooCommerce\Internal\AgentReadiness\JsonLd;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCopy;
 use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreOutputChecks;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreResponses;
@@ -115,6 +117,95 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertFalse( $checks['product_jsonld_present']['no_product'], 'A JSON-LD check on a page that timed out is couldn\'t check' );
 		$this->assertNull( $checks['product_review_markup']['ok'] );
 		$this->assertFalse( $checks['product_review_markup']['no_product'] );
+	}
+
+	/**
+	 * @testdox A check that couldn't run because a page it reads timed out is marked timed_out; a check that read only pages that loaded, or a store that refuses its own requests, is not.
+	 */
+	public function test_timed_out_checks_are_marked(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->serve(
+			array(
+				'/'                       => array( 200, '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body></body></html>' ),
+				self::path_of( $product ) => null,
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertTrue( $checks['canonical_url']['timed_out'], 'The product page timed out' );
+		$this->assertTrue( $checks['product_jsonld_present']['timed_out'] );
+		$this->assertFalse( $checks['product_jsonld_present']['conflict'], 'A page that timed out shows no missing details' );
+		$this->assertNull( $checks['product_jsonld_from_core']['ok'] );
+		$this->assertTrue( $checks['product_jsonld_from_core']['timed_out'] );
+		$this->assertNotNull( $checks['rss_feed']['ok'], 'A home page check ran' );
+		$this->assertFalse( $checks['rss_feed']['timed_out'] );
+
+		remove_all_filters( 'pre_http_request' );
+		self::block_requests();
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertFalse( $checks['canonical_url']['timed_out'], 'A refused request is not a timeout' );
+		$this->assertSame( array(), array_filter( array_column( $checks, 'timed_out' ) ) );
+	}
+
+	/**
+	 * @testdox The policy links check waits for a policy page when none is set and published, a draft or the shop page included; with one, a home page that didn't load is couldn't check.
+	 */
+	public function test_policy_links_without_a_policy_page_wait_for_one(): void {
+		$home = '<html><body><a href="/about/">About</a></body></html>';
+		$this->serve( array( '/' => array( 200, $home ) ) );
+		$run = function (): array {
+			return array_column( $this->sut->all(), null, 'id' )['policy_pages_linked'];
+		};
+		update_option( 'wp_page_for_privacy_policy', 0 );
+		update_option( 'woocommerce_refund_returns_page_id', 0 );
+		$check = $run();
+		$this->assertNull( $check['ok'] );
+		$this->assertTrue( $check['no_policy'], 'No page set' );
+
+		$draft = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'draft',
+			)
+		);
+		update_option( 'wp_page_for_privacy_policy', $draft );
+		$this->assertTrue( $run()['no_policy'], 'A draft is not a policy page, as in the setup steps' );
+
+		$shop = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		update_option( 'woocommerce_shop_page_id', $shop );
+		update_option( 'woocommerce_refund_returns_page_id', $shop );
+		$this->assertTrue( $run()['no_policy'], 'A published store page is not a policy page, as in the setup steps' );
+
+		$privacy = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		update_option( 'wp_page_for_privacy_policy', $privacy );
+		$check = $run();
+		$this->assertFalse( $check['ok'], 'A published page the home page doesn\'t link to fails' );
+		$this->assertFalse( $check['no_policy'] );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->serve( array( '/' => null ) );
+		$check = $run();
+		$this->assertNull( $check['ok'] );
+		$this->assertFalse( $check['no_policy'], 'The home page timed out: that is couldn\'t check' );
+		$this->assertFalse( array_column( $this->sut->all(), null, 'id' )['sitemap_lists_products']['no_policy'], 'Only the policy links check' );
+	}
+
+	/**
+	 * @testdox With no policy page and a home page that timed out, the policy links check waits for a policy page, not for a faster store.
+	 */
+	public function test_no_policy_wins_over_timed_out(): void {
+		update_option( 'wp_page_for_privacy_policy', 0 );
+		update_option( 'woocommerce_refund_returns_page_id', 0 );
+		$this->serve( array( '/' => null ) );
+		$check = array_column( $this->sut->all(), null, 'id' )['policy_pages_linked'];
+
+		$this->assertNull( $check['ok'] );
+		$this->assertTrue( $check['no_policy'] );
+		$this->assertFalse( $check['timed_out'], 'One reason per row' );
+		$why = ReadinessCheckPage::unchecked_copy( array_replace( $check, array( 'timed_out' => true ) ), true, true );
+		$this->assertTrue( $why[0], 'Not checked yet, even if a stored row has both' );
+		$this->assertStringStartsWith( 'Your privacy and returns pages aren’t set up yet.', $why[1] );
 	}
 
 	/**
@@ -493,6 +584,144 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 			);
 			$this->assertNull( $this->results()['sitemap_lists_products'], "Status $status" );
 		}
+	}
+
+	/**
+	 * @testdox A sitemap that redirects in a loop fails the sitemap check, names the loop, and hides the lastmod check, instead of couldn't check.
+	 */
+	public function test_sitemap_redirect_loop_fails(): void {
+		add_filter( 'wp_sitemaps_enabled', '__return_false' );
+		$this->serve(
+			array(
+				'/robots.txt'        => array( 200, "User-agent: *\nSitemap: " . home_url( '/sitemap.xml' ) . "\n" ),
+				'/sitemap_index.xml' => array( 404, '' ),
+				'/sitemap.xml'       => array( 301, '', array( 'Location' => home_url( '/wp-sitemap.xml' ) ) ),
+				'/wp-sitemap.xml'    => array( 301, '', array( 'Location' => home_url( '/sitemap.xml' ) ) ),
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+
+		$this->assertFalse( $checks['sitemap_lists_products']['ok'] );
+		$this->assertSame( 'redirect_loop', $checks['sitemap_lists_products']['source'] );
+		$this->assertSame( home_url( '/sitemap.xml' ), $checks['sitemap_lists_products']['seen_at'] );
+		$this->assertSame( ReadinessCopy::sitemap_loop()['label'], $checks['sitemap_lists_products']['label'], 'The report names the loop too' );
+		$this->assertSame( ReadinessCopy::sitemap_loop()['fix'], $checks['sitemap_lists_products']['fix'], 'and does not say to turn the sitemap on' );
+		$this->assertNull( $checks['sitemap_lastmod']['ok'] );
+		$this->assertTrue( $checks['sitemap_lastmod']['skipped'], 'One cause shows once' );
+		$this->assertStringContainsString( 'loop', ReadinessCopy::store_check( 'sitemap_lists_products', 'redirect_loop' )['found'] );
+		$this->assertStringContainsString( home_url( '/sitemap.xml' ), ReadinessCopy::store_check( 'sitemap_lists_products', 'redirect_loop', '', $checks['sitemap_lists_products']['seen_at'] )['found'], 'The row names the looping sitemap' );
+	}
+
+	/**
+	 * @testdox A sitemap loop next to a sitemap that couldn't be loaded stays couldn't check; next to one that lists products, the check passes. When another sitemap loaded, a failure is not blamed on the loop.
+	 */
+	public function test_sitemap_redirect_loop_with_other_sitemaps(): void {
+		add_filter( 'wp_sitemaps_enabled', '__return_false' );
+		$loop = array(
+			'/robots.txt'     => array( 404, '' ),
+			'/sitemap.xml'    => array( 302, '', array( 'Location' => '/wp-sitemap.xml' ) ),
+			'/wp-sitemap.xml' => array( 302, '', array( 'Location' => '/sitemap.xml' ) ),
+		);
+		$this->serve( $loop + array( '/sitemap_index.xml' => array( 503, '' ) ) );
+		$this->assertNull( $this->results()['sitemap_lists_products'] );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->serve( $loop + array( '/sitemap_index.xml' => array( 200, '<sitemapindex><sitemap><loc>' . home_url( '/product-sitemap.xml' ) . '</loc></sitemap></sitemapindex>' ) ) );
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertTrue( $checks['sitemap_lists_products']['ok'] );
+		$this->assertSame( '', $checks['sitemap_lists_products']['source'] );
+		$this->assertFalse( $checks['sitemap_lastmod']['ok'], 'With the product sitemap passing, the dates row still fails' );
+		$this->assertFalse( $checks['sitemap_lastmod']['skipped'] );
+		$this->assertSame( '', $checks['sitemap_lastmod']['source'], 'for missing dates: another sitemap loaded, so the loop is not the cause' );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->serve( $loop + array( '/sitemap_index.xml' => array( 200, '<urlset><url><loc>' . home_url( '/about/' ) . '</loc></url></urlset>' ) ) );
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertFalse( $checks['sitemap_lists_products']['ok'], 'A sitemap that loaded without products fails' );
+		$this->assertSame( '', $checks['sitemap_lists_products']['source'], 'for listing no products, not for the loop' );
+	}
+
+	/**
+	 * @testdox A child sitemap that redirects in a loop under an index that loaded is couldn't check, as when it answers 503, also when robots.txt lists it.
+	 *
+	 * @testWith [[]]
+	 *           [["/sitemap_index.xml", "/shop-items.xml"]]
+	 *           [["/shop-items.xml", "/sitemap_index.xml"]]
+	 *
+	 * @param string[] $listed Sitemaps robots.txt lists.
+	 */
+	public function test_child_sitemap_redirect_loop_is_unknown( array $listed ): void {
+		add_filter( 'wp_sitemaps_enabled', '__return_false' );
+		$robots = "User-agent: *\nDisallow:\n";
+		foreach ( $listed as $path ) {
+			$robots .= 'Sitemap: ' . home_url( $path ) . "\n";
+		}
+		$this->serve(
+			array(
+				'/robots.txt'        => array( 200, $robots ),
+				'/sitemap_index.xml' => array( 200, '<sitemapindex><sitemap><loc>' . home_url( '/shop-items.xml' ) . '</loc></sitemap></sitemapindex>' ),
+				'/sitemap.xml'       => array( 404, '' ),
+				'/shop-items.xml'    => array( 301, '', array( 'Location' => home_url( '/items.xml' ) ) ),
+				'/items.xml'         => array( 301, '', array( 'Location' => home_url( '/shop-items.xml' ) ) ),
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+
+		$this->assertNull( $checks['sitemap_lists_products']['ok'], 'The child no one could read may list products' );
+		$this->assertNull( $checks['sitemap_lastmod']['ok'], 'and may have dates' );
+		$this->assertFalse( $checks['sitemap_lastmod']['skipped'] );
+	}
+
+	/**
+	 * @testdox A page answering 200 in place of a missing sitemap does not hide another sitemap's redirect loop.
+	 */
+	public function test_page_in_place_of_a_sitemap_does_not_hide_the_loop(): void {
+		add_filter( 'wp_sitemaps_enabled', '__return_false' );
+		$this->serve(
+			array(
+				'/robots.txt'        => array( 404, '' ),
+				'/sitemap_index.xml' => array( 200, '<!doctype html><title>Page not found</title>' ),
+				'/sitemap.xml'       => array( 301, '', array( 'Location' => home_url( '/wp-sitemap.xml' ) ) ),
+				'/wp-sitemap.xml'    => array( 301, '', array( 'Location' => home_url( '/sitemap.xml' ) ) ),
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+
+		$this->assertFalse( $checks['sitemap_lists_products']['ok'] );
+		$this->assertSame( 'redirect_loop', $checks['sitemap_lists_products']['source'] );
+		$this->assertTrue( $checks['sitemap_lastmod']['skipped'] );
+	}
+
+	/**
+	 * @testdox A sitemap redirect loop is not a timeout, and a sitemap whose redirect timed out is not a loop.
+	 */
+	public function test_sitemap_redirect_loop_and_timeout_stay_apart(): void {
+		add_filter( 'wp_sitemaps_enabled', '__return_false' );
+		$robots = array( 200, "User-agent: *\nSitemap: " . home_url( '/sitemap.xml' ) . "\n" );
+		$this->serve(
+			array(
+				'/robots.txt'     => $robots,
+				'/sitemap.xml'    => array( 301, '', array( 'Location' => home_url( '/wp-sitemap.xml' ) ) ),
+				'/wp-sitemap.xml' => array( 301, '', array( 'Location' => home_url( '/sitemap.xml' ) ) ),
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertSame( 'redirect_loop', $checks['sitemap_lists_products']['source'] );
+		$this->assertFalse( $checks['sitemap_lists_products']['timed_out'], 'A loop answers at once' );
+		$this->assertFalse( $checks['sitemap_lastmod']['timed_out'] );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->serve(
+			array(
+				'/robots.txt'     => $robots,
+				'/sitemap.xml'    => array( 301, '', array( 'Location' => home_url( '/wp-sitemap.xml' ) ) ),
+				'/wp-sitemap.xml' => null,
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertNull( $checks['sitemap_lists_products']['ok'] );
+		$this->assertTrue( $checks['sitemap_lists_products']['timed_out'] );
+		$this->assertSame( '', $checks['sitemap_lists_products']['source'], 'A timed out redirect is not a loop' );
 	}
 
 	/**
@@ -1048,7 +1277,7 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox WooCommerce's own product JSON-LD is no conflict, nor is none at all. One from another source, or a second one beside it, is, and the first failure says so.
+	 * @testdox WooCommerce's own product JSON-LD is no conflict. None at all is: WooCommerce prints it on every product page, so something removed it. One from another source, or a second one beside it, is too, and the first failure says so.
 	 */
 	public function test_product_jsonld_conflict(): void {
 		$product = WC_Helper_Product::create_simple_product();
@@ -1065,7 +1294,16 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 
 		remove_all_filters( 'pre_http_request' );
 		$this->serve( array( $path => array( 200, self::page_with( array() ) ) ) );
-		$this->assertFalse( array_column( $this->sut->all(), 'conflict', 'id' )['product_jsonld_present'], 'Missing is not replaced' );
+		$missing = array_column( $this->sut->all(), null, 'id' );
+		$this->assertFalse( $missing['product_jsonld_present']['ok'] );
+		$this->assertTrue( $missing['product_jsonld_present']['conflict'], 'Missing is a likely conflict' );
+		$this->assertSame( (string) $product->get_permalink(), $missing['product_jsonld_present']['seen_at'] );
+		$this->assertFalse( $missing['product_jsonld_from_core']['ok'], 'Removed, not couldn\'t check' );
+		$this->assertTrue( $missing['product_jsonld_from_core']['conflict'] );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->serve( array( $path => array( 200, str_repeat( 'x', StoreResponses::PRODUCT_PAGE_BYTES + 10 ) ) ) );
+		$this->assertNull( $this->results()['product_jsonld_from_core'], 'A page cut off before its footer is still couldn\'t check' );
 
 		remove_all_filters( 'pre_http_request' );
 		$https = str_replace( 'http:', 'https:', $core );

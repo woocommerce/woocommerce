@@ -1357,6 +1357,7 @@ WHERE
 		$order_ids = wc_get_orders(
 			array(
 				's'      => $term,
+				'limit'  => -1,
 				'return' => 'ids',
 			)
 		);

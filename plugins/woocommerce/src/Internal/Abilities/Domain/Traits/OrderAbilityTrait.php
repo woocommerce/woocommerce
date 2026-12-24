@@ -489,7 +489,7 @@ trait OrderAbilityTrait {
 	protected static function format_saved_order_for_response( \WC_Order $order, array $includes = array() ) {
 		$stored = wc_get_order( $order->get_id() );
 		if ( ! $stored instanceof \WC_Order ) {
-			return new \WP_Error( 'woocommerce_ability_order_not_read_back', __( 'The order was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_order_not_read_back', __( 'The order was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return self::format_order_for_response( $stored, $includes );

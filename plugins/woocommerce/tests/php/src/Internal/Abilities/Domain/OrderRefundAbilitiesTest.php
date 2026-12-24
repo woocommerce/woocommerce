@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderRefundCreate;
@@ -19,6 +20,8 @@ use WC_Unit_Test_Case;
 class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * Hooks of a refund, in the order they fire.
@@ -257,11 +260,12 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the message of an extension that declines the refund by throwing, and save nothing.
+	 * @testdox Should return the message of an extension that declines the refund by throwing, save nothing, and warn about the payment when another extension listens too.
 	 */
 	public function test_returns_declined_refund_message(): void {
 		$order    = $this->create_order_without_lines();
 		$declined = null;
+		remove_all_actions( 'woocommerce_create_refund' );
 		add_action(
 			'woocommerce_create_refund',
 			static function ( $refund ) use ( &$declined ) {
@@ -278,11 +282,23 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_declined', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_declined', $result->get_error_code() );
 		$this->assertSame( 'Team seats are still in use.', $result->get_error_message() );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 		$this->assertInstanceOf( \WC_Order_Refund::class, $declined );
 		$this->assertSame( 0, $declined->get_id(), 'The refund should be deleted, not only rolled back, for tables without transactions.' );
+
+		add_action( 'woocommerce_create_refund', '__return_null', 5 );
+		$result = $this->refund(
+			array(
+				'id'     => $order->get_id(),
+				'amount' => '5',
+			)
+		);
+
+		$this->assertSame( 'woocommerce_order_refund_declined', $result->get_error_code() );
+		$this->assertStringStartsWith( 'Team seats are still in use.', $result->get_error_message() );
+		$this->assertStringContainsString( 'may already have refunded the payment', $result->get_error_message(), 'Another listener ran before the one that declined, and may have moved the money.' );
 	}
 
 	/**
@@ -301,7 +317,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertSame( 409, $second->get_error_data()['status'] );
 		$this->assertSame( $first['refund']['id'], $second->get_error_data()['refund']['id'] );
 		$this->assertSame( array( '10' ), $this->gateway->refunded );
@@ -337,7 +353,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertSame( $first['refund']['id'], $second->get_error_data()['refund']['id'] );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
 	}
@@ -357,7 +373,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertSame( 409, $second->get_error_data()['status'] );
 		$this->assertSame( $first['refund']['id'], $second->get_error_data()['refund']['id'] );
 	}
@@ -426,7 +442,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertIsArray( $repeat, is_wp_error( $repeat ) ? $repeat->get_error_message() : '' );
 		$this->assertNotSame( $first['refund']['id'], $repeat['refund']['id'] );
 		$this->assertWPError( $retry );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $retry->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $retry->get_error_code() );
 		$this->assertSame( $repeat['refund']['id'], $retry->get_error_data()['refund']['id'] );
 		$this->assertCount( 2, wc_get_order( $order->get_id() )->get_refunds() );
 
@@ -493,7 +509,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate_mismatch', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_duplicate_mismatch', $result->get_error_code() );
 		$this->assertStringStartsWith( 'Refund ' . $named['refund']['id'] . ' is not a refund of this order with the same amount and lines,', $result->get_error_message() );
 		$this->assertCount( $count, wc_get_order( $order->get_id() )->get_refunds() );
 	}
@@ -519,7 +535,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_invalid_request', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_invalid_request', $result->get_error_code() );
 		$this->assertSame( 'Engine refused.', $result->get_error_message() );
 		$this->assertSame( 422, $result->get_error_data()['status'] );
 		$this->assertSame( 'new_engine_check', $result->get_error_data()['engine_code'] );
@@ -536,7 +552,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$result = $this->refund( array( 'id' => $order->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_missing_amount', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_missing_amount', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertStringContainsString( 'Send amount, line_items, or both.', $result->get_error_message() );
 		$this->assertNull( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'woocommerce_ability_order_refund_lock_' . $order->get_id() ) ) );
@@ -561,15 +577,15 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_refund_total_exceeds_line', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_refund_total_exceeds_line', $result->get_error_code() );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
 	/**
 	 * @testdox Should refuse allow_duplicate_of when the input does not repeat that refund, and not copy the refund from its ID.
-	 * @testWith [{"amount":"5"}, 0, "woocommerce_ability_order_refund_duplicate_mismatch"]
-	 *           [{"amount":"10"}, 99999999, "woocommerce_ability_order_refund_duplicate_mismatch"]
-	 *           [{}, 0, "woocommerce_ability_order_refund_missing_amount"]
+	 * @testWith [{"amount":"5"}, 0, "woocommerce_ability_duplicate_mismatch"]
+	 *           [{"amount":"10"}, 99999999, "woocommerce_ability_duplicate_mismatch"]
+	 *           [{}, 0, "woocommerce_ability_missing_amount"]
 	 *
 	 * @param array  $input      Input sent with allow_duplicate_of.
 	 * @param int    $allowed_id Refund ID to send, or 0 for the ID of the refund made first.
@@ -614,7 +630,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$refused                      = $this->refund( $input );
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_order_refund_gateway_failed', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_gateway_failed', $refused->get_error_code() );
 		$this->assertCount( 1, $this->gateway->refunded );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 
@@ -641,7 +657,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_in_progress', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_in_progress', $result->get_error_code() );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
@@ -688,7 +704,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_lock_lost', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_lock_lost', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 		$this->assertSame( array(), $this->gateway->refunded );
@@ -763,7 +779,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_incomplete', $result->get_error_code() );
 		$this->assertStringContainsString( 'The payment gateway refunded the payment', $result->get_error_message() );
 		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
 		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
@@ -796,7 +812,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_incomplete', $result->get_error_code() );
 		$this->assertStringContainsString( 'the payment gateway refunded the payment', $result->get_error_message() );
 		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
 		$this->assertSame( array( '10' ), $this->gateway->refunded );
@@ -832,7 +848,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_incomplete', $result->get_error_code() );
 		$this->assertStringContainsString( 'Refund table is read-only.', $result->get_error_message() );
 		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
 		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
@@ -869,10 +885,10 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$override = $this->refund( array_merge( $input, array( 'allow_duplicate_of' => $first['refund']['id'] ) ) );
 
 		$this->assertWPError( $retry );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $retry->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $retry->get_error_code() );
 		$this->assertStringContainsString( 'may have refunded the payment', $retry->get_error_message() );
 		$this->assertWPError( $override );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $override->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $override->get_error_code() );
 		$this->assertSame( array( '10' ), $this->gateway->refunded );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
 	}
@@ -910,7 +926,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
@@ -946,7 +962,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_exceeds_remaining', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_exceeds_remaining', $result->get_error_code() );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 		$this->assertSame( array(), $this->fired );
 	}
@@ -966,14 +982,23 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_gateway_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_gateway_unsupported', $result->get_error_code() );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
 	/**
-	 * @testdox Should delete the refund and fail when the gateway refuses.
+	 * @testdox Should delete the refund and fail when the gateway refuses, and warn about the payment only when an extension listens.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $listens Whether an extension listens on woocommerce_create_refund.
 	 */
-	public function test_gateway_refusal_leaves_no_refund(): void {
+	public function test_gateway_refusal_leaves_no_refund( bool $listens ): void {
+		remove_all_actions( 'woocommerce_create_refund' );
+		if ( $listens ) {
+			add_action( 'woocommerce_create_refund', '__return_null' );
+		}
 		$order                        = $this->create_order_without_lines();
 		$this->gateway->refund_result = new \WP_Error( 'declined', 'Card issuer declined the refund.' );
 
@@ -986,8 +1011,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_gateway_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_gateway_failed', $result->get_error_code() );
 		$this->assertStringContainsString( 'Card issuer declined the refund.', $result->get_error_message() );
+		$this->assertSame( $listens, str_contains( $result->get_error_message(), 'an extension may already have refunded the payment' ) );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 		$this->assertNotContains( 'woocommerce_order_refunded', $this->fired );
 	}
@@ -1210,7 +1236,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
@@ -1248,7 +1274,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$repeat = $this->refund( $quantity );
 
 		$this->assertWPError( $repeat );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $repeat->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $repeat->get_error_code() );
 		$this->assertStringContainsString( 'allow_duplicate_of set to ' . $second['refund']['id'] . '.', $repeat->get_error_message() );
 		$confirmed = $this->refund( $quantity + array( 'allow_duplicate_of' => $second['refund']['id'] ) );
 		$this->assertIsArray( $confirmed, is_wp_error( $confirmed ) ? $confirmed->get_error_message() : '' );
@@ -1317,7 +1343,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$refunds = wc_get_order( $order->get_id() )->get_refunds();
 		$this->assertCount( 1, $refunds );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_incomplete', $result->get_error_code() );
 		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['refund_id'] );
 		$this->assertStringContainsString(
 			$refund_payment ? 'processing refund ' . $refunds[0]->get_id() : 'Refund ' . $refunds[0]->get_id() . ' is still on the order',
@@ -1325,6 +1351,42 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
 		$this->assertStringNotContainsString( 'manually', $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should name the refund that is still on the order when an after-save callback refuses it and an extension stops its deletion.
+	 */
+	public function test_names_the_kept_refund_when_an_after_save_callback_refuses(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'order_refund',
+						'namespace' => 'test-ext',
+						'callback'  => static fn() => new \WP_Error( 'test_no', 'Refunds need a manager.' ),
+					)
+				);
+			}
+		);
+
+		$order = $this->create_order_without_lines();
+		add_filter( 'woocommerce_pre_delete_order_refund', '__return_false' );
+
+		$result = $this->refund(
+			array(
+				'id'             => $order->get_id(),
+				'amount'         => '10',
+				'refund_payment' => true,
+			)
+		);
+
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_order_refund_incomplete', $result->get_error_code() );
+		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['refund_id'] );
+		$this->assertStringContainsString( 'Refunds need a manager.', $result->get_error_message() );
+		$this->assertSame( array(), $this->gateway->refunded );
 	}
 
 	/**
@@ -1351,7 +1413,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		remove_filter( 'query', $break );
 		$wpdb->suppress_errors( $errors );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_lock_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_lock_failed', $result->get_error_code() );
 		$this->assertSame( 500, $result->get_error_data()['status'] );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
@@ -1381,7 +1443,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		remove_filter( 'query', $break );
 		$wpdb->suppress_errors( $errors );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_lock_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_lock_failed', $result->get_error_code() );
 		$this->assertSame( array(), $this->gateway->refunded );
 		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
@@ -1414,7 +1476,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_failed', $result->get_error_code() );
 		$this->assertStringContainsString( 'before it was sent to the payment gateway, so no refund was created and no money was returned', $result->get_error_message() );
 		$this->assertStringContainsString( 'ask the merchant to check it before you refund again', $result->get_error_message() );
 		$this->assertStringContainsString( 'Extension save hook crashed.', $result->get_error_message() );
@@ -1469,7 +1531,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $resaved );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_failed', $result->get_error_code() );
 		$refunds = wc_get_order( $order->get_id() )->get_refunds();
 		$this->assertCount( 1, $refunds );
 		$this->assertSame( $older_id, $refunds[0]->get_id() );
@@ -1519,7 +1581,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertInstanceOf( \WC_Order_Refund::class, $nested );
 		$this->assertTrue( $crashed );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_lost', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_lost', $result->get_error_code() );
 		$this->assertSame( array( '2' ), $this->gateway->refunded );
 		$refunds = wc_get_order( $order->get_id() )->get_refunds();
 		$this->assertCount( 1, $refunds );
@@ -1633,7 +1695,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_failed', $result->get_error_code() );
 		$this->assertSame( $built->get_id(), $result->get_error_data()['refund_id'] );
 		$this->assertStringContainsString( 'could not confirm that it made it', $result->get_error_message() );
 		$this->assertStringNotContainsString( 'no money was returned', $result->get_error_message() );
@@ -1681,11 +1743,11 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertCount( 1, $refunds );
 		$this->assertTrue( $refunds[0]->get_refunded_payment() );
 		$this->assertWPError( $first );
-		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $first->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_incomplete', $first->get_error_code() );
 		$this->assertSame( $refunds[0]->get_id(), $first->get_error_data()['refund_id'] );
 		$this->assertStringNotContainsString( 'no money was returned', $first->get_error_message() );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertSame( array( '5' ), $this->gateway->refunded );
 	}
 
@@ -1714,7 +1776,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertSame( array( '5' ), $this->gateway->refunded );
 	}
 
@@ -1736,7 +1798,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertSame( array( '5' ), $this->gateway->refunded );
 	}
 
@@ -1768,7 +1830,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 
 		$this->assertIsArray( $first, is_wp_error( $first ) ? $first->get_error_message() : '' );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $second->get_error_code() );
 		$this->assertSame( array( '5' ), $this->gateway->refunded );
 	}
 
@@ -1793,7 +1855,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_lost', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_lost', $result->get_error_code() );
 		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
 		$this->assertStringContainsString( 'Payment provider SDK crashed.', $result->get_error_message() );
 		$this->assertSame( array(), $this->gateway->refunded );
@@ -2020,7 +2082,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_incomplete', $result->get_error_code() );
 		$this->assertStringContainsString( 'The payment gateway refunded the payment', $result->get_error_message() );
 		$this->assertStringContainsString( 'Refund storage is read-only.', $result->get_error_message() );
 		$this->assertSame( array( '10' ), $this->gateway->refunded );
@@ -2033,7 +2095,7 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $retry );
-		$this->assertSame( 'woocommerce_ability_order_refund_duplicate', $retry->get_error_code() );
+		$this->assertSame( 'woocommerce_order_refund_duplicate', $retry->get_error_code() );
 		$this->assertStringContainsString( 'may have refunded the payment', $retry->get_error_message() );
 		$this->assertSame( array( '10' ), $this->gateway->refunded );
 	}
