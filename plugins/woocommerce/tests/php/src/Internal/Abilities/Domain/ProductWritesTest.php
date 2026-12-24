@@ -3,9 +3,13 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\AfterCompleteContext;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductUpdate;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -13,6 +17,8 @@ use WC_Unit_Test_Case;
  * Tests for the catalog fields of the product-create and product-update abilities.
  */
 class ProductWritesTest extends WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * An administrator that every test acts as.
@@ -37,6 +43,393 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		parent::setUp();
 
 		wp_set_current_user( self::$administrator_id );
+	}
+
+	/**
+	 * @testdox Should set a store tax class and restore standard rates without silently accepting an unknown slug.
+	 */
+	public function test_product_tax_class(): void {
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'      => 'Book',
+				'tax_class' => 'reduced-rate',
+			)
+		)['product'];
+		$this->assertSame( 'reduced-rate', $created['tax_class'] );
+
+		$id    = array( 'id' => $created['id'] );
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute( $id + array( 'tax_class' => 'missing' ) );
+		$this->assertWPError( $error );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertStringContainsString( 'tax_class', $error->get_error_message() );
+		$this->assertStringContainsString( '"parent"', $error->get_error_message() );
+		$this->assertStringContainsString( '"standard"', $error->get_error_message() );
+		$this->assertSame( 'reduced-rate', $this->query_product( $created['id'] )['tax_class'] );
+
+		$this->execute( 'woocommerce/product-update', $id + array( 'tax_class' => '' ) );
+		$this->assertSame( '', $this->query_product( $created['id'] )['tax_class'] );
+	}
+
+	/**
+	 * @testdox Should identify a field that the product type does not support.
+	 *
+	 * @testWith ["grouped", "tax_class", "reduced-rate"]
+	 *           ["external", "backorders", "yes"]
+	 *           ["grouped", "low_stock_amount", 2]
+	 *           ["simple", "default_attributes", []]
+	 *
+	 * @param string $type  Product type.
+	 * @param string $field Input field.
+	 * @param mixed  $value Field value.
+	 */
+	public function test_unsupported_product_field( string $type, string $field, $value ): void {
+		$error = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name' => 'Shirt',
+				'type' => $type,
+				$field => $value,
+			)
+		);
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'woocommerce_product_field_unsupported', $error->get_error_code() );
+		$this->assertStringContainsString( $field, $error->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should preselect any subset of variation options before variations exist, replace it, and clear it.
+	 */
+	public function test_product_default_attributes(): void {
+		$color   = WC_Helper_Product::create_attribute( 'color', array( 'red', 'blue' ) );
+		$size    = array(
+			'name'   => 'Size',
+			'option' => 'M',
+		);
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'               => 'Shirt',
+				'type'               => 'variable',
+				'default_attributes' => array( $size ),
+				'attributes'         => array(
+					array(
+						'name'    => 'Size',
+						'options' => array( 'S', 'M' ),
+					),
+					array(
+						'id'      => $color['attribute_id'],
+						'options' => array( 'red' ),
+					),
+				),
+			)
+		)['product'];
+
+		$id      = array( 'id' => $created['id'] );
+		$default = $this->query_product( $created['id'] )['default_attributes'][0];
+		$this->assertSame( 0, $default['id'] );
+		$this->assertSame( 'Size', $default['name'] );
+		$this->assertSame( 'M', $default['option'] );
+
+		$pick  = array(
+			'id'     => $color['attribute_id'],
+			'option' => 'blue',
+		);
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute( $id + array( 'default_attributes' => array( $pick ) ) );
+		$this->assertWPError( $error );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertStringContainsString( 'default_attributes', $error->get_error_message() );
+		$this->assertSame( 'M', $this->query_product( $created['id'] )['default_attributes'][0]['option'] );
+
+		$pick['option'] = 'red';
+		$updated        = $this->execute( 'woocommerce/product-update', $id + array( 'default_attributes' => array( $pick ) ) );
+		$defaults       = $updated['product']['default_attributes'];
+		$this->assertCount( 1, $defaults );
+		$this->assertSame( $color['attribute_id'], $defaults[0]['id'] );
+		$this->assertSame( 'red', $defaults[0]['option'] );
+
+		$this->execute(
+			'woocommerce/product-update',
+			$id + array(
+				'default_attributes' => array(),
+				'variations'         => array(
+					array(
+						'attributes' => array( $size, $pick ),
+					),
+				),
+			)
+		);
+		$this->assertSame( array(), $this->query_product( $created['id'] )['default_attributes'] );
+	}
+
+	/**
+	 * @testdox Should omit an unavailable default after an attributes-only update and keep other selections.
+	 *
+	 * @testWith [["S"], true]
+	 *           [["S", "M"], false]
+	 *
+	 * @param string[] $options   Remaining size options.
+	 * @param bool     $variation Whether variations still use Size.
+	 */
+	public function test_unavailable_default_attributes( array $options, bool $variation ): void {
+		$color   = array(
+			'name'    => 'Color',
+			'options' => array( 'Red', 'Blue' ),
+		);
+		$size    = array(
+			'name'    => 'Size',
+			'options' => array( 'S', 'M' ),
+		);
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'               => 'Shirt',
+				'type'               => 'variable',
+				'attributes'         => array( $size, $color ),
+				'default_attributes' => array(
+					array(
+						'name'   => 'Size',
+						'option' => 'M',
+					),
+					array(
+						'name'   => 'Color',
+						'option' => 'Red',
+					),
+				),
+			)
+		)['product'];
+		$this->assertCount( 2, $created['default_attributes'] );
+
+		$size['options']   = $options;
+		$size['variation'] = $variation;
+		$updated           = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['id'],
+				'attributes' => array( $size, $color ),
+			)
+		)['product'];
+
+		foreach ( array( $updated, $this->query_product( $created['id'] ) ) as $product ) {
+			$this->assertCount( 1, $product['default_attributes'] );
+			$this->assertSame( 'Color', $product['default_attributes'][0]['name'] );
+			$this->assertSame( 'Red', $product['default_attributes'][0]['option'] );
+		}
+	}
+
+	/**
+	 * @testdox Should accept a stored encoded local option as a default without changing it.
+	 */
+	public function test_encoded_default_attribute(): void {
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'Size' );
+		$attribute->set_options( array( 'M%20Tall' ) );
+		$attribute->set_variation( true );
+		$product = new \WC_Product_Variable();
+		$product->set_name( 'Shirt' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$read    = $this->query_product( $product->get_id() );
+		$option  = $read['attributes'][0]['options'][0];
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                 => $product->get_id(),
+				'default_attributes' => array(
+					array(
+						'name'   => 'Size',
+						'option' => $option,
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'M%20Tall', $updated['product']['default_attributes'][0]['option'] );
+		$this->assertSame( 'M%20Tall', wc_get_product( $product->get_id() )->get_default_attributes( 'edit' )['size'] );
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'                 => $product->get_id(),
+				'default_attributes' => array(
+					array(
+						'name'   => 'Size',
+						'option' => 'M%20Unknown',
+					),
+				),
+			)
+		);
+		$this->assertWPError( $error );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertStringContainsString( 'default_attributes', $error->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should skip a scalar attribute when formatting defaults while preserving other filtered selections.
+	 * @testWith ["woocommerce/products-query"]
+	 *           ["woocommerce/product-update"]
+	 * @param string $ability Ability to call.
+	 */
+	public function test_filtered_default_attributes( string $ability ): void {
+		$size    = WC_Helper_Product::create_attribute( 'size', array( 's', 'm' ) );
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'               => 'Shirt',
+				'type'               => 'variable',
+				'attributes'         => array(
+					array(
+						'id'      => $size['attribute_id'],
+						'options' => array( 's', 'm' ),
+					),
+					array(
+						'name'    => 'Color',
+						'options' => array( 'Red', 'Blue' ),
+					),
+				),
+				'default_attributes' => array(
+					array(
+						'id'     => $size['attribute_id'],
+						'option' => 'm',
+					),
+					array(
+						'name'   => 'Color',
+						'option' => 'Red',
+					),
+				),
+			)
+		)['product'];
+		add_filter(
+			'woocommerce_product_get_attributes',
+			static function ( $attributes ) {
+				$attributes['pa_size'] = 'm';
+				return $attributes;
+			}
+		);
+		add_filter(
+			'woocommerce_product_get_default_attributes',
+			static function ( $defaults ) {
+				$defaults['color'] = 'Blue';
+				return $defaults;
+			}
+		);
+
+		$input = array( 'id' => $created['id'] );
+		if ( 'woocommerce/product-update' === $ability ) {
+			$input['name'] = 'Updated shirt';
+		}
+		$result   = $this->execute( $ability, $input );
+		$response = $result['product'] ?? $result['products'][0];
+
+		$this->assertCount( 1, $response['default_attributes'] );
+		$this->assertSame( 'Color', $response['default_attributes'][0]['name'] );
+		$this->assertSame( 'Blue', $response['default_attributes'][0]['option'] );
+		$this->assertSame( $input['name'] ?? 'Shirt', wc_get_product( $created['id'] )->get_name() );
+	}
+
+	/**
+	 * @testdox Should give extension callbacks replacement defaults after every parent sync path.
+	 *
+	 * @testWith [false, false, false]
+	 *           [false, false, true]
+	 *           [false, true, false]
+	 *           [false, true, true]
+	 *           [true, false, false]
+	 *           [true, false, true]
+	 *           [true, true, false]
+	 *           [true, true, true]
+	 *
+	 * @param bool $changes_type Whether the product changes from simple to variable.
+	 * @param bool $saves_variation Whether a nested variation is created.
+	 * @param bool $keeps_size Whether one default remains instead of clearing all.
+	 */
+	public function test_replacement_defaults_in_callbacks( bool $changes_type, bool $saves_variation, bool $keeps_size ): void {
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'       => 'Shirt',
+				'type'       => 'variable',
+				'attributes' => array(
+					array(
+						'name'    => 'Size',
+						'options' => array( 'M' ),
+					),
+					array(
+						'name'    => 'Color',
+						'options' => array( 'Red' ),
+					),
+				),
+			)
+		)['product'];
+		$product = $changes_type ? new \WC_Product_Simple( $created['id'] ) : wc_get_product( $created['id'] );
+		$product->set_default_attributes(
+			array(
+				'size'  => 'M',
+				'color' => 'Red',
+			)
+		);
+		$product->save();
+		$seen = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$seen ) {
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$seen ) {
+							$seen['save'] = $context->primary()->get_default_attributes( 'edit' );
+							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_after_complete(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterCompleteContext $context ) use ( &$seen ) {
+							$seen['complete'] = $context->primary()->get_default_attributes( 'edit' );
+						},
+					)
+				);
+			}
+		);
+		$input = array(
+			'id'                 => $created['id'],
+			'type'               => 'variable',
+			'default_attributes' => $keeps_size ? array(
+				array(
+					'name'   => 'Size',
+					'option' => 'M',
+				),
+			) : array(),
+		);
+		if ( $saves_variation ) {
+			$input['variations'] = array(
+				array(
+					'attributes' => array(
+						array(
+							'name'   => 'Size',
+							'option' => 'M',
+						),
+						array(
+							'name'   => 'Color',
+							'option' => 'Red',
+						),
+					),
+				),
+			);
+		}
+		$updated  = $this->execute( 'woocommerce/product-update', $input );
+		$expected = $keeps_size ? array( 'size' => 'M' ) : array();
+
+		$this->assertSame( $expected, wc_get_product( $created['id'] )->get_default_attributes( 'edit' ) );
+		$this->assertCount( $keeps_size ? 1 : 0, $updated['product']['default_attributes'] );
+		$this->assertSame(
+			array(
+				'save'     => $expected,
+				'complete' => $expected,
+			),
+			$seen
+		);
 	}
 
 	/**
@@ -551,6 +944,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 				'images'            => array( $image ),
 				'featured'          => true,
 				'tax_status'        => ProductTaxStatus::NONE,
+				'tax_class'         => 'reduced-rate',
 				'sold_individually' => true,
 				'weight'            => '0.3',
 				'shipping_class'    => 'bulky',
@@ -569,6 +963,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 							),
 						),
 						'regular_price' => '10',
+						'tax_class'     => 'zero-rate',
 					),
 				),
 			)
@@ -581,6 +976,47 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$variation = wc_get_product( $created['variation_ids'][0] );
 
+		$this->assertSame( 'zero-rate', $variation->get_tax_class( 'edit' ) );
+		$this->assertSame( 'zero-rate', $variation->get_tax_class() );
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['id'],
+				'variations' => array(
+					array(
+						'id'        => $variation->get_id(),
+						'tax_class' => 'parent',
+					),
+				),
+			)
+		);
+		$this->assertSame( 'parent', $updated['variations'][0]['tax_class'] );
+		$variation = wc_get_product( $variation->get_id() );
+		$this->assertSame( 'parent', $variation->get_tax_class( 'edit' ) );
+		$this->assertSame( 'reduced-rate', $variation->get_tax_class() );
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'        => $variation->get_id(),
+				'tax_class' => 'zero-rate',
+			)
+		);
+		$this->assertSame( 'zero-rate', $updated['product']['tax_class'] );
+		$variation = wc_get_product( $variation->get_id() );
+		$this->assertSame( 'zero-rate', $variation->get_tax_class( 'edit' ) );
+		$this->assertSame( 'zero-rate', $variation->get_tax_class() );
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'        => $variation->get_id(),
+				'tax_class' => 'parent',
+			)
+		);
+		$this->assertSame( 'parent', $updated['product']['tax_class'] );
+		$this->assertSame( 'parent', $this->query_product( $variation->get_id() )['tax_class'] );
+		$variation = wc_get_product( $variation->get_id() );
+		$this->assertSame( 'parent', $variation->get_tax_class( 'edit' ) );
+		$this->assertSame( 'reduced-rate', $variation->get_tax_class() );
 		$this->assertSame( ProductTaxStatus::NONE, $variation->get_tax_status(), 'A variation reads its tax status from the parent.' );
 		$this->assertTrue( $variation->get_sold_individually() );
 		$this->assertSame( '0.3', $variation->get_weight() );
@@ -1423,6 +1859,106 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should change backorders and the low stock threshold, distinguishing zero from the store default.
+	 */
+	public function test_product_stock_settings(): void {
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'             => 'Shirt',
+				'manage_stock'     => true,
+				'backorders'       => 'notify',
+				'low_stock_amount' => 5,
+			)
+		)['product'];
+		$this->assertSame( 'notify', $created['backorders'] );
+		$this->assertSame( 5, $created['low_stock_amount'] );
+
+		$id = array( 'id' => $created['id'] );
+		$this->execute(
+			'woocommerce/product-update',
+			$id + array(
+				'backorders'       => 'yes',
+				'low_stock_amount' => 0,
+			)
+		);
+		$stored = $this->query_product( $created['id'] );
+		$this->assertSame( 'yes', $stored['backorders'] );
+		$this->assertSame( 0, $stored['low_stock_amount'] );
+
+		$this->execute( 'woocommerce/product-update', $id + array( 'low_stock_amount' => null ) );
+		$this->assertArrayNotHasKey( 'low_stock_amount', $this->query_product( $created['id'] ) );
+	}
+
+	/**
+	 * @testdox Should allow clearing a saved threshold after the store stops tracking stock.
+	 */
+	public function test_clear_low_stock_amount_without_tracking(): void {
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'     => true,
+				'low_stock_amount' => 5,
+			)
+		);
+		update_option( 'woocommerce_manage_stock', 'no' );
+
+		$id = array( 'id' => $product->get_id() );
+		$this->assertSame( 5, $this->query_product( $product->get_id() )['low_stock_amount'] );
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute( $id + array( 'low_stock_amount' => 0 ) );
+		$this->assertWPError( $error );
+		$this->assertSame( 'woocommerce_ability_product_stock_management_required', $error->get_error_code() );
+
+		$this->execute( 'woocommerce/product-update', $id + array( 'low_stock_amount' => null ) );
+		$this->assertArrayNotHasKey( 'low_stock_amount', $this->query_product( $product->get_id() ) );
+	}
+
+	/**
+	 * @testdox Should reject negative thresholds without clearing the saved threshold.
+	 */
+	public function test_negative_low_stock_amount_is_invalid(): void {
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'     => true,
+				'low_stock_amount' => 5,
+			)
+		);
+		$error   = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'               => $product->get_id(),
+				'low_stock_amount' => -1,
+			)
+		);
+
+		$this->assertWPError( $error );
+		$this->assertStringContainsString( 'low_stock_amount', $error->get_error_message() );
+		$this->assertSame( 5, $this->query_product( $product->get_id() )['low_stock_amount'] );
+	}
+
+	/**
+	 * @testdox Should explain which stock field needs stock tracking.
+	 *
+	 * @testWith ["backorders", "notify"]
+	 *           ["low_stock_amount", 5]
+	 *
+	 * @param string $field Stock field.
+	 * @param mixed  $value Field value.
+	 */
+	public function test_stock_settings_require_tracking( string $field, $value ): void {
+		$error = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'name' => 'Shirt',
+				$field => $value,
+			)
+		);
+		$this->assertWPError( $error );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertStringContainsString( $field, $error->get_error_message() );
+		$this->assertStringContainsString( 'manage_stock', $error->get_error_message() );
+	}
+
+	/**
 	 * @testdox Should set the stock of a variable product, which its variations use, and refuse a stock status for it.
 	 */
 	public function test_variable_product_stock_fields(): void {
@@ -1469,6 +2005,17 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'outofstock', $updated['stock_status'] );
 		$this->assertSame( 0, $variation->get_stock_quantity(), 'A variation without its own stock uses the stock of the product.' );
 		$this->assertFalse( $variation->is_in_stock() );
+
+		$input = array(
+			'id'         => $variation->get_id(),
+			'backorders' => 'yes',
+		);
+		$error = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
+		$this->assertWPError( $error );
+		$this->assertStringContainsString( 'manage_stock', $error->get_error_message() );
+
+		$updated = $this->execute( 'woocommerce/product-update', $input + array( 'manage_stock' => true ) );
+		$this->assertSame( 'yes', $updated['product']['backorders'] );
 
 		$status = wp_get_ability( 'woocommerce/product-update' )->execute(
 			array(
