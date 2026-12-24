@@ -2125,6 +2125,149 @@ class WC_Product_Variable_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Create a variable product that manages stock at product level, with one variation per price.
+	 *
+	 * @param int      $stock_quantity Parent stock quantity.
+	 * @param string[] $prices         Variation prices.
+	 * @return WC_Product_Variable
+	 */
+	private function create_variable_product_with_managed_stock( int $stock_quantity, array $prices ): WC_Product_Variable {
+		$product = new WC_Product_Variable();
+		$product->set_name( 'Parent managed stock' );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( $stock_quantity );
+		$product->save();
+
+		foreach ( $prices as $price ) {
+			$variation = new WC_Product_Variation();
+			$variation->set_parent_id( $product->get_id() );
+			$variation->save();
+
+			// The product editor creates variations first and saves their prices in a later request.
+			$variation = wc_get_product( $variation->get_id() );
+			$variation->set_regular_price( $price );
+			$variation->save();
+		}
+
+		return WC_Product_Variable::sync( $product->get_id() );
+	}
+
+	/**
+	 * @testdox A parent that manages stock shows its variations and prices again once it is available, when out of stock items are hidden.
+	 *
+	 * @testWith [43, "no", "instock"]
+	 *           [0, "yes", "onbackorder"]
+	 *
+	 * @param int    $stock_quantity  New parent stock quantity.
+	 * @param string $backorders      New parent backorders setting.
+	 * @param string $expected_status Expected parent stock status.
+	 */
+	public function test_restocking_parent_restores_hidden_variations_and_prices( int $stock_quantity, string $backorders, string $expected_status ): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_hide_out_of_stock_items', 'yes' );
+		$product    = $this->create_variable_product_with_managed_stock( 0, array( '10', '20' ) );
+		$product_id = $product->get_id();
+		$child_ids  = $product->get_children();
+
+		$this->assertCount( 2, $child_ids );
+		$this->assertSame( array(), wc_get_product( $product_id )->get_visible_children(), 'Variations saved while the parent is sold out should be hidden.' );
+
+		$product = wc_get_product( $product_id );
+		$product->set_stock_quantity( $stock_quantity );
+		$product->set_backorders( $backorders );
+		$product->save();
+
+		$product = wc_get_product( $product_id );
+		$lookup  = $wpdb->get_row( $wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product_id ) );
+
+		$this->assertSame( $expected_status, $product->get_stock_status() );
+		$this->assertSame( $child_ids, $product->get_visible_children(), 'Restocked variations should be visible.' );
+		$this->assertSame( array_combine( $child_ids, array( '10.00', '20.00' ) ), $product->get_variation_prices()['price'], 'The price range should use all restocked variations.' );
+		$this->assertTrue( $product->is_purchasable(), 'The restocked product should be purchasable.' );
+		$this->assertSame( array( '10', '20' ), get_post_meta( $product_id, '_price', false ), 'The parent should store the prices used for sorting.' );
+		$this->assertSame( array( 10.0, 20.0 ), array( (float) $lookup->min_price, (float) $lookup->max_price ), 'The lookup table should have the restored price range.' );
+	}
+
+	/**
+	 * @testdox Restocking a parent does not keep a price range that was cached during the save, before its variations were restored.
+	 */
+	public function test_restocking_parent_discards_prices_cached_during_save(): void {
+		update_option( 'woocommerce_hide_out_of_stock_items', 'yes' );
+		$product    = $this->create_variable_product_with_managed_stock( 5, array( '10', '20' ) );
+		$product_id = $product->get_id();
+		$child_ids  = $product->get_children();
+
+		wc_update_product_stock( $product_id, 0 );
+		$variation = wc_get_product( $child_ids[0] );
+		$variation->set_description( 'Edited while sold out' );
+		$variation->save();
+		$this->assertSame( array( $child_ids[1] ), wc_get_product( $product_id )->get_visible_children(), 'Only the edited variation should be hidden.' );
+
+		add_action(
+			'woocommerce_update_product',
+			static function ( $updated_product_id ) {
+				wc_get_product( $updated_product_id )->get_price_html();
+			}
+		);
+		$product = wc_get_product( $product_id );
+		$this->assertSame( array( $child_ids[1] => '20.00' ), $product->get_variation_prices()['price'] );
+		$product->set_stock_quantity( 5 );
+		$product->save();
+
+		$expected_prices = array_combine( $child_ids, array( '10.00', '20.00' ) );
+		$this->assertSame( $expected_prices, $product->get_variation_prices()['price'], 'The saved object should not keep the old prices.' );
+		$this->assertSame( $expected_prices, wc_get_product( $product_id )->get_variation_prices()['price'], 'A reloaded product should not use the old cached prices.' );
+	}
+
+	/**
+	 * @testdox Saving an available parent repairs variations that an earlier restock left hidden.
+	 */
+	public function test_saving_available_parent_repairs_variations_left_hidden(): void {
+		update_option( 'woocommerce_hide_out_of_stock_items', 'yes' );
+		$product    = $this->create_variable_product_with_managed_stock( 43, array( '10', '20' ) );
+		$product_id = $product->get_id();
+		$child_ids  = $product->get_children();
+
+		// Recreate the data that a restock left behind before WooCommerce removed the term.
+		foreach ( $child_ids as $child_id ) {
+			wp_set_object_terms( $child_id, ProductStockStatus::OUT_OF_STOCK, 'product_visibility' );
+		}
+		wc_delete_product_transients( $product_id );
+		$broken_product = new WC_Product_Variable( $product_id );
+		( new WC_Product_Variable_Data_Store_CPT() )->sync_price( $broken_product );
+		$this->assertSame( array(), $broken_product->get_visible_children() );
+		$this->assertSame( array(), get_post_meta( $product_id, '_price', false ) );
+
+		wc_update_product_stock( $product_id, 42 );
+
+		$product = wc_get_product( $product_id );
+		$this->assertSame( $child_ids, $product->get_visible_children() );
+		$this->assertSame( array( '10', '20' ), get_post_meta( $product_id, '_price', false ) );
+	}
+
+	/**
+	 * @testdox Restocking a parent keeps a sold out variation hidden when the variation manages its own stock.
+	 */
+	public function test_restocking_parent_keeps_sold_out_variation_with_own_stock_hidden(): void {
+		update_option( 'woocommerce_hide_out_of_stock_items', 'yes' );
+		$product    = $this->create_variable_product_with_managed_stock( 0, array( '10', '20' ) );
+		$product_id = $product->get_id();
+		$child_ids  = $product->get_children();
+
+		$variation = wc_get_product( $child_ids[0] );
+		$variation->set_manage_stock( true );
+		$variation->set_stock_quantity( 0 );
+		$variation->save();
+
+		wc_update_product_stock( $product_id, 5 );
+
+		$product = wc_get_product( $product_id );
+		$this->assertSame( array( $child_ids[1] ), $product->get_visible_children() );
+		$this->assertSame( array( $child_ids[1] => '20.00' ), $product->get_variation_prices()['price'] );
+	}
+
+	/**
 	 * @testdox sync_price skips empty-string and SQL-NULL prices while still storing valid sibling prices from the same set.
 	 */
 	public function test_sync_price_stores_valid_prices_when_mixed_with_empty(): void {
