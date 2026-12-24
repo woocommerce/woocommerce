@@ -42,6 +42,16 @@ final class ProductFilterRemovableChips extends AbstractBlock {
 			$style   = $tags->get_attribute( 'style' );
 		}
 
+		// The border color reaches the chips through a variable in the saved markup, so only the other border styles go on each chip.
+		$item_border = $attributes['style']['border'] ?? null;
+		if ( is_array( $item_border ) ) {
+			unset( $item_border['color'] );
+			foreach ( array( 'top', 'right', 'bottom', 'left' ) as $side ) {
+				unset( $item_border[ $side ]['color'] );
+			}
+		}
+		$item_style = wp_style_engine_get_styles( array( 'border' => $item_border ) )['css'] ?? '';
+
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filters',
 			'data-wp-key'         => wp_unique_prefixed_id( $this->get_full_block_name() ),
@@ -58,7 +68,7 @@ final class ProductFilterRemovableChips extends AbstractBlock {
 					data-wp-each--item="state.removableItems"
 					data-wp-each-key="context.item.id"
 				>
-					<li class="wc-block-product-filter-removable-chips__item">
+					<li class="wc-block-product-filter-removable-chips__item"<?php echo $item_style ? ' style="' . esc_attr( $item_style ) . '"' : ''; ?>>
 						<span class="wc-block-product-filter-removable-chips__label" data-wp-text="context.item.label"></span>
 						<button
 							type="button"
@@ -79,7 +89,7 @@ final class ProductFilterRemovableChips extends AbstractBlock {
 						$item['label']
 					);
 					?>
-					<li class="wc-block-product-filter-removable-chips__item" data-wp-each-child
+					<li class="wc-block-product-filter-removable-chips__item"<?php echo $item_style ? ' style="' . esc_attr( $item_style ) . '"' : ''; ?> data-wp-each-child
 						<?php echo wp_interactivity_data_wp_context( array( 'item' => $item ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 					>
 						<span class="wc-block-product-filter-removable-chips__label">

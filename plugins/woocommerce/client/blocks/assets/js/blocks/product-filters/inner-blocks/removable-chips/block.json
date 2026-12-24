@@ -17,28 +17,30 @@
 				"type": "flex"
 			}
 		},
-		"interactivity": true
-	},
-	"usesContext": [ "queryId", "woocommerce/removableItems" ],
-	"attributes": {
-		"chipText": {
-			"type": "string"
+		"interactivity": true,
+		"color": {
+			"text": true,
+			"background": true,
+			"__experimentalSkipSerialization": true,
+			"__experimentalDefaultControls": {
+				"text": true,
+				"background": true
+			}
 		},
-		"customChipText": {
-			"type": "string"
-		},
-		"chipBackground": {
-			"type": "string"
-		},
-		"customChipBackground": {
-			"type": "string"
-		},
-		"chipBorder": {
-			"type": "string"
-		},
-		"customChipBorder": {
-			"type": "string"
+		"__experimentalBorder": {
+			"color": true,
+			"radius": true,
+			"width": true,
+			"style": true,
+			"__experimentalSkipSerialization": true,
+			"__experimentalDefaultControls": {
+				"color": true
+			}
 		}
 	},
+	"selectors": {
+		"border": ".wp-block-woocommerce-product-filter-removable-chips .wc-block-product-filter-removable-chips__item"
+	},
+	"usesContext": [ "queryId", "woocommerce/removableItems" ],
 	"style": "file:../woocommerce/product-filter-removable-chips-style.css"
 }
