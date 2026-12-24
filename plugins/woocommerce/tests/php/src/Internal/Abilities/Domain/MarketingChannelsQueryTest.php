@@ -197,6 +197,26 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should still report an unreadable channel and list the others when the logger fails too.
+	 */
+	public function test_lists_other_channels_when_the_logger_throws(): void {
+		$broken = $this->createMock( MarketingChannelInterface::class );
+		$broken->method( 'get_slug' )->willReturn( 'broken' );
+		$broken->method( 'get_name' )->willThrowException( new \RuntimeException( 'Token expired.' ) );
+		$google = $this->create_channel( 'google' );
+		add_filter( 'woocommerce_marketing_channels', static fn() => array( $broken, $google ) );
+		$logger = $this->createMock( \WC_Logger_Interface::class );
+		$logger->method( 'error' )->willThrowException( new \RuntimeException( 'Disk full.' ) );
+		add_filter( 'woocommerce_logging_class', static fn() => $logger );
+
+		$result = $this->sut->execute();
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( array( 'google' ), array_column( $result['channels'], 'slug' ) );
+		$this->assertSame( array( 'broken' ), $result['unreadable_channels'] );
+	}
+
+	/**
 	 * @testdox Should skip a filtered entry that is not a marketing channel.
 	 */
 	public function test_skips_entries_that_are_not_channels(): void {

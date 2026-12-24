@@ -218,13 +218,17 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 	 * @param \Throwable $error   What the extension threw.
 	 */
 	private static function log_failure( string $message, \Throwable $error ): void {
-		wc_get_logger()->error(
-			$message . ' ' . $error->getMessage(),
-			array(
-				'source'    => 'marketing-channels',
-				'exception' => $error,
-			)
-		);
+		try {
+			wc_get_logger()->error(
+				$message . ' ' . $error->getMessage(),
+				array(
+					'source'    => 'marketing-channels',
+					'exception' => $error,
+				)
+			);
+		} catch ( \Throwable $logging_error ) {
+			unset( $logging_error );
+		}
 	}
 
 	/**
