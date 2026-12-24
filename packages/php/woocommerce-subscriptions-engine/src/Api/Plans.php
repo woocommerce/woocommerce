@@ -223,7 +223,7 @@ final class Plans {
 	 * @return int|null The meta row id; null when `$unique` and the key exists.
 	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no plan of that extension has the id.
-	 * @throws RuntimeException If the key has characters the meta_key column cannot store, the column cannot be checked, or a read or write fails.
+	 * @throws RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
 	public static function add_meta( int $plan_id, string $extension_slug, string $key, $value, bool $unique = false ): ?int {
 		self::assert_scope( $extension_slug, $key );
@@ -245,7 +245,7 @@ final class Plans {
 	 * @return bool True when a value was added or changed; false when nothing changed.
 	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no plan of that extension has the id.
-	 * @throws RuntimeException If the key has characters the meta_key column cannot store, the column cannot be checked, or a read or write fails.
+	 * @throws RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
 	public static function update_meta( int $plan_id, string $extension_slug, string $key, $value, $prev_value = null ): bool {
 		self::assert_scope( $extension_slug, $key );
@@ -265,6 +265,7 @@ final class Plans {
 	 *                               Any other value ('' and false included) matches literally.
 	 * @return bool True when at least one value was deleted; false also when no plan of that extension has the id.
 	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
+	 * @throws RuntimeException If the delete fails.
 	 */
 	public static function delete_meta( int $plan_id, string $extension_slug, string $key, $value = null ): bool {
 		self::assert_scope( $extension_slug, $key );

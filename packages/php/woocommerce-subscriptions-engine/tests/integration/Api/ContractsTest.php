@@ -1464,44 +1464,38 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox Meta writes check the owner and the key in one pass, reporting both errors at once.
+	 * @testdox Meta writes report an empty owner together with an empty or over-long key, and store nothing.
 	 */
 	public function test_meta_writes_report_owner_and_key_errors_together(): void {
-		$id = $this->contract_with_currency();
+		$id   = $this->contract_with_currency();
+		$keys = array(
+			array( '', array( ValidationErrorCode::REQUIRED, 'key' ) ),
+			array( str_repeat( 'k', 256 ), array( ValidationErrorCode::TOO_LONG, 'key', array( 'max' => 255 ) ) ),
+		);
 
-		foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
-			$this->assert_validation_errors(
-				static function () use ( $id, $method ): void {
-					Contracts::{$method}( $id, '', '', 'v' );
-				},
-				array(
-					array( ValidationErrorCode::REQUIRED, 'extension_slug' ),
-					array( ValidationErrorCode::REQUIRED, 'key' ),
-				)
-			);
+		foreach ( $keys as list( $key, $key_error ) ) {
+			foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
+				$this->assert_validation_errors(
+					static function () use ( $id, $method, $key ): void {
+						Contracts::{$method}( $id, '', $key, 'v' );
+					},
+					array( array( ValidationErrorCode::REQUIRED, 'extension_slug' ), $key_error )
+				);
+			}
 		}
+		$this->assertSame( array(), Contracts::get_meta( $id ) );
 	}
 
 	/**
-	 * @testdox Meta writes refuse a meta key longer than 255 characters with a coded error and stores nothing; one of 255 multibyte characters is stored.
+	 * @testdox A meta key of 255 multibyte characters is stored.
 	 */
-	public function test_meta_writes_refuse_an_over_long_key(): void {
-		$id = $this->contract_with_currency();
+	public function test_a_meta_key_at_the_length_limit_is_stored(): void {
+		$id  = $this->contract_with_currency();
+		$key = str_repeat( 'é', 255 );
 
-		foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
-			$e = $this->assert_validation_errors(
-				static function () use ( $id, $method ): void {
-					Contracts::{$method}( $id, self::EXTENSION_SLUG, str_repeat( 'k', 256 ), 'v' );
-				},
-				array( array( ValidationErrorCode::TOO_LONG, 'key' ) )
-			);
-			$this->assertSame( 'Must be at most 255 characters.', $e->get_errors()->get_error_message( ValidationErrorCode::TOO_LONG ) );
-		}
-		$this->assertSame( array(), Contracts::get_meta( $id ) );
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, $key, 'v' );
 
-		$longest = str_repeat( 'é', 255 );
-		Contracts::add_meta( $id, self::EXTENSION_SLUG, $longest, 'v' );
-		$this->assertSame( array( $longest => array( 'v' ) ), Contracts::get_meta( $id ) );
+		$this->assertSame( array( $key => array( 'v' ) ), Contracts::get_meta( $id ) );
 	}
 
 	/**

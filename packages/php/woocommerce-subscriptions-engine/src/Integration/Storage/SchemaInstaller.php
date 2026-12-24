@@ -263,6 +263,8 @@ final class SchemaInstaller {
   KEY extension_status (extension_slug, status)
 ) {$collate};";
 
+		// Keep the `meta_key` widths, here and in the contract meta table, in step with
+		// ArgumentValidator::META_KEY_MAX_LENGTH.
 		$plan_meta_sql = "CREATE TABLE {$plan_meta} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id BIGINT UNSIGNED NOT NULL,

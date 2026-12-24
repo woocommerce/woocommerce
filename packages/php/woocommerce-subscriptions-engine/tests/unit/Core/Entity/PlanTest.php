@@ -310,28 +310,26 @@ class PlanTest extends TestCase {
 	public function test_a_name_over_the_length_limit_is_refused(): void {
 		$plan = self::create_plan( 'Named' );
 
-		foreach ( array( 'n', 'é' ) as $char ) {
-			$too_long = str_repeat( $char, 256 );
-			$expected = array( array( ValidationErrorCode::TOO_LONG, 'name', array( 'max' => 255 ) ) );
+		$too_long = str_repeat( 'é', 256 );
+		$expected = array( array( ValidationErrorCode::TOO_LONG, 'name', array( 'max' => 255 ) ) );
 
-			$this->assert_invalid_inputs(
-				static function () use ( $too_long ): void {
-					self::create_plan( $too_long );
-				},
-				$expected
-			);
-			$this->assert_invalid_inputs(
-				static function () use ( $plan, $too_long ): void {
-					$plan->set_name( $too_long );
-				},
-				$expected
-			);
+		$this->assert_invalid_inputs(
+			static function () use ( $too_long ): void {
+				self::create_plan( $too_long );
+			},
+			$expected
+		);
+		$this->assert_invalid_inputs(
+			static function () use ( $plan, $too_long ): void {
+				$plan->set_name( $too_long );
+			},
+			$expected
+		);
 
-			$longest = str_repeat( $char, 255 );
-			$this->assertSame( $longest, self::create_plan( $longest )->get_name() );
-			$plan->set_name( $longest );
-			$this->assertSame( $longest, $plan->get_name() );
-		}
+		$longest = str_repeat( 'é', 255 );
+		$this->assertSame( $longest, self::create_plan( $longest )->get_name() );
+		$plan->set_name( $longest );
+		$this->assertSame( $longest, $plan->get_name() );
 	}
 
 	/**

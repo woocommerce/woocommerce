@@ -597,7 +597,7 @@ final class Contracts {
 	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key has characters the meta_key column cannot store, the column cannot be checked, or a read or write fails.
+	 * @throws \RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
 	public static function add_meta( int $contract_id, string $extension_slug, string $key, $value, bool $unique = false, ?ContractLock $lock = null ): ?int {
 		self::assert_scope( $extension_slug, $key );
@@ -621,7 +621,7 @@ final class Contracts {
 	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key has characters the meta_key column cannot store, the column cannot be checked, or a read or write fails.
+	 * @throws \RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
 	public static function update_meta( int $contract_id, string $extension_slug, string $key, $value, $prev_value = null, ?ContractLock $lock = null ): bool {
 		self::assert_scope( $extension_slug, $key );
@@ -644,6 +644,7 @@ final class Contracts {
 	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
+	 * @throws \RuntimeException If the delete fails, or a read or write of the internal lock.
 	 */
 	public static function delete_meta( int $contract_id, string $extension_slug, string $key, $value = null, ?ContractLock $lock = null ): bool {
 		self::assert_scope( $extension_slug, $key );
