@@ -159,9 +159,16 @@ const getPayloadProductId = (
  *
  * @param payload The payload of an add.
  * @return A plain copy that shares no object with it.
+ * @throws {Error} When JSON cannot carry the payload as an object, such as one
+ *                 whose `toJSON` gives `null`.
  */
-const copyPayload = ( payload: AddCartItemPayload ): AddCartItemPayload =>
-	JSON.parse( JSON.stringify( payload ) );
+const copyPayload = ( payload: AddCartItemPayload ): AddCartItemPayload => {
+	const copy = JSON.parse( JSON.stringify( payload ) );
+	if ( copy === null || typeof copy !== 'object' ) {
+		throw new Error( 'The JSON of the payload is not an object.' );
+	}
+	return copy;
+};
 
 /**
  * Builds the `add-item` request body and the pending line of an add.
