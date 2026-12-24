@@ -2212,10 +2212,18 @@ class WC_Product_Variable_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		);
 		$product = wc_get_product( $product_id );
 		$this->assertSame( array( $child_ids[1] => '20.00' ), $product->get_variation_prices()['price'] );
+		$listener_prices = null;
+		add_action(
+			'woocommerce_updated_product_price',
+			static function ( $updated_product_id ) use ( &$listener_prices ) {
+				$listener_prices = wc_get_product( $updated_product_id )->get_variation_prices()['price'];
+			}
+		);
 		$product->set_stock_quantity( 5 );
 		$product->save();
 
 		$expected_prices = array_combine( $child_ids, array( '10.00', '20.00' ) );
+		$this->assertSame( $expected_prices, $listener_prices, 'Code that runs on the price update hook should get the new prices.' );
 		$this->assertSame( $expected_prices, $product->get_variation_prices()['price'], 'The saved object should not keep the old prices.' );
 		$this->assertSame( $expected_prices, wc_get_product( $product_id )->get_variation_prices()['price'], 'A reloaded product should not use the old cached prices.' );
 	}

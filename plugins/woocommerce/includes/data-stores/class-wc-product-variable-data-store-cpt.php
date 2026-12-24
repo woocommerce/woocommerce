@@ -970,9 +970,10 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 					$product->set_visible_children( $children['visible'] );
 					if ( ! empty( $hidden_children ) ) {
 						// Prices stored or cached so far do not include the variations that are visible again.
-						$this->sync_price( $product );
+						// Clear the caches first, as sync_price() fires a hook whose callbacks can read prices.
 						wc_delete_product_transients( $product->get_id() );
 						$this->prices_array = array();
+						$this->sync_price( $product );
 					}
 					$invalidator->invalidate( $product->get_id() );
 				}
