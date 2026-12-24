@@ -7,7 +7,7 @@ export type WooCommerceConfig = {
 	messages?: {
 		addedToCartText?: string;
 	};
-	/** Translated texts of error notices, by error code. */
+	/** Translated texts of the add actions' refusals, by code. */
 	errorMessages?: Record< string, string >;
 	placeholderImgSrc?: string;
 	currency?: Currency;

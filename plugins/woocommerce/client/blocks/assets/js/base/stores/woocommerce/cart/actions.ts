@@ -117,19 +117,24 @@ function productToken( id: number, variation?: Selection ): string {
 }
 
 /**
- * The error of an add that is refused before anything is posted. Its notice
- * shows the translated text of the `woocommerce` config, where the page has it.
+ * The error of an add that is refused before anything is posted. Its message is
+ * the translated text of the `woocommerce` config, or English on a page without
+ * it.
  *
  * @param code `missing_product` when the payload names no product, such as a
  *             cart row's `null` draft or the draft of a scope that resolves
  *             none, or `invalid_payload` when no request can be made from it.
  * @return The error.
  */
-const createRefusal = ( code: 'missing_product' | 'invalid_payload' ) =>
-	generateError( {
+const createRefusal = ( code: 'missing_product' | 'invalid_payload' ) => {
+	const { errorMessages } = getConfig( 'woocommerce' ) as WooCommerceConfig;
+	return generateError( {
 		code,
-		message: 'This product cannot be added to the cart.',
+		message:
+			errorMessages?.[ code ] ||
+			'This product cannot be added to the cart.',
 	} as ApiErrorResponse );
+};
 
 /**
  * The product a payload names. Directives and extensions call the add actions

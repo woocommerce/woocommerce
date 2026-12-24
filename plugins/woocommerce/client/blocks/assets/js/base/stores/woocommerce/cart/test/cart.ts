@@ -1339,7 +1339,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 						success: false,
 						error: {
 							code: 'missing_product',
-							message: expect.any( String ),
+							message: missingProduct,
 						},
 					} );
 					expect( captured ).toHaveLength( 0 );
@@ -1405,6 +1405,48 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			} );
 		} );
 
+		it( 'refuses an add in English on a page without the configured texts', async () => {
+			const { actions } = await loadDraft();
+			const shown = recordShownNotices( actions );
+
+			await runAction( actions.addCartItem( { id: null } ) );
+
+			expect( await shown() ).toEqual( [
+				'This product cannot be added to the cart.',
+			] );
+			expect( console ).toHaveErrored();
+		} );
+
+		it.each( [ 'invalid_payload', 'missing_product' ] )(
+			"both actions show the message of an error the server answers with the code of the store's own refusal, %s",
+			async ( code ) => {
+				const message =
+					'The gift message is longer than 80 characters.';
+				( getConfig as jest.Mock ).mockReturnValue( {
+					errorMessages: { [ code ]: 'The text of a refusal.' },
+				} );
+				mockBatchFetchFailing( {
+					failForPath: '/wc/store/v1/cart/add-item',
+					code,
+					message,
+				} );
+				const { actions, draft } = await loadDraft();
+				const shown = recordShownNotices( actions );
+				const notices = spyOnUpdateNotices();
+				seedCart( [] );
+
+				await runAction( actions.addCartItem( draft ) );
+				await runAction( actions.batchAddCartItems( [ draft ] ) );
+
+				expect( await shown() ).toEqual( [ message ] );
+				expect( notices.map( ( { notice } ) => notice ) ).toEqual( [
+					message,
+				] );
+				// The notice action logs the error.
+				expect( console ).toHaveErrored();
+			}
+		);
+
 		describe( 'with a payload that cannot be sent', () => {
 			const invalidPayload =
 				'Dieses Produkt kann nicht hinzugefügt werden.';
@@ -1444,8 +1486,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 						success: false,
 						error: {
 							code: 'invalid_payload',
-							message:
-								'This product cannot be added to the cart.',
+							message: invalidPayload,
 						},
 					} );
 					expect( captured ).toHaveLength( 0 );

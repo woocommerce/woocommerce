@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { getConfig, store } from '@wordpress/interactivity';
+import { store } from '@wordpress/interactivity';
 import type { AsyncAction } from '@wordpress/interactivity';
 import type { Cart, ApiErrorResponse } from '@woocommerce/types';
 import type {
@@ -12,28 +12,23 @@ import type {
 /**
  * Internal dependencies
  */
-import type { Selection, WooCommerceConfig } from '../types';
+import type { Selection } from '../types';
 import type { Store } from './types';
 import { isCartItem, lineMatchesProduct } from './utils';
 
 /**
- * Builds the notice of an error: the text the `woocommerce` config has for its
- * code, else its own message.
+ * Builds the notice of an error, which shows the error's own message.
  *
  * @param error The error to show.
  * @return The error notice.
  */
 export const generateErrorNotice = (
 	error: Error | ApiErrorResponse
-): Notice => {
-	const { errorMessages } = getConfig( 'woocommerce' ) as WooCommerceConfig;
-	const { code, message } = error as ApiErrorResponse;
-	return {
-		notice: errorMessages?.[ code ] || message,
-		type: 'error',
-		dismissible: true,
-	};
-};
+): Notice => ( {
+	notice: error.message,
+	type: 'error',
+	dismissible: true,
+} );
 
 const generateInfoNotice = ( message: string ): Notice => ( {
 	notice: message,

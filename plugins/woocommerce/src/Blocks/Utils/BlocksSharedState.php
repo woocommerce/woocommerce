@@ -93,7 +93,7 @@ class BlocksSharedState {
 	}
 
 	/**
-	 * Load cart state and the texts of its error notices into interactivity state and config, and register the product scopes that list and resolve its lines.
+	 * Load cart state and the texts of refused adds into interactivity state and config, and register the product scopes that list and resolve its lines.
 	 *
 	 * @param string $consent_statement The consent statement string.
 	 * @return void
@@ -120,7 +120,7 @@ class BlocksSharedState {
 				self::$settings_namespace,
 				array(
 					'nonOptimisticProperties' => self::get_non_optimistic_properties(),
-					// Error notices of the `woocommerce` store, by error code.
+					// Texts of the adds the `woocommerce` store refuses, by refusal code.
 					'errorMessages'           => array(
 						'missing_product' => esc_html__( 'This product cannot be added to the cart.', 'woocommerce' ),
 						'invalid_payload' => esc_html__( 'This product cannot be added to the cart.', 'woocommerce' ),
