@@ -226,7 +226,12 @@ const Form = <
 			const stateField = formFields.find( ( f ) => f.key === 'state' );
 
 			if ( stateField ) {
-				validateState( addressType, values, stateField );
+				validateState(
+					addressType,
+					values,
+					previousValues,
+					stateField
+				);
 			}
 		}
 	}, [

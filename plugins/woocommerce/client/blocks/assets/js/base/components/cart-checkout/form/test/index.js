@@ -149,6 +149,32 @@ describe( 'Form Component', () => {
 		);
 	} );
 
+	test( 'does not show a state validation error before interaction', () => {
+		const renderForm = () =>
+			renderInCheckoutProvider(
+				<Form
+					onChange={ jest.fn() }
+					values={ {
+						country: 'CA',
+						state: '',
+					} }
+					fields={ ADDRESS_FORM_KEYS }
+				/>
+			);
+
+		const { unmount } = renderForm();
+		unmount();
+		renderForm();
+
+		const stateInput = screen.getByLabelText( stateRegExp, {
+			selector: 'select',
+		} );
+
+		expect( stateInput.options[ 0 ] ).toBeDisabled();
+		expect( stateInput ).toHaveAttribute( 'aria-invalid', 'false' );
+		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
+	} );
+
 	test( 'input fields update when changing the country', async () => {
 		renderInCheckoutProvider( <WrappedAddressForm type="shipping" /> );
 
