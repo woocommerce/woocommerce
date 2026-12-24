@@ -905,6 +905,105 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		list( $badge, $by_id ) = $rows();
 		$this->assertSame( 'Not checked yet', $badge, 'Only a check waiting for a product: no hosting message' );
 		$this->assertArrayHasKey( 'canonical_url', $by_id );
+
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'store_checks' => array(
+					$check( 'launched', true, array( 'group' => 'access' ) ),
+					$check(
+						'policy_pages_linked',
+						null,
+						array(
+							'group'     => 'buy',
+							'no_policy' => true,
+						)
+					),
+				),
+			),
+			false
+		);
+		$card = array_column( $this->view()['sections'], null, 'id' )['buy'];
+		$row  = array_column( $card['rows'], null, 'id' )['policy_pages_linked'];
+		$this->assertSame( 'Not checked yet', $card['badge']['text'], 'Waiting for a policy page, not a check that failed to run' );
+		$this->assertTrue( $row['waiting'] );
+		$this->assertSame( 'Your privacy and returns pages aren’t set up yet. Choose and publish them, then select Check again.', $row['text'], 'No "runs again each day": that would not help' );
+		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#wp_page_for_privacy_policy', $row['link']['href'], 'It links to the page pickers' );
+		$this->assertSame( 'Choose page', $row['link']['text'] );
+		$this->assertSame( 'Choose a privacy policy page', $row['link']['sr'] );
+
+		$policy_row = fn(): array => array_column( array_column( $this->view()['sections'], null, 'id' )['buy']['rows'], null, 'id' )['policy_pages_linked'];
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$row = $policy_row();
+		$this->assertSame( 'Launch your store to run this check.', $row['text'] );
+		$this->assertNull( $row['link'], 'The row asks to launch the store, so it doesn\'t link to the page pickers' );
+		update_option( 'woocommerce_coming_soon', 'no' );
+
+		$report = get_option( AgentReadiness::REPORT_OPTION );
+		$before = $report;
+
+		$before['store_checks'][0]['ok'] = false;
+		update_option( AgentReadiness::REPORT_OPTION, $before, false );
+		$row = $policy_row();
+		$this->assertStringStartsWith( 'Your store wasn’t live at the last check.', $row['text'] );
+		$this->assertNull( $row['link'], 'The row asks to check again, so it doesn\'t link to the page pickers' );
+		update_option( AgentReadiness::REPORT_OPTION, $report, false );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		$row = $policy_row();
+		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#woocommerce_refund_returns_page_id', $row['link']['href'], 'A user who can\'t manage privacy options isn\'t shown the privacy field, so the link goes to the refund and returns page' );
+		$this->assertSame( 'Choose a refund and returns policy page', $row['link']['sr'] );
+	}
+
+	/**
+	 * @testdox With no policy page, a card none of whose other checks ran still says why once, next to the policy page row; before launch that one row stands alone.
+	 *
+	 * @testWith [true, "Your store pages took more than 5 seconds to respond."]
+	 *           [false, "Your hosting setup blocked the check from opening them."]
+	 *
+	 * @param bool   $timed_out Whether the store pages timed out, rather than being blocked.
+	 * @param string $reason    How the line that says why starts.
+	 */
+	public function test_card_none_ran_without_a_policy_page_keeps_the_reason( bool $timed_out, string $reason ): void {
+		StoreConditionsTest::make_store_ready( $this );
+		$check  = static fn( string $id, ?bool $ok, array $extra = array() ): array => $extra + array(
+			'id'      => $id,
+			'group'   => 'buy',
+			'ok'      => $ok,
+			'level'   => 'recommended',
+			'name'    => $id,
+			'fix_url' => '',
+		);
+		$report = array(
+			'store_checks' => array(
+				$check( 'launched', true, array( 'group' => 'access' ) ),
+				$check( 'policy_pages_linked', null, array( 'no_policy' => true ) ),
+				$check( 'product_shipping_schema', null, array( 'timed_out' => $timed_out ) ),
+				$check( 'product_buy_action_schema', null, array( 'timed_out' => $timed_out ) ),
+			),
+		);
+		$card   = fn(): array => array_column( $this->view()['sections'], null, 'id' )['buy'];
+		update_option( AgentReadiness::REPORT_OPTION, $report, false );
+
+		$buy = $card();
+		$this->assertSame( array( 'policy_pages_linked', 'cant_check' ), array_column( $buy['rows'], 'id' ), 'One row for the checks that could not run' );
+		$this->assertSame( 'Choose page', $buy['rows'][0]['link']['text'] );
+		$this->assertStringStartsWith( $reason, $buy['rows'][1]['text'] );
+		$this->assertSame( 'Couldn’t check', $buy['badge']['text'], 'Other checks tried and couldn\'t' );
+		$this->assertStringContainsString( "\nYour pages couldn’t be checked. $reason", wc_get_container()->get( SupportReport::class )->text(), 'The support report says the same' );
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$buy = $card();
+		$this->assertSame( array( 'Your store is in coming soon mode' ), array_column( $buy['rows'], 'title' ) );
+		$this->assertSame( 'Not checked yet', $buy['badge']['text'] );
+		update_option( 'woocommerce_coming_soon', 'no' );
+
+		$report['store_checks'][0]['ok'] = false;
+		update_option( AgentReadiness::REPORT_OPTION, $report, false );
+		$buy = $card();
+		$this->assertSame( array( 'Your store wasn’t live at the last check' ), array_column( $buy['rows'], 'title' ) );
+		$this->assertSame( 'Not checked yet', $buy['badge']['text'] );
 	}
 
 	/**
