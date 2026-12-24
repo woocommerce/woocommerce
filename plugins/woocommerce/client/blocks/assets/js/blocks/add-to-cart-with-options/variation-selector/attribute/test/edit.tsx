@@ -62,7 +62,6 @@ type EditProps = ComponentProps< typeof AttributeItemTemplateEdit >;
 // `className`.
 const editProps = {
 	attributes: {
-		displayStyle: 'woocommerce/product-filter-chips',
 		autoselect: false,
 		disabledAttributesAction: 'disable',
 	},

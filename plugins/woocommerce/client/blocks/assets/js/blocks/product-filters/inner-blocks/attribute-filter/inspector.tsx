@@ -51,7 +51,7 @@ export const Inspector = ( {
 						} );
 						resetDisplayStyleBlock(
 							clientId,
-							metadata.attributes.displayStyle.default
+							'woocommerce/product-filter-checkbox-list'
 						);
 					} }
 				>
@@ -148,13 +148,13 @@ export const Inspector = ( {
 						label={ __( 'Display Style', 'woocommerce' ) }
 						hasValue={ () =>
 							currentStyle !==
-							metadata.attributes.displayStyle.default
+							'woocommerce/product-filter-checkbox-list'
 						}
 						isShownByDefault={ true }
 						onDeselect={ () => {
 							resetDisplayStyleBlock(
 								clientId,
-								metadata.attributes.displayStyle.default
+								'woocommerce/product-filter-checkbox-list'
 							);
 						} }
 					>

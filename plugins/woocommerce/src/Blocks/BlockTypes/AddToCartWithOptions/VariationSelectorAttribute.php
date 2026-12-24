@@ -73,7 +73,7 @@ class VariationSelectorAttribute extends AbstractBlock {
 	 * @param string   $attribute_name Product Attribute Name.
 	 * @param array    $product_attribute_terms Product Attribute Terms.
 	 * @param WP_Block $block The Block.
-	 * @param array    $attributes Template block attributes (displayStyle, autoselect, etc.).
+	 * @param array    $attributes Template block attributes (autoselect, etc.).
 	 * @param array    $available_values_by_attribute Variation values keyed by attribute slug.
 	 * @return string Row HTML
 	 */
@@ -168,12 +168,10 @@ class VariationSelectorAttribute extends AbstractBlock {
 				$attributes['disabledAttributesAction'] = 'hide';
 			}
 
-			if ( array_key_exists( 'optionStyle', $legacy_attrs ) && 'dropdown' === $legacy_attrs['optionStyle'] ) {
-				$attributes['displayStyle'] = 'woocommerce/dropdown';
-			}
+			$is_dropdown = array_key_exists( 'optionStyle', $legacy_attrs ) && 'dropdown' === $legacy_attrs['optionStyle'];
 
 			return array(
-				'blockName'    => 'woocommerce/dropdown' === $attributes['displayStyle'] ? 'woocommerce/dropdown' : 'woocommerce/product-filter-chips',
+				'blockName'    => $is_dropdown ? 'woocommerce/dropdown' : 'woocommerce/product-filter-chips',
 				'attrs'        => array(),
 				'innerBlocks'  => array(),
 				'innerHTML'    => '',

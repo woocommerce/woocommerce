@@ -6,7 +6,6 @@ import { BlockEditProps } from '@wordpress/blocks';
 export type BlockAttributes = {
 	classname?: string;
 	showCounts: boolean;
-	displayStyle: string;
 	hideEmpty: boolean;
 };
 

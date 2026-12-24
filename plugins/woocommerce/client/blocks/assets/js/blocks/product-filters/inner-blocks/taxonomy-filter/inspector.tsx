@@ -85,7 +85,7 @@ export const TaxonomyFilterInspectorControls = ( {
 					} );
 					resetDisplayStyleBlock(
 						clientId,
-						metadata.attributes.displayStyle.default
+						'woocommerce/product-filter-checkbox-list'
 					);
 				} }
 			>
@@ -117,7 +117,7 @@ export const TaxonomyFilterInspectorControls = ( {
 					onDeselect={ () => {
 						resetDisplayStyleBlock(
 							clientId,
-							metadata.attributes.displayStyle.default
+							'woocommerce/product-filter-checkbox-list'
 						);
 					} }
 				>

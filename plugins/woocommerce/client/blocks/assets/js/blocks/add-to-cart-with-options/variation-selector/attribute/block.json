@@ -7,10 +7,6 @@
 	"usesContext": [ "postId" ],
 	"ancestor": [ "woocommerce/add-to-cart-with-options-variation-selector" ],
 	"attributes": {
-		"displayStyle": {
-			"type": "string",
-			"default": "woocommerce/product-filter-chips"
-		},
 		"autoselect": {
 			"type": "boolean",
 			"default": false

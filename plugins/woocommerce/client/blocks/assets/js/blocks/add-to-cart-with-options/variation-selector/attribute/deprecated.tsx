@@ -15,7 +15,6 @@ const INNER_CHIPS = 'woocommerce/product-filter-chips';
 const INNER_DROPDOWN = 'woocommerce/dropdown';
 
 interface MigratedAttributeSettings {
-	displayStyle: string;
 	autoselect: boolean;
 	disabledAttributesAction: 'disable' | 'hide';
 }
@@ -61,10 +60,8 @@ function migrateInnerBlocks(
 			if (
 				block.originalContent?.includes( '"optionStyle":"dropdown"' )
 			) {
-				settings.displayStyle = INNER_DROPDOWN;
 				return [ createBlock( INNER_DROPDOWN ) ];
 			}
-			settings.displayStyle = INNER_CHIPS;
 			return [ createBlock( INNER_CHIPS ) ];
 		}
 
@@ -98,7 +95,6 @@ const deprecated = [
 			innerBlocks: BlockInstance[]
 		) {
 			const settings: MigratedAttributeSettings = {
-				displayStyle: metadata.attributes.displayStyle.default,
 				autoselect: metadata.attributes.autoselect.default,
 				disabledAttributesAction: metadata.attributes
 					.disabledAttributesAction.default as 'disable' | 'hide',
@@ -112,7 +108,6 @@ const deprecated = [
 			return [
 				{
 					...attributes,
-					displayStyle: settings.displayStyle,
 					autoselect: settings.autoselect,
 					disabledAttributesAction: settings.disabledAttributesAction,
 				},

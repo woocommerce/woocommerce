@@ -4,7 +4,6 @@
 import { BlockEditProps } from '@wordpress/blocks';
 
 export type BlockAttributes = {
-	displayStyle?: string | undefined;
 	priceRanges?: number[] | undefined;
 	showCounts?: boolean | undefined;
 };

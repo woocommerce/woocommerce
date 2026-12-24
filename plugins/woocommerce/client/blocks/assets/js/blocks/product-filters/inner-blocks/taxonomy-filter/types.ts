@@ -6,7 +6,6 @@ import type { BlockEditProps } from '@wordpress/blocks';
 export type BlockAttributes = {
 	taxonomy: string;
 	showCounts: boolean;
-	displayStyle: string;
 	sortOrder: string;
 	hideEmpty: boolean;
 };

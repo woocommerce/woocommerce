@@ -194,10 +194,6 @@ describe( 'DisplayStyleSwitcher', () => {
 		mockParentBlock = {
 			clientId: 'parent-client-id',
 			name: 'woocommerce/product-filter-attribute',
-			// The saved attribute says List, but the block holds a Dropdown.
-			attributes: {
-				displayStyle: 'woocommerce/product-filter-checkbox-list',
-			},
 			innerBlocks: [
 				{
 					clientId: 'group-client-id',

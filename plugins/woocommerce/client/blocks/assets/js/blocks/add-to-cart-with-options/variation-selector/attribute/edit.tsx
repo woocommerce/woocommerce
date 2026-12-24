@@ -70,7 +70,6 @@ const getFallbackDisplayStyleInsertionPoint = (
 
 interface Attributes {
 	className?: string;
-	displayStyle: string;
 	autoselect: boolean;
 	disabledAttributesAction: 'disable' | 'hide';
 }
@@ -225,7 +224,6 @@ export default function AttributeItemTemplateEdit(
 				<ToolsPanel
 					label={ __( 'Style', 'woocommerce' ) }
 					resetAll={ () => {
-						setAttributes( { displayStyle: INNER_CHIPS } );
 						resetDisplayStyleBlock(
 							clientId,
 							INNER_CHIPS,
@@ -237,7 +235,6 @@ export default function AttributeItemTemplateEdit(
 						hasValue={ () => currentStyle !== INNER_CHIPS }
 						label={ __( 'Style', 'woocommerce' ) }
 						onDeselect={ () => {
-							setAttributes( { displayStyle: INNER_CHIPS } );
 							resetDisplayStyleBlock(
 								clientId,
 								INNER_CHIPS,
@@ -255,11 +252,6 @@ export default function AttributeItemTemplateEdit(
 								getFallbackDisplayStyleInsertionPoint={
 									getFallbackDisplayStyleInsertionPoint
 								}
-								onChange={ ( value ) => {
-									setAttributes( {
-										displayStyle: value,
-									} );
-								} }
 							/>
 						</div>
 					</ToolsPanelItem>

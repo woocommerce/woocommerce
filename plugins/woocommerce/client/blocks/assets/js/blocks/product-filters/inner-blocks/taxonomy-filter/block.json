@@ -70,10 +70,6 @@
 			"type": "boolean",
 			"default": false
 		},
-		"displayStyle": {
-			"type": "string",
-			"default": "woocommerce/product-filter-checkbox-list"
-		},
 		"sortOrder": {
 			"type": "string",
 			"default": "count-desc"
