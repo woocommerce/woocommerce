@@ -167,6 +167,8 @@ const productFiltersStore = {
 		/**
 		 * @deprecated Since 11.5.0. Read `selected` on `state.selectableItems`
 		 * instead; it now also holds active values that have no option.
+		 * Filters without options, such as the price slider, have no items:
+		 * read `state.activeFilters` for them.
 		 * It will be removed in a future release.
 		 */
 		get selectedItems(): FilterOptionItem[] {
@@ -174,7 +176,7 @@ const productFiltersStore = {
 				hasWarnedSelectedItems = true;
 				// eslint-disable-next-line no-console
 				console.warn(
-					'state.selectedItems is deprecated since WooCommerce 11.5.0 and will be removed in a future release. Use selected on state.selectableItems instead.'
+					'state.selectedItems is deprecated since WooCommerce 11.5.0 and will be removed in a future release. Use selected on state.selectableItems instead, or state.activeFilters for filters without options, such as the price slider.'
 				);
 			}
 			const { filterType } = getContext< ProductFiltersContext >();
