@@ -89,6 +89,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/payment-gateway-update',
 		'woocommerce/get-agent-readiness',
 		'woocommerce/run-agent-readiness-check',
+		'woocommerce/webhooks-query',
+		'woocommerce/webhook-create',
+		'woocommerce/webhook-update',
+		'woocommerce/webhook-delete',
 	);
 
 	/**
@@ -497,6 +501,26 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'destructive' => true,
 			),
 			'woocommerce/shipping-zone-method-delete' => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
+			'woocommerce/webhooks-query'              => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/webhook-create'              => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => false,
+			),
+			'woocommerce/webhook-update'              => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/webhook-delete'              => array(
 				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => true,
@@ -1425,6 +1449,28 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'first_name' => 'Denied',
 				),
 			),
+			'webhooks-query'              => array(
+				'woocommerce/webhooks-query',
+				array(),
+			),
+			'webhook-create'              => array(
+				'woocommerce/webhook-create',
+				array(
+					'topic'        => 'order.created',
+					'delivery_url' => 'https://example.com/hook',
+				),
+			),
+			'webhook-update'              => array(
+				'woocommerce/webhook-update',
+				array(
+					'id'     => 1,
+					'status' => 'paused',
+				),
+			),
+			'webhook-delete'              => array(
+				'woocommerce/webhook-delete',
+				array( 'id' => 1 ),
+			),
 			'get-agent-readiness'         => array(
 				'woocommerce/get-agent-readiness',
 				array(),
@@ -1487,6 +1533,16 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'shipping-zone-method-delete'    => array( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => 1 ) ),
 			'tax-rates-query'                => array( 'woocommerce/tax-rates-query', array() ),
+			'webhooks-query'                 => array( 'woocommerce/webhooks-query', array() ),
+			'webhook-create'                 => array(
+				'woocommerce/webhook-create',
+				array(
+					'topic'        => 'order.created',
+					'delivery_url' => 'https://example.com/hook',
+				),
+			),
+			'webhook-update of missing'      => array( 'woocommerce/webhook-update', $missing_id ),
+			'webhook-delete of missing'      => array( 'woocommerce/webhook-delete', $missing_id ),
 			'settings-update'                => array(
 				'woocommerce/settings-update',
 				array(

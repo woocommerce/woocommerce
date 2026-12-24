@@ -35,6 +35,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 		'woocommerce/shipping-zone-delete'        => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/tax-rate-delete'             => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/webhook-delete'              => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/order-send-email'            => 'Sends an email and returns no object data.',
 		'woocommerce/system-status-tool-run'      => 'Runs a maintenance tool and returns its message.',
 		'woocommerce/run-agent-readiness-check'   => 'Returns a check result, not an object it saved.',
@@ -724,6 +725,61 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 		$key      = $method->get_instance_option_key();
 		$settings = (array) get_option( $key, array() );
 		update_option( $key, array_merge( $settings, array( 'title' => 'Stored' ) ) );
+	}
+
+	/**
+	 * Arrange webhook-create.
+	 *
+	 * @return array
+	 */
+	private function arrange_webhook_create(): array {
+		add_filter( 'pre_http_request', static fn() => array( 'response' => array( 'code' => 200 ) ) );
+
+		return array(
+			'input'    => array(
+				'name'             => 'Input',
+				'topic'            => 'order.created',
+				'delivery_url'     => 'https://example.com/hook',
+				'confirm_delivery' => true,
+			),
+			'write'    => array( $this, 'store_webhook_status' ),
+			'path'     => array( 'webhook', 'status' ),
+			'expected' => 'paused',
+		);
+	}
+
+	/**
+	 * Arrange webhook-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_webhook_update(): array {
+		$webhook = new \WC_Webhook();
+		$webhook->set_name( 'Old' );
+		$webhook->set_topic( 'order.created' );
+		$webhook->set_delivery_url( 'https://example.com/hook' );
+		$webhook->save();
+
+		return array(
+			'input'    => array(
+				'id'   => $webhook->get_id(),
+				'name' => 'Input',
+			),
+			'write'    => array( $this, 'store_webhook_status' ),
+			'path'     => array( 'webhook', 'status' ),
+			'expected' => 'paused',
+		);
+	}
+
+	/**
+	 * Pause a stored webhook.
+	 *
+	 * @param \WC_Webhook $webhook Webhook the ability saved.
+	 */
+	public function store_webhook_status( \WC_Webhook $webhook ): void {
+		$stored = new \WC_Webhook( $webhook->get_id() );
+		$stored->set_status( 'paused' );
+		$stored->save();
 	}
 
 	/**

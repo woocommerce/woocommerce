@@ -118,4 +118,13 @@ final class ExtensibleAbilitiesResource {
 	 * @var string
 	 */
 	public const SHIPPING_ZONE = 'shipping_zone';
+
+	/**
+	 * The webhooks. The ID is the webhook ID, and every webhook has the type `webhook`. No list ability runs query
+	 * filters on it. The webhook abilities neither accept nor return extension fields; validators and save callbacks
+	 * run.
+	 *
+	 * @var string
+	 */
+	public const WEBHOOK = 'webhook';
 }
