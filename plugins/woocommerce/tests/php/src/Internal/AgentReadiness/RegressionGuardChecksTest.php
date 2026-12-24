@@ -501,6 +501,10 @@ class RegressionGuardChecksTest extends WC_Unit_Test_Case {
 		remove_all_filters( 'pre_http_request' );
 		$store[ $path ] = array( 200, '<script type="application/ld+json">{"@type":"Product","name":"Other","aggregateRating":{"@type":"AggregateRating","ratingValue":"4.5","reviewCount":"3"}}</script>' );
 		$this->assertFalse( $this->results( $store )['product_review_markup'], 'A related product\'s rating does not mark up this product' );
+
+		remove_all_filters( 'pre_http_request' );
+		$store[ $path ] = array( 200, '<html></html>' );
+		$this->assertNull( $this->results( $store )['product_review_markup'], 'With no product details at all, a missing rating is not a separate problem' );
 	}
 
 	/**

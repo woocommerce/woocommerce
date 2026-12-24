@@ -2363,7 +2363,7 @@ class StoreOutputChecks {
 	}
 
 	/**
-	 * Whether the focused product's page has its rating in its JSON-LD. Null when the page didn't load or was cut off.
+	 * Whether the focused product's page has its rating in its JSON-LD. Null when the page didn't load, was cut off or has no Product items.
 	 *
 	 * @param StoreResponses $responses Store responses.
 	 */
@@ -2373,7 +2373,11 @@ class StoreOutputChecks {
 		if ( null === $page || null === $product ) {
 			return null;
 		}
-		foreach ( self::naming( JsonLd::items( $page['body'], 'Product', 'ProductGroup' ), $product ) as $item ) {
+		$items = JsonLd::items( $page['body'], 'Product', 'ProductGroup' );
+		if ( array() === $items ) {
+			return null;
+		}
+		foreach ( self::naming( $items, $product ) as $item ) {
 			if ( ! empty( $item['aggregateRating'] ) || ! empty( $item['review'] ) ) {
 				return true;
 			}

@@ -1008,9 +1008,9 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 					$row( 'product_offer_jsonld', null ),
 					$row( 'product_shipping_schema', null ),
 					$row( 'product_buy_action_schema', null ),
-					$row( 'product_review_markup', false ),
-					$row( 'product_brand_jsonld', false, true ),
-					$row( 'product_gtin_jsonld', false, true ),
+					$row( 'product_review_markup', null ),
+					$row( 'product_brand_jsonld', null ),
+					$row( 'product_gtin_jsonld', null ),
 					$row( 'schema_matches_product', null ),
 					$row( 'sitemap_lists_products', true ),
 				),
@@ -1086,6 +1086,47 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringNotContainsString( 'sitemap_lists_products why', $json, 'A passed scanned check drops the report\'s failure-worded why' );
 		$this->assertNotContains( 'order_emails', array_column( $sections['buy']['folded'], 'id' ), 'A passed setup step isn\'t folded in a card; the Setup checklist shows it' );
 		$this->assertStringNotContainsString( 'Order confirmation emails are on', $json );
+	}
+
+	/**
+	 * @testdox A check that failed on another sampled product is shown while one product's details are missing.
+	 *
+	 * @testWith ["product_review_markup"]
+	 *           ["product_brand_jsonld"]
+	 *           ["product_gtin_jsonld"]
+	 *           ["schema_matches_product"]
+	 *
+	 * @param string $failed Check that failed on the other product.
+	 */
+	public function test_failure_on_another_product_is_shown( string $failed ): void {
+		$row = static fn( string $id, ?bool $ok ): array => array(
+			'id'       => $id,
+			'ok'       => $ok,
+			'blocks'   => 'discovery',
+			'group'    => 'understand',
+			'name'     => $id . ' name',
+			'label'    => $id . ' label',
+			'why'      => $id . ' why',
+			'fix'      => $id . ' fix',
+			'fix_url'  => '',
+			'conflict' => false,
+		);
+		update_option(
+			'woocommerce_agent_readiness_report',
+			array(
+				'generated_at' => gmdate( 'c' ),
+				'store_checks' => array(
+					$row( 'product_jsonld_present', false ),
+					$row( 'product_jsonld_from_core', false ),
+					$row( $failed, false ),
+				),
+			)
+		);
+
+		$section = array_column( $this->view()['sections'], null, 'id' )['understand'];
+
+		$this->assertSame( '2 issues', $section['badge']['text'], 'The missing details and the other product\'s own problem' );
+		$this->assertEqualsCanonicalizing( array( 'product_jsonld_present', $failed ), array_column( $section['rows'], 'id' ) );
 	}
 
 	/**
