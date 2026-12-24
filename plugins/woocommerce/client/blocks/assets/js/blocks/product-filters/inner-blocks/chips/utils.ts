@@ -4,85 +4,56 @@
 import { getColorCSSVar } from '../../utils/colors';
 import { BlockAttributes } from './types';
 
-export function getColorVars( attributes: BlockAttributes ) {
-	const {
-		chipText,
-		chipBackground,
-		chipBorder,
-		selectedChipText,
-		selectedChipBackground,
-		selectedChipBorder,
-		customChipText,
-		customChipBackground,
-		customChipBorder,
-		customSelectedChipText,
-		customSelectedChipBackground,
-		customSelectedChipBorder,
-	} = attributes;
+// Element colors are saved as `var:preset|color|slug` for theme colors.
+function getPresetCSSVar( value = '' ) {
+	const slug = value.match( /^var:preset\|color\|(.+)$/ )?.[ 1 ];
+	return getColorCSSVar( slug, value );
+}
 
+/**
+ * The core colors skip serialization, so they style each chip through these
+ * variables instead of the wrapper. The Button colors style selected and
+ * hovered chips; without them, those chips swap text and background.
+ */
+export function getColorVars( attributes: BlockAttributes ) {
+	const { textColor, backgroundColor, borderColor, style } = attributes;
+
+	const button = style?.elements?.button?.color;
 	const vars: Record< string, string > = {
 		'--wc-product-filter-chips-text': getColorCSSVar(
-			chipText,
-			customChipText
+			textColor,
+			style?.color?.text
 		),
 		'--wc-product-filter-chips-background': getColorCSSVar(
-			chipBackground,
-			customChipBackground
+			backgroundColor,
+			style?.color?.background
 		),
 		'--wc-product-filter-chips-border': getColorCSSVar(
-			chipBorder,
-			customChipBorder
+			borderColor,
+			style?.border?.color
 		),
-		'--wc-product-filter-chips-selected-text': getColorCSSVar(
-			selectedChipText,
-			customSelectedChipText
+		'--wc-product-filter-chips-selected-text': getPresetCSSVar(
+			button?.text
 		),
-		'--wc-product-filter-chips-selected-background': getColorCSSVar(
-			selectedChipBackground,
-			customSelectedChipBackground
-		),
-		'--wc-product-filter-chips-selected-border': getColorCSSVar(
-			selectedChipBorder,
-			customSelectedChipBorder
+		'--wc-product-filter-chips-selected-background': getPresetCSSVar(
+			button?.background
 		),
 	};
 
-	return Object.keys( vars ).reduce(
-		( acc: Record< string, string >, key ) => {
-			if ( vars[ key ] ) {
-				acc[ key ] = vars[ key ];
-			}
-			return acc;
-		},
-		{}
+	return Object.fromEntries(
+		Object.entries( vars ).filter( ( [ , value ] ) => value )
 	);
 }
 
 export function getColorClasses( attributes: BlockAttributes ) {
-	const {
-		chipText,
-		chipBackground,
-		chipBorder,
-		selectedChipText,
-		selectedChipBackground,
-		selectedChipBorder,
-		customChipText,
-		customChipBackground,
-		customChipBorder,
-		customSelectedChipText,
-		customSelectedChipBackground,
-		customSelectedChipBorder,
-	} = attributes;
+	const { textColor, backgroundColor, borderColor, style } = attributes;
 
 	return {
-		'has-chip-text-color': chipText || customChipText,
-		'has-chip-background-color': chipBackground || customChipBackground,
-		'has-chip-border-color': chipBorder || customChipBorder,
-		'has-selected-chip-text-color':
-			selectedChipText || customSelectedChipText,
+		'has-chip-text-color': textColor || style?.color?.text,
+		'has-chip-background-color':
+			backgroundColor || style?.color?.background,
+		'has-chip-border-color': borderColor || style?.border?.color,
 		'has-selected-chip-background-color':
-			selectedChipBackground || customSelectedChipBackground,
-		'has-selected-chip-border-color':
-			selectedChipBorder || customSelectedChipBorder,
+			style?.elements?.button?.color?.background,
 	};
 }

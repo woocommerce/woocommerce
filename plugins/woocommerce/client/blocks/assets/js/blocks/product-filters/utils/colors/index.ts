@@ -79,3 +79,30 @@ export function getHasColorClasses(
 
 	return cssClasses;
 }
+
+/**
+ * Remove every border color, including per-side ones, so the border color can
+ * reach the chips through a CSS variable that selected chips override.
+ */
+export function withoutBorderColor<
+	T extends {
+		borderColor?: string;
+		style?: { border?: Record< string, unknown > };
+	},
+>( attributes: T ): T {
+	const border = Object.fromEntries(
+		Object.entries( attributes.style?.border ?? {} )
+			.filter( ( [ key ] ) => key !== 'color' )
+			.map( ( [ key, value ] ) => [
+				key,
+				value && typeof value === 'object'
+					? { ...value, color: undefined }
+					: value,
+			] )
+	);
+	return {
+		...attributes,
+		borderColor: undefined,
+		style: { ...attributes.style, border },
+	};
+}
