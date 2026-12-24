@@ -927,7 +927,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$row  = array_column( $card['rows'], null, 'id' )['policy_pages_linked'];
 		$this->assertSame( 'Not checked yet', $card['badge']['text'], 'Waiting for a policy page, not a check that failed to run' );
 		$this->assertTrue( $row['waiting'] );
-		$this->assertSame( 'This check needs your privacy policy or refund and returns page. It runs once you choose and publish one.', $row['text'], 'No "runs again each day": that would not help' );
+		$this->assertSame( 'Your privacy and returns pages aren’t set up yet. Choose and publish them, then select Check again.', $row['text'], 'No "runs again each day": that would not help' );
 		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#wp_page_for_privacy_policy', $row['link']['href'], 'It links to the page pickers' );
 		$this->assertSame( 'Choose page', $row['link']['text'] );
 		$this->assertSame( 'Choose a privacy policy page', $row['link']['sr'] );

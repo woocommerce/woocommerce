@@ -963,7 +963,7 @@ class ReadinessCheckPage {
 			return array( true, __( 'This check needs a product page. It runs once you have a published product that AI assistants can see.', 'woocommerce' ) );
 		}
 		if ( ! empty( $check['no_policy'] ) ) {
-			return array( true, __( 'This check needs your privacy policy or refund and returns page. It runs once you choose and publish one.', 'woocommerce' ) );
+			return array( true, __( 'Your privacy and returns pages aren’t set up yet. Choose and publish them, then select Check again.', 'woocommerce' ) );
 		}
 		return array(
 			false,

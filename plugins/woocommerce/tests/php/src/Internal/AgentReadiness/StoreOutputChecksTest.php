@@ -201,7 +201,7 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertFalse( $check['timed_out'], 'One reason per row' );
 		$why = ReadinessCheckPage::unchecked_copy( array_replace( $check, array( 'timed_out' => true ) ), true, true );
 		$this->assertTrue( $why[0], 'Not checked yet, even if a stored row has both' );
-		$this->assertStringContainsString( 'privacy policy', $why[1] );
+		$this->assertStringStartsWith( 'Your privacy and returns pages aren’t set up yet.', $why[1] );
 	}
 
 	/**
