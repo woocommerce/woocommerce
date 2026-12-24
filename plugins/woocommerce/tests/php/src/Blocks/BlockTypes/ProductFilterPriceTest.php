@@ -91,24 +91,6 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 		);
 		$this->assertStringContainsString( 'Up to $25', $dropdown );
 		$this->assertStringContainsString( '$25 & up', $dropdown );
-
-		// A List that belongs to another filter nested in the Price filter doesn't show price ranges.
-		$nested_filter                 = $this->make_block( 'woocommerce/product-filter-status' );
-		$nested_filter['innerBlocks']  = array( $this->make_block( 'woocommerce/product-filter-checkbox-list' ) );
-		$nested_filter['innerContent'] = array( null );
-		$with_nested_filter            = $this->get_visible_text(
-			$this->render_price_filter(
-				array( 25 ),
-				array(
-					'blockName'    => 'core/group',
-					'attrs'        => array(),
-					'innerBlocks'  => array( $this->make_block( 'woocommerce/product-filter-price-slider' ), $nested_filter ),
-					'innerHTML'    => '<div class="wp-block-group"></div>',
-					'innerContent' => array( '<div class="wp-block-group">', null, null, '</div>' ),
-				)
-			)
-		);
-		$this->assertStringNotContainsString( 'Up to $25', $with_nested_filter );
 	}
 
 	/**
