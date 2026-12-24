@@ -57,7 +57,7 @@ export type ProductScopeRecord = {
  */
 export type ProductScope = {
 	readonly scopeName: string | null;
-	/** Writable when the scope has a name. Once `null` is written, the scope has no product. */
+	/** Writable when the scope has a name. Once `null`, or anything that is not a positive number, is written, the scope has no product. */
 	productId: number | null;
 	/** A copy on each read. Writable, as a whole, when the scope has a name. */
 	variation: Selection | null;
@@ -118,10 +118,20 @@ const { state: productsState } = store< ProductsStore >(
 	{ lock: universalLock }
 );
 
-// Untyped code can give an id as text, such as one from a data attribute or a
-// `<select>`.
+// Untyped code can declare an id as text, such as one from a data attribute.
 const toProductId = ( id: number | null | undefined ): number | null =>
 	( id ?? null ) === null ? null : Number( id );
+
+// Anything written as the product that is not a positive number, or the text of
+// one, means that nothing is chosen, such as the value of a `<select>`'s
+// placeholder, which is its label when the option has no `value`.
+const readWrittenProductId = ( value: unknown ): number | null => {
+	const id =
+		typeof value === 'number' || typeof value === 'string'
+			? Number( value )
+			: 0;
+	return id > 0 ? id : null;
+};
 
 const toDeclaration = (
 	ref: Partial< ProductScopeDeclaration > | null | undefined
@@ -338,9 +348,7 @@ const createDraft = (
 			if ( key === 'variation' ) {
 				recordDraft.variation = readSelection( value );
 			} else if ( key === 'id' ) {
-				// An empty text, such as the value of a `<select>`'s
-				// placeholder, is no product.
-				const id = value === '' ? null : toProductId( value );
+				const id = readWrittenProductId( value );
 				// An explicit `null`, so that writing the declared product
 				// back later does not bring its declared selection back.
 				if ( id !== recordDraft.id ) {

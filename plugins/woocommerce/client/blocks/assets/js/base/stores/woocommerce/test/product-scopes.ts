@@ -495,43 +495,41 @@ describe( 'woocommerce store – product scopes', () => {
 			} );
 		} );
 
-		it.each( [
-			[
-				'null to productId',
-				( target: ProductScope ) => ( target.productId = null ),
-			],
-			[
-				"null to the draft's id",
-				( target: ProductScope ) => ( draftOf( target ).id = null ),
-			],
-			[
-				'an empty text to productId',
-				( target: ProductScope ) =>
-					( target.productId = '' as unknown as number ),
-			],
-			[
-				"an empty text to the draft's id",
-				( target: ProductScope ) =>
-					( draftOf( target ).id = '' as unknown as number ),
-			],
-		] )(
-			'gives every scope of the name no product, selection or cart line after a block writes %s',
-			( _, write ) => {
-				for ( const surface of surfaces ) {
-					state.productScopes = {};
-					write( state.findProductScope( surface ) );
+		const writes: ( ( target: ProductScope, value: number ) => void )[] = [
+			( target, value ) => ( target.productId = value ),
+			( target, value ) => ( draftOf( target ).id = value ),
+		];
 
-					expect( state.productScopes.chooser.draftCartItem.id ).toBe(
-						null
-					);
-					for ( const other of surfaces ) {
-						const read = state.findProductScope( other );
-						expect( read ).toMatchObject( noProduct );
-						expect( read.draftCartItem ).toEqual( {
-							id: null,
-							variation: null,
-							quantity: 1,
-						} );
+		it.each( [
+			[ 'null', null ],
+			[ 'an empty text', '' ],
+			[ 'the text of 0', '0' ],
+			[ 'a text that is not a number', 'Choose a product' ],
+			[ '0', 0 ],
+			[ 'a value that is neither a text nor a number', true ],
+		] )(
+			'gives every scope of the name no product, selection or cart line after a block writes %s as the product',
+			( _, value ) => {
+				for ( const surface of surfaces ) {
+					for ( const write of writes ) {
+						state.productScopes = {};
+						write(
+							state.findProductScope( surface ),
+							value as unknown as number
+						);
+
+						expect(
+							state.productScopes.chooser.draftCartItem.id
+						).toBeNull();
+						for ( const other of surfaces ) {
+							const read = state.findProductScope( other );
+							expect( read ).toMatchObject( noProduct );
+							expect( read.draftCartItem ).toEqual( {
+								id: null,
+								variation: null,
+								quantity: 1,
+							} );
+						}
 					}
 				}
 			}
