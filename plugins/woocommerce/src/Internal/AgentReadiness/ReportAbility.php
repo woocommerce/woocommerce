@@ -160,7 +160,7 @@ class ReportAbility implements AbilityDefinition {
 									),
 									'timed_out'  => array(
 										'type'        => 'boolean',
-										'description' => __( 'On output checks: true when the check could not run because a store page it reads took longer than 5 seconds to respond.', 'woocommerce' ),
+										'description' => __( 'On output checks: true when the check could not run because a store page it reads took longer than 5 seconds to respond, or was skipped after other pages did.', 'woocommerce' ),
 									),
 									'seen_at'    => array(
 										'type'        => 'string',

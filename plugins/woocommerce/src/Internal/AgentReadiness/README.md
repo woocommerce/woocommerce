@@ -137,7 +137,7 @@ array(
 	'store_checks' => array(
 		// blocks: 'listing' (every product on every channel), 'discovery' (harder to find and read), 'ucp' (the catalog for UCP agents) or 'checkout' (agent orders).
 		// ok: true, false, or null. Null means the page could not be loaded, or a product field check found no Product JSON-LD (the settings page hides that).
-		// timed_out: true when ok is null because a store page took longer than 5 seconds to respond.
+		// timed_out: true when ok is null because a store page took longer than 5 seconds to respond, or was skipped after other pages did.
 		array( 'id' => 'launched', 'ok' => true, 'blocks' => 'listing', 'level' => 'required', 'name' => '…', 'label' => '…', 'why' => '…', 'fix' => '…', 'fix_url' => '…' ),
 	),
 	// What the store declares to agents, for information: found is true, false, or null when it couldn't be checked.

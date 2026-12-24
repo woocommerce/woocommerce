@@ -617,6 +617,29 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Product pages that time out don't stop the llms.txt and UCP checks, and results keep their order.
+	 */
+	public function test_slow_product_pages_leave_llms_txt_and_ucp_checked(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$responses                          = $this->good_store();
+		$responses[ $this->product_path() ] = null;
+		for ( $i = 0; $i < 3; $i++ ) {
+			$path               = substr( (string) WC_Helper_Product::create_simple_product()->get_permalink(), strlen( untrailingslashit( home_url() ) ) );
+			$responses[ $path ] = null;
+		}
+		$this->serve( $responses );
+
+		$checks = array_column( $this->sut->all(), null, 'id' );
+
+		$this->assertTrue( $checks['product_jsonld_present']['timed_out'] );
+		$this->assertTrue( $checks['llms_txt_present']['ok'] );
+		$this->assertTrue( $checks['llms_txt_valid']['ok'] );
+		$this->assertContains( '/.well-known/ucp', $this->requested );
+		$this->assertFalse( $checks['ucp_profile']['timed_out'] );
+		$this->assertSame( 'sitemap_lists_products', array_key_first( $checks ), 'Running a check first does not move its result' );
+	}
+
+	/**
 	 * @testdox Each catalog search check adds to the running counts: first-try failures, failures after the retry, no answer, and what a failing one answered.
 	 */
 	public function test_catalog_search_counts(): void {
