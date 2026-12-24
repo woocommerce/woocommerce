@@ -41,7 +41,6 @@
 }
 
 // The Button colors style selected and hovered chips. Without them, those chips swap text and background.
-// Chips saved before the core colors keep their selected border in --wc-product-filter-chips-selected-border.
 @mixin selected-chip {
 	background: var(
 		--wc-product-filter-chips-selected-background,
@@ -53,10 +52,7 @@
 	);
 	border-color: var(
 		--wc-product-filter-chips-selected-border,
-		var(
-			--wc-product-filter-chips-selected-background,
-			var(--wc-product-filter-chips-text, CanvasText)
-		)
+		var(--wc-product-filter-chips-text, CanvasText)
 	);
 }
 
@@ -145,10 +141,7 @@
 		&[aria-checked="true"] {
 			border-color: var(
 				--wc-product-filter-chips-selected-border,
-				var(
-					--wc-product-filter-chips-selected-background,
-					var(--wc-product-filter-chips-text, CanvasText)
-				)
+				var(--wc-product-filter-chips-text, CanvasText)
 			);
 		}
 	}

@@ -38,6 +38,10 @@ export function getColorVars( attributes: BlockAttributes ) {
 		'--wc-product-filter-chips-selected-background': getPresetCSSVar(
 			button?.background
 		),
+		// Old saved markup draws the selected border in the text color, so only new markup sets it.
+		'--wc-product-filter-chips-selected-border': getPresetCSSVar(
+			button?.background
+		),
 	};
 
 	return Object.fromEntries(
