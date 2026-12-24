@@ -892,7 +892,7 @@ class WC_REST_Products_Controller extends WC_REST_Products_V2_Controller {
 
 		// SKU.
 		if ( isset( $request['sku'] ) ) {
-			$product->set_sku( wc_clean( $request['sku'] ) );
+			$product->set_sku( wc_clean_sku( $request['sku'] ) );
 		}
 
 		// Unique ID.
@@ -1998,7 +1998,7 @@ class WC_REST_Products_Controller extends WC_REST_Products_V2_Controller {
 		$params['search_sku'] = array(
 			'description'       => __( "Limit results to those with a SKU that partial matches a string. This argument takes precedence over 'sku'.", 'woocommerce' ),
 			'type'              => 'string',
-			'sanitize_callback' => 'sanitize_text_field',
+			'sanitize_callback' => 'wc_clean_sku',
 			'validate_callback' => 'rest_validate_request_arg',
 		);
 

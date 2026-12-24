@@ -416,13 +416,13 @@ class WC_Admin_Post_Types {
 		if ( isset( $request_data['_sku'] ) ) {
 			$sku = $product->get_sku();
 			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-			$new_sku = (string) wc_clean( $request_data['_sku'] );
+			$new_sku = (string) wc_clean_sku( $request_data['_sku'] );
 
 			if ( $new_sku !== $sku ) {
 				if ( ! empty( $new_sku ) ) {
 					$unique_sku = wc_product_has_unique_sku( $post_id, $new_sku );
 					if ( $unique_sku ) {
-						$product->set_sku( wc_clean( wp_unslash( $new_sku ) ) );
+						$product->set_sku( wc_clean_sku( wp_unslash( $new_sku ) ) );
 					}
 				} else {
 					$product->set_sku( '' );
