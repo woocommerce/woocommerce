@@ -5,7 +5,9 @@ import {
 	BlockContextProvider,
 	useBlockProps,
 	InnerBlocks,
+	store as blockEditorStore,
 } from '@wordpress/block-editor';
+import { useDispatch } from '@wordpress/data';
 import { useCollectionData } from '@woocommerce/base-context/hooks';
 import { __ } from '@wordpress/i18n';
 import { useEffect, useMemo, useState } from '@wordpress/element';
@@ -34,12 +36,14 @@ import type { FilterItemFields } from '../../types';
 
 const Edit = ( props: EditProps ) => {
 	const blockProps = useBlockProps();
-	const { attributes, setAttributes } = props;
+	const { attributes, setAttributes, clientId } = props;
 	const { priceRanges, showCounts } = attributes;
 	const [ counts, setCounts ] = useState< Record< string, number > >( {} );
 
-	// Ranges are only for blocks that read them, such as a List or Dropdown, as on the shop.
-	const hasRangeItemsBlock = !! useCurrentDisplayStyle( props.clientId );
+	// Ranges are only for blocks that read them, such as a List or Dropdown.
+	const isRangeStyle = !! useCurrentDisplayStyle( clientId );
+	const { __unstableMarkNextChangeAsNotPersistent } =
+		useDispatch( blockEditorStore );
 
 	const { data, isLoading } = useCollectionData( {
 		queryPrices: true,
@@ -50,26 +54,29 @@ const Edit = ( props: EditProps ) => {
 
 	// A List or Dropdown needs ranges, also when added from the inserter instead of Display Style.
 	useEffect( () => {
-		if ( ! hasRangeItemsBlock || priceRanges?.length || isLoading ) {
+		if ( ! isRangeStyle || priceRanges?.length || isLoading ) {
 			return;
 		}
 		const points = suggestSplitPoints( priceData.min, priceData.max );
 		// Saving an empty list again would rerun this effect forever.
 		if ( points.length ) {
+			// Part of the style change, so Undo goes back to the old style instead of stopping here.
+			__unstableMarkNextChangeAsNotPersistent();
 			setAttributes( { priceRanges: points } );
 		}
 	}, [
-		hasRangeItemsBlock,
+		isRangeStyle,
 		priceRanges,
 		isLoading,
 		priceData.min,
 		priceData.max,
 		setAttributes,
+		__unstableMarkNextChangeAsNotPersistent,
 	] );
 
 	// Count the products in each range, to show in the editor preview.
 	useEffect( () => {
-		if ( ! showCounts || ! hasRangeItemsBlock ) {
+		if ( ! showCounts || ! isRangeStyle ) {
 			return;
 		}
 		let current = true;
@@ -109,7 +116,7 @@ const Edit = ( props: EditProps ) => {
 		return () => {
 			current = false;
 		};
-	}, [ hasRangeItemsBlock, priceRanges, showCounts ] );
+	}, [ isRangeStyle, priceRanges, showCounts ] );
 
 	const items = useMemo(
 		() =>
@@ -137,7 +144,7 @@ const Edit = ( props: EditProps ) => {
 		<div { ...blockProps }>
 			<Inspector
 				{ ...props }
-				isRangeStyle={ hasRangeItemsBlock }
+				isRangeStyle={ isRangeStyle }
 				catalogMin={ priceData.min }
 				catalogMax={ priceData.max }
 			/>
