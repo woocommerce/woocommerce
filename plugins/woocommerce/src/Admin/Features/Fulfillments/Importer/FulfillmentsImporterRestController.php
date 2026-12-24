@@ -55,7 +55,8 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	private const RUN_LOCK_TTL = 5 * MINUTE_IN_SECONDS;
 
 	/**
-	 * User option holding the headers and column mapping of the user's last completed import.
+	 * User option holding the headers and column mapping of the user's last import that
+	 * created, updated or skipped a row.
 	 */
 	private const MAPPING_OPTION = 'woocommerce_fulfillments_import_mapping';
 
@@ -219,7 +220,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			'detected_mapping' => array(
 				'type'                 => 'object',
 				'additionalProperties' => array( 'type' => 'string' ),
-				'description'          => __( 'Column mapping to offer for this file, keyed by CSV column index. The mapping of the user\'s last completed import when that file had the same headers, otherwise the one detected from the headers.', 'woocommerce' ),
+				'description'          => __( 'Column mapping to offer for this file, keyed by CSV column index. The user\'s last saved mapping when that file had the same headers, otherwise the one detected from the headers.', 'woocommerce' ),
 			),
 			'delimiter'        => array(
 				'type'        => 'string',
@@ -541,7 +542,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 		 *
 		 * @param array $offered          CSV column index => canonical column key.
 		 * @param array $headers          Header cells of the uploaded file.
-		 * @param bool  $from_last_import Whether $offered is the mapping of the user's last completed import.
+		 * @param bool  $from_last_import Whether $offered is the user's last saved mapping.
 		 */
 		$offered = (array) apply_filters( 'woocommerce_fulfillments_csv_import_mapped_columns', $offered, $headers, $from_last_import );
 		$offered = $this->usable_mapping( $offered, $column_count );
