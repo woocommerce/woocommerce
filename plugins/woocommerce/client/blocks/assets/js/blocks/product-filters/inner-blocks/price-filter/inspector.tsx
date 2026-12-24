@@ -87,7 +87,7 @@ export const PriceRangesControl = ( {
 	const { prefix, suffix } = getCurrency();
 	// How many times each price box was reset, so a box left with a price below 1 shows the saved price again.
 	const [ resetCounts, setResetCounts ] = useState< number[] >( [] );
-	// A box changed by Enter or an arrow key still had focus, so it gets focus back after it is drawn again.
+	// A box changed by Enter or an arrow key, or the box clicked after a change, gets focus back after it is drawn again.
 	const inputs = useRef< ( HTMLInputElement | null )[] >( [] );
 	const refocusIndex = useRef< number | null >( null );
 	useEffect( () => {
@@ -177,6 +177,8 @@ export const PriceRangesControl = ( {
 							value={ point }
 							step={ 1 }
 							spinControls="none"
+							// Dragging would change the price on every step and sort the boxes under the pointer.
+							isDragEnabled={ false }
 							isPressEnterToChange
 							prefix={
 								prefix ? (
@@ -195,7 +197,14 @@ export const PriceRangesControl = ( {
 							// Runs when the merchant leaves the box, presses Enter or uses the arrow keys.
 							onChange={ (
 								value: string | undefined,
-								{ event }: { event?: { type: string } } = {}
+								{
+									event,
+								}: {
+									event?: {
+										type: string;
+										relatedTarget?: EventTarget | null;
+									};
+								} = {}
 							) => {
 								if ( ! ( Number( value ) >= 1 ) ) {
 									const next = [ ...resetCounts ];
@@ -215,7 +224,9 @@ export const PriceRangesControl = ( {
 										? sorted.indexOf(
 												Math.trunc( Number( value ) )
 											)
-										: null;
+										: inputs.current.indexOf(
+												event?.relatedTarget as HTMLInputElement
+											);
 								onChange( sorted );
 							} }
 						/>

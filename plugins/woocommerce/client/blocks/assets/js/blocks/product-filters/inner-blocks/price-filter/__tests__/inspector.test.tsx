@@ -117,4 +117,41 @@ describe( 'PriceRangesControl', () => {
 			screen.getByRole( 'spinbutton', { name: 'Range 2 ends at' } )
 		).toHaveFocus();
 	} );
+
+	it( 'keeps focus on the clicked box when a typed price moves down the list', async () => {
+		const SavedRanges = () => {
+			const [ priceRanges, setPriceRanges ] = useState( [ 10, 25, 50 ] );
+			return (
+				<PriceRangesControl
+					priceRanges={ priceRanges }
+					onChange={ setPriceRanges }
+					onSuggest={ jest.fn() }
+				/>
+			);
+		};
+		render( <SavedRanges /> );
+
+		const user = userEvent.setup();
+		await act( () =>
+			user.type(
+				screen.getByRole( 'spinbutton', { name: 'Range 1 ends at' } ),
+				'{Backspace}{Backspace}30'
+			)
+		);
+		await act( () =>
+			user.click(
+				screen.getByRole( 'spinbutton', { name: 'Range 2 ends at' } )
+			)
+		);
+
+		// 30 sorts into the middle, and the box the merchant clicked keeps focus.
+		expect(
+			screen
+				.getAllByRole( 'spinbutton' )
+				.map( ( input ) => input.getAttribute( 'value' ) )
+		).toEqual( [ '25', '30', '50' ] );
+		expect(
+			screen.getByRole( 'spinbutton', { name: 'Range 2 ends at' } )
+		).toHaveFocus();
+	} );
 } );
