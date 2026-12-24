@@ -1667,7 +1667,7 @@ class WC_Countries {
 						),
 						'NP' => array(
 							'state'    => array(
-								'label' => __( 'State / Zone', 'woocommerce' ),
+								'label' => __( 'Province', 'woocommerce' ),
 							),
 							'postcode' => array(
 								'required' => false,
