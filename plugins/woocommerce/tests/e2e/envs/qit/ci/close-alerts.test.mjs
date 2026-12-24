@@ -230,6 +230,9 @@ const assertClosesNothing = ( result, status = 0 ) => {
 	assert.equal( result.closed, null );
 };
 
+const NO_OPEN_ALERT_LOG =
+	/^No open trunk alert from the last 31 days, so nothing was posted to Slack\.$/m;
+
 const assertLeftOpen = ( { output }, alert ) =>
 	assert.match( output, new RegExp( `Left the \\w+ alert ${ alert } open` ) );
 
@@ -268,10 +271,13 @@ test( 'closes the alert of an earlier attempt of the same run, which is still in
 	assert.deepEqual( closeAlerts().threads, [ alert ] );
 } );
 
-test( 'posts and records nothing when no alert is open', () => {
+test( 'posts and records nothing when no alert is open, and logs that', () => {
 	github.artifacts[ RUN_ID ].push( { name: 'qit-test-packages' } );
 
-	assertClosesNothing( closeAlerts() );
+	const result = closeAlerts();
+
+	assertClosesNothing( result );
+	assert.match( result.output, NO_OPEN_ALERT_LOG );
 } );
 
 test( 'never answers an alert again', () => {
@@ -318,6 +324,7 @@ test( 'leaves open an alert sent after the run checked which nightly to publish'
 	assertClosesNothing( result );
 	assertLeftOpen( result, publish );
 	assertLeftOpen( result, nightly );
+	assert.doesNotMatch( result.output, NO_OPEN_ALERT_LOG );
 } );
 
 const nightlyNotFixed = [

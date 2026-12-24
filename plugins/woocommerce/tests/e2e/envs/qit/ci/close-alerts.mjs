@@ -207,6 +207,13 @@ const openAlerts = listOpenAlerts().map( ( { nightly, ts } ) => ( {
 	ts,
 	kind: nightly === 'manual' || leftRecord( nightly ) ? 'publish' : 'nightly',
 } ) );
+if ( openAlerts.length === 0 ) {
+	console.log(
+		`No open trunk alert from the last ${
+			ALERT_MAX_AGE / DAY
+		} days, so nothing was posted to Slack.`
+	);
+}
 const nightlyStart = openAlerts.some( ( { kind } ) => kind === 'nightly' )
 	? publishedNightlyStart()
 	: 0;
