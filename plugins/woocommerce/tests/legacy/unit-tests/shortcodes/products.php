@@ -640,7 +640,7 @@ class WC_Test_Shortcode_Products extends WC_Unit_Test_Case {
 		$shortcode = new WC_Shortcode_Products();
 		$result    = $shortcode->get_content();
 
-		$this->assertFalse( empty( $result ) );
+		$this->assertNotEmpty( $result );
 	}
 
 	/**
