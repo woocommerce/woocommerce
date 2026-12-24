@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
@@ -118,7 +118,7 @@ class ProductUpdate extends ActionableAbility {
 
 		if ( empty( array_diff( array_keys( $input ), array( 'id' ) ) ) ) {
 			return new \WP_Error(
-				'woocommerce_product_update_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'At least one product field is required to update a product.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

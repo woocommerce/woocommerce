@@ -95,7 +95,7 @@ class WC_Brands_Import_Export {
 		}
 
 		// Based on WC_Product_Importer::explode_values().
-		$values    = str_replace( '\\,', '::separator::', explode( ',', $value ) );
+		$values    = explode( ',', str_replace( '\\,', '::separator::', $value ) );
 		$row_terms = array();
 		foreach ( $values as $row_value ) {
 			$row_terms[] = trim( str_replace( '::separator::', ',', $row_value ) );

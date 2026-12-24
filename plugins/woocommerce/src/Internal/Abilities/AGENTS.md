@@ -49,8 +49,11 @@ Core ability output types are never nullable. Omit an unavailable field instead 
 
 Some existing abilities do not follow these rules yet. Follow them in new code, but change an existing ability's error codes, input or annotations only when the task asks for it, because clients may depend on them.
 
-- Name error codes `woocommerce_ability_<resource>_<reason>`, also for not-found errors.
-- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress function refuses the input, return its message under an ability error code.
+- Name the error code after what failed:
+    - `woocommerce_<resource>_<reason>` for a failure of the resource itself, such as `woocommerce_product_not_found` or `woocommerce_order_trash_not_supported`. REST or CLI can return the same code when the check moves below the ability. This also applies to resources that are not in `ExtensibleAbilitiesResource`, such as tax rates and payment gateways.
+    - `woocommerce_ability_<reason>` for an error about the ability's own input or run, such as `woocommerce_ability_filters_with_id` or `woocommerce_ability_after_complete_failed`. Leave the resource out, because the caller knows which ability it called.
+    - Use one code for the same failure, even when several abilities or checks return it.
+- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress or WooCommerce function refuses the input, return its message under a code that follows the naming rule above, such as `woocommerce_tax_class_exists` for `tax_class_exists` from `WC_Tax`. Leave the function's own code as it is, because extensions may match on it.
 - Accept in a write every value the matching query returns, in the same format, so an agent can send back what it read.
 - Give every list a `maxItems` and every free-text string a `maxLength`, and state the limit in the field description. Use the limit that similar fields in other abilities use.
 - Give a query that returns a list `include` and a `total`, and paging when the list can grow large. An empty `include` means no filter.
@@ -73,7 +76,7 @@ Clients identify the failure by its error code.
 
 ## Use `ExtensibleAbilitiesTestTrait` in tests
 
-A test that needs the `extensible_abilities` feature on uses `Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait`. Do not turn the feature on with `update_option()` alone, fire the init actions by hand, or reach into the registries of `ExtensibleAbilities` with reflection.
+A test that needs the `extensible_abilities` feature on uses `Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait`. Do not turn the feature on with `update_option()` alone, fire the init actions by hand, or reach into the registries of `ExtensibleAbilitiesRuntime` with reflection.
 
 - Call `enable_extensible_abilities()` to turn the feature on with Core's resources registered. Pass a callback to register the fields, validators, after-save or after-complete callbacks, or filters of the test.
 - Call `isolate_extensible_abilities()` when the feature is off. It empties the registries and registers Core's resources, because a write ability refuses a call when its resource is not registered, also with the feature off.

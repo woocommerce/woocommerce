@@ -112,6 +112,9 @@ export const tags = {
  * Specs that share a lock never run at the same time, in any worker or project.
  */
 export const locks = {
+	// The `taxonomy-product_cat-accessories` template. Each test creates it and
+	// deletes it.
+	ACCESSORIES_CATEGORY_TEMPLATE: 'accessories-category-template',
 	// `woocommerce_analytics_scheduled_import`.
 	ANALYTICS_IMPORT_MODE: 'analytics-import-mode',
 	// `woocommerce_feature_block_email_editor_enabled` and
@@ -132,6 +135,11 @@ export const locks = {
 	// The `taxonomy-product_tag-recommended` template. Each test creates it and
 	// deletes it.
 	RECOMMENDED_TAG_TEMPLATE: 'recommended-tag-template',
+	// The `product-search-results` template. Tests that save it share the lock
+	// with the tests that open it in the Site Editor.
+	SEARCH_RESULTS_TEMPLATE: 'search-results-template',
+	// The shipping zones. Some tests add a zone, and others need a site without it.
+	SHIPPING_ZONES: 'shipping-zones',
 	// The Back in Stock feature flag and `woocommerce_customer_stock_notifications_*`.
 	// Concurrent writes of the same value make `e2e-options/update` return 400.
 	STOCK_NOTIFICATIONS: 'stock-notifications',

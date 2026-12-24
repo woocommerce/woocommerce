@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\TaxRateAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -107,7 +107,7 @@ class TaxRateCreate extends AbstractDomainAbility implements AbilityDefinition {
 
 		$rate_id = (int) \WC_Tax::_insert_tax_rate( $columns );
 		if ( ! $rate_id ) {
-			return new \WP_Error( 'woocommerce_ability_tax_rate_create_failed', __( 'The tax rate could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_tax_rate_create_failed', __( 'The tax rate could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		$locations_error = self::write_rate_locations( $rate_id, $locations );
@@ -118,7 +118,7 @@ class TaxRateCreate extends AbstractDomainAbility implements AbilityDefinition {
 
 		$rate = self::get_rate_or_error( $rate_id );
 		if ( is_wp_error( $rate ) ) {
-			return ExtensibleAbilities::saved_write_error( $rate, 'tax_rate', $rate_id );
+			return ExtensibleAbilitiesRuntime::saved_write_error( $rate, 'tax_rate', $rate_id );
 		}
 
 		return array( 'rate' => $rate );

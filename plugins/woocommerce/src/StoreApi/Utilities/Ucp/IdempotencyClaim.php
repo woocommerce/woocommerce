@@ -97,7 +97,7 @@ final class IdempotencyClaim {
 			);
 		}
 
-		$fingerprint = RequestFingerprint::compute( $request );
+		$fingerprint = RequestFingerprint::compute( $request, Utils::negotiated_version() );
 
 		$claimed = IdempotencyStore::try_begin( $key, $fingerprint );
 

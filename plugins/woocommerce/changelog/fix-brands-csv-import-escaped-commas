@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep brand names that contain a comma intact when importing products from CSV.

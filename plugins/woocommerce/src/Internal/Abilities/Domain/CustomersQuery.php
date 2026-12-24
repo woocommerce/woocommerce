@@ -9,8 +9,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -60,7 +60,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Query customers', 'woocommerce' ),
-			'description'         => __( 'Find registered and guest customers by ID, user ID, name or email, with their order count, total spent and activity dates, as WooCommerce Analytics counts them. A registered customer appears once Analytics has recorded them: when they register, order, or visit signed in, or the store imports historical data. Guest orders with the same email count as one guest. Core fields leave out names, usernames, emails, phone numbers and addresses.', 'woocommerce' ),
+			'description'         => __( 'Find registered and guest customers by ID, user ID, name or email, with their order count, total spent and activity dates, as WooCommerce Analytics counts them. A registered customer appears once Analytics has recorded them: when their account is created, they order or visit signed in, or the store imports historical data. Guest orders with the same email count as one guest. Core fields leave out names, usernames, emails, phone numbers and addresses.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::get_input_schema(),
 			'output_schema'       => self::get_output_schema(),
@@ -106,7 +106,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			return $unavailable;
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'customer', $input );
+		$extension_args = ExtensibleAbilitiesRuntime::get_query_args( 'customer', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}
@@ -119,7 +119,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The IDs are integers and the table name is Core's.
 			$customer_ids = $wpdb->get_col( "SELECT customer_id FROM {$table} WHERE user_id IN ({$user_ids})" );
 			if ( '' !== $wpdb->last_error ) {
-				return ExtensibleAbilities::query_clauses_failed_error( 'customer', $input, 'The customer IDs of the excluded users could not be read: ' . $wpdb->last_error );
+				return ExtensibleAbilitiesRuntime::query_clauses_failed_error( 'customer', $input, 'The customer IDs of the excluded users could not be read: ' . $wpdb->last_error );
 			}
 			$exclude = array_merge( $exclude, array_map( 'intval', $customer_ids ) );
 		}
@@ -142,7 +142,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 		if ( '0' === $search ) {
 			// The data store reads a search of "0" as no search, which would return every customer.
 			return new \WP_Error(
-				'woocommerce_ability_customer_search_unsupported',
+				'woocommerce_ability_search_unsupported',
 				__( 'A search for "0" alone is not supported. Search for a longer part of the name, or a full email address.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -152,7 +152,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 		if ( $by_email && str_contains( $search, ',' ) ) {
 			// The data store splits an exact email match on commas, which would turn one search into several.
 			return new \WP_Error(
-				'woocommerce_ability_customer_search_unsupported',
+				'woocommerce_ability_search_unsupported',
 				__( 'An email search must be a single email address, without commas.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -227,7 +227,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			}
 			$accounts[ $index ] = $account;
 		}
-		ExtensibleAbilities::prime( 'customer', $accounts );
+		ExtensibleAbilitiesRuntime::prime( 'customer', $accounts );
 
 		$customers = array();
 		foreach ( $rows as $index => $row ) {
@@ -273,7 +273,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 
 		$output['user_id'] = $customer->get_id();
 		$output['role']    = $customer->get_role();
-		return ExtensibleAbilities::add_fields_to_object( $output, 'customer', $customer );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $output, 'customer', $customer );
 	}
 
 	/**
@@ -303,7 +303,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 		);
 		$schema = self::get_collection_output_schema(
 			'customers',
-			ExtensibleAbilities::add_fields_schema(
+			ExtensibleAbilitiesRuntime::add_fields_schema(
 				array(
 					'type'       => 'object',
 					'properties' => array(
@@ -407,6 +407,6 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			'additionalProperties' => false,
 			'default'              => array(),
 		);
-		return ExtensibleAbilities::add_query_filters_schema( $schema, 'customer' );
+		return ExtensibleAbilitiesRuntime::add_query_filters_schema( $schema, 'customer' );
 	}
 }

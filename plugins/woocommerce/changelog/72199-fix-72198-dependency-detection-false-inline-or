@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a false 'inline or unknown script' warning for scripts that declare their WooCommerce dependencies.
