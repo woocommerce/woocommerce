@@ -1222,6 +1222,24 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			] );
 		} );
 
+		it( 'adds an id given as text as its number, to the line of that product', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state } = await loadDraft();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ) ] );
+
+			await runAction(
+				actions.addCartItem( { id: '25' as unknown as number } )
+			);
+
+			expect( captured[ 0 ].body ).toEqual( { id: 25, quantity: 1 } );
+			expect(
+				state.cart.items.map( ( { key, quantity } ) => [
+					key,
+					quantity,
+				] )
+			).toEqual( [ [ 'K', 2 ] ] );
+		} );
+
 		it( 'raises the line of a product written to the scope as text, with no second line and no notice', async () => {
 			mockBatchFetchReturning(
 				makeServerCart( [
@@ -1302,6 +1320,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				[ 'a null payload', null ],
 				[ 'a payload with no id', { quantity: 2 } ],
 				[ 'a payload with a null id', { id: null, quantity: 2 } ],
+				[ 'a payload with an id of 0', { id: 0 } ],
+				[ 'a payload with an empty text as its id', { id: '' } ],
+				[ 'a payload whose id is not a number', { id: 'abc' } ],
 			] )(
 				'addCartItem refuses %s with the configured notice, before anything is posted or shown',
 				async ( _, payload ) => {
@@ -1352,7 +1373,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				expect( console ).toHaveErrored();
 			} );
 
-			it( "batchAddCartItems shows the configured notice for a cart row's draft and adds the other items", async () => {
+			it( "batchAddCartItems shows the configured notice for a cart row's draft and an id of 0, and adds the other items", async () => {
 				const captured = mockBatchFetch();
 				const { actions, state } = await loadDraft();
 				const notices = spyOnUpdateNotices();
@@ -1365,6 +1386,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 					actions.batchAddCartItems( [
 						draftCartItem as unknown as AddCartItemPayload,
 						{ id: 25 },
+						{ id: 0 },
 					] )
 				);
 
@@ -1374,13 +1396,12 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				expect( state.cart.items.map( ( { id } ) => id ) ).toEqual( [
 					25,
 				] );
-				expect( notices ).toEqual( [
-					{
-						notice: missingProduct,
-						type: 'error',
-						dismissible: true,
-					},
-				] );
+				const notice = {
+					notice: missingProduct,
+					type: 'error',
+					dismissible: true,
+				};
+				expect( notices ).toEqual( [ notice, notice ] );
 			} );
 		} );
 

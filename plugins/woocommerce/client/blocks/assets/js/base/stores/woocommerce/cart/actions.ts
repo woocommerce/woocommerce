@@ -133,14 +133,19 @@ const createRefusal = ( code: 'missing_product' | 'invalid_payload' ) =>
 
 /**
  * The product a payload names. Directives and extensions call the add actions
- * untyped, so the payload itself or its `id` may be missing.
+ * untyped, so the payload itself or its `id` may be missing, and an `id` may be
+ * given as text.
  *
  * @param payload The payload of an add.
- * @return The product's id, or `null` when the payload names none.
+ * @return The product's id, or `null` when the payload's is not a positive
+ *         whole number.
  */
 const getPayloadProductId = (
 	payload: AddCartItemPayload | null | undefined
-): number | null => payload?.id ?? null;
+): number | null => {
+	const id = Number( payload?.id );
+	return Number.isInteger( id ) && id > 0 ? id : null;
+};
 
 /**
  * Copies a payload as it is when an add is called. A scope's draft is a live
@@ -459,10 +464,10 @@ function prepareAdd( payload: AddCartItemPayload ) {
 	}
 
 	try {
-		const item = copyPayload( payload );
+		const item = { ...copyPayload( payload ), id: productId };
 		const variation = item.variation ?? undefined;
 		// Lines are matched, counted and pushed under the id they carry,
-		// while the request posts the payload's own id.
+		// while the request posts the product the payload names.
 		const id = getLineProductId( productId, variation );
 		const existingItem = state.findItemInCart( { id, variation } );
 
@@ -685,10 +690,10 @@ const { actions } = store< Store >(
 			 * payload prop, such as an extension's, is posted with the request.
 			 *
 			 * @param payload                        The product to add.
-			 * @param payload.id                     The product or variation id. With a
-			 *                                       selection, a variable product's id
-			 *                                       matches the line of the variation it
-			 *                                       picks.
+			 * @param payload.id                     The product or variation id, a positive
+			 *                                       whole number. With a selection, a
+			 *                                       variable product's id matches the
+			 *                                       line of the variation it picks.
 			 * @param payload.quantity               The amount to add. Defaults to 1.
 			 * @param payload.variation              The selected attributes of a variation,
 			 *                                       or `null` for none.
