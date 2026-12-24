@@ -13,8 +13,8 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ScheduledActionAbili
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Cancels a pending report export. Canceling another job can lose a renewal, leave orders out of Analytics or
- * end a recurring job, and nothing brings it back, so every other job is refused.
+ * Cancels a pending report export, or a job an extension adds with a filter. Canceling another job can lose a
+ * renewal, leave orders out of Analytics or end a recurring job, and nothing brings it back.
  */
 class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefinition {
 
@@ -139,7 +139,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 	}
 
 	/**
-	 * Whether the ability accepts the action in its current status.
+	 * Whether the job and its status allow the call. A claim can still block it.
 	 *
 	 * @internal
 	 *
@@ -155,7 +155,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 	}
 
 	/**
-	 * Core's hooks and those an extension added.
+	 * Core's hooks, as changed by extensions.
 	 *
 	 * @return string[]
 	 */

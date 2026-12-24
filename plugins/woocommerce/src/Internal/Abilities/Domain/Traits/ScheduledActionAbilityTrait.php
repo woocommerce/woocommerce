@@ -272,11 +272,11 @@ trait ScheduledActionAbilityTrait {
 				'recurring'         => array( 'type' => 'boolean' ),
 				'can_run'           => array(
 					'type'        => 'boolean',
-					'description' => __( 'Whether woocommerce/scheduled-action-run accepts the action.', 'woocommerce' ),
+					'description' => __( 'Whether woocommerce/scheduled-action-run can run or retry the action. It still refuses one that the queue is about to run or that another active job blocks.', 'woocommerce' ),
 				),
 				'can_cancel'        => array(
 					'type'        => 'boolean',
-					'description' => __( 'Whether woocommerce/scheduled-action-cancel accepts the action.', 'woocommerce' ),
+					'description' => __( 'Whether woocommerce/scheduled-action-cancel can cancel the action. It still refuses one that the queue is about to run.', 'woocommerce' ),
 				),
 			),
 			'additionalProperties' => false,

@@ -343,7 +343,93 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse to run or cancel an extension job, even when the call confirms it.
+	 * @testdox Should refuse the tax status column while another column is $status, because it marks the lookup table as complete.
+	 * @dataProvider provider_open_statuses
+	 *
+	 * @param string $status Status of the other column's job.
+	 */
+	public function test_run_refuses_tax_status_column_before_others( string $status ): void {
+		$calls = $this->record_column_runs();
+		$tax   = $this->schedule( self::RUNNABLE_HOOK, array( 'column' => 'tax_status' ) );
+		$stock = $this->schedule( self::RUNNABLE_HOOK, array( 'column' => 'stock_status' ) );
+		$store = \ActionScheduler::store();
+		if ( 'in-progress' === $status ) {
+			$store->log_execution( $stock );
+		}
+
+		$refused = $this->run->execute( $this->confirmed( $tax ) );
+		$this->assertSame( $status, $store->get_status( $stock ) );
+		$this->assertCount( 0, $calls );
+		$store->mark_complete( $stock );
+		$result = $this->run->execute( $this->confirmed( $tax ) );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_product_lookup_table_update_in_progress', $refused->get_error_code() );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'ran', $result['result'] );
+	}
+
+	/**
+	 * Statuses of a job that still has work to do.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function provider_open_statuses(): array {
+		return array(
+			'pending' => array( 'pending' ),
+			'running' => array( 'in-progress' ),
+		);
+	}
+
+	/**
+	 * @testdox Should not run the later tax status job of a new update when retrying a failed one.
+	 */
+	public function test_run_refuses_tax_status_retry_before_other_columns(): void {
+		$calls  = $this->record_column_runs();
+		$failed = $this->schedule_failed( self::RUNNABLE_HOOK, array( 'column' => 'tax_status' ) );
+		$this->schedule( self::RUNNABLE_HOOK, array( 'column' => 'tax_status' ) );
+		$this->schedule( self::RUNNABLE_HOOK, array( 'column' => 'stock_status' ) );
+
+		$result = $this->run->execute( $this->confirmed( $failed ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_lookup_table_update_in_progress', $result->get_error_code() );
+		$this->assertCount( 0, $calls );
+	}
+
+	/**
+	 * @testdox Should run the tax status column next to a second one, a failed column and a rating count job, and other columns in any order.
+	 */
+	public function test_run_allows_columns_that_are_not_blocked(): void {
+		$calls = $this->record_column_runs();
+		$tax   = $this->schedule( self::RUNNABLE_HOOK, array( 'column' => 'tax_status' ) );
+		$sku   = $this->schedule( self::RUNNABLE_HOOK, array( 'column' => 'sku' ) );
+		$this->schedule( self::RUNNABLE_HOOK, array( 'column' => 'tax_status' ), time() + DAY_IN_SECONDS );
+		$this->schedule_failed( self::RUNNABLE_HOOK, array( 'column' => 'stock_status' ) );
+		$this->schedule( 'wc_update_product_lookup_tables_rating_count_batch', array( 0, 50 ) );
+
+		$sku_result = $this->run->execute( $this->confirmed( $sku ) );
+		$tax_result = $this->run->execute( $this->confirmed( $tax ) );
+
+		$this->assertNotWPError( $sku_result );
+		$this->assertNotWPError( $tax_result );
+		$this->assertSame( array( 'sku', 'tax_status' ), $calls->getArrayCopy() );
+	}
+
+	/**
+	 * @testdox Should not name a scheduled time that has passed in the confirmation.
+	 */
+	public function test_run_confirmation_of_overdue_action(): void {
+		$id = $this->schedule( self::RUNNABLE_HOOK, array( 'column' => 'sku' ), time() - HOUR_IN_SECONDS );
+
+		$message = $this->run->execute( array( 'id' => $id ) )->get_error_message();
+
+		$this->assertStringContainsString( 'instead of waiting for the queue', $message );
+		$this->assertStringNotContainsString( 'scheduled time', $message );
+	}
+
+	/**
+	 * @testdox Should refuse to run or cancel an extension job that no filter adds, even when the call confirms it.
 	 */
 	public function test_extension_job_is_refused(): void {
 		$called = false;
@@ -550,6 +636,24 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'shop_manager' ) ) );
 		$this->assertNotWPError( $this->query->execute() );
 		$this->assertNotWPError( $this->cancel->execute( $this->confirmed( $id ) ) );
+	}
+
+	/**
+	 * Record the columns that the lookup table job is called with.
+	 *
+	 * @return \ArrayObject
+	 */
+	private function record_column_runs(): \ArrayObject {
+		as_unschedule_all_actions( self::RUNNABLE_HOOK );
+		$columns = new \ArrayObject();
+		add_action(
+			self::RUNNABLE_HOOK,
+			static function ( $column ) use ( $columns ): void {
+				$columns->append( $column );
+			}
+		);
+
+		return $columns;
 	}
 
 	/**
