@@ -509,27 +509,33 @@ describe( 'woocommerce store – product scopes', () => {
 
 	describe( 'a selection that is not a list of entries', () => {
 		const [ blue, m ] = blueM;
-		// Gives a selection from one place, and returns the scope that reads it.
-		const places: [ string, ( selection: unknown ) => ProductScope ][] = [
+		// Gives a selection of a product from one place, and returns the scope
+		// that reads it.
+		const places: [
+			string,
+			( selection: unknown, productId?: number ) => ProductScope,
+		][] = [
 			[
 				'an element declares',
-				( selection ) => {
-					declare( scope( 22, selection as typeof blueM, 'odd' ) );
+				( selection, productId = 22 ) => {
+					declare(
+						scope( productId, selection as typeof blueM, 'odd' )
+					);
 					return state.productScope;
 				},
 			],
 			[
 				'a findProductScope ref gives',
-				( selection ) =>
+				( selection, productId = 22 ) =>
 					state.findProductScope(
-						scope( 22, selection as typeof blueM, 'odd' )
+						scope( productId, selection as typeof blueM, 'odd' )
 					),
 			],
 			[
 				'the template gives',
-				( selection ) => {
+				( selection, productId = 22 ) => {
 					publishTemplate( {
-						productId: 22,
+						productId,
 						variation: selection,
 						scopeName: 'odd',
 					} );
@@ -539,14 +545,22 @@ describe( 'woocommerce store – product scopes', () => {
 			],
 			[
 				'the server seeds in a record',
-				( selection ) => {
+				( selection, productId = 22 ) => {
 					state.productScopes.odd = {
 						draftCartItem: {
-							id: 22,
+							id: productId,
 							variation: selection as typeof blueM,
 						},
 					};
-					declare( scope( 22, null, 'odd' ) );
+					declare( scope( productId, null, 'odd' ) );
+					return state.productScope;
+				},
+			],
+			[
+				'a block writes',
+				( selection, productId = 22 ) => {
+					declare( scope( productId, null, 'odd' ) );
+					state.productScope.variation = selection as typeof blueM;
 					return state.productScope;
 				},
 			],
@@ -584,6 +598,54 @@ describe( 'woocommerce store – product scopes', () => {
 
 				expect( given.variation ).toBeNull();
 				expect( given.product?.name ).toBe( 'T-shirt' );
+			}
+		);
+
+		it.each( places )(
+			'reads a value given as a number as its text in a selection that %s',
+			( _, give ) => {
+				for ( const [ color, name, keys ] of [
+					// Accepts any size, and is in the cart in size 8.
+					[ 'black', 'Socks - Black', [ 'socks-black-8' ] ],
+					// Names size 8.
+					[ 'white', 'Socks - White, 8', [] ],
+				] as const ) {
+					const given = give(
+						[
+							{ attribute: 'Color', value: color },
+							{ attribute: 'Size', value: 8 },
+						],
+						27
+					);
+
+					expect( draftOf( given ).variation ).toEqual( [
+						{ attribute: 'Color', value: color },
+						{ attribute: 'Size', value: '8' },
+					] );
+					expect( given.product?.name ).toBe( name );
+					expect( given.cartItems.map( ( { key } ) => key ) ).toEqual(
+						keys
+					);
+				}
+			}
+		);
+
+		it.each( places )(
+			'reads no value in one that is neither a text nor a number, in a selection that %s',
+			( _, give ) => {
+				for ( const value of [ true, [ '8' ], { slug: '8' } ] ) {
+					const given = give(
+						[
+							{ attribute: 'Color', value: 'black' },
+							{ attribute: 'Size', value },
+						],
+						27
+					);
+
+					expect( given.variation?.[ 1 ].value ).toBeNull();
+					expect( given.product?.name ).toBe( 'Socks' );
+					expect( given.cartItems ).toEqual( [] );
+				}
 			}
 		);
 	} );
@@ -965,6 +1027,16 @@ describe( 'woocommerce store – product scopes', () => {
 					productId: 26,
 					variation: pequeno,
 					product: 131,
+					scopeName: null,
+				},
+				{
+					key: 'socks-black-8',
+					productId: 27,
+					variation: [
+						{ attribute: 'Color', value: 'black' },
+						{ attribute: 'Size', value: '8' },
+					],
+					product: 141,
 					scopeName: null,
 				},
 			] );

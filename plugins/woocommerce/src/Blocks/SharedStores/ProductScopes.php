@@ -75,7 +75,8 @@ final class ProductScopes {
 
 	/**
 	 * Read a selection as a list, as `readSelection()` does in the browser: the entries of an array or
-	 * object, whatever its keys, without those that name no attribute, such as `null`.
+	 * object, whatever its keys, without those that name no attribute, such as `null`. A value given as a
+	 * number is read as its text, and one that is neither a text nor a number is null.
 	 *
 	 * @param mixed $selection The selection, wherever it comes from.
 	 * @return array|null The list, or null when it is neither an array nor an object.
@@ -90,9 +91,10 @@ final class ProductScopes {
 			$entry     = (array) $entry;
 			$attribute = $entry['attribute'] ?? null;
 			if ( is_string( $attribute ) && '' !== $attribute ) {
+				$value     = $entry['value'] ?? null;
 				$entries[] = array(
 					'attribute' => $attribute,
-					'value'     => $entry['value'] ?? null,
+					'value'     => is_string( $value ) || is_int( $value ) || is_float( $value ) ? (string) $value : null,
 				);
 			}
 		}

@@ -325,6 +325,84 @@
 				}
 			]
 		},
+		"27": {
+			"id": 27,
+			"name": "Socks",
+			"type": "variable",
+			"prices": {
+				"price": "500",
+				"regular_price": "500",
+				"sale_price": "500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [
+				{
+					"id": 1,
+					"name": "Color",
+					"taxonomy": "pa_color",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 4,
+							"name": "Black",
+							"slug": "black"
+						},
+						{
+							"id": 5,
+							"name": "White",
+							"slug": "white"
+						}
+					]
+				},
+				{
+					"id": 2,
+					"name": "Size",
+					"taxonomy": "pa_size",
+					"has_variations": true,
+					"terms": [
+						{
+							"id": 4,
+							"name": "8",
+							"slug": "8"
+						},
+						{
+							"id": 5,
+							"name": "9",
+							"slug": "9"
+						}
+					]
+				}
+			],
+			"variations": [
+				{
+					"id": 141,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "black"
+						},
+						{
+							"name": "Size",
+							"value": null
+						}
+					]
+				},
+				{
+					"id": 142,
+					"attributes": [
+						{
+							"name": "Color",
+							"value": "white"
+						},
+						{
+							"name": "Size",
+							"value": "8"
+						}
+					]
+				}
+			]
+		},
 		"30": {
 			"id": 30,
 			"name": "Logo collection",
@@ -485,6 +563,36 @@
 				"price": "1200",
 				"regular_price": "1200",
 				"sale_price": "1200",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"141": {
+			"id": 141,
+			"parent": 27,
+			"type": "variation",
+			"name": "Socks - Black",
+			"prices": {
+				"price": "500",
+				"regular_price": "500",
+				"sale_price": "500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"attributes": [],
+			"variations": []
+		},
+		"142": {
+			"id": 142,
+			"parent": 27,
+			"type": "variation",
+			"name": "Socks - White, 8",
+			"prices": {
+				"price": "500",
+				"regular_price": "500",
+				"sale_price": "500",
 				"currency_code": "USD",
 				"currency_minor_unit": 2
 			},
@@ -688,6 +796,40 @@
 					"raw_attribute": "attribute_pa_tamano",
 					"attribute": "Tamaño",
 					"value": "Pequeño"
+				}
+			],
+			"item_data": [],
+			"parent_item_key": null,
+			"quantity_limits": {
+				"minimum": 1,
+				"maximum": 9999,
+				"multiple_of": 1,
+				"editable": true
+			}
+		},
+		{
+			"key": "socks-black-8",
+			"id": 141,
+			"type": "variation",
+			"name": "Socks",
+			"quantity": 1,
+			"prices": {
+				"price": "500",
+				"regular_price": "500",
+				"sale_price": "500",
+				"currency_code": "USD",
+				"currency_minor_unit": 2
+			},
+			"variation": [
+				{
+					"raw_attribute": "attribute_pa_color",
+					"attribute": "Color",
+					"value": "Black"
+				},
+				{
+					"raw_attribute": "attribute_pa_size",
+					"attribute": "Size",
+					"value": "8"
 				}
 			],
 			"item_data": [],

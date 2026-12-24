@@ -172,6 +172,12 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 			'variation-length': '2',
 			'variation-1': 'm',
 		} );
+		expect( byTestId( 'number-value' )[ 0 ] ).toMatchObject( {
+			product: 'Socks - Black',
+			'variation-1': '8',
+			'cart-item': 'socks-black-8',
+			'line-quantity': '1',
+		} );
 		expect( byTestId( 'missing-row' )[ 0 ] ).toMatchObject( {
 			'product-id': '',
 			product: '',
@@ -193,6 +199,7 @@ test.describe( 'Product scopes in the woocommerce store', () => {
 			[ 'bundle', '40', '', '', '' ],
 			[ 'beanie-red-child', '24', 'Beanie - Red', '', '' ],
 			[ 'mug-pequeno', '26', 'Mug - Pequeño', '', '' ],
+			[ 'socks-black-8', '27', 'Socks - Black', '', '' ],
 		] );
 	} );
 

@@ -195,7 +195,8 @@ function product_scopes_test_page( $page ) {
 				. '<div data-testid="template">' . $readout . '</div>'
 				. product_scopes_test_declare( product_scopes_test_scope( null, null, null, 'removed' ), $readout, 'missing-row' )
 				. product_scopes_test_declare( product_scopes_test_scope( '22', array( 'Color' => 'blue', 'Size' => 'm' ), 'typed' ), $readout, 'text-id' )
-				. product_scopes_test_declare( $filtered, $readout, 'filtered-selection' );
+				. product_scopes_test_declare( $filtered, $readout, 'filtered-selection' )
+				. product_scopes_test_declare( product_scopes_test_scope( 27, array( 'Color' => 'black', 'Size' => 8 ), 'number' ), $readout, 'number-value' );
 
 		case 'tshirt':
 		case 'tshirt-green':

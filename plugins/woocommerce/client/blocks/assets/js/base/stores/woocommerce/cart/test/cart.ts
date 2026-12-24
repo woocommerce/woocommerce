@@ -1199,6 +1199,29 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			} );
 		} );
 
+		it( 'posts the text of a value the scope declares as a number', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state } = await loadDraft();
+			seedCart( [] );
+			const [ color, size ] = selection;
+			const { draftCartItem } = state.findProductScope( {
+				productId: 22,
+				variation: [
+					color,
+					{ ...size, value: 8 as unknown as string },
+				],
+			} );
+
+			await runAction(
+				actions.addCartItem( draftCartItem as AddCartItemPayload )
+			);
+
+			expect( captured[ 0 ].body.variation ).toEqual( [
+				color,
+				{ ...size, value: '8' },
+			] );
+		} );
+
 		it( 'raises the line of a product written to the scope as text, with no second line and no notice', async () => {
 			mockBatchFetchReturning(
 				makeServerCart( [

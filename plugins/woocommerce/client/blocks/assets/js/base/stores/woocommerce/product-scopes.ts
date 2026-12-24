@@ -131,10 +131,19 @@ const toDeclaration = (
 	cartItemKey: ref?.cartItemKey ?? null,
 } );
 
+// PHP prints a slug such as `8` as a number once it has been an array key.
+const readValue = ( value: unknown ): string | null => {
+	if ( typeof value === 'number' ) {
+		return String( value );
+	}
+	return typeof value === 'string' ? value : null;
+};
+
 /**
  * Reads a selection as a new list, as `ProductScopes::read_selection()` does on
  * the server. PHP prints a list with a gap in its keys, such as the result of
- * `array_filter()`, as an object. An entry that names no attribute is left out.
+ * `array_filter()`, as an object. An entry that names no attribute is left out,
+ * and a value that is neither a text nor a number is `null`.
  *
  * @param selection The selection, wherever it comes from.
  * @return The list, or `null` when it is neither a list nor an object.
@@ -146,9 +155,10 @@ const readSelection = ( selection: unknown ): Selection | null =>
 					( entry ) =>
 						entry?.attribute && typeof entry.attribute === 'string'
 				)
-				.map( ( { attribute, value = null } ) => ( {
+				.map( ( { attribute, value } ) => ( {
 					attribute,
-					value,
+					// `null`, no value, matches no term and no cart line.
+					value: readValue( value ) as string,
 				} ) )
 		: null;
 

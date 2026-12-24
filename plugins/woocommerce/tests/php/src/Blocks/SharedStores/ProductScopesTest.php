@@ -337,6 +337,47 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A value given as a number is read as its text wherever the selection comes from: Size 8 of $product_name.
+	 *
+	 * @testWith ["black", "Socks - Black", ["socks-black-8"]]
+	 *           ["white", "Socks - White, 8", []]
+	 *
+	 * @param string $color        The selected color; black accepts any size, and white names size 8.
+	 * @param string $product_name The variation's name.
+	 * @param array  $line_keys    The keys of the variation's cart lines.
+	 */
+	public function test_number_as_a_value_is_read_as_its_text( string $color, string $product_name, array $line_keys ): void {
+		$scopes = $this->read_selection_from_every_place( $this->color_and_size( $color, 8 ), 27 );
+
+		$this->assertCount( 4, $scopes );
+		foreach ( $scopes as $scope ) {
+			$this->assertSame( $this->color_and_size( $color, '8' ), $scope['variation'] );
+			$this->assertSame( $scope['variation'], $scope['draftCartItem']['variation'] );
+			$this->assertSame( $product_name, $scope['product']['name'] );
+			$this->assertSame( $line_keys, array_column( $scope['cartItems'], 'key' ) );
+		}
+	}
+
+	/**
+	 * @testdox A value that is neither a text nor a number is no value wherever the selection comes from.
+	 *
+	 * @testWith [true]
+	 *           [["8"]]
+	 *
+	 * @param mixed $value The value.
+	 */
+	public function test_other_shapes_of_a_value_are_no_value( $value ): void {
+		$scopes = $this->read_selection_from_every_place( $this->color_and_size( 'black', $value ), 27 );
+
+		$this->assertCount( 4, $scopes );
+		foreach ( $scopes as $scope ) {
+			$this->assertSame( $this->color_and_size( 'black', null ), $scope['variation'] );
+			$this->assertSame( 'Socks', $scope['product']['name'] );
+			$this->assertSame( array(), $scope['cartItems'] );
+		}
+	}
+
+	/**
 	 * @testdox A text in place of a selection is no selection wherever it comes from.
 	 */
 	public function test_text_in_place_of_a_selection_is_no_selection(): void {
@@ -484,6 +525,7 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 				array( 'bundle', 40, null, null, null, true ),
 				array( 'beanie-red-child', 24, $this->red(), 121, null, true ),
 				array( 'mug-pequeno', 26, $this->pequeno(), 131, null, true ),
+				array( 'socks-black-8', 27, $this->color_and_size( 'black', '8' ), 141, null, true ),
 			),
 			array_map(
 				static fn( array $scope ): array => array(
@@ -759,17 +801,18 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Resolve scopes of the T-shirt that take a selection from an element's declaration, the template, a record and a ref.
+	 * Resolve scopes of a product that take a selection from an element's declaration, the template, a record and a ref.
 	 *
-	 * @param mixed $selection The selection.
+	 * @param mixed $selection  The selection.
+	 * @param int   $product_id The product; the T-shirt by default.
 	 * @return array The scopes.
 	 */
-	private function read_selection_from_every_place( $selection ): array {
+	private function read_selection_from_every_place( $selection, int $product_id = 22 ): array {
 		wp_interactivity_state(
 			'woocommerce',
 			array(
 				'template' => array(
-					'productId' => 22,
+					'productId' => $product_id,
 					'variation' => $selection,
 					'scopeName' => 'template',
 				),
@@ -779,16 +822,16 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 			array(
 				'seeded' => array(
 					'draftCartItem' => array(
-						'id'        => 22,
+						'id'        => $product_id,
 						'variation' => $selection,
 					),
 				),
 			)
 		);
-		$declaration              = $this->scope( 22 );
+		$declaration              = $this->scope( $product_id );
 		$declaration['variation'] = $selection;
 
-		$this->render( $this->declare( $declaration ) . $this->declare( null ) . $this->declare( $this->scope( 22, null, 'seeded' ) ) );
+		$this->render( $this->declare( $declaration ) . $this->declare( null ) . $this->declare( $this->scope( $product_id, null, 'seeded' ) ) );
 
 		return array( ...$this->read, wp_interactivity_state( 'woocommerce' )['findProductScope']( $declaration ) );
 	}
@@ -844,6 +887,26 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	 */
 	private function line( string $key ): array {
 		return current( wp_list_filter( $this->fixture['cartItems'], array( 'key' => $key ) ) );
+	}
+
+	/**
+	 * A selection of a color and a size.
+	 *
+	 * @param string $color The color's slug.
+	 * @param mixed  $size  The size's value.
+	 * @return array
+	 */
+	private function color_and_size( string $color, $size ): array {
+		return array(
+			array(
+				'attribute' => 'Color',
+				'value'     => $color,
+			),
+			array(
+				'attribute' => 'Size',
+				'value'     => $size,
+			),
+		);
 	}
 
 	/**
