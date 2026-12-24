@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Checkout block: stop building the cart a second time for the checkout response that the block preloads.
