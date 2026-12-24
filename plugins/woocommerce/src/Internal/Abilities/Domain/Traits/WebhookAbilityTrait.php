@@ -73,7 +73,7 @@ trait WebhookAbilityTrait {
 				),
 				'failure_count' => array(
 					'type'        => 'integer',
-					'description' => __( 'Failed deliveries in a row. Above 0, the webhook is failing, also while it is active.', 'woocommerce' ),
+					'description' => __( 'Failed deliveries since the last successful one, not counting the one that disabled the webhook. Neither a new delivery URL, reactivating, nor a successful test request resets it, so a repaired webhook keeps its count until the next successful delivery.', 'woocommerce' ),
 				),
 				'date_created'  => array(
 					'type'   => 'string',

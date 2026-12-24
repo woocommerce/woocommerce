@@ -225,6 +225,55 @@ class WebhookAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should reactivate a disabled webhook with a new URL and keep its failure count until a delivery succeeds.
+	 */
+	public function test_repaired_webhook_keeps_failure_count(): void {
+		$webhook = $this->store_webhook(
+			array(
+				'status'        => 'disabled',
+				'failure_count' => 6,
+			)
+		);
+
+		$result = $this->update(
+			$webhook,
+			array(
+				'delivery_url'     => 'https://example.com/repaired',
+				'status'           => 'active',
+				'confirm_delivery' => true,
+			)
+		);
+
+		$this->assertSame( 'active', $result['webhook']['status'] );
+		$this->assertArrayNotHasKey( 'ping_error', $result );
+		$this->assertSame( 6, $result['webhook']['failure_count'] );
+	}
+
+	/**
+	 * @testdox Should not mix up a search text that ends in an ID with the IDs to include.
+	 */
+	public function test_search_with_comma_keeps_own_results(): void {
+		$first  = $this->store_webhook()->get_id();
+		$second = $this->store_webhook()->get_id();
+
+		$no_match = $this->query(
+			array(
+				'search'  => 'Fulfilment,' . $first,
+				'include' => array( $second ),
+			)
+		);
+		$matches  = $this->query(
+			array(
+				'search'  => 'Fulfilment',
+				'include' => array( $first, $second ),
+			)
+		);
+
+		$this->assertSame( 0, $no_match['total'] );
+		$this->assertSame( 2, $matches['total'] );
+	}
+
+	/**
 	 * @testdox Should ask for confirmation when the $field changes, and change nothing until then.
 	 * @testWith ["topic", "product.updated"]
 	 *           ["delivery_url", "https://example.com/new"]

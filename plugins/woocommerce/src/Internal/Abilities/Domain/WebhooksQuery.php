@@ -46,7 +46,7 @@ class WebhooksQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		return array(
 			'label'               => __( 'Query webhooks', 'woocommerce' ),
-			'description'         => __( 'List webhooks, newest first, with their topic, delivery URL, status and failure count. To find failing webhooks, look for a failure_count above 0 or the status disabled. The secret is never returned.', 'woocommerce' ),
+			'description'         => __( 'List webhooks, newest first, with their topic, delivery URL, status and failure count. A failure_count above 0 or the status disabled points to failed deliveries, but a webhook that was repaired since keeps its count until the next successful delivery. The secret is never returned.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -122,15 +122,15 @@ class WebhooksQuery extends AbstractDomainAbility implements AbilityDefinition {
 		 */
 		$data_store = \WC_Data_Store::load( 'webhook' );
 
-		// The search cache key holds only the values, so every argument is sent, or a status and a search for the same word would share an entry.
+		// The search cache key is only the values joined by commas. Always sending the status, between the IDs and the search text, keeps different queries from sharing an entry.
 		$results = $data_store->search_webhooks(
 			array(
 				'limit'    => $per_page,
 				'offset'   => ( $page - 1 ) * $per_page,
 				'paginate' => true,
+				'include'  => implode( ',', $input['include'] ?? array() ),
 				'status'   => $input['status'] ?? '',
 				'search'   => $input['search'] ?? '',
-				'include'  => implode( ',', $input['include'] ?? array() ),
 			)
 		);
 
