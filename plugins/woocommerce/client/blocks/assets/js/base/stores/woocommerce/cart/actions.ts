@@ -164,7 +164,7 @@ const getPayloadProductId = (
  */
 const copyPayload = ( payload: AddCartItemPayload ): AddCartItemPayload => {
 	const copy = JSON.parse( JSON.stringify( payload ) );
-	if ( copy === null || typeof copy !== 'object' ) {
+	if ( copy === null || typeof copy !== 'object' || Array.isArray( copy ) ) {
 		throw new Error( 'The JSON of the payload is not an object.' );
 	}
 	return copy;

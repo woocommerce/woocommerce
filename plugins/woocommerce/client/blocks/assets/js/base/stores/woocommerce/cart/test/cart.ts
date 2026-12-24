@@ -1512,7 +1512,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 						variation: [ null ] as unknown as SelectedAttributes[],
 					},
 				],
-				...[ null, 'text', 5 ].map(
+				...[ null, 'text', 5, [ 'text' ] ].map(
 					( copy ): [ string, AddCartItemPayload ] => [
 						`a toJSON that gives ${ JSON.stringify( copy ) }`,
 						{
