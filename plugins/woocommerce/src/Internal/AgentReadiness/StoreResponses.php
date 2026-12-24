@@ -100,6 +100,18 @@ class StoreResponses {
 	private bool $timeout_read = false;
 
 	/**
+	 * Most requests failed_requests() keeps.
+	 */
+	public const MAX_FAILED_REQUESTS = 20;
+
+	/**
+	 * Requests that got no answer, or an answer other than 2xx, 404 or 410, in the order sent.
+	 *
+	 * @var array<int, array{method:string,url:string,status:int,location:string,error:string,ms:int}>
+	 */
+	private array $failed = array();
+
+	/**
 	 * Responses by request.
 	 *
 	 * @var array<string, array{status:int,body:string,headers:array<string,string>,truncated:bool}|null>
@@ -524,8 +536,10 @@ class StoreResponses {
 				'stopped_at' => '',
 				'final_url'  => '',
 			);
-			if ( ! $this->is_store_url( $url ) ) {
-				$this->redirects[ $asked ]['stopped_at'] = $url;
+			// A login redirect can carry the password in the userinfo. Do not request it. The store's own address may have one.
+			$has_login = $redirects > 0 && self::url_has_userinfo( $url );
+			if ( $has_login || ! $this->is_store_url( $url ) ) {
+				$this->redirects[ $asked ]['stopped_at'] = $has_login ? self::shareable_url( $url ) : $url;
 				return null;
 			}
 			$response = $this->request( $url, array(), $limit );
@@ -574,6 +588,8 @@ class StoreResponses {
 			$this->last_timed_out = $this->timeouts > 0;
 			return null;
 		}
+		// One entry per request: the retry is the same request given more time, so only its outcome is kept.
+		$started  = microtime( true );
 		$send     = static fn( int $timeout ) => wp_remote_request(
 			$url,
 			$args + array(
@@ -591,6 +607,7 @@ class StoreResponses {
 			$this->retried = true;
 			$response      = $send( self::RETRY_TIMEOUT );
 		}
+		$this->note_failure( (string) ( $args['method'] ?? 'GET' ), $url, $response, $started );
 		$this->last_timed_out = self::is_timeout( $response );
 		if ( $this->last_timed_out && ++$this->timeouts >= self::MAX_TIMEOUTS ) {
 			$this->reachable = false;
@@ -629,6 +646,148 @@ class StoreResponses {
 		}
 		$message = $response->get_error_message();
 		return str_starts_with( $message, 'cURL error 28:' ) || false !== stripos( $message, 'timed out' );
+	}
+
+	/**
+	 * Keep a request that got no answer, or an answer other than 2xx, 404 or 410, for support:
+	 * a redirect, a firewall's 403 and a timeout read the same on the page, but need different fixes.
+	 *
+	 * @param string          $method   Request method.
+	 * @param string          $url      URL.
+	 * @param array|\WP_Error $response What wp_remote_request() returned.
+	 * @param float           $started  When the request started, from microtime().
+	 */
+	private function note_failure( string $method, string $url, $response, float $started ): void {
+		$status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+		if ( ( $status >= 200 && $status < 300 ) || in_array( $status, array( 404, 410 ), true ) || count( $this->failed ) >= self::MAX_FAILED_REQUESTS ) {
+			return;
+		}
+		// The catalog search check posts an empty body on purpose: a JSON 400 is the route answering, so it passes.
+		if ( 'POST' === $method && 400 === $status && is_array( json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
+			return;
+		}
+		$targets = array();
+		foreach ( is_wp_error( $response ) ? array() : (array) wp_remote_retrieve_header( $response, 'location' ) as $target ) {
+			$target = trim( (string) $target );
+			// Resolved as fetch() does, so a target like "login.php" or "//host/login" is listed too.
+			$targets[] = '' === $target ? '' : self::listed_url( \WP_Http::make_absolute_url( $target, $url ) );
+		}
+		$this->failed[] = self::redact_failed_request(
+			array(
+				'method'   => $method,
+				'url'      => $url,
+				'status'   => $status,
+				'location' => implode( ', ', array_filter( $targets, static fn( string $target ): bool => '' !== $target ) ),
+				'error'    => is_wp_error( $response ) ? $response->get_error_message() : '',
+				'ms'       => (int) round( ( microtime( true ) - $started ) * 1000 ),
+			)
+		);
+	}
+
+	/**
+	 * Whether a URL carries HTTP basic-auth details. Those are credentials, so the scan does not follow a redirect to it.
+	 *
+	 * @param string $url URL.
+	 * @return bool
+	 */
+	private static function url_has_userinfo( string $url ): bool {
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) ) {
+			// A port PHP rejects makes wp_parse_url() fail, and the password would still be in the string.
+			return 1 === preg_match( '~^[a-z][a-z0-9+.-]*://[^/?#]*@~i', $url );
+		}
+		return isset( $parts['user'] ) || isset( $parts['pass'] );
+	}
+
+	/**
+	 * A URL safe to put in the support download: no userinfo, query or fragment, where a login token or password sits.
+	 * The scheme is lowercased. Anything that is not http(s), or that cannot be parsed, is dropped.
+	 * Several Location values are separated by ", " followed by a URL. Everything after the first query or fragment
+	 * is dropped, because a URL there can be part of it.
+	 *
+	 * @param string $url URL, or several http(s) URLs separated by ", ".
+	 * @return string
+	 */
+	public static function shareable_url( string $url ): string {
+		$url = trim( substr( $url, 0, strcspn( $url, '?#' ) ) );
+		if ( '' === $url ) {
+			return '';
+		}
+		if ( 1 === preg_match( '/,\s+https?:\/\//i', $url ) ) {
+			$parts = preg_split( '/,\s+(?=https?:\/\/)/i', $url );
+			$parts = array_map( array( self::class, 'shareable_url' ), is_array( $parts ) ? $parts : array() );
+			return implode( ', ', array_filter( $parts, static fn( string $part ): bool => '' !== $part ) );
+		}
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) ) {
+			return '';
+		}
+		$path = $parts['path'] ?? '';
+		if ( empty( $parts['host'] ) ) {
+			return str_starts_with( $path, '/' ) ? $path : '';
+		}
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
+		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+			return '';
+		}
+		$port = isset( $parts['port'] ) ? ':' . $parts['port'] : '';
+		return $scheme . '://' . strtolower( (string) $parts['host'] ) . $port . $path;
+	}
+
+	/**
+	 * A shareable URL as the support download lists it. It says when a query was removed: without that, a
+	 * redirect from the home page to "/?auto_login=1" reads as a redirect to itself.
+	 *
+	 * @param string $url URL.
+	 * @return string
+	 */
+	private static function listed_url( string $url ): string {
+		$shared = self::shareable_url( $url );
+		if ( '' === $shared || false === strpos( $url, '?' ) ) {
+			return $shared;
+		}
+		// The note needs a path before it, or it would be read as part of the host or port on download.
+		return ( null === wp_parse_url( $shared, PHP_URL_PATH ) ? $shared . '/' : $shared ) . ' (query removed)';
+	}
+
+	/**
+	 * One failed request with its URL, redirect target and error safe to share.
+	 * Applied when the request is stored and again when the download is built, so a value already in the option is covered.
+	 *
+	 * @param array<string, mixed> $request Failed request.
+	 * @return array{method:string,url:string,status:int,location:string,error:string,ms:int}
+	 */
+	public static function redact_failed_request( array $request ): array {
+		$raw_url      = (string) ( $request['url'] ?? '' );
+		$raw_location = (string) ( $request['location'] ?? '' );
+		$url          = self::shareable_url( $raw_url );
+		$location     = self::shareable_url( $raw_location );
+		$error        = (string) ( $request['error'] ?? '' );
+		if ( '' !== $raw_url && $raw_url !== $url ) {
+			$error = str_replace( $raw_url, $url, $error );
+		}
+		if ( '' !== $raw_location && $raw_location !== $location ) {
+			$error = str_replace( $raw_location, $location, $error );
+		}
+		return array(
+			'method'   => (string) ( $request['method'] ?? 'GET' ),
+			'url'      => self::listed_url( $raw_url ),
+			'status'   => (int) ( $request['status'] ?? 0 ),
+			'location' => self::listed_url( $raw_location ),
+			'error'    => $error,
+			'ms'       => (int) ( $request['ms'] ?? 0 ),
+		);
+	}
+
+	/**
+	 * The requests of this scan that got no answer, or an answer other than 2xx, 404 or 410, up to
+	 * MAX_FAILED_REQUESTS: the URL, the status (0 without an answer), where a redirect pointed,
+	 * the error and how long it took.
+	 *
+	 * @return array<int, array{method:string,url:string,status:int,location:string,error:string,ms:int}>
+	 */
+	public function failed_requests(): array {
+		return $this->failed;
 	}
 
 	/**
