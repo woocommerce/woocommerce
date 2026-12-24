@@ -42,7 +42,7 @@ class FeatureUpdate extends AbstractDomainAbility implements AbilityDefinition {
 		return array(
 			'label'               => __( 'Update feature', 'woocommerce' ),
 			'description'         => __(
-				'Turn an optional WooCommerce feature on or off for the whole store, so confirm the change with the merchant first. Before turning one off, tell them what its lost_while_off says. Changes only the features that woocommerce/features-query returns as updatable. Cannot switch the order storage.',
+				'Turn an optional WooCommerce feature on or off for the whole store, so confirm the change with the merchant first. Before turning one off, read its lost_while_off with woocommerce/features-query and tell them what it says. Changes only the features that woocommerce/features-query returns as updatable. Cannot switch the order storage.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
