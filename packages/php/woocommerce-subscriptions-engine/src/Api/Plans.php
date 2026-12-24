@@ -4,8 +4,8 @@
  *
  * Extensions create, update and read plans through explicit argument arrays: the engine records
  * the payloads it is given and interprets none of them. It checks integrity only (a
- * non-empty name, a registered status, object-shaped policies), then lets the plan's
- * owning extension validate the write through `woocommerce_subscriptions_engine_validate_plan`.
+ * non-empty name that fits its column, a registered status, object-shaped policies), then
+ * lets the plan's owning extension validate the write through `woocommerce_subscriptions_engine_validate_plan`.
  * Delete removes a plan and its meta by id and owner: it checks only the owner and fires no
  * validation hook.
  * Any caller may read any plan. Every write names the expected owner (`extension_slug`), the
@@ -95,10 +95,11 @@ final class Plans {
 	 * (`woocommerce_subscriptions_engine_validate_plan`) arrive together.
 	 *
 	 * @param array<string, mixed> $args Plan fields: `extension_slug` (required, the owning
-	 *                                   extension), `name` (required, non-empty), `status` (a
-	 *                                   registered plan status, default `active`), and
-	 *                                   `billing_policy`, `pricing_policy`, `delivery_policy`
-	 *                                   (string-keyed arrays the owning extension interprets, or null).
+	 *                                   extension), `name` (required, non-empty, at most
+	 *                                   255 characters), `status` (a registered plan status,
+	 *                                   default `active`), and `billing_policy`,
+	 *                                   `pricing_policy`, `delivery_policy` (string-keyed
+	 *                                   arrays the owning extension interprets, or null).
 	 * @return PlanView The new plan, built from the written fields (no re-read).
 	 * @throws ValidationException If a required key is missing or a value is invalid (each error
 	 *                             with the engine code, `field` and `params`), or the owning extension
@@ -220,9 +221,9 @@ final class Plans {
 	 * @param bool   $unique         When true, add nothing if the key already exists. Advisory: no
 	 *                               unique index, so concurrent adds can both write.
 	 * @return int|null The meta row id; null when `$unique` and the key exists.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no plan of that extension has the id.
-	 * @throws RuntimeException If the key is longer than the meta_key column (255 characters).
+	 * @throws RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
 	public static function add_meta( int $plan_id, string $extension_slug, string $key, $value, bool $unique = false ): ?int {
 		self::assert_scope( $extension_slug, $key );
@@ -242,9 +243,9 @@ final class Plans {
 	 * @param mixed  $prev_value     Only update values equal to this; null updates all. Any other
 	 *                               value ('' and false included) matches literally.
 	 * @return bool True when a value was added or changed; false when nothing changed.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no plan of that extension has the id.
-	 * @throws RuntimeException If the key is longer than the meta_key column (255 characters).
+	 * @throws RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
 	public static function update_meta( int $plan_id, string $extension_slug, string $key, $value, $prev_value = null ): bool {
 		self::assert_scope( $extension_slug, $key );
@@ -263,7 +264,8 @@ final class Plans {
 	 * @param mixed  $value          Only delete values equal to this; null deletes every value for the key.
 	 *                               Any other value ('' and false included) matches literally.
 	 * @return bool True when at least one value was deleted; false also when no plan of that extension has the id.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
+	 * @throws RuntimeException If the delete fails.
 	 */
 	public static function delete_meta( int $plan_id, string $extension_slug, string $key, $value = null ): bool {
 		self::assert_scope( $extension_slug, $key );
@@ -412,12 +414,12 @@ final class Plans {
 	 *
 	 * @param string $extension_slug The expected owner.
 	 * @param string $key            Meta key.
-	 * @throws ValidationException If the owner is not a valid extension slug or the key is empty.
+	 * @throws ValidationException If the owner is not a valid extension slug, or the key is empty or too long.
 	 */
 	private static function assert_scope( string $extension_slug, string $key ): void {
 		$validator = new ArgumentValidator();
 		$validator->get_extension_slug( 'extension_slug', $extension_slug );
-		$validator->get_non_empty_string( 'key', $key );
+		$validator->get_bounded_string( 'key', $key, ArgumentValidator::META_KEY_MAX_LENGTH );
 		try {
 			$validator->throw_errors();
 		} catch ( InvalidInputException $e ) {
@@ -555,10 +557,10 @@ final class Plans {
 			 * reported as a general 400; one with the code `rest_invalid_param` is reported
 			 * without its data.
 			 * The view is the would-be state after the write (its id is 0 on create) and is
-			 * read-only. It also fires when the engine refuses the plan itself (an empty name,
-			 * an unregistered status): validate your own payloads and do not rely on `name`,
-			 * `status` or `extension_slug` being valid. The engine's errors and yours are
-			 * reported together. A callback that throws fails the write as a server error.
+			 * read-only. It also fires when the engine refuses the plan itself (an empty or
+			 * over-long name, an unregistered status): validate your own payloads and do not
+			 * rely on `name`, `status` or `extension_slug` being valid. The engine's errors and
+			 * yours are reported together. A callback that throws fails the write as a server error.
 			 *
 			 * Changed with plans as records: `$plan` is a read-only {@see PlanView}. Earlier
 			 * engine versions passed the Core `Plan` entity; a callback still typed on `Plan`
