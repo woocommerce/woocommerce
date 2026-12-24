@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitch;
@@ -343,6 +344,82 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertStringContainsString( 'ChatGPT (chatgpt): 1 can be listed, 2 can’t be listed, 1 listed with missing details', $text );
 		$this->assertStringContainsString( sprintf( 'Products with no brand (missing_brand): ❌ 2 products. Products: %d (Red cap), %d (Blue hoodie)', $cap->get_id(), $hoodie->get_id() ), $text );
 		$this->assertStringContainsString( 'Products with no image (missing_images): ✔', $text );
+	}
+
+	/**
+	 * @testdox When store pages take longer than the timeout, the scan stops after a few timeouts, and the report, the page and the support download all say the pages were too slow, not that hosting blocked them.
+	 */
+	public function test_slow_store_pages_are_named_on_every_surface(): void {
+		\WC_Helper_Product::create_simple_product();
+		remove_all_filters( 'pre_http_request' );
+		$timed_out = 0;
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( &$timed_out ) {
+				unset( $pre, $args );
+				if ( untrailingslashit( home_url( '/' ) ) === untrailingslashit( $url ) ) {
+					return array(
+						'headers'  => new \WpOrg\Requests\Utility\CaseInsensitiveDictionary( array() ),
+						'body'     => '<html><head></head><body></body></html>',
+						'response' => array(
+							'code'    => 200,
+							'message' => '',
+						),
+						'cookies'  => array(),
+					);
+				}
+				if ( ! str_starts_with( $url, home_url() ) ) {
+					return new \WP_Error( 'http_request_failed', 'Blocked in tests' );
+				}
+				++$timed_out;
+				return new \WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out after 5001 milliseconds with 0 bytes received' );
+			},
+			10,
+			3
+		);
+
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+
+		$this->assertSame( \Automattic\WooCommerce\Internal\AgentReadiness\StoreResponses::MAX_TIMEOUTS + 1, $timed_out, 'One retry, then the scan stops after MAX_TIMEOUTS timeouts' );
+		$checks = array_column( $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness' ) )->get_data()['report']['store_checks'], null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertTrue( $checks['canonical_url']['timed_out'] );
+		$this->assertFalse( $checks['launched']['timed_out'] ?? false, 'Setup steps read settings, not pages' );
+
+		if ( is_multisite() ) {
+			// Only super admins can open Site Health on multisite.
+			grant_super_admin( get_current_user_id() );
+		}
+		$view = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		if ( is_multisite() ) {
+			// A super admin has every capability, so the filter below would do nothing.
+			revoke_super_admin( get_current_user_id() );
+		}
+		$message = ReadinessCheckPage::slow_pages_message();
+		$this->assertStringContainsString( 'took more than 5 seconds to respond', $message );
+		$this->assertSame( $message, $view['run']['message'], 'The page says it once, under Check again' );
+		$this->assertStringContainsString( 'site-health.php', $view['run']['link']['href'] );
+		$this->assertFalse( $view['run']['stalled'], 'scan_stalled keeps its meaning: scheduled actions are running' );
+		$no_site_health = static fn( array $caps ): array => array_merge( $caps, array( 'view_site_health_checks' => false ) );
+		add_filter( 'user_has_cap', $no_site_health );
+		$limited        = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		remove_filter( 'user_has_cap', $no_site_health );
+		$this->assertSame( $message, $limited['run']['message'], 'The message stays for a user who cannot open Site Health' );
+		$this->assertNull( $limited['run']['link'], 'The link does not' );
+		$rows = array_merge( ...array_map( static fn( array $section ): array => $section['rows'] ?? array(), $view['sections'] ) );
+		$text = implode( "\n", array_column( $rows, 'text' ) );
+		$this->assertStringContainsString( 'took more than 5 seconds to respond', $text, 'A card none of whose checks ran says why' );
+		$this->assertStringNotContainsString( 'hosting setup blocked', $text );
+
+		$support = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+		$this->assertStringContainsString( 'Check status: Finished. ' . $message, $support, 'The download says the same as the page' );
+		$this->assertStringContainsString( '(canonical_url): Couldn’t check (timed out)', $support );
+		$this->assertStringNotContainsString( 'hosting setup blocked', $support );
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$view = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		$this->assertSame( '', $view['run']['message'], 'In coming soon mode the rows ask to launch the store instead' );
+		$this->assertStringNotContainsString( $message, $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'] );
 	}
 
 	/**
