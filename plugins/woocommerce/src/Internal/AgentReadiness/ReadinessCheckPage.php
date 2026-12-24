@@ -852,12 +852,14 @@ class ReadinessCheckPage {
 	/**
 	 * Whether a scan ran none of these checks, and none is still waiting for one: the store showed
 	 * its coming soon page, or its host stopped it from opening its own pages. A check that had no
-	 * product page to open is waiting for a product, not blocked.
+	 * product page to open is waiting for a product, not blocked. One that waits for a policy page
+	 * says nothing about whether the others could run, so it is left out.
 	 *
 	 * @param array<int, array{ok:bool|null,pending?:bool,no_product?:bool,no_policy?:bool}> $checks The question's checks.
 	 */
 	public static function none_ran( array $checks ): bool {
-		return array() !== $checks && array() === array_filter( $checks, static fn( array $check ): bool => null !== $check['ok'] || ! empty( $check['pending'] ) || self::waits_for_merchant( $check ) );
+		$checks = array_filter( $checks, static fn( array $check ): bool => empty( $check['no_policy'] ) );
+		return array() !== $checks && array() === array_filter( $checks, static fn( array $check ): bool => null !== $check['ok'] || ! empty( $check['pending'] ) || ! empty( $check['no_product'] ) );
 	}
 
 	/**
@@ -1458,7 +1460,7 @@ class ReadinessCheckPage {
 		if ( ! $unrun && $passed > 0 && count( $checks ) === $passed ) {
 			return array( 'info', __( 'All passed', 'woocommerce' ) );
 		}
-		// Only checks still waiting for a product are unchecked: they wait for the merchant too.
+		// Checks waiting for a product or a policy page wait for the merchant too.
 		$waiting = $waiting || $unrun || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && ! self::waits_for_merchant( $check ) );
 		return $waiting ? self::waiting_badge() : self::cant_check_badge();
 	}
@@ -1474,7 +1476,7 @@ class ReadinessCheckPage {
 
 	/**
 	 * The Not checked yet badge, while a question's checks wait for the merchant: the store to go live,
-	 * a check from before launch to run again, AI shopping to be on, or products to check.
+	 * a check from before launch to run again, AI shopping to be on, or products or a policy page to check.
 	 *
 	 * @return array{0:string,1:string} Badge class and text.
 	 */
@@ -1616,9 +1618,12 @@ class ReadinessCheckPage {
 				$sections[] = self::no_products_section( $id, $group[0], $unreadable );
 				continue;
 			}
-			// When no check could run, one row says why in their place.
-			$cant    = array() !== $report && self::none_ran( $group[1] );
-			$checks  = $cant ? array() : $group[1];
+			$cant   = array() !== $report && self::none_ran( $group[1] );
+			$checks = $group[1];
+			if ( $cant ) {
+				// One row says why no check could run, in their place. A missing policy page keeps its own row, unless the store has to launch or be checked again first.
+				$checks = $waiting ? array() : array_filter( $checks, static fn( array $check ): bool => ! empty( $check['no_policy'] ) );
+			}
 			$folded  = array_filter( $checks, static fn( array $check ): bool => true === $check['ok'] );
 			$rows    = self::check_rows( array_values( array_diff_key( $checks, $folded ) ), $launched, $was_live );
 			$ucp_off = 'access' === $id && ! UcpUtils::is_enabled();
@@ -1627,7 +1632,7 @@ class ReadinessCheckPage {
 			$sections[] = array(
 				'id'       => $id,
 				'title'    => $group[0],
-				'badge'    => self::badge_data( $cant && array() === $rows ? ( $waiting ? self::waiting_badge() : self::cant_check_badge() ) : self::group_badge( $checks, $waiting, $ucp_off ) ),
+				'badge'    => self::badge_data( $cant ? ( $waiting ? self::waiting_badge() : self::cant_check_badge() ) : self::group_badge( $checks, $waiting, $ucp_off ) ),
 				// In coming soon mode the row says why nothing ran; the AI shopping note waits until the store is live.
 				'note'     => $ucp_off && ! $ucp_only && $launched ? self::ucp_off_note() : ( 'understand' === $id ? self::sample_note( $report ) : null ),
 				'channels' => array(),

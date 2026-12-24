@@ -957,6 +957,56 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox With no policy page, a card none of whose other checks ran still says why once, next to the policy page row; before launch that one row stands alone.
+	 *
+	 * @testWith [true, "Your store pages took more than 5 seconds to respond."]
+	 *           [false, "Your hosting setup blocked the check from opening them."]
+	 *
+	 * @param bool   $timed_out Whether the store pages timed out, rather than being blocked.
+	 * @param string $reason    How the line that says why starts.
+	 */
+	public function test_card_none_ran_without_a_policy_page_keeps_the_reason( bool $timed_out, string $reason ): void {
+		StoreConditionsTest::make_store_ready( $this );
+		$check  = static fn( string $id, ?bool $ok, array $extra = array() ): array => $extra + array(
+			'id'      => $id,
+			'group'   => 'buy',
+			'ok'      => $ok,
+			'level'   => 'recommended',
+			'name'    => $id,
+			'fix_url' => '',
+		);
+		$report = array(
+			'store_checks' => array(
+				$check( 'launched', true, array( 'group' => 'access' ) ),
+				$check( 'policy_pages_linked', null, array( 'no_policy' => true ) ),
+				$check( 'product_shipping_schema', null, array( 'timed_out' => $timed_out ) ),
+				$check( 'product_buy_action_schema', null, array( 'timed_out' => $timed_out ) ),
+			),
+		);
+		$card   = fn(): array => array_column( $this->view()['sections'], null, 'id' )['buy'];
+		update_option( AgentReadiness::REPORT_OPTION, $report, false );
+
+		$buy = $card();
+		$this->assertSame( array( 'policy_pages_linked', 'cant_check' ), array_column( $buy['rows'], 'id' ), 'One row for the checks that could not run' );
+		$this->assertSame( 'Choose page', $buy['rows'][0]['link']['text'] );
+		$this->assertStringStartsWith( $reason, $buy['rows'][1]['text'] );
+		$this->assertSame( 'Couldn’t check', $buy['badge']['text'], 'Other checks tried and couldn\'t' );
+		$this->assertStringContainsString( "\nYour pages couldn’t be checked. $reason", wc_get_container()->get( SupportReport::class )->text(), 'The support report says the same' );
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$buy = $card();
+		$this->assertSame( array( 'Your store is in coming soon mode' ), array_column( $buy['rows'], 'title' ) );
+		$this->assertSame( 'Not checked yet', $buy['badge']['text'] );
+		update_option( 'woocommerce_coming_soon', 'no' );
+
+		$report['store_checks'][0]['ok'] = false;
+		update_option( AgentReadiness::REPORT_OPTION, $report, false );
+		$buy = $card();
+		$this->assertSame( array( 'Your store wasn’t live at the last check' ), array_column( $buy['rows'], 'title' ) );
+		$this->assertSame( 'Not checked yet', $buy['badge']['text'] );
+	}
+
+	/**
 	 * @testdox In coming soon mode, results from a check that ran while the store was live get a notice above Fix first; results from a check in coming soon mode don't.
 	 */
 	public function test_output_coming_soon_notice_over_live_results(): void {
