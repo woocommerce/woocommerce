@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Remove object cache fallbacks for WordPress versions before 6.0; no change for merchants.
+

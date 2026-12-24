@@ -163,6 +163,37 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should list a user created outside WooCommerce with the customer role at once, and pass their customer ID to the hook.
+	 */
+	public function test_lists_a_new_user_with_the_customer_role(): void {
+		$hook_ids = array();
+		add_action(
+			'woocommerce_analytics_update_customer',
+			function ( $customer_id ) use ( &$hook_ids ) {
+				$hook_ids[] = $customer_id;
+			}
+		);
+
+		$user_id   = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$customers = $this->sut->execute( array( 'user_id' => $user_id ) )['customers'];
+
+		$this->assertSame( array( $user_id ), array_column( $customers, 'user_id' ) );
+		$this->assertSame( array_column( $customers, 'id' ), $hook_ids );
+	}
+
+	/**
+	 * @testdox Should not list an account that WooCommerce creates with another role.
+	 */
+	public function test_leaves_out_a_new_account_with_another_role(): void {
+		$customer = new \WC_Customer();
+		$customer->set_email( 'subscriber@example.org' );
+		$customer->set_role( 'subscriber' );
+		$customer->save();
+
+		$this->assertSame( array(), $this->sut->execute( array( 'user_id' => $customer->get_id() ) )['customers'] );
+	}
+
+	/**
 	 * @testdox Should list registered customers, guests or both by type.
 	 */
 	public function test_type_filter(): void {
@@ -292,7 +323,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 			'An email search matches the whole address, so it cannot spell one out.'
 		);
 		$this->assertSame(
-			'woocommerce_ability_customer_search_unsupported',
+			'woocommerce_ability_search_unsupported',
 			$this->sut->execute(
 				array(
 					'search'    => $email . ',other@example.test',
@@ -306,7 +337,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array(), $result['customers'], 'A whitespace-only search matches no one, not everyone.' );
 		$this->assertSame( 0, $result['total'] );
 
-		$this->assertSame( 'woocommerce_ability_customer_search_unsupported', $this->sut->execute( array( 'search' => '0' ) )->get_error_code(), 'A search of "0" is refused rather than read as no search.' );
+		$this->assertSame( 'woocommerce_ability_search_unsupported', $this->sut->execute( array( 'search' => '0' ) )->get_error_code(), 'A search of "0" is refused rather than read as no search.' );
 
 		$encoded_user = self::factory()->user->create(
 			array(
@@ -491,7 +522,7 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute();
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_customer_analytics_disabled', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_analytics_disabled', $result->get_error_code() );
 	}
 
 	/**

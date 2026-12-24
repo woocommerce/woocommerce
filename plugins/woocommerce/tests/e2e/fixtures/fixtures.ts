@@ -98,6 +98,7 @@ export const tags = {
 	SKIP_ON_EXTERNAL_ENV: '@skip-on-external-env',
 	SKIP_ON_WPCOM: '@skip-on-wpcom',
 	SKIP_ON_PRESSABLE: '@skip-on-pressable',
+	SKIP_ON_QIT: '@skip-on-qit',
 	COULD_BE_LOWER_LEVEL_TEST: '@could-be-lower-level-test',
 	NON_CRITICAL: '@non-critical',
 	TO_BE_REMOVED: '@to-be-removed',
@@ -111,6 +112,9 @@ export const tags = {
  * Specs that share a lock never run at the same time, in any worker or project.
  */
 export const locks = {
+	// The `taxonomy-product_cat-accessories` template. Each test creates it and
+	// deletes it.
+	ACCESSORIES_CATEGORY_TEMPLATE: 'accessories-category-template',
 	// `woocommerce_analytics_scheduled_import`.
 	ANALYTICS_IMPORT_MODE: 'analytics-import-mode',
 	// `woocommerce_feature_block_email_editor_enabled` and
@@ -125,6 +129,17 @@ export const locks = {
 	LAST_PRODUCT_BY_TITLE: 'last-product-by-title',
 	// `woocommerce_pickup_location_settings` and `pickup_location_pickup_locations`.
 	LOCAL_PICKUP: 'local-pickup',
+	// The `taxonomy-product_cat-music` template. Each test creates it and
+	// deletes it.
+	MUSIC_CATEGORY_TEMPLATE: 'music-category-template',
+	// The `taxonomy-product_tag-recommended` template. Each test creates it and
+	// deletes it.
+	RECOMMENDED_TAG_TEMPLATE: 'recommended-tag-template',
+	// The `product-search-results` template. Tests that save it share the lock
+	// with the tests that open it in the Site Editor.
+	SEARCH_RESULTS_TEMPLATE: 'search-results-template',
+	// The shipping zones. Some tests add a zone, and others need a site without it.
+	SHIPPING_ZONES: 'shipping-zones',
 	// The Back in Stock feature flag and `woocommerce_customer_stock_notifications_*`.
 	// Concurrent writes of the same value make `e2e-options/update` return 400.
 	STOCK_NOTIFICATIONS: 'stock-notifications',

@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingZoneMethodService;
+use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -81,7 +81,7 @@ trait ShippingMethodWriteTrait {
 				try {
 					$method->instance_settings[ $key ] = $method->get_field_value( $key, $fields[ $key ], $post_data );
 				} catch ( \Exception $e ) {
-					return new \WP_Error( 'woocommerce_ability_shipping_method_setting_invalid', $e->getMessage(), array( 'status' => 400 ) );
+					return new \WP_Error( 'woocommerce_shipping_method_setting_invalid', $e->getMessage(), array( 'status' => 400 ) );
 				}
 			}
 			self::copy_settings_to_properties( $method );
@@ -113,16 +113,16 @@ trait ShippingMethodWriteTrait {
 		if ( $staged || in_array( 'settings', $this->sent_changes, true ) ) {
 			$option = $method->get_instance_option_key();
 			/**
-			 * This filter is documented in src/Internal/RestApi/Routes/V4/ShippingZoneMethod/ShippingZoneMethodService.php
+			 * This filter is documented in src/Internal/Shipping/ShippingZoneMethodService.php
 			 *
 			 * @since 9.4.0
 			 */
 			$settings = apply_filters( 'woocommerce_shipping_' . $method->id . '_instance_settings_values', $method->instance_settings, $method );
 			if ( ! is_array( $settings ) ) {
-				return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', __( 'A filter on the settings of the shipping method returned a value that is not an array, so they were not saved.', 'woocommerce' ), array( 'status' => 500 ) );
+				return new \WP_Error( 'woocommerce_shipping_method_update_failed', __( 'A filter on the settings of the shipping method returned a value that is not an array, so they were not saved.', 'woocommerce' ), array( 'status' => 500 ) );
 			}
 			if ( ! update_option( $option, $settings ) && maybe_serialize( get_option( $option ) ) !== maybe_serialize( $settings ) ) {
-				return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', __( 'The settings of the shipping method could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
+				return new \WP_Error( 'woocommerce_shipping_method_update_failed', __( 'The settings of the shipping method could not be saved.', 'woocommerce' ), array( 'status' => 500 ) );
 			}
 			\WC_Cache_Helper::get_transient_version( 'shipping', true );
 			$method->init_instance_settings();
@@ -145,7 +145,7 @@ trait ShippingMethodWriteTrait {
 
 		$result = wc_get_container()->get( ShippingZoneMethodService::class )->update_shipping_zone_method( $method, $method->get_instance_id(), $row, $this->zone->get_id() );
 		if ( is_wp_error( $result ) ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_method_update_failed', $result->get_error_message(), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_shipping_method_update_failed', $result->get_error_message(), array( 'status' => 500 ) );
 		}
 		return null;
 	}

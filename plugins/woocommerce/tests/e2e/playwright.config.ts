@@ -202,8 +202,10 @@ const blocksSerialSpecs = [
 	// Activates `theme-with-woo-templates` and saves its template for one
 	// product.
 	'**/tests/blocks/templates/single-product-template.block_theme_with_templates.spec.ts',
-	// Saves each site-wide WooCommerce template and template part. The
-	// template part priority tests also activate `theme-with-woo-templates`.
+	// Saves the site-wide WooCommerce templates and template parts that many
+	// specs read: Product Catalog, Single Product, Cart, Checkout, Order
+	// Confirmation, Mini-Cart and Checkout Header. The template part priority
+	// tests also activate `theme-with-woo-templates`.
 	'**/tests/blocks/templates/template-customization.block_theme.spec.ts',
 	// Activates `theme-with-woo-templates` and saves each of its WooCommerce
 	// templates.
@@ -227,81 +229,45 @@ const blocksSerialSpecs = [
 	// spec that visits those pages reads them.
 
 	// Saves the Single Product template and the Add to Cart + Options template
-	// part for variable products, creates and changes visible products,
-	// activates two test plugins, and turns off AJAX add to cart and turns on
-	// the redirect to the cart.
+	// part for variable products, and creates visible products and a global
+	// attribute.
 	'**/tests/blocks/add-to-cart-with-options/add-to-cart-with-options.block_theme.spec.ts',
-	// Sets the option to false and saves the Product Catalog template, to check
-	// the Filter by Attribute block with the classic template on `/shop`.
-	'**/tests/blocks/attributes-filter/attribute-filter-classic-template.block_theme.spec.ts',
-	// Makes Beanie sold individually and saves the Single Product template.
-	'**/tests/blocks/cart-store/cart-line-identity.block_theme.spec.ts',
 	// Saves the Checkout page template. A post with a Checkout block is not the
-	// checkout page, so it cannot replace this template. Also places orders for
-	// Polo.
+	// checkout page, so it cannot replace this template. Also places an order
+	// for Polo.
 	'**/tests/blocks/checkout/checkout-block.merchant.block_theme.spec.ts',
-	// Sets the option to false, to check that the Product Catalog template
-	// then has the classic template block.
-	'**/tests/blocks/classic-template/classic-template-blockified-option.block_theme.spec.ts',
-	// Saves the header template part and changes the tax settings
-	// `woocommerce_prices_include_tax` and `woocommerce_tax_display_cart`.
-	'**/tests/blocks/mini-cart/mini-cart-block.shopper.block_theme.spec.ts',
-	// Saves the header template part, which every frontend page shows. Its
-	// only test is skipped.
-	'**/tests/blocks/mini-cart/mini-cart-header-colors.block_theme.spec.ts',
 	// Edits the content of the Cart and Checkout pages.
 	'**/tests/blocks/page-content-wrapper/page-content-wrapper-page-edit.block_theme.spec.ts',
-	// Sets the option to false and saves the Product Catalog template, to check
-	// the Filter by Price block with the classic template on `/shop`.
-	'**/tests/blocks/price-filter/price-filter-classic-template.block_theme.spec.ts',
-	// Saves the Product Catalog and Product Search Results templates and the
-	// templates for all categories and all tags, and changes the default
-	// catalog order and the number of products per page.
+	// Saves the Product Catalog template, and changes the default catalog order
+	// and the number of products per page.
 	'**/tests/blocks/product-collection/product-collection-site-templates.block_theme.spec.ts',
 	// Saves the Product Catalog template and checks term counts on `/shop`,
 	// which only stay the same in a serial run.
 	'**/tests/blocks/product-filters/product-filters-shop.block_theme.spec.ts',
-	// Saves the Product Catalog and Product Search Results templates. No
-	// narrower template can change only one of these pages.
+	// Saves the Product Catalog template, to check the Products block on
+	// `/shop`.
 	'**/tests/blocks/products/products-site-templates.block_theme.spec.ts',
-	// Sets the option to false and saves the Product Catalog template, to check
-	// the Filter by Rating block with the classic template on `/shop`.
-	'**/tests/blocks/rating-filter/rating-filter-classic-template.block_theme.spec.ts',
-	// Sets the option to false and saves the Product Catalog template, to check
-	// the Filter by Stock block with the classic template on `/shop`.
-	'**/tests/blocks/stock-filter/stock-filter-classic-template.block_theme.spec.ts',
 	// Saves the Single Product template under the plugin template ID and
 	// renames the `wp_theme` term of the plugin. Only a site-wide template has
 	// this ID.
 	'**/tests/blocks/templates/legacy-templates.block_theme.spec.ts',
 
-	// Turn off AJAX add to cart, which every Product Button reads.
-	'**/tests/blocks/product-button/product-button-ajax-disabled.block_theme.spec.ts',
-
 	// Change global settings that cart, checkout and storefront specs read.
 
-	// Adds, edits and deletes shipping zones and methods, and changes the
-	// default customer location, local pickup and "Hide shipping costs until an
-	// address is entered".
+	// Turns off the shipping methods of the "Rest of the world" zone, which
+	// every cart and checkout spec uses, and checks the "Hide shipping costs
+	// until an address is entered" field on the settings screen.
+	// Also adds and deletes a UK zone, and changes local pickup and the default
+	// customer location.
 	'**/tests/blocks/cart/cart-checkout-block-shipping.block_theme.spec.ts',
-	// Turns tax calculation off and on and adds a standard tax rate, which
-	// changes the prices every cart and checkout spec shows.
-	'**/tests/blocks/cart/cart-checkout-block-taxes.shopper.block_theme.spec.ts',
 	// Switches the site language, which every spec reads.
 	'**/tests/blocks/cart/cart-checkout-block-translations.shopper.block_theme.spec.ts',
-	// Turns on Back in Stock Notifications sign-ups, which adds a form to every
-	// out-of-stock product page.
-	'**/tests/blocks/add-to-cart-with-options/back-in-stock-form.block_theme.spec.ts',
-	// Changes local pickup, shipping methods, "Hide shipping costs until an
-	// address is entered" and the countries the store ships to, and saves the
-	// Checkout page template. Most tests also place orders, some for Beanie,
-	// which changes the Best Sellers ranking.
+	// Turns off the shipping methods of the "Rest of the world" zone, which
+	// every cart and checkout spec uses, and saves the Checkout page template.
+	// Also changes local pickup and "Hide shipping costs until an address is
+	// entered", and places an order for Beanie, which changes the Best Sellers
+	// ranking.
 	'**/tests/blocks/checkout/checkout-block.shopper.block_theme.spec.ts',
-	// Logs out the admin user that all workers share. Also changes local pickup,
-	// account creation settings and the `experimental-blocks` feature flag,
-	// activates a test plugin, places orders for Beanie and opens the newest
-	// order in the orders list.
-	'**/tests/blocks/checkout/order-confirmation.block_theme.spec.ts',
 	// Changes the shop page slug, so the `shop/` URL that other specs visit
 	// stops working.
 	'**/tests/blocks/templates/shop-page.block_theme.spec.ts',
@@ -331,7 +297,6 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 		contextOptions: {
 			reducedMotion: 'reduce',
 		},
-		channel: 'chromium',
 		...devices[ 'Desktop Chrome' ],
 	},
 	snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}',

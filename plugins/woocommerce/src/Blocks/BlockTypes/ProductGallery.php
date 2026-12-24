@@ -67,6 +67,11 @@ class ProductGallery extends AbstractBlock {
 								src="<?php echo esc_url( $media['src'] ); ?>"
 								srcset="<?php echo esc_attr( $media['srcset'] ); ?>"
 								sizes="<?php echo esc_attr( $media['sizes'] ); ?>"
+								<?php if ( ! empty( $media['width'] ) && ! empty( $media['height'] ) ) : ?>
+								width="<?php echo esc_attr( $media['width'] ); ?>"
+								height="<?php echo esc_attr( $media['height'] ); ?>"
+								<?php endif; ?>
+								loading="lazy"
 								decoding="async"
 								alt="<?php echo esc_attr( $media['alt'] ); ?>" />
 						<?php endif; ?>
@@ -264,10 +269,14 @@ class ProductGallery extends AbstractBlock {
 		$initial_media_id       = $number_of_media > 0 ? $default_media_ids[0] : -1;
 		$classname_single_image = $number_of_media < 2 ? 'is-single-product-gallery-image' : '';
 		$product_id             = strval( $product->get_id() );
-		$fullsize_media_data    = ProductGalleryUtils::get_media_src_data( $media_items, 'full', $product->get_title() );
-		$gallery_with_dialog    = $this->inject_dialog( $content, $this->render_dialog( $fullsize_media_data ) );
-		$p                      = new \WP_HTML_Tag_Processor( $gallery_with_dialog );
-		$html                   = $gallery_with_dialog;
+		$gallery_with_dialog    = $content;
+		if ( ! empty( $attributes['fullScreenOnClick'] ) ) {
+			$fullsize_media_data = ProductGalleryUtils::get_media_src_data( $media_items, 'full', $product->get_title() );
+			$gallery_with_dialog = $this->inject_dialog( $content, $this->render_dialog( $fullsize_media_data ) );
+		}
+
+		$p    = new \WP_HTML_Tag_Processor( $gallery_with_dialog );
+		$html = $gallery_with_dialog;
 
 		if ( $p->next_tag() ) {
 			$p->set_attribute( 'data-wp-interactive', $this->get_full_block_name() );

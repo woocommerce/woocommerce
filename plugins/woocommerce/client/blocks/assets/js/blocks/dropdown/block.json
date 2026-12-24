@@ -11,7 +11,8 @@
 		"woocommerce/add-to-cart-with-options-variation-selector-attribute",
 		"woocommerce/product-filter-attribute",
 		"woocommerce/product-filter-taxonomy",
-		"woocommerce/product-filter-status"
+		"woocommerce/product-filter-status",
+		"woocommerce/product-filter-price"
 	],
 	"supports": {
 		"interactivity": true,

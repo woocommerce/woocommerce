@@ -26,12 +26,20 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	private ?bool $original_hpos = null;
 
 	/**
+	 * An administrator, for the tests that need the order capabilities.
+	 *
+	 * @var int
+	 */
+	private static $administrator_id;
+
+	/**
 	 * Create the HPOS tables outside the test transaction, since DDL commits implicitly.
 	 *
 	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
 	 */
 	public static function wpSetUpBeforeClass( $factory ): void {
-		unset( $factory );
+		self::$administrator_id = $factory->user->create( array( 'role' => 'administrator' ) );
+
 		$previous_hpos = OrderUtil::custom_orders_table_usage_is_enabled();
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		try {
@@ -78,10 +86,12 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 */
 	public function test_include_returns_only_listed_orders( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		$first  = OrderHelper::create_order();
-		$second = OrderHelper::create_order();
-		$third  = OrderHelper::create_order();
-		OrderHelper::create_order();
+		$first = wc_create_order();
+		$first->set_total( '10' );
+		$first->save();
+		$second = wc_create_order();
+		$third  = wc_create_order();
+		wc_create_order();
 		$refund = wc_create_refund(
 			array(
 				'order_id' => $first->get_id(),
@@ -123,7 +133,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should return every included order in one page when per_page is not sent, counting each remaining ID once.
 	 */
 	public function test_include_without_per_page_returns_one_page(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		$order_ids = array();
 		foreach ( range( 1, 11 ) as $unused ) {
 			$order_ids[] = wc_create_order()->get_id();
@@ -171,7 +181,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_include_with_id', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_include_with_id', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
@@ -294,7 +304,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_search_with_id', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_search_with_id', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
@@ -355,20 +365,21 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox Should refuse a search with no text to match, including "0", which the order queries treat as no search.
 	 *
-	 * @testWith [""]
-	 *           ["  "]
-	 *           ["0"]
-	 *           [" 0 "]
-	 *           ["<b></b>"]
-	 *           ["Order #"]
+	 * @testWith ["", "woocommerce_ability_search_empty"]
+	 *           ["  ", "woocommerce_ability_search_empty"]
+	 *           ["0", "woocommerce_ability_search_unsupported"]
+	 *           [" 0 ", "woocommerce_ability_search_unsupported"]
+	 *           ["<b></b>", "woocommerce_ability_search_empty"]
+	 *           ["Order #", "woocommerce_ability_search_empty"]
 	 *
 	 * @param string $search Search text.
+	 * @param string $code   Expected error code.
 	 */
-	public function test_refuses_search_without_text( string $search ): void {
+	public function test_refuses_search_without_text( string $search, string $code ): void {
 		$result = OrdersQuery::execute( array( 'search' => $search ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_search_empty', $result->get_error_code() );
+		$this->assertSame( $code, $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
@@ -482,9 +493,9 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 */
 	public function test_returns_order_fields( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		$paid_at = strtotime( '2026-01-02 03:04:05 UTC' );
-		$parent  = OrderHelper::create_order();
+		$parent  = wc_create_order();
 		$child   = OrderHelper::create_order();
 		$child->set_parent_id( $parent->get_id() );
 		$child->set_date_paid( $paid_at );
@@ -526,7 +537,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 */
 	public function test_include_lines_returns_every_line_type( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		list( $order, $rate_id ) = $this->create_order_with_every_line();
 
 		$result = wp_get_ability( 'woocommerce/orders-query' )->execute(
@@ -566,7 +577,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should return the SKU, price, tax class and taxes of each line item.
 	 */
 	public function test_line_items_return_price_and_taxes(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		list( $order ) = $this->create_order_with_every_line();
 		$product       = current( $order->get_items() )->get_product();
 
@@ -591,7 +602,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should leave out the SKU of a deleted product and return a price of 0 for a line with no quantity.
 	 */
 	public function test_line_items_without_product_or_quantity(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$administrator_id );
 		$order = OrderHelper::create_order();
 		$item  = current( $order->get_items() );
 		$item->set_quantity( 0 );
@@ -615,7 +626,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should return no line arrays when neither include_line_items nor include_lines is sent.
 	 */
 	public function test_returns_no_lines_by_default(): void {
-		$order = OrderHelper::create_order();
+		$order = wc_create_order();
 
 		$result = OrdersQuery::execute( array( 'id' => $order->get_id() ) );
 
@@ -745,7 +756,7 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 		$this->use_storage( $hpos );
 		$order_ids = array();
 		foreach ( range( 1, 11 ) as $unused ) {
-			$order_ids[] = OrderHelper::create_order()->get_id();
+			$order_ids[] = wc_create_order()->get_id();
 		}
 
 		$last = OrdersQuery::execute( array( 'page' => 2 ) );
@@ -828,8 +839,8 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 */
 	public function test_total_follows_extension_query_filter( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		$kept     = OrderHelper::create_order();
-		$excluded = OrderHelper::create_order();
+		$kept     = wc_create_order();
+		$excluded = wc_create_order();
 
 		$callback = static function ( $args ) use ( $excluded ) {
 			if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {

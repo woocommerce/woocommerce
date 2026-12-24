@@ -154,6 +154,33 @@ class SessionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving or destroying a Cart-Token session clears the cached copy the cookie session handler reads.
+	 */
+	public function test_saving_a_token_session_clears_the_cookie_session_cache(): void {
+		$customer_id                = 't_cached_session';
+		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( $customer_id );
+
+		$first_save = new SessionHandler();
+		$first_save->init();
+		$first_save->set( 'customer_note', 'First note' );
+		$first_save->save_data();
+
+		$cookie_session = new \WC_Session_Handler();
+		$this->assertSame( 'First note', maybe_unserialize( $cookie_session->get_session( $customer_id )['customer_note'] ?? '' ), 'The cookie session handler should cache the first save' );
+
+		$second_save = new SessionHandler();
+		$second_save->init();
+		$second_save->set( 'customer_note', 'Second note' );
+		$second_save->save_data();
+
+		$this->assertSame( 'Second note', maybe_unserialize( $cookie_session->get_session( $customer_id )['customer_note'] ?? '' ), 'The cookie session handler should read the latest save, not its cached copy' );
+
+		$second_save->destroy_session();
+
+		$this->assertFalse( $cookie_session->get_session( $customer_id ), 'The cookie session handler should not read a destroyed session from its cache' );
+	}
+
+	/**
 	 * @testdox Persisted session changes exclude unsaved changes made by the current request.
 	 */
 	public function test_detects_only_external_persisted_session_changes(): void {
